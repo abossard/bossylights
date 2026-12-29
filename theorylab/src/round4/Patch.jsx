@@ -1,7 +1,7 @@
 // The widgets of the patch: the fixture library, the DMX map or the list, and the details of the fixtures.
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
-import { addressAt, bring, Choice, Decide, Edit, Entry, Field, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
-import { addresses, baseOf, channels, controlsOf, CORNERS, DOES, groupOf, GROUPS, isLetter, KINDS, nameOf, nameOn, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
+import { addressAt, bring, Choice, Decide, Edit, Entry, Field, item, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
+import { addresses, baseOf, channels, controlsOf, CORNERS, DOES, groupOf, GROUPS, isLetter, KINDS, lessIn, nameOf, nameOn, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
 import { addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, fixture, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pending, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup, wasOf } from "./store.js";
 import { FIELDS, readSheet } from "./plan.js";
 
@@ -23,7 +23,7 @@ export function DmxMap() {
       <Show when={s.map === "Map"} fallback={
         <div class="b-scroll b-list-box" ref={box} onPointerDown={(e) => !e.target.closest("tr") && select([])}><table class="b-table b-list"><colgroup><For each={COLUMNS}>{([, , wide]) => <col style={{ width: wide }} />}</For></colgroup><thead><tr><For each={COLUMNS}>{([id, name]) => head(id, name)}</For></tr></thead>
           <tbody><For each={rows()}>{(f) => (
-            <tr data-row={f.id} data-sel={s.sel.includes(f.id) ? "" : undefined} onPointerDown={(e) => e.target.tagName !== "INPUT" && !e.button && pick(f.id, e, rows().map((x) => x.id))}>
+            <tr {...item(s.from === f.id && s.sel.includes(f.id), (e) => pick(f.id, e, rows().map((x) => x.id)), () => look("details", { naming: "fixture" }))} data-row={f.id} data-sel={s.sel.includes(f.id) ? "" : undefined} onPointerDown={(e) => e.target.tagName !== "INPUT" && !e.button && pick(f.id, e, rows().map((x) => x.id))}>
               <td class="n"><Edit value={f.no} label="Number" refuse={(t) => numberFault([f.id], t)} onText={(t) => setNumbers([f.id], t)} /></td>
               <td title={f.name}><i style={{ background: tint(f) }} /><Edit value={f.name} label="Name" onText={(t) => rename(mine(f), t)} /></td>
               <td class="n" data-was={wasOf(f) ? "" : undefined}><Edit value={place(f.at)} label="Address" refuse={(t) => addressFault([f.id], t)} onText={(t) => setAddress([f.id], t)} /><Show when={wasOf(f)?.at !== f.at && wasOf(f)}>{(old) => <small>was {place(old().at)}</small>}</Show></td>
@@ -46,7 +46,7 @@ export function Library() {
   const [openMaker, setOpen] = createSignal(null); let box;
   const wide = () => words().length > 0;
   const drag = (key) => (e) => { if (e.button) return; chooseType(key); const from = [e.clientX, e.clientY]; const move = (m) => { if (Math.hypot(m.clientX - from[0], m.clientY - from[1]) > 6) { end(); holdNew(true); } }, end = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); }; addEventListener("pointermove", move); addEventListener("pointerup", end); };
-  const Type = (p) => <button type="button" class="b-type" aria-pressed={s.type === p.key} onPointerDown={drag(p.key)} onDblClick={addNext}><i style={{ background: p.colour }} /><span><b>{p.name}</b><small>{p.text}</small></span></button>;
+  const Type = (p) => <button type="button" class="b-type" {...item(s.type === p.key && s.focus === "type", () => chooseType(p.key), () => { chooseType(p.key); document.querySelector(".b-qty input")?.focus(); })} aria-pressed={s.type === p.key} onPointerDown={drag(p.key)} onDblClick={addNext}><i style={{ background: p.colour }} /><span><b>{p.name}</b><small>{p.text}</small></span></button>;
   const Row = (p) => <Type key={p.t.key} colour={tint({ type: p.t.key })} name={p.t.name} text={`${p.maker ? `${p.t.maker} · ` : ""}${p.t.kind} · ${[...new Set(p.t.modes.map((m) => m.letters.length))].sort((a, b) => a - b).join(", ")} ch`} />;
   // The first Enter takes the type and goes to Quantity, the second Enter adds.
   const enter = () => { const first = words().length && panel() ? { key: "panel" } : found()[0]; if (!first) return; if (first.key === "panel") chooseType("panel"); else if (!found().some((t) => t.key === s.type)) chooseType(first.key); else set("focus", "type"); document.querySelector(".b-qty input")?.focus(); };
@@ -69,6 +69,8 @@ export function Library() {
 
 // ---- pixel panel: the same fields before and after the patch
 const UNI = ["#d98a2b", "#4b8fd1", "#59a86b", "#b867b0", "#c9b23c", "#d1584b", "#53b3b0", "#8a7ce0"];
+/** The most pixels of 1 panel: 64 universes with 4 channels for each pixel. */
+const MOST = 8192;
 function PanelEditor(p) {
   let canvas; const q = () => p.get();
   const starts = createMemo(() => addresses(q(), p.at()));
@@ -80,10 +82,10 @@ function PanelEditor(p) {
     const [x, y] = at(order[0]); c.fillStyle = "#f4efe6"; c.beginPath(); c.arc(x, y, Math.max(4, Math.min(8, dy * 0.3)), 0, 7); c.fill(); };
   onMount(() => { const seen = new ResizeObserver(draw); seen.observe(canvas); onCleanup(() => seen.disconnect()); });
   const watch = createMemo(() => { JSON.stringify(q()); p.at(); queueMicrotask(draw); });
-  const whole = (most) => (t) => (/^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= most ? "" : `1 to ${most}`);
+  const whole = (most, other) => (t) => (!/^\d+$/.test(t) || Number(t) < 1 || Number(t) > most ? `1 to ${most}` : Number(t) * q()[other] > MOST ? `At most ${MOST} pixels` : "");
   const put = (part) => p.set({ ...JSON.parse(JSON.stringify(q())), ...part });
   return (<>{watch()}
-    <div class="b-pair"><Entry label="Columns" value={q().cols} refuse={whole(256)} onText={(t) => put({ cols: Number(t) })} /><Entry label="Rows" value={q().rows} refuse={whole(128)} onText={(t) => put({ rows: Number(t) })} /></div>
+    <div class="b-pair"><Entry keeps={p.fresh} label="Columns" value={q().cols} refuse={whole(1024, "rows")} onText={(t) => put({ cols: Number(t) })} /><Entry keeps={p.fresh} label="Rows" value={q().rows} refuse={whole(1024, "cols")} onText={(t) => put({ rows: Number(t) })} /></div>
     <Choice label="Colour order" options={ORDERS} picked={q().px} onPick={(px) => put({ px })} />
     <canvas ref={canvas} class="b-wire" aria-label="The path of the wire, with 1 colour for each universe" />
     <div class="b-parts"><For each={parts()}>{([u, [a, b, n, cut]], i) => <span><i style={{ background: UNI[i() % UNI.length] }} /><b>Universe {u}</b> {n} pixels, {(a % 512) + 1} to {(b % 512) + 1}{cut ? ". The last pixel continues in the next universe" : ""}</span>}</For></div>
@@ -105,7 +107,7 @@ function Sheet() {
 }
 /** With nothing selected: what the rig has, and each group with its name, its fixtures and Remove. */
 const Facts = () => <div class="b-stack"><div class="b-facts"><p><b>{show.fixtures.length}</b> {show.fixtures.length === 1 ? "fixture" : "fixtures"}</p><p><b>{show.fixtures.reduce((n, f) => n + channels(f), 0)}</b> channels</p><p><b>{new Set(show.fixtures.flatMap((f) => (f.panel ? addresses(f.panel, f.at).map(uni) : [uni(f.at)]))).size}</b> universes in use</p></div>
-  <table class="b-table b-groups-list"><thead><tr><th>Group</th><th>Fixtures</th><th /></tr></thead><tbody><For each={show.groups} fallback={<tr><td colspan="3"><em>No groups yet</em></td></tr>}>{(g) => <tr><td><Edit press id={g.id} value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /></td><td class="n"><button type="button" class="b-small" disabled={!g.ids.length} onClick={() => { pickGroup(g.id); showSelected(); }}>{g.ids.length ? `Select ${g.ids.length}` : "no fixtures"}</button></td><td><DropGroup of={g} /></td></tr>}</For></tbody></table>
+  <table class="b-table b-groups-list"><colgroup><col /><col /><col /></colgroup><thead><tr><th>Group</th><th>Fixtures</th><th /></tr></thead><tbody><For each={show.groups} fallback={<tr><td colspan="3"><em>No groups yet</em></td></tr>}>{(g) => <tr><td title={g.name}><Edit press id={g.id} value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /></td><td class="n"><button type="button" class="b-small" disabled={!g.ids.length} onClick={() => { pickGroup(g.id); showSelected(); }}>{g.ids.length ? `Select ${g.ids.length}` : "no fixtures"}</button></td><td><DropGroup of={g} glyph="×" /></td></tr>}</For></tbody></table>
   <button type="button" class="b-small" onClick={() => storeGroup()}>+ New group</button></div>;
 /** The severe changes of the selected fixtures: a new address, mode, type or wire. The real fixture must get them too. Another universe is another cable, so it says it. */
 const Moved = () => { const list = () => pending().filter((x) => x.kind === "Fixture" && !x.how && s.sel.includes(x.id)), Cell = (p) => <td><For each={p.of.rows}>{(r) => <Show when={r[0] === "Address"} fallback={<small>{["Type", "Mode"].includes(r[0]) ? "" : `${r[0]}: `}{r[p.at]}</small>}><b>{r[p.at]}</b></Show>}</For>{p.children}</td>, cable = (x) => { const at = x.rows.find((r) => r[0] === "Address"), u = at?.[2].split("/")[0]; return at && u !== at[1].split("/")[0] ? `Universe ${u}` : ""; };
@@ -121,6 +123,8 @@ function TypeChannels(p) {
 /** The channels of a mode, each with its name when several channels do the same kind of work. */
 const ChannelList = (p) => { const by = () => GROUPS.map((g) => [g, controlsOf(p.of).at.map((l, i) => [l, i + 1]).filter(([l]) => isLetter(l) && groupOf(l) === g)]).filter(([, l]) => l.length); return <div class="b-chans"><For each={by()}>{([g, list]) => <div><b>{g}</b><span>{list.length > 14 ? `${list.length} channels, ${list[0][1]} to ${list.at(-1)[1]}` : list.map(([l, n]) => `${n} ${nameOn(p.of, l)}`).join(" · ")}</span></div>}</For></div>; };
 
+/** What the lamp cannot do in this mode, and could do in another one. */
+const Less = (p) => <Show when={lessIn(p.t, p.mode)}>{(x) => <p class="b-warn">{x()}</p>}</Show>;
 const ModeOf = (p) => <Choice label="Mode" options={p.t.modes.map((m) => m.name)} says={(m) => `${m} (${p.t.modes.find((x) => x.name === m)?.letters.length})`} picked={p.picked} onPick={p.onPick} />;
 export function Details() {
   const list = selected, one = () => (list().length === 1 ? list()[0] : null), type = createMemo(() => (s.type && s.type !== "panel" && typeBy(s.type)) || null);
@@ -133,7 +137,7 @@ export function Details() {
             <h3>{nameOf(list())}</h3>
             <div class="b-pair"><Entry id="fixture" label={one() ? "Name" : "Names"} value={one()?.name ?? (same(baseOf) ?? "")} needs="PAR 1" onText={(t) => rename([...s.sel], t)} /><Entry digits={!s.held} label={one() ? "Address" : "First address"} value={list().length ? place(Math.min(...list().map((f) => f.at))) : ""} refuse={(t) => addressFault([...s.sel], t)} ask={(t) => askAddress([...s.sel], t)} onText={(t) => setAddress([...s.sel], t)} /><Entry label={one() ? "Number" : "First number"} value={list().length ? Math.min(...list().map((f) => f.no)) : ""} refuse={(t) => numberFault([...s.sel], t)} onText={(t) => setNumbers([...s.sel], t)} /></div>
             <Show when={namedNumber([...s.sel])}>{(n) => <button type="button" class="b-small b-offer" onClick={() => setNumbers([...s.sel], n())}>Also set {list().length > 1 ? `the numbers ${n()} to ${n() + list().length - 1}` : `the number ${n()}`}</button>}</Show>
-            <Show when={known()} keyed fallback={<Show when={!panels()}><p class="b-none">{[...new Set(list().map(typeName))].join(", ")}</p></Show>}>{(key) => <><p class="b-maker-name">{typeBy(key).maker} {typeBy(key).name}</p><Show when={typeBy(key)?.modes.length > 1}><ModeOf t={typeBy(key)} picked={same((f) => f.mode)} onPick={(m) => remake("Change the mode", [...s.sel], (f) => { f.mode = m; })} /></Show></>}</Show>
+            <Show when={known()} keyed fallback={<Show when={!panels()}><p class="b-none">{[...new Set(list().map(typeName))].join(", ")}</p></Show>}>{(key) => <><p class="b-maker-name">{typeBy(key).maker} {typeBy(key).name}</p><Show when={typeBy(key)?.modes.length > 1}><ModeOf t={typeBy(key)} picked={same((f) => f.mode)} onPick={(m) => remake("Change the mode", [...s.sel], (f) => { f.mode = m; })} /><Less t={typeBy(key)} mode={same((f) => f.mode)} /></Show></>}</Show>
             <Moved />
             <Show when={over()}><button type="button" class="b-small b-offer" onClick={() => { const q = tryClose(); if (s.asked !== q) return set({ asked: q, say: q }); closeGaps(true); }}>{s.asked && s.trial ? "Press again" : over()}</button></Show>
             <For each={misfits(list())}>{(x) => <p class="b-warn">{x}</p>}</For>
@@ -144,11 +148,11 @@ export function Details() {
         <div class="b-stack">
           <h3>{s.type === "panel" ? "Pixel panel" : type()?.name}</h3>
           <Show when={plan().length}><p class="b-maker-name">Press Add to patch at {place(plan()[0].at)}{plan().length > 1 ? ` to ${place(plan().at(-1).at)}` : ""}: {placesOf(plan())}</p></Show>
-          <div class="b-pair"><Entry label={s.qty > 1 ? "First address" : "Address"} value={plan().length ? place(plan()[0].at) : ""} refuse={startFault} onText={(t) => set("spot", startAt(t))} /><Entry label={s.qty > 1 ? "First number" : "Number"} value={nextNo()} refuse={(t) => numberFault([], t, s.qty)} onText={(t) => set("no", Number(t))} />
+          <div class="b-pair"><Entry keeps label={s.qty > 1 ? "First address" : "Address"} value={plan().length ? place(plan()[0].at) : ""} refuse={startFault} onText={(t) => set("spot", startAt(t))} /><Entry keeps label={s.qty > 1 ? "First number" : "Number"} value={nextNo()} refuse={(t) => numberFault([], t, s.qty)} onText={(t) => set("no", Number(t))} />
             <Show when={show.groups.length}><label class="b-entry"><span>Group</span><select aria-label="Group for the new fixtures" onChange={(e) => set("into", e.currentTarget.value || null)}><option value="" selected={!s.into}>By name</option><For each={show.groups}>{(g) => <option value={g.id} selected={s.into === g.id}>{g.name}{g.ids.length ? "" : ", no fixtures yet"}</option>}</For></select></label></Show></div>
-          <Show when={type()} keyed fallback={<PanelEditor get={() => s.draft} at={() => plan()[0]?.at ?? s.spot ?? 0} set={(d) => set("draft", d)} />}>{(t) => (<>
+          <Show when={type()} keyed fallback={<PanelEditor fresh get={() => s.draft} at={() => plan()[0]?.at ?? s.spot ?? 0} set={(d) => set("draft", d)} />}>{(t) => (<>
             <p class="b-maker-name">{t.maker} · {t.kind}</p>
-            <Show when={t.modes.length > 1}><ModeOf t={t} picked={s.mode} onPick={(m) => set("mode", m)} /></Show>
+            <Show when={t.modes.length > 1}><ModeOf t={t} picked={s.mode} onPick={(m) => set("mode", m)} /><Less t={t} mode={s.mode} /></Show>
             <TypeChannels id="type" t={t} mode={s.mode} /></>)}</Show>
         </div>
       </Show>

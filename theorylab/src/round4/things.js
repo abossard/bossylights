@@ -6,7 +6,7 @@
 //      put: does it. next: the place for a double press or Enter, or null. selected: the free place that he selected, or null. The last 2 are optional.
 // While he holds a thing, s.held is { how: "thing", thing, drag, to: the name of the target, spot, plan }.
 import { createMemo, createRoot, createSignal } from "solid-js";
-import { canDrive, FX, fxValues, groupOf, hasColour, lettersOf, ownerOf, showsColour, valuesFor } from "./model.js";
+import { canDrive, FX, fxValues, groupOf, has, hasColour, ownerOf, showsColour, valuesFor } from "./model.js";
 import { patternOf, SCRIPTS } from "./scripts.js";
 import { newFx } from "./fxrun.js";
 import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, litFor, newGesture, preview, s, set, show, SPEEDS, storedFx, valuesOfFx, stackNow, stackOf, thing as body, together, use } from "./store.js";
@@ -41,7 +41,7 @@ export const fxOfThing = (id) => (id.startsWith("Stored/") ? storedFx(id.slice(7
 const scripts = {};
 /** Why a palette or an FX does nothing on its group, or "". */
 export function lame({ kind, id }) {
-  const g = forWhom(), can = (attribute) => (attribute === "Colour" ? canGive(g, "Colour") : (g.shows ?? lettersOf(g)).some((l) => (attribute === "Position" ? "PT" : attribute === "Beam" ? "zfGXFi" : "d").includes(l[0])));
+  const g = forWhom(), can = (attribute) => (attribute === "Colour" ? canGive(g, "Colour") : has(g).some((l) => (attribute === "Position" ? "PT" : attribute === "Beam" ? "zfGXFi" : "d").includes(l[0])));
   if (kind === "fx" && fxOfThing(id)) { const { drives } = fxOfThing(id), list = g.ids.map(fixture).filter(Boolean); return drives.some((d) => (list.length ? list : [g]).some((f) => canDrive(f, d))) ? "" : `${g.name} has no ${drives.join(", ").toLowerCase()}`; }
   const on = kind === "palette" ? show.palettes.find((p) => p.id === id)?.kind : kind === "fx" ? id.split("/")[0] : ["position"].includes(id) ? "Position" : null;
   // A wheel has only some colours, so a palette can be one that no fixture of the group shows.
@@ -125,7 +125,7 @@ export const canAdd = () => (names(), !!s.picked && !!goal(s.picked));
 /** Values that only move the heads or shape the beam have no light of their own. */
 export const unlit = (values) => { const all = Object.values(values).flatMap(Object.keys); return all.length > 0 && !all.some((l) => ["Intensity", "Colour", "Other"].includes(groupOf(l))) && !all.includes("!Script"); };
 /** The layers of the preview. Without light of their own, the fixtures are white, so he sees the movement and the gobo. */
-export function previewLayers({ values, speed }) { if (!unlit(values)) return [{ values, speed }]; const white = Object.fromEntries([...new Set(Object.keys(values).map(ownerOf))].filter(body).map((id) => [id, { d: 80, ...valuesFor(body(id), [1, 0.95, 0.86]) }])); return [{ values, speed }, { values: white }]; }
+export function previewLayers({ values, speed, x }) { if (!unlit(values)) return [{ values, speed, x }]; const white = Object.fromEntries([...new Set(Object.keys(values).map(ownerOf))].filter(body).map((id) => [id, { d: 80, ...valuesFor(body(id), [1, 0.95, 0.86]) }])); return [{ values, speed, x }, { values: white, x }]; }
 /** What the preview shows: { name, cue, values, speed, unlit }, or null. It is the selected thing of the Library, else the selected cue, else the cue of the selected button. It never goes to the output. */
 export function peek() { const now = shows(); return now && { ...now, speed: SPEEDS[now.x?.speed ?? "Normal"], unlit: unlit(now.values) }; }
 function shows() {

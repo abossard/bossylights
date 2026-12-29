@@ -5,7 +5,7 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import { boardOf, channels, controlsOf, css, driven, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, pixelsAt, place, span, stripes, uni, valuesFor } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, mutes, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, look, mutes, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
 import { movesOf, runOf, stillOf } from "./fxrun.js";
 import { hear, LOOP } from "./music.js";
 import { burden, spend } from "./load.js";
@@ -18,6 +18,8 @@ export const View = (p) => { const reading = children(() => p.reading); return (
   </section>
 ); };
 
+/** Makes an element a thing for the keys, see keys.js. `now`: it is selected. `pick(e)`: an arrow came to it. `press(e)`: Enter on it, when that is not the Enter of the actions. */
+export const item = (now, pick, press) => ({ tabindex: -1, "data-item": now ? "now" : "", "on:frame": (e) => pick?.(e.detail), "on:press": (e) => { if (press) { e.preventDefault(); press(e.detail); } } });
 /** Scrolls only this box until the element is in view. scrollIntoView also moves each box around it, for example the list of all widgets. */
 export function bring(box, el) { if (!box || !el) return; const a = box.getBoundingClientRect(), b = el.getBoundingClientRect(), way = (from, to, low, high) => (low < from ? low - from : high > to ? Math.min(high - to, low - from) : 0); box.scrollTop += way(a.top, a.bottom, b.top, b.bottom); box.scrollLeft += way(a.left, a.right, b.left, b.right); }
 /** A name that gets shorter in front of its number: Intimidator Sp… 7. So he knows which one it is. */
@@ -28,28 +30,30 @@ export const actions = () => actionsNow()?.list().filter(Boolean) ?? [];
 /** A press that takes much away asks 1 time: the line at the left says what goes. */
 export const press = (a) => { if (a.off) return set("say", `${a.name}: ${a.off}`); if (a.ask && s.asked !== a.ask) return set({ asked: a.ask, say: a.ask }); set({ asked: null, ...(a.ask ? { say: "" } : {}) }); a.run(); };
 export function Actions() {
-  // The places are fixed, so a button stays the same element while its text and its state change.
-  const One = (p) => { const a = p.of, key = () => a().keyName ?? a().key, asks = () => a().ask && s.asked === a().ask, field = a().view; return <div class="b-act" title={a().off ? `${a().name}: ${a().off}` : a().name} style={{ "--wide": a().wide ?? 1 }}>{field ? field() : <Button kind={a().on === undefined ? "action" : "toggle"} state={a().on ? "on" : "off"} label={a().name} sub={asks() ? "Press again" : [key(), a().sub].filter(Boolean).join(" · ") || " "} filled={(a().main && !a().off) || asks()} colour={a().colour ?? "plain"} off={a().off ? key() ?? " " : undefined} onPress={() => press(a())} />}</div>; };
+  // The places are fixed, so a button stays the same element while its text and its state change. The function in Show needs its argument: without it, Solid makes all buttons again at each change, and a press gets lost.
+  const One = (p) => { const a = p.of, key = () => a().keyName ?? a().key, asks = () => a().ask && s.asked === a().ask, field = a().view, off = createMemo(() => (a().off ? key() ?? " " : undefined)); return <div class="b-act" title={a().off ? `${a().name}: ${a().off}` : a().name} style={{ "--wide": a().wide ?? 1 }}>{field ? field() : <Button kind={a().on === undefined ? "action" : "toggle"} state={a().on ? "on" : "off"} label={a().name} sub={asks() ? "Press again" : [key(), a().sub].filter(Boolean).join(" · ") || " "} filled={(a().main && !a().off) || asks()} colour={a().colour ?? "plain"} off={off()} onPress={() => press(a())} />}</div>; };
   return (
     <div class="b-actions" role="toolbar" aria-label="Actions">
       <div class="b-what"><b>{actionsNow()?.what() ?? s.layout}</b><span class="b-say" role="status" title={s.say}>{s.say}</span></div>
-      <Show when={actionsNow()} keyed>{() => { const list = createMemo(actions); return <Index each={list()}>{(a) => <>{a().last && <i class="b-gap" />}<One of={a} /></>}</Index>; }}</Show>
+      <Show when={actionsNow()} keyed>{(_) => { const list = createMemo(actions); return <Index each={list()}>{(a) => <>{a().last && <i class="b-gap" />}<One of={a} /></>}</Index>; }}</Show>
     </div>
   );
 }
 
-/** The input of a value that he changes in place. Enter and a press beside it keep the text, and Esc gives the old one back. After Enter on a wrong text he stays in the field with the text selected. When he leaves a wrong text, the old one comes back. With `ask`, a text that changes much asks 1 time, and a second Enter does it. In a table, Tab goes to the next field, and in the last one he stays. */
+/** The input of a value that he changes in place. Enter and a press beside it keep the text, and Esc gives the old one back. After Enter on a wrong text he stays in the field with the text selected. When he leaves a wrong text, the old one comes back. With `ask`, a text that changes much asks 1 time, and a second Enter does it. In a table, Tab goes to the next field, and in the last one he stays. With `keeps`, a wrong text and its reason stay, and nothing is added until it is right (`s.wrong`). */
 export function Field(p) {
-  const [bad, setBad] = createSignal(""); let box, off = false, typed = false, question = null; onCleanup(() => { off = true; }); const open = () => { box.focus(); box.select(); };
+  const [bad, setBad] = createSignal(""); let box, off = false, typed = false, question = null; onCleanup(() => { off = true; if (p.keeps && s.wrong) set("wrong", null); });
+  // A text with a condition is a computation in Solid. Read in an event, it has no owner: it stays after the field is gone, and stops the desk when its thing is gone too. So the events read these.
+  const value = createMemo(() => p.value), name = createMemo(() => p.label); const open = () => { box.focus(); box.select(); };
   const save = (stay) => {
-    if (off) return false; const t = box.value.trim(), same = !typed || t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "This field cannot be empty", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
-    if ((why || ask) && stay) { setBad(why || ask); box.select(); return false; }
-    setBad(""); if (why || ask) { box.value = p.value ?? ""; typed = false; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) { typed = false; p.onText(t); }
+    if (off) return false; const t = box.value.trim(), same = !typed || t === String(value() ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "This field cannot be empty", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
+    if (p.keeps) set("wrong", why ? `${name()}: ${why}` : null); if ((why || ask) && (stay || p.keeps)) { setBad(why || ask); if (stay) box.select(); return false; }
+    setBad(""); if (why || ask) { box.value = value() ?? ""; typed = false; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) { typed = false; p.onText(t); }
     off = !!p.onDone; p.onDone?.(); return true;
   };
   const tab = (e) => { const all = [...box.closest("table").querySelectorAll("[data-tab] :is(.b-edit, input)")], next = all[all.indexOf(box) + (e.shiftKey ? -1 : 1)]; e.preventDefault(); if (!next) box.select(); else if (save(true)) next.click(); };
   onMount(() => { if (p.onDone) open(); }); createEffect(() => { if (p.id && s.naming === p.id && !p.onDone) { set("naming", null); queueMicrotask(open); } });
-  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => { typed = true; setBad(""); question = null; }} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = p.value; typed = false; setBad(""); set("trial", null); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
+  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => { typed = true; setBad(""); question = null; }} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = value(); typed = false; setBad(""); if (p.keeps) set("wrong", null); set("trial", null); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
     <Show when={bad()}><em>{bad()}</em></Show></>);
 }
 /** A field with its name, always open. */
@@ -57,7 +61,7 @@ export const Entry = (p) => <label class="b-entry"><span>{p.label}</span><Field 
 /** A text in a list or on a button that he changes at its place. A double press opens the field, as Rename does for the thing with this `id`. With `press`, 1 press opens it. */
 export function Edit(p) {
   const [open, setOpen] = createSignal(false); createEffect(() => { if (p.id && s.naming === p.id) { set("naming", null); setOpen(true); } }); const go = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); };
-  return <Show when={open()} fallback={<span class="b-edit" title={p.press ? "Press to change it" : "Double-click, or press Rename, to change it"} data-press={p.press ? "" : undefined} onClick={(e) => p.press && go(e)} onDblClick={go}>{p.says ?? p.value}</span>}><Field {...p} onDone={() => setOpen(false)} /></Show>;
+  return <Show when={open()} fallback={<span class="b-edit" title={p.press ? "Press to change it" : "Double-click, or press Rename, to change it"} data-press={p.press ? "" : undefined} onClick={(e) => p.press && go(e)} onDblClick={go} {...(p.press ? { role: "button", tabindex: 0 } : {})}>{p.says ?? p.value}</span>}><Field {...p} onDone={() => setOpen(false)} /></Show>;
 }
 /** The rows that are selected after a press on `x`, in each table of cues: with Shift from the first selected one to here, with Command one more or one less. */
 export const pickRows = (list, sel, x, e) => { if (e.shiftKey && sel.length) { const [a, b] = [list.indexOf(sel[0]), list.indexOf(x)]; return a <= b ? list.slice(a, b + 1) : list.slice(b, a + 1).reverse(); } return e.metaKey || e.ctrlKey ? (sel.includes(x) ? sel.filter((y) => y !== x) : [...sel, x]) : [x]; };
@@ -124,7 +128,7 @@ export function Universe(p) {
       <Show when={p.zoom !== "S"}><div class="b-rows" aria-hidden="true"><For each={Array.from({ length: rows() }, (_, r) => r * cols() + 1)}>{(n) => <span>{n}</span>}</For></div></Show>
       <div ref={map} class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
         <For each={mine()}>{(m) => <For each={m.parts}>{([r, c, w], k) => (
-          <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={wasOf(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${moved(m.f)}`}>
+          <div class="b-block" {...(m.first && k() === 0 && !p.links ? item(s.from === m.f.id && s.sel.includes(m.f.id), (e) => pick(m.f.id, e, show.fixtures.slice().sort((a, b) => a.at - b.at).map((y) => y.id)), () => look("details", { naming: "fixture" })) : {})} data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={wasOf(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${moved(m.f)}`}>
             <Show when={k() === longest(m.parts) && text(m.f, w)}>{(t) => <span><Name of={t()} /></span>}</Show>
           </div>)}</For>}</For>
         <Show when={s.spot != null && uni(s.spot) === p.n && !s.held && !plan().length && !p.links}>{(() => { const [r, c] = pieces(s.spot, 1, cols())[0]; return <i class="b-spot" style={box(r, c, 1)} />; })()}</Show>
@@ -172,18 +176,18 @@ export function draftLight(values) { const all = Object.assign(shared([{ values,
 const wayNow = (f, h, n, all, beats = clock.beats) => { const way = fxRuns(f, h, "Position", all), got = !way && fxRuns(f, h, "Script", all), moves = got ? movesOf(got[0]) : [], d = moves.length ? moves.map((m) => fxNow({ ...m, i: got[0].i ?? 0, of: got[0].of ?? 1, one: false, size: (m.size * got[2]) / 100 }, beats * m.way * (all[got[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]) : way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, beats * (all[way[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0]; return ["P", "T"].map((x, i) => level(f, f.group ? h : null, x, all) + d[i]); };
 /** Has each head a light of its own with these values? */
 const perHead = (part) => part["!Colour"] || part["!Intensity"] || part["!Script"];
-/** The light of these values alone, for a small picture: 1 entry for each fixture that they control, and for each group that has no fixture yet. A panel has at most 16 x 4 points here. No fade, and nothing of the stage.
+/** The light of these values alone at this level, for a small picture: 1 entry for each fixture of the rig, and for each group that has no fixture yet. One that the values do not control is `off`, so the picture shows which fixtures get light. A panel has at most 16 x 4 points here. No fade, and nothing of the stage.
  * { f, cols, rows, rgb: the points, lamp, look, ways: where each head looks, path(beats, h): the same at another time when it moves, fx: its intensity FX } */
 const small = new WeakMap(); let smalls = 0;
-export function lightFor(values, beats, still) {
-  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.still === still && old.count === count) return old.list; const here = rawBodies(), all = Object.assign(shared([{ values }], here), { still, where: small.get(v) ?? small.set(v, `small ${smalls++}`).get(v) }), keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || perHead(v[k]));
-  const list = here.filter((f) => keys.has(f.id) || groupsOf(f.id).some(([g]) => keys.has(g))).map((f) => {
-    const [c0, r0] = boardOf(f), n = headsOf(f), cols = Math.min(c0, 16), rows = Math.min(r0, 4), rgb = []; let lamp;
+export function lightFor(values, beats, still, level = 100) {
+  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.still === still && old.count === count && old.level === level) return old.list; const here = rawBodies(), all = Object.assign(shared([{ values, x: { level } }], here), { still, where: small.get(v) ?? small.set(v, `small ${smalls++}`).get(v) }), keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || perHead(v[k]));
+  const list = here.map((f) => {
+    const [c0, r0] = boardOf(f), n = headsOf(f), cols = Math.min(c0, 16), rows = Math.min(r0, 4), rgb = []; let lamp; if (!keys.has(f.id) && !groupsOf(f.id).some(([g]) => keys.has(g))) return { f, cols, rows, off: true, rgb: Array(cols * rows).fill([0, 0, 0]), look: {}, ways: [[50, 50]] };
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { if (!each && !f.group && rgb.length) { rgb.push(rgb[0]); continue; } const [c, l] = headNow(f, Math.floor(((y + 0.5) / rows) * r0) * c0 + Math.floor(((x + 0.5) / cols) * c0), [c0, r0], all, beats); lamp ??= l; rgb.push(c); }
     const moves = fxRuns(f, 0, "Position", all) ?? (movesOf(fxRuns(f, 0, "Script", all)?.[0] ?? { layers: [] }).length ? [{ beats: 8 }] : null), size = fxRuns(f, 0, "Intensity", all);
     return { f, cols, rows, rgb, lamp, look: beamLook(controlsOf(f).all, driveLevel(f, 0, all)), ways: Array.from({ length: f.group ? n : 1 }, (_, h) => wayNow(f, h, n, all, beats)), path: moves && ((to, h) => wayNow(f, h, n, all, to)), beats: moves?.[0].beats, fx: size?.[0] };
   });
-  drawn.set(v, { beats, still, count, list }); return list;
+  drawn.set(v, { beats, still, count, level, list }); return list;
 }
 /** The light of the last picture of these values: the page, the Library and Running show the same cue at the same time. */
 const drawn = new WeakMap();

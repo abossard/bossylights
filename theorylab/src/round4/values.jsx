@@ -1,7 +1,7 @@
 // The controls for values that more than 1 widget has: the groups, position, palettes, FX and the list of values.
 import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
-import { Choice, Edit, Entry, light, lightOf, paint, shown } from "./parts.jsx";
+import { Choice, Edit, Entry, item, light, lightOf, paint, shown } from "./parts.jsx";
 import { controlsOf, css, groupOf, homeOn, isLetter, lettersOf, listOn, nameOf, nameOn, ownerOf, says, STAND_KINDS, stripes } from "./model.js";
 import { choiceOf, find, goboOf, isChoice, placeIn, rangeAt } from "./ranges.js";
 import { goboSrc } from "./beam.js";
@@ -10,7 +10,7 @@ import { controlOf, give, groups, holder, holdersOf, holding, inHand, pickGroup,
 /** The groups as cards: a press selects. While he stores a group, a press puts the selected fixtures in it. */
 export function Groups(p) {
   const wait = () => s.store === "group", own = (g) => g.id !== "all";
-  return (<><For each={groups()}>{(g) => <button type="button" class="b-card" data-idea={own(g) && !g.ids.length ? "" : undefined} data-wait={wait() && own(g) ? "" : undefined} disabled={wait() && !own(g)} aria-pressed={!wait() && s.grp.includes(g.id)} data-hand={!p.plain && holding().some((f) => f.id === g.id) ? "" : undefined} onClick={(e) => (wait() ? storeGroup(g.id) : pickGroup(g.id, e))}><i style={{ background: lightOf(g.ids[0] ?? g.id, p.plain ? shown : light) }} /><b>{own(g) ? <Edit id={g.id} value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /> : g.name}</b><small>{wait() && own(g) ? `Add ${s.sel.length} here` : g.ids.length ? `${g.ids.length}${own(g) || g.ids.length === show.fixtures.length ? "" : ", not Haze"}` : "no fixtures yet"}</small></button>}</For>
+  return (<><For each={groups()}>{(g) => <button type="button" class="b-card" {...item(s.grp.includes(g.id), undefined, (e) => (wait() ? storeGroup(g.id) : pickGroup(g.id, e)))} data-idea={own(g) && !g.ids.length ? "" : undefined} data-wait={wait() && own(g) ? "" : undefined} disabled={wait() && !own(g)} aria-pressed={!wait() && s.grp.includes(g.id)} data-hand={!p.plain && holding().some((f) => f.id === g.id) ? "" : undefined} onClick={(e) => (wait() ? storeGroup(g.id) : pickGroup(g.id, e))}><i style={{ background: lightOf(g.ids[0] ?? g.id, p.plain ? shown : light) }} /><b>{own(g) ? <Edit id={g.id} value={g.name} label="Name of the group" onText={(t) => renameGroup(g.id, t)} /> : g.name}</b><small>{wait() && own(g) ? `Add ${s.sel.length} here` : g.ids.length ? `${g.ids.length}${own(g) || g.ids.length === show.fixtures.length ? "" : ", not Haze"}` : "no fixtures yet"}</small></button>}</For>
     <button type="button" class="b-card b-more" data-wait={wait() ? "" : undefined} onClick={() => { if (!wait()) select([]); storeGroup(); }}><b>+</b><small>{wait() && s.sel.length > 1 ? `New group of ${s.sel.length}` : "New group"}</small></button>
     <Show when={!p.plain && s.grp.length === 1 && thing(s.grp[0])?.stand}>{(own) => <StandsFor id={s.grp[0]} of={own()} />}</Show></>);
 }
@@ -66,4 +66,4 @@ export function Rows(p) {
 const picture = (p) => { if (p.rgb) return css(p.rgb); if (p.kind === "Beam") { const r = Object.entries(p.v).find(([l, v]) => l[0] === "G" && isChoice(v) && /gobo/i.test(v.name)); if (r) { const known = r[1].is.split("|")[0].replace(/ shake$/, ""), src = (s.gobos && goboSrc(known)) || goboSrc(goboOf(r[1])); return `#000 url("${src}") center / contain no-repeat`; } }
   if (p.kind === "Position") { const [x, y] = ["P", "T"].map((l) => { const v = [p.v[l] ?? 50].flat(); return v.reduce((a, b) => a + b, 0) / v.length; }); return `radial-gradient(circle at ${x}% ${100 - y}%, var(--paper) 0 0.1875rem, transparent 0.25rem), #0d0b0a`; } return "var(--edge)"; };
 /** 1 palette as a button. */
-export const Pal = (p) => <button type="button" class="b-pal" data-picture={p.of.rgb ? undefined : ""} aria-disabled={p.off} style={{ "--own": picture(p.of) }} data-wait={p.wait ? "" : undefined} onClick={() => p.run()}>{p.children ?? p.of.name}</button>;
+export const Pal = (p) => <button type="button" class="b-pal" data-item="" data-picture={p.of.rgb ? undefined : ""} aria-disabled={p.off} style={{ "--own": picture(p.of) }} data-wait={p.wait ? "" : undefined} onClick={() => p.run()}>{p.children ?? p.of.name}</button>;

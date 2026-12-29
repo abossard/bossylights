@@ -23,15 +23,15 @@ export function Canvas(p) {
 }
 /** Where an FX stands in a still picture, in beats: here a Chase has its light near the middle, and a Strobe is on. */
 const STILL = 2;
-/** The light of a cue stack or of 1 cue. `cues()`: the cues, `cue()`: the one that plays, else none, `moves()`, `speed()`. With several cues, a still picture shows up to 4 of them side by side, and under the mouse they come one after the other. `low`: the part at the bottom that the name covers, less on a high picture. */
+/** The light of a cue stack or of 1 cue. `cues()`: the cues, `cue()`: the one that plays, else none, `moves()`, `speed()`. With several cues, a still picture shows up to 4 of them side by side, and under the mouse they come one after the other. `low`: the part at the bottom that the name covers, less on a high picture. `level()`: the level of the cue stack, so a low one has a dark picture. */
 export function Picture(p) {
-  const [late, setLate] = createSignal(0), text = createMemo(() => JSON.stringify([p.cues().map((c) => c.values), p.cue?.(), p.speed?.()]));
+  const [late, setLate] = createSignal(0), text = createMemo(() => JSON.stringify([p.cues().map((c) => c.values), p.cue?.(), p.speed?.(), p.level?.()]));
   // A gobo is a picture that loads. When it is here, the still picture is drawn again.
   createEffect(on([text, () => s.gobos], () => { const names = [...new Set(text().match(/"is":"[^"|]+/g) ?? [])].map((x) => x.slice(6)).filter(goboSrc); if (names.length) ready(names).then(() => setLate((n) => n + 1)); }));
   const draw = (c, w, h, moves, scale) => {
-    const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
+    const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, zero: p.level?.() === 0, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
     const now = p.cue?.() ?? (moves && cues.length > 1 ? Math.floor(beats / 2) % cues.length : undefined), list = now !== undefined ? [cues[now] ?? cues[0]] : cues.slice(0, 4), wide = w / list.length;
-    list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats, !moves), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
+    list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats, !moves, p.level?.()), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
   };
   return <Canvas class={p.class} moves={p.moves} key={() => [text(), rig(), late(), p.low]} draw={draw} />;
 }

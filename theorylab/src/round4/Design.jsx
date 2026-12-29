@@ -8,6 +8,7 @@ const STARTS = [
   ["I/O", "Check the devices", "You can see each message of a controller, test the controller LEDs and drag a function or a layout to a control.", "When the show has cue stacks, you can drag them to the controller too."],
   ["Stage", "Plan the stage", "You can set the size of the room and its trusses, and aim All at a point. No fixture is necessary.", "Place each new fixture on a truss, a wall or the floor. A position palette then works for it."],
   ["Song", "Prepare the songs", "You can open a song, change its phases and play it on a simulated clock. 1 press gives each phase its cue stacks.", "When you change a cue stack, each song that uses it plays the new values."],
+  ["FX", "Build an FX", "You can select a script or a shape, add layers, change all settings and store the FX. With no fixtures, the preview shows an example.", "When you patch fixtures or make a group, the same FX runs on them. In Drives you select which of their channels it moves."],
 ];
 const ROWS = [
   ["lines", "Move each part and change its size", "Widgets on a grid, with Edit layout", [], "Patch", "Do not hard-code any pixel width. Like iPhone widgets"],
@@ -39,10 +40,17 @@ const ROWS = [
   ["own", "Create your own layouts", "List of layouts, opened with +. A new layout is a copy or empty", ["lines", "bar"], "Show", "Bottom bar 5, 8"],
   ["tempo", "Follow the tempo of the music", "1 clock in beats: from Tap, from an input or from the song", ["input"], "Show", "Output 12, 3 test operators"],
   ["fx", "Change values with the beat", "FX: a value that changes with the beat", ["channels", "tempo"], "Programmer", "3 test operators"],
+  ["fxLibrary", "Find an FX", "FX library: 70 scripts and 11 shapes as moving pictures, and the stored FX", ["fx"], "FX", "I'm missing the HUE Scripts"],
+  ["drives", "Select the channels that an FX moves", "Drives: 1 or more channels of the selection", ["selection", "channels", "fx"], "FX", "Any colour channel combination"],
+  ["fxPreview", "See an FX before it is on the stage", "FX preview, on the rows and columns of the selected fixtures", ["selection", "group", "fxLibrary", "drives"], "FX", "The preview as in QLC+"],
+  ["fxLayers", "Use several FX as 1", "Layers, each with a mix, a level and On", ["held", "fxLibrary"], "FX", "Blend with the layers below"],
+  ["fxSettings", "Change how an FX looks and moves", "FX settings of the selected layer: colours, script, speed, place and beat", ["fxLayers"], "FX", "All the cool modification parameters"],
   ["timeline", "Play a song with its show", "Timeline over the full width, and the song list at the left", ["tempo"], "Song", "The timeline benefits from full width, maybe 20 to 25 %"],
   ["phases", "Choose what plays in each part of a song", "Phases and Cues of the song", ["held", "things", "timeline"], "Song", "The overhaul"],
   ["live", "Record what you press while the song plays", "Record live", ["page", "timeline", "phases"], "Song", "The overhaul"],
-  ["undo", "Take back each change", "Undo and Redo for the show, the Programmer and the cue stacks that run", [], "Programmer", "It should be available for all changes"],
+  ["undo", "Take back each change", "Undo: 1 step has the show, what plays, the levels, the selection and the layout", [], "Programmer", "It should be available for all changes"],
+  ["keys", "Work with no mouse", "The frame: Tab goes to the next widget, the arrows go through its things, Enter presses the thing", ["lines", "selection"], "Programmer", "4 test operators"],
+  ["tours", "Start from an empty show", "7 tours that mark the next control on the desk", ["universes", "outputs", "record", "input", "room", "timeline", "fxLayers"], "Show", "Tour me through the different options"],
 ];
 export function Design() {
   const go = goTo;

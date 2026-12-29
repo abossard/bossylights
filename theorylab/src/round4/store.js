@@ -1,7 +1,7 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canDrive, canFx, DRIVES, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, pixelsAt, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { baseOf, boardOf, canDrive, canFx, DRIVES, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, pixelsAt, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, has, hasColour, paints, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, usualMode, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
 import { choiceOf, find, goboOf, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, useOf, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
@@ -27,7 +27,7 @@ const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: 
 });
 export const [show, setShow] = createStore(empty()); ownTypes(() => show.types);
 export const [s, set] = createStore({
-  layout: LAYOUTS[2].name, layouts: copy(LAYOUTS), dock: copy(DOCK), used: "map", editing: false, trying: null, menu: null, menuAt: 0, map: "Map", zoom: "M", filter: "", sort: "at", down: false,
+  layout: LAYOUTS[2].name, layouts: copy(LAYOUTS), dock: copy(DOCK), used: "map", editing: false, trying: null, typing: null, wrong: null, menu: null, menuAt: 0, map: "Map", zoom: "M", filter: "", sort: "at", down: false,
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
   held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [],
@@ -94,7 +94,7 @@ function travel(from, to, word) {
   if (from === past && past.length && !past.at(-1).sure) settle(past.at(-1)); if (!nameOfStep(from)) return; const x = from.pop(), here = now(), play = playAfter(x), as = (k, own) => (flat(unwrap(s)[k]) === flat(x.left[k]) ? own : unwrap(s)[k]); note(`${word}: ${x.what}`);
   batch(() => {
     setShow(reconcile({ ...whole(x.to.show), tempo: copy(flat(unwrap(show).tempo) === flat(x.left.tempo) ? x.to.show.tempo : unwrap(show).tempo) })); frozen = null;
-    for (const k of [...VALUES, ...WORK, ...(x.desk ? DESK : [])]) set(k, reconcile(copy(x.to[k] ?? null), { key: null }));
+    set(produce((d) => { for (const k of [...VALUES, ...WORK, ...(x.desk ? DESK : [])]) d[k] = copy(x.to[k] ?? null); }));
     set("play", reconcile(play, { key: null })); set("pos", reconcile(copy(as("pos", x.to.pos)), { key: null })); outside.forEach(([, put], i) => put(x.to.others[i]));
     set({ say: `${word}: ${x.what}`, fresh: null, held: null, sheet: null, record: null, name: null, wire: false, lift: null, high: s.high && flat(here.sel) === flat(x.to.sel), find: s.find.filter(fixture) });
   });
@@ -122,6 +122,9 @@ export const least = (widget, layout) => (table[widget].dock ? table[widget].lea
 export const onScreen = (widget) => layoutNow().widgets.some((x) => x.widget === widget && !x.closed);
 /** The actions of the widget that he used last. */
 export const actionsNow = () => table[s.used]?.actions;
+export const actionsOf = (widget) => table[widget]?.actions;
+/** The first action of this layout with this key, also of a widget that he does not use now: Go for Space. */
+export const actionsWith = (key) => grid.opened(layoutNow()).map((x) => table[x.widget].actions).filter(Boolean).flatMap((x) => x.list()).find((a) => a && a.key === key);
 /** The widget of this layout that has the key Space at all times, because it plays: its row in the table has `space`. While it is `busy`, a press on a button of a page also leaves the line of actions as it is. */
 export const keeper = () => { const w = layoutNow().widgets.find((x) => table[x.widget].space && !x.closed)?.widget; return w && { widget: w, ...table[w] }; };
 export function use(widget) { if (!table[widget]?.actions) return; set("used", widget); if (table[widget].hand && s.inCue) set("inCue", false); }
@@ -251,8 +254,6 @@ export const hits = (f, text) => !text || (/^new$/i.test(text.trim()) && wasOf(f
 export const rows = createRoot(() => createMemo(() => { const by = SORT[s.map === "Map" ? "at" : s.sort], down = s.map === "List" && s.down ? -1 : 1; return show.fixtures.filter((f) => hits(f, s.filter)).sort((a, b) => { const [x, y] = [by(a), by(b)]; return down * (typeof x === "number" ? x - y : x.localeCompare(y, undefined, { numeric: true })); }); }));
 /** Shows the first selected fixture in the map or in the list. */
 export const showSelected = () => { const f = rows().find((x) => s.sel.includes(x.id)); if (f) set("reveal", [`[data-row="${f.id}"]`]); };
-/** The arrow keys in Patch: the next fixture, and with Shift one more. */
-export function stepRow(by, more) { const all = rows().map((f) => f.id), id = all[Math.max(0, Math.min(all.length - 1, all.indexOf(s.from) + by))]; if (id === undefined) return; select(more ? [...new Set([...s.sel, id])] : [id], id); set("reveal", [`[data-row="${id}"]`]); }
 
 // ---- the severe changes: they wait in a list until he accepts or rejects them
 export const pending = createRoot(() => createMemo(() => severe(show.base, show)));
@@ -274,7 +275,7 @@ export function chooseType(key) {
   if (key === s.type) return set({ focus: "type", say: "" });
   const t = typeBy(key), g = groupFor(key), stand = g && !g.ids.length && standOf(g), ch = s.text.match(/\b(\d+)ch\b/)?.[1], fits = ch && t?.modes.find((m) => m.letters.length === Number(ch));
   // The group that waits also gives the quantity or the size of the wall.
-  set({ type: key, qty: stand && key !== "panel" && g.stand ? stand.n : 1, no: null, into: g?.id ?? null, say: "", mode: key === "panel" ? null : (fits?.name ?? s.modes[key] ?? t.modes.at(-1).name), focus: "type" }); const size = s.text.match(/\b(\d+) ?x ?(\d+)\b/);
+  set({ type: key, qty: stand && key !== "panel" && g.stand ? stand.n : 1, no: null, into: g?.id ?? null, say: "", mode: key === "panel" ? null : (fits?.name ?? s.modes[key] ?? usualMode(t).name), focus: "type" }); const size = s.text.match(/\b(\d+) ?x ?(\d+)\b/);
   if (key === "panel" && (size || stand)) set("draft", (d) => ({ ...d, cols: size ? Number(size[1]) : stand.cols, rows: size ? Number(size[2]) : stand.rows }));
 }
 const fresh = (n) => Array.from({ length: n }, () => (s.type === "panel" ? { name: "Pixel panel", panel: copy(s.draft) } : { name: typeBy(s.type).name, type: s.type, mode: s.mode }));
@@ -324,9 +325,9 @@ export function addPlan(list) {
 export const startAt = (text) => readAddress([], text), startFault = (text) => { const at = startAt(text); return at === null ? NO_ADDRESS : pack(fresh(s.qty), show.fixtures, at)[0].at === at ? "" : refusal([{ f: fresh(1)[0], at }], show.fixtures) || "There is not enough space here"; };
 export const freeAt = (n) => { const start = (n - 1) * 512, [f] = pack(fresh(1), show.fixtures, start); return uni(f.at) === n ? f.at : start; };
 /** Adds with no mouse: at the marked place, or at the next free one. */
-export function addNext() { if (!s.type) return; const list = pack(numbered(fresh(s.qty)), show.fixtures, s.spot ?? undefined); put(list, `Add ${nameOf(list)}`); }
+export function addNext() { if (!s.type) return; if (s.wrong) return set("say", s.wrong); const list = pack(numbered(fresh(s.qty)), show.fixtures, s.spot ?? undefined); put(list, `Add ${nameOf(list)}`); }
 // A held thing hangs on the mouse. With a drag it goes down when the hand lets go, else with a press.
-export const holdNew = (drag) => set("held", { how: "new", items: fresh(s.qty).map((f) => ({ f })), grab: 0, drag, at: null, why: "", list: [] });
+export const holdNew = (drag) => s.wrong ? set("say", s.wrong) : set("held", { how: "new", items: fresh(s.qty).map((f) => ({ f })), grab: 0, drag, at: null, why: "", list: [] });
 export function hold(how, grab = 0, drag = false) {
   const list = byAddress(s.sel); if (!list.length) return; const times = how === "copy" ? s.qty : 1;
   set("held", { how, chain: times > 1, items: Array.from({ length: times }, () => list.map((f) => ({ f: { ...copy(unwrap(f)), ...(how === "copy" ? { id: undefined, like: f.id } : {}) }, off: f.at - list[0].at }))).flat(), grab, drag, at: null, why: "", list: [] });
@@ -408,7 +409,7 @@ export const rename = (ids, text) => { const base = text.replace(/\s*\d+$/, ""),
 
 // ---- inputs and outputs
 /** 1 thing is selected in the inputs and outputs: an output, an input, or universes. */
-export const showIo = (io, v) => ({ io, out: io === "output" ? v : null, input: io === "input" ? v : null, usel: io === "universe" ? v : [], wire: false, say: "" });
+export const showIo = (io, v) => ({ io, out: io === "output" ? v : null, input: io === "input" ? v : null, usel: io === "universe" ? v : [], wire: false });
 /** What the output sends no more when these universes go to it. The DMX USB Pro has 1 universe. */
 export const replaced = (id, unis = s.usel) => { const o = show.outputs.find((x) => x.id === id); return inNet(o) ? [] : o.unis.filter((u) => u !== unis[0]); };
 export function connect(id, list = s.usel) {
@@ -421,7 +422,7 @@ export const disconnect = (unis, id) => change(`Disconnect ${universes(unis)}`, 
 /** A new output, or 1 for each of the devices that he adds. */
 export function addOutput(found) {
   const ids = []; change("Add network output", (d) => { for (const { leds, ...x } of found ?? [{}]) { const id = `net${d.next++}`, taken = (n) => d.outputs.some((o) => o.name === n), base = x.name ?? "LED controller"; let n = 1, name = base; while (taken(name)) name = `${base} ${++n}`; ids.push(id); d.outputs.push({ id, kind: "DDP", address: "", unis: [], ...x, name }); } });
-  if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { ...showIo("output", ids[0]), say: s.say, naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
+  if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { ...showIo("output", ids[0]), naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
 }
 export const editOutput = (id, part) => change("Change output", (d) => Object.assign(d.outputs.find((o) => o.id === id), part));
 export const removeOutput = (id) => batch(() => { change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); set(showIo("none")); });
@@ -495,7 +496,7 @@ export function message(c, value) {
   if (c.kind === "fader" && !s.quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
   came(); if (s.quiet) return;
   if (!value) return; const x = cellOfPad(c, j), n = padSpot(c);
-  if (j.job === OPEN) { if (n !== undefined && (x || s.record || s.lift !== null)) { pressDown(n); if (x?.control === "tempo") tap(); if (x?.control === "group") pickGroup(x.of); if (x?.control === "go" && x.stack) go(x.stack, plays(x.stack) ? plays(x.stack).cue + 1 : 0); } } else if (j.job === FIXED) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
+  if (j.job === OPEN) { if (n !== undefined && (x || s.record || s.lift !== null)) pressCell(n); } else if (j.job === FIXED) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
 }
 
 // ---- tempo: the beat of a tap or of an input
@@ -594,7 +595,7 @@ function alter(what, run) {
   change(`${what} in ${x.name}`, (d) => { const y = d.stacks.find((z) => z.id === x.id); for (const n of cues) run(y.cues[n].values); });
 }
 /** Can this fixture or group take a value of this attribute? */
-export const canGive = (f, kind) => (kind === "Colour" ? hasColour(f) : lettersOf(f).some((l) => groupOf(l) === kind));
+export const canGive = (f, kind) => (kind === "Colour" ? paints(f) : has(f).some((l) => groupOf(l) === kind));
 export const giveColour = (rgb, mark) => give("Colour", (f) => (canGive(f, "Colour") ? { ...valuesFor(f, rgb), ...(mark ? { "@Colour": mark } : {}) } : null));
 export const usePalette = (p) => {
   if (p.rgb) { giveColour(p.rgb, p.id); const not = targets().flatMap(([f]) => behind(f)).filter((f) => !f.group && hasColour(f) && !showsColour(f, p.rgb)); if (not.length) set("say", `${nameOf(not)}: ${lacks(not[0], { r: p.rgb[0] * 100, g: p.rgb[1] * 100, b: p.rgb[2] * 100 }, () => p.name).join(", ") || `no ${p.name}`}`); return; } const mark = { [`@${p.kind}`]: p.id }, of = (f) => { const v = fitted(f, p.each[f.id] ?? p.v); return Object.keys(v).length ? { ...v, ...mark } : null; }, lost = [...new Set(targets().filter(([f]) => canGive(f, p.kind)).flatMap(([f]) => lacks(f, p.each[f.id] ?? p.v, String)))];
@@ -830,6 +831,8 @@ export const plays = (id) => running().find((r) => r.x.id === id);
 export const showStack = (id) => { if (!cellOf(id)) return set({ cell: null, loose: id, cueSel: [], fresh: null, picked: null, say: "" }); set("picked", null); show.pages.forEach((p, page) => { for (const [cell, c] of Object.entries(p.cells)) if (c.stack === id) set({ page, cell: Number(cell), cueSel: [] }); }); };
 export const choose = (cell, page = s.page) => set({ page, cell, played: false, fresh: null, loose: null, picked: null, cueSel: [], say: "" });
 let press = null;
+/** A press on a cell with a key or with a pad: the same as with the mouse, also on a control. */
+export function pressCell(cell) { const x = show.pages[s.page].cells[cell], other = s.record || s.lift !== null; pressDown(cell); if (other || !x?.control) return; if (x.control === "tempo") tap(); if (x.control === "group") pickGroup(x.of); if (x.control === "go" && x.stack) go(x.stack, plays(x.stack) ? plays(x.stack).cue + 1 : 0); }
 /** The hand goes down on a button of the page. A flash never takes the selection: not with Flash, and not after a long press on Hybrid. */
 export function pressDown(cell) {
   if (s.record) return recordTo(cell);
@@ -915,6 +918,13 @@ export function litFor(g, v, mark = {}) {
   const parts = g.id === "all" ? bodies().filter((f) => f.id !== "all" && kindOf(f) !== "Haze") : g.ids.map(fixture).filter(Boolean), can = parts.filter((f) => Object.keys(v).some((l) => (isChoice(v[l]) ? !lacksChoice(f, l, v[l]) : lettersOf(f).includes(l)))), part = { ...v, d: 100, ...mark };
   return can.length && can.length < parts.length ? Object.fromEntries(can.map((f) => [f.id, copy(part)])) : { [g.id]: part };
 }
+/** The name of some fixtures on a button, so short that he reads it from 1 m: a name that he gave stays, and the name of a type becomes 1 word of the trade. When others have the same word, the word of the type that they do not have is there too. */
+const WORDS = [[/\bpars?(\b|\d)/i, "Pars"], [/spot/i, "Spots"], [/beam/i, "Beams"], [/fresnel/i, "Fresnels"], [/strip|batten/i, "Strips"]], KINDS_OF = { "Moving head": "Movers", Wash: "Washes", Bar: "Bars", Strobe: "Strobes", Effect: "Effects", Laser: "Lasers", Haze: "Haze", Dimmer: "Dimmers", Panel: "Panels", Other: "Lamps" };
+const wordFor = (f) => WORDS.find(([w]) => !f.panel && w.test(f.type))?.[1] ?? KINDS_OF[kindOf(f)], byType = (name, f) => !!f && name.length > 8 && name === typeName(f);
+function brief(name, ids) {
+  const [f] = ids.map(fixture); if (!byType(name, f)) return name; const word = wordFor(f), others = [...new Set(show.fixtures.filter((x) => x.type !== f.type && byType(baseOf(x), x) && wordFor(x) === word).map(typeName))];
+  const own = others.length && name.split(/\s+/).find((w) => /^[A-Z][A-Za-z]{2}/.test(w) && !others.some((x) => x.includes(w))); return own ? `${own} ${word}` : word;
+}
 /** 1 command fills the page: a row of colours and a row of movement and FX for All, then 1 row for each group with other fixtures than All, 1 button for each lamp that has no colour, and a row of gobos. Each colour is one that the fixtures really have. It leaves out each button that the page has. All also takes the fixtures that come later, so it works with an empty rig. */
 export function fillPage(what = "Fill the page") {
   const lamps = show.fixtures, tints = show.palettes.filter((p) => p.rgb), palsOf = (g) => { const all = g.ids.map(fixture).filter((f) => f && hasColour(f)); return !all.length || all.some(mixes) ? tints : wheelColours(all, tints); }, flash = (f) => kindOf(f) === "Strobe" && !/uv/i.test(f.type);
@@ -928,8 +938,8 @@ export function fillPage(what = "Fill the page") {
   const lines = [
     paints(all) ? pals.slice(0, 8).map((p) => ({ ...one(p.name, colour(all, p)), fade: 0.5 })) : [],
     [...(paints(all) ? [{ name: "Colour chase", unit: "Beats", cues: pals.slice(0, 4).map((p) => ({ name: p.name, fade: 0.5, time: 2, values: colour(all, p) })) }] : []), ...moves(all, (x) => x), ...(paints(all) || lamps.some((f) => lettersOf(f).includes("d")) ? [one("Strobe", { all: { ...valuesFor(all, [1, 1, 1]), d: 100, "!Intensity": { ...fxStart("Intensity", "Strobe"), one: false } } }, "Flash")] : [])].slice(0, 8),
-    ...show.groups.map((g) => thing(g.id)).filter((g) => paints(g) && !(g.ids.length && g.ids.length === all.ids.length && !tree().stands.some((x) => x.id !== "all"))).map((g) => [...[0, 4, 6, 8].map((i) => palsOf(g)[i]).filter(Boolean).map((p) => one(`${p.name} ${g.name}`, colour(g, p))), ...moves(g, (x) => `${x} ${g.name}`)].slice(0, 8)),
-    [...kinds].map(([name, those]) => one(name === "Strobe" ? "Strobe light" : name, Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? shutter(f, flash(f)) : choiceFor(f, "s", "open") ?? choiceFor(f, "s", "strobe", 0.7) ?? 100) : 100]))])), those.some(flash) ? "Flash" : undefined)),
+    ...show.groups.map((g) => thing(g.id)).filter((g) => paints(g) && !(g.ids.length && g.ids.length === all.ids.length && !tree().stands.some((x) => x.id !== "all"))).map((g) => [...[0, 4, 6, 8].map((i) => palsOf(g)[i]).filter(Boolean).map((p) => one(`${p.name} ${brief(g.name, g.ids)}`, colour(g, p))), ...moves(g, (x) => `${x} ${brief(g.name, g.ids)}`)].slice(0, 8)),
+    [...kinds].map(([name, those]) => one(name === "Strobe" ? "Strobe light" : brief(name, those.map((f) => f.id)), Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? shutter(f, flash(f)) : choiceFor(f, "s", "open") ?? choiceFor(f, "s", "strobe", 0.7) ?? 100) : 100]))])), those.some(flash) ? "Flash" : undefined)),
     (lamps.length ? gobosOf(all) : []).slice(0, 8).map((x) => one(x.name, litFor(all, x.v))),
   ];
   const cells = show.pages[s.page].cells, look = (cues) => JSON.stringify(cues.map((c) => c.values)), here = new Set(Object.values(cells).flatMap((c) => (stackOf(c.stack) ? [look(stackOf(c.stack).cues)] : []))), fresh = lines.map((l) => l.filter((x) => !here.has(look(x.cues)))).filter((l) => l.length);

@@ -49,6 +49,18 @@ export function line(room, on, point, n, taken, offsets) {
   for (const step of [0.5, 0.4, 0.32, 0.25]) { const list = near(step); if (list.length === n) return list.sort((a, b) => dot(a, across) - dot(b, across)); }
   return at(want);
 }
+/** The places of panels of these sizes [width, height] beside each other, round `point`. `long`: the line is so wide when that has room. When 1 line has no room for all of them, they stand in several lines, one behind or above the other. */
+export function beside(room, on, sizes, point, long = 0) {
+  const { across, up } = frameOf(on), most = across[0] ? room.width : room.depth, lines = [[]]; let x = 0;
+  sizes.forEach(([w], i) => { if (x + w > most + 0.01 && x && !on.startsWith("truss")) { lines.push([]); x = 0; } lines.at(-1).push(i); x += w; });
+  const deep = on === "floor" ? 0.5 : Math.max(...sizes.map(([, h]) => h)) + 0.1, off = []; lines.forEach((l, n) => { const sum = l.reduce((t, i) => t + sizes[i][0], 0), gap = l.length > 1 ? (Math.min(most, Math.max(sum + 0.1 * (l.length - 1), long)) - sum) / (l.length - 1) : 0; let a = -(sum + gap * (l.length - 1)) / 2; for (const i of l) { off[i] = plus(plus([0, 0, 0], across, a + sizes[i][0] / 2), up, ((lines.length - 1) / 2 - n) * deep); a += sizes[i][0] + gap; } });
+  // All of them stay in the room together, so none of them moves over another one.
+  const fit = (axis, half, low, top) => { const ends = off.map((o, i) => [dot(o, axis) - half(i), dot(o, axis) + half(i)]), at = dot(point, axis); return clamp(at, low - Math.min(...ends.map((e) => e[0])), Math.max(low - Math.min(...ends.map((e) => e[0])), top - Math.max(...ends.map((e) => e[1])))) - at; };
+  const tall = on === "floor" ? [-room.depth / 2, room.depth / 2] : [0, room.height], mid = plus(plus(point, across, fit(across, (i) => sizes[i][0] / 2, -most / 2, most / 2)), up, on.startsWith("truss") ? 0 : fit(up, (i) => (on === "floor" ? 0 : sizes[i][1] / 2), ...tall));
+  return off.map((o) => stick(room, on, plus(mid, o)));
+}
+/** Do 2 of these panels cover each other? `list`: [the place, the size]. */
+export const covering = (on, list) => { const { across, up } = frameOf(on); return list.some(([p, [w, h]], i) => list.slice(0, i).some(([q, [v, k]]) => { const d = minus(p, q); return Math.abs(dot(d, across)) < (w + v) / 2 - 0.02 && Math.abs(dot(d, up)) < (on === "floor" ? 0.2 : (h + k) / 2 - 0.02); })); };
 /** How many of these points are on a fixture that is already there. */
 export const overlaps = (list, taken) => list.filter((p) => taken.some((q) => Math.hypot(...minus(p, q)) < 0.24)).length;
 /** A panel of this width, moved so far that its sides stay inside the room. */
@@ -59,7 +71,7 @@ export function arrange(room, list, taken) {
   const rows = (items, starts) => { let rest = items; for (const [on, p] of starts) { const most = Math.max(1, Math.floor((room.width * WIDE) / 0.42)), now = rest.slice(0, most); rest = rest.slice(most); const full = Math.min(room.width * 0.8, now.length * 1.4), step = now.length > 1 ? full / (now.length - 1) : 0; line(room, on, p, now.length, all, now.map((_, i) => [i * step - full / 2 + (now.length > 1 ? 0 : full / 2), 0, 0])).forEach((q, i) => put(now[i], q)); if (!rest.length) return; } line(room, "floor", [0, 0, 0], rest.length, all).forEach((q, i) => put(rest[i], q)); };
   const floors = Array.from({ length: Math.max(1, Math.floor(room.depth / 0.8)) }, (_, i) => ["floor", [0, 0, -d + 0.5 + i * 0.8]]), of = (kind) => list.filter((f) => f.where === kind);
   rows(of("truss"), [...room.trusses.map((t, i) => [`truss ${i}`, [0, t.y, t.z]]), ...floors]); rows(of("floor"), floors);
-  of("wall").forEach((f, i, a) => put(f, [((i + 0.5) / a.length - 0.5) * room.width * 0.9, Math.min(room.height * 0.55, room.height - f.size[1] / 2), -d])); of("front").forEach((f, i) => put(f, [0, 0, d * 0.8 - i * 0.4])); of("haze").forEach((f, i) => put(f, [-w + 0.4 + i * 0.7, 0, d * 0.55]));
+  of("wall").forEach((f, i, a) => put(f, [((i + 0.5) / a.length - 0.5) * room.width * 0.9, Math.min(room.height * 0.55, room.height - f.size[1] / 2), -d])); const front = of("front"); if (front.length) beside(room, "floor", front.map((f) => f.size), [0, 0, d * 0.8]).forEach((p, i) => put(front[i], p)); of("haze").forEach((f, i) => put(f, [-w + 0.4 + i * 0.7, 0, d * 0.55]));
   return out;
 }
 

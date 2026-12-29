@@ -3,7 +3,7 @@ import { createSignal, For, Show } from "solid-js";
 import { light, Choice, Slide } from "./parts.jsx";
 import { Canvas } from "./Picture.jsx";
 import { curve } from "./drawLight.js";
-import { canFx, css, FX, fxNow, fxOn, fxStart, headsOf, NO_FX } from "./model.js";
+import { canFx, css, FX, fxNow, fxOn, fxStart, headsOf, nameOf, NO_FX } from "./model.js";
 import { clock, fxOf, giveFx, giveScript, look, newGesture, s, set, show, targets, thing, whom } from "./store.js";
 import { FxPicture } from "./Fx.jsx";
 import { newFx } from "./fxrun.js";
@@ -40,12 +40,13 @@ function Large(p) {
 function Scripts() {
   const list = () => [...show.fx.map((x) => x.id), ...s.favourites.filter((x) => !x.includes("/"))], of = (id) => show.fx.find((x) => x.id === id)?.def ?? Object.assign(newFx(id), {}), made = new Map(), def = (id) => (show.fx.some((x) => x.id === id) ? of(id) : made.get(id) ?? made.set(id, ((fx) => (Object.assign(fx.layers[0].settings, SAMPLE[id]), fx))(of(id))).get(id)), runs = () => fxOf("Script")[0], on = (id) => runs() && (show.fx.some((x) => x.id === id) ? runs().of === id : !runs().of && runs().layers?.[0]?.script === id && fxOn(runs())), can = () => whom().some((f) => canFx(f, "Script"));
   return <section data-scripts><header><h4>Scripts</h4><button type="button" class="b-small" title="All scripts and shapes, with a large preview, layers and settings" onClick={() => look("fxLibrary")}>All FX…</button></header>
-    <div><For each={list()}>{(id) => <button type="button" class="b-shape" aria-pressed={!!on(id)} aria-disabled={!can()} onClick={() => { if (!can()) return; newGesture(); giveScript(on(id) ? null : def(id)); }}><FxPicture of={() => def(id)} moves={() => true} /><b>{def(id).shape}</b></button>}</For></div></section>;
+    <div><For each={list()}>{(id) => <button type="button" class="b-shape" data-item="" aria-pressed={!!on(id)} aria-disabled={!can()} onClick={() => { if (!can()) return; newGesture(); giveScript(on(id) ? null : def(id)); }}><FxPicture of={() => def(id)} moves={() => true} /><b>{def(id).shape}</b></button>}</For></div></section>;
 }
 /** `only`: 1 attribute, or "All". */
+const LACKS = { Position: "pan and tilt", Colour: "colour", Intensity: "dimmer", Script: "channel for an FX" };
 export function Shapes(p) {
-  const can = (g) => whom().some((f) => canFx(f, g));
+  const can = (g) => whom().some((f) => canFx(f, g)), why = (g) => (can(g) ? undefined : whom().length ? `${nameOf(whom())} has no ${LACKS[g]}` : "Select a group or a fixture first");
   return (<div class="b-pals b-shapes"><Show when={(p.only ?? "All") === "All"}><Scripts /></Show><For each={Object.keys(FX).filter((g) => (p.only ?? "All") === "All" || g === p.only)}>{(g) => { const fx = () => fxOf(g)[0], runs = () => (fxOn(fx()) ? fx() : null); return <section><header><h4>{g}</h4></header>
-    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-shape" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} onClick={() => { if (!can(g)) return; giveFx(g, fx()?.shape === shape ? null : { shape }); set("reveal", [`[data-fx="${g}"]`]); }}><Show when={shape !== NO_FX} fallback={<i class="b-picture b-no-fx" />}><Canvas moves={() => true} draw={(c, w, h) => draw(c, w, h, g, runs()?.shape === shape ? runs() : fxStart(g, shape), clock.beats)} /></Show><b>{shape}</b></button>}</For></div>
+    <div><For each={[...FX[g], NO_FX]}>{(shape) => <button type="button" class="b-shape" data-item="" aria-pressed={fx()?.shape === shape} data-below={fxOf(g)[1] ? "" : undefined} aria-disabled={!can(g)} title={why(g)} onClick={() => { if (!can(g)) return set("say", why(g)); giveFx(g, fx()?.shape === shape ? null : { shape }); set("reveal", [`[data-fx="${g}"]`]); }}><Show when={shape !== NO_FX} fallback={<i class="b-picture b-no-fx" />}><Canvas moves={() => true} draw={(c, w, h) => draw(c, w, h, g, runs()?.shape === shape ? runs() : fxStart(g, shape), clock.beats)} /></Show><b>{shape}</b></button>}</For></div>
     <Show when={runs()}><div class="b-fx-set" data-fx={g}><Large of={g} fx={runs} /><div><Show when={runs().shape === "Strobe"} fallback={<Choice label="Beats for 1 cycle" options={[1, 2, 4, 8, 16]} picked={runs().beats} onPick={(beats) => giveFx(g, { beats })} />}><Choice label="Flashes in 1 beat" options={[1, 2, 4, 8]} picked={1 / runs().beats} onPick={(n) => giveFx(g, { beats: 1 / n })} /></Show><Slide label="Size" value={Math.round(runs().size)} onChange={(size) => giveFx(g, { size })} /><Slide label="Spread" value={Math.round(runs().spread)} onChange={(spread) => giveFx(g, { spread })} /></div></div></Show></section>; }}</For></div>);
 }

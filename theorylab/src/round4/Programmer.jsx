@@ -1,7 +1,7 @@
 // The widgets of the Programmer: the selection, all channels in groups, the values that it keeps, palettes and FX.
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
-import { beat, brightOf, Choice, Edit, light, lightOf, Name, View } from "./parts.jsx";
+import { beat, brightOf, Choice, Edit, item, light, lightOf, Name, View } from "./parts.jsx";
 import { boardOf, choicesOf, colourOf, css, FX, GROUPS, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf } from "./model.js";
 import { Choices } from "./Choices.jsx";
 import { goboSrc } from "./beam.js";
@@ -19,7 +19,7 @@ export function Selection() {
       <Show when={show.fixtures.length}><input class="b-search" placeholder="Numbers: 1 to 4, 9" aria-label="Select fixtures by their numbers" onKeyDown={(e) => { if (e.key === "Enter") selectNumbers(e.currentTarget.value); if (e.key === "Enter" || e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} />
       <button type="button" onClick={() => step(-1)}>Previous</button><button type="button" onClick={() => step(1)}>Next</button></Show><button type="button" disabled={s.sel.length < 2 && !boardOn()} onClick={() => (boardOn() ? set("px", everySecond(boardOn())) : select(s.sel.filter((_, i) => i % 2 === 0)))}>Odd</button><button type="button" disabled={!show.fixtures.length} onClick={() => select(show.fixtures.filter((f) => !s.sel.includes(f.id)).map((f) => f.id))}>Invert</button></div></Show>}>
       <div class="b-whom"><h4>Groups</h4><div><Groups /></div>
-        <Show when={show.fixtures.length}><h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i {...(goboOf(f) ? { "data-gobo": "" } : {})} style={{ background: goboOf(f) ? `url("${goboOf(f)}") center / cover, ${lightOf(f.id)}` : lightOf(f.id) }} /><b><Name of={f.name} /></b><small>No. {f.no} · {isDeaf(f) ? "no output" : `${brightOf(f.id)}%`}</small></button>}</For></div></Show></div>
+        <Show when={show.fixtures.length}><h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" {...item(s.from === f.id && s.sel.includes(f.id) && !s.grp.length, undefined, (e) => pick(f.id, e))} aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i {...(goboOf(f) ? { "data-gobo": "" } : {})} style={{ background: goboOf(f) ? `url("${goboOf(f)}") center / cover, ${lightOf(f.id)}` : lightOf(f.id) }} /><b><Name of={f.name} /></b><small>No. {f.no} · {isDeaf(f) ? "no output" : `${brightOf(f.id)}%`}</small></button>}</For></div></Show></div>
     </View>
   );
 }
@@ -47,7 +47,7 @@ export function Channels() {
   const kindOf = (l) => (isTime(controlOf(l)?.name) ? "Other" : LETTERS[l[0]][1]), picks = (l) => (controlOf(l)?.how ?? "slider") !== "slider", nameOfKey = (l) => controlOf(l)?.name ?? LETTERS[l[0]][0];
   const mixing = () => has().some((l) => "rc".includes(l)), kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => kindOf(l) === g)));
   createEffect(() => { if (s.only !== "All" && list().length && !kinds().includes(s.only)) set("only", "All"); });
-  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onPointerDown={() => set("last", p.l)}><Fader label={nameOfKey(p.l)} most={100} value={now(p.l)} held={held(p.l)} says={Array.isArray(raw(p.l)) ? raw(p.l).join(" to ") : mixed(p.l) ? "mixed" : `${now(p.l)}`} onChange={(v) => slide(p.l, v)} /></div>;
+  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onFocusIn={() => set("last", p.l)} onPointerDown={() => set("last", p.l)}><Fader label={nameOfKey(p.l)} most={100} value={now(p.l)} held={held(p.l)} says={Array.isArray(raw(p.l)) ? raw(p.l).join(" to ") : mixed(p.l) ? "mixed" : `${now(p.l)}`} onChange={(v) => slide(p.l, v)} /></div>;
   // The place on the colour field follows the values, so it is right also after a palette or another selection.
   const [hue, setHue] = createSignal([0, 0]);
   const spot = createMemo(() => { const t = targets().find(([f]) => mixes(f)); if (!t) return [0, 0]; const [r, g, b] = colourOf(t[0], (l) => (l === "d" ? 100 : l[0] === "C" ? undefined : value(t[0], t[1], l))), top = Math.max(r, g, b), low = Math.min(r, g, b); if (top < 0.02 || top === low) return [hue()[0], 0]; const h = (top === r ? ((g - b) / (top - low) + 6) % 6 : top === g ? (b - r) / (top - low) + 2 : (r - g) / (top - low) + 4) / 6; return [Math.round(h * 100) % 100, Math.round(((top - low) / top) * 100)]; });

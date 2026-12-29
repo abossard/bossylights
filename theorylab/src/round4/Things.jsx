@@ -1,15 +1,16 @@
 // The Library: all that he can put somewhere. A press selects a thing, or puts it into the free place that he selected. A drag takes it, a double press or Enter puts it into the next free place. What takes it is a target, see things.js.
 import { batch, createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Choice, Field, paint, View } from "./parts.jsx";
+import { Choice, Field, item, paint, View } from "./parts.jsx";
+import { frame } from "./keys.js";
 import { Picture, Sign } from "./Picture.jsx";
-import { askGroup, askStack, groups, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, storeGroup } from "./store.js";
+import { askGroup, askStack, groups, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, stackOf, storeGroup } from "./store.js";
 import { addThing, canAdd, cuesOf, dragThing, found, heldSays, holdThing, KINDS, kindsNow, lame, mouse, partOf, pickMany, pickThing, same, heldWith } from "./things.js";
 import { goboSrc } from "./beam.js";
 
 /** What a thing looks like. */
 function Look(p) {
   const colour = () => p.of.kind === "palette" && show.palettes.find((x) => x.id === p.of.id)?.rgb;
-  return <Show when={p.of.kind !== "gobo"} fallback={<i class="b-picture b-gobo" title={p.of.picture?.[0] === "?" ? "No picture in the fixture file" : undefined} style={{ "background-image": s.gobos || p.of.picture?.[0] === "?" ? `url('${goboSrc(p.of.picture)}')` : "none" }} />}><Show when={!["control", "function", "fixture"].includes(p.of.kind)} fallback={<Sign of={p.of.kind === "fixture" ? "fixture" : p.of.id.startsWith("Layout ") ? "layout" : p.of.id} />}><Show when={!colour()} fallback={<i class="b-picture" style={{ background: paint([colour()]) }} />}><Picture cues={() => cuesOf(p.of)} cue={() => (p.of.kind === "stack" ? plays(p.of.id)?.cue : undefined)} moves={() => p.moves} /></Show></Show></Show>;
+  return <Show when={p.of.kind !== "gobo"} fallback={<i class="b-picture b-gobo" title={p.of.picture?.[0] === "?" ? "No picture in the fixture file" : undefined} style={{ "background-image": s.gobos || p.of.picture?.[0] === "?" ? `url('${goboSrc(p.of.picture)}')` : "none" }} />}><Show when={!["control", "function", "fixture"].includes(p.of.kind)} fallback={<Sign of={p.of.kind === "fixture" ? "fixture" : p.of.id.startsWith("Layout ") ? "layout" : p.of.id} />}><Show when={!colour()} fallback={<i class="b-picture" style={{ background: paint([colour()]) }} />}><Picture cues={() => cuesOf(p.of)} cue={() => (p.of.kind === "stack" ? plays(p.of.id)?.cue : undefined)} moves={() => p.moves} level={() => (p.of.kind === "stack" ? stackOf(p.of.id)?.level : 100)} /></Show></Show></Show>;
 }
 /** The thing in the hand of the mouse, and what happens when he lets go. */
 export const Carried = () => <Show when={s.held?.how === "thing"}><div class="b-carried" data-bad={s.held.plan?.why ? "" : undefined} style={{ left: `${mouse()[0]}px`, top: `${mouse()[1]}px` }}><Look of={s.held.thing} moves /><b>{s.held.thing.name}{heldWith(s.held.thing).length > 1 ? ` and ${heldWith(s.held.thing).length - 1} more` : ""}</b><small>{heldSays()}</small></div></Show>;
@@ -21,14 +22,15 @@ export function Things() {
     const of = () => list().find((x) => x.kind === p.kind && `${x.id}` === p.id) ?? { kind: p.kind, id: p.id, name: "", text: "" }, why = () => lame(of()), [over, setOver] = createSignal(false), [naming, setNaming] = createSignal(false);
     createEffect(() => { if (s.naming === `thing ${p.kind} ${p.id}` || (p.kind !== "stack" && s.naming === p.id)) { set("naming", null); setNaming(true); } });
     const down = (e) => { if (e.button || naming()) return; if (why()) return set("say", why()); const thing = { ...of() }, more = e.shiftKey || e.metaKey || e.ctrlKey; dragThing(e, () => thing, { press: () => (more ? pickMany(thing, e, list()) : pickThing(thing)) }); };
-    return (<div class="b-thing" role="button" tabindex="-1" aria-label={of().name} aria-pressed={same(s.picked, of()) || (s.picked && s.picks.some((x) => same(x, of())))} aria-disabled={why() ? "true" : undefined} data-thing={`${p.kind} ${p.id}`} data-on={p.kind === "stack" && plays(of().id) ? "" : undefined} title={why() || `${of().name}: drag it to its place, or double-click it`} onPointerDown={down} onDblClick={() => !why() && !naming() && addThing(true)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+    return (<div class="b-thing" role="button" {...item(same(s.picked, of()), (e) => (why() ? set({ picked: null, picks: [], say: why() }) : e.shiftKey ? pickMany({ ...of() }, e, list()) : set({ picked: { ...of() }, picks: [{ ...of() }], say: "" })))} aria-label={of().name} aria-pressed={same(s.picked, of()) || (s.picked && s.picks.some((x) => same(x, of())))} aria-disabled={why() ? "true" : undefined} data-thing={`${p.kind} ${p.id}`} data-on={p.kind === "stack" && plays(of().id) ? "" : undefined} title={why() || `${of().name}: drag it to its place, or double-click it`} onPointerDown={down} onDblClick={() => !why() && !naming() && addThing(true)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
       <Look of={of()} moves={over() || (p.kind === "stack" && !!plays(of().id))} /><span><Show when={naming()} fallback={<b>{of().name}</b>}><Field value={of().name} label="Name" onText={(t) => NAMES[p.kind](of().id, t)} onDone={() => setNaming(false)} /></Show><small>{why() || of().text}</small></span></div>);
   };
-  const enter = () => { const first = list().find((x) => !lame(x)); if (!first) return; if (list().some((x) => same(x, s.picked)) && !lame(s.picked)) addThing(false, true); else set({ picked: { ...first }, picks: [{ ...first }], say: "" }); };
+  /** Enter in the search selects the first thing that he can use, and the frame goes to it. The next Enter adds it. */
+  const enter = (e) => { const x = list().find((y) => !lame(y)); if (x) frame(document.querySelector(`[data-thing="${CSS.escape(`${x.kind} ${x.id}`)}"]`), e); };
   return (
     <View name="Library" flush reading={text() || one() !== "all" ? `${list().length}` : ""}>
       <div class="b-lib">
-        <div class="b-lib-top"><input ref={box} class="b-search" data-search-things placeholder="Search  ⌘K" aria-label="Search the Library" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") enter(); if (e.key === "Escape") { setText(""); e.currentTarget.blur(); } }} />
+        <div class="b-lib-top"><input ref={box} class="b-search" data-search-things placeholder="Search  ⌘K" aria-label="Search the Library" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") enter(e); if (e.key === "Escape") { setText(""); e.currentTarget.blur(); } }} />
           <Choice bare label="Kind" options={["all", ...kindsNow()]} says={(k) => KINDS[k] ?? "All"} picked={one()} onPick={setKind} />
           <label class="b-for"><span title="A palette, an FX, a group master and an XY pad are for this group">For the group</span><select aria-label="The group for palettes, FX and controls" onChange={(e) => set({ forWhom: e.currentTarget.value })}><For each={groups()}>{(g) => <option value={g.id} selected={s.forWhom === g.id}>{g.name}</option>}</For></select></label></div>
         <div class="b-scroll b-things"><For each={sections()}>{(k) => <section><header><h4>{KINDS[k]}</h4><Show when={k === "group" && !text()}><button type="button" class="b-small" title="With the selected fixtures, or with no fixtures yet" onClick={() => { storeGroup(); set("picked", null); }}>New group{s.sel.length > 1 ? ` of ${s.sel.length}` : ""}</button></Show></header>
@@ -39,12 +41,9 @@ export function Things() {
   );
 }
 const NAMES = { fx: (id, name) => renameFx(id.slice(7), name), stack: renameStack, palette: renamePalette, group: renameGroup };
-/** The arrow keys: the next thing of the Library that he can use, or the one before. With Shift, one more. */
-const step = (by, more) => () => { const list = found(text(), kind()).filter((x) => !lame(x)), i = list.findIndex((x) => same(x, s.picked)), x = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + by))]; if (!x) return; set({ picked: { ...x }, picks: more ? [...s.picks.filter((y) => !same(x, y)), { ...x }] : [{ ...x }], say: "", reveal: [`[data-thing="${CSS.escape(`${x.kind} ${x.id}`)}"]`] }); };
 const off = "Select a thing in the Library", own = () => s.picked && (s.picked.kind === "stack" || (s.picked.kind === "fx" && s.picked.id.startsWith("Stored/")) || s.picked.kind === "palette" || (s.picked.kind === "group" && s.picked.id !== "all"));
 const REMOVE = { fx: (id) => removeFx(id.slice(7)), stack: removeStack, palette: (id) => removePalette(show.palettes.find((p) => p.id === id)), group: removeGroup };
 export const thingActions = {
-  keys: { ArrowDown: step(1), ArrowUp: step(-1), "⇧ArrowDown": step(1, true), "⇧ArrowUp": step(-1, true) },
   what: () => (s.picked && s.picks.length > 1 ? `${s.picks.length} things` : s.picked?.name ?? "Library"),
   list: () => { const x = s.picked, none = !x ? off : lame(x) || undefined; return [
     { name: "Add", key: "Enter", keyName: "⏎", wide: 1.4, main: true, off: none ?? (canAdd() ? undefined : "No widget in this layout takes it"), run: () => addThing(false, true) },

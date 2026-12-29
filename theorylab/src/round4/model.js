@@ -138,6 +138,17 @@ const withDimmer = (l) => (!l.includes("d") && l.some((x) => "rcu".includes(x)) 
 export const headsOf = (f) => (f.group ? f.board[0] * f.board[1] : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
 export const boardOf = (f) => (f.group ? f.board : f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
 
+/** What a lamp does for the light, and the channels that do it. A lamp that mixes a colour needs no dimmer: the desk dims its colours. */
+const WORK = [["dimmer", (l) => /[drcu]/.test(l)], ["colour", (l) => /[rcC]/.test(l)], ["colour mixing", (l) => /[rc]/.test(l)], ["pan and tilt", (l) => /P.*T|T.*P/.test(l)], ["gobo", (l) => l.includes("G")], ["strobe", (l) => l.includes("s")], ["zoom", (l) => l.includes("z")]];
+const does = (mode) => WORK.filter(([, can]) => can(mode.letters)).map(([name]) => name);
+/** The mode for a lamp when he did not select one: it can do the most of its work. The first things of WORK count more. */
+export const usualMode = (t) => { const worth = (m) => WORK.reduce((n, [, can], i) => n + (can(m.letters) ? 2 ** (WORK.length - i) : 0), 0), most = Math.max(...t.modes.map(worth)); return t.modes.findLast((m) => worth(m) === most); };
+/** What this mode has not, in words, when another mode of the type has it: "This mode has no colour. Direct (9) has it." */
+export function lessIn(t, name) {
+  const mode = t.modes.find((m) => m.name === name), best = usualMode(t); if (!mode) return ""; const has = does(mode), less = does(best).filter((x) => !has.includes(x) && !(x === "colour mixing" && !has.includes("colour")));
+  return less.length ? `This mode has no ${less.length > 1 ? `${less.slice(0, -1).join(", ")} and no ${less.at(-1)}` : less[0]}. ${best.name} (${best.letters.length}) has ${less.length > 1 ? "them" : "it"}.` : "";
+}
+
 // ---- controls: each wheel, prism, rotation, shutter and program channel has 1 of its own, with the key G, G2 and so on. The other letters have 1 control for all channels
 /** Is this key of the values a channel, and not an FX or the mark of a palette? */
 export const isLetter = (l) => l[0] in LETTERS;
@@ -266,16 +277,18 @@ export function valuesFor(f, [r, g, b]) {
 
 // ---- FX: a value as each other one, with a sign before the name of its attribute
 export { FX, fxNow, hsv };
+/** The channels that a fixture has. A group keeps values for all kinds of fixtures, and has what its fixtures of now have. */
+export const has = (f) => f.shows ?? lettersOf(f), paints = (f) => has(f).some((l) => "rcC".includes(l[0]));
 /** The FX that stops the FX of the buttons below it. It is a value, so a cue can have it. */
 export const NO_FX = "No FX", fxOn = (fx) => !!fx && fx.shape !== NO_FX;
-export const canFx = (f, g) => (g === "Script" ? Object.keys(DRIVES).some((d) => canDrive(f, d)) || lettersOf(f).includes("P") : g === "Position" ? lettersOf(f).includes("P") : g === "Colour" ? mixes(f) : lettersOf(f).includes("d") || hasColour(f));
+export const canFx = (f, g) => (g === "Script" ? Object.keys(DRIVES).some((d) => canDrive(f, d)) || has(f).includes("P") : g === "Position" ? has(f).includes("P") : g === "Colour" ? has(f).some((l) => "rc".includes(l)) : has(f).includes("d") || paints(f));
 /** An FX as it starts. A strobe flashes 4 times in each beat, all heads together. */
 export const fxStart = (g, shape) => ({ shape, beats: shape === "Strobe" ? 0.25 : g === "Intensity" ? 4 : 8, size: 100, spread: shape === "Strobe" ? 0 : 100, i: 0, of: 1 });
 /** What an FX with layers can move, and the letter of the channel. It is the value "!Script". Colour goes to each fixture in its own way: red, green and blue, cyan, magenta and yellow, or the nearest slot of a wheel. */
 export const DRIVES = { Colour: "", White: "w", Amber: "a", UV: "u", Lime: "l", Dimmer: "d", Strobe: "s", Zoom: "z", Focus: "f", Iris: "i" };
 /** The channels that give a colour of their own to the picture. The others show as a bar. */
 export const TINTS = { White: [1, 0.95, 0.85], Amber: [1, 0.6, 0], UV: [0.35, 0.15, 1], Lime: [0.7, 1, 0] };
-export const canDrive = (f, name) => (name === "Colour" ? hasColour(f) : (f.shows ?? lettersOf(f)).includes(DRIVES[name]) || (name === "UV" && isUv(f)));
+export const canDrive = (f, name) => (name === "Colour" ? paints(f) : has(f).includes(DRIVES[name]) || (name === "UV" && isUv(f)));
 /** Does this FX with layers do something on this fixture? */
 export const fits = (f, { drives, layers }) => drives.some((d) => canDrive(f, d)) || (lettersOf(f).includes("P") && layers.some((x) => x.on && x.script.startsWith("Position/")));
 /** What the point `rgb` (0 to 1) of the picture gives to a fixture: { colour, get(letter): a percent or undefined, white(letter): the channels of the colour for the output }. */

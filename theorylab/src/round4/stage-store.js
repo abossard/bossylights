@@ -2,7 +2,7 @@
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { produce } from "solid-js/store";
 import { boardOf, headsOf, kindOf, lettersOf, nameOf, repaint } from "./model.js";
-import { arrange, dot, faceFor, frameOf, inRoom, line, overlaps, minus, onOf, panelSize, pivot, plus, pointOf, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
+import { arrange, beside, covering, dot, faceFor, frameOf, inRoom, line, overlaps, minus, onOf, panelSize, pivot, plus, pointOf, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
 import { heldOver } from "./things.js";
 import { bodies, change, give, s, set, show, storePalette, thing, whom } from "./store.js";
 
@@ -19,6 +19,7 @@ export const [aimed, setAimed] = createSignal(null);
 /** The place in the show of each thing that stands on the stage. */
 const spots = createRoot(() => createMemo(() => new Map([...show.fixtures, ...show.groups.filter((g) => !g.ids.length)].filter((x) => x.spot).map((x) => [x.id, [...x.spot]]))));
 const sizeOf = (f) => (f.panel || f.wall ? panelSize(room(), boardOf(f), (f.group ? show.groups.find((g) => g.id === f.id) : f)?.wide) : [0.3, 0.3]);
+const isFlat = (f) => !!f.panel || !!f.wall, flats = (ids) => ids.length > 0 && ids.every((id) => isFlat(thing(id)));
 const TRUSS = ["Moving head", "Effect", "Laser", "Strobe"];
 const whereOf = (f) => (f.panel || f.wall ? (boardOf(f)[0] / boardOf(f)[1] > 12 ? "front" : "wall") : kindOf(f) === "Haze" ? "haze" : TRUSS.includes(kindOf(f)) || (f.group && f.stand?.kind !== "Wash") ? "truss" : "floor");
 const parts = (list) => list.map((f) => ({ id: f.id, where: whereOf(f), size: sizeOf(f) }));
@@ -49,22 +50,28 @@ const names = (ids) => nameOf(ids.map(thing));
 /** Where these things go when he lets go over `target`: in their old order when they come from 1 carrier, else side by side. */
 export function landing(ids, target) {
   const old = ids.map(placeOf), same = old.every(Boolean) && old.every((x) => x.on.split(" ")[0] === old[0].on.split(" ")[0]), like = same && frameOf(old[0].on).across.join() === frameOf(target.on).across.join(), first = old[0];
+  // Panels stand beside each other, each with its own width.
+  if (ids.length > 1 && flats(ids) && !(like && !covering(old[0].on, old.map((x) => [x.at, x.size])))) { const at = beside(room(), target.on, ids.map((id) => sizeOf(thing(id))), target.point); return new Map(ids.map((id, i) => [id, at[i]])); }
   const list = line(room(), target.on, target.point, ids.length, ids.length === 1 && thing(ids[0]).panel ? [] : taken(ids), like ? old.map((x) => minus(x.at, first.at)) : undefined); return new Map(ids.map((id, i) => [id, list[i]]));
 }
 /** Gives a place to these, or to all that have none. */
 export function placeAll(list = waiting()) { if (!list.length) return; const ids = list.map((f) => f.id); store(`Place ${names(ids)}`, arrange(room(), parts(list), taken(ids))); }
 export const clearPlace = () => { const ids = chosenThings().map((f) => f.id); change(`Remove ${names(ids)} from the stage`, (d) => { for (const x of [...d.fixtures, ...d.groups]) if (ids.includes(x.id)) delete x.spot; }); };
 /** Another carrier: they go there side by side, in their order. */
-export const moveTo = (ids, on) => { const at = ids.map(placeOf).filter(Boolean).map((x) => x.at), middle = at.length ? at.reduce((a, b) => plus(a, b)).map((x) => x / at.length) : [0, 0, 0], y = on.startsWith("truss") || on === "floor" ? 0 : middle[1] > 0.3 ? middle[1] : room().height * 0.6; store(`Place ${names(ids)}`, new Map(line(room(), on, stick(room(), on, [middle[0], y, middle[2]]), ids.length, taken(ids)).map((p, i) => [ids[i], p]))); };
+export const moveTo = (ids, on) => { if (ids.every((id) => placeOf(id)?.on === on)) return; const at = ids.map(placeOf).filter(Boolean).map((x) => x.at), middle = at.length ? at.reduce((a, b) => plus(a, b)).map((x) => x / at.length) : [0, 0, 0], y = on.startsWith("truss") || on === "floor" ? 0 : middle[1] > 0.3 ? middle[1] : room().height * 0.6; const point = stick(room(), on, [middle[0], y, middle[2]]); store(`Place ${names(ids)}`, flats(ids) ? landing(ids, { on, point }) : new Map(line(room(), on, point, ids.length, taken(ids)).map((p, i) => [ids[i], p]))); };
 /** 1 number of the place in m, for all of them: 0 across, 1 up, 2 deep, as the room has it. */
 export const setPoint = (ids, i, v) => store("Change the place", new Map(ids.map(placeOf).filter(Boolean).map((x) => { const p = [...x.at]; p[i] = v; return [x.f.id, p]; })));
-/** The same distance between them, from the first to the last. */
+/** The things of the same sort that are where these are: panels with panels, and lamps with lamps. */
+export const mates = (ids) => { const on = placeOf(ids[0])?.on, flat = flats(ids); return placed().filter((x) => x.on === on && x.f.id !== "all" && isFlat(x.f) === flat); };
+/** The same distance between them, from the first to the last. `full`: all that are there, over the full length. */
 export function spaceEvenly(ids, full) {
-  const r = room(), on0 = placeOf(ids[0]).on; if (full) ids = placed().filter((x) => x.on === on0 && x.f.id !== "all" && !x.f.panel && !x.f.wall).map((x) => x.f.id); const list = ids.map(placeOf).filter(Boolean), { across } = frameOf(list[0].on), by = [...list].sort((a, b) => dot(a.at, across) - dot(b.at, across)), long = (across[0] ? r.width : r.depth) * 0.42, a = full ? -long : dot(by[0].at, across), b = full ? long : dot(by.at(-1).at, across), points = new Map(by.map((x, i) => [x.f.id, plus(x.at, across, a + ((b - a) * i) / (by.length - 1) - dot(x.at, across))]));
-  if (by.every((x) => Math.hypot(...minus(points.get(x.f.id), x.at)) < 0.01)) return set("say", "They already have the same distance"); store("Space evenly", points);
+  const r = room(), flat = flats(ids), list = full ? mates(ids) : ids.map(placeOf).filter((x) => x && isFlat(x.f) === flat); if (list.length < 2) return set("say", "Select 2 or more fixtures of the same sort");
+  const on = list[0].on, { across } = frameOf(on), wide = (x) => (flat ? x.size[0] : 0), way = (x) => dot(x.at, across), by = [...list].sort((a, b) => way(a) - way(b)), long = (across[0] ? r.width : r.depth) * (flat ? 0.96 : 0.84), a = full ? -long / 2 : way(by[0]) - wide(by[0]) / 2, b = full ? long / 2 : way(by.at(-1)) + wide(by.at(-1)) / 2;
+  const at = flat ? beside(r, on, by.map((x) => x.size), plus(by[0].at, across, (a + b) / 2 - way(by[0])), b - a) : by.map((x, i) => plus(x.at, across, a + ((b - a) * i) / (by.length - 1) - way(x)));
+  if (by.every((x, i) => Math.hypot(...minus(at[i], x.at)) < 0.01)) return set("say", "They already have the same distance"); store("Space evenly", new Map(by.map((x, i) => [x.f.id, at[i]])));
 }
 export const setFace = (ids, part) => change("Change the direction", (d) => { for (const f of d.fixtures) if (ids.includes(f.id)) { f.face = [...(f.face ?? faceFor(placeOf(f.id)?.on ?? "floor"))]; f.face[part[0]] = part[1]; } });
-export const setPanel = (id, i, v) => change("Change the size", (d) => { const x = [...d.fixtures, ...d.groups].find((y) => y.id === id); x.wide = [...sizeOf(thing(id))]; x.wide[i] = v; });
+export const setPanel = (ids, i, v) => { const old = new Map(ids.map((id) => [id, [...sizeOf(thing(id))]])); change("Change the size", (d) => { for (const x of [...d.fixtures, ...d.groups]) if (old.has(x.id)) { x.wide = old.get(x.id); x.wide[i] = v; } }); };
 /** The room. What hangs on a truss goes with it. */
 export function changeRoom(part) { const on = placed().filter((x) => x.f.id !== "all").map((x) => [x.f.id, x.on, x.at]); change("Change the room", (d) => { const r = { ...JSON.parse(JSON.stringify(d.room)), ...part }; for (const t of r.trusses) { t.y = Math.min(t.y, r.height); t.z = Math.max(-r.depth / 2, Math.min(r.depth / 2, t.z)); } d.room = r; for (const x of [...d.fixtures, ...d.groups]) { const old = on.find(([id]) => id === x.id); if (old) x.spot = spotOf(r, old[1] === "floor" ? [side(old[2][0], r.width), old[2][1], side(old[2][2], r.depth)] : stick(r, old[1], old[2])); } }); lookAgain("Change the room"); }
 const side = (x, long) => Math.max(-long / 2, Math.min(long / 2, x));
