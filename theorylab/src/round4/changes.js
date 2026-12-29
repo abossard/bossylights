@@ -49,7 +49,7 @@ export function resize(v, id, old, first, was, now) { const from = old && copy(p
 const put = (list, all, id) => { const n = all.findIndex((x) => x.id === id), before = all.slice(0, n).findLast((x) => get(list, x.id)), x = copy(all[n]); list.splice(before ? list.findIndex((y) => y.id === before.id) + 1 : 0, 0, x); return x; };
 /** Show `b` with these severe changes taken back to show `a`, and all other work as it is: { show, why: the reason when it cannot be done }. `thing(id)`: a fixture or a group of now. */
 export function restore(b, a, list, thing) {
-  const out = copy(b), of = (kind) => list.filter((x) => x.kind === kind).map((x) => x.id), was = valuesOf(a), cues = () => out.stacks.flatMap((x) => x.cues); let why = "";
+  const out = copy(b), of = (kind) => list.filter((x) => x.kind === kind).map((x) => x.id), was = valuesOf(a), cues = () => out.stacks.flatMap((x) => x.cues), who = (id) => thing(id) ?? get(out.fixtures, id) ?? { id, group: true, letters: Object.keys(LETTERS) }; let why = "";
   for (const id of of("Fixture")) {
     const f = get(a.fixtures, id), g = get(out.fixtures, id);
     if (g) { const [x, y] = [boardOf(f), boardOf(g)]; if (g.name === f.name.replace(typeName(f), typeName(g))) g.name = f.name; for (const l of ["at", "type", "mode", "panel"]) if (f[l] === undefined) delete g[l]; else g[l] = copy(f[l]); if (x.join() !== y.join()) for (const c of cues()) resize(c.values, id, was.get(c.id), x, y, x); continue; }
@@ -60,11 +60,11 @@ export function restore(b, a, list, thing) {
   for (const id of of("Group")) {
     const g = put(out.groups, a.groups, id), all = [...g.ids], ways = [a, b].flatMap((d) => [all, all.filter((x) => get(b.fixtures, x))].map((ids) => ids.map((x) => get(d.fixtures, x)).filter(Boolean))); g.ids = all.filter((x) => get(out.fixtures, x));
     // The values went to the fixtures. They come back to the group in each cue in which these fixtures still have them.
-    for (const c of cues()) { const old = was.get(c.id); if (!old || !Object.keys(part(old, [id])).length) continue; const did = ways.map((lamps) => { const v = copy(part(old, [id, ...all])); ungroup(v, id, lamps); return v; }); if (all.every((n) => !get(b.fixtures, n) || did.some((v) => flat(part(v, [n])) === flat(part(c.values, [n]))))) swap(c.values, old, [id, ...all]); }
+    for (const c of cues()) { const old = was.get(c.id); if (!old || !Object.keys(part(old, [id])).length) continue; const did = ways.map((lamps) => { const v = copy(part(old, [id, ...all])); for (const p of b.palettes) repaint(v, p, who); ungroup(v, id, lamps); return v; }); if (all.every((n) => !get(b.fixtures, n) || did.some((v) => flat(part(v, [n])) === flat(part(c.values, [n]))))) swap(c.values, old, [id, ...all]); }
   }
   for (const id of of("Palette")) { const p = get(a.palettes, id), q = get(out.palettes, id) ?? put(out.palettes, a.palettes, id); Object.assign(q, copy(values(p))); }
   // A palette with new values also gives them to what came back.
-  for (const p of out.palettes) if (of("Palette").includes(p.id) || [a, b].some((d) => { const q = get(d.palettes, p.id); return q && flat(values(q)) !== flat(values(p)); })) for (const c of cues()) repaint(c.values, p, (id) => thing(id) ?? get(out.fixtures, id) ?? { id, group: true, letters: Object.keys(LETTERS) });
+  for (const p of out.palettes) if (of("Palette").includes(p.id) || [a, b].some((d) => { const q = get(d.palettes, p.id); return q && flat(values(q)) !== flat(values(p)); })) for (const c of cues()) repaint(c.values, p, who);
   for (const id of of("Cue stack")) { const { page, n, c } = cellOf(a, id), cells = out.pages[page].cells; if (cells[n]) why ||= `Cell ${page + 1}/${n + 1} is not free: ${get(out.stacks, cells[n].stack).name}`; else { put(out.stacks, a.stacks, id); cells[n] = copy(c); } }
   for (const id of of("Output")) put(out.outputs, a.outputs, id);
   for (const u of of("Universe")) for (const o of out.outputs) { const had = get(a.outputs, o.id)?.unis.includes(u); if (had && !o.unis.includes(u)) o.unis = o.kind === "DMX USB Pro" ? [u] : [...o.unis, u].sort((x, y) => x - y); else if (!had) o.unis = o.unis.filter((x) => x !== u); }
