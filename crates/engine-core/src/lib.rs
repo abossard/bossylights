@@ -995,6 +995,17 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { stack: u16 },
+    /// Add a cue stack with 1 cue, which has no light yet, and put its button on `cell` of `page`,
+    /// a free cell. An empty `name` gives it the name that `Record` gives.
+    AddStack {
+        page: u16,
+        cell: GridCell,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// Add a cue after the cue `cue` of the cue stack `stack`, counted from 1, with its light, its
+    /// times and its note. A play of the cue stack goes on with the cue that it shows.
+    AddCue { stack: u16, cue: u16 },
     /// Take the cue `cue` out of the cue stack `stack`, counted from 1 (CUE-REMOVE). The cues
     /// after it move up and keep their times and notes. A play of the cue stack that shows it
     /// goes to the next cue, after the last cue to Cue 1, with the Fade in of that cue. Refused
@@ -1530,6 +1541,8 @@ impl Command {
             | Self::Undo
             | Self::KeepLayout(_)
             | Self::ReferCue { .. }
+            | Self::AddStack { .. }
+            | Self::AddCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
             | Self::SetPageSize { .. }

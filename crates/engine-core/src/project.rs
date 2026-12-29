@@ -500,6 +500,8 @@ impl Project {
                     | Command::UpdateCue { .. }
                     | Command::UpdateCueChannels { .. }
                     | Command::ReferCue { .. }
+                    | Command::AddStack { .. }
+                    | Command::AddCue { .. }
                     | Command::MoveButton { .. }
                     | Command::SetButtonSize { .. }
                     | Command::SetPageSize { .. }

@@ -1128,6 +1128,18 @@ impl Base {
                 cue,
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             }),
+            Command::AddStack { page, cell, name } => {
+                let cue = Cue::new(&[]).ok_or(Refusal::NotACommand)?;
+                let place = Some((page, cell));
+                let (show, _) = self.show.with_stack(cue, &name, place, &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                Edit::from(show).into()
+            }
+            Command::AddCue { stack, cue } => {
+                let (show, moved) = self.show.copy_cue((stack, cue), &self.patch)?;
+                self.patch.fits_cues(show.rows())?;
+                Edit::moving(show, moved).into()
+            }
             Command::ReferCue { stack, to } => {
                 let show = self.show.refer(stack, to, &self.patch)?;
                 self.patch.fits_cues(show.rows())?;
@@ -3614,27 +3626,7 @@ impl Sender {
     /// so the output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let stack = (1..=u16::MAX)
-            .find(|stack| self.show.get(*stack).is_none())
-            .ok_or(Refusal::TooManyCues {
-                most: engine_core::CUES as u16,
-            })?;
-        let (page, cell) = self.show.free_cell().ok_or(Refusal::CellTaken)?;
-        let name = self.show.new_name(stack)?;
-        let show = self
-            .show
-            .put(SavedCue { stack, name, cue }, &self.patch)?
-            .place(Button {
-                stack,
-                page,
-                cell,
-                columns: 1,
-                rows: 1,
-                press: Press::Hybrid,
-                held: HeldPress::AtOnce,
-                playback: Playback::Button,
-                start: When::Now,
-            })?;
+        let (show, stack) = (self.show).with_stack(cue, &Text::default(), None, &self.patch)?;
         self.patch.fits_cues(show.rows())?;
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.

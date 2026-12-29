@@ -1182,6 +1182,65 @@ impl Show {
         Ok(next)
     }
 
+    /// The show with a new cue stack of `cue` at the first free number, and this number. Its button is
+    /// on the cell of `place`, else on the first free one. An empty `name` gives it a name of its own.
+    pub fn with_stack(
+        &self,
+        cue: Cue,
+        name: &Text,
+        place: Option<(u16, GridCell)>,
+        patch: &Patch,
+    ) -> Result<(Self, u16), Refusal> {
+        let stack = (1..=u16::MAX)
+            .find(|stack| self.get(*stack).is_none())
+            .ok_or(Refusal::TooManyCues {
+                most: u16::try_from(CUES).unwrap_or(u16::MAX),
+            })?;
+        let (page, cell) = place
+            .or_else(|| self.free_cell())
+            .ok_or(Refusal::CellTaken)?;
+        let named = name.trimmed();
+        let own = !named.as_str().is_empty();
+        let name = self.new_name(stack)?;
+        let show = self.put(SavedCue { stack, name, cue }, patch)?;
+        let show = if own {
+            show.with_name(stack, named)?
+        } else {
+            show
+        };
+        let show = show.place(Button {
+            stack,
+            page,
+            cell,
+            columns: 1,
+            rows: 1,
+            press: Press::Hybrid,
+            held: HeldPress::AtOnce,
+            playback: Playback::Button,
+            start: When::Now,
+        })?;
+        Ok((show, stack))
+    }
+
+    /// The show with a copy of the cue `cue` of the cue stack `stack` after it, and the change for the
+    /// plays.
+    pub fn copy_cue(
+        &self,
+        (stack, cue): (u16, u16),
+        patch: &Patch,
+    ) -> Result<(Self, CueMove), Refusal> {
+        let mut rows = self.cue_stack(stack)?.to_vec();
+        Self::room(self.rows().count())?;
+        let to = usize::from(cue);
+        let copy = to.checked_sub(1).and_then(|at| rows.get(at)).copied();
+        rows.insert(to, copy.ok_or(Refusal::NoSuchStack)?);
+        let moved = CueMove {
+            to: Some(to),
+            ..CueMove::in_place(stack)
+        };
+        Ok((self.replace(stack, rows.into(), patch)?, moved))
+    }
+
     /// The show with `cue` after the last cue of the cue stack `stack` (A 49). Refused for a
     /// cue stack that is not saved, and when the show holds [`CUES`] rows (A 51).
     pub fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
