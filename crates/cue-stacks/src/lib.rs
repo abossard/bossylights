@@ -506,13 +506,9 @@ impl Show {
         let mut next = self.without(&gone)?;
         next.pages = pages;
         next.controls.retain(|control| control.page != page);
-        next.unmap(&[MappingAction::Page { page }]);
-        let mapped = next.mappings.iter_mut().filter_map(|mapping| {
-            let MappingAction::Page { page } = &mut mapping.action else {
-                return None;
-            };
-            Some(page)
-        });
+        (next.mappings).retain_mut(|mapping| mapping.action.page().is_none_or(|on| *on != page));
+        let mapped = next.mappings.iter_mut();
+        let mapped = mapped.filter_map(|mapping| mapping.action.page());
         let places = (next.buttons.values_mut().map(|button| &mut button.page))
             .chain(next.controls.iter_mut().map(|control| &mut control.page))
             .chain(mapped);
@@ -1078,6 +1074,12 @@ impl Show {
             }
             MappingAction::Page { page } => {
                 self.pages.size(page)?;
+            }
+            MappingAction::Cell { page, cell } => {
+                let PageSize(columns, rows) = self.pages.size(page)?;
+                if !(1..=columns).contains(&cell.0) || !(1..=rows).contains(&cell.1) {
+                    return Err(Refusal::OutsideGrid);
+                }
             }
             MappingAction::Stack { stack } | MappingAction::Level(Level::Stack { stack }) => {
                 self.cue_stack(stack)?;

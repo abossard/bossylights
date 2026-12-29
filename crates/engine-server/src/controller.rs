@@ -181,9 +181,10 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                         api.place.send_modify(|place| place.name = name);
                     }
                     Event::Input { control, input, message } => if let Some(plugged) = &mut plugged {
-                        trace.heard(arrived, control, &plugged.profile, message);
+                        trace.heard(arrived, Some((control, &plugged.profile)), message);
                         plugged.input(&api, &mut trace, arrived, control, input).await;
                     },
+                    Event::Unknown { message } => trace.heard(arrived, None, message),
                     Event::Unplugged => if let Some(gone) = plugged.take() {
                         api.let_go(gone.hand).await;
                         api.place.send_modify(|place| place.name = None);
@@ -225,10 +226,11 @@ enum Line {
         /// The engine time when it arrived, in ns. A press that it gives has the same time.
         at: u64,
         message: [u8; 3],
-        control: String,
+        /// `None` for a message that no control of the profile sends.
+        control: Option<String>,
         /// The place of the control in the profile.
         #[serde(skip)]
-        place: usize,
+        place: Option<usize>,
         commands: Vec<Command>,
         /// The number of the first command that the engine got ([`press`]).
         #[serde(skip)]
@@ -293,14 +295,14 @@ impl Trace {
         !self.lines.is_empty()
     }
 
-    /// The control `place` of `profile` sent `message`, and it came at `arrived`.
-    fn heard(&mut self, arrived: Duration, place: usize, profile: &Profile, message: [u8; 3]) {
+    /// The control `from`, its place in its profile, sent `message`, and it came at `arrived`.
+    fn heard(&mut self, arrived: Duration, from: Option<(usize, &Profile)>, message: [u8; 3]) {
         if self.runs() {
             self.lines.push_back(Line::MidiIn {
                 at: u64::try_from(arrived.as_nanos()).unwrap_or(u64::MAX),
                 message,
-                control: profile.controls[place].name.clone(),
-                place,
+                control: from.map(|(place, profile)| profile.controls[place].name.clone()),
+                place: from.map(|(place, _)| place),
                 commands: Vec::new(),
                 sent: None,
                 frame: None,
@@ -318,7 +320,7 @@ impl Trace {
                 sent,
                 ..
             } = line
-                && *place == from
+                && *place == Some(from)
             {
                 commands.push(command);
                 *sent = sent.or(number);
@@ -820,7 +822,8 @@ impl Plugged {
                 }
                 None
             }
-            MappingAction::Level(_) => None,
+            // a face has what is in the cell
+            MappingAction::Cell { .. } | MappingAction::Level(_) => None,
         };
         if let Some(command) = command {
             self.command(api, trace, at, command, picture.show_id, arrived)
@@ -848,6 +851,7 @@ impl Plugged {
             MappingAction::TapTempo
             | MappingAction::Layout { .. }
             | MappingAction::Page { .. }
+            | MappingAction::Cell { .. }
             | MappingAction::Level(_) => return,
         };
         if let Some(command) = command {
@@ -1090,7 +1094,11 @@ fn faces(profile: &Profile, picture: &Picture, place: &Place, shift: bool) -> Ve
         let mapping = with_shift.or_else(without);
         let own =
             (programs.as_ref()).map_or_else(|| default(control), |programs| programs(control));
-        let does = mapping.map_or(own, |each| Some(Does::Act(each.action)))?;
+        let does = match mapping.map(|each| each.action) {
+            Some(MappingAction::Cell { page, cell: at }) => cell(picture, page, at),
+            Some(action) => Some(Does::Act(action)),
+            None => own,
+        }?;
         let blackout = does == Does::Act(MappingAction::Blackout);
         let press = mapping.and_then(|each| each.press);
         let colour = mapping.and_then(|each| each.colour).map(bytes);
@@ -1255,7 +1263,9 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
         Does::Act(MappingAction::Blackout) => state.blackout,
-        Does::Act(MappingAction::Level(_)) | Does::Move(_) => return None,
+        Does::Act(MappingAction::Level(_) | MappingAction::Cell { .. }) | Does::Move(_) => {
+            return None;
+        }
         Does::Select(select) => place.programmer.has(select),
         Does::Record => picture.holds_value(),
         Does::Paint(_) => place.programmer.selects(),

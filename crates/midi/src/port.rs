@@ -35,6 +35,8 @@ pub enum Event {
         input: Input,
         message: [u8; 3],
     },
+    /// The controller sent `message`, and no control of the profile sends it.
+    Unknown { message: [u8; 3] },
     /// The cable went.
     Unplugged,
 }
@@ -157,13 +159,14 @@ fn own(folder: &Path, profiles: &mut [Profile]) {
 fn hear(profile: &Profile, stream: &mut Stream, bytes: &[u8], tell: &Tell, work: &Work) {
     let begun = Instant::now();
     for message in bytes.iter().filter_map(|byte| stream.next(*byte)) {
-        if let Some((control, input)) = profile.input(message) {
-            tell(Event::Input {
+        tell(match profile.input(message) {
+            Some((control, input)) => Event::Input {
                 control,
                 input,
                 message,
-            });
-        }
+            },
+            None => Event::Unknown { message },
+        });
     }
     let time = begun.elapsed();
     work.times().count(time);

@@ -14,7 +14,7 @@ export const learnedOf = (text: string): MappingAction => JSON.parse(text) as Ma
 export const isLevel = (action: MappingAction): boolean => typeof action === "object" && "Level" in action;
 
 /** Whether a press on the function can be Hybrid, Toggle or Flash. A layout, a page and Tap do one thing at each press. */
-export const hasPress = (action: MappingAction): boolean => action === "Blackout" || (typeof action === "object" && "Stack" in action);
+export const hasPress = (action: MappingAction): boolean => action === "Blackout" || (typeof action === "object" && ("Stack" in action || "Cell" in action));
 
 /** The control of a mapping, and whether it is the one with Shift. Two mappings never have the same. */
 export const controlOf = (mapping: Mapping): string => JSON.stringify([mapping.profile, mapping.control, mapping.shift]);
@@ -34,6 +34,7 @@ export function actionName(action: MappingAction, { cues, pages }: Names): strin
   if (action === "TapTempo") return "Tap";
   if ("Layout" in action) return action.Layout.name;
   if ("Page" in action) return pageNames(pages)[action.Page.page - 1] ?? "";
+  if ("Cell" in action) return `${pageNames(pages)[action.Cell.page - 1] ?? ""}, column ${action.Cell.cell[0]}, row ${action.Cell.cell[1]}`;
   const of = "Level" in action ? action.Level : action;
   if (of === "GrandMaster") return "Grand Master";
   if ("GroupMaster" in of) return masterName(of.GroupMaster.group);

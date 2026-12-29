@@ -3,8 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, Light, LightRun,
-    NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
+    ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, GridCell, Light,
+    LightRun, NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -2283,6 +2283,12 @@ pub enum MappingAction {
         #[serde(alias = "look")] // its key in a show file
         stack: u16,
     },
+    /// A press on what is in this cell of a page of Execute, counted from 1, also when the cell is
+    /// empty now or has another button later.
+    Cell {
+        page: u16,
+        cell: GridCell,
+    },
     Blackout,
     TapTempo,
     /// Sets this level. A fader has only this, and a key or a pad has only the others.
@@ -2290,6 +2296,18 @@ pub enum MappingAction {
 }
 
 impl MappingAction {
+    /// The page that it names.
+    pub const fn page(&mut self) -> Option<&mut u16> {
+        match self {
+            Self::Page { page } | Self::Cell { page, .. } => Some(page),
+            Self::Layout { .. }
+            | Self::Stack { .. }
+            | Self::Blackout
+            | Self::TapTempo
+            | Self::Level(_) => None,
+        }
+    }
+
     /// This function after `change`: `None` when its group master goes.
     pub fn after(self, change: NameChange) -> Option<Self> {
         if let Self::Level(Level::GroupMaster { group }) = self {
@@ -2312,7 +2330,9 @@ impl MappingAction {
                 ) || matches!(command, Command::Undo)
             }
             // the cue stacks of a page go with it, and the pages after it move up
-            Self::Page { .. } => matches!(command, Command::Undo | Command::RemovePage { .. }),
+            Self::Page { .. } | Self::Cell { .. } => {
+                matches!(command, Command::Undo | Command::RemovePage { .. })
+            }
             Self::Stack { stack } | Self::Level(Level::Stack { stack }) => {
                 matches!(*command, Command::RemoveStack { stack: gone } if gone == stack)
                     || matches!(command, Command::Undo | Command::RemovePage { .. })

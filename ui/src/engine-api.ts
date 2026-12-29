@@ -2837,7 +2837,7 @@ profile: string, control: string, shift: boolean, action: MappingAction,
  */
 press: Press | null, colour: Rgb | null, ready: ReadyLed | null, running: RunningLed | null, };
 
-export type MappingAction = { "Layout": { name: string, } } | { "Page": { page: number, } } | { "Stack": { stack: number, } } | "Blackout" | "TapTempo" | { "Level": { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster" };
+export type MappingAction = { "Layout": { name: string, } } | { "Page": { page: number, } } | { "Stack": { stack: number, } } | { "Cell": { page: number, cell: GridCell, } } | "Blackout" | "TapTempo" | { "Level": { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster" };
 
 export type ReadyLed = "Off" | "Dim" | "Bright";
 

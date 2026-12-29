@@ -507,8 +507,8 @@ const isMappedLevel = (level: unknown): boolean =>
 /** The function of a mapping: its name, or its name with the layout, the page, the cue stack or the level. */
 const isMappingAction = (action: unknown): boolean => {
   if (!isObject(action)) return action === "Blackout" || action === "TapTempo";
-  const { Layout, Page, Stack, Level } = action;
-  return (isObject(Layout) && isText(Layout.name)) || (isObject(Page) && number16(Page.page)) || (isObject(Stack) && number16(Stack.stack)) || isMappedLevel(Level);
+  const { Layout, Page, Stack, Cell, Level } = action;
+  return (isObject(Layout) && isText(Layout.name)) || [Page, Cell].some((on) => isObject(on) && number16(on.page)) || (isObject(Stack) && number16(Stack.stack)) || isMappedLevel(Level);
 };
 
 /** Learn shows each mapping with its settings. */
