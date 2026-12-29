@@ -7,5 +7,6 @@ export const LAYOUTS = [
   layout("I/O", 24, 16, { inputs: [0, 0, 4, 16], things: [0, 6, 4, 10, true], controller: [4, 0, 7, 16, true], connections: [4, 0, 15, 16], device: [19, 0, 5, 16] }),
   layout("Stage", 24, 16, { stageFixtures: [0, 0, 4, 16], stage: [4, 0, 15, 12], fx: [4, 12, 7, 4], palettes: [11, 12, 8, 4], stageDetails: [19, 0, 5, 16] }),
   layout("Song", 24, 16, { songs: [0, 0, 4, 16], things: [0, 0, 4, 16, true], timeline: [4, 0, 20, 4], phases: [4, 4, 5, 12], page: [9, 4, 9, 12], rig: [18, 4, 6, 5], songCues: [18, 9, 6, 7] }),
+  layout("FX", 24, 16, { fxLibrary: [0, 0, 5, 16], fxPreview: [5, 0, 14, 9], drives: [5, 9, 14, 2], fxLayers: [5, 11, 14, 5], fxSettings: [19, 0, 5, 16] }),
 ];
 export const DOCK = layout("Dock", 48, 2, { actions: [0, 0, 48, 1], blackout: [0, 1, 4, 1], layouts: [4, 1, 18, 1], tempo: [22, 1, 3, 1], undo: [25, 1, 7, 1], state: [32, 1, 5, 1], stopAll: [37, 1, 3, 1], release: [40, 1, 3, 1], master: [43, 1, 5, 1] });

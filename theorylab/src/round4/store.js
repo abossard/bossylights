@@ -1,7 +1,7 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canFx, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { baseOf, boardOf, canDrive, canFx, DRIVES, channels, choiceFor, showsColour, fxStart, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, lacksChoice, controlsOf, wheelColours, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, fxValues, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
 import { choiceOf, find, goboOf, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, useOf, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
@@ -9,16 +9,19 @@ import * as pages from "./pageGrid.js";
 import { DOCK, LAYOUTS } from "./layouts.js";
 import { ROOM, spotOf } from "./room.js";
 import { exampleOf } from "./songs.js";
+import { arrange, newFx, newLayer } from "./fxrun.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
+/** The page "Start from scratch": the same mockup with nothing in it. */
+export const BARE = globalThis.document?.documentElement.dataset.start === "empty";
 /** The devices that answer in the network of the mockup. `leds`: how many the controller has. */
-export const NETWORK = [{ name: "WLED wall", kind: "DDP", address: "192.168.1.50", leds: 320 }, { name: "WLED bar", kind: "DDP", address: "192.168.1.51", leds: 144 }, { name: "WLED", kind: "DDP", address: "192.168.1.52", leds: 60 }, { name: "WLED", kind: "DDP", address: "192.168.1.53", leds: 300 }, { name: "Stage node", kind: "Art-Net", address: "192.168.1.60" }];
+export const NETWORK = [{ name: "WLED wall", kind: "DDP", address: "192.168.1.50", leds: 320 }, { name: "WLED bar", kind: "DDP", address: "192.168.1.51", leds: 144 }, { name: "WLED", kind: "DDP", address: "192.168.1.52", leds: 60 }, { name: "WLED", kind: "DDP", address: "192.168.1.53", leds: 300 }, { name: "Stage node", kind: "Art-Net", address: "192.168.1.60" }].filter((x, i) => !BARE || i < 3);
 const STANDARD = [["Red", 0, 1], ["Orange", 0.06, 1], ["Amber", 0.1, 0.9], ["Warm white", 0.1, 0.28], ["White", 0, 0], ["Cyan", 0.5, 1], ["Blue", 0.64, 1], ["Violet", 0.75, 0.9], ["Magenta", 0.87, 0.95], ["Green", 0.35, 1]].map(([name, h, sat], i) => ({ id: `c${i}`, kind: "Colour", name, rgb: hsv(h, sat) }));
 /** The show that he accepted. It never changes, so the store keeps it as 1 value. */
 class Accepted { constructor(x) { Object.assign(this, x); } }
 const whole = ({ base, ...x }) => ({ ...copy(x), base });
 const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
-  name: "New show", next: 1, fixtures: [], types: [], groups: [], stacks: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, learn: {},
+  name: "New show", next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, learn: {},
   outputs: [{ id: "usb", kind: "DMX USB Pro", name: "DMX USB Pro", address: "EN507978", unis: [] }],
   pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} },
 });
@@ -28,6 +31,8 @@ export const [s, set] = createStore({
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
   held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [],
+  // The FX that he builds in the layout for FX, and the layer that he changes.
+  fx: newFx("audiofire"), fxLayer: null, fxAdd: false, favourites: ["audiofire", "audiodigitalrain", "audioplasma", "Colour/Rainbow", "Intensity/Wave", "audioequalizer2d"], ownScripts: [], arranging: false, scripts: false,
   gobos: false, searching: false, near: NETWORK.map((x) => x.address), log: [], pos: {}, arrived: {}, control: null, leds: false, quiet: false,
   play: {}, played: false, waiting: {}, masters: {}, loose: null, picked: null, picks: [], forWhom: "all", paged: false, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
 });
@@ -40,7 +45,7 @@ const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slic
 // ---- Undo: the show, the hand and what plays. 1 press or 1 drag is 1 step
 const past = [], next = []; let gesture = 0, order = 1, frozen = null;
 export const newGesture = () => { gesture++; };
-const keep = (what) => ({ what, gesture, layout: s.layout, show: (frozen ??= whole(unwrap(show))), hand: copy(unwrap(s.hand)), edit: s.edit && { ...s.edit }, play: copy(unwrap(s.play)) });
+const keep = (what) => ({ what, gesture, layout: s.layout, show: (frozen ??= whole(unwrap(show))), hand: copy(unwrap(s.hand)), edit: s.edit && { ...s.edit }, play: copy(unwrap(s.play)), fx: copy(unwrap(s.fx)) });
 let one = null;
 /** Several changes as 1 step of Undo. */
 export function together(what, run) { one = what; try { batch(run); } finally { one = null; } }
@@ -69,7 +74,7 @@ function travel(from, to, word) {
   batch(() => {
     setShow(reconcile(old)); frozen = null;
     for (const id of new Set([...Object.keys(last.play), ...Object.keys(s.play)])) { const x = stackOf(Number(id)); if (all || !x || !here.has(x.id) || !x.cues[s.play[id]?.cue ?? 0]) set("play", id, x && last.play[id] ? { ...last.play[id], since: performance.now() } : undefined); }
-    fillHand(copy(last.hand)); set({ edit: last.edit, undo: past.length, redo: next.length, say: `${word}: ${last.what}`, sel: s.sel.filter(fixture), grp: s.grp.filter(isGroup), page: Math.min(s.page, show.pages.length - 1), cueSel: [], fresh: null, held: null, sheet: null, record: null, px: [] });
+    fillHand(copy(last.hand)); set("fx", reconcile(last.fx, { key: null })); set({ fxLayer: last.fx.layers.some((x) => x.id === s.fxLayer) ? s.fxLayer : last.fx.layers.at(-1)?.id ?? null, edit: last.edit, undo: past.length, redo: next.length, say: `${word}: ${last.what}`, sel: s.sel.filter(fixture), grp: s.grp.filter(isGroup), page: Math.min(s.page, show.pages.length - 1), cueSel: [], fresh: null, held: null, sheet: null, record: null, px: [] });
     // Nobody changes a thing that he cannot see: when this layout has no widget for this work, the layout of the change shows.
     const work = (name) => s.layouts.find((l) => l.name === name)?.widgets.map((x) => table[x.widget].actions).filter(Boolean) ?? []; if (work(last.layout).length && !work(last.layout).some((a) => work(s.layout).includes(a))) goTo(last.layout, { say: s.say });
   });
@@ -143,7 +148,7 @@ const tree = createRoot(() => createMemo(() => {
   const list = groups(), stand = list.slice(1).filter((g) => !g.ids.length).map((g) => g.id), idea = new Map(list.slice(1).filter((g) => !g.ids.length).map((g) => [g.id, standOf(g)])), things = new Map(), of = new Map(), bodies = [...list[0].ids, ...stand];
   for (const g of list) {
     const mine = g.id === "all" ? bodies : g.ids, planned = (id) => ({ group: true, controls: plannedControls(standLetters(idea.get(id))) }), lamps = g.ids.map(fixture).filter(Boolean), has0 = idea.has(g.id) ? standLetters(idea.get(g.id)) : g.id === "all" ? (stand.length ? stand.flatMap((id) => standLetters(idea.get(id))) : mine.length ? [] : IDEA) : [], own = idea.get(g.id), wall = own?.kind === "Pixel panel", parts = [...lamps, ...(idea.has(g.id) ? [g.id] : g.id === "all" ? stand : []).map(planned)], controls = parts.length ? groupControls(parts) : plannedControls(IDEA), known = lamps.length ? [...lamps.flatMap(lettersOf).filter((l) => !hasOwn(l)), ...joined(lamps).map((c) => c.key)] : [], has = new Set([...known.filter((l) => !"cmy".includes(l)), ...has0, ...(lamps.some(mixes) ? "rgb" : "")]);
-    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, stand: own, wall, board: wall ? [own.cols, own.rows] : [own?.n ?? 4, 1], letters: [...new Set([...IDEA, ...has])], shows: Object.keys(LETTERS).flatMap((l) => [...has].filter((k) => k[0] === l).sort()), controls });
+    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, grid: g.grid, stand: own, wall, board: wall ? [own.cols, own.rows] : [own?.n ?? 4, 1], letters: [...new Set([...IDEA, ...has])], shows: Object.keys(LETTERS).flatMap((l) => [...has].filter((k) => k[0] === l).sort()), controls });
   }
   const ranked = [...list.slice(1).map((g, k) => [g.id, g.ids, k]).sort((a, b) => a[1].length - b[1].length || b[2] - a[2]), ["all", bodies]];
   for (const [id, ids] of ranked) ids.forEach((x, n) => { if (!of.has(x)) of.set(x, []); of.get(x).push([id, n, ids.length]); });
@@ -472,8 +477,8 @@ export function message(c, value) {
 // ---- tempo: the beat of a tap or of an input
 export const SOURCES = { vdj: ["VirtualDJ", 128], audio: ["Audio input", 124] };
 /** The 1 clock of the desk, in beats. A song that plays moves it: `from(dt)` then gives the beats, else undefined and the tempo moves it. */
-export const clock = { beats: 0, from: null }; let taps = [];
-export const goBeat = (dt) => { clock.beats = clock.from?.(dt) ?? clock.beats + (Math.min(0.1, dt) * show.tempo.bpm) / 60; };
+export const clock = { beats: 0, time: 0, from: null, track: null }; let taps = [];
+export const goBeat = (dt) => { clock.time += dt; clock.beats = clock.from?.(dt) ?? clock.beats + (Math.min(0.1, dt) * show.tempo.bpm) / 60; };
 export const setTempo = (source) => change("Tempo source", (d) => { d.tempo = { source, bpm: SOURCES[source]?.[1] ?? d.tempo.bpm }; });
 export function tap() {
   if (show.tempo.source !== "Tap") return look("device", { io: "input", input: show.tempo.source, say: "This input is the tempo source. Select Off to use Tap" });
@@ -504,7 +509,7 @@ function seekIn(f, head, l, all) {
     for (let k = 0; got === undefined && k < mine.length; k++) {
       // A head of a group that had no fixture yet is now its fixture at this place, or the pixel of its 1 panel.
       const [g, n, of] = mine[k], own = v[`${g}/${of === 1 && f.panel ? head ?? 0 : n}`]; got = own && takes(f, own, l); if (got !== undefined || !v[g]) continue;
-      got = takes(f, v[g], l, of > 1 ? n / (of - 1) : heads); if (got && l[0] === "!") got = { ...got, i: n, of };
+      got = takes(f, v[g], l, of > 1 ? n / (of - 1) : heads); if (got && l[0] === "!") got = { ...got, i: n, of, g };
     }
     if (got !== undefined) return [got, i, all[i].x?.level ?? 100];
   }
@@ -588,6 +593,68 @@ export function giveFx(g, part) {
     return { [`!${g}`]: fx, ...(dark && lettersOf(f).includes("d") ? { d: 100 } : {}), ...(white ? valuesFor(f, [1, 1, 1]) : {}) };
   });
 }
+
+// ---- an FX with layers: the same on 1 fixture, on several, and on a group
+/** For whom an FX is: a group, so it also works for the fixtures that come later, or the single things that he selected: { group } or { on: [ids, or "id/head"] }. */
+export function fxWhom() {
+  const list = targets(); if (!list.length) return { group: thing("all") }; const [[f, h]] = list; if (list.length === 1 && h === null && f.group) return { group: f };
+  return { on: [...new Set(list.flatMap(([x, head]) => (head !== null ? [`${x.id}/${head}`] : x.group && x.ids.length ? x.ids : [x.id])))] };
+}
+const shapeOfRig = createRoot(() => createMemo(() => { const text = JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel?.cols, f.panel?.rows]), show.groups.map((g) => [g.id, g.ids, g.stand, g.name, g.grid])]); return { text, boards: new Map() }; }));
+/** The lights of an FX as rows and columns, see `arrange`. `v`: { on, grid }, else the group `id`. */
+export function boardFor(v, id) {
+  const { boards } = shapeOfRig(), key = v?.on ? `${v.on.join()} ${v.grid ? JSON.stringify(v.grid) : ""}` : `${id}`; if (boards.has(key)) return boards.get(key);
+  const g = !v?.on && thing(id), light = (x) => { const [n, h] = `${x}`.split("/"), f = thing(ownerOf(n)); if (!f || (kindOf(f) === "Haze" && !v?.on)) return null; if (h !== undefined) return { id: `${x}`, columns: 1, rows: 1 }; const [columns, rows] = boardOf(f); return { id: f.id, columns, rows, panel: !!f.panel || !!f.wall }; };
+  const own = v?.on ?? (!g?.group || (!g.ids.length && g.id !== "all") ? [id] : g.id === "all" ? bodies().filter((x) => x.id !== "all" || !show.fixtures.length).map((x) => x.id) : g.ids), got = arrange(own.map(light).filter(Boolean), v?.on ? v.grid : g?.grid); boards.set(key, got); return got;
+}
+/** Has the selection something that this FX can drive? */
+export const drivesOf = () => { const list = targets().length ? targets().flatMap(([f]) => behind(f)) : behind(thing("all")); return Object.keys(DRIVES).filter((d) => list.some((f) => canDrive(f, d))); };
+/** The values of an FX for whom he selected, or for the group `g`. With no dimmer in its drives, it opens the light. */
+export function valuesOfFx(fx, whom = fxWhom()) {
+  const { on, group } = whom, { on: his, grid, ...def } = copy(unwrap(fx)), own = grid && (group ? group.id === "all" : his?.join() === on.join()) ? { on: his, grid } : {}, lights = def.drives.some((d) => d === "Colour" || "waul".includes(DRIVES[d] || "-")) && !def.drives.includes("Dimmer"), part = (f, more) => { const lit = lights && lettersOf(f).includes("d"); return { "!Script": { ...def, ...own, ...more, ...(lit ? { lit } : {}) }, ...(lit ? { d: 100 } : {}) }; };
+  if (group) return { [group.id]: part(group) }; return Object.fromEntries(on.map((id, i) => [id, thing(ownerOf(`${id}`)), i]).filter(([, f]) => f && canFx(f, "Script")).map(([id, f, i]) => [id, part(f, { on, i, of: on.length })]));
+}
+/** Puts an FX with layers on the selection, or with `null` stops it. */
+export function giveScript(fx, what = "FX") {
+  if (!fx) { const on = fxOf("Script")[0]; alter("FX off", (hand) => { for (const k of Object.keys(hand)) if (hand[k]["!Script"] && targets().some(([f]) => f.id === ownerOf(k) || f.ids?.includes(ownerOf(k)))) { if (hand[k]["!Script"].lit) delete hand[k].d; delete hand[k]["!Script"]; if (!Object.keys(hand[k]).length) delete hand[k]; } }); if (fxOn(on) && fxOn(fxOf("Script")[0])) alter("FX off", (hand) => merge(hand, Object.fromEntries(targets().map(([f]) => [f.id, { "!Script": { shape: NO_FX } }])), inside)); return; }
+  const values = valuesOfFx(fx); if (!Object.keys(values).length) return set("say", "The selected fixtures have nothing that this FX can drive"); alter(what, (hand) => merge(hand, values, inside));
+}
+/** Is an FX with layers in the Programmer for this selection? */
+export const fxLive = () => { const { on, group } = fxWhom(); return (group ? [group.id] : on).some((k) => fxOn(s.hand[k]?.["!Script"])); };
+/** Changes the FX that he builds. While it is on the stage, the Programmer gets the same change. */
+export function changeFx(what, run) { together(what, () => { const live = fxLive(); remember(what, live); set("fx", produce(run)); if (live) giveScript(s.fx, what); }); }
+export const layerNow = () => s.fx.layers.find((x) => x.id === s.fxLayer) ?? s.fx.layers.at(-1);
+export const changeLayer = (what, part, id = layerNow()?.id) => id && changeFx(what, (fx) => Object.assign(fx.layers.find((x) => x.id === id), part));
+/** A script or a shape for the selected layer, or with `add` as a new layer on top, or at the place `at`. */
+export function pickPattern(id, add = s.fxAdd, at) {
+  const old = layerNow(); if (!add && old) { changeFx("Change the script", (fx) => { const x = fx.layers.find((y) => y.id === old.id), was = nameLayer(x); x.script = id; x.settings = {}; if (fx.shape === was && !fx.of) fx.shape = nameLayer(x); }); return; }
+  const x = newLayer(id, old ? { layer: "Add" } : {}); changeFx("Add a layer", (fx) => { fx.layers.splice(at ?? fx.layers.length, 0, x); if (fx.layers.length === 1) fx.shape = nameLayer(x); }); set({ fxLayer: x.id, fxAdd: false });
+}
+const nameLayer = (x) => newFx(x.script).shape;
+export const setLive = (on) => together(on ? "FX on the stage" : "FX off", () => { remember(on ? "FX on the stage" : "FX off", true); if (on) giveScript(s.fx); else giveScript(null); });
+/** The FX of the show, by its number. */
+export const storedFx = (id) => show.fx.find((x) => x.id === id);
+const freeFx = (base) => { let n = 1, name = base; while (show.fx.some((x) => x.name === name)) name = `${base} ${++n}`; return name; };
+const plainFx = ({ shape, layers, drives, way }) => copy({ shape, layers: unwrap(layers), drives, way });
+/** Each place of the show with this stored FX gets its new values. */
+const refresh = (d, id, def) => { for (const x of d.stacks) for (const c of x.cues) for (const part of Object.values(c.values)) if (part["!Script"]?.of === id) Object.assign(part["!Script"], copy(def)); };
+export function storeFx(old) {
+  const name = old ? old.name : freeFx(s.fx.shape), id = old?.id ?? `f${show.next}`; change(old ? `Replace ${name}` : `Store ${name}`, (d) => { const def = { ...plainFx(s.fx), shape: name, of: id }; if (!old) { d.next++; d.fx.push({ id, name, def }); } else { d.fx.find((x) => x.id === id).def = def; refresh(d, id, def); } });
+  const live = fxLive(); set("fx", (x) => ({ ...x, shape: name, of: id })); if (live) giveScript(s.fx); set({ naming: old ? null : `fx ${id}`, say: old ? `${name} has new values, also in each cue that uses it` : `${name} is stored. It is in the Library now` });
+}
+export const openFx = (def, of) => { together("Open an FX", () => { const live = fxLive(); remember("Open an FX", live); const next = copy(unwrap(def)); set("fx", reconcile({ ...next, layers: next.layers.map((x) => ({ ...newLayer(x.script), ...x })), of }, { key: null })); set({ fxLayer: next.layers.at(-1)?.id ?? null, fxAdd: false }); if (live) giveScript(s.fx); }); };
+export const renameFx = (id, name) => { change("Rename an FX", (d) => { const x = d.fx.find((y) => y.id === id); x.name = x.def.shape = name; refresh(d, id, { shape: name }); }); if (s.fx.of === id) set("fx", "shape", name); set("hand", produce((hand) => { for (const part of Object.values(hand)) if (part["!Script"]?.of === id) part["!Script"].shape = name; })); };
+/** The cues keep the FX that they have. */
+export const removeFx = (id) => { change(`Remove ${storedFx(id).name}`, (d) => { d.fx = d.fx.filter((x) => x.id !== id); }); if (s.fx.of === id) set("fx", "of", undefined); };
+export const fxUse = (id) => show.stacks.flatMap((x) => x.cues).filter((c) => Object.values(c.values).some((p) => p["!Script"]?.of === id)).length;
+export const favour = (id) => set("favourites", (l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+/** The rows and columns of the lights that he selected. */
+export const fxBoard = () => { const v = Object.values(valuesOfFx(s.fx))[0]?.["!Script"], { on, group } = fxWhom(); return boardFor(v?.on ? v : on ? { on } : null, group?.id); };
+/** The rows and columns that he gives to the lights: kept in the group, or in the FX for lights that are in no group. `make(grid)` changes { columns, rows, cells }. */
+export function arrangeFx(what, make) {
+  const { on, group } = fxWhom(), b = fxBoard(), grid = { columns: b.columns, rows: b.rows, cells: Object.fromEntries([...b.at].flatMap(([id, list]) => [...list].map((cell, h) => [`${id}/${h}`, cell]))) }, next = make(grid);
+  if (group && group.id !== "all" && group.ids.length) change(what, (d) => { const g = d.groups.find((x) => x.id === group.id); if (next) g.grid = next; else delete g.grid; }); else changeFx(what, (fx) => { fx.grid = next ?? undefined; fx.on = next ? on ?? bodies().map((x) => x.id) : undefined; });
+}
 export const release = (ids) => { handle("Release", (hand) => { for (const k of Object.keys(hand)) if (!ids || ids.includes(ownerOf(k))) delete hand[k]; }); if (!Object.keys(s.hand).length) set("edit", null); };
 /** The groups and the fixtures that have values here. */
 export const holdersOf = (values) => [...new Set(Object.keys(values).filter((k) => Object.keys(values[k] ?? {}).length).map(ownerOf))].map(thing).filter(Boolean);
@@ -599,7 +666,7 @@ export function wordsOf(values, short) {
   const parts = Object.values(values), has = (g) => parts.some((p) => Object.keys(p).some((l) => isLetter(l) && groupOf(l) === g)), names = (g) => [...new Set(parts.map((p) => p[`@${g}`]).filter(Boolean))].map((id) => show.palettes.find((p) => p.id === id)?.name).filter(Boolean);
   const out = [], look = stripes(values, thing);
   if (has("Colour") && (names("Colour").length || !parts.some((p) => p["!Colour"]))) out.push(names("Colour").length > 2 ? "Colours" : names("Colour").join(" ") || (look.length > 1 ? "Picture" : look.length ? colourName(look[0]) : "Dark"));
-  const fx = parts.flatMap((p) => Object.entries(p).filter(([l]) => l[0] === "!")), off = [...new Set(fx.filter(([, v]) => !fxOn(v)).map(([l]) => `No ${l.slice(1).toLowerCase()} FX`))];
+  const fx = parts.flatMap((p) => Object.entries(p).filter(([l]) => l[0] === "!")), off = [...new Set(fx.filter(([, v]) => !fxOn(v)).map(([l]) => `${l === "!Script" ? NO_FX : `No ${l.slice(1).toLowerCase()} FX`}`))];
   out.push(...new Set(fx.filter(([, v]) => fxOn(v)).map(([, v]) => v.shape)), ...(off.length > 1 ? [NO_FX] : off));
   for (const g of ["Position", "Beam", "Other"]) if (has(g)) out.push(...(names(g).length ? names(g).slice(0, 1) : short ? [] : picksIn(parts, g).slice(0, 2)), ...(short || names(g).length || picksIn(parts, g).length ? [] : [g]));
   return out.length ? out.slice(0, 3).join(" ") : parts.some((p) => p.s > 0 || p.s?.is.startsWith("strobe")) ? "Strobe" : "Dimmer";
@@ -610,7 +677,7 @@ const handName = () => {
 };
 /** The name that Record offers: a new one on the page. */
 export const nameOfHand = () => { const name = handName(); let n = 1, full = name; while (show.stacks.some((x) => x.name === full)) full = `${name} ${++n}`; return full; };
-const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.split("/"), f = thing(ownerOf(id)); return f && Math.max(...colourOf(f, (l) => valueIn(f, values[k], l) ?? valueIn(f, values[id] ?? {}, l), fxOn(values[k]["!Colour"]) && [1, 1, 1])) > 0.02; });
+const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.split("/"), f = thing(ownerOf(id)); return f && Math.max(...colourOf(f, (l) => valueIn(f, values[k], l) ?? valueIn(f, values[id] ?? {}, l), (fxOn(values[k]["!Colour"]) || values[k]["!Script"]?.drives?.length) && [1, 1, 1])) > 0.02; });
 /** The cue that Replace changes: the one that plays, or the last one. */
 export const goalCue = (x) => running().find((r) => r.x.id === x.id)?.cue ?? x.cues.length - 1;
 /** Record. An empty cell gets a new cue stack. On a used cell, "add" adds a cue that starts as the cue before it, so the light stays as it is, and "replace" makes 1 cue new. */

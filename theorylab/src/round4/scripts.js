@@ -1,28 +1,33 @@
 // The FX scripts of the desk, in this page: the real files of fx-scripts/, with the rules of the real host (crates/fx-script and crates/fx-2d, from the QLC+ fork, Apache License 2.0).
+// The shapes (shapes.js) have the same form, so all of this works for them too.
 // No screen and no clock here: the caller gives the sound and the time of each picture (music.js), so the same calls always give the same pictures.
+import { SHAPES, shapeScript } from "./shapes.js";
 
 // ---- the list
 /** The name of each script on the screen. A script with "audio" in its id follows the music. */
 const NAMES = {
   audioaurora: "Aurora", audiobands: "Bands", audiobandsmatrix: "Band columns", audiobarcode: "Barcode", audiobasslaser: "Bass laser", audiobeatcolors: "Beat colours", audiobladepower: "Light blade", audiobleep: "Sound trace", audioblocks: "Blocks", audioblurz: "Soft spots", audiobpmbar: "Beat bar", audiobuildup: "Buildup", audiocellular: "Cells", audiochaser: "Chaser", audioconcentric: "Rings", audiocrawler: "Crawler", audiodigitalrain: "Digital rain", audiodjlight: "DJ light",
   audioenergy: "Energy", audioenergy2: "Energy 2", audioequalizer: "Equalizer", audioequalizer2d: "Equalizer 2D", audiofilter: "Loudness", audiofire: "Fire", audiofireworks: "Fireworks", audioflame: "Flame", audioflowfield: "Flow", audiogameoflife: "Game of life", audioglitch: "Glitch", audioglitch2: "Glitch 2", audiogravimeter: "Gravity meter", audiohierarchy: "Bass, mid, high", audiohueshift: "Hue shift", audiolava: "Lava lamp", audiomagnitude: "Loudness gradient", audiomarching: "Marching",
-  audiomelt: "Melt", audiomeltsparkle: "Melt and sparkle", audiomulticolorbar: "Colour bar", audionoise: "Noise", audiopitchspectrum: "Pitch", audioplasma: "Plasma", audiopower: "Bass and sparks", audiopuddles: "Puddles", audioreaction: "Coral", audioreactor: "Reactor", audioscan: "Scan", audioscanflare: "Scan and flare", audioscanmulti: "3 scans", audioshockwave: "Shockwave", audioshot: "Shots", audiosmoke: "Smoke", audiosoap: "Soap", audiospectralblocks: "Spectrum blocks", audiospectrum: "Spectrum",
-  audiosplittower: "Split towers", audiospotlight: "Spotlights", audiostrobe: "Strobe", audiotunnel: "Tunnel", audiovortex: "Vortex", audiovumeter: "Level meter", audiowater: "Water", audiowaterfall: "Waterfall", huefade: "Colour fade", huegradient: "Gradient", huemetro: "Metronome", huepixels: "Pixels", huerainbow: "Rainbow", huerandomflash: "Random flash", huesinglecolor: "1 colour",
+  audiomelt: "Melt", audiomeltsparkle: "Melt and sparkle", audiomulticolorbar: "Colour bar", audionoise: "Coloured noise", audiopitchspectrum: "Pitch", audioplasma: "Music plasma", audiopower: "Bass and sparks", audiopuddles: "Puddles", audioreaction: "Coral", audioreactor: "Reactor", audioscan: "Scan", audioscanflare: "Scan and flare", audioscanmulti: "3 scans", audioshockwave: "Shockwave", audioshot: "Shots", audiosmoke: "Smoke", audiosoap: "Soap", audiospectralblocks: "Spectrum blocks", audiospectrum: "Spectrum",
+  audiosplittower: "Split towers", audiospotlight: "Spotlights", audiostrobe: "Music strobe", audiotunnel: "Tunnel", audiovortex: "Vortex", audiovumeter: "Level meter", audiowater: "Water", audiowaterfall: "Waterfall", huefade: "Colour fade", huegradient: "Gradient", huemetro: "Metronome", huepixels: "Pixels", huerainbow: "Rainbow lines", huerandomflash: "Random flash", huesinglecolor: "1 colour",
 };
 /** { id, name, music }. It is here before the scripts are loaded. */
 export const SCRIPTS = Object.entries(NAMES).map(([id, name]) => ({ id, name, music: id.startsWith("audio") }));
+/** The shapes and then the scripts. */
+export const PATTERNS = [...SHAPES, ...SCRIPTS];
+export const patternOf = (id) => PATTERNS.find((x) => x.id === id);
 /** The scripts with each word of the text in the name, or in the name of the file. `music`: true, false, or undefined for all. */
-export const foundScripts = (text = "", music) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return SCRIPTS.filter((x) => (music === undefined || x.music === music) && words.every((w) => `${x.name} ${x.id}`.toLowerCase().includes(w))); };
+export const foundScripts = (text = "", music) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return PATTERNS.filter((x) => (music === undefined || x.music === music) && words.every((w) => `${x.name} ${x.id}`.toLowerCase().includes(w))); };
 
 let files, loading;
 /** Loads the scripts, 1 time. `make`, `about` and `notices` work after it. */
 export const loadScripts = () => (loading ??= import("./fx-scripts.js").then((m) => { files = { scripts: m.SCRIPTS, helper: m.HELPER(OwnMath), notices: m.NOTICES }; }));
-export const scriptsReady = () => !!files;
+export const scriptsReady = (id) => !!files || !!id?.includes("/");
 /** The licences and the authors of the scripts. */
 export const notices = () => files.notices;
 
 // ---- what a script sees of the page: random numbers and a clock that belong to the instance that draws
-let turnOf = { dice: 0, ms: 0 };
+let turnOf = { dice: 0, ms: 0, beats: 0 };
 const OwnMath = Object.defineProperties({}, Object.getOwnPropertyDescriptors(Math)); OwnMath.random = () => (turnOf.dice = (Math.imul(turnOf.dice, 1664525) + 1013904223) >>> 0) / 0x100000000;
 class OwnDate extends Date { constructor(...parts) { super(...(parts.length ? parts : [turnOf.ms])); } static now() { return turnOf.ms; } }
 /** The start of the random numbers. Another number gives other sparks. */
@@ -68,8 +73,8 @@ function shown(one, { write: set, read, ...x }, response) {
 }
 
 // ---- 1 script that draws
-/** How the picture lies on the lights, with the words of the desk, and the speed. `speed` 2 goes 2 times as far in each beat; a script that counts seconds does not take it. */
-export const LOOK = { turn: 0, mirror: "Off", blend: "Flip", beat: "Off", parts: "Once each bar", along: "Rows", speed: 1 };
+/** How the picture lies on the lights, with the words of the desk, and the speed. `speed` 2 goes 2 times as fast. With `per` "Beats" the script also follows the tempo, and 120 beats for each minute is its own speed. With "Seconds" the tempo does not change it. */
+export const LOOK = { turn: 0, mirror: "Off", blend: "Flip", beat: "Off", parts: "Once each bar", along: "Rows", speed: 1, per: "Beats" };
 export const TURNS = [0, 90, 180, 270], MIRRORS = ["Off", "Left and right", "Top and bottom", "Both"], BLENDS = ["Flip", "Highest", "Average", "Add"], ON_BEAT = ["Off", "Mirror", "Invert", "Blackout", "Whiteout"], PARTS = ["Once each bar", "In turn", "Random"], ALONG = ["Rows", "Columns"];
 /** Starts a script on `columns` x `rows` lights. `settings`: { id: value }, those that are not here keep the value of the script. Several of 1 script can run at the same time. */
 export function make(script, columns, rows, settings = {}, colours = COLOURS, look = {}, seed = SEED) {
@@ -79,9 +84,9 @@ export function make(script, columns, rows, settings = {}, colours = COLOURS, lo
 /** From the first picture again: as a new start of its cue. */
 export const restart = (one) => start(one, one.settings);
 function start(one, settings) {
-  Object.assign(one, { dice: one.seed >>> 0, ms: 0, elapsed: 0, renders: 0, last: null, steps: null, given: null, canvas: null, epoch: 0, heard: false, settings }); one.pixels.fill(0); for (let i = 3; i < one.pixels.length; i += 4) one.pixels[i] = 255;
+  Object.assign(one, { dice: one.seed >>> 0, ms: 0, elapsed: 0, renders: 0, last: null, runs: false, steps: null, given: null, canvas: null, epoch: 0, heard: false, settings }); one.pixels.fill(0); for (let i = 3; i < one.pixels.length; i += 4) one.pixels[i] = 255;
   within(one, () => {
-    const algo = (one.algo = files.scripts[one.script](files.helper, OwnMath, OwnDate)); one.known = (algo.apiVersion >= 2 ? algo.properties : []).map(settingOf).filter(Boolean); one.takes = algo.acceptColors === undefined ? 2 : algo.acceptColors | 0;
+    const algo = (one.algo = one.script.includes("/") ? shapeScript(one.script, () => turnOf.beats) : files.scripts[one.script](files.helper, OwnMath, OwnDate)); one.known = (algo.apiVersion >= 2 ? algo.properties : []).map(settingOf).filter(Boolean); one.takes = algo.acceptColors === undefined ? 2 : algo.acceptColors | 0;
     for (const [id, value] of Object.entries(settings)) write(one, id, value);
   });
 }
@@ -109,7 +114,8 @@ export function draw(one, now) {
   if (last && (now.time < last.now.time - 0.25 || now.time > last.now.time + 1 || now.beat < last.now.beat - 1 || now.beat > last.now.beat + 4)) restart(one);
   const { look } = one, turned = look.turn % 180 !== 0, columns = turned ? one.rows : one.columns, rows = turned ? one.columns : one.rows, plain = !look.turn && look.mirror === "Off" && look.beat === "Off";
   within(one, () => {
-    const { algo } = one, since = passed(one, now); one.ms = now.time * 1000; one.elapsed += (since.seconds * now.bpm / 60) * look.speed;
+    // The clock of the script: with a speed, all that it counts goes faster or slower. The sound stays as it is.
+    const { algo } = one, since = passed(one, now), rate = look.speed * (look.per === "Seconds" ? 1 : now.bpm / 120); if (!one.runs) { one.runs = true; one.ms = now.time * 1000; } since.seconds *= rate; one.ms += since.seconds * 1000; one.elapsed += since.seconds * 2; one.beats = look.per === "Seconds" ? one.elapsed : now.beat * look.speed;
     if (one.steps?.columns !== columns || one.steps.rows !== rows) { const n = algo.rgbMapStepCount(columns, rows); one.steps = { columns, rows, count: typeof n === "number" ? Math.max(0, n | 0) : 0 }; }
     if (one.given !== one.colours) paint(one); algo.colors = one.list; if (one.takes > 0) algo.hasUserColors = one.colours.length > 0;
     const step = one.steps.count ? Math.floor(one.elapsed) % one.steps.count : 0; let map;
@@ -144,13 +150,13 @@ const NO_BANK = Object.freeze({ count: 0, centersHz: [], minHz: 0, maxHz: 0, pro
 const SILENT = { gateOpen: false, onsetLevel: 0, powers: { beat: 0, bass: 0, low: 0, mid: 0, high: 0 }, raw: { beat: 0, bass: 0, low: 0, mid: 0, high: 0 }, banks: { low: NO_BANK, mid: NO_BANK, full: NO_BANK }, volume: { rawRms: 0, rmsDb: -96, peakDb: -96, normalized: 0 }, pitch: { hz: 0, confidence: 0 }, events: { onset: 0, kick: 0 } };
 /** The 5th argument of a script, version 6: the sound, and the beat of the desk. */
 function heardAs(one, { beat, bpm, values }, since) {
-  const v = values ?? SILENT, phase = beat - Math.floor(beat), barPhase = beat / 4 - Math.floor(beat / 4), beats = (since.seconds * bpm) / 60, { hz } = v.pitch;
+  const v = values ?? SILENT, phase = beat - Math.floor(beat), barPhase = beat / 4 - Math.floor(beat / 4), beats = since.seconds * 2, { hz } = v.pitch;
   return {
-    version: 6, ...v.powers, onset: since.onsets > 0, onsetIntensity: v.onsetLevel, beatFired: since.beats > 0, kickFired: since.kicks > 0, downbeat: since.bars > 0, bpm, phase, barPhase, dt: beats * one.look.speed, cosPulse: Math.max(0, Math.cos(phase * Math.PI)),
+    version: 6, ...v.powers, onset: since.onsets > 0, onsetIntensity: v.onsetLevel, beatFired: since.beats > 0, kickFired: since.kicks > 0, downbeat: since.bars > 0, bpm, phase, barPhase, dt: beats, cosPulse: Math.max(0, Math.cos(phase * Math.PI)),
     sourceId: values ? "audio" : "", profileId: 0, sourceEpoch: one.epoch, frameSequence: one.renders, configRevision: 1, sampleTime: 0, publishTimeNs: 0, available: !!values, status: values ? "available" : "unavailable", staleAgeMs: 0, gateOpen: v.gateOpen,
     banks: v.banks, volume: v.volume, tempo: { valid: true, bpm, confidence: 1, beatPhase: phase, barPhase, beatInBar: ((Math.floor(beat) % 4) + 4) % 4, beatsPerBar: 4 }, powers: { raw: v.raw },
     pitch: { valid: hz > 0, hz, midi: hz > 0 ? 69 + 12 * Math.log2(hz / 440) : 0, confidence: hz > 0 ? v.pitch.confidence : 0 },
-    events: { counters: { onset: v.events.onset, beat: Math.floor(beat), kick: v.events.kick, bar: Math.floor(beat / 4) }, delta: { onset: since.onsets, beat: since.beats, kick: since.kicks, bar: since.bars } }, timing: { deltaSeconds: since.seconds, elapsedBeats: beats * one.look.speed },
+    events: { counters: { onset: v.events.onset, beat: Math.floor(beat), kick: v.events.kick, bar: Math.floor(beat / 4) }, delta: { onset: since.onsets, beat: since.beats, kick: since.kicks, bar: since.bars } }, timing: { deltaSeconds: since.seconds, elapsedBeats: beats },
   };
 }
 

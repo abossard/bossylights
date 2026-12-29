@@ -6,8 +6,10 @@
 //      put: does it. next: the place for a double press or Enter, or null. selected: the free place that he selected, or null. The last 2 are optional.
 // While he holds a thing, s.held is { how: "thing", thing, drag, to: the name of the target, spot, plan }.
 import { createMemo, createRoot, createSignal } from "solid-js";
-import { FX, fxValues, groupOf, hasColour, lettersOf, ownerOf, showsColour, valuesFor } from "./model.js";
-import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, litFor, newGesture, preview, s, set, show, SPEEDS, stackNow, stackOf, thing as body, together, use } from "./store.js";
+import { canDrive, FX, fxValues, groupOf, hasColour, lettersOf, ownerOf, showsColour, valuesFor } from "./model.js";
+import { patternOf, SCRIPTS } from "./scripts.js";
+import { newFx } from "./fxrun.js";
+import { canGive, chosen, cuesNow, fixture, FUNCTIONS, gobosOf, groups, litFor, newGesture, preview, s, set, show, SPEEDS, storedFx, valuesOfFx, stackNow, stackOf, thing as body, together, use } from "./store.js";
 
 // ---- what there is
 export const KINDS = { stack: "Cue stacks", palette: "Palettes", gobo: "Gobos", fx: "FX", group: "Groups", function: "Functions" };
@@ -23,7 +25,9 @@ export const things = () => [
   ...show.stacks.map((x) => ({ kind: "stack", id: x.id, name: x.name, text: x.cues.length > 1 ? `${x.cues.length} cues` : "1 cue" })),
   ...show.palettes.map((p) => ({ kind: "palette", id: p.id, name: p.name, text: p.kind })),
   ...gobosOf(forWhom()).map((x) => ({ kind: "gobo", id: x.id, name: x.name, text: "Gobo", picture: x.picture, v: x.v })),
+  ...show.fx.map((x) => ({ kind: "fx", id: `Stored/${x.id}`, name: x.name, text: `Your FX: ${x.def.drives.join(", ")}` })),
   ...Object.entries(FX).flatMap(([g, all]) => all.map((shape) => ({ kind: "fx", id: `${g}/${shape}`, name: shape, text: g }))),
+  ...SCRIPTS.map((x) => ({ kind: "fx", id: `Script/${x.id}`, name: x.name, text: x.music ? "Script, with music" : "Script" })),
   ...groups().map((g) => ({ kind: "group", id: g.id, name: g.name, text: g.ids.length ? `${g.ids.length} ${g.ids.length > 1 ? "fixtures" : "fixture"}` : "no fixtures yet" })),
   ...CONTROLS.map(([id, name, text]) => ({ kind: "control", id, name, text })),
   ...Object.entries(FUNCTIONS).map(([id, text]) => ({ kind: "function", id, name: id, text })),
@@ -31,10 +35,14 @@ export const things = () => [
 ];
 export const same = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 /** The things that have all of these words. */
-export const found = (text, kind) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); const kinds = takenNow(); return things().filter((x) => kinds.includes(x.kind) && (kind === "all" || !kindsNow().includes(kind) || partOf(x.kind) === kind) && words.every((w) => `${x.name} ${x.text} ${KINDS[partOf(x.kind)]}`.toLowerCase().includes(w))); };
+export const found = (text, kind) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); const kinds = takenNow(); const all = things(), few = !words.length && kind !== "fx"; return all.filter((x) => (!few || !x.id.startsWith?.("Script/") || s.favourites.includes(x.id.slice(7))) && kinds.includes(x.kind) && (kind === "all" || !kindsNow().includes(kind) || partOf(x.kind) === kind) && words.every((w) => `${x.name} ${x.text} ${KINDS[partOf(x.kind)]}`.toLowerCase().includes(w))); };
+/** The FX with layers of a thing: a stored one, or a script alone. The FX of a shape has none. */
+export const fxOfThing = (id) => (id.startsWith("Stored/") ? storedFx(id.slice(7))?.def : id.startsWith("Script/") && patternOf(id.slice(7)) ? (scripts[id] ??= newFx(id.slice(7), { layers: [{ ...newFx(id.slice(7)).layers[0], id: "1" }] })) : null);
+const scripts = {};
 /** Why a palette or an FX does nothing on its group, or "". */
 export function lame({ kind, id }) {
   const g = forWhom(), can = (attribute) => (attribute === "Colour" ? canGive(g, "Colour") : (g.shows ?? lettersOf(g)).some((l) => (attribute === "Position" ? "PT" : attribute === "Beam" ? "zfGXFi" : "d").includes(l[0])));
+  if (kind === "fx" && fxOfThing(id)) { const { drives } = fxOfThing(id), list = g.ids.map(fixture).filter(Boolean); return drives.some((d) => (list.length ? list : [g]).some((f) => canDrive(f, d))) ? "" : `${g.name} has no ${drives.join(", ").toLowerCase()}`; }
   const on = kind === "palette" ? show.palettes.find((p) => p.id === id)?.kind : kind === "fx" ? id.split("/")[0] : ["position"].includes(id) ? "Position" : null;
   // A wheel has only some colours, so a palette can be one that no fixture of the group shows.
   const p = kind === "palette" && show.palettes.find((x) => x.id === id), wheels = p?.rgb ? g.ids.map(fixture).filter((f) => f && hasColour(f)) : []; if (wheels.length && !wheels.some((f) => showsColour(f, p.rgb))) return `${g.name} has no ${p.name}`;
@@ -46,6 +54,7 @@ export function cuesOf({ kind, id, name, v }) {
   if (kind === "stack") return stackOf(id)?.cues ?? [];
   if (kind === "group") return body(id) ? cue({ [id]: { ...valuesFor(body(id), [1, 0.93, 0.8]), d: 100 } }) : [];
   if (kind === "gobo") return v ? cue(litFor(g, v)) : [];
+  if (kind === "fx" && /^(Stored|Script)/.test(id)) return fxOfThing(id) ? cue(valuesOfFx(fxOfThing(id), { group: g })) : [];
   if (kind === "fx") return cue({ [g.id]: fxValues(...id.split("/")) });
   const p = kind === "palette" && show.palettes.find((x) => x.id === id); if (!p) return [];
   return cue(p.rgb ? { [g.id]: { ...valuesFor(g, p.rgb), d: 100, "@Colour": p.id } } : { ...litFor(g, p.v, { [`@${p.kind}`]: p.id }), ...Object.fromEntries(Object.entries(p.each).filter(([x]) => g.ids.includes(Number(x))).map(([x, v]) => [x, { ...v, [`@${p.kind}`]: p.id }])) });
@@ -114,7 +123,7 @@ export const canAdd = () => (names(), !!s.picked && !!goal(s.picked));
 
 // ---- the preview
 /** Values that only move the heads or shape the beam have no light of their own. */
-export const unlit = (values) => { const all = Object.values(values).flatMap(Object.keys); return all.length > 0 && !all.some((l) => ["Intensity", "Colour", "Other"].includes(groupOf(l))); };
+export const unlit = (values) => { const all = Object.values(values).flatMap(Object.keys); return all.length > 0 && !all.some((l) => ["Intensity", "Colour", "Other"].includes(groupOf(l))) && !all.includes("!Script"); };
 /** The layers of the preview. Without light of their own, the fixtures are white, so he sees the movement and the gobo. */
 export function previewLayers({ values, speed }) { if (!unlit(values)) return [{ values, speed }]; const white = Object.fromEntries([...new Set(Object.keys(values).map(ownerOf))].filter(body).map((id) => [id, { d: 80, ...valuesFor(body(id), [1, 0.95, 0.86]) }])); return [{ values, speed }, { values: white }]; }
 /** What the preview shows: { name, cue, values, speed, unlit }, or null. It is the selected thing of the Library, else the selected cue, else the cue of the selected button. It never goes to the output. */

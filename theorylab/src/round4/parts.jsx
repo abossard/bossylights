@@ -2,10 +2,12 @@
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
+import { addresses, boardOf, channels, controlsOf, css, driven, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, answers, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
+import { movesOf, runOf, stillOf } from "./fxrun.js";
+import { hear, LOOP } from "./music.js";
 import { burden, spend } from "./load.js";
 import { peek, previewLayers } from "./things.js";
 
@@ -144,28 +146,44 @@ export const universeCount = () => Math.min(64, Math.max(8, lastUniverse() + 2, 
 export const shown = new Map(); // as `light`, for the preview of a cue
 export const light = new Map(); // id of a fixture or of a group that stands for its fixtures -> { rgb: Float32Array(heads * 3), way: [pan, tilt] for each lamp, lamp: the colour of the first head before its wheel, look: what its wheels and its lens do (see beam.js), angles: of what turns }
 export const [beat, setBeat] = createSignal(0);
+/** What the FX hear now: the song that plays, else music that has no end. Both are simulated. */
+export const soundNow = () => hear(clock.track?.() ?? LOOP, clock.beats, show.tempo.bpm, clock.time);
 let last = performance.now(), count = 0;
 const seedOf = (id) => (typeof id === "number" ? id : [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7)) * 997;
+/** What an FX with layers gives to 1 head now, or undefined: { colour, get, out, i: its layer in `all`, most: the level of it }, see `driven`. `all.where` keeps the pictures of the stage, of the preview and of the small pictures apart, and `all.still` stands still. */
+function scriptAt(f, h, all) {
+  const got = fxRuns(f, h, "Script", all); if (!got) return; const [v, i, most] = got, id = v.g ?? f.id, board = boardFor(v, id), cells = board.at.get(`${f.id}/${h}`) ?? board.at.get(f.id), cell = cells?.[cells.length > 1 ? h ?? 0 : 0]; if (cell === undefined) return;
+  const p = all.still ? stillOf(v, board.columns, board.rows) : runOf(`${all.where ?? "stage"} ${all[i].x?.id ?? (all[i].hand ? "hand" : i)} ${v.on?.join() ?? id}`).picture(v, board.columns, board.rows, soundNow()), o = cell * 4;
+  return { ...driven(f, v, [p[o] / 255, p[o + 1] / 255, p[o + 2] / 255]), i, most };
+}
+/** The value of a channel now, with what an FX with layers gives to it. */
+const driveLevel = (f, h, all, run = scriptAt(f, h, all)) => (l) => { const v = run?.get(l); if (v === undefined || (seek(f, h, l, all)?.[1] ?? 99) < run.i) return level(f, h, l, all); return l === "d" ? (v * run.most) / 100 : v; };
 /** What gives 1 head its light now, from the layers `all`: [the colour of its FX, its values, the part of the intensity FX from 0 to 1]. A newer colour takes the place of a colour FX. The FX of intensity and position work on what is below them. An intensity FX with no light below it gives white light, so its button is never dark. */
 function lookNow(f, h, [cols, rows], all, beats = clock.beats) {
   const fx = (g) => { const got = fxRuns(f, h, g, all); if (!got) return; const [v, i, most] = got, n = cols * rows; return [fxNow({ ...v, size: (v.size * most) / 100 }, beats * (all[i].speed ?? 1), [((h % cols) + 0.5) / cols, (Math.floor(h / cols) + 0.5) / rows], seedOf(f.id) + h, v.one ? v.i : v.i * n + h, v.one ? v.of : v.of * n), i]; };
-  const run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all) ?? seek(f, h, "C", all), size = fx("Intensity"), bare = size && !run && !plain && !seek(f, h, "d", all);
-  return [bare && mixes(f) ? [1, 1, 1] : run && !(plain && plain[1] < run[1]) ? run[0] : undefined, (l) => (l === "d" && bare ? 100 : level(f, h, l, all)), size ? size[0] : 1];
+  const drive = scriptAt(f, h, all), at = driveLevel(f, h, all, drive), run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all) ?? seek(f, h, "C", all), size = fx("Intensity"), bare = size && !run && !plain && !seek(f, h, "d", all) && !drive;
+  const layered = drive?.colour && !(plain && plain[1] < drive.i) && !(run && run[1] < drive.i);
+  return [layered ? drive.colour : bare && mixes(f) ? [1, 1, 1] : run && !(plain && plain[1] < run[1]) ? run[0] : undefined, (l) => (l === "d" && bare ? 100 : at(l)), size ? size[0] : 1, layered ? drive.out : null];
 }
 const headNow = (f, h, board, all, beats) => { const [own, get, part] = lookNow(f, h, board, all, beats); return lampOf(f, get, own).map((c) => c.map((x) => x * part)); };
+/** The light with these values over all that is on the stage, for a preview: gives (thing, head) -> { rgb, get: the value of a channel in percent }. */
+export function draftLight(values) { const all = Object.assign(shared([{ values, hand: true }, ...layers()], rawBodies()), { where: "draft" }); return (f, h) => { const [own, get, part] = lookNow(f, h, boardOf(f), all); return { rgb: lampOf(f, get, own)[0].map((x) => x * part), get }; }; }
 /** Where the head `h` looks now: [pan, tilt] in percent, with its movement FX. */
-const wayNow = (f, h, n, all, beats = clock.beats) => { const way = fxRuns(f, h, "Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, beats * (all[way[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0]; return ["P", "T"].map((x, i) => level(f, f.group ? h : null, x, all) + d[i]); };
+const wayNow = (f, h, n, all, beats = clock.beats) => { const way = fxRuns(f, h, "Position", all), got = !way && fxRuns(f, h, "Script", all), moves = got ? movesOf(got[0]) : [], d = moves.length ? moves.map((m) => fxNow({ ...m, i: got[0].i ?? 0, of: got[0].of ?? 1, one: false, size: (m.size * got[2]) / 100 }, beats * m.way * (all[got[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]) : way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, beats * (all[way[1]].speed ?? 1), [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0]; return ["P", "T"].map((x, i) => level(f, f.group ? h : null, x, all) + d[i]); };
+/** Has each head a light of its own with these values? */
+const perHead = (part) => part["!Colour"] || part["!Intensity"] || part["!Script"];
 /** The light of these values alone, for a small picture: 1 entry for each fixture that they control, and for each group that has no fixture yet. A panel has at most 16 x 4 points here. No fade, and nothing of the stage.
  * { f, cols, rows, rgb: the points, lamp, look, ways: where each head looks, path(beats, h): the same at another time when it moves, fx: its intensity FX } */
-export function lightFor(values, beats) {
-  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.count === count) return old.list; const here = rawBodies(), all = shared([{ values }], here), keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || v[k]["!Colour"] || v[k]["!Intensity"]);
+const small = new WeakMap(); let smalls = 0;
+export function lightFor(values, beats, still) {
+  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.still === still && old.count === count) return old.list; const here = rawBodies(), all = Object.assign(shared([{ values }], here), { still, where: small.get(v) ?? small.set(v, `small ${smalls++}`).get(v) }), keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || perHead(v[k]));
   const list = here.filter((f) => keys.has(f.id) || groupsOf(f.id).some(([g]) => keys.has(g))).map((f) => {
     const [c0, r0] = boardOf(f), n = headsOf(f), cols = Math.min(c0, 16), rows = Math.min(r0, 4), rgb = []; let lamp;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { if (!each && !f.group && rgb.length) { rgb.push(rgb[0]); continue; } const [c, l] = headNow(f, Math.floor(((y + 0.5) / rows) * r0) * c0 + Math.floor(((x + 0.5) / cols) * c0), [c0, r0], all, beats); lamp ??= l; rgb.push(c); }
-    const moves = fxRuns(f, 0, "Position", all), size = fxRuns(f, 0, "Intensity", all);
-    return { f, cols, rows, rgb, lamp, look: beamLook(controlsOf(f).all, (key) => level(f, null, key, all)), ways: Array.from({ length: f.group ? n : 1 }, (_, h) => wayNow(f, h, n, all, beats)), path: moves && ((to, h) => wayNow(f, h, n, all, to)), beats: moves?.[0].beats, fx: size?.[0] };
+    const moves = fxRuns(f, 0, "Position", all) ?? (movesOf(fxRuns(f, 0, "Script", all)?.[0] ?? { layers: [] }).length ? [{ beats: 8 }] : null), size = fxRuns(f, 0, "Intensity", all);
+    return { f, cols, rows, rgb, lamp, look: beamLook(controlsOf(f).all, driveLevel(f, 0, all)), ways: Array.from({ length: f.group ? n : 1 }, (_, h) => wayNow(f, h, n, all, beats)), path: moves && ((to, h) => wayNow(f, h, n, all, to)), beats: moves?.[0].beats, fx: size?.[0] };
   });
-  drawn.set(v, { beats, count, list }); return list;
+  drawn.set(v, { beats, still, count, list }); return list;
 }
 /** The light of the last picture of these values: the page, the Library and Running show the same cue at the same time. */
 const drawn = new WeakMap();
@@ -175,12 +193,12 @@ const FADES = { zoom: 0.5, focus: 0.5, iris: 0, frost: 0 };
 const finds = (f, now) => (s.high && (s.sel.includes(f.id) || s.grp.includes(f.id)) ? 1 : !s.find.includes(f.id) ? 0 : now % 500 < 300 ? 1 : 0.05);
 /** The light of all fixtures into `light`. On the stage, Blackout wins over all: also over Highlight and Find. `ease`: the time of the fade that runs. */
 function shine(light, all, now, dt, ease, stage) {
-    const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = rawBodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
-    all = shared(all, list); for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
+    const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = rawBodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || perHead(v[key])).map(ownerOf); }));
+    all = Object.assign(shared(all, list), { where: stage ? "stage" : "shown" }); for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
     for (const f of list) {
       const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), top: 0, lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
       const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, find = stage && !black && finds(f, now); let same;
-      const goal = find ? {} : beamLook(controlsOf(f).all, (key) => level(f, null, key, all)), open = black ? 0 : find ? 1 : flash(goal, now / 1000), quick = goal.strobe || open < 0.02 || find;
+      const goal = find ? {} : beamLook(controlsOf(f).all, driveLevel(f, 0, all)), open = black ? 0 : find ? 1 : flash(goal, now / 1000), quick = goal.strobe || open < 0.02 || find;
       for (const [x, home] of Object.entries(FADES)) if (goal[x] !== undefined || l.look[x] !== undefined) { const to = goal[x] ?? home, from = l.look[x] ?? home; goal[x] = Math.abs(to - from) < 0.004 ? to : from + (to - from) * q; }
       l.angles = turned(l.angles, goal, dt); l.look = goal;
       const move = (at, i, to) => { at[i] += (to - at[i]) * (quick ? 1 : q); };
@@ -209,7 +227,7 @@ export const brightOf = (id) => { beat(); return Math.round((light.get(id)?.top 
 /** What goes out on the 512 channels of a universe in percent. */
 export function outNow(u) {
   const out = new Float32Array(512); for (const f of show.fixtures) {
-    if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); }
+    if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); whiteOut(f, u, out); }
     else if (uni(f.at) === u) outOf(f).forEach((x, i) => { out[(f.at % 512) + i] = x; }); }
   return out;
 }
@@ -218,12 +236,14 @@ function outOf(f) {
   const all = controlsOf(f).at, heads = headsOf(f), find = finds(f, performance.now()), dimmer = all.includes("d"), looks = [], seen = {}, way = light.get(f.id)?.way[0] ?? [50, 50];
   const look = (h) => (looks[h] ??= find ? [[1, 1, 1], (l) => (hasOwn(l) ? homeOn(f, l) : l === "d" || (l === "u" && !mixes(f)) ? 100 : 0), find] : lookNow(f, h, boardOf(f), layers()));
   return all.map((x) => {
-    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : (s.master / 100) * groupPower(f.id)), colour = groupOf(x) === "Colour" && x[0] !== "C";
-    const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? valuesFor(f, own)[x] : undefined) ?? get(x) ?? homeOn(f, x);
+    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part, split] = look(h), power = s.blackout ? 0 : part * (find ? 1 : (s.master / 100) * groupPower(f.id)), colour = groupOf(x) === "Colour" && x[0] !== "C";
+    const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? (split ?? ((l) => valuesFor(f, own)[l]))(x) : undefined) ?? get(x) ?? homeOn(f, x);
     // With no dimmer, the shutter opens the lamp: its choice stays, and it closes with no power.
     return v * (x === "d" || (!dimmer && "so".includes(x)) ? (listOn(f, x) ? Number(power > 0.01) : power) : colour && !dimmer ? ((get("d") ?? 0) / 100) * power : 1);
   });
 }
+/** The white LEDs of a panel, while an FX uses them. */
+function whiteOut(f, u, out) { if (!f.panel.px.includes("W") || !fxRuns(f, 0, "Script", layers())) return; wireOf(f).forEach(([px, at]) => { if (uni(at) !== u) return; const l = light.get(f.id), rgb = [0, 1, 2].map((i) => l.rgb[px * 3 + i]), x = scriptAt(f, px, layers())?.out; if (!x) return; const top = Math.max(...rgb), full = Math.max(x("r") + x("w"), x("g") + x("w"), x("b") + x("w"), 1); [..."rgbw"].forEach((c, i) => { out[(at % 512) + i] = (x(c) / full) * top * 100; }); }); }
 const wireOf = (f) => { const at = addresses(f.panel, f.at); return wire(f.panel).map(([x, y], n) => [y * f.panel.cols + x, at[n]]); };
 /** The 512 channels of a universe as bars, live. */
 export function Bars(p) {

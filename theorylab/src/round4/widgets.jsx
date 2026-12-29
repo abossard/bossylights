@@ -8,6 +8,7 @@ import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, Undo
 import { Doctor } from "./Doctor.jsx";
 import { Load, OutputRates, SessionLog } from "./Engine.jsx";
 import { Connections, Controller, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
+import { Drives, fxActions, FxLayers, FxLibrary, FxPreview, FxSettings } from "./Fx.jsx";
 import { ButtonSettings } from "./Button.jsx";
 import { Page, playActions } from "./page.jsx";
 import { Details, DmxMap, Library, patchActions } from "./Patch.jsx";
@@ -30,6 +31,11 @@ export const WIDGETS = {
   hand: { name: "Programmer values", view: Hand, least: [2, 1], actions: valueActions, hand: true },
   palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], actions: valueActions, hand: true },
   fx: { name: "FX", view: Fx, least: [2, 1.5], actions: valueActions, hand: true },
+  fxLibrary: { name: "FX library", view: FxLibrary, least: [2, 3], actions: fxActions, search: true },
+  fxPreview: { name: "FX preview", view: FxPreview, least: [3.5, 2], actions: fxActions },
+  drives: { name: "Drives", view: Drives, least: [2, 1], actions: fxActions },
+  fxLayers: { name: "Layers", view: FxLayers, least: [3, 1.5], actions: fxActions },
+  fxSettings: { name: "FX settings", view: FxSettings, least: [2, 2], actions: fxActions },
   cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], actions: playActions },
   page: { name: "Page", view: Page, least: [4, 4], actions: playActions },
   button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], actions: playActions },

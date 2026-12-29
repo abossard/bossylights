@@ -7,7 +7,7 @@ import { lightFor } from "./parts.jsx";
 import { clock, s, show } from "./store.js";
 
 /** What the pictures need of the rig, as 1 text: they change only when it changes. */
-const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos])));
+const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos, s.scripts])));
 // 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time: 1 or more in each frame, and no more than 4 ms.
 const live = new Set(), once = new Set(); let raf = 0, count = 0;
 const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Pictures on buttons", () => { if (count % 2) for (const draw of live) draw(now); const from = performance.now(); for (const draw of once) { once.delete(draw); draw(now); if (performance.now() - from > 4) break; } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
@@ -31,7 +31,7 @@ export function Picture(p) {
   const draw = (c, w, h, moves, scale) => {
     const cues = p.cues(), beats = moves ? clock.beats : STILL, time = moves ? performance.now() / 1000 : 0, o = { beats: beats * (p.speed?.() ?? 1), time, scale, still: !moves, low: p.low ? Math.min(p.low * 1.3, (p.low * 100) / h) : 0 }; if (!cues.length) return c.clearRect(0, 0, w, h);
     const now = p.cue?.() ?? (moves && cues.length > 1 ? Math.floor(beats / 2) % cues.length : undefined), list = now !== undefined ? [cues[now] ?? cues[0]] : cues.slice(0, 4), wide = w / list.length;
-    list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
+    list.forEach((q, i) => { drawLight(c, [i * wide, 0, wide, h], lightFor(q.values, o.beats, !moves), o); if (i) { c.fillStyle = "#1a1714"; c.fillRect(i * wide - 1, 0, 2, h); } });
   };
   return <Canvas class={p.class} moves={p.moves} key={() => [text(), rig(), late(), p.low]} draw={draw} />;
 }

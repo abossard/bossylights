@@ -14,6 +14,7 @@ import { carry, dropThing, useTarget } from "./things.js";
 import { Carried } from "./Things.jsx";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
+import { Marks, Start, startTours, TourBar } from "./Tour.jsx";
 
 function Menu() {
   let file; const none = () => !show.fixtures.length, count = () => grouped(pending()).length, done = (run) => () => { set("menu", null); run(); };
@@ -21,7 +22,7 @@ function Menu() {
   return (
     <header class="b-menu"><b>Bossylights</b><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "file"} onClick={() => set("menu", s.menu === "file" ? null : "file")}>File</button>
       <Show when={s.menu === "file"}><div class="b-over"><For each={list()}>{(x) => (x ? <button type="button" disabled={x[2]} onClick={done(x[1])}>{x[0]}</button> : <hr />)}</For><For each={["Open…", "Save as…", "Copies", "Quit"]}>{(n) => <button type="button" disabled>{n}<small>not in the mockup</small></button>}</For></div></Show></div>
-      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Show when={count()}><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "changes"} onClick={() => set("menu", s.menu === "changes" ? null : "changes")}>{count()} {count() > 1 ? "changes" : "change"} to accept</button><Show when={s.menu === "changes"}><div class="b-over b-changes-over"><Changes /></div></Show></div></Show><Notes /><Show when={s.menu === "design"}><Design /></Show></header>
+      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Show when={count()}><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "changes"} onClick={() => set("menu", s.menu === "changes" ? null : "changes")}>{count()} {count() > 1 ? "changes" : "change"} to accept</button><Show when={s.menu === "changes"}><div class="b-over b-changes-over"><Changes /></div></Show></div></Show><button type="button" class="t-open" onClick={startTours}>Tours</button><Notes /><Show when={s.menu === "design"}><Design /></Show></header>
   );
 }
 
@@ -29,7 +30,7 @@ export function Desk() {
   // A cue with a time goes on by itself.
   runLight((now) => { onBeat(); for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - waits(r) > seconds(r.x, t) * 1000) goOn(r); } });
   const thing = () => s.held?.how === "thing", move = (e) => s.held && (thing() ? carry(e.clientX, e.clientY) : over(addressAt(e.clientX, e.clientY))), put = () => (thing() ? dropThing() : drop()), up = () => { if (s.held?.drag) put(); pressUp(); };
-  const used = (e) => { const w = e.target.closest?.("[data-widget]")?.dataset.widget, main = keeper(); if (!s.editing && !(main?.busy() && !e.button && main.spares.includes(w))) use(w); }, down = (e) => { typed = false; newGesture(); used(e); useTarget(e.target.closest?.("[data-take]")?.dataset.take); if (s.held && !s.held.drag && e.target.closest(thing() ? "[data-take]" : "[data-u]")) { e.preventDefault(); e.stopPropagation(); move(e); put(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file, [data-opens]")) set("menu", null); };
+  const used = (e) => { const w = e.target.closest?.("[data-widget]")?.dataset.widget, main = keeper(); if (!s.editing && !(main?.busy() && !e.button && main.spares.includes(w))) use(w); }, down = (e) => { typed = false; newGesture(); used(e); useTarget(e.target.closest?.("[data-take]")?.dataset.take); if (s.held && !s.held.drag && e.target.closest(thing() ? "[data-take]" : "[data-u]")) { e.preventDefault(); e.stopPropagation(); move(e); put(); } if (s.menu && !e.target.closest(".b-over, .t-bar, .b-plus, .b-menu-file, [data-opens]")) set("menu", null); };
   // A press on a button does not take the keyboard, so Space is always Go. The search field also keeps its keyboard while he presses a filter beside it.
   const mouse = (e) => { if (!e.target.closest("button, .b-cell, .b-thing, tr") || e.target.closest("input, select")) return; e.preventDefault(); if (!e.target.closest(".b-cell")?.contains(document.activeElement) && !(document.activeElement.matches(".b-search") && e.target.closest(".b-lib-top"))) document.activeElement.blur(); };
   // After a choice in a list with the mouse, the keys work for the desk again. While he types in a list, it keeps the keys until Enter, Escape, Tab or a press beside it.
@@ -60,7 +61,7 @@ export function Desk() {
   createEffect(() => { const list = s.reveal; if (list) requestAnimationFrame(() => { for (const q of list) document.querySelector(q)?.scrollIntoView({ block: "nearest" }); }); });
   return (
     <div class="bench" data-black={s.blackout ? "" : undefined} data-record={s.record ? "" : undefined} data-held={s.held || s.wire || s.lift !== null ? "" : undefined}>
-      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><Bench /><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show><Show when={s.menu === "doctor"}><div class="b-over b-doctor-over" style={{ "--at": `${s.menuAt}%` }}><Doctor /></div></Show></footer><Carried />
+      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><TourBar /><Bench /><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show><Show when={s.menu === "doctor"}><div class="b-over b-doctor-over" style={{ "--at": `${s.menuAt}%` }}><Doctor /></div></Show></footer><Carried /><Start /><Marks />
     </div>
   );
 }

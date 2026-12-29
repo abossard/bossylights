@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Choice, Field, paint, View } from "./parts.jsx";
 import { Picture, Sign } from "./Picture.jsx";
-import { askGroup, askStack, groups, look, plays, removeGroup, removePalette, removeStack, renameGroup, renamePalette, renameStack, s, set, show, storeGroup } from "./store.js";
+import { askGroup, askStack, groups, look, plays, removeFx, removeGroup, removePalette, renameFx, removeStack, renameGroup, renamePalette, renameStack, s, set, show, storeGroup } from "./store.js";
 import { addThing, canAdd, cuesOf, dragThing, found, heldSays, holdThing, KINDS, kindsNow, lame, mouse, partOf, pickMany, pickThing, same, heldWith } from "./things.js";
 import { goboSrc } from "./beam.js";
 
@@ -38,11 +38,11 @@ export function Things() {
     </View>
   );
 }
-const NAMES = { stack: renameStack, palette: renamePalette, group: renameGroup };
+const NAMES = { fx: (id, name) => renameFx(id.slice(7), name), stack: renameStack, palette: renamePalette, group: renameGroup };
 /** The arrow keys: the next thing of the Library that he can use, or the one before. With Shift, one more. */
 const step = (by, more) => () => { const list = found(text(), kind()).filter((x) => !lame(x)), i = list.findIndex((x) => same(x, s.picked)), x = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + by))]; if (!x) return; set({ picked: { ...x }, picks: more ? [...s.picks.filter((y) => !same(x, y)), { ...x }] : [{ ...x }], say: "", reveal: [`[data-thing="${CSS.escape(`${x.kind} ${x.id}`)}"]`] }); };
-const off = "Select a thing in the Library", own = () => s.picked && (s.picked.kind === "stack" || s.picked.kind === "palette" || (s.picked.kind === "group" && s.picked.id !== "all"));
-const REMOVE = { stack: removeStack, palette: (id) => removePalette(show.palettes.find((p) => p.id === id)), group: removeGroup };
+const off = "Select a thing in the Library", own = () => s.picked && (s.picked.kind === "stack" || (s.picked.kind === "fx" && s.picked.id.startsWith("Stored/")) || s.picked.kind === "palette" || (s.picked.kind === "group" && s.picked.id !== "all"));
+const REMOVE = { fx: (id) => removeFx(id.slice(7)), stack: removeStack, palette: (id) => removePalette(show.palettes.find((p) => p.id === id)), group: removeGroup };
 export const thingActions = {
   keys: { ArrowDown: step(1), ArrowUp: step(-1), "⇧ArrowDown": step(1, true), "⇧ArrowUp": step(-1, true) },
   what: () => (s.picked && s.picks.length > 1 ? `${s.picks.length} things` : s.picked?.name ?? "Library"),

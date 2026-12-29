@@ -3,17 +3,23 @@
 // The show keeps `songs`: `all` has the cue stacks of each phase label for all songs, and `by` has for 1 song its own ones (`of`), its corrected phases and its cues.
 import { batch, createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
-import { cellOf, change, clock, fillPage, go, hear, s, set, setShow, show, SPEEDS, stackOf, stop } from "./store.js";
+import { BARE, cellOf, change, clock, fillPage, go, hear, s, set, setShow, show, SPEEDS, stackOf, stop } from "./store.js";
 import { cuesOf as lightOfThing, stackFor } from "./things.js";
 import { pickRows } from "./parts.jsx";
 import { isChoice } from "./ranges.js";
-import { barOf, barsOf, borderAt, clockOf, follow, ideasOf, LABELS, movedCue, phaseAt, phasesOf, placeCue, placeOf, playsAt, slid, snap, songOf, SONGS, split, stepAt, timeOf, WHOLE, withBorder, withLabel, without, zoomed } from "./songs.js";
+import { trackOf } from "./music.js";
+import { barOf, barsOf, borderAt, clockOf, follow, ideasOf, LABELS, loud, movedCue, phaseAt, phasesOf, placeCue, placeOf, playsAt, slid, snap, songOf, SONGS, split, stepAt, timeOf, WHOLE, withBorder, withLabel, without, zoomed } from "./songs.js";
 
 export const ROWS = [WHOLE, ...LABELS];
-export const [p, setP] = createStore({ open: SONGS[0].id, find: "", t: 0, playing: false, run: null, live: false, take: [], perform: false, deck: null, view: [0, SONGS[0].length], sel: null, forAll: false });
+export const [p, setP] = createStore({ open: BARE ? "none" : SONGS[0].id, find: "", t: 0, playing: false, run: null, live: false, take: [], perform: false, deck: null, view: [0, SONGS[0].length], sel: null, forAll: false });
 /** The songs that he added in this window, the newest first, and then those of the mockup. */
-const [added, setAdded] = createSignal([]); export const songs = () => [...added(), ...SONGS];
-const songBy = (id) => songs().find((x) => x.id === id), SOUND = /\.(mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i;
+const [added, setAdded] = createSignal([]), [examples, setExamples] = createSignal(BARE ? 0 : SONGS.length);
+export const songs = () => [...added(), ...SONGS.filter((x, i) => i < examples() || show.songs.by[x.id])];
+/** What the widgets of a song show while there is no song. */
+const NONE = { id: "none", title: "No song yet", artist: "", version: "", bpm: 120, period: 0.5, first: 0, length: 120, phases: [[0, "Intro"]], energy: "", none: true };
+/** For somebody with no songs at hand: 3 of the songs of the mockup, with their real analysis. */
+export const useExamples = () => { setExamples(3); openSong(SONGS[0].id); };
+const songBy = (id) => (id === undefined ? undefined : songs().find((x) => x.id === id) ?? NONE), SOUND = /\.(mp3|m4a|aac|wav|aiff?|flac|ogg|opus)$/i;
 /** Adds the files that he selected, or that he dropped on the list. Only their names are read, and nothing leaves this computer. */
 export function addSongs(files) {
   const names = [...files].map((f) => f.name), sound = names.filter((n) => SOUND.test(n)), old = new Set(songs().map((x) => x.id)), list = [...new Set(sound)].map(songOf).filter((x) => !old.has(x.id)), rest = names.length - sound.length; if (!names.length) return;
@@ -21,6 +27,8 @@ export function addSongs(files) {
   say([list.length ? `Added ${list.length} ${list.length > 1 ? "songs" : "song"}. Their analysis is simulated` : "No new song", twice && `${twice} ${twice > 1 ? "are" : "is"} already in the list`, rest && `${rest} ${rest > 1 ? "files are" : "file is"} not audio`].filter(Boolean).join(". "));
 }
 export const song = createRoot(() => createMemo(() => songBy(p.open)));
+// The first song that comes into an empty list opens.
+createRoot(() => createEffect(() => { if (song().none && songs().length) untrack(() => openSong(songs()[0].id)); }));
 /** The song that gives the light now, and if it is the open one. */
 export const runs = () => p.run && songBy(p.run.song), here = () => p.run?.song === p.open, songBusy = () => p.playing || p.live || p.perform;
 const say = (text) => set("say", text), own = (id = p.open) => show.songs.by[id];
@@ -65,6 +73,9 @@ createRoot(() => createEffect(() => { const id = p.run?.song; if (!id) return; J
 
 // ---- the clock
 const deckHere = () => p.perform && p.deck?.song === p.open;
+/** What the FX hear while a song plays: simulated music from its phases and its waveform. */
+const runId = createRoot(() => createMemo(() => p.run?.song)), track = createRoot(() => createMemo(() => { const x = songBy(runId()); return x ? { ...trackOf(x, phasesFor(x), (a, b) => loud(x, a, b)), name: x.title } : null; }));
+clock.track = () => (p.playing || p.deck ? track() : null);
 /** 1 step of the clock of the desk: the song or the deck gives the beats while it plays. */
 clock.from = (dt) => {
   if (!p.playing && !p.deck) return;
@@ -85,6 +96,7 @@ const follows = () => setShow("tempo", "bpm", Math.round(runs().bpm * (p.deck?.r
 /** The light goes to the playhead of the open song. */
 const lead = () => { setP("run", { song: p.open, t: p.t }); shine(true); };
 export function play() {
+  if (song().none) return say("Add a song first. The Song list is at the left");
   if (p.perform) return say("VirtualDJ plays the song. Set PERFORM off to use Play"); if (p.playing && here()) return pause();
   batch(() => { if (p.t >= song().length - 0.1) setP("t", 0); lead(); follows(); setP("playing", true); });
 }
