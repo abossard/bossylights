@@ -9,7 +9,7 @@ import { InOut } from "./InOut.jsx";
 import { Programmer } from "./Programmer.jsx";
 import { ShowPage } from "./ShowPage.jsx";
 import { exportPatch, importPatch, printPatch } from "./plan.js";
-import { choose, clock, drop, goOn, holding, newGesture, open, over, pressUp, redo, redoName, release, renameShow, rig, rows, running, s, seconds, select, set, show, SOURCES, stepRow, stopAll, tap, testing, undo, undoName, view } from "./store.js";
+import { choose, clock, drop, goOn, goTo, holding, newGesture, open, over, pressUp, redo, redoName, release, renameShow, rig, rows, running, s, seconds, select, set, show, SOURCES, stepRow, stopAll, tap, undo, undoName, view, waits } from "./store.js";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
 
@@ -23,7 +23,7 @@ function Bar() {
   return (
     <nav class="b-bar" aria-label="Bar">
       <button type="button" class="b-black" aria-pressed={s.blackout} onClick={() => set("blackout", !s.blackout)}><b>Blackout</b><small>⌘B</small></button>
-      <div class="b-layouts"><For each={[...NAMES, ...s.own.map((o) => o.name)]}>{(n, i) => <button type="button" aria-pressed={s.layout === n} onClick={() => set({ layout: n, menu: null })}><b>{n}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For>
+      <div class="b-layouts"><For each={[...NAMES, ...s.own.map((o) => o.name)]}>{(n, i) => <button type="button" aria-pressed={s.layout === n} onClick={() => goTo(n)}><b>{n}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For>
         <button type="button" class="b-plus" aria-label="Layouts" aria-expanded={s.menu === "layouts"} onClick={() => set("menu", s.menu === "layouts" ? null : "layouts")}><b>+</b></button>
         <Show when={s.menu === "layouts"}><div class="b-over b-manage"><h3>Layouts</h3>
           <For each={NAMES}>{(n) => <div class="b-manage-row"><b>{n}</b><span>Layout of the desk</span></div>}</For>
@@ -34,7 +34,7 @@ function Bar() {
       <button type="button" class="b-slot b-tempo" onClick={tap} title="Press on each beat"><small>{SOURCES[show.tempo.source]?.[0] ?? "Tap T"}</small><b>{show.tempo.bpm}</b><span><For each={[0, 1, 2, 3]}>{(n) => <i data-on={four() === n ? "" : undefined} />}</For></span></button>
       <div class="b-undo"><button type="button" class="b-slot" disabled={!undoName()} onClick={undo} title={undoName()}><small>Undo ⌘Z</small><b>{undoName() ?? "Nothing"}</b></button><button type="button" class="b-slot" disabled={!redoName()} onClick={redo} title={redoName() ?? "Nothing to redo"}><small>Redo</small><b>⇧⌘Z</b></button></div>
       <button type="button" class="b-slot" data-test={rig()[0] === "test" ? "" : undefined} onClick={() => rig()[2]()} title={rig()[1]}><small>{rig()[3] ?? "Rig"}</small><b data-lamp={rig()[0]}>{rig()[1]}</b></button>
-      <button type="button" class="b-slot" disabled={!running().length && !testing().length} onClick={stopAll}><small>⌘.</small><b>Stop all</b></button>
+      <button type="button" class="b-slot" disabled={!running().length && rig()[0] !== "test"} onClick={stopAll}><small>⌘.</small><b>Stop all</b></button>
       <button type="button" class="b-slot b-hold" data-on={holding().length ? "" : undefined} disabled={!holding().length} onClick={() => release()}><small>⌘⌫</small><b>{holding().length ? `Release ${holding().length}` : "Release"}</b></button>
       <label class="b-grand" style={{ "--level": `${s.master}%` }}><small>Grand Master</small><b>{s.master}</b><input type="range" min="0" max="100" aria-label="Grand Master" value={s.master} onInput={(e) => set("master", Number(e.currentTarget.value))} /></label>
     </nav>
@@ -52,24 +52,25 @@ function Menu() {
 
 export function Desk() {
   // A cue with a time goes on by itself.
-  runLight((now) => { for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - r.since > seconds(r.x, t) * 1000) goOn(r); } });
+  runLight((now) => { for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - waits(r) > seconds(r.x, t) * 1000) goOn(r); } });
   const move = (e) => s.held && over(addressAt(e.clientX, e.clientY)), up = () => { if (s.held?.drag) drop(); pressUp(); };
-  const down = (e) => { newGesture(); if (s.held && !s.held.drag && e.target.closest("[data-u]")) { e.preventDefault(); e.stopPropagation(); over(addressAt(e.clientX, e.clientY)); drop(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file")) set("menu", null); };
+  const down = (e) => { typed = false; newGesture(); if (s.held && !s.held.drag && e.target.closest("[data-u]")) { e.preventDefault(); e.stopPropagation(); over(addressAt(e.clientX, e.clientY)); drop(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file")) set("menu", null); };
   // A press on a button does not take the keyboard, so Space is always Go. The search field also keeps its keyboard while he presses a filter beside it.
   const mouse = (e) => { if (!e.target.closest("button, .b-cell, tr") || e.target.closest("input, select")) return; e.preventDefault(); if (!e.target.closest(".b-cell")?.contains(document.activeElement) && !(document.activeElement.matches("[data-search]") && e.target.closest(".b-lib-top"))) document.activeElement.blur(); };
-  // After a choice in a list, the keys work for the desk again.
-  const chose = (e) => e.target.tagName === "SELECT" && e.target.blur();
+  // After a choice in a list with the mouse, the keys work for the desk again. While he types in a list, it keeps the keys until Enter, Escape, Tab or a press beside it.
+  let typed = false; const chose = (e) => e.target.tagName === "SELECT" && !typed && e.target.blur();
   const menu = (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); };
   const key = (e) => {
-    newGesture();
-    const cmd = e.metaKey || e.ctrlKey, k = e.key.length === 1 ? e.key.toUpperCase() : e.key; if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== "range" && !(cmd && /^[1-9KB.]$/.test(k))) { if (e.target.dataset.digits !== "only" || cmd || !/^[A-Z]$/.test(k)) return; e.target.blur(); }
+    const cmd = e.metaKey || e.ctrlKey, k = e.key.length === 1 ? e.key.toUpperCase() : e.key, list = e.target.tagName === "SELECT"; typed = list; if (!list) newGesture(); else if (k === "Enter" || k === "Escape") { e.preventDefault(); return e.target.blur(); }
+    // While Record waits for a place, each letter goes in the name.
+    if (s.record && !cmd && e.key.length === 1 && e.target.tagName !== "INPUT") return document.querySelector(".b-name input")?.focus(); if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== "range" && !(cmd && /^[1-9KB.]$/.test(k))) { if (e.target.dataset.digits !== "only" || cmd || !/^[A-Z]$/.test(k)) return; e.target.blur(); }
     const all = [...NAMES, ...s.own.map((o) => o.name)]; let done = true;
-    if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (cmd && k === "A") select((view() === "Patch" ? rows() : show.fixtures).map((f) => f.id)); else if (cmd && k === "B") set("blackout", !s.blackout); else if (cmd && k === ".") stopAll(); else if (cmd && k === "Backspace") release(); else if (cmd && keys.has(`⌘${k}`)) keys.get(`⌘${k}`)(); else if (cmd && /^[1-9]$/.test(k) && all[k - 1]) set("layout", all[k - 1]);
+    if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (cmd && k === "A") select((view() === "Patch" ? rows() : show.fixtures).map((f) => f.id)); else if (cmd && k === "B") set("blackout", !s.blackout); else if (cmd && k === ".") stopAll(); else if (cmd && k === "Backspace") release(); else if (cmd && keys.has(`⌘${k}`)) keys.get(`⌘${k}`)(); else if (cmd && /^[1-9]$/.test(k) && all[k - 1]) goTo(all[k - 1]);
     // A number goes to the field that takes numbers here: the value, the quantity or the address.
     else if (!cmd && /^\d$/.test(k)) { document.querySelector("[data-digits]")?.focus(); done = false; }
     else if (cmd && k === "K") { const box = document.querySelector("[data-search]"); box?.focus(); box?.select(); }
     else if (cmd) done = false;
-    else if (k === "Escape") set({ held: null, wire: false, lift: null, record: null, name: null, store: null, asked: null, menu: null }); else if (k === "T") tap(); else if (view() === "Patch" && /^Arrow(Up|Down)$/.test(k)) stepRow(k === "ArrowUp" ? -1 : 1, e.shiftKey); else if (!keys.has(k) && /^Arrow(Left|Right)$/.test(k) && show.pages[s.page + (k === "ArrowLeft" ? -1 : 1)]) choose(null, s.page + (k === "ArrowLeft" ? -1 : 1));
+    else if (k === "Escape") { if (!(s.held || s.wire || s.lift !== null || s.record || s.store || s.asked || s.menu)) select([]); set({ trial: null, held: null, wire: false, lift: null, record: null, name: null, store: null, asked: null, menu: null }); } else if (k === "T") tap(); else if (view() === "Patch" && /^Arrow(Up|Down)$/.test(k)) stepRow(k === "ArrowUp" ? -1 : 1, e.shiftKey); else if (!keys.has(k) && /^Arrow(Left|Right)$/.test(k) && show.pages[s.page + (k === "ArrowLeft" ? -1 : 1)]) choose(null, s.page + (k === "ArrowLeft" ? -1 : 1));
     else if (keys.has(e.shiftKey ? `⇧${k}` : k)) keys.get(e.shiftKey ? `⇧${k}` : k)(); else if (k === "Delete" && keys.has("Backspace")) keys.get("Backspace")(); else done = false;
     if (done) e.preventDefault();
   };

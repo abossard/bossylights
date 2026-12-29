@@ -6,7 +6,7 @@ export const LETTERS = {
   r: ["Red", "Colour"], g: ["Green", "Colour"], b: ["Blue", "Colour"], w: ["White", "Colour"], a: ["Amber", "Colour"], u: ["UV", "Colour"], l: ["Lime", "Colour"], c: ["Cyan", "Colour"], m: ["Magenta", "Colour"], y: ["Yellow", "Colour"], C: ["Colour wheel", "Colour"],
   P: ["Pan", "Position"], T: ["Tilt", "Position"], v: ["Speed", "Position"],
   z: ["Zoom", "Beam"], f: ["Focus", "Beam"], G: ["Gobo", "Beam"], X: ["Prism", "Beam"], F: ["Frost", "Beam"], i: ["Iris", "Beam"],
-  e: ["Program", "Other"], h: ["Mic", "Other"], n: ["Fan", "Other"], o: ["Haze", "Other"], k: ["Control", "Other"],
+  e: ["Program", "Other"], h: ["Mic", "Other"], n: ["Fan", "Other"], o: ["Haze", "Other"], k: ["Control", "Other"], x: ["Unknown", "Other"],
 };
 /** What he can say that a channel does: also the fine channels and one that does nothing. */
 export const DOES = [["-", "Not used"], ...Object.entries(LETTERS).flatMap(([l, [name]]) => [[l, name], ...(l === "P" ? [["p", "Pan fine"]] : l === "T" ? [["q", "Tilt fine"]] : [])])];
@@ -27,6 +27,8 @@ export const typeOf = (f) => typeBy(f.type);
 export const kindFor = (letters) => (/[PT]/.test(letters) ? "Moving head" : /[rcC]/.test(letters) ? "Wash" : letters.includes("o") ? "Haze" : letters.includes("d") ? "Dimmer" : "Other");
 export const typeName = (f) => (f.panel ? "Pixel panel" : typeOf(f).name);
 export const kindOf = (f) => (f.group ? "Group" : f.panel ? "Panel" : typeOf(f).kind);
+/** He must set this fixture by hand: it has a new address, or a new type or mode. `was` and `old` have what it is set to now. */
+export const isNew = (f) => f.was != null || f.old != null;
 /** The name with no number at its end: the fixtures with 1 base name are 1 group. */
 export const baseOf = (f) => (f.group || f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
 /** Numbers in short form: 1 to 3, 5. */
@@ -149,14 +151,18 @@ export function colourOf(f, get, own) {
   const level = has.includes("d") ? v("d") : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
   return c.map((x) => Math.min(1, x) * level);
 }
+const far = ([, , h], rgb) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0), slotOf = (f, rgb) => near(slotsOf(f, "C"), (slot) => far(slot, rgb));
 /** The nearest slot of the colour wheel. A wheel with colours that nobody knows stays open: white light, and never black. */
-const slotFor = (f, rgb) => !slotsOf(f, "C") ? 0 : near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0))[1];
-/** What the fixtures of `f` cannot show from the light of their group, in words. */
-export function lacks(f, part) {
-  const [r, g, b] = COLOURS.map((l) => at(part[l] ?? 0)), out = [];
-  if (Math.max(r, g, b) - Math.min(r, g, b) > 30 && !mixes(f)) { if (!hasColour(f)) out.push("no colour, it stays dark"); else if (!slotsOf(f, "C")) out.push("the library does not know the colours of its wheel, it stays white"); }
-  if (part["!Colour"] && !mixes(f)) out.push(`no ${part["!Colour"].shape}`);
-  if ((part["!Position"] || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no movement");
+const slotFor = (f, rgb) => (slotsOf(f, "C") ? slotOf(f, rgb)[1] : 0);
+/** What the fixtures of `f` cannot show from the light of their group, in words. `nameOfColour(rgb)` is the name of a colour of this light. */
+export function lacks(f, part, nameOfColour) {
+  const rgb = COLOURS.map((l) => at(part[l] ?? 0) / 100), out = [];
+  if (Math.max(...rgb) - Math.min(...rgb) > 0.3 && !mixes(f)) {
+    if (!hasColour(f)) out.push("no colour, it stays dark"); else if (!slotsOf(f, "C")) out.push("the library does not know the colours of its wheel, it stays white");
+    else if (far(slotOf(f, rgb), rgb) > 0.1) out.push(`${nameOfColour(rgb)} becomes ${slotOf(f, rgb)[0]}`);
+  }
+  if (fxOn(part["!Colour"]) && !mixes(f)) out.push(`no ${part["!Colour"].shape}`);
+  if ((fxOn(part["!Position"]) || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no movement");
   return out;
 }
 /** The values that give the colour `rgb` (0 to 1 each) on a fixture. A wheel takes its nearest slot. */
@@ -173,6 +179,8 @@ export function valuesFor(f, [r, g, b]) {
 
 // ---- FX: a value as each other one, with a sign before the name of its attribute
 export const FX = { Intensity: ["Chase", "Wave", "Pulse", "Sparkle", "Noise"], Colour: ["Rainbow", "Plasma"], Position: ["Circle", "Eight", "Line"] };
+/** The FX that stops the FX of the buttons below it. It is a value, so a cue can have it. */
+export const NO_FX = "No FX", fxOn = (fx) => !!fx && fx.shape !== NO_FX;
 export const canFx = (f, g) => (g === "Position" ? lettersOf(f).includes("P") : g === "Colour" ? mixes(f) : lettersOf(f).includes("d") || hasColour(f));
 const part = (x) => x - Math.floor(x), turn = (x) => Math.sin(x * 2 * Math.PI), chance = (n) => part(Math.sin(n * 127.1 + 3.7) * 43758.5);
 /** An FX now, for the head at `[x, y]` (0 to 1) of its fixture. Intensity gives a factor, Colour an [r, g, b], Position the way of pan and tilt. `lamp` of `count`: its place in all heads of the FX. With few heads, 1 of them always sparkles. */
@@ -207,7 +215,7 @@ export const ownerOf = (key) => { const id = key.split("/")[0]; return /^\d+$/.t
 /** Puts `from` over `into`. A value of a full fixture takes the place of the values of its heads, and a value of a group that of its fixtures. `inside(group, id)` says who is in it. */
 export function merge(into, from, inside) {
   for (const [key, part] of Object.entries(from)) {
-    into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], group = typeof ownerOf(key) === "string", heads = head === undefined ? Object.keys(into).filter((k) => k !== key && (group ? inside(id, ownerOf(k)) : k.startsWith(`${id}/`))) : [];
+    into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], group = typeof ownerOf(key) === "string", heads = head === undefined ? Object.keys(into).filter((k) => k !== key && (k.startsWith(`${id}/`) || (group && inside(id, ownerOf(k))))) : [];
     // A full colour of a group is 1 colour: the letters of the colour before it go.
     if (group && "r" in part && "g" in part && "b" in part) for (const k of [key, ...heads]) for (const l of Object.keys(into[k])) if (LETTERS[l] && groupOf(l) === "Colour") delete into[k][l];
     if (group && "C" in part) for (const l of COLOURS) delete own[l];
@@ -226,12 +234,12 @@ export function rescale(values, id, [c0, r0], [c1, r1]) {
 }
 /** How much of `values` the newer ones in `above` take away on these fixtures: "", "part" or "all". `groupsOf(id)`: the groups of a fixture. */
 export function covered(values, above, bodies, groupsOf) {
-  let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@").map(kind);
-  const whole = (v, f) => new Set([...kinds(v[f.id]), ...groupsOf(f.id).flatMap(([g]) => (v[g] ? reach(f, v[g]).map(kind) : []))]);
+  let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@" && (l !== "!Colour" || fxOn(part[l]))).map(kind);
+  const whole = (v, f) => new Set([...kinds(v[f.id]), ...groupsOf(f.id).flatMap(([g, n]) => [v[g], v[`${g}/${n}`]].flatMap((part) => (part ? kinds(Object.fromEntries(reach(f, part).map((l) => [l, part[l]]))) : [])))]);
   for (const f of bodies) {
     const mine = whole(values, f), heads = Object.keys(values).filter((k) => k.startsWith(`${f.id}/`)); if (!mine.size && !heads.length) continue;
     // A colour FX is the full colour, also of the white and the amber LEDs.
-    const over = above.map((v) => { const w = whole(v, f); if ([f.id, ...groupsOf(f.id).map(([g]) => g)].some((k) => v[k]?.["!Colour"])) for (const l of "waul") w.add(l); return [v, w]; }), each = Array.from({ length: headsOf(f) }, (_, h) => `${f.id}/${h}`);
+    const over = above.map((v) => { const w = whole(v, f); if ([f.id, ...groupsOf(f.id).map(([g]) => g)].some((k) => fxOn(v[k]?.["!Colour"]))) for (const l of "waul") w.add(l); return [v, w]; }), each = Array.from({ length: headsOf(f) }, (_, h) => `${f.id}/${h}`);
     const note = (hit) => { if (hit) some = true; else all = false; };
     for (const l of mine) note(over.some(([v, w]) => w.has(l) || (v[each[0]] && each.every((k) => kinds(v[k]).includes(l)))));
     for (const k of heads) for (const l of new Set(kinds(values[k]))) note(over.some(([v, w]) => w.has(l) || kinds(v[k]).includes(l)));
@@ -241,12 +249,12 @@ export function covered(values, above, bodies, groupsOf) {
 /** The colours of a cue as 8 or fewer stripes: the look of its button. */
 export function stripes(values, fixture) {
   const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); if (!f || !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
-  if (lit.some(([, v]) => v["!Colour"])) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
+  if (lit.some(([, v]) => fxOn(v["!Colour"]))) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
   const list = lit.map(rgb).filter(Boolean); if (!list.length) return [];
   const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return list[0][0].group ? list.filter(([f, , c], i) => f.group && list.findIndex((x) => css(x[2]) === css(c)) === i).slice(0, 8).map(([, , c]) => c) : [list[0][2]];
-  const [cols] = boardOf(wide[0][0]), n = Math.min(8, cols), sum = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  const [cols] = boardOf(wide[0][0]), rest = list.find(([f, h]) => h < 0 && f.id === wide[0][0].id)?.[2] ?? [0.05, 0.05, 0.05], n = Math.min(8, cols), sum = Array.from({ length: n }, () => [0, 0, 0, 0]);
   for (const [, h, c] of wide) { const s = sum[Math.floor(((h % cols) / cols) * n)]; c.forEach((x, i) => { s[i] += x; }); s[3]++; }
-  return sum.map(([r, g, b, k]) => (k ? [r / k, g / k, b / k] : [0.05, 0.05, 0.05]));
+  return sum.map(([r, g, b, k]) => (k ? [r / k, g / k, b / k] : rest));
 }
 /** Black or white text, the one that he can read on this colour. */
 export const inkOn = (list) => { const t = list.reduce((sum, [r, g, b]) => sum + 0.3 * r + 0.59 * g + 0.11 * b, 0) / Math.max(1, list.length); return t > 0.42 ? "var(--ink)" : "#fff"; };

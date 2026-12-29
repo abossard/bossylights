@@ -2,8 +2,8 @@
 import { children, createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, kindOf, lettersOf, modeOf, ownerOf, place, span, uni, wire } from "./model.js";
-import { bodies, change, clock, cuesNow, deaf, easing, fixture, groupsOf, hits, hold, isDeaf, lastUniverse, layers, level, outputsOf, over, pick, pickGroup, plan, preview, s, seek, select, sendTo, set, show, stackNow, thing, tried, tryOf } from "./store.js";
+import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, isNew, kindOf, lettersOf, mixes, modeOf, ownerOf, place, span, uni, valuesFor, wire } from "./model.js";
+import { bodies, change, clock, cuesNow, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, isDeaf, lastUniverse, layers, level, outputsOf, over, pick, pickGroup, plan, preview, s, seek, select, sendTo, set, show, stackNow, thing, tried, tryOf } from "./store.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -42,7 +42,7 @@ export function Actions(p) {
   const list = createMemo(() => { const l = p.list().filter(Boolean); keys.clear(); for (const a of l) if (a.key) keys.set(a.key, () => press(a)); return l; });
   // A press that takes much away asks 1 time: the line at the left says what goes.
   const press = (a) => { if (a.off) return set("say", `${a.name}: ${a.off}`); if (a.ask && s.asked !== a.ask) return set({ asked: a.ask, say: a.ask }); set({ asked: null, ...(a.ask ? { say: "" } : {}) }); a.run(); };
-  createEffect(on(() => [s.sel, s.grp, s.cell, s.focus, s.undo], () => s.asked && set({ asked: null, say: "" }), { defer: true }));
+  createEffect(on(() => [s.sel, s.grp, s.cell, s.focus, s.undo], () => { if (s.asked) set({ asked: null, say: "" }); if (s.trial) set("trial", null); }, { defer: true }));
   // The places are fixed, so a button stays the same element while its text and its state change.
   const One = (p) => { const a = p.of, key = () => a().keyName ?? a().key, asks = () => a().ask && s.asked === a().ask, field = a().view; return <div class="b-act" title={a().off ? `${a().name}: ${a().off}` : a().name} style={{ "--wide": a().wide ?? 1 }}>{field ? field() : <Button kind={a().on === undefined ? "action" : "toggle"} state={a().on ? "on" : "off"} label={a().name} sub={asks() ? "Press again" : [key(), a().sub].filter(Boolean).join(" · ") || " "} filled={(a().main && !a().off) || asks()} colour={a().colour ?? "plain"} off={a().off ? key() ?? " " : undefined} onPress={() => press(a())} />}</div>; };
   return (
@@ -53,18 +53,18 @@ export function Actions(p) {
   );
 }
 
-/** The input of a value that he changes in place. Enter and a press beside it keep the text, and Esc gives the old one back. After Enter on a wrong text he stays in the field with the text selected. When he leaves a wrong text, the old one comes back. In a table, Tab goes to the next field. */
+/** The input of a value that he changes in place. Enter and a press beside it keep the text, and Esc gives the old one back. After Enter on a wrong text he stays in the field with the text selected. When he leaves a wrong text, the old one comes back. With `ask`, a text that changes much asks 1 time, and a second Enter does it. In a table, Tab goes to the next field, and in the last one he stays. */
 export function Field(p) {
-  const [bad, setBad] = createSignal(""); let box, off = false; const open = () => { box.focus(); box.select(); };
+  const [bad, setBad] = createSignal(""); let box, off = false, question = null; const open = () => { box.focus(); box.select(); };
   const save = (stay) => {
-    if (off) return false; const t = box.value.trim(), same = t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "Type a text";
-    if (why && stay) { setBad(why); box.select(); return false; }
-    setBad(""); if (why) { box.value = p.value ?? ""; if (t) set("say", `${t}: ${why}`); } else if (!same) p.onText(t);
+    if (off) return false; const t = box.value.trim(), same = t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "Type a text", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
+    if ((why || ask) && stay) { setBad(why || ask); box.select(); return false; }
+    setBad(""); if (why || ask) { box.value = p.value ?? ""; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) p.onText(t);
     off = !!p.onDone; p.onDone?.(); return true;
   };
-  const tab = (e) => { const all = [...box.closest("table").querySelectorAll("[data-tab]")], next = all[all.indexOf(box.closest("[data-tab]")) + (e.shiftKey ? -1 : 1)]; e.preventDefault(); if (save(true)) next?.querySelector(".b-edit")?.click(); };
+  const tab = (e) => { const all = [...box.closest("table").querySelectorAll("[data-tab] :is(.b-edit, input)")], next = all[all.indexOf(box) + (e.shiftKey ? -1 : 1)]; e.preventDefault(); if (!next) box.select(); else if (save(true)) next.click(); };
   onMount(() => { if (p.onDone) open(); }); createEffect(() => { if (p.id && s.naming === p.id && !p.onDone) { set("naming", null); queueMicrotask(open); } });
-  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => setBad("")} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = p.value; setBad(""); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
+  return (<><input ref={box} type="text" value={p.value} aria-label={p.label} placeholder={p.needs} data-digits={p.digits ? "" : undefined} data-needs={!p.value && p.needs ? "" : undefined} onPointerDown={(e) => e.stopPropagation()} onInput={() => { setBad(""); question = null; }} onKeyDown={(e) => { if (e.key === "Tab" && p.tab) tab(e); if (e.key === "Enter" && save(true)) box.blur(); if (e.key === "Escape") { box.value = p.value; setBad(""); set("trial", null); off = !!p.onDone; box.blur(); p.onDone?.(); } }} onFocus={(e) => e.currentTarget.select()} onBlur={() => save()} />
     <Show when={bad()}><em>{bad()}</em></Show></>);
 }
 /** A field with its name, always open. */
@@ -89,9 +89,12 @@ const pieces = (at, n, cols) => { const out = []; let a = at % 512, left = n; wh
 const TINT = { "Moving head": "#5b87b8", Wash: "#b8863a", Bar: "#4f9c8a", Strobe: "#a8a296", Effect: "#9a6bb0", Laser: "#c25a4e", Haze: "#7b8790", Dimmer: "#8f8a55", Panel: "#4d8f5b" };
 export const tint = (f) => TINT[kindOf(f)] ?? "#77716a";
 export function Universe(p) {
+  let map; const [wide, setWide] = createSignal(0); onMount(() => { const seen = new ResizeObserver(() => setWide(map.clientWidth)); seen.observe(map); onCleanup(() => seen.disconnect()); });
   const cols = () => COLS[p.zoom], rows = () => 512 / cols();
+  // The name when it fits, else the number of the fixture.
+  const text = (f, w) => { const room = (w / cols()) * wide() - 12; return f.name.length * 7 < room || p.zoom !== "S" ? f.name : `${f.no}`.length * 7 + 2 < room ? f.no : ""; };
   const mine = createMemo(() => show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === p.n).map(([a, n], k) => ({ f, first: k === 0, parts: pieces(a, n, cols()) }))));
-  const ghost = createMemo(() => (s.held?.list ?? (p.links ? [] : plan().map((f) => ({ f, at: f.at })))).flatMap(({ f, at }) => span(f, at).filter(([a]) => uni(a) === p.n).flatMap(([a, n]) => pieces(a, n, cols()))));
+  const ghost = createMemo(() => (s.held?.list ?? s.trial ?? (p.links ? [] : plan().map((f) => ({ f, at: f.at })))).flatMap(({ f, at }) => span(f, at).filter(([a]) => uni(a) === p.n).flatMap(([a, n]) => pieces(a, n, cols()))));
   const used = createMemo(() => show.fixtures.reduce((t, f) => t + span(f, f.at).filter(([a]) => uni(a) === p.n).reduce((x, [, n]) => x + n, 0), 0));
   const box = (r, c, w) => ({ left: `${(c / cols()) * 100}%`, width: `${(w / cols()) * 100}%`, top: `${(r / rows()) * 100}%`, height: `${100 / rows()}%` });
   const down = (e, f) => {
@@ -113,10 +116,10 @@ export function Universe(p) {
     <div class="b-uni" data-zoom={p.zoom} data-picked={s.usel.includes(p.n) && p.links ? "" : undefined}>
       <header onPointerDown={p.onHead}><b>{p.n}</b><span>{used() ? `${used()} of 512` : "free"}</span><Show when={p.zoom !== "S"}><Goes u={p.n} /></Show></header>
       <Show when={p.zoom !== "S"}><div class="b-rows" aria-hidden="true"><For each={Array.from({ length: rows() }, (_, r) => r * cols() + 1)}>{(n) => <span>{n}</span>}</For></div></Show>
-      <div class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
+      <div ref={map} class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
         <For each={mine()}>{(m) => <For each={m.parts}>{([r, c, w], k) => (
-          <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={m.f.was != null ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${m.f.was != null ? `, was ${place(m.f.was)}` : ""}`}>
-            <Show when={k() === 0 && (p.zoom !== "S" || w > 14)}><span>{m.f.name}</span></Show>
+          <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={isNew(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${m.f.was != null ? `, was ${place(m.f.was)}` : ""}`}>
+            <Show when={k() === 0 && text(m.f, w)}>{(t) => <span>{t()}</span>}</Show>
           </div>)}</For>}</For>
         <Show when={s.spot != null && uni(s.spot) === p.n && !s.held && !plan().length && !p.links}>{(() => { const [r, c] = pieces(s.spot, 1, cols())[0]; return <i class="b-spot" style={box(r, c, 1)} />; })()}</Show>
         <For each={ghost()}>{([r, c, w]) => <div class="b-ghost" data-plan={s.held ? undefined : ""} data-bad={s.held?.why ? "" : undefined} style={box(r, c, w)} />}</For>
@@ -131,7 +134,7 @@ export function addressAt(x, y) {
   const b = el.getBoundingClientRect(), cols = Number(el.dataset.cols), rows = 512 / cols, c = Math.max(0, Math.min(cols - 1, Math.floor(((x - b.left) / b.width) * cols))), r = Math.max(0, Math.min(rows - 1, Math.floor(((y - b.top) / b.height) * rows)));
   return (Number(el.dataset.u) - 1) * 512 + r * cols + c;
 }
-export const universeCount = () => Math.min(64, Math.max(8, lastUniverse() + 2));
+export const universeCount = () => Math.min(64, Math.max(8, lastUniverse() + 2, ...(s.trial ?? []).map(({ at }) => uni(at) + 1)));
 
 // ---- light: the values ease to their goal, then each picture reads them
 export const shown = new Map(); // as `light`, for the preview of a cue
@@ -139,13 +142,15 @@ export const light = new Map(); // id of a fixture or of a group that stands for
 export const [beat, setBeat] = createSignal(0);
 let last = performance.now(), count = 0;
 const seedOf = (id) => (typeof id === "number" ? id : [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7)) * 997;
-/** The light of 1 head now from the layers `all`. A newer colour takes the place of a colour FX. The FX of intensity and position work on what is below them. */
-function headNow(f, h, [cols, rows], all) {
-  const fx = (g) => { const got = seek(f, h, `!${g}`, all); if (!got) return; const [v, i, most] = got, n = cols * rows; return [fxNow({ ...v, size: (v.size * most) / 100 }, clock.beats, [((h % cols) + 0.5) / cols, (Math.floor(h / cols) + 0.5) / rows], seedOf(f.id) + h, v.one ? v.i : v.i * n + h, v.one ? v.of : v.of * n), i]; };
-  const run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all), size = fx("Intensity");
-  const c = colourOf(f, (l) => level(f, h, l, all), run && !(plain && plain[1] < run[1]) ? run[0] : undefined);
-  return size ? c.map((x) => x * size[0]) : c;
+/** What gives 1 head its light now, from the layers `all`: [the colour of its FX, its values, the part of the intensity FX from 0 to 1]. A newer colour takes the place of a colour FX. The FX of intensity and position work on what is below them. An intensity FX with no light below it gives white light, so its button is never dark. */
+function lookNow(f, h, [cols, rows], all) {
+  const fx = (g) => { const got = fxRuns(f, h, g, all); if (!got) return; const [v, i, most] = got, n = cols * rows; return [fxNow({ ...v, size: (v.size * most) / 100 }, clock.beats, [((h % cols) + 0.5) / cols, (Math.floor(h / cols) + 0.5) / rows], seedOf(f.id) + h, v.one ? v.i : v.i * n + h, v.one ? v.of : v.of * n), i]; };
+  const run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all) ?? seek(f, h, "C", all), size = fx("Intensity"), bare = size && !run && !plain && !seek(f, h, "d", all);
+  return [bare && mixes(f) ? [1, 1, 1] : run && !(plain && plain[1] < run[1]) ? run[0] : undefined, (l) => (l === "d" && bare ? 100 : level(f, h, l, all)), size ? size[0] : 1];
 }
+const headNow = (f, h, board, all) => { const [own, get, part] = lookNow(f, h, board, all); return colourOf(f, get, own).map((x) => x * part); };
+/** The light of Find and Highlight on this fixture: 1, or less while Find flashes, or 0 when they are off. */
+const finds = (f, now) => (s.high && (s.sel.includes(f.id) || s.grp.includes(f.id)) ? 1 : !s.find.includes(f.id) ? 0 : now % 500 < 300 ? 1 : 0.05);
 /** The light of all fixtures into `light`. On the stage, Blackout wins over all: also over Highlight and Find. `ease`: the time of the fade that runs. */
 function shine(light, all, now, dt, ease, stage) {
     const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = bodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
@@ -153,13 +158,13 @@ function shine(light, all, now, dt, ease, stage) {
     for (const f of list) {
       const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
       const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k; let same;
-      const strobe = lettersOf(f).includes("s") ? level(f, null, "s", all) ?? 0 : 0, black = stage && s.blackout, dark = black || (strobe && ((now / 1000) * (2 + strobe / 8)) % 1 >= 0.45), find = stage && !black && (s.find.includes(f.id) || (s.high && (s.sel.includes(f.id) || s.grp.includes(f.id))));
+      const strobe = lettersOf(f).includes("s") ? level(f, null, "s", all) ?? 0 : 0, black = stage && s.blackout, dark = black || (strobe && ((now / 1000) * (2 + strobe / 8)) % 1 >= 0.45), find = stage && !black && finds(f, now);
       for (let h = 0; h < n; h++) {
         const c = find || dark || (!parts && h) ? same : headNow(f, h, board, all); same ??= c;
-        const goal = find ? (s.high || now % 500 < 300 ? [1, 1, 1] : [0.05, 0.05, 0.05]) : dark ? [0, 0, 0] : c.map((x) => (stage ? (x * s.master) / 100 : x)), quick = dark || strobe || find ? 1 : q;
+        const goal = find ? [find, find, find] : dark ? [0, 0, 0] : c.map((x) => (stage ? (x * s.master) / 100 : x)), quick = dark || strobe || find ? 1 : q;
         for (let i = 0; i < 3; i++) l.rgb[h * 3 + i] += (goal[i] - l.rgb[h * 3 + i]) * quick;
       }
-      l.way.forEach((aim, h) => { const way = seek(f, h, "!Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, clock.beats, [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0], speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); ["P", "T"].forEach((x, i) => { aim[i] += (level(f, f.group ? h : null, x, all) + d[i] - aim[i]) * speed; }); });
+      l.way.forEach((aim, h) => { const way = fxRuns(f, h, "Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, clock.beats, [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0], speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); ["P", "T"].forEach((x, i) => { aim[i] += (level(f, f.group ? h : null, x, all) + d[i] - aim[i]) * speed; }); });
     }
 }
 export function runLight(tick) {
@@ -179,9 +184,19 @@ export const brightOf = (id) => { beat(); return Math.round(Math.max(0, ...(ligh
 export function outNow(u, o, first = 1) {
   const out = new Float32Array(512); for (const f of u ? show.fixtures : []) {
     if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); }
-    else if (uni(f.at) === u) { const all = modeOf(f).letters, power = s.blackout ? 0 : s.master / 100, own = all.includes("d"), dim = own ? 1 : ((level(f, null, "d") ?? 0) / 100) * power; [...all].forEach((x, i) => { out[(f.at % 512) + i] = (level(f, null, x) ?? 0) * (x === "d" || (!own && "so".includes(x)) ? power : groupOf(x) === "Colour" && x !== "C" ? dim : 1); }); } }
+    else if (uni(f.at) === u) outOf(f).forEach((x, i) => { out[(f.at % 512) + i] = x; }); }
   if (o) for (let i = 0; i < 512; i++) { const v = tried(o, first + i); if (v !== undefined) out[i] = s.blackout ? 0 : v / 2.55; }
   return out;
+}
+/** The values of a fixture in percent as they go out, with FX, Find and Highlight. The n-th red is that of the n-th head. */
+function outOf(f) {
+  const all = [...modeOf(f).letters], heads = headsOf(f), find = finds(f, performance.now()), dimmer = all.includes("d"), looks = [], seen = {}, way = light.get(f.id)?.way[0] ?? [50, 50];
+  const look = (h) => (looks[h] ??= find ? [[1, 1, 1], (l) => (l === "d" || (l === "u" && !mixes(f)) ? 100 : 0), find] : lookNow(f, h, boardOf(f), layers()));
+  return all.map((x) => {
+    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : s.master / 100), colour = groupOf(x) === "Colour" && x !== "C";
+    const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? valuesFor(f, own)[x] : undefined) ?? get(x) ?? 0;
+    return v * (x === "d" || (!dimmer && "so".includes(x)) ? power : colour && !dimmer ? ((get("d") ?? 0) / 100) * power : 1);
+  });
 }
 const wireOf = (f) => { const at = addresses(f.panel, f.at); return wire(f.panel).map(([x, y], n) => [y * f.panel.cols + x, at[n]]); };
 /** The 512 channels of a universe as bars, live. */
@@ -204,7 +219,8 @@ export function Rig() {
     spots.length = 0; names.length = 0; const light = preview() ? shown : stageLight, kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
     const rgb = (l, i, a = 1) => `rgb(${(l.rgb[i * 3] * 255) | 0} ${(l.rgb[i * 3 + 1] * 255) | 0} ${(l.rgb[i * 3 + 2] * 255) | 0} / ${a})`, sum = (l, i) => Math.max(l.rgb[i * 3], l.rgb[i * 3 + 1], l.rgb[i * 3 + 2]);
     // A name shows when it has room: first the one under the mouse, then the selected ones.
-    const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixture yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { const wide = c.measureText(text(f)).width / 2 + 5, px = Math.max(wide, Math.min(w - wide, x)); if (rank(f) < 2 && (walls.some(([a, b, e, g]) => px + wide > a && px - wide < a + e && y > b && y - 9 < b + g) || done.some(([a, b, n]) => Math.abs(a - px) < n + wide && Math.abs(b - y) < 13))) continue; done.push([px, y, wide]); if (rank(f) === 2) { c.fillStyle = "#0b0a09"; c.fillRect(px - wide, y - 11, wide * 2, 15); } c.fillStyle = rank(f) ? "#f4efe6" : "#a89f91"; c.fillText(text(f), px, y); } };
+    const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixture yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { // With no room for the name, the number.
+      let wide, px; const t = [text(f), f.no].find((t) => { if (!t) return false; wide = c.measureText(t).width / 2 + 5; px = Math.max(wide, Math.min(w - wide, x)); return rank(f) === 2 || !(walls.some(([a, b, e, g]) => px + wide > a && px - wide < a + e && y > b && y - 9 < b + g) || done.some(([a, b, n]) => Math.abs(a - px) < n + wide && Math.abs(b - y) < 13)); }); if (!t) continue; done.push([px, y, wide]); if (rank(f) === 2) { c.fillStyle = "#0b0a09"; c.fillRect(px - wide, y - 11, wide * 2, 15); } c.fillStyle = rank(f) ? "#f4efe6" : "#a89f91"; c.fillText(t, px, y); } };
     const rank = (f) => (point === f.id ? 2 : s.sel.includes(f.id) || s.grp.includes(f.id) ? 1 : 0);
     const ring = (f, x, y, a, b) => { spots.push([f.id, x, y, a, b]); if (f.group || s.sel.includes(f.id)) { c.strokeStyle = s.sel.includes(f.id) || s.grp.includes(f.id) ? "#f4efe6" : "#6b6255"; c.lineWidth = 2; c.setLineDash(f.group ? [5, 4] : []); c.strokeRect(x - 4, y - 4, a + 8, b + 8); c.setLineDash([]); } if (!f.group && isDeaf(f)) { c.fillStyle = "#ff9233"; c.beginPath(); c.arc(x + a + 2, y - 2, 4.5, 0, 7); c.fill(); } };
     // The panels have the room between the lamps on the truss and those on the floor.
