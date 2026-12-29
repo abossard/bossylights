@@ -82,8 +82,8 @@ export const Sent = (p) => { const to = () => outputsOf(p.u).map((o) => o.name).
 
 /** 1 line for the load: enough power or not, with a bar. */
 export function LoadLine() {
-  const part = createMemo(() => (beat() % 32 ? undefined : Math.min(1, burden())), undefined, { equals: (a, b) => b === undefined }), slow = () => (part() ?? 0) > 0.75;
-  return <p class="b-power" data-slow={slow() ? "" : undefined} style={{ "--part": `${Math.max(2, (part() ?? 0) * 100)}%` }}><b>{part() === undefined ? "Measuring the load" : slow() ? "This computer is too slow" : "This computer has enough power"}</b><i /><small>{part() === undefined ? "" : `${Math.round(part() * 100)} % in use, measured in this mockup`}</small></p>;
+  const part = createMemo((old) => (beat() % 32 && old !== undefined ? old : Math.min(1, burden()))), slow = () => part() > 0.75;
+  return <p class="b-power" data-slow={slow() ? "" : undefined} style={{ "--part": `${Math.max(2, part() * 100)}%` }}><b>{slow() ? "This computer is too slow" : "This computer has enough power"}</b><i /><small>{Math.round(part() * 100)} % in use, measured in this mockup</small></p>;
 }
 
 // ---- the universes: 1 view for Patch and I/O

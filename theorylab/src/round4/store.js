@@ -44,14 +44,14 @@ const keep = (what) => ({ what, gesture, layout: s.layout, show: (frozen ??= who
 let one = null;
 /** Several changes as 1 step of Undo. */
 export function together(what, run) { one = what; try { batch(run); } finally { one = null; } }
-function remember(name) {
+function remember(name, live) {
   const what = one ?? name, last = past.at(-1); if (last && last.what === what && last.gesture === gesture && !next.length) return;
-  past.push(keep(what)); if (past.length > 100) past.shift(); next.length = 0; set({ undo: past.length, redo: 0, say: "" }); note(what);
+  past.push({ ...keep(what), live }); if (past.length > 100) past.shift(); next.length = 0; set({ undo: past.length, redo: 0, say: "" }); note(what);
   // Each change before this one that is not severe is accepted now.
   const { base, ...now } = past.at(-1).show, list = severe(base, now); setShow("base", new Accepted(list.length ? restore(now, base, list, thing).show : now)); frozen = { ...now, base: show.base };
 }
 export function change(what, run) { remember(what); frozen = null; setShow(produce(run)); }
-export function handle(what, run) { remember(what); past.at(-1).live = true; set(produce((d) => { run(d.hand); })); }
+export function handle(what, run) { remember(what, true); set(produce((d) => { run(d.hand); })); }
 const fillHand = (values) => set("hand", reconcile(values));
 /** Marks that the last step also started or stopped cue stacks, so Undo takes that back too. */
 const settle = () => { const last = past.at(-1); if (last) last.after = order; };
@@ -606,7 +606,7 @@ export function wordsOf(values, short) {
 }
 const handName = () => {
   const all = holding(), list = all.filter((f) => f.group || !all.some((g) => g.group && g.ids.includes(f.id))); if (!list.length) return ""; const g = list.length === 1 && list[0].group ? list[0] : groups().find((x) => x.ids.length === list.length && list.every((f) => x.ids.includes(f.id))), one = new Set(list.map(baseOf)).size === 1;
-  return [wordsOf(s.hand), g?.id === "all" ? "" : g?.name ?? (one ? nameOf(list) : "")].filter(Boolean).join(" ");
+  const words = wordsOf(s.hand), who = g?.id === "all" ? "" : g?.name ?? (one ? nameOf(list) : ""); return (who.startsWith(words) ? [who] : [words, who]).filter(Boolean).join(" ");
 };
 /** The name that Record offers: a new one on the page. */
 export const nameOfHand = () => { const name = handName(); let n = 1, full = name; while (show.stacks.some((x) => x.name === full)) full = `${name} ${++n}`; return full; };

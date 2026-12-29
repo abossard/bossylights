@@ -157,10 +157,10 @@ export const songActions = {
   list: () => { const x = stackNow(), label = p.sel?.kind === "label" && p.sel.label; return [
     { name: p.playing && here() ? "Pause" : "Play", key: " ", keyName: "Space", main: true, off: p.perform ? "VirtualDJ plays the song" : undefined, run: play },
     { name: "To the start", key: "Home", wide: 1.05, off: p.perform ? "VirtualDJ moves the playhead" : undefined, run: () => seek(0) },
-    { name: "Play before", key: "P", sub: "from 1 bar before", wide: 1.4, off: p.perform ? "VirtualDJ moves the playhead" : undefined, run: before },
+    { name: "Play before", key: "P", sub: "by 1 bar", wide: 1.15, off: p.perform ? "VirtualDJ moves the playhead" : undefined, run: before },
     { name: "1 bar earlier", key: "ArrowLeft", keyName: "←", sub: `${moves()} · ⇧ beat`, wide: 1.45, off: selPhase()?.i === 0 ? "The first phase starts with the song" : undefined, run: oneBar(-1) }, { name: "1 bar later", key: "ArrowRight", keyName: "→", sub: `${moves()} · ⇧ beat`, wide: 1.45, off: selPhase()?.i === 0 ? "The first phase starts with the song" : undefined, run: oneBar(1) },
     label ? { name: x ? `Add to ${label}` : "Add", key: "Enter", keyName: "⏎", sub: x?.name, wide: 1.5, off: x ? undefined : "Select a button of the page first", run: () => addTo(label, thingOf(x.id)) } : { name: "Add as cue", key: "A", sub: x?.name, wide: 1.5, off: x ? undefined : "Select a button of the page first", run: () => addCue(thingOf(x.id)) },
-    { name: selCue() && nextFor(selCue()) ? `Copy to ${phases().find((x) => x.from <= nextFor(selCue()).at + 0.02 && nextFor(selCue()).at < x.to - 0.02)?.name ?? "next"}` : "Copy to next", key: "D", wide: 1.3, off: selCue() ? (nextFor(selCue()) ? undefined : "No later phase has this name") : "Select a cue", run: copyOn },
+    { name: selCue() && nextFor(selCue()) ? `Copy to ${phases().find((x) => x.from <= nextFor(selCue()).at + 0.02 && nextFor(selCue()).at < x.to - 0.02)?.name ?? "next"}` : "Copy to next", key: "D", wide: 1.6, off: selCue() ? (nextFor(selCue()) ? undefined : "No later phase has this name") : "Select a cue", run: copyOn },
     { view: LabelField, name: "Phase", wide: 1.5 }, { name: "Split phase", key: "S", run: splitPhase },
     { name: "Remove", sub: selPhase() ? "phase" : selCue() ? "cue" : "", wide: 1, key: "Backspace", keyName: "⌫", last: true, colour: "danger", off: selCue() ? undefined : !selPhase() ? "Select a cue or a phase" : phases().length < 2 ? "A song has at least 1 phase" : undefined, run: () => (selCue() ? dropCue() : removePhase()) }]; },
 };
