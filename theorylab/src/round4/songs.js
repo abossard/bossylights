@@ -12,7 +12,7 @@ export const barOf = (song, t) => (t - song.first) / barLong(song) + 1;
 export const snap = (song, t, beats = 4) => { const one = song.period * beats; return clamp(song.first + Math.round((t - song.first) / one) * one, 0, song.length); };
 export const clockOf = (t, fine) => { const all = fine ? Math.floor(t * 10 + 0.01) / 10 : Math.floor(t + 0.01), rest = all % 60; return `${Math.floor(all / 60)}:${fine ? rest.toFixed(1).padStart(4, "0") : `${rest}`.padStart(2, "0")}`; };
 /** The bar and the beat: 41.1. Before bar 1 it is 0.x. */
-export const placeOf = (song, t) => { const beat = Math.floor((t - song.first) / song.period + 0.04); return `${Math.floor(beat / 4) + 1}.${(((beat % 4) + 4) % 4) + 1}`; };
+export const placeOf = (song, t) => { const beat = Math.floor((t - song.first) / song.period + 0.1); return `${Math.floor(beat / 4) + 1}.${(((beat % 4) + 4) % 4) + 1}`; };
 /** A length in bars, in words. */
 export const barsOf = (song, seconds) => { const n = Math.round((seconds / barLong(song)) * 4) / 4; return `${n} ${n === 1 ? "bar" : "bars"}`; };
 /** The time of a text: "41", "41.3" or "1:16". */

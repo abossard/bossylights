@@ -112,7 +112,7 @@ export function Timeline() {
 
 // ---- what plays in each phase
 export function Phases() {
-  const count = (label) => { const n = phases().filter((x) => x.label === label).length; return label === WHOLE ? "plays below each phase" : n ? `${n} in this song` : "not in this song"; }, on = (label) => p.lit && (label === WHOLE ? stacksOf(label, false).length > 0 : phases()[now()].label === label);
+  const count = (label) => { const n = phases().filter((x) => x.label === label).length; return label === WHOLE ? "below each phase" : n ? `${n} in this song` : "not in this song"; }, on = (label) => p.lit && (label === WHOLE ? stacksOf(label, false).length > 0 : phases()[now()].label === label);
   const picks = (label) => p.sel?.kind === "label" && p.sel.label === label, hand = (label) => (over("phases")?.spot === label ? over("phases") : null), shared = (label) => !p.forAll && !isOwn(label);
   onMount(() => onCleanup(target("phases", { spotAt: (el, x, y) => document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-row-label]")).find(Boolean)?.dataset.rowLabel ?? null, plan: (x, label) => (label ? planLabel(x, label) : { why: "Select a phase first" }), put: (x, label) => addTo(label, x), selected: () => (p.sel?.kind === "label" ? p.sel.label : null) })));
   return (<View name="Phases" flush tools={<Choice bare label="For which songs" options={["This song", "All songs"]} picked={p.forAll ? "All songs" : "This song"} onPick={(x) => setP("forAll", x === "All songs")} />}>
