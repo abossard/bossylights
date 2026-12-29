@@ -1,0 +1,33 @@
+# Makes library.json for the mockup from the fixture files of the repository: maker, name, kind, modes and 1 letter for each channel.
+import glob, json, os, re, sys, xml.etree.ElementTree as X
+ROOT = os.path.join(os.path.dirname(__file__), "../../../fixtures/qlcplus")
+tag = lambda e: e.tag.split("}")[-1]
+P = {"IntensityMasterDimmer":"d","IntensityDimmer":"d","IntensityRed":"r","IntensityGreen":"g","IntensityBlue":"b","IntensityWhite":"w","IntensityAmber":"a","IntensityUV":"u","IntensityCyan":"c","IntensityMagenta":"m","IntensityYellow":"y","IntensityLime":"l","PositionPan":"P","PositionTilt":"T","PositionPanFine":".","PositionTiltFine":".","SpeedPanTiltSlowFast":"v","SpeedPanTiltFastSlow":"v","ShutterStrobeSlowFast":"s","ShutterStrobeFastSlow":"s","BeamZoomSmallBig":"z","BeamZoomBigSmall":"z","BeamFocusNearFar":"f","BeamFocusFarNear":"f","ColorMacro":"C","ColorWheel":"C","GoboWheel":"G","PrismRotationSlowFast":"X"}
+G = {"Intensity":"d","Colour":"C","Gobo":"G","Speed":"v","Prism":"X","Shutter":"s","Beam":"z","Effect":"e","Maintenance":"k","Nothing":"-","Pan":"P","Tilt":"T"}
+def letter(c):
+    p = c.get("Preset") or ""; n = (c.get("Name") or "").lower()
+    if p in P: return P[p]
+    if p.endswith("Fine"): return "."
+    g = next((x for x in c if tag(x) == "Group"), None); t = (g.text or "").strip() if g is not None else ""; low = next((x.text for x in c if tag(x) == "Colour"), None)
+    if g is not None and g.get("Byte") == "1": return "."
+    for w, l in (("mic","h"),("sens","h"),("fan","n"),("haze","o"),("fog","o"),("smoke","o"),("strob","s"),("shutter","s"),("zoom","z"),("focus","f"),("gobo","G"),("prism","X"),("frost","F"),("iris","i"),("speed","v" if t in ("Pan","Tilt","Speed") and ("pan" in n or "tilt" in n) else "e"),("macro","e"),("program","e"),("scene","e"),("auto","e"),("reset","k")):
+        if w in n: return l
+    if t == "Intensity" and low: return {"Red":"r","Green":"g","Blue":"b","White":"w","Amber":"a","UV":"u","Cyan":"c","Magenta":"m","Yellow":"y","Lime":"l"}.get(low,"d")
+    return G.get(t, "e")
+out = {}
+for f in sorted(glob.glob(ROOT + "/*/*.qxf")):
+    try: r = X.parse(f).getroot()
+    except X.ParseError: continue
+    one = lambda n: next((e.text for e in r if tag(e) == n), "") or ""
+    ch = {e.get("Name"): letter(e) for e in r if tag(e) == "Channel"}
+    modes = []
+    for m in (e for e in r if tag(e) == "Mode"):
+        cs = sorted((int(c.get("Number")), (c.text or "")) for c in m if tag(c) == "Channel"); s = "".join(ch.get(n, "e") for _, n in cs)
+        heads = [[int(c.text) for c in h if tag(c) == "Channel"] for h in m if tag(h) == "Head"]
+        if s and len(s) <= 512: modes.append([m.get("Name"), s] + ([heads] if len(heads) > 1 else []))
+    if modes: out.setdefault(one("Manufacturer"), []).append([one("Model"), one("Type"), modes])
+json.dump(out, open(os.path.join(os.path.dirname(__file__), "library.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+n = sum(map(len, out.values())); print(len(out), "makers", n, "types", os.path.getsize(os.path.join(os.path.dirname(__file__), "library.json")))
+import collections; print(collections.Counter(t[1] for l in out.values() for t in l).most_common(16))
+for a, b in (("Stairville","Beam Ball"),("Varytec","Hero Spot Wash"),("Cameo","Thunderwash 600 UV"),("Stairville","Hz-200"),("Eurolite","PIX Strobe Frost"),("Stairville","LED PAR 56")):
+    print([ (t[0], t[1], [(m[0], m[1], len(m[2]) if len(m)>2 else 0) for m in t[2]][:4]) for t in out.get(a, []) if b.lower() in t[0].lower()][:2])
