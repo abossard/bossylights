@@ -1,5 +1,8 @@
 # Makes library.json for the mockup from the fixture files of the repository: maker, name, kind, modes with 1 letter for each channel, and the slots of the wheels.
-import glob, json, os, re, sys, xml.etree.ElementTree as X
+# Also ranges.json: what each part of the values of a channel does. make_gobos.py then makes the pictures.
+import base64, glob, gzip, json, os, re, sys, xml.etree.ElementTree as X
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
+from make_ranges import Ranges
 ROOT = os.path.join(os.path.dirname(__file__), "../../../fixtures/qlcplus")
 tag = lambda e: e.tag.split("}")[-1]
 P = {"IntensityMasterDimmer":"d","IntensityDimmer":"d","IntensityRed":"r","IntensityGreen":"g","IntensityBlue":"b","IntensityWhite":"w","IntensityAmber":"a","IntensityUV":"u","IntensityCyan":"c","IntensityMagenta":"m","IntensityYellow":"y","IntensityLime":"l","PositionPan":"P","PositionTilt":"T","PositionPanFine":".","PositionTiltFine":".","SpeedPanTiltSlowFast":"v","SpeedPanTiltFastSlow":"v","ShutterStrobeSlowFast":"s","ShutterStrobeFastSlow":"s","BeamZoomSmallBig":"z","BeamZoomBigSmall":"z","BeamFocusNearFar":"f","BeamFocusFarNear":"f","ColorMacro":"C","ColorWheel":"C","GoboWheel":"G","PrismRotationSlowFast":"X"}
@@ -30,20 +33,26 @@ def slots(r, ch):
         list = [x for i, x in enumerate(list) if x[0] not in [y[0] for y in list[:i]]]
         if len(list) > 1: got[l] = [[n, p] + ([h] if l == "C" else []) for n, p, h in list[:16] if l == "G" or h]
     return got
-out = {}
+def caps(c):
+    """The ranges of a channel as they are in the file: from, to, text, preset and its 2 values."""
+    return [(int(k.get("Min")), int(k.get("Max")), k.text or "", k.get("Preset") or "", k.get("Res1") or "", k.get("Res2") or "") for k in c if tag(k) == "Capability"]
+out = {}; parts = Ranges()
 for f in sorted(glob.glob(ROOT + "/*/*.qxf")):
     try: r = X.parse(f).getroot()
     except X.ParseError: continue
     one = lambda n: next((e.text for e in r if tag(e) == n), "") or ""
     ch = {e.get("Name"): letter(e, one("Type") == "Strobe") for e in r if tag(e) == "Channel"}
-    modes = []
+    modes, used = [], []
     for m in (e for e in r if tag(e) == "Mode"):
         cs = sorted((int(c.get("Number")), (c.text or "")) for c in m if tag(c) == "Channel"); s = "".join(ch.get(n, "e") for _, n in cs)
         heads = [[int(c.text) for c in h if tag(c) == "Channel"] for h in m if tag(h) == "Head"]
-        if s and len(s) <= 512: modes.append([m.get("Name"), s] + ([heads] if len(heads) > 1 else []))
-    if modes: out.setdefault(one("Manufacturer"), []).append([one("Model"), one("Type"), modes] + ([w] if (w := slots(r, ch)) else []))
+        if s and len(s) <= 512: modes.append([m.get("Name"), s] + ([heads] if len(heads) > 1 else [])); used.append({n for _, n in cs})
+    if modes: out.setdefault(one("Manufacturer"), []).append([one("Model"), one("Type"), modes] + ([w] if (w := slots(r, ch)) else [])); parts.add(f"{one('Manufacturer')}/{one('Model')}", [(e.get("Name"), ch[e.get("Name")], caps(e)) for e in r if tag(e) == "Channel"], used)
 out["Generic"].insert(0, ["Dimmer", "Dimmer", [["1 channel", "d"]]])
 json.dump(out, open(os.path.join(os.path.dirname(__file__), "library.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+# 1.8 MB of text: compressed, because the page loads it. ranges.js reads it.
+text = json.dumps(parts.data(), ensure_ascii=False, separators=(",", ":")).encode()
+json.dump({"gzip": base64.b64encode(gzip.compress(text, 9, mtime=0)).decode()}, open(os.path.join(os.path.dirname(__file__), "ranges.json"), "w"))
 n = sum(map(len, out.values())); print(len(out), "makers", n, "types", os.path.getsize(os.path.join(os.path.dirname(__file__), "library.json")))
 import collections; print(collections.Counter(t[1] for l in out.values() for t in l).most_common(16))
 for a, b in (("Stairville","Beam Ball"),("Varytec","Hero Spot Wash"),("Cameo","Thunderwash 600 UV"),("Stairville","Hz-200"),("Eurolite","PIX Strobe Frost"),("Stairville","LED PAR 56")):
