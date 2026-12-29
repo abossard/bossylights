@@ -33,3 +33,4 @@ LASER-BLACKOUT "The test compares the LEDs and the lasers of a fixture at the ou
 TAKE-REST "The test reads the button Save and its reason in a song with no song data, and compares the values at the output."
 WHY-SOURCES rig-lights "The light is the same, and only the words in Why are new. The test reads each source and each master in Why, and compares the last value with the byte at the output."
 REPAIR-COLOUR "The tests compare the colours, the angles and the laser channels of fixtures at the output, before and after each press, after Open and after Quit."
+NO-FIXED-ORDER "The tests start with an empty show at 3 parts, and compare the frames of a device, the messages of the controller and the page before and after each step."

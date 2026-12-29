@@ -64,7 +64,7 @@ const test = base.extend<{ rig: Rig }>({
     try {
       await accepted(engine, { SetOutput: {
         output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
-        universes: { first: 1, count: 2 }, rate: "30",
+        universes: [1, 2], rate: "30",
       } });
       try {
         const { patch } = await query(engine);

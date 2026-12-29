@@ -12,6 +12,7 @@ import { expectNoDroppedFrames, expectPeaksOnBeats, timeOf } from "../checks";
 import { clickAt, clickTrack, giveSamples, listInputs, pickInput } from "../click-track";
 import { faderTo, playAgain } from "../cue-stacks";
 import type { Network } from "../ddp";
+import { type Lit, litOf } from "../delta";
 import { canvasOf3D, editRoom, pressKeys } from "../draws-3d";
 import type { Frame } from "../frames";
 import { arranging, barControls, barOf, checkLayout, openTempo, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, tempoControlsOf, useLayout } from "../layout";
@@ -102,7 +103,7 @@ const WASH = 14;
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
 async function levels(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -261,16 +262,11 @@ async function openSongs(page: Page, engine: string) {
   await expect(songListOf(page)).toBeVisible();
 }
 
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
-
 /** The output at rest: the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
 
 /** The debug mode of the output: the channels of universe 1 that are not 0. */
-const litAt = async (engine: string): Promise<Lit> => litOf((await sent(engine, OUTPUT)).bytes);
+const litAt = async (engine: string): Promise<Lit> => litOf(1, (await sent(engine, OUTPUT)).bytes);
 
 /** The output with the rate 60 sends 60 frames each second: the time between 2 frames, in ms. */
 const PERIOD = 1000 / 60;
@@ -311,7 +307,7 @@ function changesAfter(frames: Frame[], device: string, after: number): { t: numb
   const changes: { t: number; lit: Lit }[] = [];
   for (const frame of frames) {
     if (frame.device !== device || timeOf(frame) <= after) continue;
-    const lit = litOf(frame.channels);
+    const lit = litOf(1, frame.channels);
     if (!isDeepStrictEqual(lit, changes.at(-1)?.lit)) changes.push({ t: timeOf(frame), lit });
   }
   return changes;
@@ -602,7 +598,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     copyWithOtherTags(COLA, other, "CamelPhat - Cola (second copy with other tags).mp3");
 
     // The output sends universe 1 of the garage rig, and the operator sets the Mover to full in Programmer.
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     await openSongs(page, engine);
     await moverToFull(page, engine);
 
@@ -698,7 +694,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const fresh = testInfo.outputPath("fresh.bossylights");
     copyFileSync(GARAGE, fresh);
     const third = await openShow(fresh);
-    expect(await send(third, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(third, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     await openSongs(page, third);
     await moverToFull(page, third);
     await openSongs(page, third);
@@ -806,7 +802,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const fifthSongs = (await query(fifth.engine)).songs;
     expect({ title: fifthSongs[0].title, hash: fifthSongs[0].hash }, "the song at place 0 has other tags and the audio hash of Purple Hat").toEqual({ title: OTHER_TITLE, hash: purpleHat });
     expect(fifthSongs[2].hash, "Purple Hat two times has other audio").not.toBe(purpleHat);
-    expect(await send(fifth.engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    expect(await send(fifth.engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
     await afterEngine(() => litAt(fifth.engine), { message: "The fifth engine sends the output at rest" }).toEqual(REST);
 
     // Purple Hat two times has no show. Play runs its Playhead past the song time of Cue 3 of the show of Purple Hat, and each frame of the output stays at rest. Pause holds it.
@@ -1760,7 +1756,7 @@ async function phaseSongs({ engine, page, clock, network, songData }: { engine: 
   expect((await query(engine)).show, "the engine opens the show file with cue stacks for the phases").toBe("Kept");
 
   const device = await network.plug("Strip");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
   await openSongs(page, engine);
   await addFolder(engine, folder);
   await expect(songsOf(page)).toHaveCount(3);
@@ -1917,7 +1913,7 @@ function checkCues(frames: Frame[], device: string, from: number, reported: Song
     .flatMap((frame) => {
       const last = reported.filter(({ time }) => time <= timeOf(frame) && time > timeOf(frame) - 2 * PERIOD);
       const cues = new Set(last.flatMap((each) => [cueOf(each, -CUE_SPAN / 5), cueOf(each, CUE_SPAN / 5)]));
-      return cues.size === 1 ? [{ line: last[0].line, cue: [...cues][0], shown: cueIn(litOf(frame.channels)) }] : [];
+      return cues.size === 1 ? [{ line: last[0].line, cue: [...cues][0], shown: cueIn(litOf(1, frame.channels)) }] : [];
     });
   expect(compared.length, "frames inside a cue").toBeGreaterThan(0);
   expect(compared.filter(({ cue, shown }) => cue !== shown), "the frames that do not show the cue of the reported song time").toEqual([]);
@@ -1978,7 +1974,7 @@ async function openFollowed({ engine, page, network }: Omit<FollowRig, "clock">,
   copyWithOtherTags(PURPLE_HAT, decks, "one.mp3");
   if (sameSong) copyWithOtherTags(PURPLE_HAT, decks, "two.mp3");
   const device = await network.plug("Strip");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
   await openSongs(page, engine);
   await addFolder(engine, folder);
   await expect(songsOf(page)).toHaveCount(2);
@@ -2096,7 +2092,7 @@ function checkShows(frames: Frame[], device: string, from: number, lines: Record
       });
       const [a, b] = times;
       if (a === undefined || b === undefined) return [];
-      return [{ crossfader: crossfader.value, bothPlay: a !== null && b !== null, at: now - from, apart: channelsApart(litOf(frame.channels), showsAt(crossfader.value, a, b)) }];
+      return [{ crossfader: crossfader.value, bothPlay: a !== null && b !== null, at: now - from, apart: channelsApart(litOf(1, frame.channels), showsAt(crossfader.value, a, b)) }];
     });
   expect(compared.filter(({ apart }) => apart.length > 0), "the frames that do not show the 2 shows at the crossfader and at the song times of their decks").toEqual([]);
   return runsOf(compared.filter(({ bothPlay }) => bothPlay).map(({ crossfader }) => crossfader));
@@ -2182,7 +2178,7 @@ test.describe("the song data", () => {
 
     await openSongs(page, engine);
     const device = await network.plug("Strip");
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
     await indexComes();
     await songsOf(page).nth(purple).click();
 
@@ -2940,7 +2936,7 @@ test.describe("the song data", () => {
       await afterFile(show, keptOf(cola)).toBeUndefined();
       const again = await openShow(newShow);
       const { address } = await network.plug("New show");
-      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
       await openSongs(page, again);
       await addFolder(again, testInfo.outputPath("songs"));
       await expect(songsOf(page)).toHaveCount(3);
@@ -3163,7 +3159,7 @@ test.describe("the song data", () => {
       // The corrections belong to the song: a second engine with a new show, which has the same song, gives the same light.
       const again = await openShow(newShow);
       const { address } = await network.plug("New show");
-      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(again, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
       await openSongs(page, again);
       await addFolder(again, folder);
       await expect(songsOf(page)).toHaveCount(3);
@@ -4813,7 +4809,7 @@ test.describe("the song data", () => {
         (button as HTMLElement).click();
       }, await quit.elementHandle());
       await own.startAgain();
-      await afterFrames(frames.log, () => litOf(frames().at(-1)!.channels), { message: "the last frame of the quit" }).toEqual(REST);
+      await afterFrames(frames.log, () => litOf(1, frames().at(-1)!.channels), { message: "the last frame of the quit" }).toEqual(REST);
       const { takes, song_shows } = JSON.parse(readFileSync(saved, "utf8"));
       expect(takes.map(({ name }: { name: string }) => name), "the pass is in a second take of Recording 1").toEqual(["Take 1", "Take 2"]);
       expect(song_shows.map(({ takes, plays }: { takes: number[]; plays: number }) => [takes, plays]), "Recording 1 plays the take of the quit").toEqual([[[1, 2], 2]]);
@@ -6304,7 +6300,7 @@ test.describe("the song data", () => {
     const two = join(decks, "two.mp3");
 
     const device = await network.plug("Strip");
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
     await openSongs(page, engine);
     await addFolder(engine, folder);
     await expect(songsOf(page)).toHaveCount(2);
@@ -6717,7 +6713,7 @@ test.describe("the song data", () => {
       writeNew(join(analysisFolder, "index.json"), JSON.stringify({ [id]: { path: testInfo.outputPath("songs", PURPLE_HAT), title: "Purple Hat", duration: length / 1000 } }));
       await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(2);
       const leds = await network.plug("Lines");
-      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: [2], rate: "60" } })).toBe("Accepted");
       expect(await send(engine, { PutPhaseStack: { cell: { Show: { label: "Drop", hit: false } }, stack: 2, alone: false } })).toBe("Accepted");
       const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
       expect(await log("Traces")).toBe("Accepted");
@@ -6742,7 +6738,7 @@ test.describe("the song data", () => {
         const [report, ...others] = lines.flatMap(({ report }) => (report && logged(report.at) === us(time) ? report : []));
         expect(others, `${where} is one report`).toEqual([]);
         near(report.off / 1e6, off, CUE_SPAN / 10, `the Playhead error of ${where}`);
-        const first = frames().find((frame) => frame.device === device && timeOf(frame) > time && cueIn(litOf(frame.channels)) === cueAt(ms))!;
+        const first = frames().find((frame) => frame.device === device && timeOf(frame) > time && cueIn(litOf(1, frame.channels)) === cueAt(ms))!;
         expect({ outputs: report.outputs.map(({ output, at }) => ({ output, at: logged(at) })), waits: report.waits }, `the first frame with the cue of ${where}`).toEqual({ outputs: [OUTPUT, OUTPUT + 1].map((output) => ({ output, at: us(timeOf(first)) })), waits: [] });
       }
       expect(text, "the file has no path and no name of the song").not.toMatch(/\/|Purple|\.mp3/);
@@ -7300,7 +7296,7 @@ test.describe("the song data", () => {
       page.on("pageerror", (error) => faults.push(error.message));
 
       const device = await network.plug("Strip");
-      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
       await openSongs(page, engine);
       await addFolder(engine, folder);
       await expect(songsOf(page)).toHaveCount(3);
@@ -7511,7 +7507,7 @@ test.describe("the song data", () => {
         const log = (choice: "Off" | "Traces") => request(engine, { SessionLog: { Choice: choice } });
         const hears = async () => (await query(engine)).audio_input.state;
         const leds = await network.plug("Lines");
-        expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: "60" } })).toBe("Accepted");
+        expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: leds.address, color: "Rgbw" } }, universes: [2], rate: "60" } })).toBe("Accepted");
         await listInputs(engine, clock, [INPUT]);
         await openSongs(page, engine);
         await pickInput(page, INPUT);
@@ -7585,7 +7581,7 @@ test.describe("the song data", () => {
       mkdirSync(folder, { recursive: true });
       copyFileSync(join(MUSIC, PURPLE_HAT), join(folder, PURPLE_HAT));
       const device = await network.plug("Strip");
-      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
       const waveformReads: string[] = [];
       page.on("request", (request) => {
         if (request.url().endsWith("/waveform")) waveformReads.push(request.url());

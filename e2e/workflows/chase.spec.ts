@@ -2,21 +2,17 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, query, send, sent } from "../api";
+import { framePeriod, query, send } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import { expectPlace, playing, showStagePage2, showTab } from "../cue-stacks";
+import { debugOf, expectSent, type Lit } from "../delta";
 import type { Frame } from "../frames";
-import { cellOf, openTempo, programmerOf, putControl, showFader, tempoControlsOf, toolsOf, useLayout } from "../layout";
+import { cellOf, openTempo, programmerOf, putControl, showFader, tempoControlsOf, toggle, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
 const PERIOD = 1000 / 60;
-
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
 /** The output at rest: the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -158,46 +154,14 @@ const BEFORE_SECOND_MS = 700;
  */
 const TOGETHER_MS = 4300;
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
-}
+const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(engine, OUTPUT, debug, lit);
 
 /** The setting of Cue stack 1 in the show file `file`: the `field` of its line in `list`. The file has no line for the first value of a setting (Loop, Normal, Seconds): then it is `none`. */
 function stackSetting(file: string, list: "chase_orders" | "speeds" | "time_units", field: "order" | "speed" | "unit", none: string): string {
   const show = JSON.parse(readFileSync(file, "utf8"));
   const { look } = show.looks.find(({ name }: { name: string }) => name === "Cue stack 1");
   return (show[list] ?? []).find((line: { look: number }) => line.look === look)?.[field] ?? none;
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
@@ -628,7 +592,7 @@ async function runsWhilePageFails(page: Page, { engine, clock, recording }: Desk
   await expect(playing(page)).toHaveCount(0);
   await showTab(page, "Page 1");
   // Debug closed with the page.
-  await expectOutput(engine, await debugOf(page, device.address), REST);
+  await expectOutput(engine, await debugOf(page, device.address, OUTPUT), REST);
 }
 
 /** STACK-EDIT: the times of a cue with the Fade in 0 and the Hold 0: no next cue starts by itself. */
@@ -1162,8 +1126,8 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
@@ -1255,7 +1219,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(again.engine, debugAgain, REST);
   await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
@@ -1288,7 +1252,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
     const next = await reopen(file);
     await page.goto(`/?engine=ws://${next.engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugNext = await debugOf(page, device.address);
+    const debugNext = await debugOf(page, device.address, OUTPUT);
     await expectOutput(next.engine, debugNext, REST);
     await next.clock.advance(await framePeriod(next.engine));
     await next.recording.mark();

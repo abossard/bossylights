@@ -1,27 +1,11 @@
 import { type Clock, expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { framePeriod, send, sent } from "../api";
-import { litOf, type Lit } from "../delta";
-import { pressForOneFrame, programmerOf, showFader, useLayout } from "../layout";
+import { framePeriod, run, send } from "../api";
+import { debugOf, expectLit, type Lit, litAt } from "../delta";
+import { pressForOneFrame, programmerOf, showFader, toggle, useLayout } from "../layout";
 import { RIGS, test, type Rig, type RigName } from "../rigs";
 
 const OUTPUT = 1;
-
-/** The debug mode of the output (Q50): each channel that is not 0, and whether the output sent `universes` universes. */
-async function litAt(engine: string, universes: number) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === universes * 512, lit: litOf(first, bytes) };
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
 
 /** The button of the cue stack `name` on the grid of Execute. Its name starts with the name of the cue stack. */
 const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
@@ -38,12 +22,6 @@ const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute"
 
 /** The button of the fixture `name` in the programmer. */
 const fixtureOf = (page: Page, name: string) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name, exact: true });
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
 
 /** Moves the fader `fader` to its end: 100%, or all its degrees. */
 async function full(fader: Locator) {
@@ -134,11 +112,9 @@ const GO_FADE_MS = 2000;
 const STEP_MS = 100;
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit, { first, count } = RIGS.garage.universes) {
-  expect(await litAt(engine, count)).toEqual({ first, full: true, lit });
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+async function expectOutput(engine: string, debug: Locator, lit: Lit, universes = RIGS.garage.universes) {
+  expect(await litAt(engine, OUTPUT, universes)).toEqual({ first: universes[0], full: true, lit });
+  await expectLit(debug, lit);
 }
 
 /** Presses Go or Back in the cell of the cue stack `name` in Execute. */
@@ -175,7 +151,7 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   // The output to a fake DDP device, in debug mode. The output is at rest.
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST, universes);
   await clock.advance(await framePeriod(ENGINE));
 
@@ -245,7 +221,7 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
 });
 
 /** The universes 1 to 5: the garage rig with the 4 lines of the LED Matrix. */
-const FIVE = { first: 1, count: 5 };
+const FIVE = run(1, 5);
 
 /** The 4 lines of the LED Matrix: 80 pixels each, with the 4 channels Red, Green, Blue and White of each pixel, in the universes 2 to 5. */
 const LINES = [1, 2, 3, 4];
@@ -274,8 +250,8 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
 
   // The output to a fake DDP device, in debug mode: the universes 1 to 5 (the Mover and the LED Matrix). The output is at rest.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1, 2, 3, 4, 5], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST, FIVE);
   await clock.advance(await framePeriod(ENGINE));
 

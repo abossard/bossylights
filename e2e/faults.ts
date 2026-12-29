@@ -101,7 +101,7 @@ export const FAULTS: Record<string, Fault> = {
     // Doctor has no Blackout check for a light that the show excludes, so the operator excludes the UV wash while the check runs.
     extra: { looks: ALL, execute: placesOf(2) },
     ready: ({ page }) => toggle(page, 2, true),
-    before: { step: /^Press Blackout\.$/, act: ({ engine }) => send(engine, { SetOption: { fixture: 3, option: { ExcludeBlackout: true } } }) },
+    before: { step: /^Press Blackout\.$/, act: ({ engine }) => send(engine, { SetOption: { fixtures: [3], option: { ExcludeBlackout: true } } }) },
     finds: { "Not zero": /UV wash.* still gets light from the desk/ },
     // The operator can exclude a light on purpose.
     then: { press: /^Good enough\b/, result: "Good enough" },

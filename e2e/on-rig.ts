@@ -52,17 +52,17 @@ export const onRig = test.extend<{ walk: string; desk: Desk }>({
   /** The rig on the real desk, with a fake device at each output and the palettes Red and Blue. */
   desk: async ({ walk, page, engine, network, adapters, clock, frames }, use) => {
     const rig = WALKS[walk];
+    // Before the outputs: a fixture needs no output.
+    if (rig.file === undefined) await patchWalk(engine, rig);
     const devices: string[] = [];
-    for (const [at, { kind, first, count }] of rig.outputs.entries()) {
+    for (const [at, { kind, universes }] of rig.outputs.entries()) {
       const output = at + 1;
       const usb = kind === "DmxUsbPro";
       const device = usb ? await plugWidget(adapters, serialOf(output)) : await network.plug("Strip");
       devices.push(device.name);
       const to = usb ? { DmxUsbPro: { adapter: output } } : { Ddp: { address: (device as { address: string }).address, color: "Rgbw" as const } };
-      expect(await send(engine, { SetOutput: { output, kind: to, universes: { first, count }, rate: usb ? "44" : "60" } }), `the desk takes output ${output}`).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output, kind: to, universes, rate: usb ? "44" : "60" } }), `the desk takes output ${output}`).toBe("Accepted");
     }
-    // After the outputs: the desk takes a panel over the end of a universe only when 1 output sends both.
-    if (rig.file === undefined) await patchWalk(engine, rig);
     for (const [palette, colour] of Object.entries(PALETTES)) expect(await send(engine, { SetColourPalette: { name: palette, ...colour } })).toBe("Accepted");
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
@@ -81,7 +81,7 @@ export const onRig = test.extend<{ walk: string; desk: Desk }>({
       expectHeld: async (held, why = `the state ${held}`, own, states) => {
         await clock.advance(NEXT_FRAMES_MS);
         for (const [at, bytes] of expected(rig, held, own, states).entries()) {
-          const { first } = rig.outputs[at];
+          const [first] = rig.outputs[at].universes;
           const got = framesOf(at).at(-1)?.channels;
           expect(got?.length, `the frame of output ${at + 1}`).toBe(bytes.length);
           expect.soft(litOf(first, got!), `output ${at + 1}: ${why}`).toEqual(litOf(first, bytes));

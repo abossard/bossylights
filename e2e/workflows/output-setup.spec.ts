@@ -49,7 +49,7 @@ async function assertionLog() {
 // The operator selects the second one, which fills its IP address, and adds it on universe 1. Its debug mode shows the same values, and only that device gets them.
 // OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
 // DDP-COLOUR (owner, 2026-12-22): then the operator picks RGB for a fourth device on universe 6: it gets RGB pixels, and pixel 2 in red gives 255, 0, 0 at channels 4 to 6.
-// An RGB output sends 510 of the 512 channels, so the desk refuses a fixture on 6/511, and an RGB output on universe 7 with a fixture on 7/512. It names the channels that do not go out.
+// An RGB output sends 510 of the 512 channels. A fixture needs no output (ROUND-4), so the desk takes a fixture on 6/511, and an RGB output on universe 7 with a fixture on 7/512. An output also goes while a fixture uses its universes.
 // OUTPUT-REMOVE (owner, 2026-12-22): the line of each output names its universes. Then the operator records the Mover and the dimmer as Cue stack 1, and removes the third device and the DMX USB Pro, each with 2 presses.
 // The last frame of a removed output is the rig at rest with Blackout, and its device gets no more frames. The other device keeps its DMX values, also after the desk opens the saved show again.
 // UNDO (owner, 2026-12-11): Undo gives a removed output back with the values that it had, and takes a new output back as Remove output does.
@@ -99,7 +99,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     // The debug mode of the output: the bytes that it sends start at address 1 of universe 1. Each one is 0, but 5 at 1/21.
     // Poll: another test file can hold a channel of universe 1 for a short time.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, output!);
+        const { universes: [[first]], bytes } = await sent(ENGINE, output!);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at21: 5, lit: 1 });
@@ -135,11 +135,11 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     usb = added;
 
     // The engine has the output that the operator added: the second adapter, on universe 1.
-    expect((await query(ENGINE)).project.outputs[added - 1]).toEqual({ Kind: { kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 1, count: 1 } } });
+    expect((await query(ENGINE)).project.outputs[added - 1]).toEqual({ Kind: { kind: { DmxUsbPro: { adapter: 2 } }, universes: [1] } });
 
     // The debug mode of the DMX USB Pro: the same 512 channels of universe 1, each 0, but 5 at 1/21.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, added);
+        const { universes: [[first]], bytes } = await sent(ENGINE, added);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at21: 5, lit: 1 });
@@ -184,11 +184,11 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     found = ddp;
 
     // The engine has the output that the operator added: DDP to the selected device, as RGBW pixels (A 2), on universe 1.
-    expect((await query(ENGINE)).project.outputs[ddp - 1]).toEqual({ Kind: { kind: { Ddp: { address: chosen.address, color: "Rgbw" } }, universes: { first: 1, count: 1 } } });
+    expect((await query(ENGINE)).project.outputs[ddp - 1]).toEqual({ Kind: { kind: { Ddp: { address: chosen.address, color: "Rgbw" } }, universes: [1] } });
 
     // The debug mode of the DDP device: the same 512 channels of universe 1, each 0, but 5 at 1/21.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, ddp);
+        const { universes: [[first]], bytes } = await sent(ENGINE, ddp);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at21: 5, lit: 1 });
@@ -245,11 +245,11 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const two = Number((await spreadDebug.getAttribute("data-testid"))?.slice("debug-".length));
     expect(Number.isInteger(two) && ![output, added, ddp].includes(two)).toBe(true);
     spread = two;
-    expect((await query(ENGINE)).project.outputs[two - 1]).toEqual({ Kind: { kind: { Ddp: { address: other.address, color: "Rgbw" } }, universes: { first: 1, count: 2 } } });
+    expect((await query(ENGINE)).project.outputs[two - 1]).toEqual({ Kind: { kind: { Ddp: { address: other.address, color: "Rgbw" } }, universes: [1, 2] } });
 
     // The debug mode of this output: 1024 channels, universe 1 then universe 2. Each one is 0, but 5 at 1/21 and 255 at 2/400.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, two);
+        const { universes: [[first]], bytes } = await sent(ENGINE, two);
         return { first, size: bytes.length, at21: bytes[20], at400: bytes[512 + AT - 1], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, size: 1024, at21: 5, at400: 255, lit: 2 });
@@ -283,11 +283,11 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const one = Number((await secondDebug.getAttribute("data-testid"))?.slice("debug-".length));
     expect(Number.isInteger(one) && ![output, added, ddp, two].includes(one)).toBe(true);
     second = one;
-    expect((await query(ENGINE)).project.outputs[one - 1]).toEqual({ Kind: { kind: { Ddp: { address: third.address, color: "Rgbw" } }, universes: { first: 2, count: 1 } } });
+    expect((await query(ENGINE)).project.outputs[one - 1]).toEqual({ Kind: { kind: { Ddp: { address: third.address, color: "Rgbw" } }, universes: [2] } });
 
     // The debug mode of this output: the 512 channels of universe 2, from 2/1. Each one is 0, but 255 at 2/400. The Mover of universe 1 is not there.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, one);
+        const { universes: [[first]], bytes } = await sent(ENGINE, one);
         return { first, size: bytes.length, at400: bytes[AT - 1], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 2, size: 512, at400: 255, lit: 1 });
@@ -312,7 +312,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${fourth.address}` })).toHaveCount(1);
     await clock.advance(await framePeriod(ENGINE));
     const outputsOf = async () => (await query(ENGINE)).project.outputs;
-    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fourth.address, color: "Rgb" } }, universes: { first: 6, count: 1 } } });
+    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fourth.address, color: "Rgb" } }, universes: [6] } });
     /** The type and the size of the last frame of `device`, and each channel of it that is not 0. */
     const frameOf = (device: DdpDevice) => {
       const frame = device.last();
@@ -343,42 +343,40 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const inRed = { type: 0x0b, size: 510, lit: { 4: 255 } };
     await afterFrames(frames.log, () => frameOf(fourth)).toEqual(inRed);
 
-    // Add the dimmer at 6/511, a channel that the RGB output does not send. The desk refuses it and names the channels. The patch and the frame do not change.
+    // Add the dimmer at 6/511, a channel that the RGB output does not send. A fixture needs no output, so the desk takes it, and the frame does not change. Undo takes it back.
     await useLayout(page, "Patch");
     const rig = (await query(ENGINE)).patch;
+    const edgeAt = (place: string) => patch.getByRole("listitem").filter({ hasText: `Edge, ${DIMMER.maker} ${DIMMER.model}, ${DIMMER.mode}, ${place}` });
     await name.fill("Edge");
     await universe.fill("6");
     await address.fill("511");
     await patch.getByRole("button", { name: "Add fixture" }).click();
-    await expect(patch.getByRole("alert")).toContainText("6/511 and 6/512");
-    await afterEngine(async () => (await query(ENGINE)).patch).toEqual(rig);
+    await expect(edgeAt("6/511")).toHaveCount(1);
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await clock.advance(await framePeriod(ENGINE));
     expect(frameOf(fourth)).toEqual(inRed);
+    await pressUndo(page);
+    await expect(edgeAt("6/511")).toHaveCount(0);
+    await afterEngine(async () => (await query(ENGINE)).patch).toEqual(rig);
 
-    // Add it at 7/512. An RGB output on universe 7 does not send that channel: the desk refuses the output, and names the channels and the fixture. The outputs do not change.
+    // Add it at 7/512. No output sends universe 7. Then an RGB output on universe 7 opens, also when it does not send that channel: the device gets 510 channels.
+    await name.fill("Edge");
     await universe.fill("7");
     await address.fill("512");
     await patch.getByRole("button", { name: "Add fixture" }).click();
-    await expect(patch.getByRole("listitem").filter({ hasText: `Edge, ${DIMMER.maker} ${DIMMER.model}, ${DIMMER.mode}, 7/512` })).toHaveCount(1);
+    await expect(edgeAt("7/512")).toHaveCount(1);
     await expect(patch.getByRole("alert")).toHaveCount(0);
     await useLayout(page, "Outputs");
-    const outputs = await outputsOf();
     const fifth = await network.plug("Edge");
     await addOutput.getByRole("radio", { name: `DDP ${fifth.address}`, exact: true }).click();
     await addOutput.getByLabel("First universe", { exact: true }).fill("7");
     await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
     await addOutput.getByRole("button", { name: "Add output" }).click();
-    await expect(refusal).toContainText("7/511 and 7/512");
-    await expect(refusal).toContainText("Edge");
-    await afterEngine(outputsOf).toEqual(outputs);
-
-    // Pick RGBW and press again: the output is there, and the device gets the 512 channels of universe 7.
-    await pixels.getByRole("radio", { name: "RGBW", exact: true }).click();
-    await addOutput.getByRole("button", { name: "Add output" }).click();
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${fifth.address}` })).toHaveCount(1);
     await expect(refusal).toHaveCount(0);
     await clock.advance(await framePeriod(ENGINE));
-    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fifth.address, color: "Rgbw" } }, universes: { first: 7, count: 1 } } });
-    await afterFrames(frames.log, () => frameOf(fifth)).toEqual({ type: 0x1b, size: 512, lit: {} });
+    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fifth.address, color: "Rgb" } }, universes: [7] } });
+    await afterFrames(frames.log, () => frameOf(fifth)).toEqual({ type: 0x0b, size: 510, lit: {} });
 
     // OUTPUT-REMOVE: the line of each output names its universes after its state.
     for (const [of, words] of [
@@ -518,7 +516,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expectAwake(awake, "the window is closed");
     const again = await reopen(copy);
     await expectAwake([], "each output is removed");
-    // The test answers the first Remove output of the page as the engine does when it opens a device for more than 10 seconds. That command does not go to the engine.
+    // The test answers a Remove output of the page, while `opening`, as the engine does when it opens a device for more than 10 seconds. That command does not go to the engine.
     let opening = true;
     await page.routeWebSocket(`ws://${again.engine}/api`, (client) => {
       const server = client.connectToServer();
@@ -587,23 +585,41 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await again.clock.advance(await framePeriod(again.engine));
     await afterFrames(frames.log, () => frameOf(third), "the third device keeps its values with the new row").toEqual(wide);
 
-    // The desk refuses to remove that output, first while it still opens the output, then because the row needs it. Each reason is in Outputs and goes at the next press. The output stays, and the third device keeps its frames and its values.
+    // The desk refuses to remove that output while it still opens the output. The reason is in Outputs. The output stays, and the third device keeps its frames and its values.
     await useLayout(page, "Outputs");
     const alert = page.getByRole("region", { name: "Outputs", exact: true }).getByRole("alert");
     const outputsAgain = async () => (await query(again.engine)).project.outputs;
     const stay = await outputsAgain();
-    for (const why of ["The desk still opens this output. Try again.", "Row needs this output. Add an output for its universes, or remove the fixture."]) {
+    const removeSecond = async () => {
       await removeOf(secondLine).click();
       await expect(alert).toHaveCount(0);
       await againOf(secondLine, `DDP to ${third.address}`).click();
-      await expect(alert).toHaveText(why);
-      await expect(removeOf(secondLine)).toHaveCount(1);
-      await afterEngine(outputsAgain, "the refused removal changes no output").toEqual(stay);
+    };
+    const opensStill = "The desk still opens this output. Try again.";
+    const keepsSending = async () => {
       const count = third.frames();
       await again.clock.advance(await framePeriod(again.engine));
-      await afterFrames(frames.log, third.frames, "the third device gets frames after the refusal").toBeGreaterThan(count);
+      await afterFrames(frames.log, third.frames, "the third device gets frames").toBeGreaterThan(count);
       expect(frameOf(third), "the third device keeps its values").toEqual(wide);
-    }
+    };
+    await removeSecond();
+    await expect(alert).toHaveText(opensStill);
+    await expect(removeOf(secondLine)).toHaveCount(1);
+    await afterEngine(outputsAgain, "the refused removal changes no output").toEqual(stay);
+    await keepsSending();
+
+    // Then the output goes, also when the row uses its universes. The row stays in the patch, and Undo gives the output back with the same values.
+    await removeSecond();
+    await expect(secondLine).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
+    expect((await query(again.engine)).patch.map(({ name }) => name)).toContain("Row");
+    await pressUndo(page);
+    await expect(secondLine).toHaveCount(1);
+    await afterEngine(outputsAgain, "Undo gives the output back").toEqual(stay);
+    await keepsSending();
+    opening = true;
+    await removeSecond();
+    await expect(alert).toHaveText(opensStill);
 
     // The next press is on another line, and the reason goes. The lines stay at their places, in a window that shows each line: the second press at the same place removes the output of that line.
     await page.setViewportSize({ width: 1280, height: 1600 });
@@ -620,7 +636,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     if (spread !== undefined) await send(ENGINE, { RemoveOutput: { output: spread } });
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
-      await send(ENGINE, { Unpatch: { fixture } });
+      await send(ENGINE, { Unpatch: { fixtures: [fixture] } });
     }
     if (found !== undefined) await send(ENGINE, { RemoveOutput: { output: found } });
     if (usb !== undefined) await send(ENGINE, { RemoveOutput: { output: usb } });

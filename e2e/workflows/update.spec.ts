@@ -4,17 +4,13 @@ import { EventEmitter } from "node:events";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
-import { againOf, barControls, inLayout, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toolsOf, undoOf, useLayout } from "../layout";
+import { debugOf, expectSent, type Lit } from "../delta";
+import { againOf, barControls, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toggle, toolsOf, undoOf, useLayout } from "../layout";
 import { cue, stackOf } from "../devices";
 import { onRig } from "../on-rig";
-import { afterEmitted, afterEngine, afterFile } from "../settled";
+import { afterEmitted, afterFile } from "../settled";
 
 const OUTPUT = 1;
-
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
 /** The output at rest: only the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -51,41 +47,8 @@ const ROUNDS = [
 const ADDED: Lit = { "1/5": 40, "1/8": 72, "1/9": 27, "1/18": 255 };
 const WITH_ADDED = { percent: 20, dmx: 51 };
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await inLayout(debug.page(), "Outputs", async () => {
-    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  });
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
+const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(engine, OUTPUT, debug, lit);
 
 /** The programmer. */
 
@@ -194,8 +157,8 @@ test("press Update in the programmer while it holds the intensity of the UV wash
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(await framePeriod(ENGINE));
 
@@ -383,7 +346,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(again.engine, debugAgain, REST);
   await again.clock.advance(await framePeriod(again.engine));
 
@@ -626,8 +589,8 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  let desk = { engine: ENGINE, debug: await debugOf(page, device.address) };
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  let desk = { engine: ENGINE, debug: await debugOf(page, device.address, OUTPUT) };
   await expectOutput(desk.engine, desk.debug, REST);
   await clock.advance(await framePeriod(ENGINE));
 
@@ -748,7 +711,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  desk = { engine: again.engine, debug: await debugOf(page, device.address) };
+  desk = { engine: again.engine, debug: await debugOf(page, device.address, OUTPUT) };
   await expectOutput(desk.engine, desk.debug, REST);
   await again.clock.advance(await framePeriod(again.engine));
   running = 0;
@@ -829,8 +792,8 @@ test("press Update while a brighter cue stack is near the end of its Fade out: t
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await hold(page, "UV wash", "Intensity", 100);
   await recordNew(page, ENGINE, debug, lit(255, 0), "Cue stack 1");
@@ -900,8 +863,8 @@ test.describe(() => {
     const status = page.getByTestId("status");
     await expect(status).toHaveText("connected");
     const device = await network.plug("Strip");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-    const debug = await debugOf(page, device.address);
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+    const debug = await debugOf(page, device.address, OUTPUT);
     await hold(page, "Strobe", "Blue", FIRST.blue / 2.55);
     await recordNew(page, ENGINE, debug, lit(0, FIRST.blue), "Cue stack 2");
     await useLayout(page, "Show");

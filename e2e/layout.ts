@@ -581,6 +581,12 @@ export async function useLayout(page: Page, layout: Layout) {
   else await checkLayout(page);
 }
 
+/** Presses a button that stays pressed. */
+export async function toggle(button: Locator, pressed: boolean) {
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
+}
+
 /**
  * For the tests of other items: runs `check` with `layout` shown, then shows the layout that the desk showed before, so the next step finds the views that it found before.
  * A desk with no bar has no layouts: it runs `check` only.
@@ -591,7 +597,7 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
   for (const each of LAYOUTS) if ((await barOf(page).getByRole("button", { name: each, exact: true }).getAttribute("aria-pressed")) === "true") before = each;
   await useLayout(page, layout);
   await check();
-  await useLayout(page, before);
+  if (before !== layout) await useLayout(page, before);
 }
 
 /** The views with the controls of the programmer (PROGRAMMER-LAYOUT): the Programmer, and the Fixture selection with the groups and the fixtures. Each control is in one of the two. */

@@ -51,7 +51,7 @@ test(
 
       /** The DMX values that the output sends on universe 1: the rest value of the Mover at 1/21, the dimmer at 1/24, and the count of channels that are not 0. */
       const universe1 = async () => {
-        const { first, bytes } = await sent(ENGINE, output);
+        const { universes: [[first]], bytes } = await sent(ENGINE, output);
         return { first, full: bytes.length >= 512, at21: bytes[20], at24: bytes[ADDRESS - 1], lit: bytes.filter((value) => value !== 0).length };
       };
       // The garage rig at rest: 5 at 1/21 and 0 on each other channel.

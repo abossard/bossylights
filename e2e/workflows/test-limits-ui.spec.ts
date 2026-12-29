@@ -133,7 +133,7 @@ test(
 
     // The debug mode of the output: the garage rig at rest sends 5 at 1/21 and 0 on each other channel of universe 1.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, output);
+        const { universes: [[first]], bytes } = await sent(ENGINE, output);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at21: 5, lit: 1 });
@@ -161,7 +161,7 @@ test(
 
     await useLayout(page, "Outputs");
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, output);
+        const { universes: [[first]], bytes } = await sent(ENGINE, output);
         return { first, full: bytes.length >= 512, at24: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at24: 255, at21: 5, lit: 2 });

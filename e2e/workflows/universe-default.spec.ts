@@ -126,7 +126,7 @@ const it = test.extend<{ app: string }>({
 
 /** For `output`: the count of universes that its debug mode sends, the first one, and each channel that is not 0 as "universe/address value". */
 async function levels(engine: string, output: number) {
-  const { first, bytes } = await sent(engine, output);
+  const { universes: [[first]], bytes } = await sent(engine, output);
   return {
     first,
     universes: bytes.length / CHANNELS,

@@ -167,7 +167,7 @@ async function levels(page: Page, engine: string, address: string, mover: number
   const debug = line.locator('[data-testid^="debug-"]');
   await expectShown(debug, { "1/6": mover, "1/14": mover, "1/21": 5, "1/27": uv });
   const output = Number((await debug.getAttribute("data-testid"))?.slice("debug-".length));
-  const { first, bytes } = await sent(engine, output);
+  const { universes: [[first]], bytes } = await sent(engine, output);
   expect([first, bytes[5], bytes[13], bytes[20], bytes[26]]).toEqual([1, mover, mover, 5, uv]);
 }
 
@@ -678,7 +678,7 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await expectLevels(0, 255);
     const [silent, usb] = [await plugWidget(adapters, "EN000001", { answers: false }), await plugWidget(adapters, "EN000002")];
     const added = [silent, usb].map((_, at) => ({ output: at + 2, kind: { DmxUsbPro: { adapter: at + 1 } } }));
-    for (const output of added) expect(await send(engine, { SetOutput: { ...output, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    for (const output of added) expect(await send(engine, { SetOutput: { ...output, universes: [1], rate: null } })).toBe("Accepted");
     await afterEmitted(silent.messages, "message", () => silent.count(3), "the desk opened the adapter that does not answer").toBeGreaterThan(0);
     await afterEmitted(usb.messages, "message", () => usb.count(3), "the desk opened the adapter that answers").toBeGreaterThan(0);
     /** The channels above 0 in the last frame of the DDP device and of the DMX USB Pro. */
@@ -863,9 +863,9 @@ test("A show of an older desk opens with the fixture data of the library of toda
   await expect(page.getByTestId("status")).toHaveText("connected");
   await choose(page, "Open", old);
   await accepted(
-    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } },
-    { SetOption: { fixture: numbers[0], option: { MaximumIntensity: 80 } } },
-    { SetOption: { fixture: numbers[0], option: { Home: { channel: 9, value: 9 } } } },
+    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: null } },
+    { SetOption: { fixtures: [numbers[0]], option: { MaximumIntensity: 80 } } },
+    { SetOption: { fixtures: [numbers[0]], option: { Home: { channel: 9, value: 9 } } } },
     { SetGroup: { name: "Both", members: [target, mover] } },
     { SetIntensity: { target, intensity: 65535 } },
     { SetIntensity: { target: mover, intensity: 65535 } },
@@ -945,7 +945,7 @@ for (const { was, home, old, now } of [
     const patched = await send(other, { Patch: { name: "YPOC", ...YPOC, at: { universe: 1, address: 200 } } });
     if (typeof patched === "string" || !("Patched" in patched)) throw new Error(JSON.stringify(patched));
     const { fixture } = patched.Patched;
-    if (home !== undefined) expect(await send(other, { SetOption: { fixture, option: { Home: { channel: LASER, value: home } } } })).toBe("Accepted");
+    if (home !== undefined) expect(await send(other, { SetOption: { fixtures: [fixture], option: { Home: { channel: LASER, value: home } } } })).toBe("Accepted");
     expect(await send(other, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 0 } })).not.toHaveProperty("Refused");
     expect(await send(other, "Record")).toHaveProperty("Started");
     await afterFile(drawn, () => contents(drawn)).toContain('"Cue stack 1"');
@@ -983,7 +983,7 @@ for (const { was, home, old, now } of [
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     await choose(page, "Open", first);
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: (await network.plug("Garage")).address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: (await network.plug("Garage")).address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     await afterFile(first, () => contents(first)).toContain('"Ddp"');
     writeFileSync(second, contents(first));
     await plays(old, "the saved data");
@@ -1015,7 +1015,7 @@ for (const { file, ...type } of [
     symlinkSync(resolve("fixtures/qlcplus", file), join(info.outputPath("fixtures"), basename(file)));
     await desk.restart();
     const device = await network.plug("Garage");
-    expect(await send(engine, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     expect(await send(engine, { Patch: { name: "Laser", ...type, at: { universe: 1, address: 200 } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");

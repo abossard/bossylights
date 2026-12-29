@@ -7,9 +7,10 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { expectFade, expectValue, frameAfter, timeOf } from "../checks";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { execute as executeOf, inOptions, stack as stackOf, toggle as toggleStack } from "../cue-stacks";
-import { changes, expectShown, type Lit } from "../delta";
+import { changes, expectShown, type Lit, litOf } from "../delta";
 import { canvasOf3D, countDraws, drawnAs, drawsOf, EDGE_PX, edgeOf, editRoom, editRoomOf, enlarge, expectSegments, fieldIn, isRed as isRedPoint, litOn, pictureOf, placeXOf, pointsIn, pressIn, pressKeys, putAt, redLight, rednessOf, redOf, roomButtonOf, roomFieldOf, rowsIn, runsIn, segmentsIn, selectOnly, setChannelsOf, stripFieldsOf, stripIn, stripLengthOf, toggleStrip, typeAll, typeIn, typeX } from "../draws-3d";
 import { arranging, ATTRIBUTES, attributesOf, averagesOf, barControls, barOf, boxOf, channelOf, checkLayout, coloursOf, DRAWING, expectHeldMark, expectHeldThumbs, PAPER_FILL, pixelsAt, pressUndo, programmerOf, setChannels, showAttribute, toolsOf, undoOf, useLayout } from "../layout";
+import { ROW_BY_ROW } from "../rigs";
 import { afterEngine, afterFile, afterRequests, fitted, settled } from "../settled";
 import { expectMasters, expectPast, pressChannel } from "../why";
 
@@ -36,8 +37,6 @@ const REFUSED = [
 ];
 
 /** Each channel from universe 1 that is not 0. */
-const litOf = (bytes: number[]): Lit => Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`${Math.floor(at / 512) + 1}/${(at % 512) + 1}`, value]] : [])));
-
 test("patch one dimmer at universe 1, address 24, set its intensity to full: the output sends 255 at 1/24. Add 4 dimmers with one press and set the third to full: only its channel changes, and each view shows its new name", { tag: ["@PATCH-DIMMER", "@WIRE-FIELDS", "@PATCH-RIG", "@PATCH-QUANTITY"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -49,7 +48,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of W1a, set before the item. A fixed number: the first free number of the UI races with W1a.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     output = OUTPUT;
     await useLayout(page, "Outputs");
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -90,28 +89,16 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     await useLayout(page, "Outputs");
     // The debug mode of the output: 255 at 1/24, 5 at 1/21, 0 on each other channel of universe 1.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, OUTPUT);
+        const { universes: [[first]], bytes } = await sent(ENGINE, OUTPUT);
         return { first, full: bytes.length >= 512, at24: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at24: 255, at21: 5, lit: 2 });
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
 
-    // PATCH-QUANTITY: 4 dimmers at 1/80 do not fit, because the Strobe uses 1/81. The desk adds none and names the Strobe. The patch, the 512 values and the address do not change.
+    // PATCH-QUANTITY: the operator adds 4 dimmers at 1/80. The Strobe uses 1/81 to 1/87, so the first dimmer is on 1/80 and each other one on the next free place. Undo takes the 4 dimmers back.
     const bytes = async () => (await sent(ENGINE, OUTPUT)).bytes;
     const [rig, alone] = [(await query(ENGINE)).patch, await bytes()];
-    await useLayout(page, "Patch");
-    const quantity = patch.getByLabel("Quantity", { exact: true });
-    const add = patch.getByRole("button", { name: "Add fixture" });
-    await patch.getByLabel("Name", { exact: true }).fill(NAME);
-    await expect(quantity).toHaveValue("1");
-    await quantity.fill("4");
-    await add.click();
-    await expect(patch.getByRole("alert")).toContainText("Strobe");
-    await afterEngine(async () => (await query(ENGINE)).patch).toEqual(rig);
-    expect(await bytes()).toEqual(alone);
-    await expect(address).toHaveValue("80");
-
     /** The dimmers with a number in the Patch: the engine, the universe grid and the list have the fixture of `names` at each address, and the Address field has `next`. */
     const cell = (channel: number) => patch.getByRole("gridcell", { name: `1/${channel}`, exact: true });
     const lineOf = (name: string, at: number) => patch.getByRole("listitem").filter({ hasText: `${name}, ${DIMMER.maker} ${DIMMER.model}, ${DIMMER.mode}, 1/${at}` });
@@ -126,8 +113,22 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
       await expect(patch.getByRole("alert")).toHaveCount(0);
       await expect(address).toHaveValue(String(next));
     };
+    await useLayout(page, "Patch");
+    const quantity = patch.getByLabel("Quantity", { exact: true });
+    const add = patch.getByRole("button", { name: "Add fixture" });
+    await patch.getByLabel("Name", { exact: true }).fill(NAME);
+    await expect(quantity).toHaveValue("1");
+    await quantity.fill("4");
+    await add.click();
+    await expectDimmers({ 80: "Dimmer 1", 88: "Dimmer 2", 89: "Dimmer 3", 90: "Dimmer 4" }, 91);
+    expect(await bytes()).toEqual(alone);
+    await pressUndo(page);
+    await expectDimmers({}, 91);
+    await afterEngine(async () => (await query(ENGINE)).patch).toEqual(rig);
 
     // The same press at 1/88 adds the 4 dimmers one after the other. They are at rest, so no channel changes.
+    await patch.getByLabel("Name", { exact: true }).fill(NAME);
+    await quantity.fill("4");
     await address.fill(String(ROW));
     await add.click();
     await expectDimmers({ 88: "Dimmer 1", 89: "Dimmer 2", 90: "Dimmer 3", 91: "Dimmer 4" }, 92);
@@ -140,7 +141,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
     await expect(fixtures.getByRole("button", { name: patched[0].name, exact: true })).toHaveAttribute("aria-pressed", "false");
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-    await afterEngine(async () => changes(litOf(alone), litOf(await bytes()))).toEqual({ [`1/${THIRD}`]: 255 });
+    await afterEngine(async () => changes(litOf(1, alone), litOf(1, await bytes()))).toEqual({ [`1/${THIRD}`]: 255 });
     await useLayout(page, "Outputs");
     await expectShown(debug, { [`1/${THIRD}`]: 255, [`1/${ADDRESS}`]: 255 });
 
@@ -193,7 +194,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
-      await send(ENGINE, { Unpatch: { fixture } });
+      await send(ENGINE, { Unpatch: { fixtures: [fixture] } });
     }
     if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
     udp.close();
@@ -207,8 +208,8 @@ type Faders = Record<string, number | number[]>;
 async function programmerDesk(page: Page, engine: string, to: string) {
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
-  const lit = async () => litOf((await sent(engine, OUTPUT)).bytes);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1, 2], rate: null } })).toBe("Accepted");
+  const lit = async () => litOf(1, (await sent(engine, OUTPUT)).bytes);
   let last = await lit();
   /** The channels at the output that changed since the check before, each with its value. Then the page shows that frame. */
   const expectOutput = async (changed: Lit, why: string) => {
@@ -472,7 +473,7 @@ test("press Mover in the Fixture selection and set Intensity to full: the output
 
     // Two more fixtures: a spot with a zoom and an effect channel at 1/100, and a pixel panel of 16 columns and 4 rows at 2/321.
     expect(await send(ENGINE, { Patch: { name: "Spot", ...SPOT, at: { universe: 1, address: 100 } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
-    expect(await send(ENGINE, { PatchPanel: { name: "Panel", columns: 16, rows: 4, color: "Rgb", at: { universe: 2, address: 321 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+    expect(await send(ENGINE, { PatchPanel: { name: "Panel", panel: { columns: 16, rows: 4, color: "Rgb", wiring: ROW_BY_ROW }, at: { universe: 2, address: 321 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
     await expectOutput(SPOT_AT_REST, "the Spot and the Panel at rest");
     await expect(fixtures.getByRole("button")).toHaveCount(rig.length + 2);
     await expect(preview.locator("[data-fixture]")).toHaveCount(rig.length + 2);
@@ -779,7 +780,7 @@ test("press the cue stack of the red Mover in Stage: the output changes and the 
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await useLayout(page, "Stage");
-  const litAgain = async () => litOf((await sent(AGAIN, OUTPUT)).bytes);
+  const litAgain = async () => litOf(1, (await sent(AGAIN, OUTPUT)).bytes);
   const mover = view.locator('[data-fixture="Mover"]');
   const moverIsRed = async () => {
     const [[r, g, b]] = await averagesOf(page, [mover]);
@@ -955,7 +956,7 @@ test("select the red Mover with a press in the 3D picture, type 150cm in X: its 
   await useLayout(page, "Stage");
   await expect(canvas).toBeVisible();
   await stackOf(page, added.stack).click();
-  const litAgain = async () => litOf((await sent(AGAIN, OUTPUT)).bytes);
+  const litAgain = async () => litOf(1, (await sent(AGAIN, OUTPUT)).bytes);
   await afterEngine(litAgain, { message: "the cue stack after a restart" }).toEqual(shows);
   await settled(page);
   expect(await redX(), "the beam starts at the same place after a restart").toEqual(last);
@@ -1097,7 +1098,7 @@ test("type 5m in Length for LED Matrix line 1: its 80 segments are 5 m long in t
   await expect(page.getByTestId("status")).toHaveText("connected");
   expect(await roomNow(AGAIN), "the same room after a restart").toEqual(last);
   await light(AGAIN);
-  await afterEngine(async () => litOf((await sent(AGAIN, OUTPUT)).bytes), { message: "the same light after a restart" }).toEqual(shows);
+  await afterEngine(async () => litOf(1, (await sent(AGAIN, OUTPUT)).bytes), { message: "the same light after a restart" }).toEqual(shows);
   await useLayout(page, "Programmer");
   await press(line(1));
   await useLayout(page, "Stage");
@@ -1120,7 +1121,7 @@ test("give the 4 LED strips of the garage their real form: 5 m, 10 mm wide and 8
   const { lit, makeRed, buttonIn, fixtures, press, setFader } = await programmerDesk(page, ENGINE, address);
   await enlarge(page);
   // Each strip has a universe of its own, 2 to 5.
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1, 2, 3, 4, 5], rate: null } })).toBe("Accepted");
   const rest = await lit();
   const view = page.getByRole("region", { name: "Visualizer", exact: true });
   const canvas = canvasOf3D(view);
@@ -2308,7 +2309,7 @@ test("make the garage to scale and move a booth under the light of the Mover: fr
   await useLayout(page, "Stage");
   await expect(canvas).toBeVisible();
   await stackOf(page, added.stack).click();
-  await afterEngine(async () => litOf((await sent(AGAIN, OUTPUT)).bytes), { message: "the cue stack after a restart" }).toEqual(shows);
+  await afterEngine(async () => litOf(1, (await sent(AGAIN, OUTPUT)).bytes), { message: "the cue stack after a restart" }).toEqual(shows);
   await settled(page);
   await expectPictures(garage, "after a restart");
 });
@@ -2634,7 +2635,7 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await press(uv);
   await setChannels(page, "1", 50);
   await expectOutput({ "1/27": 50 }, "channel 1 of the UV wash at 50");
-  expect(await send(ENGINE, { Move: { fixture: await numberOf("UV wash"), at: { universe: 1, address: 200 } } })).toBe("Accepted");
+  expect(await send(ENGINE, { Move: { fixtures: [await numberOf("UV wash")], at: { universe: 1, address: 200 } } })).toBe("Accepted");
   await expectOutput({ "1/27": 0, "1/28": 0, "1/30": 0, "1/200": 50, "1/201": 80, "1/203": 80 }, "the UV wash moves to 1/200");
   await expectChannel(1, "Dimmer", 50, true, "after the UV wash moves");
 
@@ -2644,10 +2645,10 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await expectOutput({ "1/87": 60 }, "channel 7 of the Strobe at 60");
   // The strobe of the new fixture type is its channel 6, open at 7.
   const par = { maker: "MARQ", model: "Colormax Par64", mode: "8-Channel" };
-  expect(await send(ENGINE, { ChangeType: { fixture: await numberOf("Strobe"), ...par } })).toBe("Accepted");
+  expect(await send(ENGINE, { ChangeType: { fixtures: [await numberOf("Strobe")], ...par } })).toBe("Accepted");
   await expectOutput({ "1/86": 7, "1/87": 0 }, "the Strobe gets another fixture type, at rest");
   await expectHeldMark(strobe, false, "after the new fixture type");
-  expect(await send(ENGINE, { Unpatch: { fixture: await numberOf("UV wash") } })).toBe("Accepted");
+  expect(await send(ENGINE, { Unpatch: { fixtures: [await numberOf("UV wash")] } })).toBe("Accepted");
   await expectOutput({ "1/200": 0, "1/201": 0, "1/203": 0 }, "the UV wash goes");
   expect(await send(ENGINE, { Patch: { name: "New PAR", ...par, at: { universe: 1, address: 200 } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
   await expectOutput({ "1/205": 7 }, "a new fixture at the address of the UV wash is at rest");
@@ -2822,7 +2823,7 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
 
   // The maximum pan of the Mover is 400°: 189 at 1/1 and 160 at 1/2. The programmer holds 255 on the two channels of Pan and 100 on Tilt, and the output has them. In the cue the pan stays in its limits. The tilt, 74°, is in its limits.
   const { fixture: moverNumber } = (await query(ENGINE)).patch.find(({ name }) => name === "Mover")!;
-  const limit = async (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => expect(await send(ENGINE, { SetOption: { fixture: moverNumber, option } })).toBe("Accepted");
+  const limit = async (option: Extract<Command, { SetOption: unknown }>["SetOption"]["option"]) => expect(await send(ENGINE, { SetOption: { fixtures: [moverNumber], option } })).toBe("Accepted");
   await limit({ MaximumPan: 400 });
   await limit({ MaximumTilt: 150 });
   await choose("Changed attributes");
@@ -2860,7 +2861,7 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await press(mover);
   await setChannels(page, "20");
   await expect(channelOf(page, 20)).toHaveCount(1);
-  expect(await send(ENGINE, { ChangeType: { fixture: moverNumber, ...par } })).toBe("Accepted");
+  expect(await send(ENGINE, { ChangeType: { fixtures: [moverNumber], ...par } })).toBe("Accepted");
   await expect(channelOf(page, 8).getByRole("slider"), "the last channel of the new fixture type").toHaveCount(1);
   await expect(channelOf(page, 1).getByRole("slider"), "the first channel of the new fixture type").toHaveCount(1);
   expect(await picked()).toEqual([]);
@@ -3203,7 +3204,7 @@ test("start, stop, Go, Back and a chase between a cue with an intensity, a colou
   await setChannels(page, "2", 200);
   await expectOutput({ "1/2": 200 }, "channel 2 of the Mover at 200");
   await programmer.getByRole("button", { name: "Release channels", exact: true }).click();
-  expect(await send(engine, { ChangeType: { fixture: 1, maker: "MARQ", model: "Colormax Par64", mode: "8-Channel" } })).toBe("Accepted");
+  expect(await send(engine, { ChangeType: { fixtures: [1], maker: "MARQ", model: "Colormax Par64", mode: "8-Channel" } })).toBe("Accepted");
   await expectOutput({ "1/2": 0, "1/6": 7, "1/21": 0 }, "the new fixture type of the Mover is at rest");
 });
 
@@ -3249,7 +3250,7 @@ test("a name with spaces at its ends is the name with no spaces, an empty name i
     { in: "palettes", name: "Sea", to: (name) => ({ SetColourPalette: { name, ...colour } }) },
     { in: "palettes", name: "Sky", to: (to) => ({ RenamePalette: { kind: "Colour", from: "Sea", to } }) },
     { in: "looks", name: "Drop", to: (name) => ({ SetName: { stack: 1, name } }) },
-    { in: "patch", name: "Left", to: (name) => ({ Rename: { fixture: 1, name } }) },
+    { in: "patch", name: "Left", to: (name) => ({ Rename: { fixtures: [1], name } }) },
   ];
   for (const { in: list, name, to } of cases) {
     const before = (await has())[list];

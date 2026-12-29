@@ -1,19 +1,14 @@
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { framePeriod, send, sent } from "../api";
+import { framePeriod, send } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
+import { debugOf, expectSent, type Lit, litAt, litOf } from "../delta";
 import type { Frame } from "../frames";
-import { barControls, expectHeldFaders, programmerOf, showAttribute, showFader, useLayout } from "../layout";
-import { afterEngine } from "../settled";
+import { barControls, expectHeldFaders, programmerOf, showAttribute, showFader, toggle, useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
 const PERIOD = 1000 / 60;
-
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
 /** The output at rest: the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -76,27 +71,11 @@ function moverLit(dimmer: number, { colour, wheel }: Look, { bytes }: Place): Li
   channels[WHEEL_AT] = wheel;
   for (const channel of COLOURS) channels[COLOUR[channel]] = colour[channel];
   channels[20] = 5;
-  return litOf(channels);
-}
-
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  return litOf(1, channels);
 }
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
-}
+const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(engine, OUTPUT, debug, lit);
 
 /**
  * Waits until the faders of the programmer show `held`, the values of the palette that the operator pressed: the engine ran the frame of the press.
@@ -109,25 +88,9 @@ async function pressedAt(programmer: Locator, engine: string, clock: Clock, held
     await expect(programmer.getByRole("slider", { name, exact: true })).toHaveAttribute("aria-valuenow", String(value));
   }
   const at = await clock.now();
-  for (const read of ["first", "second"]) expect(await litAt(engine), `the ${read} read of the debug mode after the press gives the frame of the press`).toEqual({ first: 1, full: true, lit });
+  for (const read of ["first", "second"]) expect(await litAt(engine, OUTPUT), `the ${read} read of the debug mode after the press gives the frame of the press`).toEqual({ first: 1, full: true, lit });
   expect(await clock.now(), "the reads of the debug mode run no engine frame").toBe(at);
   return at;
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
@@ -277,8 +240,8 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(await framePeriod(ENGINE));
   await recording.mark();

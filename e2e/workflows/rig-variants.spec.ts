@@ -2,14 +2,14 @@ import { expect, GARAGE, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, query, request, send, sent } from "../api";
+import { framePeriod, query, request, run, send, sent } from "../api";
 import type { Request, StripAct } from "../../ui/src/engine-api.ts";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
 import { padAt, WHITE } from "../controller";
 import { canvasOf3D, drawnAs, edgeOf, editRoom, enlarge, expectSegments, fieldIn, pressIn, pressKeys, putAt, roomButtonOf, roomFieldOf, rowsIn, selectOnly, setChannelsOf, stripFieldsOf, toggleStrip, typeAll, typeIn } from "../draws-3d";
-import { barControls, boxOf, checkLayout, pixelsAt, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { barControls, boxOf, checkLayout, pixelsAt, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, toggle, useLayout } from "../layout";
 import { litOf } from "../delta";
 import { pressBlackout } from "../person";
 import { addFxOf, inOptions } from "../cue-stacks";
@@ -82,12 +82,6 @@ const VARIANTS: Array<{ name: string; on?: string; head?: Head; tag?: string[]; 
   { name: "the theatre rig", on: "the theatre rig", head: FRONT_SPOT, tag: ["@THEATRE-RIG"], rig: () => JSON.parse(readFileSync(RIGS.theatre.file, "utf8")), output: { Ddp: { count: 4 } }, dimmer: "2/512" },
 ];
 
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
-
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
   await showFader(programmer.page(), name);
@@ -107,7 +101,7 @@ const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: 
 
 /** The value of the DMX channel `channel` in the debug mode of the output (Q50). */
 async function valueAt(engine: string, { universe, address }: Channel) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return bytes[(universe - first) * 512 + address - 1];
 }
 
@@ -154,8 +148,8 @@ for (const { name, on = `the garage rig with ${name}`, head = MOVER, tag = [], o
       // The output, set before the item: a DDP output to a fake DDP device, or a DMX USB Pro.
       const device = output === "DmxUsbPro" ? await plugWidget(adapters, "EN000001") : await network.plug("Strip");
       const kind = output === "DmxUsbPro" ? { DmxUsbPro: { adapter: 1 } } : { Ddp: { address: (device as { address: string }).address, color: "Rgbw" as const } };
-      const count = output === "DmxUsbPro" ? 1 : output.Ddp.count;
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind, universes: { first: 1, count }, rate: output === "DmxUsbPro" ? "44" : "60" } })).toBe("Accepted");
+      const universes = run(1, output === "DmxUsbPro" ? 1 : output.Ddp.count);
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind, universes, rate: output === "DmxUsbPro" ? "44" : "60" } })).toBe("Accepted");
       if (head.palette) expect(await send(ENGINE, { SetColourPalette: { name: "Orange", ...ORANGE } })).toBe("Accepted");
 
       await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -253,9 +247,9 @@ const BEAT_MS = 500;
 // The charts at their addresses give the values of the theatre rig that a person wrote by hand: this checks `expected`.
 test("on the theatre rig, the charts of the fixtures give the hand-written values at rest and at full", { tag: ["@RIG-VARIETY"] }, () => {
   const { rest, head, dimmer, colour } = RIGS.theatre;
-  const [first] = WALKS.theatre.outputs;
-  expect(litOf(first.first, expected(WALKS.theatre, "rest")[0])).toEqual(rest);
-  expect(litOf(first.first, expected(WALKS.theatre, "full")[0])).toEqual({ ...rest, ...head.full, ...dimmer.full, ...colour.full });
+  const [first] = WALKS.theatre.outputs[0].universes;
+  expect(litOf(first, expected(WALKS.theatre, "rest")[0])).toEqual(rest);
+  expect(litOf(first, expected(WALKS.theatre, "full")[0])).toEqual({ ...rest, ...head.full, ...dimmer.full, ...colour.full });
 });
 
 /** Moves the fader `name` in degrees to `to`: Home, then PageUp in steps of 10. */
@@ -783,13 +777,13 @@ onRig.describe("the programmer with a mixed selection", () => {
       ["Fixtures, applied: a value", value, [two, one], null, true],
       ["Fixtures, applied: a group", selectsGroup("Pair"), [one, two], "Pair", false],
       ["Group: a value before the edits", value, [one, two], "Pair", true],
-      ["Group, applied: a member is gone", edit({ Unpatch: { fixture: two } }), [one], "Pair", true],
+      ["Group, applied: a member is gone", edit({ Unpatch: { fixtures: [two] } }), [one], "Pair", true],
       ["Group, applied: the group is gone", edit({ RemoveGroup: { name: "Pair" } }), [one], null, true],
       ["Fixtures, applied: a fixture starts a new selection", selects(three), [three], null, false],
       ["Fixtures: one more before the edits", selects(one), [three, one], null, false],
       ["Fixtures: a value before the edits", value, [three, one], null, true],
-      ["Fixtures, applied: a fixture is gone", edit({ Unpatch: { fixture: three } }), [one], null, true],
-      ["Fixtures, applied: the last fixture is gone", edit({ Unpatch: { fixture: one } }), [], null, false],
+      ["Fixtures, applied: a fixture is gone", edit({ Unpatch: { fixtures: [three] } }), [one], null, true],
+      ["Fixtures, applied: the last fixture is gone", edit({ Unpatch: { fixtures: [one] } }), [], null, false],
       ["Nothing: the UV cannon", selects(numbers.UV), [numbers.UV], null, false],
       ["Fixtures: a value for the UV cannon", value, [numbers.UV], null, true],
       ["Fixtures, applied: Record", edit("Record"), [], null, false],

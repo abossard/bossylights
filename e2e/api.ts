@@ -180,7 +180,7 @@ export async function framePeriod(address: string): Promise<number> {
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
 
-/** The debug mode of `output`: the last bytes that it sent, from address 1 of universe `first`. */
+/** The debug mode of `output`: the last bytes that it sent, and the count of channels of each of its universes in the order of these bytes. */
 export async function sent(address: string, output: number): Promise<Sent> {
   const reply = await ask(address, { Sent: { output } });
   if (typeof reply === "string" || !("Sent" in reply)) throw new Error(`a Sent answered ${JSON.stringify(reply)}`);
@@ -195,3 +195,6 @@ export async function controls(to: string | Connection, fixture: number): Promis
   if (typeof reply === "string" || !("Controls" in reply)) throw new Error(`a Controls answered ${JSON.stringify(reply)}`);
   return reply.Controls.cells;
 }
+
+/** `count` universes from `first` on, for `SetOutput`. */
+export const run = (first: number, count: number): number[] => Array.from({ length: count }, (_, n) => first + n);

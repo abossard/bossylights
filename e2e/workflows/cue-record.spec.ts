@@ -4,8 +4,8 @@ import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
-import { changes, expectShown } from "../delta";
-import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, showMasters, useLayout } from "../layout";
+import { changes, debugOf, expectLit, expectShown, type Lit, litAt, litOf } from "../delta";
+import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, pressUndo, programmerOf, setChannels, showAttribute, showFader, showMasters, toggle, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const OUTPUT = 12;
@@ -34,11 +34,6 @@ const STAGE_CUES = 4;
 
 /** The second group of the cue with many fixtures: the Ball at 1/31 to 1/79 and the Strobe at 1/81 to 1/87. */
 const FRONT = "Front";
-
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
 /**
  * The cue with many fixtures and groups at the output (CUE-MANY-FIXTURES):
@@ -127,16 +122,12 @@ const STAGE_BALL: Lit = { "1/6": 255, "1/14": 255, "1/27": 255, [`1/${BALL}`]: 2
 /** The channels of `lit` in universe 1 (`one`), or in the universes of the LED Matrix. */
 const inUniverseOne = (lit: Lit, one = true): Lit => Object.fromEntries(Object.entries(lit).filter(([channel]) => channel.startsWith("1/") === one));
 
-/** Each channel that is not 0 in `bytes`, from address 1 of universe `first` on. */
-const litFrom = (first: number, bytes: number[]): Lit =>
-  Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : [])));
-
 /** RECORD-MODE: the debug mode of the two outputs (Q50): each channel of the universes 1 to 5 that is not 0. */
 async function rigAt(engine: string): Promise<Lit> {
-  const one = await sent(engine, OUTPUT);
-  const lines = await sent(engine, MATRIX_OUTPUT);
-  expect({ one: one.first, lines: lines.first, full: one.bytes.length >= 512 && lines.bytes.length >= LINES.length * 512 }).toEqual({ one: 1, lines: LINES[0], full: true });
-  return { ...litFrom(one.first, one.bytes), ...litFrom(lines.first, lines.bytes) };
+  const one = await litAt(engine, OUTPUT);
+  const lines = await litAt(engine, MATRIX_OUTPUT, LINES);
+  expect([one, lines].map(({ first, full }) => ({ first, full }))).toEqual([{ first: 1, full: true }, { first: LINES[0], full: true }]);
+  return { ...one.lit, ...lines.lit };
 }
 
 /**
@@ -175,20 +166,6 @@ async function masterTo(fader: Locator, percent: number) {
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await inLayout(debug.page(), "Outputs", async () => {
-    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  });
-}
-
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
   await showFader(programmer.page(), name);
@@ -219,7 +196,7 @@ async function homeTo(page: Page, address: number, fixture: string, channel: str
 
 /** The debug mode of the output (Q50): the look of universe 1. */
 async function levels(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, ...lookOf(bytes) };
 }
 
@@ -231,22 +208,6 @@ async function intensityTo(page: Page, percent: number) {
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
   await expect(intensity).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
-
-/** Turns on the debug mode of the DDP output `output` to `to` in the output list. */
-async function debugOf(page: Page, to: string, output = OUTPUT) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${output}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
 }
 
 /** Checks the debug mode in the UI: `value` at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel that is not 0. */
@@ -322,8 +283,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-  const debug = await debugOf(page, to);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  const debug = await debugOf(page, to, OUTPUT);
   await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
 
   // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
@@ -594,7 +555,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectHeldFaders(page, { Intensity: true, Pan: true, Tilt: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity and the position of the Mover");
 
   // The output sends each value of the programmer, and the UI shows them in the debug mode.
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
@@ -616,20 +577,20 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const recorded = frames().length;
   await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(recorded);
-  expect(frames().slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  expect(frames().slice(atMany).map((bytes) => litOf(1, bytes)).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
   await useLayout(page, "Show");
   await toggle(third, false);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
   await expectLit(debug, { "1/21": 5 });
 
   // Press it again: the output sends each value of the cue.
   await useLayout(page, "Show");
   await toggle(third, true);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Record stored only the changed attributes (M7). The cue holds no position of the Ball and no colour of the Mover,
@@ -637,16 +598,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await homeTo(page, 31, "Ball", "Pan", 64);
   await homeTo(page, 1, "Mover", "Red", 40);
   const homed: Lit = { ...MANY, "1/16": 40, "1/31": 64 };
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: homed });
   await expectLit(debug, homed);
 
   // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
   await useLayout(page, "Show");
   await toggle(third, false);
   const rest = HOMED;
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: rest });
   await expectLit(debug, rest);
-  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(rest);
+  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(1, frames().at(-1)!)).toEqual(rest);
 
   // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
   // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
@@ -656,7 +617,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Green", 80);
   await faderTo(programmer, "Blue", 100);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
   await expectLit(debug, LIGHT_BLUE);
 
   // PROGRAMMER-PINK: the programmer holds the intensity and the colour of the Mover, and no position. Red has a pink thumb at 0%, with Green and Blue.
@@ -665,7 +626,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Release: the thumbs are not pink, and the output is the same as before the programmer held the values: only the home values. The intensity goes back to full for the next colour.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
   await useLayout(page, "Programmer");
   await expectHeldFaders(page, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Mover");
@@ -676,7 +637,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Green", 60);
   await faderTo(programmer, "Blue", 0);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
@@ -696,33 +657,33 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const wheeled = frames().length;
   await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(wheeled);
-  expect(frames().slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  expect(frames().slice(atWheel).map((bytes) => litOf(1, bytes)).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
   await useLayout(page, "Show");
   await toggle(fourth, false);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: rest });
   await expectLit(debug, rest);
 
   // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
   await useLayout(page, "Show");
   await toggle(fourth, true);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
-  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(ORANGE);
+  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(1, frames().at(-1)!)).toEqual(ORANGE);
 
   // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
   const oldStep = { PutStep: { stack: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values.
   await useLayout(page, "Show");
   await toggle(fourth, false);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
   // SEQUENCE-REMOVE: the engine has no sequence. It refuses the old command PutSequence, which the type Command no longer has, and the output does not change.
@@ -730,13 +691,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const lookNamed = (name: string) => looks.find((look) => look.name === name)!.stack;
   const oldSequence = { PutSequence: { stack: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldSequence } })).toEqual({ Refused: { reason: "NotACommand" } });
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
   // The engine has no cue stack for the old sequence: no cue stack has its number, its name or a sequence, and a start of its number gives a refusal.
   const after = (await query(ENGINE)).cues;
   expect(after.filter((look) => look.stack === SEQUENCE_LOOK || look.name === "Stage sequence" || "sequence" in look)).toEqual([]);
   expect(await send(ENGINE, { StartStack: { stack: SEQUENCE_LOOK } })).toEqual({ Refused: { reason: "NoSuchStack" } });
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
   // The old pads are gone: the grid of Execute has only the buttons of the 4 cue stacks (EXEC-CELLS), and no control on the page has the name of the sequence.
@@ -745,11 +706,11 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Stage sequence" })).toHaveCount(0);
   await expect(page.getByText("Stage sequence")).toHaveCount(0);
-  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: HOMED });
 
   // RECORD-MODE: the second output sends the universes 2 to 5 of the LED Matrix to a second DDP device, in debug mode. The LED Matrix is dark, and universe 1 has only the home values.
   const matrix = await network.plug("Matrix");
-  expect(await send(ENGINE, { SetOutput: { output: MATRIX_OUTPUT, kind: { Ddp: { address: matrix.address, color: "Rgbw" } }, universes: { first: LINES[0], count: LINES.length }, rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetOutput: { output: MATRIX_OUTPUT, kind: { Ddp: { address: matrix.address, color: "Rgbw" } }, universes: LINES, rate: null } })).toBe("Accepted");
   const debugs = { one: debug, lines: await debugOf(page, matrix.address, MATRIX_OUTPUT) };
   let rig = await expectChanges(ENGINE, clock, debugs, HOMED, {}, "Universe 1 has only the home values, and the LED Matrix is dark.");
 
@@ -827,7 +788,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const touched = frames().length;
   await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(touched);
-  expect(frames().slice(atTouched).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
+  expect(frames().slice(atTouched).map((bytes) => litOf(1, bytes)).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with Touched fixtures does not change the output.");
 
   // Blackout ends, and the Grand Master and the group master of Stage go back to 100%. Cue stacks 3 and 5 play: the output gives the same values as before the masters.
@@ -909,7 +870,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const recordedFull = frames().length;
   await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(recordedFull);
-  expect(frames().slice(atFull).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
+  expect(frames().slice(atFull).map((bytes) => litOf(1, bytes)).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with Full output does not change the output.");
 
   // Blackout ends, and the Grand Master and the group master of Stage go back to 100%: the output gives the same values as before the masters.
@@ -961,7 +922,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const grouped = frames().length;
   await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(grouped);
-  expect(frames().slice(atGroup).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
+  expect(frames().slice(atGroup).map((bytes) => litOf(1, bytes)).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with a group entry and a head entry does not change the output.");
 
   // Cue 1 of Cue stack 7 shows Stage: the cue has one group entry for Stage, and no head entry for the Mover.
@@ -997,7 +958,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with channels does not change the output.");
-  const framesOf = (name: string, first: number) => allFrames().slice(atChannels).filter((frame) => frame.device === name).map((frame) => litFrom(first, frame.channels));
+  const framesOf = (name: string, first: number) => allFrames().slice(atChannels).filter((frame) => frame.device === name).map((frame) => litOf(first, frame.channels));
   expect(framesOf(device.name, 1).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   expect(framesOf(matrix.name, LINES[0]).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig, false)))).toEqual([]);
   await useLayout(page, "Programmer");
@@ -1033,7 +994,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugsAgain = { one: await debugOf(page, to), lines: await debugOf(page, matrix.address, MATRIX_OUTPUT) };
+  const debugsAgain = { one: await debugOf(page, to, OUTPUT), lines: await debugOf(page, matrix.address, MATRIX_OUTPUT) };
   rig = await expectChanges(again.engine, again.clock, debugsAgain, HOMED, {}, "The desk opens the show at rest.");
 
   // Press the button of Cue stack 5: it plays alone and gives the same output as before the save.
@@ -1118,7 +1079,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const followedAgain = await reopen(followedCopy);
   await page.goto(`/?engine=ws://${followedAgain.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugsFollowed = { one: await debugOf(page, to), lines: await debugOf(page, matrix.address, MATRIX_OUTPUT) };
+  const debugsFollowed = { one: await debugOf(page, to, OUTPUT), lines: await debugOf(page, matrix.address, MATRIX_OUTPUT) };
   rig = await expectChanges(followedAgain.engine, followedAgain.clock, debugsFollowed, HOMED, {}, "The desk opens the show at rest after the Ball joined Stage.");
 
   // Press the button of Cue stack 7: it plays alone and gives the same output as before the save, with the Ball at 255 and the UV wash at 102.

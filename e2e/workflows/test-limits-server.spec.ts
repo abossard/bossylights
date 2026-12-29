@@ -37,7 +37,7 @@ test(
 
     /** The DMX values that output `output` of `engine` sends on universe 1: the 2 intensities of the Mover, its channel 21 and the count of channels that are not 0. */
     const universe1 = async (engine: string) => {
-      const { first, bytes } = await sent(engine, output);
+      const { universes: [[first]], bytes } = await sent(engine, output);
       return { first, full: bytes.length >= 512, at6: bytes[5], at14: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
     };
     const REST = { first: 1, full: true, at6: 0, at14: 0, at21: 5, lit: 1 };

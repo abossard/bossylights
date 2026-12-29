@@ -105,7 +105,7 @@ test.describe("Search all", () => {
     show: async ({ show, network }, use) => {
       const device = await network.plug("LED Matrix line 1");
       const rig = JSON.parse(readFileSync(show, "utf8"));
-      rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "30", universes: { first: 1, count: 1 } }];
+      rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "30", universes: [1] }];
       rig.songs = SONGS.map(({ title, grids }, place) => ({
         path: `/music/${place}.mp3`,
         hash: String(place + 1).padStart(64, "0"),

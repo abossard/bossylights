@@ -10,8 +10,8 @@ import { plugWidget } from "./widget";
 // CHECK-RULES (DESIGN 3.3): the checks over time find 5 faults in frame lists of the garage rig (Q58). Each failure has its time, fixture, channel,
 // DMX address, output, and the values "got" and "want". The same frame list with no fault gives no failure. A list with no frame fails with "no frame".
 // Output 1 sends universes 1 to 5 to a DDP device at 60 frames a second. Output 2 sends universe 3 to a DMX USB Pro at 44 frames a second.
-const DDP = { output: 1, device: "ddp 127.0.0.1:50123", first: 1, count: 5, rate: 60 };
-const USB_PRO = { output: 2, device: "usb-pro EN000001", first: 3, count: 1, rate: 44 };
+const DDP = { output: 1, device: "ddp 127.0.0.1:50123", universes: [1, 2, 3, 4, 5], rate: 60 };
+const USB_PRO = { output: 2, device: "usb-pro EN000001", universes: [3], rate: 44 };
 type Output = typeof DDP;
 
 /** The time of frame `k` of `output`, from frame 0 at 0 ms. */
@@ -30,10 +30,10 @@ const rigAt = (t: number, mover: number): Rig => ({
 /** Each frame of `output` from 0 ms to `until`. `values(t)` gives each DMX channel, as "universe/address", that is not 0 at the time `t`. */
 function framesOf(output: Output, until: number, values: (t: number) => Record<string, number>): Frame[] {
   return Array.from({ length: Math.floor((until * output.rate) / 1000) + 1 }, (_, k) => {
-    const channels: number[] = Array(output.count * 512).fill(0);
+    const channels: number[] = Array(output.universes.length * 512).fill(0);
     for (const [channel, value] of Object.entries(values(at(k, output)))) {
       const [universe, address] = channel.split("/").map(Number);
-      if (universe >= output.first && universe < output.first + output.count) channels[(universe - output.first) * 512 + address - 1] = value;
+      if (output.universes.includes(universe)) channels[output.universes.indexOf(universe) * 512 + address - 1] = value;
     }
     return { device: output.device, n: k + 1, ...(output === DDP ? { seq: (k % 15) + 1 } : {}), received: at(k, output), t: at(k, output), channels };
   });
@@ -138,20 +138,20 @@ test("the engine of the garage rig gives each mark its patch and its outputs: mo
   // The commands go on one connection that stays open.
   const desk = await connect(engine);
   try {
-    expect(await send(desk, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: { first: 1, count: 5 }, rate: "60" } })).toBe("Accepted");
-    expect(await send(desk, { SetOutput: { output: 2, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 3, count: 1 }, rate: "44" } })).toBe("Accepted");
+    expect(await send(desk, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: [1, 2, 3, 4, 5], rate: "60" } })).toBe("Accepted");
+    expect(await send(desk, { SetOutput: { output: 2, kind: { DmxUsbPro: { adapter: 1 } }, universes: [3], rate: "44" } })).toBe("Accepted");
     expect(await send(desk, { SetIntensity: { target: { Fixture: { fixture: 1 } }, intensity: 65535 } })).toHaveProperty("Grabbed");
     await clock.advance(await framePeriod(engine));
     await recording.mark();
     await clock.advance(await framePeriod(engine));
-    expect(await send(desk, { Move: { fixture: 1, at: { universe: 1, address: 101 } } })).toBe("Accepted");
+    expect(await send(desk, { Move: { fixtures: [1], at: { universe: 1, address: 101 } } })).toBe("Accepted");
     await recording.mark();
     await clock.advance(await framePeriod(engine));
 
     const { rigs } = recording.read();
     const outputs = [
-      { output: 1, device: device.name, first: 1, count: 5, rate: 60 },
-      { output: 2, device: widget.name, first: 3, count: 1, rate: 44 },
+      { output: 1, device: device.name, universes: [1, 2, 3, 4, 5], rate: 60 },
+      { output: 2, device: widget.name, universes: [3], rate: 44 },
     ];
     const named = (rig: Rig, fixture: string, channel: string) => rig.fixtures.find(({ name }) => name === fixture)?.channels.filter(({ name }) => name === channel);
     expect(rigs.map((rig) => ({ outputs: rig.outputs, fixtures: rig.fixtures.map(({ name }) => name), dimmer: named(rig, "Mover", "Spot: Dimmer"), red: named(rig, "LED Matrix line 2", "Red") }))).toEqual(

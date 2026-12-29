@@ -81,7 +81,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     // and the cue has no intensity, so Red 100% gives 255 (A 19). Record stores the cue in "Cue stack 1", and the cue stack starts.
     await accepted(engine, { SetOutput: {
       output, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } },
-      universes: { first: universe, count: 1 }, rate: "30",
+      universes: [universe], rate: "30",
     } });
     const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
     fixture = strip;
@@ -103,7 +103,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     const button = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await afterEmitted(udp, "message", () => bytes).toEqual([255, 0, 0]);
-    await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}\\+1$`));
+    await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}$`));
     await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/${address}$`));
     const savedAt = await written(new RegExp(` look ${look} saved name="Cue stack 1"$`));
 
@@ -138,7 +138,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
   } finally {
     // Step 5: every step runs, also when one before it is refused.
     try {
-      if (fixture !== undefined) await send(engine, { Unpatch: { fixture } });
+      if (fixture !== undefined) await send(engine, { Unpatch: { fixtures: [fixture] } });
       await send(engine, { RemoveOutput: { output } });
     } finally {
       udp.close();
@@ -157,7 +157,7 @@ test.describe("with the real-time clock", () => {
   test("the trace follows a move of the fader 9 of the APC mini mk2 to the DMX output", { tag: ["@f-trace", "@APC-MINI"] }, async ({ engine, network, frames, midi }) => {
     const device = await network.plug("Strip");
     const expectBytes = (bytes: number[]) => afterFrames(frames.log, () => device.last()?.channels.slice(address - 1, address + 2)).toEqual(bytes);
-    await accepted(engine, { SetOutput: { output, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: { first: universe, count: 1 }, rate: "30" } });
+    await accepted(engine, { SetOutput: { output, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: [universe], rate: "30" } });
     const fixture = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
     expect(await send(engine, { SetColour: { target: { Fixture: { fixture } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
     await expectBytes([255, 0, 0]);

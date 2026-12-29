@@ -3,11 +3,11 @@ import { expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, send, sent } from "../api";
+import { framePeriod, send } from "../api";
 import { expectFade, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
-import { litOf, type Lit } from "../delta";
-import { barControls, expectDeskEdge, expectHeldFaders, expectPinkText, expectRedButton, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
+import { debugOf, expectLit, type Lit, litAt } from "../delta";
+import { barControls, expectDeskEdge, expectHeldFaders, expectPinkText, expectRedButton, programmerOf, setChannels, showAttribute, showFader, toggle, useLayout } from "../layout";
 import { RIGS, showUniverse, test, type Rig } from "../rigs";
 import { afterAnswered, afterEmitted, afterEngine } from "../settled";
 import { expectMasters, expectPast, expectSources, HOME_ALONE, HOME_BELOW, pressChannel, REASON, starting, type Source, type Started } from "../why";
@@ -44,22 +44,9 @@ const litsOf = ({ rest, head, dimmer, bare }: Rig) => {
   return { REST: rest, UV_HALF, ALL_FULL, HIGH_OVER_NORMAL, STROBE_HALF, STROBE_FULL, STROBE_ORANGE, MOVER_DRUMS, DRUMS_ORANGE: { ...MOVER_DRUMS, ...orange } as Lit };
 };
 
-/** The debug mode of the output (Q50): each channel that is not 0, and whether the output sent the universes of the rig. */
-async function litAt(engine: string, universes = RIGS.garage.universes) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit, universes = RIGS.garage.universes) {
-  await afterEngine(() => litAt(engine, universes)).toEqual({ first: universes.first, full: true, lit });
+  await afterEngine(() => litAt(engine, OUTPUT, universes)).toEqual({ first: universes[0], full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -75,12 +62,6 @@ async function faderTo(programmer: Locator, name: string, to: number) {
     await fader.press("PageDown");
     await expect(fader).toHaveAttribute("aria-valuenow", String(at));
   }
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
 
 /** Sets the Grand Master in the bar to `percent`: End, then PageDown in steps of 10. */
@@ -107,16 +88,6 @@ const programmerLine = (started: Started): Source => ({ source: "Programmer", re
 const LATER = 12_100;
 /** Longer than the time of the graph in Why, and longer than one part of it, 250 ms: the graph asks for its values once in each part. */
 const [GRAPH_TIME, GRAPH_PART] = [60_500, 300];
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
 
 /** In the programmer, presses the button of each fixture of `fixtures`, moves the fader `fader` to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixtures: string[], fader: string, percent: number, lit: Lit, universes = RIGS.garage.universes) {
@@ -228,7 +199,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    const debug = await debugOf(page, to, OUTPUT);
     await expectOutput(ENGINE, debug, REST, universes);
 
     const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -272,7 +243,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectWhy(why, { Channel: uvChannel, Fixture: dimmer.name, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
     await expectOutput(ENGINE, debug, UV_HALF, universes);
     // WHY-SOURCES: Cue stack 1 is the only source above the home value. The Grand Master at 100% changes nothing.
-    const uvByte = async () => (await litAt(ENGINE, universes)).lit[uvChannel] ?? 0;
+    const uvByte = async () => (await litAt(ENGINE, OUTPUT, universes)).lit[uvChannel] ?? 0;
     await expectSources(page, clock, dimmer.channel, [stackLine(1, REASON.only.wins, firstOn), HOME_BELOW]);
     await expectMasters(page, [{ name: "Grand Master", percent: 100, values: [128, 128] }], uvByte);
     // At the first press the graph has the past of the channel: 0 at rest, the fader at 100%, and now 50%.
@@ -884,8 +855,8 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   const slow = await slowConnection(page, ENGINE);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
@@ -1066,7 +1037,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
     for (const step of cues) {
       await useLayout(page, "Patch");
       await advanceTo(at + READ_MS / pace);
-      cue = step === AT_OUTPUT ? cueAt((await litAt(ENGINE)).lit) : step;
+      cue = step === AT_OUTPUT ? cueAt((await litAt(ENGINE, OUTPUT, RIGS.garage.universes)).lit) : step;
       await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette));
       await expectOutput(ENGINE, debug, CHASE[cue - 1].lit);
       at += CHASE[cue - 1].ms / pace;
@@ -1086,7 +1057,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
       await afterEmitted(slow.events, "held", slow.holding).toBe(true);
       await advanceTo(at + FADE_OUT_MS + (await framePeriod(ENGINE)));
       // The connection of the page holds an answer: the page has an open request, so the wait is for the answer of the engine to each command of the test only.
-      await afterAnswered(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+      await afterAnswered(() => litAt(ENGINE, OUTPUT, RIGS.garage.universes)).toEqual({ first: 1, full: true, lit: REST });
       const ended = await clock.now();
       slow.release();
       await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
@@ -1247,7 +1218,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await useLayout(page, "Show");
   await toggle(execute.getByRole("grid").getByRole("button", { name: /^Cue stack 3\b/ }), false);
   await clock.advance(FADE_OUT_MS / 2);
-  expect(Object.keys((await litAt(ENGINE)).lit), "in the Fade out the dimmers fade, and the gobo is at its home value").toEqual(["1/6", "1/14", "1/21"]);
+  expect(Object.keys((await litAt(ENGINE, OUTPUT, RIGS.garage.universes)).lit), "in the Fade out the dimmers fade, and the gobo is at its home value").toEqual(["1/6", "1/14", "1/21"]);
   await expectSources(page, clock, "Static gobo", [HOME_ALONE]);
   await selectChannel(page, "1/6", "Mover");
   await expectSources(page, clock, "Spot: Dimmer", [stackLine(3, REASON.only.wins, thirdOn), HOME_BELOW]);
@@ -1256,7 +1227,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await expectOutput(ENGINE, debug, REST);
 
   // The dimmer of the UV wash at 200 in Channels, with the Grand Master at 50%: 100 at the output. In the Fade of its Release the desk does not know the value before the Grand Master.
-  const byteAt = (channel: string) => async () => (await litAt(ENGINE)).lit[channel] ?? 0;
+  const byteAt = (channel: string) => async () => (await litAt(ENGINE, OUTPUT, RIGS.garage.universes)).lit[channel] ?? 0;
   const uv = fixtures.getByRole("button", { name: "UV wash", exact: true });
   await grandMasterTo(page, 50);
   await useLayout(page, "Programmer");

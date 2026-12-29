@@ -3,7 +3,9 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
+import { debugOf } from "../delta";
 import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, pressUndo, programmerOf, selectFixture, showAttribute, showFader, undoOf, useLayout } from "../layout";
+import { ROW_BY_ROW } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -59,10 +61,10 @@ const UNIVERSE_1: Block[] = [
 // Each pixel is a head with a red, a green and a blue channel. QLC+ makes one fixture for each row.
 // (A 15) The programmer has a Red, a Green and a Blue fader for a selected fixture with colour mixing, as the colour encoders of MagicQ.
 // Each fader goes from 0 to 100%. At the output, 100% gives 255 and 50% gives 128.
-// PIXEL-PANEL-GROUP (Q12): the new pixel panel also gives a group with the name "Pixel panel": a grid of 4 columns and 3 rows, with one pixel on each cell, row by row.
+// PIXEL-PANEL-GROUP (Q12): the new pixel panel also gives a group with the name "Pixel panel". The panel is its 1 member, because the panel is 1 fixture (ROUND-4).
 // The operator presses its group button in the programmer: the programmer shows its grid. A colour with the Red, Green and Blue faders goes to each pixel at the output.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
-// (A 16) The desk makes the group when you add the pixel panel, as "Add RGB Panel" in QLC+ makes a fixture group with the grid of the panel.
+// (A 16) The desk makes the group when you add the pixel panel, as "Add RGB Panel" in QLC+ makes a fixture group.
 // The programmer puts its fixture buttons in the group "Fixtures" and its group buttons in the group "Groups", so a fixture and a group can have the same name.
 // FIXTURE-TYPE (owner, 2026-12-22): Record stores the values that the operator gave through this group. The operator changes the panel to a PAR with "Change fixture type": the PAR keeps the group and the cue,
 // so the output sends the intensity and the colour of the cue at the channels of the PAR, and the group button controls the PAR. A Beam Ball in its place gets the same values on its dimmer and on each of its 10 heads.
@@ -98,7 +100,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of OUT-DDP, set before the item.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     output = OUTPUT;
     await useLayout(page, "Outputs");
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -161,7 +163,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // The debug mode of the output: 255 at 1/100, 5 at 1/21, 0 on each other channel of universe 1.
     await afterEngine(async () => {
-        const { first, bytes } = await sent(ENGINE, OUTPUT);
+        const { universes: [[first]], bytes } = await sent(ENGINE, OUTPUT);
         return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
       .toEqual({ first: 1, full: true, at100: 255, at21: 5, lit: 2 });
@@ -186,7 +188,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // The intensity of the dimmer goes to 1/200 at the output, and 1/100 goes to 0. The Mover stays at rest.
     const output1 = async () => {
-      const { first, bytes } = await sent(ENGINE, OUTPUT);
+      const { universes: [[first]], bytes } = await sent(ENGINE, OUTPUT);
       return { first, full: bytes.length >= 512, at100: bytes[ADDRESS - 1], at200: bytes[MOVED - 1], at21: bytes[20], at320: bytes[MOVER + 19], lit: bytes.filter((value) => value !== 0).length };
     };
     await afterEngine(output1).toEqual({ first: 1, full: true, at100: 0, at200: 255, at21: 5, at320: 0, lit: 2 });
@@ -330,19 +332,18 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
       { universe: 1, address: ADDRESS, channels: PANEL_CHANNELS, layout: { width: PANEL.columns, height: PANEL.rows } },
     ]);
 
-    // PIXEL-PANEL-GROUP: the engine has the group "Pixel panel" with the 12 pixels of the panel, one light for each pixel, on a grid of 4 columns and 3 rows, row by row.
-    const [{ first }] = panels;
+    // PIXEL-PANEL-GROUP: the engine has the group "Pixel panel" with the panel as its 1 member, because the panel is 1 fixture.
     expect((await query(ENGINE)).groups.filter(({ name }) => name === PANEL.name)).toEqual([
       {
         name: PANEL.name,
-        members: Array.from({ length: PANEL.columns * PANEL.rows }, (_, pixel) => ({ Light: { light: first + pixel } })),
-        grid: { columns: PANEL.columns, rows: PANEL.rows, cells: Array.from({ length: PANEL.columns * PANEL.rows }, (_, pixel) => [(pixel % PANEL.columns) + 1, Math.floor(pixel / PANEL.columns) + 1]) },
+        members: [{ Fixture: { fixture: panels[0].fixture } }],
+        grid: { columns: 1, rows: 1, cells: [[1, 1]] },
       },
     ]);
 
     // The output of the panel, and the channel before it and after it. At rest each channel is 0.
     const panelOutput = async () => {
-      const { first, bytes } = await sent(ENGINE, OUTPUT);
+      const { universes: [[first]], bytes } = await sent(ENGINE, OUTPUT);
       return { first, full: bytes.length >= 512, before: bytes[ADDRESS - 2], panel: bytes.slice(ADDRESS - 1, ADDRESS - 1 + PANEL_CHANNELS), after: bytes[ADDRESS - 1 + PANEL_CHANNELS], lit: bytes.filter((value) => value !== 0).length };
     };
     await afterEngine(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(0, 0, 0), after: 0, lit: 0 });
@@ -377,20 +378,16 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect(debug.locator(`[data-channel="1/${ADDRESS + 2}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 1}"]`)).toHaveAttribute("data-value", "255");
 
-    // PIXEL-PANEL-GROUP: press the group button "Pixel panel" in the group "Groups" of the programmer. The programmer shows the grid of the group:
-    // 4 columns and 3 rows, and each of the 12 cells has a pixel of the panel.
+    // PIXEL-PANEL-GROUP: press the group button "Pixel panel" in the group "Groups" of the programmer. The programmer shows the grid of the group: 1 cell with the panel.
     await useLayout(page, "Programmer");
     const panelGroup = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: PANEL.name, exact: true });
     await panelGroup.click();
     await expect(panelGroup).toHaveAttribute("aria-pressed", "true");
     const panelGrid = programmer.getByRole("grid", { name: PANEL.name, exact: true });
     await expect(panelGrid).toBeVisible();
-    await expect(programmer.getByLabel("Columns", { exact: true })).toHaveValue(String(PANEL.columns));
-    await expect(programmer.getByLabel("Rows", { exact: true })).toHaveValue(String(PANEL.rows));
-    await expect(panelGrid.getByRole("gridcell")).toHaveCount(PANEL.columns * PANEL.rows);
-    for (let row = 1; row <= PANEL.rows; row++)
-      for (let column = 1; column <= PANEL.columns; column++)
-        await expect(panelGrid.getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true })).toHaveText(PANEL.name);
+    await expect(programmer.getByLabel("Columns", { exact: true })).toHaveValue("1");
+    await expect(programmer.getByLabel("Rows", { exact: true })).toHaveValue("1");
+    await expect(panelGrid.getByRole("gridcell")).toHaveText([PANEL.name]);
 
     // Set the colour of the group: Red 100%, Green 0%, Blue 50%. Each of the 12 pixels sends 255, 0, 128. The channels before and after the panel stay at 0.
     await faderTo(programmer, "Red", 100);
@@ -445,7 +442,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
-      await send(ENGINE, { Unpatch: { fixture } });
+      await send(ENGINE, { Unpatch: { fixtures: [fixture] } });
     }
     if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
     udp.close();
@@ -464,7 +461,7 @@ for (const used of [1, 10, 23]) {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
 
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
       output = OUTPUT;
       await useLayout(page, "Outputs");
       const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -479,7 +476,7 @@ for (const used of [1, 10, 23]) {
 
       // The state before: the output at rest, and the patch of the engine.
       const rest = async () => {
-        const { first, bytes } = await sent(ENGINE, OUTPUT);
+        const { universes: [[first]], bytes } = await sent(ENGINE, OUTPUT);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       };
       await afterEngine(rest).toEqual({ first: 1, full: true, at21: 5, lit: 1 });
@@ -508,7 +505,7 @@ for (const used of [1, 10, 23]) {
       await useLayout(page, "Outputs");
       await expect(debug.locator("[data-channel]")).toHaveCount(1);
     } finally {
-      for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) await send(ENGINE, { Unpatch: { fixture: p.fixture } });
+      for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) await send(ENGINE, { Unpatch: { fixtures: [p.fixture] } });
       if (output !== undefined) await send(ENGINE, { RemoveOutput: { output } });
       udp.close();
     }
@@ -522,7 +519,7 @@ for (const used of [1, 10, 23]) {
 
 /** Each channel of the universes of the output that is not 0, with its value, for example { "1/21": 5 }. */
 async function litOf(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 1024, lit: Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : []))) };
 }
 
@@ -545,7 +542,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of universes 1 and 2, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1, 2], rate: null } })).toBe("Accepted");
     await useLayout(page, "Outputs");
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await line.getByRole("button", { name: "Debug" }).click();
@@ -688,7 +685,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
   } finally {
     for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture: p.fixture } } } });
-      await send(ENGINE, { Unpatch: { fixture: p.fixture } });
+      await send(ENGINE, { Unpatch: { fixtures: [p.fixture] } });
     }
     await send(ENGINE, { RemoveOutput: { output: OUTPUT } });
     udp.close();
@@ -696,16 +693,6 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
 });
 
 // The steps that FIXTURE-OUT-OF-CUES, FIXTURE-MODE and FIXTURE-TYPE share: the output list, the programmer, Record, Update and Undo, the buttons of Execute, and a fixture type in the Patch.
-
-/** Turns on the debug mode of the DDP output to `address` in the output list. */
-async function debugOf(page: Page, address: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${address}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
 
 /** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
 async function expectOutput(engine: string, debug: Locator, lit: Record<string, number>) {
@@ -816,8 +803,8 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of universes 1 and 2 to the fake device, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1, 2], rate: null } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
 
   const execute = executeOf(page);
@@ -982,7 +969,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(again.engine, debugAgain, REST);
 
   // The Patch of the show file has the dimmer on 1/27 and no UV wash. Each cue stack gives the same DMX output as before.
@@ -996,7 +983,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 // The operator sets the home value of Tilt of the Ball to 64. Cue stack 1 holds the Ball in its 49-Channel mode, a dimmer and 10 heads with a colour each, at full with Red 100% and Green 50%.
 // Cue stack 2 holds the group Front, the Ball and the Mover, at 50% with Pan at its end, and the position palette Center has the same position. While Cue stack 1 plays, the operator presses 11-Channel, a mode with
 // one colour for all heads: the output sends the same intensity, colour and home value at the channels of that mode. The programmer holds Blue for the Ball at that press and lets go of it (A 227). Undo gives the Ball
-// its 49-Channel mode back, with the output of the cue as it was, and the operator presses 11-Channel again. A dimmer at 1/50 stops the way back to 49-Channel until the operator moves it. Then the output is as before.
+// its 49-Channel mode back, with the output of the cue as it was, and the operator presses 11-Channel again. With a dimmer at 1/50 in its way, the Ball goes to the next free place with 49-Channel. The operator moves the dimmer, and the output is as before.
 // FIXTURE-TYPE (owner, 2026-12-22): "Change fixture type" changes the Ball to the fixture type and the mode that the operator picked in the library. The first press changes nothing: the button shows the new type and the
 // attributes that it does not have, also when the type has channels of the attribute and the desk cannot set them. A press on another place cancels it. The second press at the same place changes the fixture: the attributes that both types have keep their values, and the output sends them at the channels of the new type.
 // The PAR has no pan and tilt, so Cue stack 2 sends the position only to the Mover. The desk opens a copy of the show file in a new engine, and each cue stack gives the same DMX output.
@@ -1019,6 +1006,9 @@ const NO_COLOUR = [
 const TILT_REST = { "1/21": 5, "1/33": 64 };
 /** Cue stack 1 with the Ball in its 49-Channel mode: the dimmer at 1/36, and Red and Green of each of its 10 heads from 1/38, with 4 channels for each head. */
 const BALL_49 = { ...TILT_REST, "1/36": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, head) => [[`1/${38 + 4 * head}`, 255], [`1/${39 + 4 * head}`, 128]]).flat()) };
+/** The first free place after the Ball for its 49 channels: after the Strobe. */
+const NEXT = 88;
+const BALL_AT_NEXT = Object.fromEntries(Object.entries<number>(BALL_49).map(([channel, value]) => [channel === "1/21" ? channel : `1/${Number(channel.slice(2)) + NEXT - 31}`, value]));
 /** Cue stack 1 with the Ball in its 11-Channel mode: Tilt at 1/32, the dimmer at 1/34, Red at 1/36 and Green at 1/37. */
 const BALL_11 = { "1/21": 5, "1/32": 64, "1/34": 255, "1/36": 255, "1/37": 128 };
 /** Cue stack 1 with the PAR on the address of the Ball: the dimmer at 1/31, Red at 1/32 and Green at 1/33. */
@@ -1034,14 +1024,14 @@ const FULL_CUE = Array.from({ length: 64 }, (_, at) => ({
 /** The Mover in Cue stack 2: the 16 bits of Pan at 1/1 and 1/2, and its two dimmers at 50%. */
 const MOVER_HALF = { "1/1": 255, "1/2": 255, "1/6": 128, "1/14": 128, "1/21": 5 };
 
-test("record a cue stack with the Ball and one with a group of the Ball and the Mover, then change the mode of the Ball in its options while the first cue stack plays, and then its fixture type: the output sends the same intensity and colour at the channels of the new mode and of the new type, a mode that needs the channel of another fixture changes nothing, and the show file opens with the same output, also after the operator removes the Ball", { tag: ["@PATCH-RIG", "@FIXTURE-MODE", "@FIXTURE-TYPE", "@FIXTURE-REMOVE-ASKS", "@UNDO"] }, async ({ page, engine: ENGINE, network, show, reopen, openShow }, testInfo) => {
+test("record a cue stack with the Ball and one with a group of the Ball and the Mover, then change the mode of the Ball in its options while the first cue stack plays, and then its fixture type: the output sends the same intensity and colour at the channels of the new mode and of the new type, a mode that needs the channel of another fixture puts the Ball on the next free place, and the show file opens with the same output, also after the operator removes the Ball", { tag: ["@PATCH-RIG", "@FIXTURE-MODE", "@FIXTURE-TYPE", "@FIXTURE-REMOVE-ASKS", "@UNDO"] }, async ({ page, engine: ENGINE, network, show, reopen, openShow }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of universes 1 and 2 to the fake device, in debug mode.
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1, 2], rate: null } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
 
   const patch = page.getByRole("region", { name: "Patch" });
@@ -1063,11 +1053,11 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
     if ((await optionsButton.getAttribute("aria-pressed")) !== "true") await optionsButton.click();
     await expect(ball.getByText("Ball, 1/31", { exact: true })).toBeVisible();
   };
-  /** Checks that the Ball has the channels 1/31 to 1/`to`, and that the list of the Patch shows it with `type`, its fixture type and its mode. */
-  const expectBall = async (to: number, type: string) => {
+  /** Checks that the Ball has the channels 1/`from` to 1/`to`, and that the list of the Patch shows it with `type`, its fixture type and its mode. */
+  const expectBall = async (to: number, type: string, from = 31) => {
     await expect(alert).toHaveCount(0);
-    await afterEngine(async () => (await blocksOf(universe1, 1)).blocks.filter(({ fixture }) => fixture === "Ball")).toEqual([{ fixture: "Ball", from: 31, to }]);
-    await expect(patch.getByRole("listitem").filter({ hasText: /^4: / })).toHaveText(`4: Ball, ${type}, 1/31`);
+    await afterEngine(async () => (await blocksOf(universe1, 1)).blocks.filter(({ fixture }) => fixture === "Ball")).toEqual([{ fixture: "Ball", from, to }]);
+    await expect(patch.getByRole("listitem").filter({ hasText: /^4: / })).toHaveText(`4: Ball, ${type}, 1/${from}`);
   };
   /** The patch of the engine and the output. */
   const rig = async () => ({ patch: (await query(ENGINE)).patch, output: await litOf(ENGINE) });
@@ -1159,7 +1149,7 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
   await expectBall(41, "Stairville Beam Ball 100 Quad LED, 11-Channel");
   await expectOutput(ENGINE, debug, BALL_11);
 
-  // Add a dimmer at 1/50, which 49-Channel needs. The desk refuses that mode and names the dimmer. The Ball keeps its mode, and the patch and the output do not change.
+  // Add a dimmer at 1/50, which 49-Channel needs. With that mode the Ball goes to the next free place, 1/88, and the output sends the same values there. Undo gives the mode and the place back.
   await openBall();
   await pickType(patch, DIMMER);
   await address.fill("50");
@@ -1168,9 +1158,11 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
   await expect(at(50)).toHaveAttribute("data-fixture", DIMMER.model);
   const beside = await rig();
   await mode(49).click();
-  await expect(alert).toHaveText(`${DIMMER.model} uses these channels`);
+  await expectBall(NEXT + 48, "Stairville Beam Ball 100 Quad LED, 49-Channel", NEXT);
+  await expectOutput(ENGINE, debug, BALL_AT_NEXT);
+  await pressUndo(page);
   await afterEngine(rig).toEqual(beside);
-  await expect(mode(11)).toHaveAttribute("aria-checked", "true");
+  await useLayout(page, "Patch");
 
   // Move the dimmer to 1/200 and press 49-Channel again: the output is as before the first change of the mode, and nothing goes to the dimmer.
   await at(50).click();
@@ -1234,7 +1226,7 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
   const showDesk = async (engine: string) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debug = await debugOf(page, device.address);
+    const debug = await debugOf(page, device.address, OUTPUT);
     await expectOutput(engine, debug, REST);
     return debug;
   };
@@ -1317,7 +1309,7 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of universes 1 and 2 to the fake device, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1, 2], rate: "60" } })).toBe("Accepted");
   await useLayout(page, "Outputs");
   const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` });
   await line.getByRole("button", { name: "Debug", exact: true }).click();
@@ -1502,8 +1494,8 @@ test("press a channel of a pixel panel in its second universe: the grid and Why 
   const { address: to } = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 6, count: 2 }, rate: null } })).toBe("Accepted");
-  expect(await send(engine, { PatchPanel: { name: "Wall", columns: 20, rows: 10, color: "Rgb", at: { universe: 6, address: 1 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [6, 7], rate: null } })).toBe("Accepted");
+  expect(await send(engine, { PatchPanel: { name: "Wall", panel: { columns: 20, rows: 10, color: "Rgb", wiring: ROW_BY_ROW }, at: { universe: 6, address: 1 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByLabel("Universe", { exact: true }).fill("7");
@@ -1513,12 +1505,12 @@ test("press a channel of a pixel panel in its second universe: the grid and Why 
   await expectWhy(page.getByRole("region", { name: "Why", exact: true }), { Channel: "7/50", Fixture: "Wall" });
 });
 
-// An RGB output of universe 6 sends 510 channels, because 511 and 512 make no whole pixel. After a dimmer on 6/510 the next free place is 7/1, and the desk takes the next dimmer there with one more press.
-test("add a dimmer on the last channel that an RGB output sends: the fields show the next place that the desk takes, and one more press adds a dimmer there", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine, network }) => {
+// An RGB output of universe 6 sends 510 channels, because 511 and 512 make no whole pixel. A fixture needs no output (ROUND-4), so after a dimmer on 6/510 the next free place is 6/511. After 6/512 it is 7/1, which no output sends.
+test("add dimmers up to the end of a universe that an RGB output sends in part: the fields show the next free place, and one more press adds a dimmer there", { tag: ["@DESIGN-DEBT"] }, async ({ page, engine, network }) => {
   const { address: to } = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgb" } }, universes: { first: 6, count: 1 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgb" } }, universes: [6], rate: null } })).toBe("Accepted");
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   const [universe, address] = ["Universe", "Address"].map((name) => patch.getByLabel(name, { exact: true }));
@@ -1529,10 +1521,15 @@ test("add a dimmer on the last channel that an RGB output sends: the fields show
   const add = patch.getByRole("button", { name: "Add fixture", exact: true });
   await add.click();
   await afterEngine(dimmers).toEqual(["6/510"]);
-  await expect(universe).toHaveValue("7");
-  await expect(address).toHaveValue("1");
-  await add.click();
-  await afterEngine(dimmers).toEqual(["6/510", "7/1"]);
+  const added = ["6/510"];
+  for (const next of ["6/511", "6/512", "7/1"]) {
+    const place = next.split("/");
+    await expect(universe).toHaveValue(place[0]);
+    await expect(address).toHaveValue(place[1]);
+    await add.click();
+    await afterEngine(dimmers).toEqual([...added, next]);
+    added.push(next);
+  }
   await expect(patch.getByRole("alert")).toHaveCount(0);
 });
 
@@ -1543,7 +1540,7 @@ test("a falling dimmer shows its light, a fixture with only amber and UV takes n
   const { address: to } = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 6, count: 1 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [6], rate: null } })).toBe("Accepted");
   for (const [model, channel] of [["Falling dimmer", 1], ["Amber and UV", 2]] as const) {
     expect(await send(engine, { Patch: { name: model, maker: "Test", model, mode: "Default", at: { universe: 6, address: channel } } })).toEqual({ Patched: { fixture: expect.any(Number) } });
   }

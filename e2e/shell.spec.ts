@@ -137,7 +137,7 @@ test("save trouble and recovery follow the running show in both windows", { tag:
       name, pixels: 1, color: "Rgb", at: { universe: 1, address },
     } });
     const output: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
-    expect(await send(ADDRESS, { SetOutput: { output: 1, kind: output, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+    expect(await send(ADDRESS, { SetOutput: { output: 1, kind: output, universes: [1], rate: "30" } })).toBe("Accepted");
     const drive = async (value: number) => {
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
       await until(`a DDP packet with ${value}`, () => levels, (rgb) => rgb[0] === value, { engine: true });
@@ -224,7 +224,7 @@ for (const [how, end] of ends) {
       await said(first, `the window talks to the engine on ${ADDRESS}`);
       await until("the engine listens", health, (status) => status === 200, { engine: true });
       const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
-      const command: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
+      const command: Command = { SetOutput: { output: 16, kind, universes: [1], rate: "30" } };
       expect(await send(ADDRESS, command)).toBe("Accepted");
       const before = (await query(ADDRESS)).state.frame;
 
@@ -318,7 +318,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   // The garage rig (Q58), with output 1 to this socket (plan #507, row O6). Its Mover rests at 5 at 1/21.
   const show = JSON.parse(await readFile(join(data, "Show.bossylights"), "utf8"));
   show.outputs = [
-    { id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } },
+    { id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: [1] },
   ];
   await writeFile(join(data, "Show.bossylights"), JSON.stringify(show));
   try {
@@ -348,7 +348,7 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
   const data = dataFolder();
   const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
   const lightUp = async () => {
-    expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 5, count: 1 }, rate: "30" } })).toBe(
+    expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: [5], rate: "30" } })).toBe(
       "Accepted",
     );
     expect(await send(ADDRESS, { SetChannel: { channel: at, value: 200 } })).toBe("Accepted");
@@ -513,7 +513,7 @@ for (const [whose, before] of engines) {
       await said(shell, `${before ? "adopted" : "started"} the engine on ${ADDRESS}`);
       await until("the engine listens", health, (status) => status === 200, { engine: true });
       const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
-      const output: Command = { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } };
+      const output: Command = { SetOutput: { output: 16, kind, universes: [1], rate: "30" } };
       expect(await send(ADDRESS, output)).toBe("Accepted");
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 77 } })).toBe("Accepted");
 
@@ -1094,7 +1094,7 @@ for (const [holder, answers, says] of holders) {
       await said(shell, `started the engine on ${ADDRESS}`);
       await until("the engine listens", health, (status) => status === 200);
       const kind: OutputKind = { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } };
-      expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe(
+      expect(await send(ADDRESS, { SetOutput: { output: 16, kind, universes: [1], rate: "30" } })).toBe(
         "Accepted",
       );
       expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value: 77 } })).toBe("Accepted");

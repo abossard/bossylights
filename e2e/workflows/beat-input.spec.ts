@@ -4,15 +4,16 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { connect as connectSocket, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, pictureWhere, query, send, sent } from "../api";
+import { framePeriod, pictureWhere, query, send } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { inOptions, recordBeatChase, recordCue2, stack as stackOf } from "../cue-stacks";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs } from "../click-track";
 import { type Clock, expect, test } from "../engine";
 import type { Network } from "../ddp";
+import { debugOf, expectLit, expectSent, type Lit, litAt, litOf } from "../delta";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, pressUndo, programmerOf, putTapTempo, showLayout, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, pressUndo, programmerOf, putTapTempo, showLayout, tempoControlsOf, toggle, useLayout } from "../layout";
 import { linkCounts } from "../load";
 import { afterEngine, afterFile, afterTransitions, settled } from "../settled";
 import { giveOs2l, readBytes, readRecording, reports } from "../virtualdj";
@@ -72,11 +73,6 @@ import { waited } from "../waits";
 
 const OUTPUT = 12;
 
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
-
 /** The output at rest: only the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
 /** The UV wash of the garage rig (Q58) has its dimmer at 1/27: full intensity gives 255. */
@@ -119,25 +115,10 @@ const SOURCES: Source[] = ["Number", "Audio", "VirtualDJ"];
 /** The desk of a run: the page, its engine and engine time, the debug mode of its output in the UI, and the frames that the output sent. */
 type Desk = { page: Page; engine: string; clock: Clock; debug: Locator; output: () => Frame[] };
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  const page = debug.page();
-  await useLayout(page, "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  await useLayout(page, "Show");
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
+  await expectSent(engine, OUTPUT, debug, lit);
+  await useLayout(debug.page(), "Show");
 }
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
@@ -148,23 +129,6 @@ async function intensityTo(page: Page, percent: number) {
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
   await expect(intensity).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  await useLayout(page, "Show");
-  return debug;
 }
 
 /** The name of the button of the cue stack `name`: it starts with the name of the cue stack. */
@@ -317,7 +281,7 @@ async function openDesk(page: Page, reopen: Reopen, copy: string, address: strin
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const debug = await debugOf(page, address);
+  const debug = await debugOf(page, address, OUTPUT);
   await expectOutput(engine, debug, REST);
   await openTempo(page);
   return { page, engine, clock, debug, output };
@@ -331,14 +295,14 @@ async function pressAfterClick(desk: Desk, stack: Locator, after: number) {
   const { engine, clock, output } = desk;
   const next = clickAt(FIRST_SAMPLE_MS, after + 1);
   await toTime(clock, clickAt(FIRST_SAMPLE_MS, after) + CLICK_GAP_MS / 4);
-  expect((await litAt(engine)).lit, `the output before the press after click ${after}`).toEqual(REST);
+  expect((await litAt(engine, OUTPUT)).lit, `the output before the press after click ${after}`).toEqual(REST);
   const first = output().length;
   await operated(desk, () => stack.click());
   await toTime(clock, next + 60);
   const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), channels: frame.channels }));
-  const at = rows.findIndex((row) => !isDeepStrictEqual(litOf(row.channels), REST));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(litOf(1, row.channels), REST));
   expect(at, `the cue stack started after the press after click ${after}`).toBeGreaterThanOrEqual(0);
-  expect(rows.slice(at).every((row) => isDeepStrictEqual(litOf(row.channels), UV_FULL)), "the first lit frame and each frame after it send the UV wash at full").toBe(true);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(litOf(1, row.channels), UV_FULL)), "the first lit frame and each frame after it send the UV wash at full").toBe(true);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
   await expectLit(desk.debug, UV_FULL);
   return { rows, at, next };
@@ -371,7 +335,7 @@ async function pressLightChase(desk: Desk, id: number, on: boolean) {
 async function expectChaseAtAudioTempo(desk: Desk, after: number) {
   const { engine, clock, output, debug } = desk;
   await toTime(clock, clickAt(FIRST_SAMPLE_MS, after) + 200);
-  expect((await litAt(engine)).lit, "the output before the chase").toEqual(REST);
+  expect((await litAt(engine, OUTPUT)).lit, "the output before the chase").toEqual(REST);
   const first = output().length;
   await pressLightChase(desk, LIGHT_CHASE, true);
   await clock.advance(Math.ceil(CHASE_READ_MS) + (await framePeriod(engine)));
@@ -436,8 +400,8 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
 
   // Record the UV wash at full: Cue stack 1 runs. Press its button to stop it. Then the operator gives its button the Start Beat.
@@ -498,8 +462,8 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
       else await expectMark(page, (mark = beatAfter(mark)), `click ${click} lights the next mark`);
     }
     await expectSilent(page, false);
-    expect((await litAt(AGAIN)).lit, "the output before the press").toEqual(REST);
-    const before = output().slice(given).map((frame) => litOf(frame.channels));
+    expect((await litAt(AGAIN, OUTPUT)).lit, "the output before the press").toEqual(REST);
+    const before = output().slice(given).map((frame) => litOf(1, frame.channels));
     expect(before.length, "the output sent frames while the samples came").toBeGreaterThan(0);
     expect(before.every((lit) => isDeepStrictEqual(lit, REST)), "each frame while the samples came and before the press is at rest").toBe(true);
     expect((await query(AGAIN)).state.clock.bpm, "the kicks of the sound set the tempo of the clock: it is not the tempo that the operator typed").not.toBeCloseTo(60, 0);
@@ -512,13 +476,13 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     const first = output().length;
     await operated(desk, () => stack.click());
     await toTime(clock, next - 40);
-    expect((await litAt(AGAIN)).lit, "the output 40 ms before the next click").toEqual(REST);
+    expect((await litAt(AGAIN, OUTPUT)).lit, "the output 40 ms before the next click").toEqual(REST);
     await toTime(clock, next + 60);
-    expect((await litAt(AGAIN)).lit, "the output after the next click").toEqual(UV_FULL);
+    expect((await litAt(AGAIN, OUTPUT)).lit, "the output after the next click").toEqual(UV_FULL);
     const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), channels: frame.channels }));
-    const at = rows.findIndex((row) => !isDeepStrictEqual(litOf(row.channels), REST));
+    const at = rows.findIndex((row) => !isDeepStrictEqual(litOf(1, row.channels), REST));
     expect(at, "the output waited for the next click").toBeGreaterThan(0);
-    expect(rows.slice(at).every((row) => isDeepStrictEqual(litOf(row.channels), UV_FULL)), "the first frame that is not at rest and each frame after it send the UV wash at full").toBe(true);
+    expect(rows.slice(at).every((row) => isDeepStrictEqual(litOf(1, row.channels), UV_FULL)), "the first frame that is not at rest and each frame after it send the UV wash at full").toBe(true);
     expect(Math.abs(rows[at].t - next), "the first frame of the cue stack is in 35 ms of the next click: the delay of the kick is off the time of each beat").toBeLessThanOrEqual(LOCKED_MS);
     await expect(stack).toHaveAttribute("aria-pressed", "true");
     await expectLit(debugAgain, UV_FULL);
@@ -638,13 +602,13 @@ function passesOf(rows: Frame[]): number {
 async function chaseFrames(desk: Desk, start: number, from: number, to: number) {
   const { engine, clock, output, debug } = desk;
   await toTime(clock, start);
-  expect((await litAt(engine)).lit, "the output before the chase").toEqual(REST);
+  expect((await litAt(engine, OUTPUT)).lit, "the output before the chase").toEqual(REST);
   const first = output().length;
   await pressLightChase(desk, PASS_CHASE, true);
   await toTime(clock, to);
   const rows = output().slice(first).filter((frame) => timeOf(frame) >= from && timeOf(frame) <= to);
   expect(rows.length, "the output sent frames of the chase").toBeGreaterThan(1);
-  expect((await litAt(engine)).lit, "the debug mode of the output sends the last frame of the chase").toEqual(litOf(output().at(-1)!.channels));
+  expect((await litAt(engine, OUTPUT)).lit, "the debug mode of the output sends the last frame of the chase").toEqual(litOf(1, output().at(-1)!.channels));
   await pressLightChase(desk, PASS_CHASE, false);
   await clock.advance(await framePeriod(engine));
   await expectOutput(engine, debug, REST);
@@ -680,8 +644,8 @@ async function passDesk(page: Page, engine: string, clock: Clock, frames: () => 
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
   const desk: Desk = { page, engine, clock, debug, output };
 
@@ -898,10 +862,10 @@ function expectBeatAt(now: Beats, time: number, bpm: number) {
  */
 async function expectStartIn(desk: Desk, first: number, earliest: number, latest: number, from: Lit, to: Lit) {
   await toTime(desk.clock, earliest - 40);
-  expect((await litAt(desk.engine)).lit, "the output 40 ms before the beat").toEqual(from);
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output 40 ms before the beat").toEqual(from);
   await toTime(desk.clock, latest + 60);
-  expect((await litAt(desk.engine)).lit, "the output after the beat").toEqual(to);
-  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output after the beat").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(1, frame.channels) }));
   const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
   expect(at, "the output waited for the beat").toBeGreaterThan(0);
   expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
@@ -964,8 +928,8 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
   const desk: Desk = { page, engine, clock, debug, output };
 
@@ -1079,7 +1043,7 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
     await operated(desk, () => stack.click());
     await toTime(clock, beforeBar.time + 60);
     const onBefore = await tapped(desk, tap);
-    expect((await litAt(engine)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(REST);
+    expect((await litAt(engine, OUTPUT)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(REST);
     await expectMark(page, 4, `${row.what}: pos ${beforeBar.pos} lights the last mark, and the output is at rest`);
     expect(onBefore.bpm, `${row.what}: the tempo is the bpm of the beats`).toBeCloseTo(row.bpm, 2);
     const crossing = nextBeat(onBefore);
@@ -1256,15 +1220,15 @@ test("The Song list shows one line for each deck of VirtualDJ, from the OS2L byt
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
 
   // The operator sets the UV wash to full. The decks change no light.
   await useLayout(page, "Programmer");
   await toggle(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }), true);
   await intensityTo(page, 100);
   await expectOutput(engine, debug, UV_FULL);
-  const lightsStay = (when: string) => afterEngine(() => litAt(engine), { message: `the DMX values stay ${when}` }).toEqual({ first: 1, full: true, lit: UV_FULL });
+  const lightsStay = (when: string) => afterEngine(() => litAt(engine, OUTPUT), { message: `the DMX values stay ${when}` }).toEqual({ first: 1, full: true, lit: UV_FULL });
 
   // VirtualDJ is not connected.
   await openDecks(page);

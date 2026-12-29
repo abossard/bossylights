@@ -617,7 +617,7 @@ test.describe(() => {
     await expect(view.getByText(/APC mini mk2.* is not there/)).toHaveCount(1);
 
     // The answer for the UV wash is old: its light comes from other channels now.
-    expect(await send(engine, { Move: { fixture: WASH_FIXTURE, at: { universe: 1, address: 200 } } })).toBe("Accepted");
+    expect(await send(engine, { Move: { fixtures: [WASH_FIXTURE], at: { universe: 1, address: 200 } } })).toBe("Accepted");
     await person.frames();
     await expect(doctorButton(page)).toContainText("Open: Blackout");
     await expect(view.getByText("New: Patch changed.", { exact: true })).toHaveCount(1);
@@ -689,7 +689,7 @@ const ENDS: Record<string, { act: (rig: Rig, there: Rig["page"]) => Promise<unkn
   "a cue stack": { act: ({ page }) => toggle(page, 1, true), now: { usb: [UV_WASH], strips: [RED_LINE] }, back: ({ page }) => toggle(page, 1, false) },
   "End step": { act: ({ page }) => press(doctorIn(page).view, "End step") },
   PERFORM: { act: ({ engine }) => perform(engine, true), back: ({ engine }) => perform(engine, false) },
-  "a change of Patch": { act: ({ engine }) => send(engine, { Move: { fixture: WASH_FIXTURE, at: { universe: 1, address: 200 } } }) },
+  "a change of Patch": { act: ({ engine }) => send(engine, { Move: { fixtures: [WASH_FIXTURE], at: { universe: 1, address: 200 } } }) },
   "a lost window": { act: (_, there) => there.close(), window: true },
   "a quit": { act: ({ engine }) => request(engine, "Stop"), now: DARK, quits: true },
 };
@@ -967,8 +967,8 @@ for (const { name, extra = {}, universes = [6, 7, 8], wrong } of SEVEN_STRIPS)
       await openDesk(rig);
       const second = await network.plug("Strip");
       for (const command of [
-        { SetOutput: { output: 1, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, universes: { first: 2, count: 5 }, rate: "60" } },
-        { SetOutput: { output: 3, kind: { Ddp: { address: second.address, color: "Rgbw" } }, universes: { first: 7, count: 2 }, rate: "60" } },
+        { SetOutput: { output: 1, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, universes: [2, 3, 4, 5, 6], rate: "60" } },
+        { SetOutput: { output: 3, kind: { Ddp: { address: second.address, color: "Rgbw" } }, universes: [7, 8], rate: "60" } },
         ...universes.map((universe, at): Command => ({ PatchStrip: { name: `LED Matrix line ${at + 5}`, pixels: 80, color: "Rgbw", at: { universe, address: 1 } } })),
         { Patch: { name: "PAR", maker: "Cameo", model: "CLMPAR3", mode: "4 Channel", at: { universe: 6, address: 401 } } },
       ] satisfies Command[]) expect(await send(engine, command)).not.toHaveProperty("Refused");
@@ -1009,7 +1009,7 @@ for (const silent of [undefined, SECOND])
       const { engine, adapters } = rig;
       const second = await plugWidget(adapters, "EN000002");
       await openDesk(rig);
-      expect(await send(engine, { SetOutput: { output: 3, kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 6, count: 1 }, rate: "44" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: 3, kind: { DmxUsbPro: { adapter: 2 } }, universes: [6], rate: "44" } })).toBe("Accepted");
       await afterEmitted(second.messages, "message", () => second.count(3), "the desk opens the second DMX USB Pro").toBeGreaterThan(0);
       const person = personAt({ ...rig, others: { [SECOND]: second } }, { plug: async (_, adapter) => (adapter === silent ? { usb: await plugWidget(adapters, "EN000002", { answers: false }), silent: true } : undefined) });
       const { view, does, result, expectResult } = person.doctor;

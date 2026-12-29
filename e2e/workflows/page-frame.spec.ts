@@ -1,8 +1,8 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { query, send, sent } from "../api";
+import { query, send } from "../api";
 import { recordCommands, sentBy } from "../commands";
-import { changes, type Lit } from "../delta";
+import { changes, debugOf, type Lit, litAt } from "../delta";
 import { barControls, programmerOf, useLayout } from "../layout";
 import { recordPictures, shownAt, type Shown } from "../page-frame";
 
@@ -29,22 +29,6 @@ const RUNS: Array<{ fader: "Intensity" | "Grand Master"; presses: number; delta:
 
 /** The desk of a run: the page, its engine and the debug cells of its output. */
 type Desk = { page: Page; engine: string; debug: Locator };
-
-/** Each channel of universe 1 that is not 0, with its value, as the output sent it. */
-async function litOf(engine: string): Promise<Lit> {
-  const { bytes } = await sent(engine, OUTPUT);
-  return Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
 
 /**
  * The operator does `act`, a press in the UI. The page then shows the picture of the engine frame of its last command:
@@ -92,12 +76,13 @@ for (const { fader, presses, delta, busy } of RUNS) {
     { tag: ["@POLL-TO-EVENT"] },
     async ({ page, engine, network }) => {
       const device = await network.plug("Strip");
-      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
       await page.goto(`/?engine=ws://${engine}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       await recordCommands(page);
       if (busy) await keepAsking(page, engine);
-      const debug = await debugOf(page, device.address);
+      const debug = await debugOf(page, device.address, OUTPUT);
+      await useLayout(page, "Outputs");
       await recordPictures(debug);
       const desk: Desk = { page, engine, debug };
 
@@ -119,7 +104,7 @@ for (const { fader, presses, delta, busy } of RUNS) {
       expect(run.shown.frame, "the page shows a frame after the frame of the hold").toBeGreaterThan(held.shown.frame);
       expect(changes(held.shown.lit, run.shown.lit), `the debug cells at the frame ${run.shown.frame}`).toEqual(delta);
       // The debug cells show the bytes that the output sent.
-      expect(await litOf(engine)).toEqual(run.shown.lit);
+      expect((await litAt(engine, OUTPUT)).lit).toEqual(run.shown.lit);
     },
   );
 }

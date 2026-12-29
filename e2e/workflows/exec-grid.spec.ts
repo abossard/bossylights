@@ -6,25 +6,21 @@ import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply, Request } from "../../ui/src/engine-api.ts";
-import { connect, framePeriod, query, request, send, sent } from "../api";
+import { connect, framePeriod, query, request, run, send } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, latePictures, nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
 import { addFxOf, faderTo, inOptions, record } from "../cue-stacks";
 import type { Network } from "../ddp";
+import { debugOf, expectLit, expectSent, type Lit, litAt, litOf } from "../delta";
 import { cue, stackOf } from "../devices";
 import type { Frame } from "../frames";
-import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, pressUndo, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
+import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, pressUndo, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toggle, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
 import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain, settled } from "../settled";
 import { openTrace } from "../trace";
 
 const OUTPUT = 12;
-
-/** Each channel that is not 0, from universe 1 on, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`${Math.floor(at / 512) + 1}/${(at % 512) + 1}`, value]] : [])));
 
 /** The output at rest: only the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -43,30 +39,15 @@ const UV_FULL_MOVER_HALF: Lit = { ...REST, "1/27": 255, "1/6": 128, "1/14": 128 
 const COVERS = "The button covers another control.";
 const PAST_EDGE = "The button goes past the edge of the page.";
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  const page = debug.page();
-  await useLayout(page, "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  await useLayout(page, "Show");
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
+  await expectSent(engine, OUTPUT, debug, lit);
+  await useLayout(debug.page(), "Show");
 }
 
 /** Checks the output at `engine` while the operator holds a button. The desk cannot show the debug mode in the UI then, because a press on a layout button ends the hold. */
 async function expectHeld(engine: string, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine, OUTPUT)).toEqual({ first: 1, full: true, lit });
 }
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
@@ -77,23 +58,6 @@ async function intensityTo(page: Page, percent: number) {
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
   await expect(intensity).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  await useLayout(page, "Show");
-  return debug;
 }
 
 /** The name of the button of the cue stack `name`: it starts with the name of the cue stack. */
@@ -307,8 +271,8 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to, OUTPUT);
     await expectOutput(ENGINE, debug, REST);
 
     // Execute is a grid of 8 rows with 8 cells each (A 22). The garage rig has no cue stack, so each cell is free.
@@ -393,7 +357,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugAgain = await debugOf(page, to);
+    const debugAgain = await debugOf(page, to, OUTPUT);
     await expectOutput(AGAIN, debugAgain, REST);
 
     // The show file keeps the cell of each button: Cue stack 3 on column 1, row 1, Cue stack 2 on column 2, row 1, Cue stack 4 on column 3, row 1, and Cue stack 1 on column 3, row 2.
@@ -515,7 +479,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     const { engine: THIRD, clock: clockThird } = await reopen(copyAgain);
     await page.goto(`/?engine=ws://${THIRD}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugThird = await debugOf(page, to);
+    const debugThird = await debugOf(page, to, OUTPUT);
     await expectOutput(THIRD, debugThird, REST);
 
     // The show file keeps each page, also the empty Page 3, and Page 1 shows. It keeps the cell of each button and the size of the button of Cue stack 3.
@@ -606,7 +570,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     const { engine: FOURTH, clock: clockFourth } = await reopen(copyFourth);
     await page.goto(`/?engine=ws://${FOURTH}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugFourth = await debugOf(page, to);
+    const debugFourth = await debugOf(page, to, OUTPUT);
     await expectOutput(FOURTH, debugFourth, REST);
     await expectCells(grid, PAGE_1_AGAIN);
 
@@ -690,8 +654,8 @@ for (const refusal of REFUSALS) {
     try {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-      const debug = await debugOf(page, to);
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+      const debug = await debugOf(page, to, OUTPUT);
       await expectOutput(ENGINE, debug, REST);
 
       // Record Cue stack 1 and Cue stack 2, and stop each.
@@ -970,8 +934,8 @@ for (const locked of LOCKS) {
     try {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-      const debug = await debugOf(page, to);
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+      const debug = await debugOf(page, to, OUTPUT);
       await expectOutput(ENGINE, debug, REST);
 
       // Record Cue stack 1. It plays: the UV wash is at full.
@@ -1005,7 +969,7 @@ for (const locked of LOCKS) {
       await toggle(lock, true);
       expect(await lockChange(changed.changes, beforeLock, true)).toEqual({ locked: true });
       await expect(execute.getByRole("alert")).toHaveCount(0);
-      await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: UV_FULL });
+      await afterEngine(() => litAt(ENGINE, OUTPUT)).toEqual({ first: 1, full: true, lit: UV_FULL });
 
       // Press the free cell on column 3, row 2 to end the move. The desk refuses it, because Lock is on. Move is not on, and the button keeps its cell.
       await cellOf(grid, 3, 2).click();
@@ -1113,13 +1077,13 @@ test("put Tap, a group master, an XY pad, colour palettes and the speed of a cue
   await recordCommands(page);
   const members = [{ Fixture: { fixture: 1 } }, { Fixture: { fixture: 3 } }];
   for (const command of [
-    { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } },
+    { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } },
     // The group Front: the Mover and the UV wash.
     { SetGroup: { name: "Front", members } },
     { AddGroupMaster: { group: "Front" } },
     { SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } },
   ] satisfies Command[]) expect(await send(engine, command)).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
   await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
   const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -1356,14 +1320,14 @@ async function expectStartOnSong(desk: StartDesk, button: Locator, beat: number,
   const period = 60_000 / SONG_BPM;
   const next = beat + period;
   await toTime(desk.clock, beat + period / 4);
-  expect((await litAt(desk.engine)).lit, "the output before the press").toEqual(from);
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output before the press").toEqual(from);
   const first = desk.output().length;
   await operated(desk, () => button.click());
   await toTime(desk.clock, next - 40);
-  expect((await litAt(desk.engine)).lit, "the output 40 ms before the next beat of the song").toEqual(from);
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output 40 ms before the next beat of the song").toEqual(from);
   await toTime(desk.clock, next + 60);
-  expect((await litAt(desk.engine)).lit, "the output after the next beat of the song").toEqual(to);
-  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output after the next beat of the song").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(1, frame.channels) }));
   const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
   expect(at, "the output waited for the next beat of the song").toBeGreaterThan(0);
   expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
@@ -1383,10 +1347,10 @@ const nextBeat = (now: Beats) => now.t + ((Math.floor(now.beat) + 1 - now.beat) 
  */
 async function expectStartIn(desk: StartDesk, first: number, earliest: number, latest: number, from: Lit, to: Lit) {
   await toTime(desk.clock, earliest - 40);
-  expect((await litAt(desk.engine)).lit, "the output 40 ms before the beat").toEqual(from);
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output 40 ms before the beat").toEqual(from);
   await toTime(desk.clock, latest + 60);
-  expect((await litAt(desk.engine)).lit, "the output after the beat").toEqual(to);
-  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  expect((await litAt(desk.engine, OUTPUT)).lit, "the output after the beat").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(1, frame.channels) }));
   const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
   expect(at, "the output waited for the beat").toBeGreaterThan(0);
   expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
@@ -1559,7 +1523,7 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
   const { beat: before, bpm } = await gridNow();
   expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeGreaterThan(0.2);
   expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeLessThan(0.3);
-  expect((await litAt(engine)).lit, `${start}: the output before the press`).toEqual(from);
+  expect((await litAt(engine, OUTPUT)).lit, `${start}: the output before the press`).toEqual(from);
   await expectLit(debug, from);
   const name = (await button.innerText()).trim();
   await afterTransitions(page, async () => (await coloursOf(button))[0].ground, `${start}: the button of ${name} is not filled before the press`).not.toEqual(PAPER_FILL);
@@ -1580,23 +1544,23 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
   let waiting: number | undefined;
 
   if (start !== "Now") {
-    expect((await litAt(engine)).lit, `${start}: the output after the press`).toEqual(from);
+    expect((await litAt(engine, OUTPUT)).lit, `${start}: the output after the press`).toEqual(from);
     await expectWaits(button, name, grounds, true, `${start}, after the press`);
     waiting = await itemHeight();
     // Each beat before the crossing: the output stays `from`. 60 ms before the crossing it is still `from`.
     for (let beat = Math.ceil(now); beat < target; beat += 1) {
       await goTo(((beat - now) * 60_000) / bpm + 60);
-      expect((await litAt(engine)).lit, `${start}: the output after beat ${beat}, before beat ${target}`).toEqual(from);
+      expect((await litAt(engine, OUTPUT)).lit, `${start}: the output after beat ${beat}, before beat ${target}`).toEqual(from);
       await expectWaits(button, name, grounds, true, `${start}, after beat ${beat}, before beat ${target}`);
     }
     await goTo(wait - 60);
-    expect((await litAt(engine)).lit, `${start}: the output 60 ms before beat ${target}`).toEqual(from);
+    expect((await litAt(engine, OUTPUT)).lit, `${start}: the output 60 ms before beat ${target}`).toEqual(from);
     await expectWaits(button, name, grounds, false, `${start}, 60 ms before beat ${target}`);
   }
   await goTo(start === "Now" ? 50 : wait + 60);
-  expect((await litAt(engine)).lit, `${start}: the output after the start`).toEqual(to);
+  expect((await litAt(engine, OUTPUT)).lit, `${start}: the output after the start`).toEqual(to);
 
-  const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(1, frame.channels) }));
   const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
   expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `${start}: the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
   if (start === "Now") expect(at, "Now: the first frame after the press sends the output of the cue stack").toBe(0);
@@ -1665,8 +1629,8 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
 
   // Record the UV wash at full and the Mover at 50%: each new cue stack runs. Press its button to stop it.
@@ -1711,7 +1675,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
       await expect(runningItem(page, "Cue stack 1")).toHaveCount(0);
       await clock.advance(Math.ceil((BEATS_BETWEEN.Bar * 60_000) / place.bpm));
       await expectOutput(engine, debug, REST);
-      const after = output().slice(from).map((frame) => litOf(frame.channels));
+      const after = output().slice(from).map((frame) => litOf(1, frame.channels));
       expect(after.length, "the output sent frames after the first tap").toBeGreaterThan(0);
       expect(after.filter((lit) => !isDeepStrictEqual(lit, REST)), "each frame from the first tap to the end of the next bar is at rest").toEqual([]);
     }
@@ -1795,7 +1759,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(AGAIN, debugAgain, REST);
   const opened: StartDesk = { page, engine: AGAIN, clock: clockAgain, debug: debugAgain, output };
   await expect(first).toHaveAttribute("aria-pressed", "false");
@@ -2015,7 +1979,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
     // and a beat of the grid is in 35 ms of the beat at the next multiple of 4. Cue stack 1 starts in the first frame on this beat of the grid, or on the beat of VirtualDJ if it comes first.
     await toTime(clockAgain, beforeBar.time + 60);
     const onBefore = await tapped(opened, tap);
-    expect((await litAt(AGAIN)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(MOVER_HALF);
+    expect((await litAt(AGAIN, OUTPUT)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(MOVER_HALF);
     expect(onBefore.bpm, `${row.what}: the tempo is the bpm of the beats`).toBeCloseTo(row.bpm, 6);
     const crossing = nextBeat(onBefore);
     expect(Math.abs(crossing - bar.time), `${row.what}: a beat of the grid is in 35 ms of pos ${bar.pos}`).toBeLessThanOrEqual(LOCKED_MS);
@@ -2109,8 +2073,8 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP in debug mode. The output is at rest. Record the UV wash at full: Cue stack 1 is on column 1, row 1 of Page 1, and the output sends 255 at 1/27.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
   await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
 
@@ -2350,7 +2314,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   const { engine: AGAIN } = await reopen(copy);
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(AGAIN, debugAgain, REST);
 
   // The show file keeps the size of each page: Page 1 and Page 3 have 8 columns and 8 rows, and Page 2 has 12 columns and 8 rows, with Cue stack 1 on column 12, row 8. It also keeps the name of Page 2.
@@ -2512,7 +2476,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   const { engine: LEFT } = await reopen(left);
   await page.goto(`/?engine=ws://${LEFT}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugLeft = await debugOf(page, device.address);
+  const debugLeft = await debugOf(page, device.address, OUTPUT);
   await expectPages(pages, [MOVERS], MOVERS);
   expect((await query(LEFT)).cues.map(({ name }) => name), "the show has only Cue stack 3").toEqual(["Cue stack 3"]);
   await playsThird(LEFT, debugLeft);
@@ -2544,7 +2508,7 @@ test.describe(() => {
     await page.goto(`/?engine=ws://${engine}/api`);
     const status = page.getByTestId("status");
     await expect(status).toHaveText("connected");
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
     const controller = await midi.plug();
     const execute = page.getByRole("region", { name: "Execute", exact: true });
     const grid = execute.getByRole("grid");
@@ -2771,8 +2735,8 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
 
   const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -2868,7 +2832,7 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   const { engine: AGAIN } = await reopen(copy);
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(AGAIN, debugAgain, REST);
   await expect(running).toHaveCount(0);
 
@@ -2893,7 +2857,7 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   const { engine: OLD } = await reopen(legacy);
   await page.goto(`/?engine=ws://${OLD}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugOld = await debugOf(page, device.address);
+  const debugOld = await debugOf(page, device.address, OUTPUT);
   await expectOutput(OLD, debugOld, REST);
   await playsNamed({ page, engine: OLD, debug: debugOld }, FRONT, BACK);
 });
@@ -2931,7 +2895,7 @@ async function expectStartOnBeat(desk: StartDesk, button: Locator, beat: number,
   const { engine, clock } = desk;
   const quarter = beat + Math.ceil(((await clock.now()) - beat - KICK_GAP / 4) / KICK_GAP) * KICK_GAP + KICK_GAP / 4;
   await toTime(clock, quarter);
-  expect((await litAt(engine)).lit, "the output before the press").toEqual(REST);
+  expect((await litAt(engine, OUTPUT)).lit, "the output before the press").toEqual(REST);
   const first = desk.output().length;
   await operated(desk, () => button.click());
   let target = quarter + (3 * KICK_GAP) / 4;
@@ -2941,10 +2905,10 @@ async function expectStartOnBeat(desk: StartDesk, button: Locator, beat: number,
     expect(target, "the beat that the button waits for is still after the press").toBeGreaterThan((await clock.now()) + 100);
   }
   await toTime(clock, target - 45);
-  expect((await litAt(engine)).lit, "the output 45 ms before the beat").toEqual(REST);
+  expect((await litAt(engine, OUTPUT)).lit, "the output 45 ms before the beat").toEqual(REST);
   await toTime(clock, target + 60);
-  expect((await litAt(engine)).lit, "the output after the beat").toEqual(UV_FULL);
-  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  expect((await litAt(engine, OUTPUT)).lit, "the output after the beat").toEqual(UV_FULL);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(1, frame.channels) }));
   const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, REST));
   expect(at, "the output waited for the beat").toBeGreaterThan(0);
   expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, UV_FULL)), "the first frame that is not REST and each frame after it send UV_FULL").toBe(true);
@@ -2987,8 +2951,8 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await recordCommands(page);
 
   // The output of OUT-DDP in debug mode. The output is at rest. Record the UV wash at full as Cue stack 1, stop it, and set its Start to Beat.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
   const execute = page.getByRole("region", { name: "Execute", exact: true });
   await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
@@ -3068,7 +3032,7 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(AGAIN, debugAgain, REST);
   const opened: StartDesk = { page, engine: AGAIN, clock: clockAgain, debug: debugAgain, output };
   await expect(stack).toHaveAttribute("aria-pressed", "false");
@@ -3206,8 +3170,8 @@ test("A cue stack has the colour of its Cue 1: its button has an edge in this co
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
 
   // Record the Mover at full with Red 100%: Cue stack 1 runs, and its button and its mark in Running are filled with red. Stop it: the output is at rest, and the button has a red edge. Press it: it is filled with red again.
@@ -3338,7 +3302,7 @@ test("A cue stack has the colour of its Cue 1: its button has an edge in this co
   const { engine: AGAIN } = await reopen(copy);
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(AGAIN, debugAgain, REST);
   expect(await edgeOff(lowest, "Cue stack 1 after the open"), "the button of Cue stack 1 has a red edge").toEqual(RED_FILL);
   expect(await edgeOff(second, "Cue stack 2 after the open"), "the button of Cue stack 2 has the blue edge").toEqual(track);
@@ -3403,8 +3367,8 @@ async function openForController(page: Page, engine: string, network: Network, u
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: universes }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: run(1, universes), rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(engine, debug, REST);
 
   // Record Cue stack 1 and Cue stack 2, and stop each. Put Tap on column 3, row 1 of Page 1. Cue stack 2 goes to column 1, row 1 of the new Page 2, and Cue stack 1 gets 2 columns.
@@ -3764,7 +3728,7 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
     await expectHeld(engine, lit);
     await clock.now();
     // The device gets one frame for each engine frame.
-    const first = output().slice(frameCount).findIndex(({ channels }) => isDeepStrictEqual(litOf(channels), lit));
+    const first = output().slice(frameCount).findIndex(({ channels }) => isDeepStrictEqual(litOf(1, channels), lit));
     expect(first, `a frame with ${JSON.stringify(lit)} after ${command}`).toBeGreaterThanOrEqual(0);
     await afterEmitted(trace.changes, "change", () => traceOfMidi().slice(lineCount).map((line) => line.replace(/^(midi out \S+) control=".+"$/, "$1")), `the trace of ${command}`).toEqual([
       `midi in ${bytes} control="${control}" command=${command} dmx=${frame + 1 + first}`,
@@ -4821,7 +4785,7 @@ test("While the layout Programmer shows, the buttons at the right of the APC min
   await accepted({ RemoveGroup: { name: "Matrix" } });
   await expectLeds(controller, on(rightKey(3), ...[6, 7, 8].map(lowerKey)), "the group goes and its lines stay selected");
   await expectSelected(lines, "after the group goes");
-  await accepted({ Unpatch: { fixture: numbers[0] } });
+  await accepted({ Unpatch: { fixtures: [numbers[0]] } });
   await expectSelected(lines.slice(1), "after the line 1 goes");
   controller.tap(lowerKey(6));
   await expectLeds(controller, on(rightKey(3), lowerKey(7), lowerKey(8)), "the line 2 is not selected");
@@ -5113,7 +5077,7 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   const { device } = await openForController(page, engine, network, 5);
   expect(await send(engine, SPOT)).toEqual({ Patched: { fixture: expect.any(Number) } });
   let lit: Lit = { ...REST, "1/107": 32 };
-  const expectFrame = (want: Lit) => afterFrames(frames.log, () => litOf(frames().filter((frame) => frame.device === device.name).at(-1)!.channels)).toEqual(want);
+  const expectFrame = (want: Lit) => afterFrames(frames.log, () => litOf(1, frames().filter((frame) => frame.device === device.name).at(-1)!.channels)).toEqual(want);
   /** The channels of `change` have a new value at the DDP device, and no other channel changes. */
   const expectChange = async (change: Lit) => {
     lit = Object.fromEntries(Object.entries({ ...lit, ...change }).filter(([, value]) => value > 0));

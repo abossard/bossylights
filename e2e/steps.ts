@@ -150,8 +150,8 @@ async function outputs(engine: string): Promise<Step["outputs"]> {
   const numbers = picture.state.outputs.flatMap((output, at) => (output ? [at + 1] : []));
   return Promise.all(
     numbers.map(async (output) => {
-      const { first, bytes } = await sent(engine, output);
-      return { output, channels: Object.fromEntries(sentLevels(first, bytes).map(({ universe, address, value }) => [`${universe}/${address}`, value])) };
+      const { universes, bytes } = await sent(engine, output);
+      return { output, channels: Object.fromEntries(sentLevels(universes, bytes).map(({ universe, address, value }) => [`${universe}/${address}`, value])) };
     }),
   );
 }

@@ -2,21 +2,17 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, query, send, sent } from "../api";
+import { framePeriod, query, send } from "../api";
 import { nameOf, recordCommands, sentBy, type Sent } from "../commands";
-import { boxOf, coloursOf, inLayout, PAPER_FILL, pressInPlace, programmerOf, showFader, useLayout } from "../layout";
+import { boxOf, coloursOf, PAPER_FILL, pressInPlace, programmerOf, showFader, toggle, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
+import { debugOf, expectSent, type Lit, litAt } from "../delta";
 import type { Frame } from "../frames";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
 const PERIOD = 1000 / 60;
-
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
-
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
 /** The output at rest: the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -141,41 +137,8 @@ const UNDER: Values = { "Spot: Dimmer": 255, "Wash: Dimmer": 255, Red: 0, Green:
 const UNDER_LIT: Lit = { "1/6": 255, "1/8": 72, "1/14": 255, "1/18": 255, "1/21": 5, "1/27": 255 };
 const UNDER_WHEEL = 72;
 
-/** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length >= 512, lit: litOf(bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await inLayout(debug.page(), "Outputs", async () => {
-    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  });
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
-async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await expectLit(debug, lit);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
+const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(engine, OUTPUT, debug, lit);
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
@@ -865,7 +828,7 @@ async function removesPlaying(page: Page, { engine, clock, recording }: Desk, de
       // The button stops the cue stack, and 1 s later Green is between the value of the cue and the value below: the Fade out runs, and the cue stack is not in the list "Running".
       await toggle(button, false);
       await clock.advance(GO_FADE_OUT_MS / 2);
-      const { lit } = await litAt(engine);
+      const { lit } = await litAt(engine, OUTPUT);
       expect(lit["1/17"], `${name} ${state}: Green has left the value of the cue`).toBeLessThan(cue.lit["1/17"]);
       expect(lit["1/17"], `${name} ${state}: Green has not reached the value below`).toBeGreaterThan(0);
       await expect(runningItem(page, name)).toHaveCount(0);
@@ -1144,8 +1107,8 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
@@ -1379,7 +1342,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf(page, device.address);
+  const debugAgain = await debugOf(page, device.address, OUTPUT);
   await expectOutput(again.engine, debugAgain, REST);
   await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();

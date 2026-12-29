@@ -7,7 +7,7 @@ import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { type Connection, connect, framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
 import { editRoom, typeX } from "../draws-3d";
-import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, toolsOf, useLayout } from "../layout";
+import { attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, LAYOUTS, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, showMasters, toggle, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
 
@@ -26,7 +26,7 @@ type Output = { mover: number; uv: number };
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover and the UV wash, 1/21, and the number of channels of universe 1 that are not 0. */
 async function levels(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, spot: bytes[SPOT - 1], wash: bytes[WASH - 1], uv: bytes[UV - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -40,12 +40,6 @@ const statusOf = (page: Page) => page.getByTestId("status");
 const executeOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
 const buttonOf = (page: Page, name: string) => executeOf(page).getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
 const lockOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Lock", exact: true });
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
 
 /** Programmer: select `fixture`, set its intensity to full and press Record. A new cue stack holds the value and plays. Then the layout Show shows. */
 async function record(page: Page, fixture: string) {
@@ -193,7 +187,7 @@ for (const { part, bad, good } of PARTS) {
       await expect(statusOf(page)).toHaveText("connected");
 
       // The output of OUT-DDP, set before the item. The output is at rest.
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
       await expectOutput(ENGINE, { mover: 0, uv: 0 }, "at rest");
 
       // Record Cue stack 1 with the Mover at full. It plays. Then open its options.
@@ -402,7 +396,7 @@ for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
         expect({ errors, opened: desk.opened(), closed: desk.closed(), status: await statusOf(page).textContent() }, why).toEqual({ errors: [], opened: 1, closed: 0, status: "connected" });
 
       // The output of OUT-DDP on the device runs. Cue stack 1 plays the Mover at full.
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
       await clock.advance(2 * (await framePeriod(ENGINE)));
       await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${device.address}, running`);
@@ -810,7 +804,7 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
       const gone = () => errors.length > 0 || desk.closed() > 0;
 
       // The output of OUT-DDP, set before the item. Then the rig.
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
       await rig(page);
       await expectDimmers(ENGINE, 255, 0, "Cue stack 1 plays the Mover at full");
       expect(await page.getByRole("alert").count(), "no fault before the bad part").toBe(0);
@@ -936,7 +930,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
   const mover = { Fixture: { fixture: 1 } };
   const uv = { Fixture: { fixture: 3 } };
   for (const command of [
-    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } },
+    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: null } },
     { SetGroup: { name: "Back", members: [uv] } },
     { SetGroup: { name: "Front", members: [mover, uv] } },
     { AddGroupMaster: { group: "Front" } },
@@ -1303,7 +1297,7 @@ for (const text of ["not json", '{"Picture": null}']) {
 }
 
 /** The output 12 of the engine sends universe 1 to a DDP device at `address`. */
-const outputTo = (address: string, output = OUTPUT): Command => ({ SetOutput: { output, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } });
+const outputTo = (address: string, output = OUTPUT): Command => ({ SetOutput: { output, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: null } });
 
 /** The next new line in the list `list` throws an error in the page, as a fault in the code of the view. A view that shows again has a new list, with no fault. */
 const failsAtNextLine = (list: Locator) =>

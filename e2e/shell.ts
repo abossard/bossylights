@@ -127,7 +127,7 @@ export async function litFolder(address = SHELL_ENGINE) {
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const data = dataFolder();
   const show = join(data, "Show.bossylights");
-  const outputs = [{ id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } }];
+  const outputs = [{ id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: [1] }];
   writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), outputs }));
   /** The channels of the last frame, or nothing before the first one. DDP has a ten-byte header. */
   const levels = (addresses: number[]) => frame && addresses.map((address) => frame![10 + address - 1]);

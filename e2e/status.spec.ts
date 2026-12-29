@@ -26,7 +26,7 @@ for (const [address, value] of levels) {
       await page.goto(`/?engine=ws://${engine}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
-      expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output, kind, universes: [1], rate: "30" } })).toBe("Accepted");
       await clock.advance(2 * (await framePeriod(engine)));
       await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${to}, running, 30 a second`);

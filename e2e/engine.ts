@@ -198,7 +198,7 @@ function recorder(connection: Connection, clock: Clock, adapters: string, networ
         const rate = picture.state.outputs[at]?.rate;
         if (!output || !("Kind" in output) || !rate) return [];
         const device = deviceOf(output.Kind.kind, adapters, network)?.name;
-        return device === undefined ? [] : [{ output: at + 1, device, first: output.Kind.universes.first, count: output.Kind.universes.count, rate: Number(rate) }];
+        return device === undefined ? [] : [{ output: at + 1, device, universes: output.Kind.universes, rate: Number(rate) }];
       });
       rigs.push({ t, fixtures, outputs });
     },

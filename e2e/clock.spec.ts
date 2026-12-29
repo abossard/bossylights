@@ -17,7 +17,7 @@ const SPAN_MS = 250;
 
 /** Sets `output` on universe 1 at `rate` frames a second. */
 const setOutput = async (engine: string, output: number, kind: OutputKind, rate: "44" | "60") =>
-  expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output, kind, universes: [1], rate } })).toBe("Accepted");
 
 /** The time of the browser clock in milliseconds. In virtual time it moves only with `clock.advance`. */
 const browserTime = (page: Page): Promise<number> => page.evaluate(() => new Date().getTime());

@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { query, send, sent } from "../api";
 import { refuseInOrder } from "../commands";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
-import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, DRAWING, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, putInRegion, putTapTempo, selectFixture, showAttribute, showLayout, showMasters, SMALL_WINDOW, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, DRAWING, type Edge, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, type Layout, LAYOUTS, programmerOf, putInRegion, putTapTempo, selectFixture, showAttribute, showLayout, showMasters, SMALL_WINDOW, tempoOf, toggle, toolsOf, useLayout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions, fitted, settled } from "../settled";
 import type { Network } from "../ddp";
@@ -45,7 +45,7 @@ const SHOWS: Record<Layout, { shown: View[]; hidden: View[] }> = {
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
 async function levels(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -61,12 +61,6 @@ async function faderTo(fader: Locator, percent: number) {
   await fader.press("End");
   for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
 
 /** The edges of a view on the screen, in whole pixels. */
@@ -410,7 +404,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
 
     await expect(VIEWS.Execute(page)).toBeVisible();
     expect(await VIEWS.Visualizer(page).count(), "the desk has the Visualizer").toBe(1);
@@ -832,7 +826,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
 
     const bar = barOf(page);
     const plus = plusOf(page);
@@ -1051,7 +1045,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     expect((await query(OPENED)).show, "the show file with a layout as data and lists of views opens").toBe("Kept");
     await page.goto(`/?engine=ws://${OPENED}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(OPENED, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(OPENED, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
 
     const bar = barOf(page);
     const plus = plusOf(page);
@@ -1478,7 +1472,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
 
     // The line under the bar holds Arrange and Lock, and the bar holds no Lock. The line is on the screen, and the page does not scroll.
     const bar = barOf(page);
@@ -1962,7 +1956,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why });
 
     // Debug mode of the output on: the DMX values show the Mover at rest.
@@ -2281,7 +2275,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     const ENGINE = await openShow(written);
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     const output = (why: string, engine = ENGINE) => afterEngine(() => levels(engine), { message: why });
 
     // Debug mode of the output on: the DMX values show the Mover at rest.
@@ -2665,7 +2659,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     let file = show;
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
 
     // The field "Layout name" is gone. "Store layout" is in the line under the bar and not in the bar, and "+" is in the bar.
     const bar = barOf(page);
@@ -3350,7 +3344,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
   try {
     // The show file holds the output, because a new output is a change that Undo takes back (UNDO).
     const rig = JSON.parse(readFileSync(GARAGE, "utf8"));
-    rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
+    rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, rate: "60", universes: [1] }];
     const written = testInfo.outputPath("undo.bossylights");
     writeFileSync(written, JSON.stringify(rig));
     const ENGINE = await openShow(written);
@@ -4005,7 +3999,7 @@ for (const row of READ_ROWS) {
     try {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
-      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
       const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
 
       // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
@@ -4431,7 +4425,7 @@ const PARTS_ROWS: PartsRow[] = [
       const { address } = await network.plug("Second");
       // The desk finds the device and offers it in Output. It comes before the places are read.
       await expect(view.getByRole("radio", { name: `DDP ${address}`, exact: true })).toHaveCount(1);
-      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
       // The line of the second output is under the line of the first one: what comes with the first line must not move it.
       const lines = page.getByTestId("outputs").getByRole("listitem");
       await expect(lines).toHaveCount(2);
@@ -4961,7 +4955,7 @@ async function playMover(page: Page, engine: string, network: Network) {
   };
   await open();
   const device = await network.plug("Strip");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   expect(await send(engine, { SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } })).toBe("Accepted");
 
   // The operator records Cue stack 1 with the Mover at full. It plays: the output has 255 on the two dimmer channels of the Mover.

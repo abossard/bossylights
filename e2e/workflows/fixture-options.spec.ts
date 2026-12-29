@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { query, send, sent } from "../api";
 import { latePictures, recordCommands, sentBy } from "../commands";
-import { changes, expectShown, litOf, type Lit } from "../delta";
+import { changes, debugOf, expectShown, type Lit, litAt } from "../delta";
 import { barControls, programmerOf, setChannels, showFader, useLayout } from "../layout";
 import { showUniverse, test, type Level, type Rig } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
@@ -23,15 +23,9 @@ const WASH = 14;
 /** The free place of `rig` for the added dimmer, for example "1/100". */
 const placeOf = ({ free }: Rig) => `${free.universe}/${free.address}`;
 
-/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
-async function levels(engine: string, { universes }: Rig) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
-}
-
-/** What `levels` gives when the added dimmer is at `dimmer` and the dimmer of the head of the rig is at `head`, its coarse byte. The values of `rest` stay: with Blackout on, `rig.dark`. */
+/** What `litAt` gives when the added dimmer is at `dimmer` and the dimmer of the head of the rig is at `head`, its coarse byte. The values of `rest` stay: with Blackout on, `rig.dark`. */
 const levelsOf = (rig: Rig, dimmer: number, head: Level, rest = rig.rest) => ({
-  first: rig.universes.first,
+  first: rig.universes[0],
   full: true,
   lit: { ...rest, ...(dimmer > 0 ? { [placeOf(rig)]: dimmer } : {}), ...rig.head.under(head) } as Lit,
 });
@@ -40,16 +34,6 @@ const levelsOf = (rig: Rig, dimmer: number, head: Level, rest = rig.rest) => ({
 function dimmerIn(file: string, { free }: Rig) {
   const patch = JSON.parse(readFileSync(file, "utf8")).patch as Array<{ at: { universe: number; address: number }; options?: Record<string, boolean> }>;
   return patch.find(({ at }) => at.universe === free.universe && at.address === free.address);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
 }
 
 /** Programmer: select the fixture, then set its intensity to full. */
@@ -106,7 +90,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
 
     // The output of OUT-DDP, set before the item.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: rig.universes, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    const debug = await debugOf(page, to, OUTPUT);
 
     await useLayout(page, "Patch");
     // PATCH-ADD-GRID: select the free cell 1/100 and add the dimmer from the fixture library there, in its mode with one channel.
@@ -124,11 +108,11 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     // Programmer: the dimmer and the Mover at full. The Grand Master is at 100%: 255 on each of their dimmer channels.
     await full(page, DIMMER.model);
     await full(page, head.name);
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
 
     // The Grand Master at 50% scales the dimmer and the Mover to 128. The colour macro of the Mover stays at 5.
     await grandMaster(page, 50);
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 128, 128));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 128, 128));
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="${place}"]`)).toHaveAttribute("data-value", "128");
 
@@ -143,14 +127,14 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     await expect(exclude).toHaveAttribute("aria-pressed", "true");
 
     // The Grand Master at 50% does not scale the dimmer: 255 at 1/100. It still scales the Mover: 128 at 1/6 and 1/14.
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 128));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 128));
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(levelsOf(rig, 255, 128).lit).length);
     await expectShown(debug, { [place]: 255, ...head.under(128) });
 
     // The Grand Master at 0%: the Mover goes dark, and the dimmer stays at 255.
     await grandMaster(page, 0);
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 0));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 0));
     await expect(debug.locator(`[data-channel="${place}"]`)).toHaveAttribute("data-value", "255");
 
     // The engine saves the option into the show file. The desk opens a copy of that show file in a new engine.
@@ -160,7 +144,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugAgain = await debugOf(page, to);
+    const debugAgain = await debugOf(page, to, OUTPUT);
 
     // The options of the dimmer show the exclusion from the Grand Master.
     const kept = await optionsOf(page, free.address, DIMMER.model, free.universe);
@@ -170,7 +154,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     await full(page, DIMMER.model);
     await full(page, head.name);
     await grandMaster(page, 50);
-    await afterEngine(() => levels(AGAIN, rig)).toEqual(levelsOf(rig, 255, 128));
+    await afterEngine(() => litAt(AGAIN, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 128));
     await useLayout(page, "Outputs");
     await expectShown(debugAgain, { [place]: 255, ...head.under(128) });
   } finally {
@@ -194,7 +178,7 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: rig.universes, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    const debug = await debugOf(page, to, OUTPUT);
 
     await useLayout(page, "Patch");
     // PATCH-ADD-GRID: add the dimmer at 1/100.
@@ -210,15 +194,15 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
 
     await full(page, DIMMER.model);
     await full(page, head.name);
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
 
     // Without the option, Blackout sets all intensities to 0. The colour macro of the Mover stays at 5. A second tap releases it.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 0, 0, rig.dark));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 0, 0, rig.dark));
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout");
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
 
     // FIXT-NO-BLACKOUT: open the options of the dimmer. It is not excluded at first. Exclude it from Blackout.
     const options = await optionsOf(page, free.address, DIMMER.model, free.universe);
@@ -227,12 +211,12 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     await exclude.click();
     await expect(exclude).toHaveAttribute("aria-pressed", "true");
     await expect(options.getByRole("button", { name: "Exclude from Grand Master", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
 
     // Blackout on: 255 at 1/100, 0 at 1/6 and 1/14.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 0, rig.dark));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 0, rig.dark));
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(levelsOf(rig, 255, 0, rig.dark).lit).length);
     await expect(debug.locator(`[data-channel="${place}"]`)).toHaveAttribute("data-value", "255");
@@ -241,15 +225,15 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     // Blackout off: the Mover returns to 255.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout");
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
 
     // The Grand Master at 50% still scales the dimmer to 128. Blackout then keeps that 128 at the dimmer.
     await grandMaster(page, 50);
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 128, 128));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 128, 128));
     await blackout(page).click();
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 128, 0, rig.dark));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 128, 0, rig.dark));
     await blackout(page).click();
-    await afterEngine(() => levels(ENGINE, rig)).toEqual(levelsOf(rig, 128, 128));
+    await afterEngine(() => litAt(ENGINE, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 128, 128));
 
     // The engine saves the option. The desk opens a copy of that show file in a new engine.
     await afterFile(show, () => dimmerIn(show, rig)?.options?.exclude_blackout).toBe(true);
@@ -258,17 +242,17 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugAgain = await debugOf(page, to);
+    const debugAgain = await debugOf(page, to, OUTPUT);
 
     const kept = await optionsOf(page, free.address, DIMMER.model, free.universe);
     await expect(kept.getByRole("button", { name: "Exclude from Blackout", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await full(page, DIMMER.model);
     await full(page, head.name);
-    await afterEngine(() => levels(AGAIN, rig)).toEqual(levelsOf(rig, 255, 255));
+    await afterEngine(() => litAt(AGAIN, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 255));
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await afterEngine(() => levels(AGAIN, rig)).toEqual(levelsOf(rig, 255, 0, rig.dark));
+    await afterEngine(() => litAt(AGAIN, OUTPUT, rig.universes)).toEqual(levelsOf(rig, 255, 0, rig.dark));
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="${place}"]`)).toHaveAttribute("data-value", "255");
   } finally {
@@ -292,7 +276,7 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   try {
     const to = `127.0.0.1:${udp.address().port}`;
-    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     expect(await send(engine, { Patch: { name: GIG_BAR.model, ...GIG_BAR, at: { universe: 1, address: ADDRESS } } })).toHaveProperty("Patched");
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
@@ -377,7 +361,7 @@ test("exclude a fixture with LEDs and lasers from Blackout: Blackout keeps its L
 
 /** The debug mode of the output for FIXT-HOME: the dimmer, the Pan channel of the Mover at 1/1, its two dimmer channels, 1/21, and the number of channels of universe 1 that are not 0. */
 async function homes(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], pan: bytes[0], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -401,7 +385,7 @@ async function home(options: Locator, channel: string, value: number) {
 
 /** The debug mode of the output for FIXT-PAN-TILT-LIMITS: the coarse and the fine channel of Pan (1/1, 1/2) and of Tilt (1/3, 1/4) of the Mover, the dimmer, 1/21, and the number of channels of universe 1 that are not 0. */
 async function positions(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, pan: [bytes[0], bytes[1]], tilt: [bytes[2], bytes[3]], dimmer: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -415,7 +399,7 @@ async function limit(options: Locator, label: string, degrees: number) {
 
 /** The debug mode of the output for FIXT-DIMMER-CURVE: the dimmer, the two dimmer channels of the Mover, and the number of channels of universe 1 that are not 0. */
 async function curves(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], lit: bytes.filter((value) => value !== 0).length };
 }
 
@@ -488,8 +472,8 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(status).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to, OUTPUT);
 
     await useLayout(page, "Patch");
     // PATCH-ADD-GRID: add the dimmer at 1/100. At rest it sends 0.
@@ -727,7 +711,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
 
 /** The debug mode of the output for OPTIONS-LIVE: each channel of universe 1 that is not 0. */
 async function outputOf(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
+  const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, lit: Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : []))) };
 }
 
@@ -789,8 +773,8 @@ test("change the dimmer curve and the maximum intensity in the options of a fixt
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to, OUTPUT);
     // Each check below compares the output with the frame before the action and lists only the channels that the action changes (FRAME-DELTA).
     let frame = await frameOf(ENGINE);
 
@@ -888,7 +872,7 @@ test("press each option of the Mover one time, the first 3 of them while the pic
   const pictures = await latePictures(page, engine);
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const options = await optionsOf(page, 1, "Mover");
   const { fixture } = (await query(engine)).patch.find(({ name }) => name === "Mover")!;
   const type = (label: string, value: number) => async () => {
@@ -910,7 +894,7 @@ test("press each option of the Mover one time, the first 3 of them while the pic
   ];
   await recordCommands(page);
   const each = async (some: typeof uses) => {
-    for (const [hand, option] of some) expect.soft(await sentBy(page, hand), `${Object.keys(option)[0]} is one setting`).toEqual([{ SetOption: { fixture, option } }]);
+    for (const [hand, option] of some) expect.soft(await sentBy(page, hand), `${Object.keys(option)[0]} is one setting`).toEqual([{ SetOption: { fixtures: [fixture], option } }]);
   };
   pictures.hold();
   await each(uses.slice(0, 3));
@@ -924,7 +908,7 @@ test("press each option of the Mover one time, the first 3 of them while the pic
 
   /** Pan, Tilt and the 2 dimmers of the Mover. */
   const mover = async () => {
-    const { first, bytes } = await sent(engine, OUTPUT);
+    const { universes: [[first]], bytes } = await sent(engine, OUTPUT);
     return [1, 3, SPOT, WASH].map((channel) => bytes[channel - first]);
   };
   await afterEngine(mover, "Pan is at its home value").toEqual([128, expect.any(Number), 0, 0]);

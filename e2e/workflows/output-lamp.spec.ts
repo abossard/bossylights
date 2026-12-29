@@ -31,7 +31,7 @@ const levelsOf = (bytes: number[], first = 1) => ({ first, full: bytes.length >=
 
 /** The debug mode of the output `output` (Q50): the channels of universe 1 that it sent. */
 async function levels(engine: string, output: number) {
-  const { first, bytes } = await sent(engine, output);
+  const { universes: [[first]], bytes } = await sent(engine, output);
   return levelsOf(bytes, first);
 }
 
@@ -413,7 +413,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       }
 
       // The show has a second DMX USB Pro that was never plugged in. After its first frame fails, the line names both outputs, in the order of their numbers.
-      expect(await send(ENGINE, { SetOutput: { output: usbOutput + 1, kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      expect(await send(ENGINE, { SetOutput: { output: usbOutput + 1, kind: { DmxUsbPro: { adapter: 2 } }, universes: [1], rate: null } })).toBe("Accepted");
       for (const frame of ["first", "second"]) expect(await goOn(), `the DDP device keeps its values, ${frame} frame`).toEqual(AT_FULL);
       await settled(page);
       await expectFault(`${reconnects} · DMX USB Pro 2, not found`, "with two faults");
@@ -607,7 +607,7 @@ test.describe("Output Load with the engine clock held between frames", () => {
     show: async ({ show, network }, use) => {
       const device = await network.plug("LED Matrix line 1 at 30");
       const rig = JSON.parse(readFileSync(show, "utf8"));
-      rig.outputs = [{ id: second, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "30", universes: { first: 2, count: 1 } }];
+      rig.outputs = [{ id: second, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "30", universes: [2] }];
       writeFileSync(show, JSON.stringify(rig));
       await use(show);
     },

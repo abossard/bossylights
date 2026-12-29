@@ -77,8 +77,8 @@ export const test = base.extend<{ extra: object; devices: { strips: DdpDevice; u
   show: async ({ show, extra, devices }, use) => {
     const rig = { ...JSON.parse(readFileSync(show, "utf8")), ...extra };
     rig.outputs = [
-      { id: DDP_OUTPUT, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, rate: "60", universes: { first: 2, count: 4 } },
-      { id: USB_OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, rate: "44", universes: { first: 1, count: 1 } },
+      { id: DDP_OUTPUT, kind: { Ddp: { address: devices.strips.address, color: "Rgbw" } }, rate: "60", universes: [2, 3, 4, 5] },
+      { id: USB_OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, rate: "44", universes: [1] },
     ];
     writeFileSync(show, JSON.stringify(rig));
     await use(show);

@@ -40,7 +40,7 @@ const bodyOf = (code: string, name: string) => {
 
 /** The DMX values that output `output` of `engine` sends on universe 1: the 2 intensities of the Mover, its colour channels and its channel 21, and each channel that is not 0. */
 const universe1 = async (engine: string, output: number) => {
-  const { first, bytes } = await sent(engine, output);
+  const { universes: [[first]], bytes } = await sent(engine, output);
   const lit = Object.fromEntries(bytes.flatMap((value, at) => (value === 0 ? [] : [[`1/${at + 1}`, value]])));
   return { first, full: bytes.length >= 512, lit };
 };

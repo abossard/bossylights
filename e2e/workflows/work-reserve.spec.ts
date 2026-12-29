@@ -3,12 +3,12 @@ import { EventEmitter } from "node:events";
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import type { Value } from "../../ui/src/engine-api.ts";
-import { framePeriod, send, sent } from "../api";
+import { framePeriod, run, send } from "../api";
 import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { playAgain, playing } from "../cue-stacks";
-import { changes, expectShown, type Lit } from "../delta";
-import { barControls, inLayout, programmerOf, showAttribute, showFader, useLayout } from "../layout";
+import { changes, debugOf, expectShown, type Lit, litAt } from "../delta";
+import { barControls, inLayout, programmerOf, showAttribute, showFader, toggle, useLayout } from "../layout";
 import { afterEmitted, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -29,9 +29,6 @@ const CHAIN = 13;
 const LAST = 14;
 /** The cue stacks from the largest to the smallest: Cue stack 13 to Cue stack 2, then Cue stack 1 and Cue stack 14. */
 const LARGEST_FIRST = [...Array.from({ length: CHAIN - 1 }, (_, at) => CHAIN - at), 1, LAST];
-
-const litOf = (first: number, channels: number[]): Lit =>
-  Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : [])));
 
 /** The universes of the 4 lines of the LED Matrix. Each line has 80 pixels with 4 channels: red, green, blue and white. */
 const LINES = [2, 3, 4, 5];
@@ -101,9 +98,15 @@ const RECORDS = 9;
 
 /**
  * The 4 properties that no control in the desk sets: the zoom, and slot 2 of each of the 3 gobo wheels. The test sets them on the group Rig from the engine.
- * With the intensity, the colour and the position from the faders, the programmer holds 7 properties for each light of the full rig.
+ * With the intensity, the colour and the position from the faders, the programmer holds 7 properties for the full rig.
+ * No light of the garage rig has a zoom or a third gobo wheel, so the programmer holds these 2 for the group, and a light that comes into the group takes them.
  */
-const BEAM: Value[] = [{ Control: { control: 18, setting: { Amount: 32768 } } }, { Gobo: { wheel: 1, slot: 2 } }, { Gobo: { wheel: 2, slot: 2 } }, { Gobo: { wheel: 3, slot: 2 } }];
+const BEAM: Array<{ value: Value; lights: boolean }> = [
+  { value: { Control: { control: 18, setting: { Amount: 32768 } } }, lights: false },
+  { value: { Gobo: { wheel: 1, slot: 2 } }, lights: true },
+  { value: { Gobo: { wheel: 2, slot: 2 } }, lights: true },
+  { value: { Gobo: { wheel: 3, slot: 2 } }, lights: false },
+];
 
 /**
  * The channels that BEAM sets. Slot 1 of a gobo wheel is Open and slot 2 is Gobo 1, at the middle of its range: 11 on the static gobo wheel of the Mover at 1/9 (8 to 15),
@@ -114,26 +117,10 @@ const GOBOS: Lit = { "1/9": 11, "1/10": 12 };
 /** The channels when the full rig has full intensity, Blue 100%, pan and tilt 0° and BEAM. Pan and tilt 0° give 0 at the Mover and at the Ball. */
 const RECORDED: Lit = { ...stacksIn(3), ...GOBOS };
 
-/** The debug mode of the output (Q50): each channel from universe 1 on that is not 0, and whether the output sent all its universes. */
-async function litAt(engine: string) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === UNIVERSES * 512, lit: litOf(first, bytes) };
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
 /** After 1 frame period the output at `engine` sends all its universes. Gives the frame: each channel that is not 0. */
 async function frameOf(engine: string, clock: { advance: (ms: number) => Promise<void> }): Promise<Lit> {
   await clock.advance(await framePeriod(engine));
-  const { first, full, lit } = await litAt(engine);
+  const { first, full, lit } = await litAt(engine, OUTPUT, run(1, UNIVERSES));
   expect({ first, full }).toEqual({ first: 1, full: true });
   return lit;
 }
@@ -157,12 +144,6 @@ const alertOf = (page: Page) => page.getByRole("region", { name: "Execute", exac
 
 /** The toggle button "Cue stack options" of Execute (A 27). */
 const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Cue stack options", exact: true });
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
 
 /** Moves the fader `fader` to its end: 100%, or all its degrees. */
 async function full(fader: Locator) {
@@ -269,8 +250,8 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
 
   // The output to a fake DDP device, in debug mode: the universes 1 to 5. The output is at rest.
   const device = await network.plug("Strip");
-  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: UNIVERSES }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, device.address);
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: run(1, UNIVERSES), rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address, OUTPUT);
   await recording.mark();
   // Each check of the output compares it with the frame before the action and lists only the channels that the action changes (FRAME-DELTA).
   // `was` holds the channels that the programmer and the cue stacks set now, and `outputIs` gives the change from `was` to `to`.
@@ -379,7 +360,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await taken(page, answers, async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click());
   await outputIs(stacksIn(1));
 
-  // RECORD-ROOM: Record the full rig 9 times at the full room of the cue stacks. Each time the programmer holds 7 properties for each light: full intensity,
+  // RECORD-ROOM: Record the full rig 9 times at the full room of the cue stacks. Each time the programmer holds 7 properties for the rig: full intensity,
   // Blue 100% and pan and tilt 0° from the faders, and BEAM from the engine. Pan and tilt 0° because Record refuses a pan or a tilt that a fixture with no travel cannot show.
   // The engine refuses no value of the programmer and no Record. Each Record starts the next new cue stack, Cue stack 15 first,
   // and the output does not change: the new cue stack gives the values of the programmer.
@@ -392,7 +373,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
     await pressOn(page, answers, slider("Blue"), "End", 100);
     await showFader(page, "Pan");
     await pressOn(page, answers, slider("Pan"), "Home", 0);
-    for (const value of BEAM) expect(await send(ENGINE, { SetProperty: { target: { Group: { group: RIG } }, value } }), `${JSON.stringify(value)} before Record ${record}`).toMatchObject({ Grabbed: {} });
+    for (const { value, lights } of BEAM) expect(await send(ENGINE, { SetProperty: { target: { Group: { group: RIG } }, value } }), `${JSON.stringify(value)} before Record ${record}`).toEqual(lights ? { Grabbed: { grab: expect.anything() } } : "Accepted");
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await outputIs(RECORDED);
     await useLayout(page, "Programmer");
@@ -484,7 +465,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   const next = await reopen(copy);
   await page.goto(`/?engine=ws://${next.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  await debugOf(page, device.address);
+  await debugOf(page, device.address, OUTPUT);
   const rest = await frameOf(next.engine, next.clock);
   await execute(page);
   await expect(playing(page)).toHaveCount(0);

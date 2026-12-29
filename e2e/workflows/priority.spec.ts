@@ -2,9 +2,9 @@ import { expect } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
-import { litOf, type Lit } from "../delta";
-import { pressUndo, programmerOf, useLayout } from "../layout";
+import { send } from "../api";
+import { debugOf, expectLit, type Lit, litAt } from "../delta";
+import { pressUndo, programmerOf, toggle, useLayout } from "../layout";
 import { test, type Rig } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
 
@@ -24,22 +24,9 @@ const litsOf = ({ rest, head, dimmer }: Rig) => ({
   MOVER_HALF: { ...rest, ...head.half } as Lit,
 });
 
-/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
-async function litAt(engine: string, { universes }: Rig) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, rig: Rig, lit: Lit) {
-  await afterEngine(() => litAt(engine, rig)).toEqual({ first: rig.universes.first, full: true, lit });
+  await afterEngine(() => litAt(engine, OUTPUT, rig.universes)).toEqual({ first: rig.universes[0], full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -51,22 +38,6 @@ async function intensityTo(page: Page, percent: number) {
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
   await expect(intensity).toHaveAttribute("aria-valuenow", String(percent));
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
 }
 
 /** In the programmer, presses the button of each fixture of `fixtures`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
@@ -119,7 +90,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
 
     // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: rig.universes, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
+    const debug = await debugOf(page, to, OUTPUT);
     await expectOutput(ENGINE, debug, rig, REST);
 
     // Record the UV wash at 50%: Cue stack 1. It runs, and the output sends 128 at 1/27. Press its button to stop it: the output is at rest.
@@ -232,7 +203,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const debugAgain = await debugOf(page, to);
+    const debugAgain = await debugOf(page, to, OUTPUT);
     await expectOutput(AGAIN, debugAgain, rig, REST);
 
     // The options of each cue stack show its priority level from the show file: Cue stack 1 has High, and Cue stack 2 and Cue stack 3 keep the default Normal.

@@ -16,7 +16,7 @@ export type Channel = { name: string; universe: number; address: number };
 export type Rig = {
   t: number;
   fixtures: Array<{ name: string; channels: Channel[] }>;
-  outputs: Array<{ output: number; device: string; first: number; count: number; rate: number }>;
+  outputs: Array<{ output: number; device: string; universes: number[]; rate: number }>;
 };
 
 /** What a test recorded: each frame of its devices, and each mark of its rig in the order of their time. */
@@ -44,8 +44,8 @@ function placesIn(rig: Rig, fixture: string, channel: string): Place[] {
     .filter(({ name }) => name === channel)
     .flatMap(({ name, universe, address }) =>
       rig.outputs
-        .filter(({ first, count }) => universe >= first && universe < first + count)
-        .map(({ output, device, first, rate }) => ({ channel: name, address: `${universe}/${address}`, output, device, at: (universe - first) * 512 + address - 1, period: 1000 / rate })),
+        .filter(({ universes }) => universes.includes(universe))
+        .map(({ output, device, universes, rate }) => ({ channel: name, address: `${universe}/${address}`, output, device, at: universes.indexOf(universe) * 512 + address - 1, period: 1000 / rate })),
     );
 }
 

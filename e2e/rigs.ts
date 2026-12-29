@@ -1,6 +1,7 @@
 // The rigs of the workflow tests (THEATRE-RIG): the garage rig, and a theatre rig that is very different. A test with the tag @BOTH-RIGS runs one time on each:
 // the project `theatre` of `playwright.config.ts` runs it again. Such a test takes `rig` and gets each name, place and value of a fixture from it.
 // The values are written by hand from the fixture files. No value comes from the engine.
+import type { Panel } from "../ui/src/engine-api";
 import { copyFileSync, mkdirSync, symlinkSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Locator } from "@playwright/test";
@@ -34,7 +35,7 @@ export type Rig = {
   /** The show file of the rig. */
   file: string;
   /** The universes with fixtures that a test changes: the run of its output. */
-  universes: { first: number; count: number };
+  universes: number[];
   /** The output at rest. */
   rest: Lit;
   /** The output at rest with Blackout on. Blackout also closes each shutter that has a Closed range (`crates/rig/tests/library.rs`: a shutter follows Blackout). */
@@ -61,7 +62,7 @@ export const RIGS = {
   /** The garage rig (Q58). */
   garage: {
     file: GARAGE,
-    universes: { first: 1, count: 1 },
+    universes: [1],
     // The colour macro of the Mover.
     rest: { "1/21": 5 },
     dark: { "1/21": 5 },
@@ -102,7 +103,7 @@ export const RIGS = {
    */
   theatre: {
     file: "e2e/theatre.bossylights",
-    universes: { first: 2, count: 3 },
+    universes: [2, 3, 4],
     rest: {
       // Front spot: its shutter is open.
       "2/511": 32,
@@ -251,7 +252,7 @@ export type Walk = {
   file?: string;
   patch: Line[];
   groups: Record<string, string[]>;
-  outputs: Array<{ kind: "Ddp" | "DmxUsbPro"; first: number; count: number }>;
+  outputs: Array<{ kind: "Ddp" | "DmxUsbPro"; universes: number[] }>;
   parts: Array<"Light" | "Colour" | "Aim" | "Gobo" | "Many" | "Picture" | "Strobe">;
   /** The pairs of fixtures of the part Aim. */
   aims?: Array<[first: string, second: string]>;
@@ -278,7 +279,7 @@ export const WALKS: Record<string, Walk> = {
       { name: "Laser", chart: "loungeLaser", at: { universe: 1, address: 121 } },
     ],
     groups: {},
-    outputs: [{ kind: "DmxUsbPro", first: 1, count: 1 }],
+    outputs: [{ kind: "DmxUsbPro", universes: [1] }],
     parts: ["Light", "Aim", "Strobe"],
     aims: [["Wash 1", "Bar"]],
     strobes: [
@@ -294,7 +295,7 @@ export const WALKS: Record<string, Walk> = {
       { name: "Spot", chart: "tmh155", at: { universe: 1, address: 20 }, quantity: 2 },
     ],
     groups: { Heads: ["Moon 1", "Moon 2", "Spot 1", "Spot 2"] },
-    outputs: [{ kind: "DmxUsbPro", first: 1, count: 1 }],
+    outputs: [{ kind: "DmxUsbPro", universes: [1] }],
     parts: ["Light", "Colour", "Aim", "Strobe"],
     aims: [["Moon 1", "Spot 1"]],
     strobes: [{ fixture: "Spot 1", channel: 6, value: 243, of: "Shutter", fader: "Strobe slow to fast" }],
@@ -313,8 +314,8 @@ export const WALKS: Record<string, Walk> = {
     ],
     groups: { Front: ["Pack", "Aura 1", "Aura 2", "Strobe 1", "Strobe 2", "Flat 1", "Flat 2", "White", "Focus Spot", "Rivale"], Spots: ["Rivale", "Focus Spot"] },
     outputs: [
-      { kind: "DmxUsbPro", first: 1, count: 1 },
-      { kind: "DmxUsbPro", first: 2, count: 1 },
+      { kind: "DmxUsbPro", universes: [1] },
+      { kind: "DmxUsbPro", universes: [2] },
     ],
     parts: ["Light", "Colour", "Aim", "Gobo"],
     aims: [["Focus Spot", "Rivale"], ["Strobe 1", "Strobe 2"], ["Aura 1", "Strobe 1"]],
@@ -333,7 +334,7 @@ export const WALKS: Record<string, Walk> = {
       { name: "Beam 5R", chart: "beam5r", at: { universe: 1, address: 131 } },
     ],
     groups: { Front: ["Encore", "P-5", "Hex"], Spots: ["375Z", "Pointe", "Beam 5R"] },
-    outputs: [{ kind: "DmxUsbPro", first: 1, count: 1 }],
+    outputs: [{ kind: "DmxUsbPro", universes: [1] }],
     parts: ["Light"],
   },
   /** A live act with 2 DDP outputs. Only this rig has pictures with rows, pixels with a shared dimmer, a file with pixels and no layout, a colour macro over pixels, and a panel over the end of a universe. */
@@ -348,8 +349,8 @@ export const WALKS: Record<string, Walk> = {
     ],
     groups: { Matrices: ["Matrix 1", "Matrix 2"], Cores: ["Core 1", "Core 2"], Pixbars: ["Pixbar 1", "Pixbar 2"], Bars: ["Mega 1", "Mega 2"], Panels: ["Left", "Right"] },
     outputs: [
-      { kind: "Ddp", first: 1, count: 1 },
-      { kind: "Ddp", first: 2, count: 4 },
+      { kind: "Ddp", universes: [1] },
+      { kind: "Ddp", universes: [2, 3, 4, 5] },
     ],
     parts: ["Light", "Picture"],
   },
@@ -360,7 +361,7 @@ export const WALKS: Record<string, Walk> = {
       { name: "High", chart: "smallPar", at: { universe: 2, address: 1 }, quantity: 130 },
     ],
     groups: { All: LAMPS, Odd: LAMPS.filter((_, at) => at % 2 === 0), Even: LAMPS.filter((_, at) => at % 2 === 1) },
-    outputs: [{ kind: "Ddp", first: 1, count: 2 }],
+    outputs: [{ kind: "Ddp", universes: [1, 2] }],
     parts: ["Light", "Many"],
   },
   /** The theatre rig (`RIGS.theatre`) with its own show file. Border is in universe 5, which no output sends. */
@@ -374,7 +375,7 @@ export const WALKS: Record<string, Walk> = {
       { name: "Border", chart: "strip", at: { universe: 5, address: 1 } },
     ],
     groups: { House: ["Stalls"] },
-    outputs: [{ kind: "Ddp", ...RIGS.theatre.universes }],
+    outputs: [{ kind: "Ddp", universes: RIGS.theatre.universes }],
     parts: ["Light"],
   },
 };
@@ -407,7 +408,7 @@ export function expected({ patch, outputs }: Walk, held: Held, own: Record<strin
     const bytes = { rest, full: { ...rest, ...full }, red: { ...rest, ...full, ...red }, half: { ...rest, ...full, ...red, ...half }, dark: { ...rest, ...full, ...red, ...dark } };
     for (const [copy, name] of namesOf({ patch: [line] }).entries()) for (const [channel, value] of Object.entries({ ...bytes[states[name] ?? held], ...own[name] })) space[(at.universe - 1) * 512 + at.address - 1 + copy * size + Number(channel) - 1] = value;
   }
-  return outputs.map(({ first, count }) => space.slice((first - 1) * 512, (first - 1 + count) * 512));
+  return outputs.map(({ universes }) => universes.flatMap((universe) => space.slice((universe - 1) * 512, universe * 512)));
 }
 
 /** Puts a link to the fixture file of each chart into the new folder `folder`: the fixture library of the engine. */
@@ -419,11 +420,14 @@ export function linkLibrary(folder: string) {
   for (const file of files) symlinkSync(resolve("fixtures/qlcplus", file), join(folder, basename(file)));
 }
 
+/** The wiring of the charts: row by row from the top left, with no free channel. */
+export const ROW_BY_ROW: Panel["wiring"] = { corner: "TopLeft", wire: "Zigzag", along: "Rows", split: "Fill" };
+
 /** Patches `rig` in a new show, with its groups. */
 export async function patchWalk(engine: string, { patch, groups }: Walk) {
   for (const { name, chart, at, quantity = 1 } of patch) {
     const { type, panel }: Chart = CHARTS[chart];
-    const command = type === undefined ? { PatchPanel: { name, columns: panel[0], rows: panel[1], color: "Rgb" as const, at, quantity } } : { PatchMany: { name, maker: type[0], model: type[1], mode: type[2], at, quantity } };
+    const command = type === undefined ? { PatchPanel: { name, panel: { columns: panel[0], rows: panel[1], color: "Rgb" as const, wiring: ROW_BY_ROW }, at, quantity } } : { PatchMany: { name, maker: type[0], model: type[1], mode: type[2], at, quantity } };
     expect(await send(engine, command), `the desk patches ${name}`).toEqual({ Patched: { fixture: expect.any(Number) } });
   }
   const numbers = new Map((await query(engine)).patch.map(({ name, fixture }) => [name, fixture]));
@@ -456,7 +460,7 @@ export const test = base.extend<{ on: RigName; rig: Rig }>({
     await use(async (show) => {
       const last = engines.at(-1)!;
       if (rig.over.length > 0) expect(await send(last, { SetOtherEnd: { other_end: "Reveal" } })).toBe("Accepted");
-      for (const fixture of rig.over) expect(await send(last, { Unpatch: { fixture } })).toBe("Accepted");
+      for (const fixture of rig.over) expect(await send(last, { Unpatch: { fixtures: [fixture] } })).toBe("Accepted");
       const opened = await reopen(show);
       engines.push(opened.engine);
       return opened;

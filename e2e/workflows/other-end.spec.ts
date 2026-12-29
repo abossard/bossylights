@@ -1,9 +1,9 @@
 import { expect, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
-import { litOf, type Lit } from "../delta";
-import { programmerOf, useLayout } from "../layout";
+import { send } from "../api";
+import { debugOf, expectLit, type Lit, litAt } from "../delta";
+import { programmerOf, toggle, useLayout } from "../layout";
 import { test, type Rig } from "../rigs";
 import { afterEngine, afterFile } from "../settled";
 
@@ -23,22 +23,9 @@ const litsOf = ({ rest, head, dimmer, colour }: Rig) => ({
 
 type OtherEnd = "Reveal" | "Stay";
 
-/** The debug mode of the output (Q50): each channel of the universes of the rig that is not 0. */
-async function litAt(engine: string, { universes }: Rig) {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  return { first, full: bytes.length === universes.count * 512, lit: litOf(first, bytes) };
-}
-
-/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
-async function expectLit(debug: Locator, lit: Lit) {
-  await useLayout(debug.page(), "Outputs");
-  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-}
-
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, rig: Rig, lit: Lit) {
-  await afterEngine(() => litAt(engine, rig)).toEqual({ first: rig.universes.first, full: true, lit });
+  await afterEngine(() => litAt(engine, OUTPUT, rig.universes)).toEqual({ first: rig.universes[0], full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -50,22 +37,6 @@ async function expectSteady(engine: string, clock: Clock, debug: Locator, rig: R
   await expectOutput(engine, debug, rig, lit);
   await clock.advance(STEADY_MS);
   await expectOutput(engine, debug, rig, lit);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-/** Presses the toggle button `button` and checks that it is then `pressed`. */
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
 }
 
 /** The button of the cue stack `name` on the grid of Execute. Its name starts with the name of the cue stack. */
@@ -135,7 +106,7 @@ async function copyWhenSaved(path: string, other_end: OtherEnd, copy: string) {
 async function connect(page: Page, engine: string, device: string) {
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  return debugOf(page, device);
+  return debugOf(page, device, OUTPUT);
 }
 
 /**

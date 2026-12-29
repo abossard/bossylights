@@ -1,9 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { framePeriod, query, send, sent } from "../api";
+import { framePeriod, query, send } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
-import { changes, expectShown, type Lit } from "../delta";
+import { changes, debugOf, expectShown, type Lit, litAt as sentLit, litOf } from "../delta";
 import { recordBeatChase, stack } from "../cue-stacks";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
@@ -36,8 +36,6 @@ const CHASE = 1;
 const START_TEMPO = 124;
 
 /** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
-
 /** Red and Blue of the chase after `n` of `of` parts of its first beat: dark at the start, Red 255 at half a beat, Blue 255 at a whole beat. */
 function colourAfter(n: number, of: number) {
   const up = (255 * 2 * n) / of;
@@ -60,19 +58,9 @@ const nonZero = (lit: Lit): Lit => Object.fromEntries(Object.entries(lit).filter
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string): Promise<Lit> {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  expect({ first, full: bytes.length >= 512 }).toEqual({ first: 1, full: true });
-  return litOf(bytes);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
+  const { lit, ...whole } = await sentLit(engine, OUTPUT);
+  expect(whole).toEqual({ first: 1, full: true });
+  return lit;
 }
 
 /** The desk of a test: the page, its engine, the engine time, the frames that the output got, and its debug mode in the UI. */
@@ -174,8 +162,8 @@ async function playChase(desk: Desk, bpm: number, reads: Array<[number, number]>
     const colour = colourAfter(n, of);
     const why = `${n}/${of} of a beat after the start of the chase at ${bpm} beats a minute`;
     expect(run.length - 1, `the last frame is ${why}`).toBe(count);
-    expect(changes(rest, litOf(run[0].channels)), "the chase starts dark").toEqual({});
-    expect(changes(rest, litOf(run.at(-1)!.channels)), `the frame of ${why}`).toEqual(nonZero(strobe(colour)));
+    expect(changes(rest, litOf(1, run[0].channels)), "the chase starts dark").toEqual({});
+    expect(changes(rest, litOf(1, run.at(-1)!.channels)), `the frame of ${why}`).toEqual(nonZero(strobe(colour)));
     expect(changes(rest, await litAt(engine)), `the debug mode of the engine at ${why}`).toEqual(nonZero(strobe(colour)));
     await inLayout(page, "Outputs", () => expectShown(debug, strobe(colour)));
   }
@@ -214,8 +202,8 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running chase goe
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The Strobe is dark.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, to);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, to, OUTPUT);
   const desk: Desk = { page, engine, clock, output, debug };
   expect(await litAt(engine)).toEqual({ "1/21": 5 });
 
@@ -249,7 +237,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running chase goe
     await pressChase(desk, true);
     await toFrame(desk, first, span);
     const run = output().slice(first);
-    const got = changes(rest, litOf(run.at(-1)!.channels));
+    const got = changes(rest, litOf(1, run.at(-1)!.channels));
     // The same count of frames after the start of the chase as in the other cases, so each tempo gives its own colour.
     expect(run.length - 1, `the last frame is ${span} frames after the start`).toBe(span);
     const clamped = nonZero(strobe(colourAfter(span * end, 3600)));
@@ -275,7 +263,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running chase goe
   const run = output().slice(slow);
   expect(stepsOf(redOf(run, after - slow)), "Red goes up by twice the step in each frame at 60 beats a minute").toEqual(stepsAt(60));
   expect(stepsOf(redOf(run.slice(0, before - slow))), "the frames before the typing keep their step").toEqual(stepsAt(30));
-  expect(await litAt(engine), "the debug mode shows the last frame of the chase").toEqual(litOf(run.at(-1)!.channels));
+  expect(await litAt(engine), "the debug mode shows the last frame of the chase").toEqual(litOf(1, run.at(-1)!.channels));
   await pressChase(desk, false);
   await clock.advance(await framePeriod(engine));
 
@@ -289,7 +277,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running chase goe
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const opened: Desk = { page, engine: again.engine, clock: again.clock, output, debug: await debugOf(page, to) };
+  const opened: Desk = { page, engine: again.engine, clock: again.clock, output, debug: await debugOf(page, to, OUTPUT) };
 
   // The field Tempo shows 60 and not the start tempo, and the same chase gives the same output as before the save: Red 85 after a sixth of a beat, which takes 10 frames, then Red 255, then Red 170 and Blue 85.
   const { tempo: kept } = await tempoControls(opened);
@@ -334,7 +322,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running chase goe
   await page.goto(`/?engine=ws://${last.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const reopened: Desk = { page, engine: last.engine, clock: last.clock, output, debug: await debugOf(page, to) };
+  const reopened: Desk = { page, engine: last.engine, clock: last.clock, output, debug: await debugOf(page, to, OUTPUT) };
 
   // After the desk opens the file, the cell holds the Tap and shows 60, and the field shows 60. The same chase gives the same output as before the save.
   const { tempo: kept2 } = await tempoControls(reopened);

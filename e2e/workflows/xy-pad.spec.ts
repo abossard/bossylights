@@ -2,17 +2,18 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, lateBy, query, request, send, sent } from "../api";
+import { framePeriod, lateBy, query, request, run, send, sent } from "../api";
 import { expectPeaksOnBeats, timeOf } from "../checks";
 import { BLOCK_MS, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs, loudnessOf, pickInput } from "../click-track";
 import { latePictures, recordCommands, sentBy } from "../commands";
 import { addFxOf, changeFx, execute, faderTo, inOptions, playing, record, recordCue2, stack, toggle as pressStack } from "../cue-stacks";
 import { setTempo, STEPS, stepsRgbw, type Paint } from "../script-steps";
-import { changes, expectShown, type Lit } from "../delta";
+import { changes, debugOf, expectShown, type Lit, litAt as sentLit, litOf } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import { type Moment, writeFilm } from "../film";
-import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, programmerOf, pressUndo, showFader, showLayout, useLayout } from "../layout";
+import { averagesOf, barControls, cellControlsOf, expectStill, inLayout, pressUndo, programmerOf, showFader, showLayout, toggle, useLayout } from "../layout";
 import { linesOf, onlyLog, pressesOf } from "../session-log";
+import { ROW_BY_ROW } from "../rigs";
 import { afterEngine, afterFile, settled } from "../settled";
 import { expectSources, FX_ACTS, HOME_BELOW, pressChannel, REASON, type Source, starting, type Started } from "../why";
 
@@ -80,8 +81,6 @@ const AFTER_OPEN: Drag[] = [
 ];
 
 /** Each channel of the output that is not 0, with its universe and value, for example { "1/21": 5 }. */
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`${Math.floor(at / 512) + 1}/${(at % 512) + 1}`, value]] : [])));
-
 /** The channels of a pose, also the channels with 0. */
 const channelsOf = ({ mover, ball }: Pose): Lit => ({ ...Object.fromEntries(mover.map((value, at) => [`1/${1 + at}`, value])), ...Object.fromEntries(ball.map((value, at) => [`1/${31 + at}`, value])) });
 
@@ -90,24 +89,9 @@ const nonZero = (lit: Lit): Lit => Object.fromEntries(Object.entries(lit).filter
 
 /** The debug mode of the output (Q50): each channel of the output that is not 0. */
 async function litAt(engine: string): Promise<Lit> {
-  const { first, bytes } = await sent(engine, OUTPUT);
-  expect({ first, full: bytes.length >= 512 }).toEqual({ first: 1, full: true });
-  return litOf(bytes);
-}
-
-/** Turns on the debug mode of the DDP output to `to` in the output list. */
-async function debugOf(page: Page, to: string) {
-  await useLayout(page, "Outputs");
-  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
-  await line.getByRole("button", { name: "Debug" }).click();
-  const debug = line.getByTestId(`debug-${OUTPUT}`);
-  await expect(debug).toHaveCount(1);
-  return debug;
-}
-
-async function toggle(button: Locator, pressed: boolean) {
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
+  const { lit, ...whole } = await sentLit(engine, OUTPUT);
+  expect(whole).toEqual({ first: 1, full: true });
+  return lit;
 }
 
 /** The desk of a test: the page, its engine, the engine time, the debug mode in the UI, and the output at rest. */
@@ -249,8 +233,8 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
   await recordCommands(page);
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest: Pan and Tilt of the Mover and the Ball are 0.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-  const debug = await debugOf(page, to);
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: [1], rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, to, OUTPUT);
   await clock.advance(await framePeriod(engine));
   const rest = await litAt(engine);
   expect(rest).toEqual({ "1/21": 5 });
@@ -281,7 +265,7 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await recordCommands(page);
-  const opened: Desk = { page, engine: again.engine, clock: again.clock, debug: await debugOf(page, to), rest };
+  const opened: Desk = { page, engine: again.engine, clock: again.clock, debug: await debugOf(page, to, OUTPUT), rest };
 
   // After Open the output is at rest: the programmer holds no position. Each pad is in its cell, and the engine has the same controls.
   await opened.clock.advance(await framePeriod(opened.engine));
@@ -356,7 +340,7 @@ async function expectHalfway(desk: Pick<Desk, "engine" | "rest">, wanted: Lit, w
 async function deskWithBack(page: Page, engine: string, to: string, clock: Clock, fixtures = ["UV wash", "Mover", "Ball", "LED Matrix line 1"], universes = 2) {
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: universes }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: run(1, universes), rate: "60" } })).toBe("Accepted");
   await clock.advance(await framePeriod(engine));
   const rest = await litAt(engine);
   expect(rest).toEqual({ "1/21": 5 });
@@ -739,7 +723,7 @@ async function deskAtHalf(page: Page, engine: string, to: string, clock: Clock, 
   const { rest } = await deskWithBack(page, engine, to, clock, ["UV wash", "Mover", "Ball"]);
   await recordCommands(page);
   if (group === SPOT) await storeGroup(page, SPOT, ["Mover"]);
-  const desk: Desk = { page, engine, clock, rest, debug: await debugOf(page, to) };
+  const desk: Desk = { page, engine, clock, rest, debug: await debugOf(page, to, OUTPUT) };
   await setTempo(page);
   await putXyPad(page, group, 1, 1);
   await recordPosition(desk, group, toHalf(group), 1);
@@ -1848,7 +1832,7 @@ async function changeSetting(fx: Locator, label: Setting, value: string) {
 for (const group of [RGBW_GROUP, RGB_GROUP]) {
   test(`the operator changes each setting of a script on ${group.white ? "an RGBW group" : "an RGB group"}, and the output and the FX preview have the picture of the settings at each beat. Undo takes a change back, and another script drops only the settings of the script`, { tag: ["@FX-2D", "@FX-PREVIEW"] }, async ({ page, engine, network, clock, show }) => {
     const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
-    if (!group.white) expect(await send(engine, { PatchPanel: { name: group.name, columns: group.size[0], rows: group.size[1], color: "Rgb", at: { universe: 2, address: 321 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
+    if (!group.white) expect(await send(engine, { PatchPanel: { name: group.name, panel: { columns: group.size[0], rows: group.size[1], color: "Rgb", wiring: ROW_BY_ROW }, at: { universe: 2, address: 321 }, quantity: 1 } })).toEqual({ Patched: { fixture: expect.any(Number) } });
     await inOptions(page, 1, async (options) => void (await addScript(options, 1, 1, group.name)));
     const deskBeat = async () => (await query(engine)).state.clock.beat;
     // The FX starts just after the start of a bar of the desk, so its step 0 is at the first beat of a bar.
@@ -2152,7 +2136,7 @@ test("each script of the script folder runs from the desk: with the sound of the
   // In a run with the WLED simulator a second output sends the 4 lines to it. A line has 80 lights in a universe of 128.
   const universe = 128;
   const simulator = await wled(universe, ROWS);
-  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: { first: 2, count: ROWS }, rate: "60" } })).toBe("Accepted");
+  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: run(2, ROWS), rate: "60" } })).toBe("Accepted");
   await listInputs(engine, clock, [...INPUTS]);
   await inOptions(page, 1, async (options) => void (await addScript(options, 1)));
   await pickInput(page, "BlackHole 2ch");
@@ -2236,7 +2220,7 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
   const desk = await deskWithLines(page, engine, (await network.plug("Strip")).address, clock, show);
   // A line has 80 lights in a universe of 128.
   const simulator = await wled(128, ROWS);
-  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: { first: 2, count: ROWS }, rate: "60" } })).toBe("Accepted");
+  if (simulator) expect(await send(engine, { SetOutput: { output: 2, kind: { Ddp: { address: simulator.address, color: "Rgbw" } }, universes: run(2, ROWS), rate: "60" } })).toBe("Accepted");
 
   const COLOUR: Settings = NEW_SETTINGS;
   const BRIGHTNESS: Settings = { ...NEW_SETTINGS, Gives: "Brightness", Follow: "Columns" };
@@ -2272,7 +2256,7 @@ test("a cue has 3 scripts in layers, a colour, a brightness and a mask: at each 
     const lightNow = async (layers: Settings[]) => joinedOf(layers, Math.floor(await path.now()) % STEPS, Math.floor(await deskBeat()));
     const lines = async () => {
       const { bytes } = await sent(on.engine, OUTPUT);
-      expect(changes(on.rest, litOf(bytes.slice(0, 512))), "the Mover keeps the value of the cue").toEqual(MOVER_20);
+      expect(changes(on.rest, litOf(1, bytes.slice(0, 512))), "the Mover keeps the value of the cue").toEqual(MOVER_20);
       return bytes.slice(512, 512 * (1 + ROWS));
     };
     /** The output and the FX preview of each FX have the joined light of `layers` at the place `place` of the scripts. It gives the light of the lines. */
