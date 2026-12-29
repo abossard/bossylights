@@ -6,8 +6,8 @@ const T = "21:03:04.123";
 const at = (frame, text) => `${T} frame=${frame} ${text}`;
 
 // The wire shapes of ui/src/engine-api.ts, only the fields that the trace reads.
-const running = { universes: { first: 4, count: 1 }, rate: "30", status: "Running", counters: { accepted: 10, dropped: 0, failed: 0, off_beat: 0 } };
-const ddp = { Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 4, count: 1 } } };
+const running = { universes: [4], rate: "30", status: "Running", counters: { accepted: 10, dropped: 0, failed: 0, off_beat: 0 } };
+const ddp = { Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: [4] } };
 const pixel = { fixture: 3, name: "Pixel", maker: "", model: "", mode: "", universe: 4, address: 1, channels: 3 };
 const red = { stack: 13, name: "Red", step: { target: { Fixture: { fixture: 3 } }, values: { intensity: 65535 } } };
 const play = { play: { slot: 0, generation: 2 }, stack: 13, priority: "Normal", waits: false, start: 0 };
@@ -92,12 +92,12 @@ const lineCases = [
   ["G", picture(), changed((m) => { m.groups = [{ name: "Front", members: [] }, { name: "Back", members: [] }]; }), ['groups 2 names="Front","Back"']],
   ["G, the same", picture((m) => { m.groups = [{ name: "Front", members: [] }]; }), changed((m) => { m.groups = [{ name: "Front", members: [] }]; }), []],
   ["F", picture(), changed((m) => { m.show = { LeftAlone: { why: { Broken: { line: 3, column: 9 } } } }; }), ["show LeftAlone(why=Broken(line=3,column=9))"]],
-  ["O1", picture(), changed((m) => { m.project.outputs[12] = ddp; }), ["output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4+1"]],
+  ["O1", picture(), changed((m) => { m.project.outputs[12] = ddp; }), ["output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4"]],
   ["O2", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed(), ["output 13 gone"]],
   ["O2, still in the state", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.state.outputs[12] = running; }), ["output 13 gone"]],
-  ["O2, only in the project", picture((m) => { m.project.outputs[12] = { Attached: { universes: { first: 2, count: 1 } } }; }), changed(), ["output 13 gone"]],
-  ["O1, attached", picture(), changed((m) => { m.project.outputs[12] = { Attached: { universes: { first: 2, count: 1 } } }; }), ["output 13 added kind=Attached universes=2+1"]],
-  ["O4", picture((m) => { m.project.outputs[12] = ddp; }), changed((m) => { m.project.outputs[12] = { Kind: { kind: { DmxUsbPro: { adapter: 0 } }, universes: { first: 1, count: 1 } } }; }), ["output 13 set kind=DmxUsbPro(adapter=0) universes=1+1"]],
+  ["O2, only in the project", picture((m) => { m.project.outputs[12] = { Attached: { universes: [2] } }; }), changed(), ["output 13 gone"]],
+  ["O1, attached", picture(), changed((m) => { m.project.outputs[12] = { Attached: { universes: [2] } }; }), ["output 13 added kind=Attached universes=2"]],
+  ["O4", picture((m) => { m.project.outputs[12] = ddp; }), changed((m) => { m.project.outputs[12] = { Kind: { kind: { DmxUsbPro: { adapter: 0 } }, universes: [1] } }; }), ["output 13 set kind=DmxUsbPro(adapter=0) universes=1"]],
   ["O3, appears", picture((m) => { m.project.outputs[12] = ddp; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), ["output 13 status=Running rate=30 accepted=10 dropped=0 failed=0"]],
   ["O3, status", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = running; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 2 } }, counters: { ...running.counters, failed: 2 } }; }), ["output 13 status=Reconnecting(failures=2) rate=30 accepted=10 dropped=0 failed=2"]],
   ["O3, more failures", picture((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 2 } } }; }), changed((m) => { m.project.outputs[12] = ddp; m.state.outputs[12] = { ...running, status: { Reconnecting: { failures: 3 } } }; }), []],
@@ -127,7 +127,7 @@ const lineCases = [
     'look 13 saved name="Red"',
     'groups 1 names="Front"',
     "show Kept",
-    "output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4+1",
+    "output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4",
     "held u4 1=255",
     "light 3 intensity=1 colour=-",
   ]],
@@ -155,7 +155,7 @@ test("row S: a picture lists what is already there", () => {
     'patch 3 added name="Pixel" at=u4/1',
     'look 13 saved name="Red"',
     "show None",
-    "output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4+1",
+    "output 13 added kind=Ddp(address=127.0.0.1:4048,color=Rgb) universes=4",
     "output 13 status=Running rate=30 accepted=10 dropped=0 failed=0",
     "held u2 2=7",
     "light 3 intensity=1 colour=-",

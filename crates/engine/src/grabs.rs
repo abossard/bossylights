@@ -340,7 +340,10 @@ impl Grabs {
     /// group takes each value that the hand holds for the group.
     pub(crate) fn news(&self, before: &Patch, now: &Patch) -> News {
         let mut news = News::default();
-        for (group, runs) in now.joining(before) {
+        let of_group = |grab: &Grab| grab.group.is_some();
+        let holds_a_group = !self.groups.is_empty() || self.entries.iter().flatten().any(of_group);
+        let joining = holds_a_group.then(|| now.joining(before));
+        for (group, runs) in joining.into_iter().flatten() {
             let is_group = |of: Text| now.group_after(before, of) == Some(group);
             let mut given = Vec::new();
             let mut give = |value: Value, palette: Option<u16>, from| {

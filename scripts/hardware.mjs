@@ -52,14 +52,17 @@ export function startStep(seen) {
 
 /** Output 1 as the checks set it when there is none: adapter 1, universe 1, the default rate. */
 export const SET_OUTPUT = {
-  SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 1, count: 1 }, rate: null },
+  SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: null },
 };
 
 /** Output 1 of the picture's `project` for a check: refused, used as it is, or set first. */
 export function outputPlan(project) {
   const output = project.outputs[0] ?? null;
   if (output === null) return { universe: 1, set: SET_OUTPUT };
-  if (output.Kind?.kind.DmxUsbPro?.adapter === 1) return { universe: output.Kind.universes.first, set: null };
+  if (output.Kind?.kind.DmxUsbPro?.adapter === 1) {
+    const [universe] = output.Kind.universes;
+    return universe === undefined ? { universe: 1, set: SET_OUTPUT } : { universe, set: null };
+  }
   return { refusal: `Output 1 is used by ${outputName(output)}. This check needs output 1 free, or on DMX USB Pro adapter 1` };
 }
 
@@ -278,7 +281,7 @@ export function lightStep(state, event) {
   const to = (name, code, effects) => ({ state: { ...state, name, code }, effects });
   const unpatch = (code, say) => to("unpatching", code, [
     ...(say ? [{ say }] : []),
-    { send: { Unpatch: { fixture: state.fixture } }, as: "unpatch" },
+    { send: { Unpatch: { fixtures: [state.fixture] } }, as: "unpatch" },
   ]);
   const end = (code, say) => to("end", code, [{ say }]);
   const same = { state, effects: [] };
@@ -296,7 +299,7 @@ export function lightStep(state, event) {
         if (state.name === "stopping") {
           return {
             state: { ...next, name: "unpatching", code: 1 },
-            effects: [{ send: { Unpatch: { fixture: event.fixture } }, as: "unpatch" }],
+            effects: [{ send: { Unpatch: { fixtures: [event.fixture] } }, as: "unpatch" }],
           };
         }
         return {

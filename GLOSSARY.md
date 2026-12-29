@@ -380,7 +380,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tap tempo | Press Tap on each beat to set the tempo. The desk takes the average of the last 8 taps. After a pause of more than 2 seconds, or a tap that is clearly a new tempo, it starts again. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with the Time unit Beats and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
-| Test channels | Light on the channels of 1 output, with no fixture and no universe. While a test is on, the output sends the test and not the light of the show. Blackout takes a test to 0. The Grand Master does not change it. Release all ends each test. | none |
+| Test channels | Values for the channels of 1 output, with no fixture and no universe. While a test is on, the output sends the test and not the light of the show. Blackout takes a test to 0. The Grand Master does not change it. Release all ends each test. | none |
 | The desk alone | In Doctor, the checks that the desk decides from your normal work, with no step and no question. | none |
 | The desk found | In Doctor, each fault that the desk found alone, for example 2 of 10 presses came late. | none |
 | The last 60 s | In Why, the graph of the byte of the channel at the output in the last 60 s, from 0 at the bottom to 255 at the top, with now at the right. Each part of 250 ms shows its lowest and its highest value, so a strobe shows as an area. The graph has its past at the first press on the channel. | none |

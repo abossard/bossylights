@@ -31,7 +31,7 @@ export const shownOf = (engine: Engine, selection: Selection): Patched | undefin
 /** The first selected fixture, when the patch has it. */
 export const firstOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.fixtures[0]);
 
-/** Why a control is off while no fixture and no group is selected. A group takes light before it has a fixture. */
+/** Why a control is off while no fixture and no group is selected. A group gets values before it has a fixture. */
 export const UNSELECTED = "Select a fixture or a group";
 export const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined && selection.group === null ? UNSELECTED : undefined);
 /** The fixture whose channels the view Channels shows: the first one, because a channel number means another channel in another mode (decisions/layout.md). */

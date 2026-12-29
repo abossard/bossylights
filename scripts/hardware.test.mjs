@@ -54,17 +54,18 @@ for (const [reply, why] of setCases) {
   test(`SetOutput answered ${JSON.stringify(reply)}`, () => assert.equal(setReply(reply), why));
 }
 
-const usbPro = (adapter, first) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: { first, count: 1 } } });
-const ddp = { Kind: { kind: { Ddp: { address: "10.0.0.5:4048", color: "Rgb" } }, universes: { first: 1, count: 2 } } };
+const usbPro = (adapter, ...universes) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes } });
+const ddp = { Kind: { kind: { Ddp: { address: "10.0.0.5:4048", color: "Rgb" } }, universes: [1, 2] } };
 
 // Rows of docs/history/process/plans/505.md, part 2, first steps: [row, output 1 of the project, plan]
 const outputCases = [
   ["no output 1", null, { universe: 1, set: SET_OUTPUT }],
   ["adapter 1, universe 1", usbPro(1, 1), { universe: 1, set: null }],
+  ["adapter 1, no universe", usbPro(1), { universe: 1, set: SET_OUTPUT }],
   ["adapter 1, universe 2", usbPro(1, 2), { universe: 2, set: null }],
   ["adapter 2", usbPro(2, 1), { refusal: /^Output 1 is used by DMX USB Pro adapter 2\./ }],
   ["DDP", ddp, { refusal: /^Output 1 is used by DDP to 10\.0\.0\.5:4048\./ }],
-  ["attached by hand", { Attached: { universes: { first: 1, count: 1 } } }, { refusal: /a device attached by hand/ }],
+  ["attached by hand", { Attached: { universes: [1] } }, { refusal: /a device attached by hand/ }],
 ];
 for (const [row, output, want] of outputCases) {
   test(`output 1: ${row}`, () => {
@@ -76,7 +77,7 @@ for (const [row, output, want] of outputCases) {
 
 test("output 1 set by a check: adapter 1, universe 1, the default rate", () =>
   assert.deepEqual(SET_OUTPUT, {
-    SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 1, count: 1 }, rate: null },
+    SetOutput: { output: 1, kind: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: null },
   }));
 
 const counted = (accepted, dropped, failed) => ({ accepted, dropped, failed, off_beat: 0 });
@@ -349,7 +350,7 @@ const EVENTS = {
   broken: { type: "broken", why: "Blackout went on: the light cannot answer" },
   closed: { type: "closed" },
 };
-const unpatchIt = { send: { Unpatch: { fixture: 4 } }, as: "unpatch" };
+const unpatchIt = { send: { Unpatch: { fixtures: [4] } }, as: "unpatch" };
 const [setIntensity, setColour] = holds(4, plan);
 // [state, event, next state, effects]
 const rows = [

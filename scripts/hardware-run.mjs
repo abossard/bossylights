@@ -206,7 +206,7 @@ async function light(engine) {
   const left = leftOver(engine.picture.patch);
   if (left !== null) {
     console.log(`Fixture ${left} was left by an earlier check: it is removed first.`);
-    const why = leftOverReply(left, await engine.send({ Unpatch: { fixture: left } }));
+    const why = leftOverReply(left, await engine.send({ Unpatch: { fixtures: [left] } }));
     if (why) stop(why);
   }
   const library = await engine.until((picture) => libraryStep(picture.library));

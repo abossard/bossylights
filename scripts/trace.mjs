@@ -110,10 +110,10 @@ function outputs(a, b) {
   for (let slot = 0; slot < Math.max(a.project.length, b.project.length, a.outputs.length, b.outputs.length); slot++) {
     const n = slot + 1;
     const [p0, p1, s0, s1] = [a.project[slot] ?? null, b.project[slot] ?? null, a.outputs[slot] ?? null, b.outputs[slot] ?? null];
-    const { first, count } = p1 ? covers(p1) : {};
-    if (!p0 && p1) lines.push(`output ${n} added kind=${kind(p1)} universes=${first}+${count}`);
+    const universes = p1 ? covers(p1).join(",") : "";
+    if (!p0 && p1) lines.push(`output ${n} added kind=${kind(p1)} universes=${universes}`);
     if (p0 && !p1) lines.push(`output ${n} gone`);
-    if (p0 && p1 && !same(p0, p1)) lines.push(`output ${n} set kind=${kind(p1)} universes=${first}+${count}`);
+    if (p0 && p1 && !same(p0, p1)) lines.push(`output ${n} set kind=${kind(p1)} universes=${universes}`);
     if (s1 && (!s0 || named(s0.status) !== named(s1.status) || s0.rate !== s1.rate)) lines.push(`output ${n} status=${word(s1.status)} rate=${s1.rate} ${counters(s1)}`);
     if (s0 && !s1 && p1) lines.push(`output ${n} status=none`);
   }

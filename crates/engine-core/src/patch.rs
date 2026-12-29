@@ -9,11 +9,9 @@
 
 use crate::api::Items;
 use crate::{ChannelNumbers, Color, Controls, Property, Refusal, Rgb, Text, Value};
-use core::fmt;
 use core::num::NonZeroU16;
 use core::time::Duration;
-use serde::de::{Deserializer, Error, SeqAccess, Visitor};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// What a light command names: one light, every light of a fixture, every member of a
 /// group, or every member of a list. Counted from 1, as a client sends them. Not checked yet.
@@ -62,13 +60,16 @@ pub enum Member {
     Fixture { fixture: u16 },
 }
 
+impl Default for Member {
+    fn default() -> Self {
+        Self::Light { light: 0 }
+    }
+}
+
 /// The members of a group in their order, in place: at most [`Members::MOST`]. A client
 /// sends them as a list; a longer one is not a command.
-#[derive(Clone, Copy)]
-pub struct Members {
-    len: u16,
-    members: [Member; Members::MOST],
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Members(Items<Member, { Members::MOST }>);
 
 impl Members {
     /// The most members of one group: 512. A member that is a fixture counts once,
@@ -83,47 +84,17 @@ impl Members {
 
     /// `None` when there are more than [`Members::MOST`].
     pub fn new(members: &[Member]) -> Option<Self> {
-        let mut all = [Member::Light { light: 0 }; Self::MOST];
-        all.get_mut(..members.len())?.copy_from_slice(members);
-        Some(Self {
-            len: u16::try_from(members.len()).ok()?,
-            members: all,
-        })
+        Items::new(members).map(Self)
     }
 
     pub fn as_slice(&self) -> &[Member] {
-        self.members
-            .get(..usize::from(self.len))
-            .unwrap_or_default()
-    }
-}
-
-impl PartialEq for Members {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
-    }
-}
-
-impl Eq for Members {}
-
-impl fmt::Debug for Members {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.as_slice(), f)
-    }
-}
-
-impl Serialize for Members {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.as_slice().serialize(serializer)
+        self.0.as_slice()
     }
 }
 
 impl<'de> Deserialize<'de> for Members {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match MemberList::deserialize(deserializer)? {
-            MemberList::Fits(members) => Ok(members),
-            MemberList::TooMany => Err(D::Error::invalid_length(Members::MOST + 1, &List)),
-        }
+        Items::deserialize(deserializer)?.whole().map(Self)
     }
 }
 
@@ -152,32 +123,13 @@ impl MemberList {
     }
 }
 
-/// Reads a list of members, all of it, past [`Members::MOST`] too.
-struct List;
-
-impl<'de> Visitor<'de> for List {
-    type Value = MemberList;
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "a list of at most {} members", Members::MOST)
-    }
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<MemberList, A::Error> {
-        let mut members = Members::new(&[]).ok_or_else(|| A::Error::custom("empty"))?;
-        while let Some(member) = seq.next_element::<Member>()? {
-            let Some(slot) = members.members.get_mut(usize::from(members.len)) else {
-                // the rest is read too: a list of the right shape is refused at set group
-                while seq.next_element::<Member>()?.is_some() {}
-                return Ok(MemberList::TooMany);
-            };
-            *slot = member;
-            members.len += 1;
-        }
-        Ok(MemberList::Fits(members))
-    }
-}
-
 impl<'de> Deserialize<'de> for MemberList {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_seq(List)
+        let members = Items::deserialize(deserializer)?;
+        Ok(match members.too_many() {
+            true => Self::TooMany,
+            false => Self::Fits(Members(members)),
+        })
     }
 }
 
