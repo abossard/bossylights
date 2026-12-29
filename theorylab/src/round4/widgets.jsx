@@ -4,7 +4,9 @@ import { Actions } from "./parts.jsx";
 import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
 import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, UndoRedo } from "./Dock.jsx";
-import { Connections, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
+import { Doctor } from "./Doctor.jsx";
+import { Load, OutputRates, SessionLog } from "./Engine.jsx";
+import { Connections, Controller, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
 import { ButtonSettings } from "./Button.jsx";
 import { Page, playActions } from "./page.jsx";
 import { Details, DmxMap, Library, patchActions } from "./Patch.jsx";
@@ -33,6 +35,7 @@ export const WIDGETS = {
   preview: { name: "Preview", view: Preview, least: [2, 1.5] },
   running: { name: "Running", view: Running, least: [2, 1], actions: playActions },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], actions: deviceActions },
+  controller: { name: "Controller", view: Controller, least: [3, 3], actions: deviceActions },
   connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
@@ -40,6 +43,10 @@ export const WIDGETS = {
   timeline: { name: "Timeline", view: Timeline, least: [5, 1.5], actions: songActions },
   phases: { name: "Phases", view: Phases, least: [2, 2.5], actions: songActions },
   songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], actions: songActions },
+  doctor: { name: "Doctor", view: Doctor, least: [2, 1] },
+  load: { name: "Load", view: Load, least: [2, 1.5] },
+  rates: { name: "Output rates", view: OutputRates, least: [2, 1] },
+  log: { name: "Session log", view: SessionLog, least: [2, 1.5] },
   changes: { name: "Changes", view: Changes, least: [2.5, 2] },
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 2], actions: stageActions },
   stage: { name: "Stage", view: Stage, least: [3, 2], actions: stageActions, hand: true },

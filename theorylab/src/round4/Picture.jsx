@@ -2,6 +2,7 @@
 import { createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount } from "solid-js";
 import { goboSrc, ready } from "./beam.js";
 import { drawLight } from "./drawLight.js";
+import { spend } from "./load.js";
 import { lightFor } from "./parts.jsx";
 import { clock, s, show } from "./store.js";
 
@@ -9,7 +10,7 @@ import { clock, s, show } from "./store.js";
 const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos])));
 // 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time, for as long as this frame has time.
 const live = new Set(), once = new Set(); let raf = 0, count = 0;
-const loop = (now) => { raf = 0; count++; if (count % 2) for (const draw of live) draw(now); for (const draw of once) { if (performance.now() - now > 8) break; once.delete(draw); draw(now); } if (live.size || once.size) raf = requestAnimationFrame(loop); };
+const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Small pictures", () => { if (count % 2) for (const draw of live) draw(now); for (const draw of once) { if (performance.now() - now > 8) break; once.delete(draw); draw(now); } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
 const wake = () => { raf ||= requestAnimationFrame(loop); };
 /** A canvas that draws itself: `draw(context, width, height, moves, scale)`, again when `key()` changes, and all the time while `moves()`. */
 export function Canvas(p) {
@@ -35,5 +36,5 @@ export function Picture(p) {
   return <Canvas class={p.class} moves={p.moves} key={() => [text(), rig(), late(), p.low]} draw={draw} />;
 }
 /** The signs of the controls, as lines in a box of 24 x 24. */
-const SIGNS = { fader: "M12 3v18M7 9h10v4H7z", master: "M6 3v18M12 3v18M18 3v18M3 14h6M9 7h6M15 11h6", position: "M4 4h16v16H4zM12 4v16M4 12h16", tempo: "M8 3h8l3 18H5zM12 16l5-9", go: "M10 5l9 7-9 7zM4 5v14", speed: "M4 6l7 6-7 6zM12 6l7 6-7 6z" };
+const SIGNS = { layout: "M3 4h18v16H3zM9 4v16M9 12h12", fixture: "M8 3h8v4H8zM9 9h6l2 8H7zM12 20v2M7 20l-1 2M17 20l1 2", Blackout: "M12 4a8 8 0 1 0 .01 0M6.5 6.5l11 11", "Stop all": "M6 6h12v12H6z", Go: "M7 5l11 7-11 7z", Tap: "M8 3h8l3 18H5zM12 16l5-9", "Next page": "M5 12h13M13 6l6 6-6 6", "Previous page": "M19 12H6M11 6l-6 6 6 6", "Grand Master": "M12 3v18M7 9h10v4H7z", fader: "M12 3v18M7 9h10v4H7z", master: "M6 3v18M12 3v18M18 3v18M3 14h6M9 7h6M15 11h6", position: "M4 4h16v16H4zM12 4v16M4 12h16", tempo: "M8 3h8l3 18H5zM12 16l5-9", go: "M10 5l9 7-9 7zM4 5v14", speed: "M4 6l7 6-7 6zM12 6l7 6-7 6z" };
 export const Sign = (p) => <svg class="b-sign" viewBox="0 0 24 24" aria-hidden="true"><path d={SIGNS[p.of]} /></svg>;

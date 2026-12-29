@@ -4,10 +4,10 @@ import "./song.css";
 import { Choice, Edit, First, lookOf, paint, View } from "./parts.jsx";
 import { css, stripes } from "./model.js";
 import { Picture } from "./Picture.jsx";
-import { holdThing, target, useTarget } from "./things.js";
-import { onScreen, plays, pressOf, s, set, show, stackNow, stackOf, thing, use } from "./store.js";
+import { dragThing, heldOver as over, target, useTarget } from "./things.js";
+import { onScreen, plays, s, set, show, stackNow, stackOf, thing, use } from "./store.js";
 import { barOf, barsOf, barStep, borderAt, clockOf, follow, found, LABELS, lines, loud, movedCue, phasesOf, placeOf, readPlace, stepAt, timeOf, WHOLE, withBorder } from "./songs.js";
-import { addCue, addTo, asAll, at, bare, before, copyOn, cues, deckSong, dropCue, editCue, fillPhases, isOwn, isWhole, labelPhase, letGo, long, moveBorder, nextFor, now, openSong, p, perform, phaseList, phases, phasesFor, planCue, planLabel, play, record, removePhase, ROWS, seek, selCue, selLabel, selPhase, setP, shiftCue, showsOf, slide, song, splitPhase, stacksOf, takeOut, whole, zoom } from "./song-store.js";
+import { addCue, addTo, asAll, at, bare, before, copyOn, cues, deckSong, dropCue, editCue, fillPhases, isOwn, isWhole, labelPhase, long, moveBorder, nextFor, now, openSong, p, perform, phaseList, phases, phasesFor, planCue, planLabel, play, record, removePhase, ROWS, seek, selCue, selLabel, selPhase, setP, shiftCue, showsOf, slide, song, splitPhase, stacksOf, takeOut, whole, zoom } from "./song-store.js";
 
 const percent = (x) => `${x * 100}%`;
 /** The phases of a song as 1 line of tones: the drop is the brightest. */
@@ -26,15 +26,7 @@ export function Songs() {
 
 // ---- the thing in the hand: it comes from the Library, from the page or from a phase
 const thingOf = (id) => ({ kind: "stack", id, name: stackOf(id).name });
-/** A drag that starts at a press `e` takes the cue stack in the hand. */
-function takes(e, id, first) { const move = (m) => { if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 8) return; end(); if (s.held) return; first?.(); holdThing(thingOf(id), true, [m.clientX, m.clientY]); }, end = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); }; addEventListener("pointermove", move); addEventListener("pointerup", end); }
-/** A drag of a button of the page. A press without a drag plays the button, as always. */
-addEventListener("pointerdown", (e) => {
-  const cell = e.target.closest?.("[data-cell][data-set]"), c = cell && show.pages[s.page].cells[cell.dataset.cell]; if (!c?.stack || c.control || e.button || s.editing || s.record || s.held || s.lift !== null || pressOf(c) === "Fader" || !(onScreen("timeline") || onScreen("phases"))) return;
-  const was = s.play[c.stack] && { ...s.play[c.stack] }; takes(e, c.stack, () => letGo(c.stack, was));
-}, true);
-/** What the hand does over this target now, or null. */
-const over = (to) => (s.held?.how === "thing" && s.held.to === to ? s.held : null);
+const KINDS = ["stack", "palette", "fx", "group"]; // what the timeline and the phases take
 /** The light of a cue stack as a small picture. It moves while the cue stack plays. */
 const Small = (q) => { const x = () => stackOf(q.of); return <Picture cues={() => x()?.cues ?? []} cue={() => (q.moves() ? plays(q.of)?.cue : undefined)} moves={q.moves} low={q.low} />; };
 
@@ -84,7 +76,7 @@ export function Timeline() {
   const grab = (e, c, part) => { if (e.button || c.live) return; e.stopPropagation(); setP("sel", { kind: "cue", id: c.id }); pull(e, (m) => setDrag({ kind: "cue", id: c.id, to: movedCue(song(), c, part, by(m, e), m.shiftKey ? 1 : 4), beats: m.shiftKey ? 1 : 4, by: by(m, e), part }), (d) => shiftCue(c, d.part, d.by, d.beats)); };
   const bar = (t) => placeOf(song(), t).replace(/\.1$/, ""), tip = () => { const d = drag(); if (!d) return null; if (d.kind === "border") return [d.t, `Bar ${bar(d.t)}, was ${bar(phaseList()[d.i][0])}`]; const c = { ...selCue(), ...d.to }; return d.part === "end" ? [c.to, barsOf(song(), c.to - c.at)] : [c.at, `Bar ${bar(c.at)}`]; };
   const phase = () => phases()[now()], ghost = () => { const h = over("timeline"); return h?.spot?.t !== undefined && h.plan?.at !== undefined ? { ...h.plan, name: h.thing.name } : null; };
-  onMount(() => onCleanup(target("timeline", { next: () => ({ t: p.t }), plan: (x, to) => (to.label ? planLabel(x, to.label) : planCue(x, to.t)), put: (x, to) => (to.label ? addTo(to.label, x) : addCue(x, to.t)),
+  onMount(() => onCleanup(target("timeline", { takes: KINDS, hint: "Drag it to a bar or to a phase", next: () => ({ t: p.t }), plan: (x, to) => (to.label ? planLabel(x, to.label) : planCue(x, to.t)), put: (x, to) => (to.label ? addTo(to.label, x) : addCue(x, to.t)),
     spotAt: (el, x, y) => { const label = document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-to-label]")).find(Boolean)?.dataset.toLabel; return label ? { label } : { t: timeAt({ clientX: x }) }; } })));
   const state = () => (!p.perform ? "" : !p.deck ? "Waiting for VirtualDJ" : deckSong().id === p.open ? `Deck 1 plays this song, +1.5 %` : `Deck 1 plays ${deckSong().title}`);
   return (<View name="Timeline" flush class="b-timeline" reading={song().title} tools={<div class="b-transport">
@@ -114,11 +106,11 @@ export function Timeline() {
 export function Phases() {
   const count = (label) => { const n = phases().filter((x) => x.label === label).length; return label === WHOLE ? "below each phase" : n ? `${n} in this song` : "not in this song"; }, on = (label) => p.lit && (label === WHOLE ? stacksOf(label, false).length > 0 : phases()[now()].label === label);
   const picks = (label) => p.sel?.kind === "label" && p.sel.label === label, hand = (label) => (over("phases")?.spot === label ? over("phases") : null), shared = (label) => !p.forAll && !isOwn(label);
-  onMount(() => onCleanup(target("phases", { spotAt: (el, x, y) => document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-row-label]")).find(Boolean)?.dataset.rowLabel ?? null, plan: (x, label) => (label ? planLabel(x, label) : { why: "Select a phase first" }), put: (x, label) => addTo(label, x), selected: () => (p.sel?.kind === "label" ? p.sel.label : null) })));
+  onMount(() => onCleanup(target("phases", { takes: KINDS, hint: "Drag it to a phase", spotAt: (el, x, y) => document.elementsFromPoint(x, y).map((e) => e.closest?.("[data-row-label]")).find(Boolean)?.dataset.rowLabel ?? null, plan: (x, label) => (label ? planLabel(x, label) : { why: "Select a phase first" }), put: (x, label) => addTo(label, x), selected: () => (p.sel?.kind === "label" ? p.sel.label : null) })));
   return (<View name="Phases" flush tools={<Choice bare label="For which songs" options={["This song", "All songs"]} picked={p.forAll ? "All songs" : "This song"} onPick={(x) => setP("forAll", x === "All songs")} />}>
     <div class="b-rows-phases" data-take="phases" data-low={stacksOf(WHOLE).length ? undefined : ""} onPointerDown={() => useTarget("phases")}><For each={ROWS}>{(label) => <div class="b-phase-row" data-phase={label} data-row-label={label} data-sel={picks(label) ? "" : undefined} data-same={selPhase()?.label === label ? "" : undefined} data-on={on(label) ? "" : undefined} data-off={!p.forAll && label !== WHOLE && !phases().some((x) => x.label === label) ? "" : undefined} data-over={hand(label) ? (hand(label).plan.why ? "bad" : "") : undefined} onClick={() => setP("sel", picks(label) ? null : { kind: "label", label })}>
       <i class="b-tone" data-phase={label} /><header><b>{label}</b><small>{count(label)}</small><Show when={!p.forAll && isOwn(label)}><button type="button" class="b-small" title="Use the cue stacks of all songs again" onClick={(e) => { e.stopPropagation(); asAll(label); }}>Reset</button></Show></header>
-      <div class="b-pieces" style={{ "--n": Math.max(3, Math.min(4, stacksOf(label).length)) }}><For each={stacksOf(label)}>{(id) => <span class="b-piece" data-shared={shared(label) ? "" : undefined} title={shared(label) ? `${stackOf(id).name}, in all songs` : stackOf(id).name} onPointerDown={(e) => !e.button && e.target.tagName !== "BUTTON" && takes(e, id)}><Small of={id} moves={() => on(label) && !!plays(id)} low={0.3} /><b>{stackOf(id).name}</b><button type="button" aria-label={`Remove ${stackOf(id).name} from ${label}`} onClick={(e) => { e.stopPropagation(); takeOut(label, id); }}>×</button></span>}</For>
+      <div class="b-pieces" style={{ "--n": Math.max(3, Math.min(4, stacksOf(label).length)) }}><For each={stacksOf(label)}>{(id) => <span class="b-piece" data-shared={shared(label) ? "" : undefined} title={shared(label) ? `${stackOf(id).name}, in all songs` : stackOf(id).name} onPointerDown={(e) => !e.button && e.target.tagName !== "BUTTON" && dragThing(e, () => thingOf(id))}><Small of={id} moves={() => on(label) && !!plays(id)} low={0.3} /><b>{stackOf(id).name}</b><button type="button" aria-label={`Remove ${stackOf(id).name} from ${label}`} onClick={(e) => { e.stopPropagation(); takeOut(label, id); }}>×</button></span>}</For>
         <Show when={hand(label) && !hand(label).plan.why}><span class="b-piece" data-ghost><b>{hand(label).thing.name}</b></span></Show><Show when={!stacksOf(label).length && !hand(label) && !bare()}><Show when={label !== WHOLE}><small class="b-none">No cue stack</small></Show></Show></div></div>}</For>
       <Show when={bare()}><First name="Fill the phases" text="Gives each phase cue stacks from the page. Or drag one here" run={fillPhases} /></Show></div></View>);
 }

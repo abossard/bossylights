@@ -5,7 +5,8 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, answers, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, ready, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
+import { spend } from "./load.js";
 import { peek, previewLayers } from "./things.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
@@ -54,6 +55,8 @@ export function Edit(p) {
 export const Choice = (p) => (
   <div class="b-choice" role="group" aria-label={p.label}><Show when={!p.bare}><span>{p.label}</span></Show><div><For each={p.options}>{(o) => <button type="button" aria-pressed={p.picked === o} disabled={p.off?.(o)} onClick={() => p.onPick(o)}>{p.says?.(o) ?? o}</button>}</For></div></div>
 );
+/** A choice from a long list: [[id, name]]. */
+export const Pick = (p) => <label class="b-for"><span>{p.label}</span><select aria-label={p.name ?? p.label} onChange={(e) => p.onPick(e.currentTarget.value)}><For each={p.of}>{([id, name]) => <option value={id} selected={p.picked === id}>{name}</option>}</For></select></label>;
 export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.value}</b></label>;
 /** Accept and Reject for severe changes. */
 export const Decide = (p) => { const n = () => (p.all && p.of.length > 1 ? " all" : ""); return <span class="b-decide"><button type="button" class="b-small" onClick={() => accept(p.of)}>Accept{n()}</button><button type="button" class="b-small" onClick={() => reject(p.of)}>Reject{n()}</button></span>; };
@@ -61,6 +64,8 @@ export const Decide = (p) => { const n = () => (p.all && p.of.length > 1 ? " all
 export const Steps = (p) => <div class="b-steps" role="group" aria-label={p.label}><span>{p.label}</span><button type="button" aria-label={`${p.label} less`} disabled={p.value <= p.low} onClick={() => p.onChange(p.value - 1)}>−</button><b>{p.value}</b><button type="button" aria-label={`${p.label} more`} disabled={p.value >= p.high} onClick={() => p.onChange(p.value + 1)}>+</button></div>;
 /** The offer in an empty place: 1 press makes what is not there yet. */
 export const First = (p) => <button type="button" class="b-first" onClick={() => p.run()}><b>{p.name}</b><span>{p.text}</span></button>;
+/** The lamp of an output. Green is only for a device that answers. */
+export const lampOfOutput = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : o.unis.length ? "ok" : "off");
 /** The outputs of a universe, only to read. The widgets for the devices set them. */
 export const Sent = (p) => { const to = () => outputsOf(p.u).map((o) => o.name).join(", "); return <small class="b-sent" title={to()} data-off={to() ? undefined : deaf().includes(p.u) ? "warn" : ""}>{to() || "no output"}</small>; };
 
@@ -171,8 +176,8 @@ function shine(light, all, now, dt, ease, stage) {
 }
 export function runLight(tick) {
   const frame = (now) => {
-    const dt = Math.min(0.1, (now - last) / 1000), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; clock.beats += (dt * show.tempo.bpm) / 60; tick(now);
-    shine(light, layers(), now, dt, easing(), true); if (look && count % 2) shine(shown, look, now, dt * 2, 0, false);
+    const long = (now - last) / 1000, dt = Math.min(0.1, long), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; goBeat(Math.min(0.5, long)); tick(now);
+    spend("Light", () => shine(light, layers(), now, dt, easing(), true)); if (look && count % 2) spend("Light of the preview", () => shine(shown, look, now, dt * 2, 0, false));
     if (++count % 4 === 0) setBeat(count);
     raf = requestAnimationFrame(frame);
   };

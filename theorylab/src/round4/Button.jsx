@@ -1,6 +1,6 @@
 // The settings of the selected button or control, in quiet groups: the value of now stands out, and the others are there.
 import { createSignal, For, Show } from "solid-js";
-import { Choice, Entry, Slide, Steps, View } from "./parts.jsx";
+import { Choice, Entry, Pick, Slide, Steps, View } from "./parts.jsx";
 import { css } from "./model.js";
 import { kindOf, least, LIMITS, rectOf, resize, sizeOf } from "./pageGrid.js";
 import { cellAt, chosen, editCell, editStack, fadeOut, groups, HELD, lie, nameOfCell, newCue, ORDER, plainPage, PRESS, pressOf, PRIORITY, s, setLevel, setMaster, show, SOLO, SPEEDS, stackNow, START } from "./store.js";
@@ -14,7 +14,6 @@ function Size() {
   const page = () => show.pages[s.page], at = () => rectOf(page(), s.cell), need = () => least(chosen()), put = (w, h) => lie("Change the size of a button", resize(plainPage(), s.cell, [w, h]));
   return <div class="b-set-size"><Steps label="Width" value={at()[2]} low={need()[0]} high={Math.min(LIMITS[1], sizeOf(page())[0] - at()[0])} onChange={(n) => put(n, at()[3])} /><Steps label="Height" value={at()[3]} low={need()[1]} high={Math.min(LIMITS[1], sizeOf(page())[1] - at()[1])} onChange={(n) => put(at()[2], n)} /></div>;
 }
-const Pick = (p) => <label class="b-for"><span>{p.label}</span><select aria-label={p.label} onChange={(e) => p.onPick(e.currentTarget.value)}><For each={p.of}>{([id, name]) => <option value={id} selected={p.picked === id}>{name}</option>}</For></select></label>;
 const Part = (p) => <section><h4>{p.name}</h4>{p.children}</section>;
 
 /** How the button and its cue stack work. */

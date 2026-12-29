@@ -22,6 +22,8 @@ export function pointOf(room, [a, b, c]) {
   if (c !== undefined) return [x, y, clamp((c - 0.5) * room.depth, -room.depth / 2, room.depth / 2)];
   const t = room.trusses.reduce((p, q) => (Math.abs(q.y - y) < Math.abs((p?.y ?? 99) - y) ? q : p), undefined); if (t && y > t.y * 0.75) return [x, t.y, t.z]; return y < h * 0.3 ? [x, 0, 0] : [x, y, -room.depth / 2];
 }
+/** A point in the picture of Rig: as `spotOf`, and the floor is a strip that shows its depth. */
+export const flatOf = (room, p) => { const [a, b, c] = spotOf(room, p); return [a, p[1] < 0.05 ? GROUND + (1 - GROUND) * (0.1 + 0.8 * c) : b]; };
 /** What carries a fixture at this point. */
 export function onOf(room, [x, y, z]) {
   const i = room.trusses.findIndex((t) => Math.abs(t.y - y) < 0.3 && Math.abs(t.z - z) < 0.3); if (i >= 0) return `truss ${i}`; if (y < 0.05) return "floor";
@@ -60,6 +62,8 @@ export function aimOf(on, [pan, tilt]) {
   const { n, across, up } = frameOf(on), a = ((pan - 50) / 50) * REACH, b = ((tilt - 50) / 50) * REACH, turn = Math.hypot(a, b), k = (turn * Math.PI) / 180, s = turn ? Math.sin(k) / turn : 0;
   return [0, 1, 2].map((i) => n[i] * Math.cos(k) + (across[i] * a + up[i] * b) * s);
 }
+/** Where a lamp with no pan and tilt looks when nobody says: from the truss a bit to the front, from a wall down into the room, and from the floor up to the back wall. */
+export const faceFor = (on) => (on.startsWith("truss") ? [50, 42] : on === "floor" ? [50, 62] : [on === "back" ? 50 : 62, 32]);
 /** Pan and tilt for a head at `from` that looks at `to`, and if it can reach that. */
 export function wayTo(on, from, to) {
   const { n, across, up } = frameOf(on), d = unit(minus(to, from)), a = dot(d, across), b = dot(d, up), flat = Math.hypot(a, b), turn = (Math.acos(clamp(dot(d, n), -1, 1)) * 180) / Math.PI / REACH * 50, x = flat > 1e-6 ? (a / flat) * turn : 0, y = flat > 1e-6 ? (b / flat) * turn : 0, over = Math.max(1, Math.abs(x) / 50, Math.abs(y) / 50);

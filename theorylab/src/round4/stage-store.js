@@ -1,23 +1,20 @@
 // What the widgets of the stage share: the view, what he drags, and each change of a place or of the aim. The rules are in room.js.
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { boardOf, headsOf, kindOf, lettersOf, nameOf } from "./model.js";
-import { arrange, dot, frameOf, line, minus, onOf, panelSize, pivot, plus, pointOf, ROOM, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
+import { arrange, dot, faceFor, frameOf, line, minus, onOf, panelSize, pivot, plus, pointOf, spotOf, stick, wayTo, between, nameOfSurface } from "./room.js";
+import { heldOver } from "./things.js";
 import { bodies, change, give, s, set, show, thing, whom } from "./store.js";
 
-export const room = () => show.room ?? ROOM;
+export const room = () => show.room;
 export const [view, setView] = createSignal("Front");
 /** What a press in the room does with the selected heads: all look at 1 point, or they look at a line. */
 export const [how, setHow] = createSignal("Point");
-/** What hangs on the mouse on its way to a place: { ids, from, target: { on, point } or null, points: Map }. */
-export const [carried, setCarried] = createSignal(null);
 /** Where the heads look since the last press: 1 or 2 points in the room, with the time of the press. */
 export const [aimed, setAimed] = createSignal(null);
-/** The room on the screen says here what is under the mouse. */
-let finder = null; export const roomIs = (find) => { finder = find; }; export const underMouse = (e) => finder?.(e) ?? null;
 
 // ---- reading
-/** A copy of a fixture has the place of the first one until he gives it its own. */
-const spots = createRoot(() => createMemo(() => { const seen = new Set(), out = new Map(); for (const x of [...show.fixtures, ...show.groups.filter((g) => !g.ids.length)]) { if (!x.spot) continue; const key = `${[...x.spot]}`; if (!seen.has(key)) { seen.add(key); out.set(x.id, [...x.spot]); } } return out; }));
+/** The place in the show of each thing that stands on the stage. */
+const spots = createRoot(() => createMemo(() => new Map([...show.fixtures, ...show.groups.filter((g) => !g.ids.length)].filter((x) => x.spot).map((x) => [x.id, [...x.spot]]))));
 const sizeOf = (f) => (f.panel || f.wall ? panelSize(room(), boardOf(f), (f.group ? show.groups.find((g) => g.id === f.id) : f)?.wide) : [0.3, 0.3]);
 const TRUSS = ["Moving head", "Effect", "Laser", "Strobe"];
 const whereOf = (f) => (f.panel || f.wall ? (boardOf(f)[0] / boardOf(f)[1] > 12 ? "front" : "wall") : kindOf(f) === "Haze" ? "haze" : TRUSS.includes(kindOf(f)) || (f.group && f.stand?.kind !== "Wash") ? "truss" : "floor");
@@ -35,14 +32,13 @@ export const pivots = ({ f, at, on }) => { const n = f.group && !f.wall ? headsO
 
 // ---- places
 const taken = (ids) => placed().filter((x) => !ids.includes(x.f.id) && !x.f.panel && x.f.id !== "all").map((x) => x.at);
-const store = (what, points, also) => change(what, (d) => { const r = d.room ?? ROOM; also?.(d); for (const x of [...d.fixtures, ...d.groups]) if (points.has(x.id)) x.spot = spotOf(r, points.get(x.id)); });
+const store = (what, points, also) => change(what, (d) => { const r = d.room; also?.(d); for (const x of [...d.fixtures, ...d.groups]) if (points.has(x.id)) x.spot = spotOf(r, points.get(x.id)); });
 const names = (ids) => nameOf(ids.map(thing));
 /** Where these things go when he lets go over `target`: in their old order when they come from 1 carrier, else side by side. */
 export function landing(ids, target) {
   const old = ids.map(placeOf), same = old.every(Boolean) && old.every((x) => x.on.split(" ")[0] === old[0].on.split(" ")[0]), like = same && frameOf(old[0].on).across.join() === frameOf(target.on).across.join(), first = old[0];
   const list = line(room(), target.on, target.point, ids.length, ids.length === 1 && thing(ids[0]).panel ? [] : taken(ids), like ? old.map((x) => minus(x.at, first.at)) : undefined); return new Map(ids.map((id, i) => [id, list[i]]));
 }
-export function putDown() { const c = carried(); setCarried(null); if (!c?.target) return; store(`Place ${names(c.ids)}`, c.points); set("say", `${names(c.ids)}: ${nameOfSurface(room(), c.target.on)}`); }
 /** Gives a place to these, or to all that have none. */
 export function placeAll(list = waiting()) { if (!list.length) return; const ids = list.map((f) => f.id); store(`Place ${names(ids)}`, arrange(room(), parts(list), taken(ids))); }
 export const clearPlace = () => { const ids = chosenThings().map((f) => f.id); change(`Remove ${names(ids)} from the stage`, (d) => { for (const x of [...d.fixtures, ...d.groups]) if (ids.includes(x.id)) delete x.spot; }); };
@@ -53,11 +49,9 @@ export const setPoint = (ids, i, v) => store("Change the place", new Map(ids.map
 /** The same distance between them, from the first to the last. */
 export function spaceEvenly(ids) { const list = ids.map(placeOf).filter(Boolean), { across } = frameOf(list[0].on), by = [...list].sort((a, b) => dot(a.at, across) - dot(b.at, across)), a = dot(by[0].at, across), b = dot(by.at(-1).at, across); store("Space evenly", new Map(by.map((x, i) => [x.f.id, plus(x.at, across, a + ((b - a) * i) / (by.length - 1) - dot(x.at, across))]))); }
 export const setFace = (ids, part) => change("Change the direction", (d) => { for (const f of d.fixtures) if (ids.includes(f.id)) { f.face = [...(f.face ?? faceFor(placeOf(f.id)?.on ?? "floor"))]; f.face[part[0]] = part[1]; } });
-/** Where a lamp with no pan and tilt looks when nobody says: from the truss a bit to the front, from a wall down into the room, and from the floor up to the back wall. */
-export const faceFor = (on) => (on.startsWith("truss") ? [50, 42] : on === "floor" ? [50, 62] : [on === "back" ? 50 : 62, 32]);
 export const setPanel = (id, i, v) => change("Change the size", (d) => { const x = [...d.fixtures, ...d.groups].find((y) => y.id === id); x.wide = [...sizeOf(thing(id))]; x.wide[i] = v; });
 /** The room. What hangs on a truss goes with it. */
-export function changeRoom(part) { const on = placed().filter((x) => x.f.id !== "all").map((x) => [x.f.id, x.on, x.at]); change("Change the room", (d) => { const r = { ...JSON.parse(JSON.stringify(d.room ?? ROOM)), ...part }; for (const t of r.trusses) { t.y = Math.min(t.y, r.height); t.z = Math.max(-r.depth / 2, Math.min(r.depth / 2, t.z)); } d.room = r; for (const x of [...d.fixtures, ...d.groups]) { const old = on.find(([id]) => id === x.id); if (old) x.spot = spotOf(r, old[1] === "floor" ? [side(old[2][0], r.width), old[2][1], side(old[2][2], r.depth)] : stick(r, old[1], old[2])); } }); }
+export function changeRoom(part) { const on = placed().filter((x) => x.f.id !== "all").map((x) => [x.f.id, x.on, x.at]); change("Change the room", (d) => { const r = { ...JSON.parse(JSON.stringify(d.room)), ...part }; for (const t of r.trusses) { t.y = Math.min(t.y, r.height); t.z = Math.max(-r.depth / 2, Math.min(r.depth / 2, t.z)); } d.room = r; for (const x of [...d.fixtures, ...d.groups]) { const old = on.find(([id]) => id === x.id); if (old) x.spot = spotOf(r, old[1] === "floor" ? [side(old[2][0], r.width), old[2][1], side(old[2][2], r.depth)] : stick(r, old[1], old[2])); } }); }
 const side = (x, long) => Math.max(-long / 2, Math.min(long / 2, x));
 export const addTruss = () => { const r = room(), last = r.trusses.at(-1); changeRoom({ trusses: [...r.trusses, { y: last?.y ?? r.height * 0.85, z: last ? Math.min(r.depth / 2 - 0.3, last.z + 1.5) : 0 }] }); };
 export function removeTruss(i) {
@@ -80,12 +74,11 @@ const headKeys = (f, more) => Object.keys(more).filter((k) => k.startsWith(`${f.
 /** Straight away from what carries them. */
 export const home = () => { setAimed(null); give("Position", (f) => (moves(f) ? { P: 50, T: 50 } : null)); };
 
-// ---- a drag from the list or in the room
-/** Starts when the mouse moves more than a little. `begin` runs at the start, and `press` when it does not move. */
-export function carry(e, ids, press) {
-  if (e.button) return; const from = [e.clientX, e.clientY]; let on = false;
-  const move = (m) => { if (!on && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 6) return; on = true; const list = ids(), target = underMouse(m); setCarried({ ids: list, x: m.clientX, y: m.clientY, target, points: target ? landing(list, target) : new Map() }); };
-  const end = (u) => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("keydown", stop, true); if (!on) return press?.(u); if (u.type === "pointerup") putDown(); };
-  const stop = (k) => { if (k.key !== "Escape") return; k.preventDefault(); k.stopPropagation(); setCarried(null); on = true; end(k); };
-  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("keydown", stop, true);
-}
+// ---- the stage takes fixtures and groups, from the list, from the room and from the Library
+/** The selected things as 1 thing for the hand. */
+export const chosenThing = () => { const ids = chosenThings().map((f) => f.id); return { kind: "fixture", id: ids.join(), ids, name: names(ids) }; };
+const idsOf = (x) => (x.kind === "fixture" ? x.ids : x.id === "all" ? bodies().filter((f) => f.id !== "all").map((f) => f.id) : thing(x.id).ids.length ? thing(x.id).ids : [x.id]);
+/** What hangs on the pointer over the room: { ids, target: { on, point }, points: Map }, or null. */
+export const carried = () => { const h = heldOver("stage"); return h?.plan?.points ? { ids: h.plan.ids, target: h.spot, points: h.plan.points } : null; };
+export const planStage = (x, target) => { const ids = idsOf(x); return ids.length ? { ids, points: landing(ids, target), says: nameOfSurface(room(), target.on) } : { why: "There are no fixtures yet" }; };
+export function putStage(x, target, { ids, points }) { store(`Place ${names(ids)}`, points); set("say", `${names(ids)}: ${nameOfSurface(room(), target.on)}`); }

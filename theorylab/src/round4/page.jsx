@@ -5,8 +5,8 @@ import { beat, Edit, First, lookOf, paint, Steps, View } from "./parts.jsx";
 import { Picture, Sign } from "./Picture.jsx";
 import { merge } from "./model.js";
 import { coverOf, fitAt, freeOf, kindOf, least, LIMITS, nextFor, rectOf, regrid, resize, sizeOf } from "./pageGrid.js";
-import { addPage, change, choose, chosen, clearCell, clock, cover, dropCues, editCell, editCue, fillPage, go, goalCue, groups, handle, inside, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, plays, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
-import { cuesOf, forWhom, lame, stackFor, target } from "./things.js";
+import { addPage, change, choose, chosen, clearCell, clock, cover, dropCues, editCell, editCue, fillPage, go, goalCue, groups, handle, inside, letGo, lie, look, moveCue, nameOfCell, newCue, pickGroup, plainPage, plays, pressDown, pressOf, removePage, renamePage, s, set, setLevel, setMaster, show, SPEEDS, stackNow, stackOf, editStackOf, stop, tap, thing } from "./store.js";
+import { cuesOf, dragThing, forWhom, goesOn, lame, stackFor, target } from "./things.js";
 
 /** The name of a new cue stack, open at the first press on an empty place. So letters that he types are a name and never keys of the desk. */
 function NewName() {
@@ -23,8 +23,11 @@ function Cell(p) {
   const slides = () => ["fader", "master"].includes(kind()), tall = () => p.at()[3] > p.at()[2], level = () => (kind() === "master" ? s.masters[c().of] ?? 100 : on() ? x().level : 0), title = () => (kind() === "master" || kind() === "group" ? nameOfGroup(c().of) : x()?.name ?? "Fader");
   const says = () => (s.lift === p.n ? "Moving" : s.record && !(c().control && !c().stack) ? (x() ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : "Record here") : wait() ? `Starts on the ${c().start === "Bar" ? "bar" : "beat"}` : kind() === "master" ? `Master ${level()}` : slides() ? (x() ? `${x().level}` : "Drag a cue stack here") : kind() === "group" ? "Select" : [x()?.cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
   const down = (e) => {
-    if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); const lift = s.lift !== null; pressDown(p.n); if (s.record || lift) return;
-    if (kind() === "tempo") return tap(); if (kind() === "group") return pickGroup(c().of); if (!slides() || (kind() === "fader" && !x())) return;
+    if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); const lift = s.lift !== null, before = x() && s.play[x().id] && { ...s.play[x().id] }; pressDown(p.n); if (s.record || lift) return;
+    if (kind() === "tempo") return tap(); if (kind() === "group") return pickGroup(c().of); 
+    // Another widget here takes cue stacks: a drag to it carries this one, and the press does not count.
+    if (kind() === "button" && x()) { const y = { kind: "stack", id: x().id, name: x().name }, box = e.currentTarget.getBoundingClientRect(), out = (m) => m.clientX < box.left || m.clientX > box.right || m.clientY < box.top || m.clientY > box.bottom; if (goesOn(y, "page")) dragThing(e, () => y, { out, first: () => letGo(y.id, before) }); }
+    if (!slides() || (kind() === "fader" && !x())) return;
     // The full button is the fader: a drag moves the level by its way, up on a high one and to the right on a wide one.
     const box = e.currentTarget, up = tall(), from = up ? -e.clientY : e.clientX, was = level(), put = kind() === "master" ? ((id) => (v) => setMaster(id, v))(c().of) : ((id) => (v) => setLevel(id, v))(x().id); box.setPointerCapture(e.pointerId);
     const move = (m) => put(Math.round(Math.max(0, Math.min(100, was + (((up ? -m.clientY : m.clientX) - from) / (up ? box.clientHeight : box.clientWidth)) * 100)))), end = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", end); };
@@ -76,7 +79,7 @@ export function Page() {
   const page = () => show.pages[s.page], size = () => sizeOf(page() ?? {}), [trial, setTrial] = createSignal(null), now = () => trial() ?? page() ?? { cells: {} }; let box;
   const numbers = createMemo(() => [...Object.keys(now().cells).map(Number), ...freeOf({ ...now(), columns: size()[0], rows: size()[1] })].sort((a, b) => a - b), [], { equals: (a, b) => a.join() === b.join() });
   const cellAt = (x, y) => { const b = box.getBoundingClientRect(), [columns, rows] = size(); return [Math.max(0, Math.min(columns - 1, Math.floor(((x - b.left) / b.width) * columns))), Math.max(0, Math.min(rows - 1, Math.floor(((y - b.top) / b.height) * rows)))]; };
-  onCleanup(target("page", { spotAt: (_, x, y) => { const [c, r] = cellAt(x, y); return r * size()[0] + c; }, plan: planOn, put: putOn, selected: () => (s.cell !== null && !chosen() && coverOf(page(), s.cell) === undefined ? s.cell : null), next: (thing) => nextFor(plainPage(), cellFor(thing)) ?? null }));
+  onCleanup(target("page", { takes: ["stack", "palette", "fx", "group", "control"], hint: "Drag it to a free cell", spotAt: (_, x, y) => { const [c, r] = cellAt(x, y); return r * size()[0] + c; }, plan: planOn, put: putOn, selected: () => (s.cell !== null && !chosen() && coverOf(page(), s.cell) === undefined ? s.cell : null), next: (thing) => nextFor(plainPage(), cellFor(thing)) ?? null }));
   // A drag at the corner of a button: the others make room while he drags.
   const onSize = (e, n) => {
     if (e.button) return; e.preventDefault(); e.stopPropagation(); if (s.cell !== n) choose(n); const base = plainPage(), [c, r] = rectOf(base, n); let got = null;

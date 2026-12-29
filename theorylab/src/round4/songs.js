@@ -82,3 +82,13 @@ export function loud(song, from, to) {
 }
 /** The songs that have each word of the text in the title, the artist, the version or a label. */
 export const found = (text) => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return SONGS.filter((x) => words.every((w) => `${x.title} ${x.artist} ${x.version} ${Math.round(x.bpm)}`.toLowerCase().includes(w))); };
+
+// ---- the light that a song has before he changes it
+const IDEAS = { Intro: ["Blue", "Wave"], Buildup: ["Violet", "Chase"], Drop: ["Colour chase", "Circle", "Haze"], Breakdown: ["Cyan", "Line"], Outro: ["Blue", "Sparkle"] };
+/** For each label the cue stacks of a filled page. */
+export const ideasOf = (stacks) => Object.fromEntries(LABELS.map((l) => [l, IDEAS[l].map((name) => stacks.find((x) => x.name === name)?.id).filter(Boolean)]));
+/** The songs of the example: cue stacks in each phase of all songs, and 3 cues in the first song. */
+export function exampleOf(stacks) {
+  const x = SONGS[0], all = phasesOf(x), bar = barLong(x), id = (name) => stacks.find((y) => y.name === name)?.id; let n = -1; const cue = (name, at, to, fade = 0) => ({ id: n--, stack: id(name), at, to, fade });
+  return { all: ideasOf(stacks), by: { [x.id]: { cues: [cue("Sparkle", all[1].to - bar * 4, all[1].to), cue("Rainbow", all[2].from + bar * 16, all[2].to, 1), cue("White", all[4].to - bar * 2, all[4].to, 2)].filter((c) => c.stack) } } };
+}

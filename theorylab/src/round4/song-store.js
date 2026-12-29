@@ -2,14 +2,14 @@
 // The show keeps `songs`: `all` has the cue stacks of each phase label for all songs, and `by` has for 1 song its own ones (`of`), its corrected phases and its cues.
 import { batch, createEffect, createMemo, createRoot, untrack } from "solid-js";
 import { createStore, produce } from "solid-js/store";
-import { change, clock, fillPage, go, pressUp, s, set, setShow, show, SPEEDS, stackOf, stop, undoName } from "./store.js";
+import { change, clock, fillPage, go, hear, s, set, setShow, show, SPEEDS, stackOf, stop } from "./store.js";
 import { stackFor } from "./things.js";
-import { barsOf, borderAt, follow, LABELS, movedCue, phaseAt, phasesOf, placeCue, placeOf, playsAt, slid, snap, SONGS, split, stepAt, WHOLE, withBorder, withLabel, without, zoomed } from "./songs.js";
+import { barsOf, borderAt, follow, ideasOf, LABELS, movedCue, phaseAt, phasesOf, placeCue, placeOf, playsAt, slid, snap, SONGS, split, stepAt, WHOLE, withBorder, withLabel, without, zoomed } from "./songs.js";
 
 export const ROWS = [WHOLE, ...LABELS];
 export const [p, setP] = createStore({ open: SONGS[0].id, find: "", t: 0, playing: false, lit: false, live: false, take: [], perform: false, deck: null, view: [0, SONGS[0].length], sel: null, forAll: false });
 export const song = createRoot(() => createMemo(() => SONGS.find((x) => x.id === p.open)));
-const say = (text) => set("say", text), own = (id = p.open) => show.songs?.by?.[id];
+const say = (text) => set("say", text), own = (id = p.open) => show.songs.by[id];
 export const phaseList = () => own()?.phases ?? song().phases;
 export const phases = createRoot(() => createMemo(() => phasesOf(song(), phaseList())));
 /** The cues whose cue stack is in the show. */
@@ -18,7 +18,7 @@ export const cues = createRoot(() => createMemo(() => (own()?.cues ?? []).filter
 export const isOwn = (label) => !!own()?.of?.[label];
 const some = (list) => (list ?? []).filter(stackOf);
 /** The cue stacks of a label, in all songs or in the open one. */
-export const stacksOf = (label, all = p.forAll) => some((!all && own()?.of?.[label]) || show.songs?.all?.[label]);
+export const stacksOf = (label, all = p.forAll) => some((!all && own()?.of?.[label]) || show.songs.all[label]);
 export const showsOf = (id) => ({ cues: some(own(id)?.cues?.map((c) => c.stack)).length, own: Object.keys(own(id)?.of ?? {}).length > 0 });
 export const phasesFor = (x) => phasesOf(x, own(x.id)?.phases ?? x.phases);
 export const now = createRoot(() => createMemo(() => phaseAt(phases(), p.t).i));
@@ -45,25 +45,24 @@ function shine(jump) {
 createRoot(() => createEffect(() => { cues(); phases(); ROWS.forEach((l) => stacksOf(l, false)); if (p.lit) untrack(() => shine()); }));
 
 // ---- the clock
-let raf = 0, last = 0;
-const run = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
 const deckHere = () => p.perform && p.deck?.song === p.open;
-function tick(time) {
-  const dt = Math.min(0.5, Math.max(0, time - last) / 1000), x = song(); last = time; raf = 0;
-  batch(() => {
+/** 1 step of the clock of the desk: the song or the deck gives the beats while it plays. */
+clock.from = (dt) => {
+  if (!p.playing && !p.deck) return; const x = song();
+  return batch(() => {
     if (p.deck) setP("deck", "t", (t) => Math.min(SONGS.find((y) => y.id === p.deck.song).length, t + dt * p.deck.rate));
-    if (!p.playing && !deckHere()) return; const t = Math.min(x.length, deckHere() ? p.deck.t : p.t + dt); setP("t", t); clock.beats = (t - x.first) / x.period; shine(); if (p.live) listen(t);
+    if (!p.playing && !deckHere()) return; const t = Math.min(x.length, deckHere() ? p.deck.t : p.t + dt); setP("t", t); shine(); if (p.live) listen(t);
     // The playhead that leaves the part that shows turns the page.
     const [a, b] = p.view; if (t > b || t < a) setP("view", slid([a, b], t - a - (b - a) * 0.05, x.length));
     if (t >= x.length) { pause(); if (p.deck) setP("perform", false), setP("deck", null); }
+    return (t - x.first) / x.period;
   });
-  if (p.playing || p.deck) raf = requestAnimationFrame(tick);
-}
+};
 /** FX and cue stacks in beats follow the song. */
 const follows = () => setShow("tempo", "bpm", song().bpm);
 export function play() {
   if (p.perform) return say("VirtualDJ plays the song. Set PERFORM off to use Play"); if (p.playing) return pause();
-  batch(() => { if (p.t >= song().length - 0.1) setP("t", 0); follows(); setP({ playing: true, lit: true }); shine(true); }); run();
+  batch(() => { if (p.t >= song().length - 0.1) setP("t", 0); follows(); setP({ playing: true, lit: true }); shine(true); });
 }
 export function pause() { if (p.live && p.playing) endLive(); setP("playing", false); }
 export function seek(t) { if (p.perform) return say("VirtualDJ moves the playhead. Set PERFORM off to move it here"); batch(() => { setP({ t: Math.max(0, Math.min(song().length - 0.05, t)), lit: true }); clock.beats = (p.t - song().first) / song().period; shine(true); }); }
@@ -76,7 +75,7 @@ export function openSong(id) {
 /** PERFORM: the playhead follows the deck of VirtualDJ that has the open song. */
 export function perform() {
   if (p.live) endLive(); if (p.perform) return setP({ perform: false, deck: null, playing: false }); const id = p.open; setP({ perform: true, playing: false });
-  setTimeout(() => { if (!p.perform || p.deck) return; batch(() => { setP("deck", { song: id, t: SONGS.find((x) => x.id === id) === song() ? p.t : 0, rate: 1.015 }); if (deckHere()) { follows(); setP("lit", true); shine(true); } }); run(); }, 1500);
+  setTimeout(() => { if (!p.perform || p.deck) return; batch(() => { setP("deck", { song: id, t: SONGS.find((x) => x.id === id) === song() ? p.t : 0, rate: 1.015 }); if (deckHere()) { follows(); setP("lit", true); shine(true); } }); }, 1500);
 }
 export const deckSong = () => p.deck && SONGS.find((x) => x.id === p.deck.song);
 
@@ -87,7 +86,7 @@ let part = null; export const isWhole = () => p.view[1] - p.view[0] > song().len
 export function whole() { if (!isWhole()) { part = { song: p.open, view: [...p.view] }; setP("view", [0, song().length]); } else if (part?.song === p.open) setP("view", part.view); else { const x = selPhase() ?? phases()[now()], bar = song().period * 4; setP("view", [Math.max(0, x.from - bar * 2), Math.min(song().length, x.to + bar * 2)]); } }
 
 // ---- changes of the show of a song: each is 1 step of Undo
-const edit = (what, make) => change(what, (d) => { d.songs ??= { all: {}, by: {} }; make((d.songs.by[p.open] ??= {}), d); });
+const edit = (what, make) => change(what, (d) => { make((d.songs.by[p.open] ??= {}), d); });
 const setPhases = (what, list, more) => edit(what, (x) => { x.phases = list; more?.(x); });
 /** The start of a phase goes to the bar at `t`. The cues of the phase go with it. */
 export function moveBorder(i, t) {
@@ -98,9 +97,9 @@ export const labelPhase = (label) => { const x = selPhase(); if (x && x.label !=
 export function splitPhase() { const got = split(song(), phaseList(), p.t); if (got.why) return say(got.why); setPhases("Split a phase", got.list); setP("sel", { kind: "phase", i: got.i }); say(`A new phase starts at bar ${placeOf(song(), got.list[got.i][0]).split(".")[0]}. Select its name`); }
 export function removePhase() { const x = selPhase(); setPhases(`Remove ${x.name}`, without(phaseList(), x.i)); setP("sel", null); }
 const nameOf = (id) => stackOf(id).name;
-const idOf = (thing) => (thing.kind === "stack" ? thing.id : null), CONTROL = "A control goes on a page";
+const idOf = (thing) => (thing.kind === "stack" ? thing.id : null);
 /** What happens when he puts a thing of the Library on a phase: { says }, or { why } when it cannot go there. */
-export const planLabel = (thing, label) => (thing.kind === "control" ? { why: CONTROL } : stacksOf(label).includes(idOf(thing)) ? { why: `${label} already has ${thing.name}` } : { says: p.forAll ? `${label}, in all songs` : `${label}, in this song` });
+export const planLabel = (thing, label) => (stacksOf(label).includes(idOf(thing)) ? { why: `${label} already has ${thing.name}` } : { says: p.forAll ? `${label}, in all songs` : `${label}, in this song` });
 /** Puts a thing in all phases with this label. The list of this song starts as the list of all songs, so he sees what plays. */
 export function addTo(label, thing) {
   const { why } = planLabel(thing, label), all = p.forAll, list = stacksOf(label); if (why) return say(why);
@@ -110,7 +109,7 @@ export function takeOut(label, id) { const all = p.forAll, list = stacksOf(label
 export const asAll = (label) => edit(`Reset ${label}`, (x) => { delete x.of[label]; });
 /** The place of a new cue: { at, to, says } or { at, to, why }. */
 export function planCue(thing, t) {
-  if (thing.kind === "control") return { why: CONTROL }; const got = placeCue(song(), phases(), cues(), idOf(thing), t);
+  const got = placeCue(song(), phases(), cues(), idOf(thing), t);
   return got.why ? { ...got, why: `${thing.name} ${got.why}` } : { ...got, says: `Bar ${placeOf(song(), got.at).replace(/\.1$/, "")}, ${barsOf(song(), got.to - got.at)}` };
 }
 export function addCue(thing, t = p.t) {
@@ -134,19 +133,13 @@ function endLive() {
   const x = song(), got = p.take.map((c) => ({ ...c, to: Math.min(x.length, c.to ?? Math.max(snap(x, p.t, 1), c.at + x.period)) })).filter((c) => stackOf(c.stack)), open = p.take.filter((c) => c.to === null).map((c) => c.stack);
   batch(() => { setP({ live: false, take: [] }); if (!got.length) return say("Nothing recorded"); edit("Record live", (y, d) => { (y.cues ??= []).push(...got.map((c) => ({ id: d.next++, ...c, fade: stackOf(c.stack).cues[0].fade }))); }); for (const id of open) if (s.play[id]) stop(id); say(`Recorded ${got.length} ${got.length > 1 ? "cues" : "cue"}. Press Undo to remove ${got.length > 1 ? "them" : "it"}`); });
 }
-/** A press on a button that became a drag is no press: what played before plays again. */
-export function letGo(id, was) { setP("take", (list) => list.filter((c) => !(c.stack === id && c.to === null))); pressUp(); set("play", id, was); }
+hear("letGo", (id) => setP("take", (list) => list.filter((c) => !(c.stack === id && c.to === null))));
+// Stop all also stops the song and PERFORM, else the next phase gives light again.
+hear("rest", () => { if (p.live && p.playing) endLive(); setP({ playing: false, lit: false, live: false, take: [], perform: false, deck: null }); });
+hear("new", () => setP({ playing: false, lit: false, live: false, take: [], perform: false, deck: null, t: 0, sel: null, forAll: false }));
 
 // ---- the show that is there at once
-const IDEAS = { Intro: ["Blue", "Wave"], Buildup: ["Violet", "Chase"], Drop: ["Colour chase", "Circle", "Haze"], Breakdown: ["Cyan", "Line"], Outro: ["Blue", "Sparkle"] };
-const ideas = () => Object.fromEntries(LABELS.map((l) => [l, IDEAS[l].map((n) => show.stacks.find((x) => x.name === n)?.id).filter(Boolean)]));
+const ideas = () => ideasOf(show.stacks);
 export const bare = () => !LABELS.some((l) => stacksOf(l).length);
 /** Gives each phase of all songs cue stacks from the page, and makes them when the page has none. */
 export function fillPhases() { const what = "Fill the phases"; if (!LABELS.some((l) => ideas()[l].length)) fillPage(what); edit(what, (x, d) => { const got = ideas(); d.songs.all = { ...d.songs.all, ...got }; }); say("Each song now has light in each phase"); }
-/** The example has a show for each song, and cues in the first song. */
-function example() {
-  const x = SONGS[0], all = phasesOf(x), id = (name) => show.stacks.find((y) => y.name === name)?.id, bar = x.period * 4; let n = -1; const cue = (name, at, to, fade = 0) => ({ id: n--, stack: id(name), at, to, fade });
-  setShow("songs", { all: ideas(), by: { [x.id]: { cues: [cue("Sparkle", all[1].to - bar * 4, all[1].to), cue("Rainbow", all[2].from + bar * 16, all[2].to, 1), cue("White", all[4].to - bar * 2, all[4].to, 2)].filter((c) => c.stack) } } });
-}
-// A new show has no songs, and the example has its own. TO JOIN: `empty()` and `garage()` of store.js do this.
-createRoot(() => createEffect(() => { const what = undoName(); queueMicrotask(() => { if (s.say === "Press Undo to go back to the previous show") batch(() => { setP({ playing: false, lit: false, live: false, take: [], perform: false, deck: null, t: 0, sel: null, forAll: false }); setShow("songs", undefined); if (what === "Open Garage") example(); }); }); }));

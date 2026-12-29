@@ -18,6 +18,11 @@ function losses(d, f, g) {
 }
 /** The values of each cue, by its id. */
 export const valuesOf = (d) => new Map(d.stacks.flatMap((x) => x.cues.map((c) => [c.id, c.values])));
+/** What uses a cue stack and does not work without it: songs, and controls of the controller. `then`: the show with the controls, when he removed it. */
+export function useOf(d, id, then = d) {
+  const at = cellOf(d, id), by = Object.values(then.learn).filter((j) => j.stack === id || (j.job === FIXED && at && j.page === at.page && j.cell === at.n)).length, { all, by: songs } = d.songs, has = (of = {}) => Object.values(of).some((list) => list.includes(id)), n = Object.values(songs).filter((x) => has(x.of) || x.cues?.some((c) => c.stack === id)).length;
+  return [by && `used by ${many(by, "control")} of the controller`, has(all) ? "used in all songs" : n && `used in ${many(n, "song")}`].filter(Boolean).join(", ");
+}
 /** THE LIMIT: which changes are severe. All others are accepted at once, and only Undo takes them back. Each one is { kind, id, x: the thing, how, used: what used it, rows: [what, was, now], lost }. */
 export function severe(a, b) {
   const out = [], stacks = (test) => { const n = a.stacks.filter((x) => get(b.stacks, x.id) && x.cues.some((c) => Object.entries(c.values).some(test))).length; return n ? `used in ${many(n, "cue stack")}` : ""; }, of = (ids) => stacks(([k]) => ids.includes(ownerOf(k))), palette = (p) => stacks(([, v]) => v[`@${p.kind}`] === p.id);
@@ -29,7 +34,7 @@ export function severe(a, b) {
   }
   for (const g of a.groups) if (!get(b.groups, g.id)) { const used = of([g.id]); if (used) add("Group", g, "Removed", used); }
   for (const p of a.palettes) { const q = get(b.palettes, p.id), used = (!q || flat(values(p)) !== flat(values(q))) && palette(p); if (used && !q) add("Palette", p, "Removed", used); else if (used && !used.includes(" 1 ")) add("Palette", q, "", used, [["Values", ...[p, q].map((x) => (x.rgb ? { rgb: x.rgb } : Object.entries(x.v).map(([l, n]) => `${LETTERS[l[0]][0]} ${says(n)}`).join(", ")))]]); }
-  for (const x of a.stacks) if (!get(b.stacks, x.id)) { const at = cellOf(a, x.id), by = Object.values(b.learn).filter((j) => j.job === FIXED && at && j.page === at.page && j.cell === at.n).length; if (by) add("Cue stack", x, "Removed", `used by ${many(by, "control")} of the controller`); }
+  for (const x of a.stacks) if (!get(b.stacks, x.id)) { const used = useOf(a, x.id, b); if (used) add("Cue stack", x, "Removed", used); }
   for (const o of a.outputs) if (!get(b.outputs, o.id) && o.unis.length) add("Output", o, "Removed", `used by ${universes(o.unis)}`);
   const list = (d, u) => d.outputs.filter((o) => o.unis.includes(u)), busy = new Set(b.fixtures.flatMap((f) => span(f, f.at).map(([at]) => uni(at))));
   for (const u of [...busy].sort((x, y) => x - y)) { const now = list(b, u); if (list(a, u).some((o) => get(b.outputs, o.id) && !get(now, o.id))) add("Universe", { id: u, name: `${u}` }, "", "", [["Output", ...[a, b].map((d) => list(d, u).map((o) => (get(b.outputs, o.id) ?? o).name).join(", ") || "no output")]]); }
@@ -66,7 +71,7 @@ export function restore(b, a, list, thing) {
   for (const id of of("Palette")) { const p = get(a.palettes, id), q = get(out.palettes, id) ?? put(out.palettes, a.palettes, id); Object.assign(q, copy(values(p))); }
   // A palette with new values also gives them to what came back.
   for (const p of out.palettes) if (of("Palette").includes(p.id) || [a, b].some((d) => { const q = get(d.palettes, p.id); return q && flat(values(q)) !== flat(values(p)); })) for (const c of cues()) repaint(c.values, p, who);
-  for (const id of of("Cue stack")) { const { page, n, c } = cellOf(a, id), cells = out.pages[page].cells; if (cells[n]) why ||= `Cell ${page + 1}/${n + 1} is not free: ${get(out.stacks, cells[n].stack).name}`; else { put(out.stacks, a.stacks, id); cells[n] = copy(c); } }
+  for (const id of of("Cue stack")) { const at = cellOf(a, id); if (!at) { put(out.stacks, a.stacks, id); continue; } const { page, n, c } = at, cells = out.pages[page]?.cells; if (!cells) { put(out.stacks, a.stacks, id); continue; } if (cells[n]) why ||= `Cell ${page + 1}/${n + 1} is not free: ${get(out.stacks, cells[n].stack)?.name ?? "a control"}`; else { put(out.stacks, a.stacks, id); cells[n] = copy(c); } }
   for (const id of of("Output")) put(out.outputs, a.outputs, id);
   for (const u of of("Universe")) for (const o of out.outputs) { const had = get(a.outputs, o.id)?.unis.includes(u); if (had && !o.unis.includes(u)) o.unis = o.kind === "DMX USB Pro" ? [u] : [...o.unis, u].sort((x, y) => x - y); else if (!had) o.unis = o.unis.filter((x) => x !== u); }
   for (const id of of("Fixture")) { const f = get(out.fixtures, id), no = refusal([{ f, at: f.at }], out.fixtures.filter((x) => x.id !== id)); if (no) why ||= `${f.name} cannot go back to ${place(f.at)}: ${no}`; }

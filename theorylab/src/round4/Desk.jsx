@@ -7,6 +7,7 @@ import { actions, addressAt, Edit, press, runLight } from "./parts.jsx";
 import { Bench, EditBar, Grid, LayoutMenu } from "./Grid.jsx";
 import { grouped } from "./changes.js";
 import { Changes } from "./Changes.jsx";
+import { Doctor } from "./Doctor.jsx";
 import { exportPatch, importPatch, printPatch } from "./plan.js";
 import { choose, drop, editLayout, goOn, goTo, look, newGesture, onBeat, onLayout, onScreen, open, over, pending, pressUp, redo, release, renameShow, rows, running, s, seconds, select, set, show, stepRow, stopAll, tap, undo, use, waits } from "./store.js";
 import { carry, dropThing, useTarget } from "./things.js";
@@ -28,7 +29,7 @@ export function Desk() {
   // A cue with a time goes on by itself.
   runLight((now) => { onBeat(); for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - waits(r) > seconds(r.x, t) * 1000) goOn(r); } });
   const thing = () => s.held?.how === "thing", move = (e) => s.held && (thing() ? carry(e.clientX, e.clientY) : over(addressAt(e.clientX, e.clientY))), put = () => (thing() ? dropThing() : drop()), up = () => { if (s.held?.drag) put(); pressUp(); };
-  const used = (e) => !s.editing && use(e.target.closest?.("[data-widget]")?.dataset.widget), down = (e) => { typed = false; newGesture(); used(e); useTarget(e.target.closest?.("[data-take]")?.dataset.take); if (s.held && !s.held.drag && e.target.closest(thing() ? "[data-take]" : "[data-u]")) { e.preventDefault(); e.stopPropagation(); move(e); put(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file")) set("menu", null); };
+  const used = (e) => !s.editing && use(e.target.closest?.("[data-widget]")?.dataset.widget), down = (e) => { typed = false; newGesture(); used(e); useTarget(e.target.closest?.("[data-take]")?.dataset.take); if (s.held && !s.held.drag && e.target.closest(thing() ? "[data-take]" : "[data-u]")) { e.preventDefault(); e.stopPropagation(); move(e); put(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file, [data-opens]")) set("menu", null); };
   // A press on a button does not take the keyboard, so Space is always Go. The search field also keeps its keyboard while he presses a filter beside it.
   const mouse = (e) => { if (!e.target.closest("button, .b-cell, .b-thing, tr") || e.target.closest("input, select")) return; e.preventDefault(); if (!e.target.closest(".b-cell")?.contains(document.activeElement) && !(document.activeElement.matches("[data-search], [data-search-things]") && e.target.closest(".b-lib-top"))) document.activeElement.blur(); };
   // After a choice in a list with the mouse, the keys work for the desk again. While he types in a list, it keeps the keys until Enter, Escape, Tab or a press beside it.
@@ -58,7 +59,7 @@ export function Desk() {
   createEffect(() => { const list = s.reveal; if (list) requestAnimationFrame(() => { for (const q of list) document.querySelector(q)?.scrollIntoView({ block: "nearest" }); }); });
   return (
     <div class="bench" data-black={s.blackout ? "" : undefined} data-record={s.record ? "" : undefined} data-held={s.held || s.wire || s.lift !== null ? "" : undefined}>
-      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><Bench /><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show></footer><Carried />
+      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><Bench /><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show><Show when={s.menu === "doctor"}><div class="b-over b-doctor-over" style={{ "--at": `${s.menuAt}%` }}><Doctor /></div></Show></footer><Carried />
     </div>
   );
 }

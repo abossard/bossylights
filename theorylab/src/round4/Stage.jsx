@@ -3,10 +3,12 @@ import { createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-j
 import "./stage.css";
 import { beat, brightOf, Choice, Edit, Entry, light, lightOf, shown, Slide, View } from "./parts.jsx";
 import { drawPool } from "./beam.js";
+import { spend } from "./load.js";
 import { boardOf, headsOf, isDual, kindOf, nameOf, typeName } from "./model.js";
-import { camera, LIMITS, nameOfSurface, pivot, pointAt, REACH, sides, surfaces, VIEWS, minus } from "./room.js";
+import { camera, faceFor, LIMITS, nameOfSurface, pivot, pointAt, REACH, sides, surfaces, VIEWS, minus } from "./room.js";
 import { beamOf, drawAim, drawHaze, drawHead, drawLamp, drawNames, drawPanel, drawRoom, drawSpot, drawStand, drawTruss, markSide, WIDTH } from "./room-draw.js";
-import { addTruss, aim, aimed, carried, carry, changeRoom, chosenThings, clearPlace, faceFor, heads, home, how, moves, moveTo, pivots, placeAll, placed, placeOf, removeTruss, room, roomIs, setFace, setHow, setPanel, setPoint, setView, spaceEvenly, view, waiting } from "./stage-store.js";
+import { addTruss, aim, aimed, carried, changeRoom, chosenThing, chosenThings, clearPlace, heads, home, how, moves, moveTo, pivots, placeAll, placed, placeOf, planStage, putStage, removeTruss, room, setFace, setHow, setPanel, setPoint, setView, spaceEvenly, view, waiting } from "./stage-store.js";
+import { dragThing, target } from "./things.js";
 import { Groups, Pal } from "./values.jsx";
 import { cuesNow, holding, nameOfHand, pick, pickGroup, preview, renamePalette, s, select, set, show, stackNow, storePalette, thing, usePalette } from "./store.js";
 
@@ -61,7 +63,8 @@ export function Stage() {
     drawNames(c, w, names); if (box) { c.strokeStyle = "#f4efe6"; c.fillStyle = "rgb(244 239 230 / 0.08)"; c.lineWidth = 1.5; const [a, b, d, e] = box, v = [Math.min(a, d), Math.min(b, e), Math.abs(d - a), Math.abs(e - b)]; c.fillRect(...v); c.strokeRect(...v); }
     if (s.blackout) { c.font = "800 26px 'Big Shoulders Display', sans-serif"; c.textAlign = "center"; c.fillStyle = "#ff4a3d"; c.fillText("Blackout", w / 2, h * 0.55); }
   };
-  onMount(() => { let raf = requestAnimationFrame(function loop(time) { draw(time); raf = requestAnimationFrame(loop); }); onCleanup(() => { cancelAnimationFrame(raf); roomIs(null); }); roomIs((e) => { const [x, y, inside] = local(e); return inside && eye ? pointAt(room(), all(), eye, x, y, Math.max(16, eye.h * 0.045)) : null; }); });
+  onMount(() => { let raf = requestAnimationFrame(function loop(time) { spend("Stage", () => draw(time)); raf = requestAnimationFrame(loop); }); onCleanup(() => { cancelAnimationFrame(raf); });
+    onCleanup(target("stage", { takes: ["fixture", "group"], hint: "Drag it onto a truss, a wall or the floor", spotAt: (_, clientX, clientY) => { const [x, y, inside] = local({ clientX, clientY }); return inside && eye ? pointAt(room(), all(), eye, x, y, Math.max(16, eye.h * 0.045)) : null; }, plan: planStage, put: putStage })); });
   const local = (e) => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return [x, y, x >= 0 && y >= 0 && x <= b.width && y <= b.height]; };
   const hitAt = (e) => { const [x, y] = local(e), near = spots.filter(([, a, b, w, h, form]) => x > a - 5 && x < a + w + 5 && y > b - 5 && y < b + h + 5 && (!form || onForm(form, x, y))); return near.sort((a, b) => a[3] * a[4] - b[3] * b[4])[0]?.[0]; };
   /** The point of light under the mouse: also while the mouse is over a truss. */
@@ -70,7 +73,7 @@ export function Stage() {
   const turn = (e, press) => { let [x, y] = [e.clientX, e.clientY], far = 0; drag((m) => { const dx = m.clientX - x, dy = m.clientY - y; far += Math.hypot(dx, dy); if (far < 5) return; if (view() !== "Free") { Object.assign(free, VIEWS.Free, { around: now.around, up: Math.min(88, now.up) }); setView("Free"); } [x, y] = [m.clientX, m.clientY]; free.around -= dx * 0.35; free.up = Math.max(2, Math.min(88, free.up + dy * 0.3)); }, () => far < 5 && press?.()); };
   const down = (e) => {
     if (e.button === 2) return turn(e); if (e.button) return; const id = hitAt(e), more = e.shiftKey || e.metaKey || e.ctrlKey;
-    if (id !== undefined) { const f = thing(id), was = chosen(f); if (!was || more) take(f, e); if (more || id === "all") return; return carry(e, () => chosenThings().map((x) => x.id), () => was && chosenThings().length > 1 && take(f)); }
+    if (id !== undefined) { const f = thing(id), was = chosen(f); if (!was || more) take(f, e); if (more || id === "all") return; return dragThing(e, chosenThing, { press: () => was && chosenThings().length > 1 && take(f) }); }
     const at = under(e), ready = at && heads().length > 0 && !more;
     if (!at && view() === "Free" && !more) return turn(e, () => select([]));
     if (ready && how() === "Fan") { let b = null; drag((m) => { const p = under(m); if (p && Math.hypot(...minus(p, at)) > 0.3) aim(at, (b = p)); }, () => { if (b) return; const wide = room().width * 0.3; aim([at[0] - wide, at[1], at[2]], [at[0] + wide, at[1], at[2]]); }); return; }
@@ -83,8 +86,7 @@ export function Stage() {
   const hint = () => { const n = heads().length, who = n > 1 ? `${n} heads look` : `${nameOf(heads())} looks`; return preview() ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : n ? (how() === "Point" ? `Press a point in the room, and ${who} at it` : n > 1 ? `Drag a line in the room, and ${n} heads look along it` : `Press a point in the room, and ${who} at it`) : placed().length ? "Drag a fixture to move it. Select heads to aim them" : "Drag a fixture onto a truss, a wall or the floor"; };
   return (
     <View name="Stage" flush reading={hint()} tools={<Choice bare label="View" options={Object.keys(VIEWS)} picked={view()} onPick={(v) => { if (v === "Free") Object.assign(free, { near: 1 }, VIEWS.Free); setView(v); }} />}>
-      <div class="b-room" onWheel={wheel}><canvas ref={canvas} data-aim={heads().length ? "" : undefined} data-carry={carried() ? "" : undefined} aria-label="The stage" title={view() === "Free" ? "Drag to turn the view, scroll to zoom" : ""} onPointerDown={down} onPointerMove={(e) => { over = hitAt(e) ?? null; }} onPointerLeave={() => { over = null; }} /></div>
-      <Show when={carried() && !carried().target}><div class="b-carry" style={{ left: `${carried().x}px`, top: `${carried().y}px` }}>{nameOf(carried().ids.map(thing))}</div></Show>
+      <div class="b-room" data-take="stage" onWheel={wheel}><canvas ref={canvas} data-aim={heads().length ? "" : undefined} data-carry={carried() ? "" : undefined} aria-label="The stage" title={view() === "Free" ? "Drag to turn the view, scroll to zoom" : ""} onPointerDown={down} onPointerMove={(e) => { over = hitAt(e) ?? null; }} onPointerLeave={() => { over = null; }} /></div>
     </View>
   );
 }
@@ -92,7 +94,7 @@ export function Stage() {
 // ---- the fixtures: those with no place yet, then those that have one
 export function StageFixtures() {
   const by = createMemo(() => surfaces(room()).map(([on, name]) => [on, name, placed().filter((x) => x.on === on && x.f.id !== "all").sort((a, b) => a.at[0] - b.at[0]).map((x) => x.f)]).filter(([, , l]) => l.length)), order = () => [...waiting(), ...by().flatMap(([, , l]) => l)].filter((f) => !f.group).map((f) => f.id);
-  const Row = (p) => { const down = (e) => { if (e.button) return; const was = chosen(p.f), more = e.shiftKey || e.metaKey || e.ctrlKey; if (!was || more) take(p.f, e, order()); if (!more) carry(e, () => chosenThings().map((x) => x.id), () => was && chosenThings().length > 1 && take(p.f)); }; return <button type="button" class="b-placed" data-new={p.fresh ? "" : undefined} aria-pressed={chosen(p.f)} onPointerDown={down} onClick={(e) => { if (!e.detail) take(p.f, e, order()); }} onDblClick={() => p.fresh && placeAll([p.f])}><i style={{ background: lightOf(p.f.id) }} /><b>{p.f.name}</b><small>{p.f.group ? "no fixtures yet" : p.fresh ? kindOf(p.f) : `No. ${p.f.no}`}</small></button>; };
+  const Row = (p) => { const down = (e) => { if (e.button) return; const was = chosen(p.f), more = e.shiftKey || e.metaKey || e.ctrlKey; if (!was || more) take(p.f, e, order()); if (!more) dragThing(e, chosenThing, { press: () => was && chosenThings().length > 1 && take(p.f) }); }; return <button type="button" class="b-placed" data-new={p.fresh ? "" : undefined} aria-pressed={chosen(p.f)} onPointerDown={down} onClick={(e) => { if (!e.detail) take(p.f, e, order()); }} onDblClick={() => p.fresh && placeAll([p.f])}><i style={{ background: lightOf(p.f.id) }} /><b>{p.f.name}</b><small>{p.f.group ? "no fixtures yet" : p.fresh ? kindOf(p.f) : `No. ${p.f.no}`}</small></button>; };
   return (
     <View name="Stage fixtures" reading={placed().filter((x) => x.f.id !== "all").length + waiting().length || ""}>
       <div class="b-scroll"><div class="b-stack b-places">
