@@ -27,10 +27,10 @@ export const typeOf = (f) => typeBy(f.type);
 export const kindFor = (letters) => (/[PT]/.test(letters) ? "Moving head" : /[rcC]/.test(letters) ? "Wash" : letters.includes("o") ? "Haze" : letters.includes("d") ? "Dimmer" : "Other");
 export const typeName = (f) => (f.panel ? "Pixel panel" : typeOf(f).name);
 export const kindOf = (f) => (f.group ? "Group" : f.panel ? "Panel" : typeOf(f).kind);
-/** He must set this fixture by hand: it has a new address, or a new type or mode. `was` and `old` have what it is set to now. */
-export const isNew = (f) => f.was != null || f.old != null;
 /** The name with no number at its end: the fixtures with 1 base name are 1 group. */
 export const baseOf = (f) => (f.group || f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
+/** What a control can do: always the button of 1 cell. */
+export const FIXED = "Fixed page and cell";
 /** Numbers in short form: 1 to 3, 5. */
 export const runs = (list) => { const out = []; for (const n of [...list].sort((a, b) => a - b)) { const last = out.at(-1); if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); } return out.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(", "); };
 /** Universes in words: universe 1, or universes 2 to 4. */
@@ -234,6 +234,13 @@ export function rescale(values, id, [c0, r0], [c1, r1]) {
   for (let i = 0; i < c1 * r1; i++) { const x = Math.floor((((i % c1) + 0.5) / c1) * c0), y = Math.floor(((Math.floor(i / c1) + 0.5) / r1) * r0), v = old[`${id}/${y * c0 + x}`]; if (v) values[`${id}/${i}`] = { ...v }; }
   return true;
 }
+/** Takes a group out of the values: its values go to its fixtures `lamps`. With no fixture, they go away. */
+export function ungroup(values, id, lamps) {
+  const mine = Object.keys(values).filter((k) => ownerOf(k) === id), full = values[id] ?? {}; if (!mine.length) return;
+  lamps.forEach((f, i) => { const t = lamps.length > 1 ? i / (lamps.length - 1) : 0.5, own = (part = {}) => Object.fromEntries(reach(f, part).map((l) => [l, l[0] === "!" ? { ...part[l], i, of: lamps.length } : Math.round(takes(f, part, l, t))])); values[f.id] = { ...own(full), ...own(values[`${id}/${i}`]), ...values[f.id] }; }); for (const k of mine) delete values[k];
+}
+/** The new values of a palette, in each place of the values that uses it. */
+export function repaint(values, p, thing) { for (const [k, part] of Object.entries(values)) if (part[`@${p.kind}`] === p.id) { const g = thing(ownerOf(k)); if (g) for (const [l, v] of Object.entries(p.rgb ? valuesFor(g, p.rgb) : p.each[g.id] ?? p.v)) if (lettersOf(g).includes(l)) part[l] = copy(v); } }
 /** How much of `values` the newer ones in `above` take away on these fixtures: "", "part" or "all". `groupsOf(id)`: the groups of a fixture. */
 export function covered(values, above, bodies, groupsOf) {
   let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@" && (l !== "!Colour" || fxOn(part[l]))).map(kind);

@@ -2,8 +2,8 @@
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { reconcile } from "solid-js/store";
 import { Bars, beat, Choice, Entry, Field, lookOf, paint, Slide, Universe, universeCount, View } from "./parts.jsx";
-import { DOES, span, uni, universes } from "./model.js";
-import { addOutput, addressOk, answers, CELLS, colourNow, connect, control, CONTROLS, deaf, disconnect, doesNow, editOutput, FIXED, FOUND, holdChannel, inNet, jobOf, jobs as jobsOf, learn, look, makeFixture, message, nameChannel, noteChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, sendTo, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
+import { DOES, FIXED, span, uni, universes } from "./model.js";
+import { addOutput, addressOk, answers, CELLS, colourNow, connect, control, CONTROLS, deaf, disconnect, doesNow, editOutput, FOUND, holdChannel, inNet, jobOf, jobs as jobsOf, learn, look, makeFixture, message, nameChannel, noteChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, sendTo, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from audio" }];
 /** The output of a universe, to set. */

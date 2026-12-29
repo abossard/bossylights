@@ -1,6 +1,6 @@
 // The patch as a table: out to a file or to paper, and in from a file.
 import { channels, CORNERS, newPanel, ORDERS, place, refusal, SPLITS, typeBy, typeName, typeOf, TYPES } from "./model.js";
-import { addPlan, groupNames, look, modeName, rows, s, set, show } from "./store.js";
+import { addPlan, groupNames, look, modeName, rows, s, set, show, wasOf } from "./store.js";
 
 const HEAD = ["Number", "Name", "Address", "Maker", "Type", "Mode", "Channels", "Groups"];
 /** The mode of a panel also has the way of its wire, so the table brings it back. */
@@ -13,7 +13,7 @@ export function exportPatch() {
   set("say", `${a.download}: ${rows().length} fixtures, in the order of the list`);
 }
 /** What the lamp is still set to, when that is not the plan. */
-const was = (f) => [f.was != null && place(f.was), f.old && f.old.mode].filter(Boolean).join(", ");
+const was = (f) => { const old = wasOf(f); return old ? [old.at !== f.at && place(old.at), (old.type !== f.type || old.mode !== f.mode) && old.mode].filter(Boolean).join(", ") : ""; };
 export function printPatch() {
   const w = window.open("", "_blank"); if (!w) return set("say", "The browser blocked the page to print"); const d = w.document, put = (into, tag, text) => { const e = d.createElement(tag); if (text !== undefined) e.textContent = text; into.append(e); return e; };
   put(d.head, "title", `${show.name}, patch`); put(d.head, "style", "body{font:12px sans-serif;margin:24px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #999}thead{display:table-header-group}tr{break-inside:avoid}td:nth-child(-n+4){white-space:nowrap}@page{margin:14mm;@bottom-right{content:\"page \" counter(page) \" of \" counter(pages)}}");

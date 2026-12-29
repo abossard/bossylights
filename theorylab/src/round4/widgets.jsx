@@ -1,6 +1,7 @@
 // The table of all widgets. A new widget is 1 component and 1 row here. `least`: the minimum in cells of a 12 x 8 grid, and in the dock of its own 48 x 2 grid.
 // `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it.
 import { Actions } from "./parts.jsx";
+import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
 import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, UndoRedo } from "./Dock.jsx";
 import { Connections, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
@@ -28,6 +29,7 @@ export const WIDGETS = {
   connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
+  changes: { name: "Changes", view: Changes, least: [2.5, 2] },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },

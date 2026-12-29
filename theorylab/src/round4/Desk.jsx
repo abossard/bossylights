@@ -4,18 +4,20 @@ import "../../../ui/src/kit/layout.css";
 import "./round4.css";
 import { actions, addressAt, Edit, press, runLight } from "./parts.jsx";
 import { Bench, EditBar, Grid, LayoutMenu } from "./Grid.jsx";
+import { grouped } from "./changes.js";
+import { Changes } from "./Changes.jsx";
 import { exportPatch, importPatch, printPatch } from "./plan.js";
-import { choose, drop, editLayout, goOn, goTo, look, newGesture, onScreen, open, over, pressUp, redo, release, renameShow, rows, running, s, seconds, select, set, show, stepRow, stopAll, tap, undo, use, waits } from "./store.js";
+import { choose, drop, editLayout, goOn, goTo, look, newGesture, onScreen, open, over, pending, pressUp, redo, release, renameShow, rows, running, s, seconds, select, set, show, stepRow, stopAll, tap, undo, use, waits } from "./store.js";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
 
 function Menu() {
-  let file; const none = () => !show.fixtures.length, done = (run) => () => { set("menu", null); run(); };
+  let file; const none = () => !show.fixtures.length, count = () => grouped(pending()).length, done = (run) => () => { set("menu", null); run(); };
   const list = () => [["New", () => open("new")], ["Open the Garage example", () => open("garage")], null, ["Import a patch from a CSV file…", () => file.click()], ["Export the patch as a CSV file", exportPatch, none()], ["Print the patch", printPatch, none()], null, ["Edit layout", () => editLayout(true)], null];
   return (
     <header class="b-menu"><b>Bossylights</b><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "file"} onClick={() => set("menu", s.menu === "file" ? null : "file")}>File</button>
       <Show when={s.menu === "file"}><div class="b-over"><For each={list()}>{(x) => (x ? <button type="button" disabled={x[2]} onClick={done(x[1])}>{x[0]}</button> : <hr />)}</For><For each={["Save as…", "Copies", "Quit"]}>{(n) => <button type="button" disabled>{n}<small>not in the mockup</small></button>}</For></div></Show></div>
-      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Design /><Notes /></header>
+      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Show when={count()}><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "changes"} onClick={() => set("menu", s.menu === "changes" ? null : "changes")}>{count()} {count() > 1 ? "changes" : "change"} to accept</button><Show when={s.menu === "changes"}><div class="b-over b-changes-over"><Changes /></div></Show></div></Show><Design /><Notes /></header>
   );
 }
 

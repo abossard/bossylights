@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
 import { brightOf, Edit, light, lightOf, View } from "./parts.jsx";
 import { boardOf, colourOf, css, GROUPS, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf, slotsOf } from "./model.js";
-import { askGroup, boardOn, canGive, give, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, renamePalette, s, select, selectNumbers, set, show, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
+import { askGroup, boardOn, canGive, give, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
 import { Aim, Groups, held, mixed, Movement, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
 export function Selection() {
@@ -70,7 +70,7 @@ export const Hand = () => <View name="Programmer values" reading={s.edit ? `Edit
 export function Palettes() {
   const can = (k) => whom().some((f) => canGive(f, k));
   return (<View name="Palettes" tools={<SelectAll />}><div class="b-pals"><For each={["Colour", "Position", "Beam"]}>{(k) => <section data-now={k === s.only ? "" : undefined}><header><h4>{k}</h4><button type="button" class="b-small" aria-pressed={s.store === k} disabled={!can(k)} onClick={() => set("store", s.store === k ? null : k)}>Store</button></header>
-    <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></Pal>}</For>
+    <div><For each={show.palettes.filter((p) => p.kind === k)}>{(p) => <span class="b-pal-box"><Pal of={p} wait={s.store === k} off={!can(k)} run={() => (s.store === k ? storePalette(k, p) : usePalette(p))}><Edit id={p.id} value={p.name} label="Name of the palette" onText={(t) => renamePalette(p.id, t)} /><Show when={s.store === k}><small>Replace, {paletteUse(p)}</small></Show></Pal><Show when={s.store === k}><button type="button" class="b-x" aria-label={`Remove ${p.name}`} onClick={() => removePalette(p)}>×</button></Show></span>}</For>
       <Show when={s.store === k}><button type="button" class="b-pal" data-wait="" style={{ "--own": "transparent" }} onClick={() => storePalette(k)}>New palette</button></Show></div></section>}</For></div></View>);
 }
 export const Fx = () => <View name="FX" tools={<SelectAll />}><Movement /></View>;

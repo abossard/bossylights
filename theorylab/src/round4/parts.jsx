@@ -2,8 +2,8 @@
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, isNew, kindOf, lettersOf, mixes, modeOf, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
-import { actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, s, seek, select, set, show, thing, tried, tryOf } from "./store.js";
+import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, kindOf, lettersOf, mixes, modeOf, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
+import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, tried, tryOf, wasOf } from "./store.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -52,6 +52,8 @@ export const Choice = (p) => (
   <div class="b-choice" role="group" aria-label={p.label}><Show when={!p.bare}><span>{p.label}</span></Show><div><For each={p.options}>{(o) => <button type="button" aria-pressed={p.picked === o} disabled={p.off?.(o)} onClick={() => p.onPick(o)}>{p.says?.(o) ?? o}</button>}</For></div></div>
 );
 export const Slide = (p) => <label class="b-level"><span>{p.label}</span><input type="range" min="0" max="100" value={p.value} disabled={p.off} onInput={(e) => p.onChange(Number(e.currentTarget.value))} /><b>{p.value}</b></label>;
+/** Accept and Reject for severe changes. */
+export const Decide = (p) => { const n = () => (p.all && p.of.length > 1 ? " all" : ""); return <span class="b-decide"><button type="button" class="b-small" onClick={() => accept(p.of)}>Accept{n()}</button><button type="button" class="b-small" onClick={() => reject(p.of)}>Reject{n()}</button></span>; };
 /** The offer in an empty place: 1 press makes what is not there yet. */
 export const First = (p) => <button type="button" class="b-first" onClick={() => p.run()}><b>{p.name}</b><span>{p.text}</span></button>;
 /** The outputs of a universe, only to read. The widgets for the devices set them. */
@@ -70,6 +72,7 @@ export function Universe(p) {
   const mine = createMemo(() => show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === p.n).map(([a, n], k) => ({ f, first: k === 0, parts: pieces(a, n, cols()) }))));
   const ghost = createMemo(() => (s.held?.list ?? s.trial ?? (p.links ? [] : plan().map((f) => ({ f, at: f.at })))).flatMap(({ f, at }) => span(f, at).filter(([a]) => uni(a) === p.n).flatMap(([a, n]) => pieces(a, n, cols()))));
   const used = createMemo(() => show.fixtures.reduce((t, f) => t + span(f, f.at).filter(([a]) => uni(a) === p.n).reduce((x, [, n]) => x + n, 0), 0));
+  const moved = (f) => { const old = wasOf(f); return old && old.at !== f.at ? `, was ${place(old.at)}` : ""; };
   const box = (r, c, w) => ({ left: `${(c / cols()) * 100}%`, width: `${(w / cols()) * 100}%`, top: `${(r / rows()) * 100}%`, height: `${100 / rows()}%` });
   const down = (e, f) => {
     if (e.button || s.held) return; e.stopPropagation();
@@ -92,7 +95,7 @@ export function Universe(p) {
       <Show when={p.zoom !== "S"}><div class="b-rows" aria-hidden="true"><For each={Array.from({ length: rows() }, (_, r) => r * cols() + 1)}>{(n) => <span>{n}</span>}</For></div></Show>
       <div ref={map} class="b-map" data-u={p.n} data-cols={cols()} style={{ "--cols": cols(), "--rows": rows() }} onPointerDown={ground}>
         <For each={mine()}>{(m) => <For each={m.parts}>{([r, c, w], k) => (
-          <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={isNew(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${m.f.was != null ? `, was ${place(m.f.was)}` : ""}`}>
+          <div class="b-block" data-row={m.first && k() === 0 ? m.f.id : undefined} data-sel={s.sel.includes(m.f.id) ? "" : undefined} data-dim={hits(m.f, s.filter) ? undefined : ""} data-was={wasOf(m.f) ? "" : undefined} data-gone={s.held?.how === "move" && s.sel.includes(m.f.id) ? "" : undefined} style={{ ...box(r, c, w), "--tint": tint(m.f) }} onPointerDown={(e) => down(e, m.f)} title={`${m.f.name}, ${place(m.f.at)}, ${channels(m.f)} channels${moved(m.f)}`}>
             <Show when={k() === 0 && text(m.f, w)}>{(t) => <span>{t()}</span>}</Show>
           </div>)}</For>}</For>
         <Show when={s.spot != null && uni(s.spot) === p.n && !s.held && !plan().length && !p.links}>{(() => { const [r, c] = pieces(s.spot, 1, cols())[0]; return <i class="b-spot" style={box(r, c, 1)} />; })()}</Show>
