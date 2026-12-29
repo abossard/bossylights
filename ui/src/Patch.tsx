@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Reply, Wiring } from "./engine-api";
-import { CHANNELS, fixtureAt, flat, isUnsent, sentChannels, type Picture } from "./picture";
+import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
 import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
 import { valueFault } from "./Channels";
@@ -15,9 +15,6 @@ export const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/
 
 /** Why a text is not the address of a fixture: a channel from 1 to 512. */
 const addressFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) && Number(text) <= 512 ? undefined : "Type an address from 1 to 512");
-
-/** What the list Fixtures says under a fixture that stays dark because of its channels. */
-const UNSENT = "It has channels that no output sends";
 
 /** The name of a pixel panel that the patch adds when the field Name is empty (A 14). */
 const PIXEL_PANEL = "Pixel panel";
@@ -262,7 +259,6 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
   const [reason, setReason] = createSignal("");
   const [channel, setChannel] = props.channel;
   const patch = () => props.engine.picture()?.patch ?? [];
-  const sent = createMemo(() => sentChannels(props.engine.picture()?.project.outputs ?? [], props.engine.picture()?.frame.length ?? 0), [], { equals: (was, now) => was.join() === now.join() });
   const [chosen, setChosen] = createSignal<number>();
   const selected = () => patch().find(({ fixture }) => fixture === chosen());
   /** "Fixture options" is on: the options follow the selected fixture. */
@@ -398,7 +394,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
       </Stack>
       <List label="Fixtures" empty="The show has no fixture.">
         <For each={patch()}>
-          {(fixture) => <ListRow name={`${fixture.fixture}: ${fixture.name}, ${fixture.maker} ${fixture.model}, ${fixture.mode}, ${fixture.universe}/${fixture.address}`} readings={isUnsent(fixture, sent()) ? [UNSENT] : []} />}
+          {(fixture) => <ListRow name={`${fixture.fixture}: ${fixture.name}, ${fixture.maker} ${fixture.model}, ${fixture.mode}, ${fixture.universe}/${fixture.address}`} />}
         </For>
       </List>
     </View>
