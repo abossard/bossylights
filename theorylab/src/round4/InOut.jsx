@@ -1,18 +1,25 @@
 // The widgets for the devices: inputs, universes and outputs with lines between them, the details of 1 device, and the messages of the controller.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { reconcile } from "solid-js/store";
-import { Bars, beat, Choice, Entry, Field, lookOf, paint, Slide, Universe, universeCount, View } from "./parts.jsx";
-import { DOES, FIXED, span, uni, universes } from "./model.js";
-import { addOutput, addressOk, answers, CELLS, colourNow, connect, control, CONTROLS, deaf, disconnect, doesNow, editOutput, FOUND, holdChannel, inNet, jobOf, jobs as jobsOf, learn, look, makeFixture, message, nameChannel, noteChannel, outputsOf, plays, ready, removeOutput, replaced, s, sends, sendTo, set, setChannel, setTempo, setTry, show, SOURCES, spotOf, stackOf, stepTry, tried, tryOf } from "./store.js";
+import { Bars, beat, Choice, Entry, lookOf, paint, Universe, universeCount, View } from "./parts.jsx";
+import { FIXED, runs, span, uni, universes } from "./model.js";
+import { addOutput, addressOk, answers, CELLS, connect, control, CONTROLS, deaf, device, disconnect, doesNow, editOutput, free, inNet, jobOf, jobs as jobsOf, learn, look, message, outputsOf, plays, ready, removeOutput, replaced, s, search, sends, sendTo, set, setTempo, show, SOURCES, spotOf, stackOf } from "./store.js";
 
 const INPUTS = [{ id: "apc", name: "APC mini mk2", kind: "MIDI controller" }, { id: "vdj", name: "VirtualDJ", kind: "Beat and song time" }, { id: "audio", name: "Audio input", kind: "Beat from audio" }];
 /** The output of a universe, to set. */
 const Goes = (p) => <select class="b-goes" aria-label={`Output of universe ${p.u}`} data-off={outputsOf(p.u).length ? undefined : deaf().includes(p.u) ? "warn" : ""} onPointerDown={(e) => e.stopPropagation()} onChange={(e) => sendTo(p.u, e.currentTarget.value)}><option value="" selected={!outputsOf(p.u).length}>no output</option><For each={show.outputs}>{(o) => <option value={o.id} selected={outputsOf(p.u)[0]?.id === o.id}>{o.name}</option>}</For></select>;
 const controlOf = (id) => { const [kind, n] = id.split(" "); return control(kind, Number(n)); };
 /** Green is only for a device that answers. */
-const lampOf = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : o.unis.length || tryOf(o.id).how !== "Off" ? "ok" : "off");
+const lampOf = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : o.unis.length ? "ok" : "off");
 
 export const Inputs = () => <View name="Inputs"><div class="b-cards"><For each={INPUTS}>{(i) => <button type="button" class="b-dev" aria-pressed={s.io === "input" && s.input === i.id} onClick={() => set({ input: i.id, io: "input" })}><i data-lamp="ok" /><b>{i.name}</b><small>{i.id === "apc" && s.log[0] ? `${s.log[0].c.name}, value ${s.log[0].value}` : show.tempo.source === i.id ? `Tempo source, ${show.tempo.bpm} BPM` : i.kind}</small></button>}</For></div></View>;
+const about = (x) => [x.kind, x.address, x.leds && `${x.leds} LEDs`].filter(Boolean).join(" · ");
+/** The devices on the network that no output uses. He adds 1 of them, or several at once. */
+function Found() {
+  const [marked, mark] = createSignal([]), list = createMemo(free), mine = () => list().filter((x) => marked().includes(x.address)), add = (all) => { mark([]); addOutput(all); };
+  return (<section class="b-net" aria-label="Found on the network"><header><h4>Found on the network</h4><Show when={mine().length}><button type="button" class="b-small" onClick={() => add(mine())}>Add {mine().length} selected</button></Show><button type="button" class="b-small" disabled={s.searching} onClick={search}>{s.searching ? "Searching" : "Search again"}</button></header>
+    <For each={list()} fallback={<p class="b-none">{s.searching ? "Searching for devices" : "No other device answers"}</p>}>{(x) => <div class="b-net-row"><label><input type="checkbox" checked={marked().includes(x.address)} aria-label={`Select ${x.name}, ${x.address}`} onChange={() => mark((l) => (l.includes(x.address) ? l.filter((a) => a !== x.address) : [...l, x.address]))} /><span><b>{x.name}</b><small>{about(x)}</small></span></label><button type="button" class="b-small" aria-label={`Add ${x.name}, ${x.address}`} onClick={() => add([x])}>Add</button></div>}</For></section>);
+}
 /** Universes and outputs are 1 widget, because the lines go across it. */
 export function Connections() {
   let box; const [lines, setLines] = createSignal([]), [pull, setPull] = createSignal(null);
@@ -27,12 +34,12 @@ export function Connections() {
   const up = (m) => { const id = s.wire && find(m); if (id) { connect(id); setPull(null); } };
   const down = (m) => { if (s.wire && !m.target.closest("[data-port], [data-out]")) { set("wire", false); setPull(null); } };
   onMount(() => { addEventListener("pointermove", follow); addEventListener("pointerup", up); addEventListener("pointerdown", down); onCleanup(() => { removeEventListener("pointermove", follow); removeEventListener("pointerup", up); removeEventListener("pointerdown", down); }); });
-  const tells = (o) => { const gone = s.wire && replaced(o.id), t = tryOf(o.id); return gone?.length ? `Replaces ${universes(gone)}` : s.wire ? "Press to connect" : t.how !== "Off" ? `Test: ${t.how === "1 channel" ? `channel ${t.at} of ` : "channels "}${t.from} to ${t.to}` : o.unis.length ? "" : "No universe"; };
+  const tells = (o) => { const gone = s.wire && replaced(o.id), none = !o.unis.length; return gone?.length ? `Replaces ${universes(gone)}` : s.wire ? "Press to connect" : none ? "No universe" : ""; };
   return (
     <div class="b-io" ref={box}>
       <View name="Universes" flush><div class="b-scroll b-unis" data-zoom="S" onScroll={ends}><For each={Array.from({ length: universeCount() }, (_, i) => i + 1)}>{(n) => <div class="b-uni-row" onPointerDown={(e) => !e.target.closest("[data-port]") && chooseUni(n, e)}><Universe n={n} zoom="S" links /><button type="button" class="b-port" data-port={n} data-on={show.outputs.some((o) => o.unis.includes(n)) ? "" : undefined} aria-label={`Connect universe ${n}`} onPointerDown={start(n)} /></div>}</For></div></View>
       <View name="Outputs"><div class="b-cards"><For each={show.outputs}>{(o) => <div class="b-dev b-out" data-out={o.id} data-over={pull()?.over === o.id ? "" : undefined} aria-pressed={s.io === "output" && s.out === o.id} onClick={() => !s.wire && set({ out: o.id, io: "output" })}><i data-lamp={lampOf(o)} /><b>{o.name}</b><small>{inNet(o) ? `${o.kind} · ${o.address || "needs an address"}` : o.address}</small><div class="b-chips"><em>{tells(o)}</em><For each={o.unis}>{(u) => <span>{u}<button type="button" aria-label={`Disconnect universe ${u}`} onClick={(e) => { e.stopPropagation(); disconnect([u], o.id); }}>×</button></span>}</For></div></div>}</For>
-        <For each={FOUND.filter((x) => !show.outputs.some((o) => o.address === x.address))}>{(x) => <button type="button" class="b-dev b-found" onClick={() => addOutput(x)}><i data-lamp="off" /><b>{x.name}</b><small>{x.kind} · {x.address}</small><small>Found on the network. Press to add it</small></button>}</For></div></View>
+        <Found /></div></View>
       <svg class="b-wires" aria-hidden="true"><For each={lines()}>{(l) => <path d={path(l)} data-sel={l[4] ? "" : undefined} />}</For><Show when={pull()}><For each={pull().from}>{(f) => <path data-pull d={path([...f, ...pull().to])} />}</For></Show></svg>
     </div>
   );
@@ -69,35 +76,20 @@ function BeatInput() {
   return (<div class="b-stack"><h3>{SOURCES[s.input][0]}</h3><table class="b-table"><thead><tr><th>Received</th><th>Now</th></tr></thead><tbody><Index each={now()}>{(x) => <tr><td>{x()[0]}</td><td class="n">{x()[1]}</td></tr>}</Index></tbody></table>
     <Choice label="Use as tempo source" options={["On", "Off"]} picked={show.tempo.source === s.input ? "On" : "Off"} onPick={(v) => setTempo(v === "On" ? s.input : "Tap")} /><p>These numbers are simulated. {show.tempo.source === s.input ? "FX and cue stacks with the time unit Beats follow this input." : "Select On: FX and cue stacks with the time unit Beats then follow this input."}</p></div>);
 }
-/** A test of an output with no fixture and no universe: what do its channels do? The values are those of DMX, 0 to 255. */
-function Try(p) {
-  const x = () => tryOf(p.of.id), most = () => (inNet(p.of) ? 32768 : 512), list = () => Array.from({ length: Math.min(64, x().to - x().from + 1) }, (_, i) => x().from + i), value = (ch) => Math.round(tried(p.of.id, ch) ?? 0);
-  const read = (t) => { const m = t.match(/^(\d+)(?:\s*(?:to|-)\s*(\d+))?$/); return m && [Number(m[1]), Number(m[2] ?? m[1])]; };
-  return (<section class="b-try"><h4>Test channels (no fixture needed)</h4>
-    <Entry label="Channels" value={`${x().from} to ${x().to}`} refuse={(t) => { const m = read(t); return m && m[0] >= 1 && m[1] >= m[0] && m[1] <= most() ? "" : `For example 1 to 16, up to ${most()}`; }} onText={(t) => { const [from, to] = read(t); setTry(p.of.id, { from, to }); }} />
-    <Choice bare label="Test" options={["Off", "1 channel", "By hand", "All at full", "Colours"]} picked={x().how} says={(o) => (o === "1 channel" ? `Channel ${x().at}` : o)} onPick={(how) => (how === "1 channel" ? stepTry(p.of.id, 0) : setTry(p.of.id, { how }))} />
-    <Show when={x().how === "Colours"}><div class="b-pair"><Choice label="Channels per pixel" options={[3, 4]} picked={x().size} onPick={(size) => setTry(p.of.id, { size })} /><Slide label="Level" value={x().dim} onChange={(dim) => setTry(p.of.id, { dim })} /></div></Show>
-    <Show when={x().how !== "Off"}><p class="b-none b-try-says">{s.blackout ? "Blackout is on, so each channel is at 0." : "The Grand Master does not change a test. Blackout sets each channel to 0."}{x().how === "1 channel" ? " Press a channel number to keep that channel on while you test the others, for example the dimmer." : x().how === "Colours" ? <> Now channel <b>{(beat(), colourNow(x()) + 1)}</b> of each pixel is on. With the order RGB, 1 is red, 2 is green, 3 is blue{x().size === 4 ? " and 4 is white" : ""}.</> : ""}</p>
-      <Entry label={`Value ranges of channel ${x().at}`} value={p.of.notes?.[x().at] ?? ""} needs="0 to 9 open, 20 red" onText={(t) => noteChannel(p.of.id, x().at, t)} />
-      <div class="b-tries"><For each={list()}>{(ch) => <div data-ch={ch} data-now={x().how === "1 channel" && x().at === ch ? "" : undefined}><button type="button" aria-label={`Hold channel ${ch}`} aria-pressed={x().how === "1 channel" && x().hold.includes(ch)} disabled={x().how !== "1 channel"} onClick={() => holdChannel(p.of.id, ch)}>{ch}</button>
-        <input type="range" min="0" max="255" aria-label={`Channel ${ch}`} value={value(ch)} onInput={(e) => setChannel(p.of.id, ch, Number(e.currentTarget.value))} /><Field label={`Value of channel ${ch}`} value={value(ch)} refuse={(t) => (/^\d+$/.test(t) && Number(t) <= 255 ? "" : "0 to 255")} onText={(t) => setChannel(p.of.id, ch, Number(t))} />
-        <select aria-label={`Function of channel ${ch}`} onChange={(e) => nameChannel(p.of.id, ch, e.currentTarget.value)}><option value="">Function?</option><For each={DOES}>{([l, name]) => <option value={l} selected={p.of.names?.[ch] === l}>{name}</option>}</For></select></div>}</For></div>
-      <p class="b-none">Create fixture adds a fixture with these channels to Patch.</p></Show></section>);
-}
 export function Device() {
   const unis = () => [...s.usel].sort((a, b) => a - b), one = createMemo(() => s.io === "output" && show.outputs.find((x) => x.id === s.out)?.id);
   const lamps = (u) => show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === u)).length;
   // The details keep the last output that was there, so they never read one that is gone.
-  const Out = (p) => { let last; const o = () => (last = show.outputs.find((x) => x.id === p.id) ?? last), out = () => o().unis.length || tryOf(o().id).how !== "Off", row = () => sends(o()).find((r) => tryOf(p.id).from >= r.from && tryOf(p.id).from < r.from + r.n), part = () => Math.floor((tryOf(p.id).from - 1) / 512) * 512 + 1;
+  const Out = (p) => { let last; const o = () => (last = show.outputs.find((x) => x.id === p.id) ?? last), state = () => (!ready(o()) ? "Needs an address" : answers(o()) ? "Connected" : `No answer from ${o().address}`), pixels = () => show.fixtures.filter((f) => f.panel && span(f, f.at).some(([a]) => o().unis.includes(uni(a)))).reduce((n, f) => n + f.panel.cols * f.panel.rows, 0);
+    const facts = () => [["State", state()], ["Universes", runs(o().unis) || "none"], ...(o().kind === "DDP" ? [["Pixels", `${pixels()}${device(o())?.leds ? ` of ${device(o()).leds} LEDs` : ""}`]] : []), ["Frames per second", ready(o()) && o().unis.length ? "60" : "0, sends nothing yet"]];
     return <div class="b-stack"><h3>{o().name}</h3><Entry id="output" label="Name" value={o().name} onText={(t) => editOutput(o().id, { name: t })} />
     <Show when={inNet(o())} fallback={<p>DMX USB Pro {o().address} sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
       <Entry id="address" label="IP address" value={o().address} needs="192.168.1.50" refuse={(t) => (addressOk(t) ? "" : "For example 192.168.1.50, or a host name")} onText={(t) => editOutput(o().id, { address: t })} />
-      <div class="b-choice" role="group" aria-label="Found on the network"><span>Found on the network</span><div><For each={FOUND}>{(x) => <button type="button" aria-pressed={o().address === x.address && o().kind === x.kind} onClick={() => editOutput(o().id, { address: x.address, kind: x.kind, ...(/^LED controller/.test(o().name) ? { name: x.name } : {}) })}>{x.name}, {x.kind}, {x.address}</button>}</For></div></div>
+      <Show when={!answers(o()) && free().length}><div class="b-choice" role="group" aria-label="Found on the network"><span>Found on the network</span><div><For each={free()}>{(x) => <button type="button" onClick={() => editOutput(o().id, { address: x.address, kind: x.kind, ...(/^LED controller/.test(o().name) ? { name: x.name } : {}) })}>{x.name}, {x.kind}, {x.address}</button>}</For></div></div></Show>
       <Choice label="Type" options={["DDP", "Art-Net"]} picked={o().kind} onPick={(kind) => editOutput(o().id, { kind })} />
       <Show when={o().kind === "Art-Net"}><Entry label="First Art-Net universe" value={o().first ?? 0} refuse={(t) => (/^\d+$/.test(t) && Number(t) < 32768 ? "" : "0 to 32767")} onText={(t) => editOutput(o().id, { first: Number(t) })} /></Show></Show>
-    <div><p class="b-sends"><b>{!ready(o()) ? "It sends nothing until it has an address" : out() ? "Sends 60 frames per second" : "It sends nothing yet"}</b></p>{ready(o()) ? <p class="b-answer"><b data-lamp={answers(o()) ? "ok" : "sent"}>{answers(o()) ? "Connected" : `No answer from ${o().address}`}</b>{answers(o()) ? "" : `${out() ? ` The desk sends ${o().kind}, but nothing confirms that it arrives.` : ""} Check the address, the type and the cable.`}</p> : ""}
-      <Bars u={row()?.u} out={p.id} first={row()?.from ?? part()} /></div>
-    <Try of={o()} />
+    <table class="b-table b-facts"><tbody><For each={facts()}>{([what, now]) => <tr><td>{what}</td><td><b>{now}</b></td></tr>}</For></tbody></table>
+    <Show when={ready(o()) && !answers(o())}><p class="b-answer">{o().unis.length ? `The desk sends ${o().kind}, but nothing confirms that it arrives. ` : ""}Check the address, the type and the cable.</p></Show>
     <Show when={o().unis.length}><table class="b-table"><thead><tr><th>Universe</th><th>{o().kind === "DDP" ? "Channels at the controller" : o().kind === "Art-Net" ? "Art-Net universe" : "Channels"}</th></tr></thead><tbody><For each={sends(o())}>{(r, i) => <tr><td class="n">{r.u}</td><td>{o().kind === "Art-Net" ? (o().first ?? 0) + i() : `${r.from} to ${r.from + r.n - 1}`}</td></tr>}</For></tbody></table><Show when={o().kind === "DDP" && sends(o()).some((r) => r.n < 512)}><p class="b-none">The output does not send the free channels at the end of a universe, so there is no gap between the pixels.</p></Show></Show></div>; };
   return (
     <View name="I/O details" class="b-tight">
@@ -105,12 +97,12 @@ export function Device() {
       <Show when={s.io === "input" && s.input === "apc"}><Controller /></Show>
       <Show when={s.io === "input" && s.input !== "apc"}><BeatInput /></Show>
       <Show when={s.io === "universe" && s.usel.length}><div class="b-stack"><h3>{universes(unis(), "U")}</h3><table class="b-table"><thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead><tbody><For each={unis()}>{(u) => <tr><td class="n">{u}</td><td class="n">{lamps(u)}</td><td><Goes u={u} /></td></tr>}</For></tbody></table><For each={unis().slice(0, 6)}>{(u) => <div><p class="b-sends"><b>Live values of universe {u}</b></p><Bars u={u} /></div>}</For></div></Show>
-      <Show when={!["output", "input", "universe"].includes(s.io)}><div class="b-stack"><p class="b-none">Select an input to see its messages, an output to test its channels, or a universe to see its values.</p><div class="b-cards-line"><For each={INPUTS}>{(i) => <button type="button" class="b-small" onClick={() => set({ input: i.id, io: "input" })}>{i.name}</button>}</For><For each={show.outputs}>{(x) => <button type="button" class="b-small" onClick={() => set({ out: x.id, io: "output" })}>{x.name}</button>}</For></div></div></Show>
+      <Show when={!["output", "input", "universe"].includes(s.io)}><div class="b-stack"><p class="b-none">Select an input to see its messages, an output to see its state, or a universe to see its values.</p><div class="b-cards-line"><For each={INPUTS}>{(i) => <button type="button" class="b-small" onClick={() => set({ input: i.id, io: "input" })}>{i.name}</button>}</For><For each={show.outputs}>{(x) => <button type="button" class="b-small" onClick={() => set({ out: x.id, io: "output" })}>{x.name}</button>}</For></div></div></Show>
     </View>
   );
 }
 const o = () => s.io === "output" && show.outputs.find((x) => x.id === s.out), unis = () => (s.io === "universe" ? s.usel : o() ? o().unis : []), sent = () => s.io === "universe" && s.usel.some((u) => outputsOf(u).length);
-const flash = () => show.fixtures.filter((f) => span(f, f.at).some(([a]) => unis().includes(uni(a)))).map((f) => f.id), next = (by) => () => stepTry(o().id, by), out = () => (o() ? undefined : "Select an output");
+const flash = () => show.fixtures.filter((f) => span(f, f.at).some(([a]) => unis().includes(uni(a)))).map((f) => f.id), out = () => (o() ? undefined : "Select an output");
 export const deviceActions = {
   what: () => (s.wire ? "Press an output" : o() ? o().name : s.io === "universe" && s.usel.length ? universes(s.usel, "U") : s.io === "input" ? INPUTS.find((i) => i.id === s.input).name : "Inputs and outputs"),
   list: () => [
@@ -119,7 +111,5 @@ export const deviceActions = {
       { name: "Find", key: "F", on: s.find.length > 0, off: s.find.length || flash().length ? undefined : "No fixtures here", run: () => set("find", s.find.length ? [] : flash()) },
       { name: "Add network output", key: "N", wide: 1.6, run: () => addOutput() },
       { name: "Rename", key: "W", wide: 0.9, off: out(), run: () => look("device", { naming: "output" }) },
-      { name: "Previous channel", key: "ArrowLeft", keyName: "←", wide: 1.35, off: out(), run: next(-1) }, { name: "Next channel", key: "ArrowRight", keyName: "→", wide: 1.3, off: out(), run: next(1) },
-      { name: "Create fixture", key: "A", wide: 1.2, off: out() ?? (tryOf(o().id).how === "Off" ? "Test its channels first" : undefined), run: () => makeFixture(o().id) },
       { name: "Remove output", key: "Backspace", keyName: "⌫", wide: 1.2, last: true, colour: "danger", off: out() ?? (inNet(o()) ? undefined : "You cannot remove a connected USB output"), run: () => removeOutput(s.out) }],
 };

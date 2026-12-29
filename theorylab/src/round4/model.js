@@ -1,5 +1,6 @@
 // Rules of the bench. Each function is a calculation: no state, no screen.
 import library from "./library.json";
+import { choiceAt, choiceOf, common, controlOf, controlsIn, find, hasOwn, homeOf, isChoice, PLANNED, rangeAt, valueFor } from "./ranges.js";
 
 export const LETTERS = {
   d: ["Dimmer", "Intensity"], s: ["Strobe", "Intensity"], t: ["Flash time", "Intensity"],
@@ -13,8 +14,8 @@ export const DOES = [["-", "Not used"], ...Object.entries(LETTERS).flatMap(([l, 
 export const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
 const KIND = { "Color Changer": "Wash", Flower: "Effect", "LED Bar (Beams)": "Bar", "LED Bar (Pixels)": "Bar", Smoke: "Haze", Hazer: "Haze", Scanner: "Moving head", "Moving Head": "Moving head", Fan: "Effect" };
 export const KINDS = ["Moving head", "Wash", "Bar", "Strobe", "Effect", "Laser", "Haze", "Dimmer", "Other"];
-export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map(([name, kind, modes, slots]) => ({
-  key: `${maker}/${name}`, maker, name, kind: KIND[kind] ?? kind, slots: slots ?? {},
+export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map(([name, kind, modes]) => ({
+  key: `${maker}/${name}`, maker, name, kind: KIND[kind] ?? kind,
   modes: modes.map(([mode, letters, heads]) => ({ name: mode, letters, heads: heads ?? null })),
 }))).sort((a, b) => a.maker.localeCompare(b.maker) || a.name.localeCompare(b.name));
 export const TYPE = new Map(TYPES.map((t) => [t.key, t]));
@@ -118,8 +119,8 @@ export function pack(list, others, from) {
 }
 
 // ---- light. A group is as a fixture here: it has letters, and heads that stand for its fixtures while it has none
-export const IDEA = [..."dsrgbPTzfXFi"];
-const STANDS = { Wash: "dsrgb", "Moving head": "dsrgbPTzfXFi", "Pixel panel": "drgb" };
+export const IDEA = [..."dsrgbPTzfGXFi", "G2"];
+const STANDS = { Wash: "dsrgb", "Moving head": IDEA, "Pixel panel": "drgb" };
 export const STAND_KINDS = ["Any", ...Object.keys(STANDS)];
 export const standLetters = (stand) => [...(STANDS[stand.kind] ?? IDEA)];
 /** What a group with no fixture stands for: what he chose, else what its name says. */
@@ -127,42 +128,106 @@ export function standOf(g) {
   const kind = g.stand?.kind ?? (/wall|panel|matri|strip|pixel|screen/i.test(g.name) ? "Pixel panel" : /mov|head|spot|beam|scan/i.test(g.name) ? "Moving head" : /wash|par\b|pars\b|front|back/i.test(g.name) ? "Wash" : "Any");
   return { n: 4, cols: 20, rows: 8, ...g.stand, kind };
 }
-export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : withDimmer([...new Set(modeOf(f).letters)].filter((l) => LETTERS[l])));
+export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : (controlsOf(f).letters ??= withDimmer([...new Set(controlsOf(f).at)].filter(isLetter))));
 /** A fixture with colours and no dimmer channel also has a dimmer: the desk dims its colours. */
 const withDimmer = (l) => (!l.includes("d") && l.some((x) => "rcu".includes(x)) ? ["d", ...l] : l);
 export const headsOf = (f) => (f.group ? f.board[0] * f.board[1] : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
 export const boardOf = (f) => (f.group ? f.board : f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
-/** The slots of a wheel: [name, percent, colour]. */
-export const slotsOf = (f, l) => (f.panel ? null : (f.group ? f : typeOf(f)).slots[l]);
+
+// ---- controls: each wheel, prism, rotation, shutter and program channel has 1 of its own, with the key G, G2 and so on. The other letters have 1 control for all channels
+/** Is this key of the values a channel, and not an FX or the mark of a palette? */
+export const isLetter = (l) => l[0] in LETTERS;
+const NONE = { all: [], at: [] };
+/** The controls of a fixture or a group: { all: [{ key, name, list }], at: the key of each channel }. */
+export const controlsOf = (f) => (f.group ? f.controls ?? NONE : f.panel ? NONE : ((m) => controlsIn(f.type, typeOf(f).modes.indexOf(m), m.letters, m.heads?.length))(modeOf(f)));
+const controlOn = (f, l) => (hasOwn(l) ? controlsOf(f).all.find((c) => c.key === l) : undefined);
+export const listOn = (f, l) => controlOn(f, l)?.list ?? null;
+/** "slider", "choice" or "both", see controlOf. */
+const howOf = (c) => (c?.list ? (c.how ??= controlOf(c.list, c.key[0])) : "slider"), picks = (f, l) => howOf(controlOn(f, l)) !== "slider";
+const letterName = (l) => `${LETTERS[l[0]][0]}${l.length > 1 ? ` ${l.slice(1)}` : ""}`;
+/** The name of a control: that of the letter when it is the only one, else that of the channel in the fixture file. */
+export const nameOn = (f, l) => { const c = f && controlOn(f, l); return c?.name && ("ek".includes(l[0]) || controlsOf(f).all.some((x) => x !== c && x.key[0] === l[0])) ? c.name : letterName(l); };
+const SLOTS = { G: "gobo", C: "colour", X: "prism" }, roleOf = ({ key, list }) => (!SLOTS[key[0]] || !list ? "" : list.filter((r) => r.kind === SLOTS[key[0]]).length > (key[0] === "X" ? 0 : 1) || list.some((r) => r.prism) ? "slots" : list.some((r) => ["turn", "angle"].includes(r.kind)) ? "turn" : "other");
+/** The controls of several fixtures and groups together: a wheel with a wheel, and a rotation with a rotation. Each one is { key, name, lists, how, keyOf(f): its key on a fixture, or undefined }. */
+export function joined(things) {
+  const out = [], sets = new Map(things.map((f) => [controlsOf(f), f]));
+  for (const [set, f] of sets) {
+    const count = {};
+    for (const c of set.all) {
+      const role = c.key[0] + roleOf(c), n = (count[role] = (count[role] ?? 0) + 1); let j = out.filter((x) => x.role === role)[n - 1];
+      if (!j) { let key = c.key; for (let k = 2; out.some((x) => x.key === key); k++) key = `${c.key[0]}${k}`; out.push((j = { key, role, names: new Set(), lists: [], hows: new Set(), of: new Map() })); }
+      j.of.set(set, c.key); j.names.add(nameOn(f, c.key)); j.hows.add(howOf(c)); for (const list of c.lists ?? (c.list ? [c.list] : [])) if (!j.lists.includes(list)) j.lists.push(list);
+    }
+  }
+  return out.map(({ key, names, lists, hows, of }) => ({ key, name: names.size === 1 ? [...names][0] : letterName(key), list: lists[0] ?? null, lists, how: hows.has("both") ? "both" : hows.has("choice") ? "choice" : "slider", keyOf: (f) => of.get(controlsOf(f)) }));
+}
+/** The controls that a group has: those of its fixtures, and by name those that other fixtures have. */
+export const groupControls = (things) => { const all = joined(things); return { all: [...all, ...PLANNED.filter((p) => !all.some((c) => c.key === p.key))], at: [] }; };
+export const plannedControls = (letters) => ({ all: PLANNED.filter((p) => letters.includes(p.key)), at: [] });
+/** The choices that all of these lists have. */
+export const choicesOf = (c, half) => common(c.lists ?? [c.list], half);
+/** Open, closed and stop: a choice that each type has in its own way, so it never goes to another channel. */
+const loose = (v) => /^(open|closed|turn 0)/.test(v.is);
+const read = (f, l, v) => { if (!isChoice(v)) return v; const r = find(v, listOn(f, l)); return r && valueFor(r, v.place); };
+/** The value of a channel in percent from these values, or undefined. A choice goes to the same choice of this type, also when that is on another channel: a gobo on the other wheel. */
+export function valueIn(f, part, l) {
+  const own = part[l]; if (!hasOwn(l)) return own; const got = own === undefined ? undefined : read(f, l, own); if (got !== undefined) return got;
+  for (const k of Object.keys(part)) { const v = part[k]; if (k === l || k[0] !== l[0] || !isChoice(v) || loose(v) || find(v, listOn(f, k))) continue; if (controlsOf(f).all.find((c) => c.key[0] === l[0] && find(v, c.list))?.key === l) return read(f, l, v); }
+  return undefined;
+}
+/** Is this a choice that the fixture does not have? */
+export const lacksChoice = (f, l, v) => isChoice(v) && !loose(v) && !controlsOf(f).all.some((c) => c.key[0] === l[0] && find(v, c.list));
+/** A percent as the value to keep: a choice by what it means, and else the number. */
+export const keep = (f, l, v) => (typeof v !== "number" ? v : picks(f, l) ? choiceAt(listOn(f, l), v) : Math.round(v * 10) / 10);
+/** These values for another fixture or group: only what it has. */
+export function fitted(f, part) { const out = {}; for (const l of lettersOf(f)) { const v = keep(f, l, valueIn(f, part, l)) ?? (f.group ? part[l] : undefined); if (v !== undefined) out[l] = v; } return out; }
+/** The percent of a channel that nobody set. */
+export const homeOn = (f, l) => homeOf(listOn(f, l));
+/** A value in words: 50, 0 to 100, Gobo 3, or Strobe 40%. */
+export const says = (v) => (isChoice(v) ? `${v.name}${v.place === undefined ? "" : ` ${Math.round(v.place * 100)}%`}` : [v].flat().map((x) => Math.round(x * 10) / 10).join(" to "));
+/** The first range of this kind as a value, for example Open or Strobe. */
+export const choiceFor = (f, l, kind, place) => { const r = listOn(f, l)?.find((x) => x.kind === kind); return r && picks(f, l) ? choiceOf(r, place) : undefined; };
+
 /** A value is a number, or for a group a spread over its fixtures: [first, last]. `t` is the place in the group, from 0 to 1. */
 export const at = (v, t = 0.5) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * t : v);
 const near = (list, far) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 export const mixes = (f) => lettersOf(f).some((l) => "rc".includes(l));
-export const hasColour = (f) => mixes(f) || lettersOf(f).includes("C");
-/** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined, and `own` is the colour of an FX. */
-export function colourOf(f, get, own) {
-  const has = lettersOf(f), v = (l) => (has.includes(l) ? at(get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
-  let c;
-  if (own) c = own;
-  else if (has.includes("r") && !(f.group && wheel && get("C") !== undefined)) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
+export const hasColour = (f) => mixes(f) || lettersOf(f).some((l) => l[0] === "C");
+/** The colour wheel, or a channel that has fixed colours. */
+const wheelOn = (f) => { const c = controlsOf(f); return (c.wheel ??= c.all.find((x) => x.key[0] === "C" && howOf(x) !== "slider" && x.list.some((r) => r.colours)) ?? null); };
+/** A head with 2 lamps: a spot with its wheels, and a wash that mixes its colours. */
+export const isDual = (f) => { if (f.group || f.panel) return false; const c = controlsOf(f); return (c.dual ??= !!wheelOn(f) && lettersOf(f).includes("r") && lettersOf(f).includes("G") && [...modeOf(f).letters].filter((l) => l === "d").length > 1); };
+const WHITE = [1, 0.95, 0.86], shine = (c) => Math.max(...c) > 0.02;
+/** The light of 1 head from its values in percent: [the colour with the wheel, the colour before the wheel], each as [r, g, b] from 0 to 1. `get(key)` gives a percent or undefined, and `own` is the colour of an FX. */
+export function lampOf(f, get, own) {
+  const has = lettersOf(f), v = (l) => (has.includes(l) ? at(get(l) ?? 0) / 100 : 0), wheel = wheelOn(f), set = wheel && get(wheel.key), slot = set === undefined || set === null ? null : rangeAt(wheel.list, set), tint = slot?.kind === "colour" && slot.colours ? slot.colours.map(hex).reduce((a, b) => a.map((x, i) => (x + b[i]) / 2)) : null, dual = isDual(f);
+  let c, lamp;
+  if (own) c = lamp = own;
+  else if (f.stand?.kind === "Moving head" && ["r", "g", "b"].every((l) => get(l) === undefined)) c = WHITE;
+  else if (has.includes("r")) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
   else if (has.includes("c")) c = [1 - v("c"), 1 - v("m"), 1 - v("y")];
   else if (has.includes("u")) c = [0.5 * v("u"), 0.15 * v("u"), v("u")];
-  else if (wheel) c = hex(near(wheel, ([, at]) => Math.abs(at - v("C") * 100))[2]);
-  else c = /uv/i.test(f.type ?? "") ? [0.5, 0.15, 1] : [1, 0.95, 0.86];
-  const level = has.includes("d") ? v("d") : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
-  return c.map((x) => Math.min(1, x) * level);
+  else c = tint ? [1, 1, 1] : /uv/i.test(f.type ?? "") ? [0.5, 0.15, 1] : WHITE;
+  if (dual) { lamp = tint ? [1, 1, 1] : WHITE; if (!own && !shine(c)) c = tint ?? WHITE; }
+  else if (!own) { if (tint && has.includes("r")) c = [1, 1, 1]; lamp = c; if (tint) c = c.map((x, i) => x * tint[i]); }
+  // With no dimmer, the shutter opens the lamp.
+  const s = listOn(f, "s"), level = has.includes("d") ? v("d") : has.includes("s") ? (s && get("s") !== undefined ? (["closed", "none"].includes(rangeAt(s, get("s")).kind) ? 0 : 1) : v("s")) : has.includes("o") ? v("o") : 0;
+  return [c, lamp].map((l) => l.map((x) => Math.min(1, x) * level));
 }
-const far = ([, , h], rgb) => hex(h).reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0), slotOf = (f, rgb) => near(slotsOf(f, "C"), (slot) => far(slot, rgb));
-/** The nearest slot of the colour wheel. A wheel with colours that nobody knows stays open: white light, and never black. */
-const slotFor = (f, rgb) => (slotsOf(f, "C") ? slotOf(f, rgb)[1] : 0);
+export const colourOf = (f, get, own) => lampOf(f, get, own)[0];
+const far = (r, rgb) => hex(r.colours?.[0] ?? "#ffffff").reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0);
+/** The range of the colour wheel that is the nearest to this colour, or undefined. A wheel with colours that nobody knows stays open: white light, and never black. */
+const slotOf = (f, rgb) => { const all = wheelOn(f)?.list.filter((r) => !r.amount && !r.half && (r.kind === "open" || r.colours?.length === 1)); return all?.length ? near(all, (r) => far(r, rgb)) : undefined; };
+const wheelTo = (f, rgb) => { const w = wheelOn(f), r = slotOf(f, rgb), l = w?.key ?? "C"; return { [l]: r ? choiceOf(r) : keep(f, l, 0) }; };
 /** What the fixtures of `f` cannot show from the light of their group, in words. `nameOfColour(rgb)` is the name of a colour of this light. */
 export function lacks(f, part, nameOfColour) {
   const rgb = COLOURS.map((l) => at(part[l] ?? 0) / 100), out = [];
   if (Math.max(...rgb) - Math.min(...rgb) > 0.3 && !mixes(f)) {
-    if (!hasColour(f)) out.push("no colour, so no light"); else if (!slotsOf(f, "C")) out.push("the library has no colours for its wheel, so it stays white");
-    else if (far(slotOf(f, rgb), rgb) > 0.1) out.push(`${nameOfColour(rgb)} becomes ${slotOf(f, rgb)[0]}`);
+    if (!hasColour(f)) out.push("no colour, so no light"); else if (!wheelOn(f)) out.push("the library has no colours for its wheel, so it stays white");
+    else if (far(slotOf(f, rgb), rgb) > 0.1) out.push(`${nameOfColour(rgb)} becomes ${slotOf(f, rgb).name}`);
   }
+  for (const [l, v] of Object.entries(part)) if (lacksChoice(f, l, v)) out.push(`no ${v.name}`);
   if (fxOn(part["!Colour"]) && !mixes(f)) out.push(`no ${part["!Colour"].shape} FX`);
   if ((fxOn(part["!Position"]) || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no pan and tilt");
   return out;
@@ -175,7 +240,7 @@ export function valuesFor(f, [r, g, b]) {
     const white = has.includes("w") && low > 0.25 ? low : 0;
     Object.assign(out, { r: p(r - white), g: p(g - white), b: p(b - white) }); if (has.includes("w")) out.w = p(white);
   } else if (has.includes("c")) Object.assign(out, { c: p(1 - r), m: p(1 - g), y: p(1 - b) });
-  if (!mixes(f) && has.includes("C")) out.C = slotFor(f, [r, g, b]);
+  if (isDual(f) || (!mixes(f) && hasColour(f))) Object.assign(out, wheelTo(f, [r, g, b]));
   return out;
 }
 
@@ -199,18 +264,18 @@ const FXS = ["!Intensity", "!Colour", "!Position"], COLOURS = [..."rgb"];
 /** What a fixture takes from the light of its group for 1 letter, or undefined. It takes only what it can do: a white lamp stays dark in Red, and a haze machine takes no intensity. */
 export function takes(f, part, l, t) {
   if (l[0] === "!") return part[l] && canFx(f, l.slice(1)) ? part[l] : undefined;
-  const own = at(part[l], t), mix = COLOURS.some((x) => part[x] !== undefined), rgb = mix && COLOURS.map((x) => at(part[x] ?? 0, t) / 100);
-  if (f.group) return own ?? (l === "C" && mix && slotsOf(f, l) ? slotFor(f, rgb) : undefined);
+  const own = at(valueIn(f, part, l), t), mix = COLOURS.some((x) => part[x] !== undefined), rgb = mix && COLOURS.map((x) => at(part[x] ?? 0, t) / 100);
+  if (f.group) return own ?? (l === wheelOn(f)?.key && mix ? read(f, l, wheelTo(f, rgb)[l]) : undefined);
   const has = lettersOf(f); if (!has.includes(l)) return undefined;
   if (l === "d") return kindOf(f) === "Haze" || (mix && !hasColour(f) && Math.max(...rgb) - Math.min(...rgb) > 0.3) ? undefined : own;
   if (groupOf(l) !== "Colour" || !mix || (own !== undefined && !COLOURS.includes(l))) return own;
-  return own !== undefined && [..."waul"].some((x) => part[x] !== undefined) ? own : valuesFor(f, rgb)[l];
+  return own !== undefined && [..."waul"].some((x) => part[x] !== undefined) ? own : read(f, l, valuesFor(f, rgb)[l]);
 }
 /** The letters and the FX that a fixture takes from the light of its group. */
 export const reach = (f, part) => [...lettersOf(f), ...FXS].filter((l) => takes(f, part, l, 0) !== undefined);
 
 // ---- values: { "fixture", "fixture/head" or "group": { letter: percent, "!attribute": FX, "@attribute": the palette } }
-export const groupOf = (l) => LETTERS[l]?.[1] ?? l.slice(1);
+export const groupOf = (l) => LETTERS[l[0]]?.[1] ?? l.slice(1);
 const copy = (x) => JSON.parse(JSON.stringify(x));
 /** Whom a key of the values is for: the number of a fixture or the id of a group. */
 export const ownerOf = (key) => { const id = key.split("/")[0]; return /^\d+$/.test(id) ? Number(id) : id; };
@@ -219,9 +284,9 @@ export function merge(into, from, inside) {
   for (const [key, part] of Object.entries(from)) {
     into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], group = typeof ownerOf(key) === "string", heads = head === undefined ? Object.keys(into).filter((k) => k !== key && (k.startsWith(`${id}/`) || (group && inside(id, ownerOf(k))))) : [];
     // A full colour of a group is 1 colour: the letters of the colour before it go.
-    if (group && "r" in part && "g" in part && "b" in part) for (const k of [key, ...heads]) for (const l of Object.keys(into[k])) if (LETTERS[l] && groupOf(l) === "Colour") delete into[k][l];
-    if (group && "C" in part) for (const l of COLOURS) delete own[l];
-    for (const g of new Set(Object.keys(part).filter((l) => LETTERS[l]).map(groupOf))) for (const k of [key, ...heads]) { delete into[k][`@${g}`]; if (g === "Colour") delete into[k]["!Colour"]; }
+    if (group && "r" in part && "g" in part && "b" in part) for (const k of [key, ...heads]) for (const l of Object.keys(into[k])) if (isLetter(l) && groupOf(l) === "Colour") delete into[k][l];
+    if (group && Object.keys(part).some((l) => l[0] === "C")) for (const l of COLOURS) delete own[l];
+    for (const g of new Set(Object.keys(part).filter(isLetter).map(groupOf))) for (const k of [key, ...heads]) { delete into[k][`@${g}`]; if (g === "Colour") delete into[k]["!Colour"]; }
     for (const [l, v] of Object.entries(part)) { own[l] = copy(v); for (const k of heads) delete into[k][l]; }
   }
   for (const k of Object.keys(into)) if (!Object.keys(into[k]).length) delete into[k];
@@ -237,13 +302,13 @@ export function rescale(values, id, [c0, r0], [c1, r1]) {
 /** Takes a group out of the values: its values go to its fixtures `lamps`. With no fixture, they go away. */
 export function ungroup(values, id, lamps) {
   const mine = Object.keys(values).filter((k) => ownerOf(k) === id), full = values[id] ?? {}; if (!mine.length) return;
-  lamps.forEach((f, i) => { const t = lamps.length > 1 ? i / (lamps.length - 1) : 0.5, own = (part = {}) => Object.fromEntries(reach(f, part).map((l) => [l, l[0] === "!" ? { ...part[l], i, of: lamps.length } : Math.round(takes(f, part, l, t))])); values[f.id] = { ...own(full), ...own(values[`${id}/${i}`]), ...values[f.id] }; }); for (const k of mine) delete values[k];
+  lamps.forEach((f, i) => { const t = lamps.length > 1 ? i / (lamps.length - 1) : 0.5, own = (part = {}) => Object.fromEntries(reach(f, part).map((l) => [l, l[0] === "!" ? { ...part[l], i, of: lamps.length } : keep(f, l, takes(f, part, l, t))])); values[f.id] = { ...own(full), ...own(values[`${id}/${i}`]), ...values[f.id] }; }); for (const k of mine) delete values[k];
 }
 /** The new values of a palette, in each place of the values that uses it. */
-export function repaint(values, p, thing) { for (const [k, part] of Object.entries(values)) if (part[`@${p.kind}`] === p.id) { const g = thing(ownerOf(k)); if (g) for (const [l, v] of Object.entries(p.rgb ? valuesFor(g, p.rgb) : p.each[g.id] ?? p.v)) if (lettersOf(g).includes(l)) part[l] = copy(v); } }
+export function repaint(values, p, thing) { for (const [k, part] of Object.entries(values)) if (part[`@${p.kind}`] === p.id) { const g = thing(ownerOf(k)); if (g) for (const [l, v] of Object.entries(p.rgb ? valuesFor(g, p.rgb) : fitted(g, p.each[g.id] ?? p.v))) if (lettersOf(g).includes(l)) part[l] = copy(v); } }
 /** How much of `values` the newer ones in `above` take away on these fixtures: "", "part" or "all". `groupsOf(id)`: the groups of a fixture. */
 export function covered(values, above, bodies, groupsOf) {
-  let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@" && (l !== "!Colour" || fxOn(part[l]))).map(kind);
+  let some = false, all = true; const kind = (l) => (l === "!Colour" || "rgbcmyC".includes(l[0]) ? "colour" : l), kinds = (part) => Object.keys(part ?? {}).filter((l) => l[0] !== "@" && (l !== "!Colour" || fxOn(part[l]))).map(kind);
   const whole = (v, f) => new Set([...kinds(v[f.id]), ...groupsOf(f.id).flatMap(([g, n]) => [v[g], v[`${g}/${n}`]].flatMap((part) => (part ? kinds(Object.fromEntries(reach(f, part).map((l) => [l, part[l]]))) : [])))]);
   for (const f of bodies) {
     const mine = whole(values, f), heads = Object.keys(values).filter((k) => k.startsWith(`${f.id}/`)); if (!mine.size && !heads.length) continue;
@@ -257,7 +322,7 @@ export function covered(values, above, bodies, groupsOf) {
 }
 /** The colours of a cue as 8 or fewer stripes: the look of its button. */
 export function stripes(values, fixture) {
-  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); if (!f || !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
+  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); const wheel = Object.keys(v).some((l) => l[0] === "C"); if (!f || (!mixes(f) && !wheel) || !("r" in v || "c" in v || wheel)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : valueIn(f, v, l) ?? valueIn(f, values[id] ?? {}, l))), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
   if (lit.some(([, v]) => fxOn(v["!Colour"]))) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
   const list = lit.map(rgb).filter(Boolean); if (!list.length) return [];
   const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return list[0][0].group ? list.filter(([f, , c], i) => f.group && list.findIndex((x) => css(x[2]) === css(c)) === i).slice(0, 8).map(([, , c]) => c) : [list[0][2]];

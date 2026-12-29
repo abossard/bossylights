@@ -1,5 +1,6 @@
 // The severe changes: what is different between the show that he accepted (`a`) and the show of now (`b`), and how to take it back. Only calculations: data in, data out.
-import { baseOf, boardOf, FIXED, groupOf, hasColour, kindOf, LETTERS, lettersOf, nameOf, ownerOf, place, reach, refusal, repaint, rescale, runs, span, typeName, uni, ungroup, universes } from "./model.js";
+import { baseOf, boardOf, FIXED, groupOf, hasColour, isLetter, kindOf, lacksChoice, LETTERS, lettersOf, nameOf, nameOn, ownerOf, place, reach, refusal, repaint, rescale, runs, says, span, typeName, uni, ungroup, universes } from "./model.js";
+import { isChoice } from "./ranges.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x)), get = (list, id) => list.find((x) => x.id === id), many = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`, flat = (x) => JSON.stringify(x, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v)) ?? "";
 const values = (p) => ({ rgb: p.rgb, v: p.v, each: p.each }), cellOf = (d, id) => { for (const [page, p] of d.pages.entries()) for (const [n, c] of Object.entries(p.cells)) if (c.stack === id) return { page, n: Number(n), c }; };
@@ -9,11 +10,11 @@ const groupsWith = (d, f) => [...d.groups.filter((x) => x.ids.includes(f.id)), .
 const SETTINGS = [["Address", (f) => place(f.at)], ["Type", typeName], ["Mode", (f) => f.mode], ["Size", (f) => f.panel && `${f.panel.cols} x ${f.panel.rows}`], ["Colour order", (f) => f.panel?.px], ["Start corner", (f) => f.panel?.corner], ["Wire", (f) => f.panel?.wire], ["Direction", (f) => f.panel?.dir], ["Split", (f) => f.panel?.split]];
 /** What cues use of fixture `f` and cannot use of `g`, the same fixture with its new type or mode: [the name, the cue]. */
 function losses(d, f, g) {
-  const has = lettersOf(g), colour = hasColour(g), groups = groupsWith(d, f), name = (l) => (l[0] === "!" ? `${l.slice(1)} FX` : "PT".includes(l) ? "Pan and tilt" : !colour && groupOf(l) === "Colour" ? "Colour" : LETTERS[l][0]);
+  const has = lettersOf(g), colour = hasColour(g), groups = groupsWith(d, f), name = (l) => (l[0] === "!" ? `${l.slice(1)} FX` : "PT".includes(l) ? "Pan and tilt" : !colour && groupOf(l) === "Colour" ? "Colour" : nameOn(f, l)), gone = (v, l) => (lacksChoice(g, l, v[l]) ? v[l].name : null);
   return d.stacks.flatMap((x) => x.cues.flatMap((c) => [
-    ...Object.entries(c.values).filter(([k]) => ownerOf(k) === f.id).flatMap(([, v]) => Object.keys(v).filter((l) => LETTERS[l] && !has.includes(l))),
-    ...groups.flatMap(({ id }) => { const v = c.values[id], now = v && reach(g, v); return v ? reach(f, v).filter((l) => !now.includes(l) && !(colour && LETTERS[l] && groupOf(l) === "Colour")) : []; }),
-  ].map((l) => [name(l), c.id])));
+    ...Object.entries(c.values).filter(([k]) => ownerOf(k) === f.id).flatMap(([, v]) => Object.keys(v).filter(isLetter).flatMap((l) => gone(v, l) ?? (!isChoice(v[l]) && !has.includes(l) ? name(l) : []))),
+    ...groups.flatMap(({ id }) => { const v = c.values[id], now = v && reach(g, v); return v ? reach(f, v).filter((l) => !(colour && isLetter(l) && groupOf(l) === "Colour")).flatMap((l) => (v[l] && gone(v, l)) ?? (now.includes(l) || isChoice(v[l]) ? [] : name(l))) : []; }),
+  ].map((what) => [what, c.id])));
 }
 /** The values of each cue, by its id. */
 export const valuesOf = (d) => new Map(d.stacks.flatMap((x) => x.cues.map((c) => [c.id, c.values])));
@@ -27,7 +28,7 @@ export function severe(a, b) {
     add("Fixture", g, "", "", SETTINGS.map(([what, say]) => [what, say(f), say(g)]).filter(([, was, now]) => was !== now).map(([what, was, now]) => [what, was ?? "none", now ?? "none"]), f.type === g.type && f.mode === g.mode ? [] : losses(b, f, g));
   }
   for (const g of a.groups) if (!get(b.groups, g.id)) { const used = of([g.id]); if (used) add("Group", g, "Removed", used); }
-  for (const p of a.palettes) { const q = get(b.palettes, p.id), used = (!q || flat(values(p)) !== flat(values(q))) && palette(p); if (used && !q) add("Palette", p, "Removed", used); else if (used && !used.includes(" 1 ")) add("Palette", q, "", used, [["Values", ...[p, q].map((x) => (x.rgb ? { rgb: x.rgb } : Object.entries(x.v).map(([l, n]) => `${LETTERS[l][0]} ${[n].flat().join(" to ")}`).join(", ")))]]); }
+  for (const p of a.palettes) { const q = get(b.palettes, p.id), used = (!q || flat(values(p)) !== flat(values(q))) && palette(p); if (used && !q) add("Palette", p, "Removed", used); else if (used && !used.includes(" 1 ")) add("Palette", q, "", used, [["Values", ...[p, q].map((x) => (x.rgb ? { rgb: x.rgb } : Object.entries(x.v).map(([l, n]) => `${LETTERS[l[0]][0]} ${says(n)}`).join(", ")))]]); }
   for (const x of a.stacks) if (!get(b.stacks, x.id)) { const at = cellOf(a, x.id), by = Object.values(b.learn).filter((j) => j.job === FIXED && at && j.page === at.page && j.cell === at.n).length; if (by) add("Cue stack", x, "Removed", `used by ${many(by, "control")} of the controller`); }
   for (const o of a.outputs) if (!get(b.outputs, o.id) && o.unis.length) add("Output", o, "Removed", `used by ${universes(o.unis)}`);
   const list = (d, u) => d.outputs.filter((o) => o.unis.includes(u)), busy = new Set(b.fixtures.flatMap((f) => span(f, f.at).map(([at]) => uni(at))));

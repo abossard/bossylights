@@ -211,6 +211,9 @@ def ranges(l, caps, channel=""):
     return joined
 
 FITS = {"G": ("gobo",), "C": ("colour",), "X": ("prism",), "s": ("strobe", "open", "closed"), "F": ("level", "open"), "z": ("level",), "f": ("level",), "i": ("level", "open")}
+# The letters with a control for each channel. The intensity, the colour channels, pan and tilt have 1 control for all channels.
+OWN = "CGXeksvzfFihnot"
+WORDS = {"z": "zoom", "f": "focus", "F": "frost", "i": "iris", "v": "speed", "s": "strobe"}
 class Table:
     """Each different thing 1 time, with its number."""
     def __init__(self): self.at, self.all = {}, []
@@ -232,14 +235,14 @@ class Ranges:
             else: out.append({"w": b - a + 1, "item": item, "no": no, "n": 1})
         return self.lists([x for r in out for x in ([-r["n"]] if r["n"] > 1 else []) + [r["w"], r["item"]] + ([] if r["no"] is None else [r["no"]])])
     def add(self, key, channels, modes):
-        """`channels`: [name, letter, caps] of a type. `modes`: the names of the channels of each mode. The best channel of a letter is first."""
-        rows = []; channels = list({c[0]: c for c in reversed(channels)}.values())[::-1]
+        """`channels`: [name, letter, caps] of a type. `modes`: the names of the channels of each mode, in their order. The best channel of a letter is first. A channel with no ranges has the list -1. Each mode has the row of each channel that has a control of its own."""
+        rows, seen = [], set()
         for i, (n, l, caps) in enumerate(channels):
-            if l in ".-" or not caps: continue
-            caps = [[max(0, a), min(255, b), *x] for a, b, *x in sorted(caps)]; kinds = [r[1] for r in ranges(l, caps)]
-            if len(kinds) < 2 and kinds[0] in ("level", "none", "program"): continue
-            rows.append((-sum(k in FITS.get(l, ()) for k in kinds), i, n, l, self.list(l, caps, n)))
+            if l not in OWN or n in seen: continue
+            seen.add(n); caps = [[max(0, a), min(255, b), *x] for a, b, *x in sorted(caps)]; kinds = [r[1] for r in ranges(l, caps)] if caps else []
+            plain = len(kinds) < 2 and (not kinds or kinds[0] in ("level", "none", "program"))
+            rows.append((l, 0 if plain else -sum(k in FITS.get(l, ()) for k in kinds), plain, WORDS.get(l, "") not in n.lower(), i, n, -1 if plain else self.list(l, caps, n)))
         if not rows: return
-        rows.sort(key=lambda r: (r[3], r[0], r[1])); has = [sum(1 << j for j, r in enumerate(rows) if r[2] in m) for m in modes]; full = (1 << len(rows)) - 1
-        self.types[key] = ["".join(r[3] for r in rows), [self.names(words(r[2])) for r in rows], [r[4] for r in rows]] + ([[format(h, "x") for h in has]] if any(h != full for h in has) else [])
+        rows.sort(); at = {r[5]: n for n, r in enumerate(rows)}
+        self.types[key] = ["".join(r[0] for r in rows), [self.names(words(r[5])) for r in rows], [r[6] for r in rows], [[at[n] for n in m if n in at] for m in modes]]
     def data(self): return {"items": self.items.all, "lists": self.lists.all, "names": self.names.all, "gobos": self.pictures.all, "types": self.types}

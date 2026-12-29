@@ -1,7 +1,7 @@
 // The widgets of the patch: the fixture library, the DMX map or the list, and the details of the fixtures.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { addressAt, Choice, Decide, Edit, Entry, Field, Sent, tint, Universe, universeCount, View } from "./parts.jsx";
-import { addresses, baseOf, channels, CORNERS, DOES, GROUPS, KINDS, LETTERS, nameOf, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
+import { addresses, baseOf, channels, controlsOf, CORNERS, DOES, groupOf, GROUPS, isLetter, KINDS, nameOf, nameOn, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
 import { addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pending, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup, wasOf } from "./store.js";
 import { FIELDS, readSheet } from "./plan.js";
 
@@ -110,13 +110,13 @@ const Moved = () => { const list = () => pending().filter((x) => x.kind === "Fix
 /** The channels of a type. He can change those of a type that he made, and each fixture of this type follows. */
 function TypeChannels(p) {
   const put = (letters) => editType(p.t.key, { letters: letters.join("") }), now = () => [...(p.t.modes.find((m) => m.name === p.mode)?.letters ?? "")];
-  return <Show when={p.t.key.startsWith("own/")} fallback={<ChannelList letters={now().join("")} />}>
+  return <Show when={p.t.key.startsWith("own/")} fallback={<Show when={p.t.modes.some((m) => m.name === p.mode)}><ChannelList of={{ type: p.t.key, mode: p.mode }} /></Show>}>
     <Entry id={p.id} label="Name of the type" value={p.t.name} refuse={(t) => typeFault(t, p.t.key)} onText={(name) => editType(p.t.key, { name })} />
     <div class="b-own"><Index each={now()}>{(l, i) => <label><b>{i + 1}</b><select aria-label={`Function of channel ${i + 1}`} onChange={(e) => put(now().map((x, n) => (n === i ? e.currentTarget.value : x)))}><For each={DOES}>{([x, name]) => <option value={x} selected={l() === x}>{name}</option>}</For></select></label>}</Index></div>
-    <For each={Object.keys(p.t.notes ?? {})}>{(ch) => <Entry label={`Value ranges of channel ${ch}`} value={p.t.notes[ch]} onText={(text) => editType(p.t.key, { notes: { ...p.t.notes, [ch]: text } })} />}</For>
     <div class="b-pair"><button type="button" class="b-small" onClick={() => put([...now(), "-"])}>+ Channel</button><button type="button" class="b-small" disabled={now().length < 2} onClick={() => put(now().slice(0, -1))}>Remove the last channel</button></div></Show>;
 }
-const ChannelList = (p) => { const by = () => GROUPS.map((g) => [g, [...p.letters].map((l, i) => [l, i + 1]).filter(([l]) => LETTERS[l]?.[1] === g)]).filter(([, l]) => l.length); return <div class="b-chans"><For each={by()}>{([g, list]) => <div><b>{g}</b><span>{list.length > 14 ? `${list.length} channels, ${list[0][1]} to ${list.at(-1)[1]}` : list.map(([l, n]) => `${n} ${LETTERS[l][0]}`).join(" · ")}</span></div>}</For></div>; };
+/** The channels of a mode, each with its name when several channels do the same kind of work. */
+const ChannelList = (p) => { const by = () => GROUPS.map((g) => [g, controlsOf(p.of).at.map((l, i) => [l, i + 1]).filter(([l]) => isLetter(l) && groupOf(l) === g)]).filter(([, l]) => l.length); return <div class="b-chans"><For each={by()}>{([g, list]) => <div><b>{g}</b><span>{list.length > 14 ? `${list.length} channels, ${list[0][1]} to ${list.at(-1)[1]}` : list.map(([l, n]) => `${n} ${nameOn(p.of, l)}`).join(" · ")}</span></div>}</For></div>; };
 
 const ModeOf = (p) => <Choice label="Mode" options={p.t.modes.map((m) => m.name)} says={(m) => `${m} (${p.t.modes.find((x) => x.name === m)?.letters.length})`} picked={p.picked} onPick={p.onPick} />;
 export function Details() {

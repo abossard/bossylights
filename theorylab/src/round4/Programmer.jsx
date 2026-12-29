@@ -1,11 +1,16 @@
 // The widgets of the Programmer: the selection, all channels in groups, the values that it keeps, palettes and FX.
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
-import { brightOf, Edit, light, lightOf, View } from "./parts.jsx";
-import { boardOf, colourOf, css, GROUPS, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf, slotsOf } from "./model.js";
-import { askGroup, boardOn, canGive, give, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
+import { beat, brightOf, Edit, light, lightOf, View } from "./parts.jsx";
+import { boardOf, choicesOf, colourOf, css, GROUPS, headsOf, hsv, LETTERS, lettersOf, mixes, nameOf } from "./model.js";
+import { Choices } from "./Choices.jsx";
+import { goboSrc } from "./beam.js";
+import { hasOwn } from "./ranges.js";
+import { askGroup, boardOn, canGive, controlOf, controls, giveColour, holding, look, nameOfHand, paletteUse, pick, release, removeGroup, removePalette, renamePalette, s, select, selectNumbers, set, show, slide, stackOf, step, storeGroup, storePalette, targets, thing, type, update, updateGoal, updateName, usePalette, value, whom } from "./store.js";
 import { Aim, Groups, held, mixed, Movement, now, Pal, raw, Rows, SelectAll } from "./values.jsx";
 
+/** The gobo that is in the light of a fixture now, as a picture. */
+const goboOf = (f) => { beat(); return goboSrc(light.get(f.id)?.look?.gobo); };
 export function Selection() {
   const count = () => [s.grp.length && `${s.grp.length} ${s.grp.length > 1 ? "groups" : "group"}`, s.sel.length && `${s.sel.length} of ${show.fixtures.length} fixtures`].filter(Boolean).join(", ");
   return (
@@ -13,7 +18,7 @@ export function Selection() {
       <Show when={show.fixtures.length}><input class="b-search" placeholder="Numbers: 1 to 4, 9" aria-label="Select fixtures by their numbers" onKeyDown={(e) => { if (e.key === "Enter") selectNumbers(e.currentTarget.value); if (e.key === "Enter" || e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} />
       <button type="button" onClick={() => step(-1)}>Previous</button><button type="button" onClick={() => step(1)}>Next</button></Show><button type="button" disabled={s.sel.length < 2 && !boardOn()} onClick={() => (boardOn() ? set("px", everySecond(boardOn())) : select(s.sel.filter((_, i) => i % 2 === 0)))}>Odd</button><button type="button" disabled={!show.fixtures.length} onClick={() => select(show.fixtures.filter((f) => !s.sel.includes(f.id)).map((f) => f.id))}>Invert</button></div></Show>}>
       <div class="b-whom"><h4>Groups</h4><div><Groups /></div>
-        <Show when={show.fixtures.length}><h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i style={{ background: lightOf(f.id) }} /><b>{f.name}</b><small>No. {f.no} · {brightOf(f.id)}%</small></button>}</For></div></Show></div>
+        <Show when={show.fixtures.length}><h4>Fixtures</h4><div><For each={show.fixtures}>{(f) => <button type="button" class="b-card" aria-pressed={s.sel.includes(f.id)} data-hand={holding().includes(f) ? "" : undefined} onClick={(e) => pick(f.id, e)}><i {...(goboOf(f) ? { "data-gobo": "" } : {})} style={{ background: goboOf(f) ? `url("${goboOf(f)}") center / cover, ${lightOf(f.id)}` : lightOf(f.id) }} /><b>{f.name}</b><small>No. {f.no} · {brightOf(f.id)}%</small></button>}</For></div></Show></div>
     </View>
   );
 }
@@ -36,28 +41,29 @@ function Board(p) {
 }
 
 export function Channels() {
-  const list = whom, has = createMemo(() => { const l = new Set(list().flatMap((f) => f.shows ?? lettersOf(f))); return Object.keys(LETTERS).filter((x) => l.has(x)); });
-  const mixing = () => has().some((l) => "rc".includes(l)), kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => LETTERS[l][1] === g)));
+  const list = whom, both = (k) => { const c = controlOf(k); return c.how === "slider" || c.lists.length < 2 || choicesOf(c).length > 1; }, wide = () => s.only !== "All", has = createMemo(() => { const own = controls().map((c) => c.key), l = new Set(list().flatMap((f) => (f.shows ?? lettersOf(f)).filter((k) => !hasOwn(k)))), shown = list().every((f) => f.group) ? new Set(list().flatMap((f) => f.shows)) : null; return Object.keys(LETTERS).flatMap((x) => (hasOwn(x) ? own.filter((k) => k[0] === x && (!shown || shown.has(k)) && both(k)) : l.has(x) ? [x] : [])); });
+  // Fixtures of several types show a channel with choices only when they have 2 or more of them in common.
+  const kindOf = (l) => LETTERS[l[0]][1], picks = (l) => (controlOf(l)?.how ?? "slider") !== "slider", nameOfKey = (l) => controlOf(l)?.name ?? LETTERS[l[0]][0];
+  const mixing = () => has().some((l) => "rc".includes(l)), kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => kindOf(l) === g)));
   createEffect(() => { if (s.only !== "All" && list().length && !kinds().includes(s.only)) set("only", "All"); });
-  const Slots = (p) => { const f = () => list().find((x) => slotsOf(x, p.l)); return <Show when={f()}><div class="b-slots" role="group" aria-label={LETTERS[p.l][0]}><For each={slotsOf(f(), p.l)}>{([name, at, colour]) => <button type="button" aria-pressed={Math.abs(now(p.l) - at) < 0.6} title={name} onClick={() => give(LETTERS[p.l][0], () => ({ [p.l]: at }))}><Show when={colour}><i style={{ background: colour }} /></Show>{name}</button>}</For></div></Show>; };
-  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onPointerDown={() => set("last", p.l)}><Fader label={LETTERS[p.l][0]} most={100} value={now(p.l)} held={held(p.l)} says={Array.isArray(raw(p.l)) ? raw(p.l).join(" to ") : mixed(p.l) ? "various" : `${now(p.l)}`} onChange={(v) => { set("last", p.l); give(LETTERS[p.l][0], () => ({ [p.l]: v })); }} /></div>;
+  const One = (p) => <div class="b-fader" data-last={s.last === p.l ? "" : undefined} onPointerDown={() => set("last", p.l)}><Fader label={nameOfKey(p.l)} most={100} value={now(p.l)} held={held(p.l)} says={Array.isArray(raw(p.l)) ? raw(p.l).join(" to ") : mixed(p.l) ? "mixed" : `${now(p.l)}`} onChange={(v) => slide(p.l, v)} /></div>;
   // The place on the colour field follows the values, so it is right also after a palette or another selection.
   const [hue, setHue] = createSignal([0, 0]);
-  const spot = createMemo(() => { const t = targets().find(([f]) => mixes(f)); if (!t) return [0, 0]; const [r, g, b] = colourOf(t[0], (l) => (l === "d" ? 100 : l === "C" ? undefined : value(t[0], t[1], l))), top = Math.max(r, g, b), low = Math.min(r, g, b); if (top < 0.02 || top === low) return [hue()[0], 0]; const h = (top === r ? ((g - b) / (top - low) + 6) % 6 : top === g ? (b - r) / (top - low) + 2 : (r - g) / (top - low) + 4) / 6; return [Math.round(h * 100) % 100, Math.round(((top - low) / top) * 100)]; });
-  const Group = (p) => { const letters = () => has().filter((l) => LETTERS[l][1] === p.name); return (
+  const spot = createMemo(() => { const t = targets().find(([f]) => mixes(f)); if (!t) return [0, 0]; const [r, g, b] = colourOf(t[0], (l) => (l === "d" ? 100 : l[0] === "C" ? undefined : value(t[0], t[1], l))), top = Math.max(r, g, b), low = Math.min(r, g, b); if (top < 0.02 || top === low) return [hue()[0], 0]; const h = (top === r ? ((g - b) / (top - low) + 6) % 6 : top === g ? (b - r) / (top - low) + 2 : (r - g) / (top - low) + 4) / 6; return [Math.round(h * 100) % 100, Math.round(((top - low) / top) * 100)]; });
+  const Group = (p) => { const letters = () => has().filter((l) => kindOf(l) === p.name); return (
     <section class="b-group" data-kind={p.name}><h3>{p.name}</h3><div class="b-group-body">
       <Show when={p.name === "Colour" && mixing()}><div class="b-xy"><XY kind="colour" label="Colour" across={spot()[0]} up={spot()[1]} onChange={(a, u) => { setHue([a, u]); giveColour(hsv(a / 100, u / 100)); }} /></div></Show>
       <Show when={p.name === "Position" && has().includes("P") && has().includes("T")}><Aim /></Show>
-      <For each={letters()}>{(l) => <One l={l} />}</For><For each={s.only === "All" && mixing() ? [] : letters().filter((l) => "CG".includes(l))}>{(l) => <Slots l={l} />}</For></div></section>); };
+      <For each={letters()}>{(l) => (picks(l) ? <Choices of={l} large={wide()} onOpen={() => set({ only: p.name, reveal: [`[data-pick="${l}"]`] })} /> : <One l={l} />)}</For></div></section>); };
   // The heads of a group with no fixture show after Odd, so all channels keep their room.
   const board = () => { const f = boardOn(); return f && (!f.stand || f.wall || s.px.length) ? f.id : null; };
-  // All groups stay in view: the faders get as low as 1, 2 or 3 lines need.
-  let area; const fit = () => { if (!area) return; for (const n of [1, 2, 3]) { area.style.setProperty("--rows", n); if (area.scrollHeight <= area.clientHeight + 2) break; } };
+  // All groups stay in view: the faders get as low as 1, 2 or 3 lines need. With more lines than that he scrolls, and each line that he sees is a full one.
+  let area; const fit = () => { if (!area) return; const most = Math.max(1, Math.floor(area.clientHeight / (7.05 * parseFloat(getComputedStyle(document.documentElement).fontSize)))); for (let n = 1; n <= most; n++) { area.style.setProperty("--rows", n); if (area.scrollHeight <= area.clientHeight + 2) break; } };
   onMount(() => { const seen = new ResizeObserver(fit); createEffect(() => { has(); s.only; s.px; queueMicrotask(() => { seen.disconnect(); if (area) { seen.observe(area); fit(); } }); }); onCleanup(() => seen.disconnect()); });
   return (
     <View name="Channels" reading={list().length ? nameOf(list()) : ""} tools={<SelectAll />}>
       <div class="b-what-wrap">
-        <div class="b-filter" role="tablist" aria-label="Filter the channels"><For each={["All", ...(list().length ? kinds() : GROUPS)]}>{(g) => <button type="button" role="tab" aria-selected={s.only === g} disabled={!list().length} data-hand={g !== "All" && has().some((l) => LETTERS[l][1] === g && held(l)) ? "" : undefined} onClick={() => set("only", g)}>{g}</button>}</For></div>
+        <div class="b-filter" role="tablist" aria-label="Filter the channels"><For each={["All", ...(list().length ? kinds() : GROUPS)]}>{(g) => <button type="button" role="tab" aria-selected={s.only === g} disabled={!list().length} data-hand={g !== "All" && has().some((l) => kindOf(l) === g && held(l)) ? "" : undefined} onClick={() => set("only", g)}>{g}</button>}</For></div>
         <div class="b-editors"><Show when={list().length} fallback={<p class="b-none">Select a group or a fixture to see its channels. You can also set values for a group with no fixtures.</p>}>
           <Show when={board()} keyed>{(id) => <Board f={thing(id)} />}</Show>
           <div class="b-groups" ref={area} data-only={s.only === "All" ? undefined : ""}><For each={kinds().filter((k) => s.only === "All" || s.only === k)}>{(k) => <Group name={k} />}</For></div></Show></div>
@@ -76,7 +82,7 @@ export function Palettes() {
 export const Fx = () => <View name="FX" tools={<SelectAll />}><Movement /></View>;
 /** The value that he types, for the channel that he used last. */
 function Enter() {
-  let box; return <label class="b-type-value"><span>{LETTERS[s.last]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!whom().length} placeholder={whom().length ? "50 or 0 to 100" : ""} aria-label="Type a value or a range" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
+  let box; return <label class="b-type-value"><span>{controlOf(s.last)?.name ?? LETTERS[s.last[0]]?.[0] ?? "Value"}</span><input ref={box} data-digits disabled={!whom().length} placeholder={whom().length ? ((controlOf(s.last)?.how ?? "slider") === "slider" ? "50 or 0 to 100" : "name or number") : ""} aria-label="Type a value, a range or the name of a choice" onKeyDown={(e) => { if (e.key === "Enter") { type(e.currentTarget.value); e.currentTarget.value = ""; e.currentTarget.blur(); } if (e.key === "Escape") { e.currentTarget.value = ""; e.currentTarget.blur(); } }} /></label>;
 }
 const own = () => (s.grp.length === 1 && s.grp[0] !== "all" ? s.grp[0] : null);
 const record = (how) => () => set({ record: s.record === how ? null : how, name: s.record === how ? null : s.name ?? nameOfHand() });

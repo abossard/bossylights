@@ -15,21 +15,40 @@ const unpack = (i) => { // a list as it is in the file: [width, item, number of 
     const n = x[p] < 0 ? -x[p++] : 1, width = x[p++], [name, kind, m = {}] = data.items[x[p++]], first = name.includes("#") ? x[p++] : 0;
     for (let k = 0; k < n; k++, at += width) out.push({ name: name.replace("#", first + k), kind, from: at, to: at + width - 1, amount: "u" in m, up: m.u ?? 1, ...(m.c && { colours: m.c }), ...("g" in m && { gobo: data.gobos[m.g] }), ...("g2" in m && { gobo2: data.gobos[m.g2] }), ...(m.half && { half: true }), ...(m.k && { shake: true }), ...("t" in m && { turn: m.t }), ...(m.p && { prism: true }), ...(m.f && { facets: m.f }), ...(m.d && { degrees: m.d }), ...(m.h && { hz: m.h }), ...(m.w && { wave: m.w }) });
   }
+  const wheel = out.filter((r) => r.kind === "gobo" || r.kind === "colour").length > 1; if (wheel) for (const r of out) if (r.kind === "turn") r.wheel = true;
   return out;
 };
 const listOf = (i) => { if (!unpacked.has(i)) unpacked.set(i, unpack(i)); return unpacked.get(i); };
 
-/** The channels of a letter that have ranges: [{ name, list }]. The best one is first: the wheel before its rotation. `mode` is the place of the mode in the library; without it, all channels of the type. */
-export function channelsOf(type, letter, mode) {
-  const [letters, names, lists, modes] = data?.types[type] ?? [""], has = modes && mode !== undefined ? BigInt(`0x${modes[mode] ?? 0}`) : null;
-  return [...letters].flatMap((l, i) => (l === letter && (has === null || (has >> BigInt(i)) & 1n) ? [{ name: data.names[names[i]], list: listOf(lists[i]) }] : []));
+// ---- the controls of a type
+/** The letters with a control for each channel: wheels, prisms, rotations, shutters, programs and so on. */
+const OWN = "CGXeksvzfFihnot", ready = new Map();
+export const hasOwn = (l) => OWN.includes(l[0]) && /^.\d*$/.test(l);
+/** A name of the file as a name on the screen: 1 capital at the start, and each short form as it is. */
+const title = (name) => { const t = name.replace(/stroboscope/gi, "strobe").replace(/\b[A-Z][a-z]+/g, (w) => w.toLowerCase()); return t.slice(0, 1).toUpperCase() + t.slice(1); };
+/** The controls of a mode: { all: [{ key, name, list }], at: the key of each channel }. The best channel of a letter has the key G, and the next ones have G2 and G3. The heads of 1 fixture share a control. `mode` is the place of the mode in the library. A type that is not in the library has no names and no ranges. */
+export function controlsIn(type, mode, letters, heads = 1) {
+  const id = `${type}|${mode}|${letters}|${heads}`; if (ready.has(id)) return ready.get(id);
+  const [, names, lists, modes] = data?.types[type] ?? [], mine = modes?.[mode], all = [], keys = new Map(), chans = [...letters].map((l, i) => [l, i]).filter(([l]) => OWN.includes(l)).map(([l, i], n) => ({ l, i, row: mine ? mine[n] : i }));
+  for (const { l, row } of [...chans].sort((a, b) => a.row - b.row)) {
+    if (keys.has(row)) continue; const list = mine && lists[row] >= 0 ? listOf(lists[row]) : null, same = all.filter((c) => c.key[0] === l), twin = heads > 1 && same.find((c) => c.list === list);
+    const c = twin || { key: same.length ? `${l}${same.length + 1}` : l, name: mine && title(data.names[names[row]]), list }; if (!twin) all.push(c); keys.set(row, c.key);
+  }
+  const at = [...letters]; for (const { i, row } of chans) at[i] = keys.get(row);
+  const got = { all, at }; if (data) ready.set(id, got); return got;
 }
-/** The ranges of the best channel of a letter, or null: then the letter is a plain slider. */
-export const rangesOf = (type, letter, mode) => channelsOf(type, letter, mode)[0]?.list ?? null;
+const plan = (...parts) => parts.map(([name, kind, more], i) => ({ name, kind, from: Math.floor((i * 256) / parts.length), to: Math.floor(((i + 1) * 256) / parts.length) - 1, amount: false, up: 1, ...more })), turns = (word, more) => [["clockwise", 1], ["counter-clockwise", -1]].map(([name, turn]) => { const t = `${word}${name}`; return [t[0].toUpperCase() + t.slice(1), "turn", { turn, amount: true, ...more }]; });
+/** What a group with no fixtures has: the names that most fixtures use. */
+export const PLANNED = [
+  { key: "s", list: plan(["Open", "open"], ["Strobe", "strobe", { amount: true }], ["Closed", "closed"]) },
+  { key: "G", list: plan(["Open", "open"], ...Array.from({ length: 8 }, (_, i) => [`Gobo ${i + 1}`, "gobo"])) },
+  { key: "G2", name: "Gobo rotation", list: plan(["Stop", "turn", { turn: 0 }], ...turns("")) },
+  { key: "X", list: plan(["No prism", "open"], ["Prism", "prism"], ...turns("prism ", { prism: true })) },
+];
 
 /** The value of DMX that a percent gives. 1 place after the point is enough for each of the 256 values. */
 export const dmx = (percent) => Math.max(0, Math.min(255, Math.round(percent * 2.55)));
-const percent = (value) => Math.round(value / 0.255) / 10;
+export const percent = (value) => Math.round(value / 0.255) / 10;
 /** The range of a value in percent. */
 export const rangeAt = (list, value) => { const v = dmx(value); return list.find((r) => v <= r.to) ?? list.at(-1); };
 /** Where a value is in its range, from 0 (slow, small) to 1 (fast, big). */
@@ -51,26 +70,39 @@ const plain = (name) => name.toLowerCase().replace(/ \(\d+\)$/, "").replace(/ fi
 export function meanings(r) {
   if (r.kind === "open" || r.kind === "none") return ["open"];
   if (r.kind === "closed") return ["closed"];
-  if (r.kind === "turn") return [`turn ${r.turn}${r.amount ? " amount" : ""}`];
+  if (r.kind === "turn") return [`${r.turn && r.wheel ? "wheel " : r.prism ? "prism " : ""}turn ${r.turn}${r.amount ? " amount" : ""}`, ...(r.prism ? ["prism"] : [])];
   if (r.kind === "strobe" || r.kind === "rainbow" || r.kind === "angle") return [`${r.kind} ${r.wave ?? ""}${r.turn ?? ""}${r.amount}`];
   if (r.kind === "prism") return [`prism ${r.facets ?? ""}`, "prism"];
   if (r.kind === "colour" && r.colours) { const own = r.colours.map(familyOf); return own.length === 1 ? [plain(r.name), `colour ${own[0]}`, ...(r.colours[0] === "#ffffff" ? ["open"] : [])] : [plain(r.name), `split ${own.sort().join(" ")}`]; }
   if (r.kind === "gobo") return [...(r.gobo && !r.half ? [`${r.gobo}${r.shake ? " shake" : ""}`] : []), plain(r.name)];
   return [plain(r.name)];
 }
-/** The range of `list` that does the same as `range`, or undefined. An amount goes to an amount and a fixed one to a fixed one. */
-export function match(range, list) {
-  for (const word of meanings(range)) { const hit = list.find((r) => r.amount === range.amount && meanings(r).includes(word)); if (hit) return hit; }
-  return undefined;
+/** A choice as a value: what it means, its name, and for an amount the place from 0 (slow) to 1 (fast). So it works on each type that has the same one. */
+export const choiceOf = (r, place = 0.5) => ({ is: meanings(r).join("|"), name: r.name, ...(r.amount ? { place: Math.round(place * 1000) / 1000 } : {}) });
+export const isChoice = (v) => v !== null && typeof v === "object" && "is" in v;
+/** The choice that a percent stands for in this list. */
+export const choiceAt = (list, value) => { const r = rangeAt(list, value); return choiceOf(r, placeIn(r, value)); };
+const known = new WeakMap();
+/** The range of `list` that does the same as the choice, or undefined. With 2 of them, the one with the same name. */
+export function find(choice, list) {
+  if (!list) return undefined; if (!known.has(list)) known.set(list, new Map()); const by = known.get(list), id = `${choice.is}|${choice.name}|${"place" in choice}`; if (by.has(id)) return by.get(id);
+  const words = choice.is.split("|"), same = (word, amount) => { const all = list.filter((r) => (amount === undefined || r.amount === amount) && meanings(r).includes(word)); return all.find((r) => r.name === choice.name) ?? all[0]; };
+  const hit = words.reduce((got, w) => got ?? same(w, "place" in choice), undefined) ?? words.reduce((got, w) => got ?? same(w), undefined); by.set(id, hit); return hit;
 }
-/** What a selection of types has in common: [{ range, each }], where `each` has the range of each list. 1 press gives each type its own value: valueFor(each[i], place). */
-export function common(lists) {
-  const seen = new Set(), rest = lists.slice(1);
-  return choices(lists[0]).flatMap((range) => {
-    const each = [range, ...rest.map((l) => match(range, l))], same = `${meanings(range)[0]}${range.amount}${each.slice(1).map((r) => r?.from)}`;
-    return rest.length && seen.has(same) || !each.every(Boolean) ? [] : (seen.add(same), [{ range, each }]);
+/** What a selection of types has in common: the ranges of the first list that each other list also has. */
+export function common(lists, half) {
+  const seen = new Set(), [first, ...rest] = lists; if (!first) return [];
+  return choices(first, half).filter((range) => {
+    const c = choiceOf(range), each = rest.map((l) => find(c, l)); if (!each.every(Boolean)) return false;
+    const same = `${meanings(range)[0]}${range.amount}${each.map((r) => r.from)}`; return !rest.length || (!seen.has(same) && !!seen.add(same));
   });
 }
+/** The range that he types: its name, the start of its name, or its number. */
+export function typed(list, text) {
+  const t = text.trim().toLowerCase(), all = choices(list, true); return all.find((r) => r.name.toLowerCase() === t) ?? (/^\d+$/.test(t) ? all.find((r) => r.name.match(/\d+/)?.[0] === t) ?? all[t - 1] : t && all.find((r) => r.name.toLowerCase().startsWith(t)));
+}
+/** The value of a channel that nobody set: a shutter that is closed at 0 is open. */
+export const homeOf = (list) => (list?.[0].kind === "closed" ? valueFor(list.find((r) => r.kind === "open") ?? list[0]) : 0);
 
 // ---- slider or choice
 /** The ranges to choose from. Open, closed, stop and no function are there 1 time each, and a place between 2 slots only with `half`. */
@@ -92,9 +124,9 @@ export function controlOf(list, letter) {
 // ---- the light of 1 head, for beam.js
 const RAINBOW = ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff"];
 const grow = (low, high) => (place) => low * (high / low) ** place, TURN = grow(0.03, 1.2), WHEEL = grow(0.3, 8), HZ = grow(0.8, 20), SHAKE = grow(0.7, 7);
-/** What the wheels, the prism, the strobe, the zoom, the focus, the iris and the frost do to the light. `value(letter, n)` is the percent of channel `n` of a letter (0 is the best one), or undefined. Only what is in the light is in the answer, and a focus that nobody set is sharp. The iris is 0 open to 1 closed. */
-export function lookOf(type, mode, value) {
-  const look = {}, at = (l) => channelsOf(type, l, mode).flatMap(({ list }, n) => { const v = value(l, n); return v === undefined ? [] : [{ list, r: rangeAt(list, v), place: placeIn(rangeAt(list, v), v) }]; });
+/** What the wheels, the prism, the strobe, the zoom, the focus, the iris and the frost do to the light. `all`: the controls of the fixture, `value(key)`: the percent, or undefined. Only what is in the light is in the answer, and a focus that nobody set is sharp. The iris is 0 open to 1 closed. */
+export function beamLook(all, value) {
+  const look = {}, at = (l) => all.flatMap(({ key, list }) => { if (key[0] !== l || !list) return []; const v = value(key); if (v === undefined) return []; const r = rangeAt(list, v); return [{ list, r, place: placeIn(r, v) }]; }), plainOf = (l) => { const c = all.find((x) => x.key === l && !x.list); return c && value(l); };
   for (const { list, r, place } of at("G")) {
     if (r.kind === "gobo") Object.assign(look, r.gobo && { gobo: r.gobo }, r.half && { half: true, gobo2: r.gobo2 ?? null, gobo: r.gobo ?? null }, r.shake && { shake: SHAKE(r.amount ? place : 0.5) }, !r.gobo && !r.half && { unknown: r.name });
     else if (["turn", "rainbow"].includes(r.kind) && r.turn !== 0) {
@@ -116,8 +148,9 @@ export function lookOf(type, mode, value) {
     else if (r.kind === "strobe") look.strobe = { hz: r.hz ? r.hz[0] + (r.hz[1] - r.hz[0]) * place : HZ(r.amount ? place : 0.5), wave: r.wave ?? "strobe" };
   }
   // A plain slider has no ranges: its percent is the amount.
+  if (plainOf("s") > 0) look.strobe = { hz: 2 + plainOf("s") / 8, wave: "strobe" }; if (plainOf("X") > 5) look.prism ??= 3;
   for (const [l, name, open] of [["z", "zoom", 0.5], ["f", "focus"], ["i", "iris", 0], ["F", "frost", 0]]) {
-    const list = rangesOf(type, l, mode), v = value(l, 0); if (v === undefined) continue; const r = list && rangeAt(list, v);
+    const c = all.find((x) => x.key === l), list = c?.list, v = c && value(l); if (v === undefined) continue; const r = list && rangeAt(list, v);
     const x = !r || controlOf(list, l) === "slider" && !NOTHING.has(r.kind) ? v / 100 : r.amount && r.kind === "level" ? (l !== "i" ? placeIn(r, v) : list[0].kind === "open" ? (dmx(v) - r.from) / (r.to - r.from) : 1 - placeIn(r, v)) : r.kind === "closed" ? 1 : NOTHING.has(r.kind) ? open : Number(r.name.match(/(\d+) ?%/)?.[1] ?? 50) / 100;
     if (x !== undefined) look[name] = x;
   }

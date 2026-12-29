@@ -1,4 +1,4 @@
-// The light of 1 head on a 2D canvas: its picture on a wall or a floor, and its beam in the haze. Pure drawing: the caller gives the look (lookOf in ranges.js), the angles and the time.
+// The light of 1 head on a 2D canvas: its picture on a wall or a floor, and its beam in the haze. Pure drawing: the caller gives the look (beamLook in ranges.js), the angles and the time.
 // A look: { level 0..1, rgb [r, g, b] 0..1, colours: 1 or 2 filters, zoom, focus, iris, frost: 0..1, gobo, gobo2 with half, goboAngle, goboTurn, shake, prism: the number of facets, linear, prismAngle, prismTurn, gobos with gobosTurn, wheel with wheelTurn, strobe: { hz, wave }, closed }. All is optional. The focus is sharp at 0.5.
 let pictures = null, loading = null;
 const raw = new Map(), masks = new Map(), tints = new Map();

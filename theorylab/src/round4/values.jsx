@@ -2,8 +2,9 @@
 import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { Fader, XY } from "../../../ui/src/kit/index.ts";
 import { Choice, Edit, Entry, light, lightOf, paint, shown, Slide } from "./parts.jsx";
-import { canFx, css, FX, fxOn, groupOf, LETTERS, lettersOf, nameOf, NO_FX, ownerOf, STAND_KINDS, stripes } from "./model.js";
-import { fxOf, give, giveFx, groups, holder, holdersOf, holding, inHand, pickGroup, renameGroup, s, select, setStand, storeGroup, takeAll, targets, thing, value, whom, wordsOf } from "./store.js";
+import { canFx, controlsOf, css, FX, fxOn, groupOf, homeOn, isLetter, lettersOf, listOn, nameOf, nameOn, NO_FX, ownerOf, says, STAND_KINDS, stripes } from "./model.js";
+import { choiceOf, find, isChoice, placeIn, rangeAt } from "./ranges.js";
+import { controlOf, fxOf, give, giveFx, groups, holder, holdersOf, holding, inHand, pickGroup, renameGroup, s, select, setStand, storeGroup, takeAll, targets, thing, value, whom, wordsOf } from "./store.js";
 
 /** The groups as cards: a press selects. While he stores a group, a press puts the selected fixtures in it. */
 export function Groups(p) {
@@ -21,11 +22,23 @@ function StandsFor(p) {
 /** The offer while nothing is selected, so a widget for values also works with no other widget. */
 export const SelectAll = () => <Show when={!whom().length}><button type="button" class="b-small" onClick={() => pickGroup("all")}>Select All</button></Show>;
 // The values of the selection as the controls show them.
+/** The key of a control on 1 fixture of the selection, or undefined when it does not have it. */
+const keyOn = (f, l) => { const c = controlOf(l); return c ? c.keyOf(f) : lettersOf(f).includes(l) ? l : undefined; };
+/** Each target that has this control: [fixture or group, head, key]. */
+const on = (l) => targets().map(([f, h]) => [f, h, keyOn(f, l)]).filter(([, , k]) => k);
 export const raw = (l) => { const t = targets(); return t.length === 1 && t[0][0].group && t[0][1] === null ? holder()[t[0][0].id]?.[l] : undefined; };
-export const those = (l) => targets().filter(([f]) => lettersOf(f).includes(l)).map(([f, h]) => value(f, h, l) ?? 0);
+export const those = (l) => on(l).map(([f, h, k]) => value(f, h, k) ?? homeOn(f, k));
 export const now = (l) => Math.round(those(l)[0] ?? 0);
-export const mixed = (l) => { const t = targets().filter(([f]) => lettersOf(f).includes(l)); if (t.some(([f, h]) => h === null && Object.entries(holder()).some(([k, v]) => k.startsWith(`${f.id}/`) && l in v))) return true; return t.length > 1 && t.length < 400 && new Set(those(l).map(Math.round)).size > 1; };
-export const held = (l) => targets().some(([f, h]) => inHand(f, h, l));
+export const mixed = (l) => { const t = on(l); if (t.some(([f, h, k]) => h === null && Object.entries(holder()).some(([x, v]) => x.startsWith(`${f.id}/`) && k in v))) return true; return t.length > 1 && t.length < 400 && new Set(those(l).map(Math.round)).size > 1; };
+export const held = (l) => on(l).some(([f, h, k]) => inHand(f, h, k));
+/** The range that a control has now: { range, place, mixed }. With several fixtures it is mixed when 1 of them has another range or another place in it. */
+export function pickedOn(c) {
+  // A group shows what its fixtures have, so a fixture with a choice of its own makes it mixed.
+  const each = on(c.key).flatMap(([f, h, k]) => { const own = f.group && f.ids.length ? controlsOf(f).all.find((x) => x.key === k) : null; return own?.keyOf ? f.ids.map(thing).map((x) => [x, null, own.keyOf(x)]).filter(([, , key]) => key) : [[f, h, k]]; });
+  const all = each.slice(0, 400).flatMap(([f, h, k]) => { const list = listOn(f, k); if (!list) return []; const v = value(f, h, k) ?? homeOn(f, k), range = rangeAt(list, v); return [{ list, range, place: placeIn(range, v) }]; }), [first, ...rest] = all; if (!first) return { mixed: true };
+  const range = first.list === c.lists[0] ? first.range : find(choiceOf(first.range), c.lists[0]), same = (x) => (x.list === first.list ? x.range === first.range : find(choiceOf(first.range), x.list) === x.range) && (!first.range.amount || Math.abs(x.place - first.place) < 0.05);
+  return { range, place: first.place, mixed: !range || !rest.every(same) };
+}
 /** Where the heads look: the pad for pan and tilt, and Fan. The Programmer and the light of a cue use it. */
 export function Aim() {
   // The pad moves all heads by the same way, so a fan stays a fan: with different values only the drag counts, and not the place of the press. With Shift it moves 1 axis: the one that went first.
@@ -45,7 +58,7 @@ export function Aim() {
 export function Rows(p) {
   // The last change is at the top.
   const late = (f) => { const i = s.lately.indexOf(f.id); return i < 0 ? 999 : i; };
-  const rows = createMemo(() => { const by = new Map(), all = p.values(); for (const f of holdersOf(all).sort((a, b) => late(a) - late(b))) { const mine = Object.fromEntries(Object.entries(all).filter(([k]) => ownerOf(k) === f.id)), px = Object.keys(mine).filter((k) => k.includes("/")).length; const text = [wordsOf(mine), ...Object.entries(mine[f.id] ?? {}).filter(([l]) => LETTERS[l] && groupOf(l) !== "Colour").map(([l, v]) => `${LETTERS[l][0]} ${Array.isArray(v) ? v.join(" to ") : v}`), px && `${px} ${f.panel ? "pixels" : "heads"}`].filter((t, i) => t && !(i === 0 && t === "Dimmer")).join(", "); by.set(text, [...(by.get(text) ?? []), f]); } return [...by]; });
+  const rows = createMemo(() => { const by = new Map(), all = p.values(); for (const f of holdersOf(all).sort((a, b) => late(a) - late(b))) { const mine = Object.fromEntries(Object.entries(all).filter(([k]) => ownerOf(k) === f.id)), px = Object.keys(mine).filter((k) => k.includes("/")).length; const text = [wordsOf(mine, true), ...Object.entries(mine[f.id] ?? {}).filter(([l]) => isLetter(l) && (groupOf(l) !== "Colour" || l[0] === "C")).map(([l, v]) => (isChoice(v) ? (v.name.startsWith(nameOn(f, l)) ? says(v) : `${nameOn(f, l)}: ${says(v)}`) : `${nameOn(f, l)} ${says(v)}`)), px && `${px} ${f.panel ? "pixels" : "heads"}`].filter((t, i) => t && !(i === 0 && t === "Dimmer")).join(", "); by.set(text, [...(by.get(text) ?? []), f]); } return [...by]; });
   return <Show when={rows().length} fallback={<p class="b-none">{p.none}</p>}><ul class="b-held"><For each={rows()}>{([text, list]) => <li><button type="button" class="b-held-name" onClick={() => takeAll(list)}><i style={{ background: paint(stripes(Object.fromEntries(Object.entries(p.values()).filter(([k]) => ownerOf(k) === list[0].id)), thing)) }} /><b>{nameOf(list)}</b><small>{text}</small></button><button type="button" class="b-small" aria-label={`${p.verb} ${nameOf(list)}`} onClick={() => p.onDrop(list.map((f) => f.id))}>{p.verb}</button></li>}</For></ul></Show>;
 }
 /** 1 palette as a button. */

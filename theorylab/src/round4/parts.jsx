@@ -2,8 +2,10 @@
 import { children, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, kindOf, lettersOf, mixes, modeOf, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
-import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, tried, tryOf, wasOf } from "./store.js";
+import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
+import { flash, turned } from "./beam.js";
+import { beamLook, hasOwn } from "./ranges.js";
+import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupsOf, hits, hold, lastUniverse, layers, level, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -115,7 +117,7 @@ export const universeCount = () => Math.min(64, Math.max(8, lastUniverse() + 2, 
 
 // ---- light: the values ease to their goal, then each picture reads them
 export const shown = new Map(); // as `light`, for the preview of a cue
-export const light = new Map(); // id of a fixture or of a group that stands for its fixtures -> { rgb: Float32Array(heads * 3), way: [pan, tilt] for each lamp }
+export const light = new Map(); // id of a fixture or of a group that stands for its fixtures -> { rgb: Float32Array(heads * 3), way: [pan, tilt] for each lamp, lamp: the colour of the first head before its wheel, look: what its wheels and its lens do (see beam.js), angles: of what turns }
 export const [beat, setBeat] = createSignal(0);
 let last = performance.now(), count = 0;
 const seedOf = (id) => (typeof id === "number" ? id : [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7)) * 997;
@@ -125,7 +127,9 @@ function lookNow(f, h, [cols, rows], all) {
   const run = fx("Colour"), plain = seek(f, h, "r", all) ?? seek(f, h, "c", all) ?? seek(f, h, "C", all), size = fx("Intensity"), bare = size && !run && !plain && !seek(f, h, "d", all);
   return [bare && mixes(f) ? [1, 1, 1] : run && !(plain && plain[1] < run[1]) ? run[0] : undefined, (l) => (l === "d" && bare ? 100 : level(f, h, l, all)), size ? size[0] : 1];
 }
-const headNow = (f, h, board, all) => { const [own, get, part] = lookNow(f, h, board, all); return colourOf(f, get, own).map((x) => x * part); };
+const headNow = (f, h, board, all) => { const [own, get, part] = lookNow(f, h, board, all); return lampOf(f, get, own).map((c) => c.map((x) => x * part)); };
+/** The parts of a look that fade. A wheel, a prism and a shutter change at the start of the fade. */
+const FADES = { zoom: 0.5, focus: 0.5, iris: 0, frost: 0 };
 /** The light of Find and Highlight on this fixture: 1, or less while Find flashes, or 0 when they are off. */
 const finds = (f, now) => (s.high && (s.sel.includes(f.id) || s.grp.includes(f.id)) ? 1 : !s.find.includes(f.id) ? 0 : now % 500 < 300 ? 1 : 0.05);
 /** The light of all fixtures into `light`. On the stage, Blackout wins over all: also over Highlight and Find. `ease`: the time of the fade that runs. */
@@ -133,13 +137,15 @@ function shine(light, all, now, dt, ease, stage) {
     const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = bodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
     for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
     for (const f of list) {
-      const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
-      const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k; let same;
-      const strobe = lettersOf(f).includes("s") ? level(f, null, "s", all) ?? 0 : 0, black = stage && s.blackout, dark = black || (strobe && ((now / 1000) * (2 + strobe / 8)) % 1 >= 0.45), find = stage && !black && finds(f, now);
+      const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
+      const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, find = stage && !black && finds(f, now); let same;
+      const goal = find ? {} : beamLook(controlsOf(f).all, (key) => level(f, null, key, all)), open = black ? 0 : find ? 1 : flash(goal, now / 1000), quick = goal.strobe || open < 0.02 || find;
+      for (const [x, home] of Object.entries(FADES)) if (goal[x] !== undefined || l.look[x] !== undefined) { const to = goal[x] ?? home, from = l.look[x] ?? home; goal[x] = Math.abs(to - from) < 0.004 ? to : from + (to - from) * q; }
+      l.angles = turned(l.angles, goal, dt); l.look = goal;
+      const move = (at, i, to) => { at[i] += (to - at[i]) * (quick ? 1 : q); };
       for (let h = 0; h < n; h++) {
-        const c = find || dark || (!parts && h) ? same : headNow(f, h, board, all); same ??= c;
-        const goal = find ? [find, find, find] : dark ? [0, 0, 0] : c.map((x) => (stage ? (x * s.master) / 100 : x)), quick = dark || strobe || find ? 1 : q;
-        for (let i = 0; i < 3; i++) l.rgb[h * 3 + i] += (goal[i] - l.rgb[h * 3 + i]) * quick;
+        const c = find ? [[find, find, find], [find, find, find]] : (!parts && h ? same : headNow(f, h, board, all)); same ??= c; const power = find ? 1 : open * (stage ? s.master / 100 : 1);
+        for (let i = 0; i < 3; i++) { move(l.rgb, h * 3 + i, c[0][i] * power); if (!h) move(l.lamp, i, c[1][i] * power); }
       }
       l.way.forEach((aim, h) => { const way = fxRuns(f, h, "Position", all), d = way ? fxNow({ ...way[0], size: (way[0].size * way[2]) / 100 }, clock.beats, [f.group ? (h + 0.5) / n : 0.5, 0.5], 0) : [0, 0], speed = Math.min(Math.max(q, way ? 0.4 : 0), way ? 1 : 0.25); ["P", "T"].forEach((x, i) => { aim[i] += (level(f, f.group ? h : null, x, all) + d[i] - aim[i]) * speed; }); });
     }
@@ -157,30 +163,29 @@ export const lightOf = (id, of = light) => { beat(); const l = of.get(id); if (!
 /** How bright a fixture is now in percent, also one with no dimmer. */
 export const brightOf = (id) => { beat(); return Math.round(Math.max(0, ...(light.get(id)?.rgb ?? [])) * 100); };
 
-/** What goes out on 512 channels in percent. `parts`: [first address of the universe, the output, its first channel]. A test takes the place of the light, and Blackout of both. */
-export function outNow(u, o, first = 1) {
-  const out = new Float32Array(512); for (const f of u ? show.fixtures : []) {
+/** What goes out on the 512 channels of a universe in percent. */
+export function outNow(u) {
+  const out = new Float32Array(512); for (const f of show.fixtures) {
     if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); }
     else if (uni(f.at) === u) outOf(f).forEach((x, i) => { out[(f.at % 512) + i] = x; }); }
-  if (o) for (let i = 0; i < 512; i++) { const v = tried(o, first + i); if (v !== undefined) out[i] = s.blackout ? 0 : v / 2.55; }
   return out;
 }
 /** The values of a fixture in percent as they go out, with FX, Find and Highlight. The n-th red is that of the n-th head. */
 function outOf(f) {
-  const all = [...modeOf(f).letters], heads = headsOf(f), find = finds(f, performance.now()), dimmer = all.includes("d"), looks = [], seen = {}, way = light.get(f.id)?.way[0] ?? [50, 50];
-  const look = (h) => (looks[h] ??= find ? [[1, 1, 1], (l) => (l === "d" || (l === "u" && !mixes(f)) ? 100 : 0), find] : lookNow(f, h, boardOf(f), layers()));
+  const all = controlsOf(f).at, heads = headsOf(f), find = finds(f, performance.now()), dimmer = all.includes("d"), looks = [], seen = {}, way = light.get(f.id)?.way[0] ?? [50, 50];
+  const look = (h) => (looks[h] ??= find ? [[1, 1, 1], (l) => (hasOwn(l) ? homeOn(f, l) : l === "d" || (l === "u" && !mixes(f)) ? 100 : 0), find] : lookNow(f, h, boardOf(f), layers()));
   return all.map((x) => {
-    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : s.master / 100), colour = groupOf(x) === "Colour" && x !== "C";
-    const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? valuesFor(f, own)[x] : undefined) ?? get(x) ?? 0;
-    return v * (x === "d" || (!dimmer && "so".includes(x)) ? power : colour && !dimmer ? ((get("d") ?? 0) / 100) * power : 1);
+    const h = Math.min(heads - 1, (seen[x] = (seen[x] ?? -1) + 1)), [own, get, part] = look(h), power = s.blackout ? 0 : part * (find ? 1 : s.master / 100), colour = groupOf(x) === "Colour" && x[0] !== "C";
+    const v = x === "P" ? way[0] : x === "T" ? way[1] : (own && colour ? valuesFor(f, own)[x] : undefined) ?? get(x) ?? homeOn(f, x);
+    // With no dimmer, the shutter opens the lamp: its choice stays, and it closes with no power.
+    return v * (x === "d" || (!dimmer && "so".includes(x)) ? (listOn(f, x) ? Number(power > 0.01) : power) : colour && !dimmer ? ((get("d") ?? 0) / 100) * power : 1);
   });
 }
 const wireOf = (f) => { const at = addresses(f.panel, f.at); return wire(f.panel).map(([x, y], n) => [y * f.panel.cols + x, at[n]]); };
 /** The 512 channels of a universe as bars, live. */
 export function Bars(p) {
-  let canvas; createEffect(() => { beat(); const u = p.u, o = p.out, first = p.first ?? 1; if (!canvas?.clientWidth) return; const w = (canvas.width = canvas.clientWidth * 2), h = (canvas.height = canvas.clientHeight * 2), c = canvas.getContext("2d"), v = outNow(u, o, first), d = w / 512; c.fillStyle = "#151310"; c.fillRect(0, 0, w, h); c.fillStyle = "#2b2722"; for (let i = 0; i < 512; i += 32) c.fillRect(i * d, 0, 1, h);
-    if (o && tryOf(o).how !== "Off") { const x = tryOf(o), a = Math.max(0, x.from - first), b = Math.min(511, x.to - first); if (b >= a) { c.fillStyle = "#3a2430"; c.fillRect(a * d, 0, (b - a + 1) * d, h); } }
-    c.fillStyle = "#f4efe6"; v.forEach((x, i) => { if (x) c.fillRect(i * d, h - (x / 100) * h, Math.max(1.5, d - 0.5), (x / 100) * h); }); });
+  let canvas; createEffect(() => { beat(); const u = p.u; if (!canvas?.clientWidth) return; const w = (canvas.width = canvas.clientWidth * 2), h = (canvas.height = canvas.clientHeight * 2), c = canvas.getContext("2d"), d = w / 512; c.fillStyle = "#151310"; c.fillRect(0, 0, w, h); c.fillStyle = "#2b2722"; for (let i = 0; i < 512; i += 32) c.fillRect(i * d, 0, 1, h);
+    c.fillStyle = "#f4efe6"; outNow(u).forEach((x, i) => { if (x) c.fillRect(i * d, h - (x / 100) * h, Math.max(1.5, d - 0.5), (x / 100) * h); }); });
   return <canvas class="b-bars" ref={canvas} aria-label="Output values of the 512 channels" />;
 }
 /** The colour that he gave the button, else the colours of the cue that plays, or of the first cue. */

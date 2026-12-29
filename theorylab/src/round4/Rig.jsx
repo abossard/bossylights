@@ -1,8 +1,9 @@
 // The picture of the rig.
 import { onCleanup, onMount } from "solid-js";
 import { light, shown, View } from "./parts.jsx";
-import { boardOf, headsOf, kindOf } from "./model.js";
-import { bodies, change, cuesNow, isDeaf, pick, pickGroup, preview, s, select, set, show, stackNow, thing } from "./store.js";
+import { drawPool, drawShaft } from "./beam.js";
+import { boardOf, headsOf, isDual, kindOf } from "./model.js";
+import { bodies, change, cuesNow, isDeaf, pick, pickGroup, preview, s, select, selected, set, show, stackNow, thing } from "./store.js";
 
 /** The rig as a picture: heads on the truss with their beams, lamps, bars and panels. A press selects, as everywhere. */
 const stageLight = light;
@@ -30,17 +31,17 @@ export function Rig() {
       walls.push([x0, y0, wide, ph]); under = Math.max(under, y0 + ph); ring(f, x0, y0, wide, ph); label(f, x0 + wide / 2, y0 + ph + 17);
     });
     const smoke = haze.some((f) => sum(light.get(f.id) ?? { rgb: [0, 0, 0] }, 0) > 0.05) ? 1.5 : 1;
-    // The beam and the pool of light of 1 lamp.
-    const cone = (x, y, head, way, beam) => { if (Math.max(...head) <= 0.02) return; c.globalCompositeOperation = "lighter"; const col = (a) => `rgb(${head.map((v) => (v * 255) | 0).join(" ")} / ${a})`;
-      const aim = beam ? x + ((way[0] - 50) / 50) * w * 0.42 : x, end = beam ? floor - ((way[1] - 50) / 50) * h * 0.3 : y + h * 0.3, wide = beam ? w * 0.035 : w * 0.07, g = c.createLinearGradient(x, y, aim, end); g.addColorStop(0, col(Math.min(1, 0.55 * smoke))); g.addColorStop(1, col(0.03));
-      c.fillStyle = g; c.beginPath(); c.moveTo(x - 3, y); c.lineTo(x + 3, y); c.lineTo(aim + wide, end); c.lineTo(aim - wide, end); c.fill();
-      const pool = c.createRadialGradient(aim, end, 0, aim, end, wide * 1.7); pool.addColorStop(0, col(0.5)); pool.addColorStop(1, col(0)); c.fillStyle = pool; c.fillRect(aim - wide * 2, end - wide, wide * 4, wide * 2); c.globalCompositeOperation = "source-over"; };
+    // The beam of 1 lamp in the haze (narrower when many heads share the width), and its light on the floor, or on the wall when it looks up.
+    // The wheel gives the colour here, so the light comes from the lamp before the wheel: each colour counts 1 time.
+    const time = performance.now() / 1000, beamOf = (l, rgb, plain) => { const top = Math.max(...rgb); return { ...(plain ? {} : l.look), ...(plain ? { frost: 0.6 } : {}), strobe: undefined, closed: undefined, level: Math.min(1, top), rgb: rgb.map((v) => v / top) }; };
+    const cone = (x, y, l, rgb, way, beam, plain, room = w) => { if (Math.max(...rgb) <= 0.02) return; const look = beamOf(l, rgb, plain), aim = beam ? x + ((way[0] - 50) / 50) * w * 0.42 : x, end = beam ? floor + (h - floor) * 0.3 - ((way[1] - 50) / 50) * h * 0.34 : y + h * 0.3, flat = beam ? Math.max(0.3, Math.min(1, 0.3 + (floor - end) / (h * 0.14))) : 0.3, wide = Math.min(beam ? w * 0.05 : w * 0.06, h * 0.14, Math.max(room, 12)), o = { flat, angles: l.angles, time, scale: dpr, haze: 0.3 * smoke * Math.min(1, 0.2 + room / (w * 0.06)), lens: Math.min(3, room / 8) };
+      drawShaft(c, [x, y], [aim, end], wide, look, o); drawPool(c, aim, end, wide, look, o); };
     const three = (l, i) => [l.rgb[i * 3], l.rgb[i * 3 + 1], l.rgb[i * 3 + 2]];
     const row = (list, y0, beam) => { list.forEach((f, n) => {
       const l = light.get(f.id); if (!l) return; const room = (w * 0.84) / list.length, [x, y] = at(f, w * 0.08 + room * (n + 0.5), y0), size = Math.max(9, Math.min(20, h * 0.05, (w * 0.7) / list.length / 2)), heads = headsOf(f);
-      if (f.group) { const step = Math.min(size * 2.6, (room * 0.8) / heads), left = x - (step * (heads - 1)) / 2; for (let i = 0; i < heads; i++) { cone(left + i * step, y, three(l, i), l.way[i] ?? [50, 50], beam); c.beginPath(); c.arc(left + i * step, y - size * 0.25, size * 0.5, 0, 7); c.fillStyle = sum(l, i) < 0.02 ? "#1a1815" : rgb(l, i); c.fill(); c.strokeStyle = "#6b6255"; c.lineWidth = 1; c.stroke(); } ring(f, left - size, y - size, step * (heads - 1) + size * 2, size * 1.5); label(f, x, y + size + 14); return; }
+      if (f.group) { const step = Math.min(size * 2.6, (room * 0.8) / heads), left = x - (step * (heads - 1)) / 2; for (let i = 0; i < heads; i++) { cone(left + i * step, y, l, three(l, i), l.way[i] ?? [50, 50], beam, false, step); c.beginPath(); c.arc(left + i * step, y - size * 0.25, size * 0.5, 0, 7); c.fillStyle = sum(l, i) < 0.02 ? "#1a1815" : rgb(l, i); c.fill(); c.strokeStyle = "#6b6255"; c.lineWidth = 1; c.stroke(); } ring(f, left - size, y - size, step * (heads - 1) + size * 2, size * 1.5); label(f, x, y + size + 14); return; }
       const bright = Math.max(...Array.from({ length: heads }, (_, i) => sum(l, i)));
-      if (bright > 0.02) cone(x, y, [0, 1, 2].map((i) => Array.from({ length: heads }, (_, k) => l.rgb[k * 3 + i]).reduce((a, b) => a + b, 0) / heads), l.way[0], beam);
+      if (bright > 0.02) { const all = [0, 1, 2].map((i) => Array.from({ length: heads }, (_, k) => l.rgb[k * 3 + i]).reduce((a, b) => a + b, 0) / heads); if (heads > 1 || isDual(f)) cone(x, y, l, all, l.way[0], beam, true, room); if (heads === 1) cone(x, y, l, l.lamp, l.way[0], beam, false, room); }
       c.fillStyle = "#2f2b26"; c.fillRect(x - size * 0.8, y - size, size * 1.6, size * 1.5);
       if (heads > 1) { const across = Math.ceil(Math.sqrt(heads * 1.4)), d = (size * 1.4) / across; for (let i = 0; i < heads; i++) { c.fillStyle = sum(l, i) < 0.02 ? "#1a1815" : rgb(l, i); c.fillRect(x - size * 0.7 + (i % across) * d, y - size * 0.85 + Math.floor(i / across) * d, d * 0.8, d * 0.8); } }
       else { c.beginPath(); c.arc(x, y - size * 0.25, size * 0.5, 0, 7); c.fillStyle = bright < 0.02 ? "#1a1815" : rgb(l, 0); c.fill(); }
@@ -48,8 +49,17 @@ export function Rig() {
     }); };
     row([...top, ...stands], high, true); row([...low, ...washes], Math.max(h * 0.74, Math.min(h - 30, under + 40)), false);
     haze.forEach((f, n) => { const [x, y] = at(f, 26 + n * 110, floor + (h - floor) / 2 - 5); c.fillStyle = sum(light.get(f.id) ?? { rgb: [0, 0, 0] }, 0) > 0.05 ? "#9aa3a8" : "#2f2b26"; c.fillRect(x, y - 6, 30, 14); ring(f, x, y - 6, 30, 14); label(f, x + 15, y + 20 > h ? y - 10 : y + 20); });
-    write();
+    write(); near(c, w, h, dpr, light, time);
     if (s.blackout) { c.font = "800 26px 'Big Shoulders Display', sans-serif"; c.textAlign = "center"; c.fillStyle = "#ff4a3d"; c.fillText("Blackout", w / 2, h * 0.62); }
+  };
+  // The beam of a selected fixture as he sees it on a wall, when it has a gobo or a prism and the picture has the room for it.
+  const near = (c, w, h, dpr, light, time) => {
+    const f = selected().find((x) => { const l = light.get(x.id)?.look; return l && headsOf(x) === 1 && (l.gobo || l.gobos || l.prism || l.half || l.unknown); }), l = f && light.get(f.id); if (!f || s.blackout) return;
+    // As large as the free corners permit. When no corner is free, a small one covers the least.
+    const corners = (size) => [[w - size - 8, h - size - 6], [8, h - size - 6], [w - size - 8, 6], [8, 6]].map(([x, y]) => [spots.reduce((n, [, a, b, p, q]) => n + Math.max(0, Math.min(x + size, a + p + 6) - Math.max(x, a - 6)) * Math.max(0, Math.min(y + size, b + q + 16) - Math.max(y, b - 16)), 0), x, y]).reduce((a, b) => (b[0] < a[0] ? b : a)), large = [0.94, 0.75, 0.6].map((k) => Math.min(h * k, w * 0.26, 260)).find((size) => size >= 90 && !corners(size)[0]), size = large ?? Math.min(w * 0.24, h * 0.42); if (size < 90) return;
+    const [, x, y] = corners(size), lit = Math.max(...l.lamp), wide = Math.min(4, l.look.prism ? 1.9 : 1.15) * Math.max(1, 0.4 + 1.2 * (l.look.zoom ?? 0.5));
+    c.fillStyle = "#1b1916"; c.fillRect(x, y, size, size); c.save(); c.beginPath(); c.rect(x, y, size, size); c.clip(); if (lit > 0.01) drawPool(c, x + size / 2, y + size / 2 + 6, (size * 0.42) / wide, { ...l.look, strobe: undefined, closed: undefined, level: Math.min(1, lit * 1.15), rgb: l.lamp.map((v) => v / lit) }, { angles: l.angles, time, scale: dpr }); c.restore();
+    c.strokeStyle = "#6b6255"; c.lineWidth = 1; c.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "left"; c.fillStyle = "#f4efe6"; let text = `Beam of ${f.name}${lit > 0.01 ? (l.look.unknown ? `, ${l.look.unknown} has no picture` : "") : ", the dimmer is at 0"}`; if (c.measureText(text).width > size - 14) { while (text && c.measureText(`${text}…`).width > size - 14) text = text.slice(0, -1); text += "…"; } c.fillText(text, x + 7, y + 16);
   };
   onMount(() => { let raf = requestAnimationFrame(function loop() { draw(); raf = requestAnimationFrame(loop); }); onCleanup(() => cancelAnimationFrame(raf)); });
   const hitAt = (e) => { const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; return spots.findLast(([, a, t, w, h]) => x > a - 6 && x < a + w + 6 && y > t - 6 && y < t + h + 6); };

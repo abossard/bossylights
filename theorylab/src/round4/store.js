@@ -1,12 +1,15 @@
 // The one state of the bench and each change of it. A change of the show goes through `change`, a change of the hand through `handle`, and Undo takes both back.
 import { batch, createMemo, createRoot } from "solid-js";
 import { createStore, produce, reconcile, unwrap } from "solid-js/store";
-import { baseOf, boardOf, canFx, channels, kindFor, kindOf, IDEA, lacks, ownerOf, ownTypes, reach, slotsOf, standLetters, standOf, takes, colourName, colourOf, covered, fxOn, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valuesFor } from "./model.js";
+import { baseOf, boardOf, canFx, channels, choiceFor, choicesOf, kindFor, kindOf, IDEA, isLetter, joined, keep as kept, lacks, ownerOf, ownTypes, standLetters, standOf, takes, colourName, colourOf, covered, fitted, fxOn, groupControls, groupOf, hasColour, FIXED, headsOf, hsv, lettersOf, LETTERS, listOn, merge, mixes, modeOf, nameOf, newPanel, NO_FX, pack, place, plannedControls, refusal, repaint, rescale, span, stripes, typeBy, typeName, TYPES, uni, ungroup, universes, valueIn, valuesFor } from "./model.js";
+import { choiceOf, find, hasOwn, isChoice, rangeAt, typed, valueFor } from "./ranges.js";
 import { grouped, resize, restore, severe, valuesOf } from "./changes.js";
 import * as grid from "./grid.js";
 import { DOCK, LAYOUTS } from "./layouts.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
+/** The devices that answer in the network of the mockup. `leds`: how many the controller has. */
+export const NETWORK = [{ name: "WLED wall", kind: "DDP", address: "192.168.1.50", leds: 320 }, { name: "WLED bar", kind: "DDP", address: "192.168.1.51", leds: 144 }, { name: "WLED", kind: "DDP", address: "192.168.1.52", leds: 60 }, { name: "WLED", kind: "DDP", address: "192.168.1.53", leds: 300 }, { name: "Stage node", kind: "Art-Net", address: "192.168.1.60" }];
 const STANDARD = [["Red", 0, 1], ["Orange", 0.06, 1], ["Amber", 0.1, 0.9], ["Warm white", 0.1, 0.28], ["White", 0, 0], ["Cyan", 0.5, 1], ["Blue", 0.64, 1], ["Violet", 0.75, 0.9], ["Magenta", 0.87, 0.95], ["Green", 0.35, 1]].map(([name, h, sat], i) => ({ id: `c${i}`, kind: "Colour", name, rgb: hsv(h, sat) }));
 /** The show that he accepted. It never changes, so the store keeps it as 1 value. */
 class Accepted { constructor(x) { Object.assign(this, x); } }
@@ -22,7 +25,7 @@ export const [s, set] = createStore({
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
   held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false,
-  tries: {}, log: [], pos: {}, arrived: {}, control: null, leds: false, quiet: false,
+  gobos: false, searching: false, near: NETWORK.map((x) => x.address), log: [], pos: {}, arrived: {}, control: null, leds: false, quiet: false,
   play: {}, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
 });
 
@@ -52,8 +55,6 @@ function travel(from, to, word) {
   to.push(now); const old = withLive(whole(last.show), last.what);
   // What the old show does not have is not selected any more, before its details are drawn.
   if (s.out && !old.outputs.some((o) => o.id === s.out)) set({ out: null, io: "none" }); if (s.type?.startsWith("own/") && !old.types.some((t) => t.key === s.type)) set({ type: null, focus: "none" });
-  // An output that goes takes its test with it, so Undo never starts a test.
-  for (const id of Object.keys(s.tries)) if (!old.outputs.some((o) => o.id === id)) set("tries", id, undefined);
   batch(() => {
     setShow(reconcile(old)); frozen = null;
     for (const id of new Set([...Object.keys(last.play), ...Object.keys(s.play)])) { const x = stackOf(Number(id)); if (all || !x || !here.has(x.id) || !x.cues[s.play[id]?.cue ?? 0]) set("play", id, x && last.play[id] ? { ...last.play[id], since: performance.now() } : undefined); }
@@ -71,7 +72,7 @@ export const undo = () => travel(past, next, "Undo");
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
-  batch(() => { change(what, (d) => { Object.assign(d, empty()); }); fillHand({}); set({ sel: [], grp: [], into: null, tries: {}, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", io: "none", cell: null, menu: null, page: 0, out: null, input: null, usel: [], find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); order++; });
+  batch(() => { change(what, (d) => { Object.assign(d, empty()); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", io: "none", cell: null, menu: null, page: 0, out: null, input: null, usel: [], find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); order++; });
   if (kind === "garage") garage(what);
   settle(); set("say", "Press Undo to go back to the previous show");
 }
@@ -122,8 +123,8 @@ export const groups = () => [{ id: "all", name: "All", ids: show.fixtures.filter
 const tree = createRoot(() => createMemo(() => {
   const list = groups(), stand = list.slice(1).filter((g) => !g.ids.length).map((g) => g.id), idea = new Map(list.slice(1).filter((g) => !g.ids.length).map((g) => [g.id, standOf(g)])), things = new Map(), of = new Map(), bodies = [...list[0].ids, ...stand];
   for (const g of list) {
-    const mine = g.id === "all" ? bodies : g.ids, lamps = g.ids.map(fixture).filter(Boolean), has0 = idea.has(g.id) ? standLetters(idea.get(g.id)) : g.id === "all" ? (stand.length ? stand.flatMap((id) => standLetters(idea.get(id))) : mine.length ? [] : IDEA) : [], own = idea.get(g.id), wall = own?.kind === "Pixel panel", known = lamps.flatMap(lettersOf), has = new Set([...known.filter((l) => !"cmy".includes(l)), ...has0, ...(lamps.some(mixes) ? "rgb" : "")]);
-    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, stand: own, wall, board: wall ? [own.cols, own.rows] : [own?.n ?? 4, 1], letters: [...new Set([...IDEA, ...has])], shows: Object.keys(LETTERS).filter((l) => has.has(l)), slots: Object.fromEntries(["C", "G"].map((l) => [l, lamps.map((f) => slotsOf(f, l)).find(Boolean)])) });
+    const mine = g.id === "all" ? bodies : g.ids, planned = (id) => ({ group: true, controls: plannedControls(standLetters(idea.get(id))) }), lamps = g.ids.map(fixture).filter(Boolean), has0 = idea.has(g.id) ? standLetters(idea.get(g.id)) : g.id === "all" ? (stand.length ? stand.flatMap((id) => standLetters(idea.get(id))) : mine.length ? [] : IDEA) : [], own = idea.get(g.id), wall = own?.kind === "Pixel panel", parts = [...lamps, ...(idea.has(g.id) ? [g.id] : g.id === "all" ? stand : []).map(planned)], controls = parts.length ? groupControls(parts) : plannedControls(IDEA), known = lamps.length ? [...lamps.flatMap(lettersOf).filter((l) => !hasOwn(l)), ...joined(lamps).map((c) => c.key)] : [], has = new Set([...known.filter((l) => !"cmy".includes(l)), ...has0, ...(lamps.some(mixes) ? "rgb" : "")]);
+    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, stand: own, wall, board: wall ? [own.cols, own.rows] : [own?.n ?? 4, 1], letters: [...new Set([...IDEA, ...has])], shows: Object.keys(LETTERS).flatMap((l) => [...has].filter((k) => k[0] === l).sort()), controls });
   }
   const ranked = [...list.slice(1).map((g, k) => [g.id, g.ids, k]).sort((a, b) => a[1].length - b[1].length || b[2] - a[2]), ["all", bodies]];
   for (const [id, ids] of ranked) ids.forEach((x, n) => { if (!of.has(x)) of.set(x, []); of.get(x).push([id, n, ids.length]); });
@@ -241,9 +242,9 @@ function byName(d, ids) {
   d.groups = d.groups.filter((g) => !g.made || g.name === base || !g.ids.every((id) => ids.includes(id)) || inButtons([g.id], d.stacks));
 }
 /** Adds fixtures. One with `like` is a copy: it is in the same groups and does the same in each cue. */
-function put(list, what, also) {
+function put(list, what) {
   const ids = []; let cues = 0;
-  change(what, (d) => { also?.(d); let no = nextNo() - 1; const busy = new Set(d.fixtures.map((f) => f.no)); for (const { like, ...f } of list) { const id = d.next++; ids.push(id); if (like != null) no = d.fixtures.find((x) => x.id === like).no; do no++; while (busy.has(no)); busy.add(no); d.fixtures.push({ ...f, id, no }); if (like == null) continue;
+  change(what, (d) => { let no = nextNo() - 1; const busy = new Set(d.fixtures.map((f) => f.no)); for (const { like, ...f } of list) { const id = d.next++; ids.push(id); if (like != null) no = d.fixtures.find((x) => x.id === like).no; do no++; while (busy.has(no)); busy.add(no); d.fixtures.push({ ...f, id, no }); if (like == null) continue;
     for (const g of d.groups) if (g.ids.includes(like) && !g.ids.includes(id)) g.ids.push(id);
     for (const x of d.stacks) for (const c of x.cues) { let hit = false; for (const [k, v] of Object.entries(c.values)) { const [a, h] = k.split("/"); if (a === String(like)) { c.values[h === undefined ? id : `${id}/${h}`] = copy(v); hit = true; } } if (hit) cues++; } } const into = list[0].like == null && d.groups.find((g) => g.id === s.into); if (into) { into.ids.push(...ids.filter((id) => !into.ids.includes(id))); delete into.made; } else if (list[0].like == null) byName(d, ids); byNumber(d); });
   const key = list[0].panel ? "panel" : list[0].type;
@@ -344,14 +345,12 @@ export const typeFault = (name, key) => ([...show.types, ...TYPES].some((t) => t
 const freeName = (name) => { let n = 1, full = name; while (typeFault(full)) full = `${name} ${++n}`; return full; };
 const ownMode = (letters) => [{ name: "Channels", letters, heads: null }];
 // A type that he made: it is in the library, and a change of its channels goes to each fixture that has it.
-export function makeType() { const key = `own/${show.next}`, name = freeName("New type"); change("New type", (d) => { d.next++; d.types.push({ key, maker: "Custom", name,  kind: "Dimmer", slots: {}, modes: ownMode("d") }); }); set({ text: "", kind: "All" }); chooseType(key); set("naming", "type"); }
+export function makeType() { const key = `own/${show.next}`, name = freeName("New type"); change("New type", (d) => { d.next++; d.types.push({ key, maker: "Custom", name,  kind: "Dimmer", modes: ownMode("d") }); }); set({ text: "", kind: "All" }); chooseType(key); set("naming", "type"); }
 export function editType(key, part) {
   const ids = show.fixtures.filter((f) => f.type === key).map((f) => f.id);
-  remake(part.name ? "Rename a type" : part.notes ? "Change value ranges" : "Change the channels of a type", ids, () => {}, (d) => { const t = d.types.find((x) => x.key === key); if (part.name) { t.name = part.name; delete t.open; } if (part.notes) t.notes = part.notes; if (part.letters) Object.assign(t, { kind: kindFor(part.letters), modes: ownMode(part.letters) }); });
+  remake(part.name ? "Rename a type" : "Change the channels of a type", ids, () => {}, (d) => { const t = d.types.find((x) => x.key === key); if (part.name) t.name = part.name; if (part.letters) Object.assign(t, { kind: kindFor(part.letters), modes: ownMode(part.letters) }); });
 }
-export const rename = (ids, text) => { const base = text.replace(/\s*\d+$/, ""), first = Number(text.match(/(\d+)$/)?.[1] ?? 1), list = byAddress(ids).map((f) => f.id); change("Rename", (d) => { list.forEach((id, i) => { d.fixtures.find((f) => f.id === id).name = list.length > 1 ? `${base} ${first + i}` : text; }); if (list.length > 1) byName(d, list);
-  // The first name of a fixture from I/O is also the name of its type.
-  const t = d.types.find((x) => x.open && x.key === d.fixtures.find((f) => f.id === ids[0]).type); if (t) { t.name = freeName(base); delete t.open; } }); };
+export const rename = (ids, text) => { const base = text.replace(/\s*\d+$/, ""), first = Number(text.match(/(\d+)$/)?.[1] ?? 1), list = byAddress(ids).map((f) => f.id); change("Rename", (d) => { list.forEach((id, i) => { d.fixtures.find((f) => f.id === id).name = list.length > 1 ? `${base} ${first + i}` : text; }); if (list.length > 1) byName(d, list); }); };
 
 // ---- inputs and outputs
 /** What the output sends no more when these universes go to it. The DMX USB Pro has 1 universe. */
@@ -362,12 +361,19 @@ export function connect(id) {
   const quiet = [...new Set([...gone, ...unis])].filter((u) => !outputsOf(u).length); if (quiet.length) set("say", `${universes(quiet, "U")}: no output`);
 }
 export const disconnect = (unis, id) => change(`Disconnect ${universes(unis)}`, (d) => { for (const o of d.outputs) if (!id || o.id === id) o.unis = o.unis.filter((u) => !unis.includes(u)); });
-export const addOutput = (found) => { const id = `net${show.next}`; change("Add network output", (d) => { d.next++; const n = d.outputs.filter(inNet).length; d.outputs.push({ id, kind: "DDP", name: n ? `LED controller ${n + 1}` : "LED controller", address: "", unis: [], ...found }); }); look("device", { out: id, io: "output", naming: found ? null : "address", reveal: [`[data-out="${id}"]`] }); };
+/** A new output, or 1 for each of the devices that he adds. */
+export function addOutput(found) {
+  const ids = []; change("Add network output", (d) => { for (const { leds, ...x } of found ?? [{}]) { const id = `net${d.next++}`, taken = (n) => d.outputs.some((o) => o.name === n), base = x.name ?? "LED controller"; let n = 1, name = base; while (taken(name)) name = `${base} ${++n}`; ids.push(id); d.outputs.push({ id, kind: "DDP", address: "", unis: [], ...x, name }); } });
+  if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { out: ids[0], io: "output", naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
+}
 export const editOutput = (id, part) => change("Change output", (d) => Object.assign(d.outputs.find((o) => o.id === id), part));
-export const removeOutput = (id) => { set({ out: null, io: "none" }); change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); set("tries", id, undefined); };
-/** What the desk finds in the network. The mockup has 2 devices that answer. */
-export const FOUND = [{ name: "WLED wall", kind: "DDP", address: "192.168.1.50" }, { name: "Stage node", kind: "Art-Net", address: "192.168.1.60" }];
-export const answers = (o) => !inNet(o) || FOUND.some((x) => x.address === o.address && x.kind === o.kind);
+export const removeOutput = (id) => { set({ out: null, io: "none" }); change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); };
+export const device = (o) => NETWORK.find((x) => x.address === o.address && x.kind === o.kind);
+export const answers = (o) => !inNet(o) || !!device(o);
+/** The devices that the last search found and that no output uses. */
+export const free = () => NETWORK.filter((x) => s.near.includes(x.address) && !show.outputs.some((o) => o.address === x.address));
+/** Searches the network again. The mockup waits as a real search does. */
+export function search() { set({ searching: true, near: [] }); setTimeout(() => { set({ searching: false, near: NETWORK.map((x) => x.address) }); }, 1500); }
 /** Which channels an output sends for each universe. DDP has no gaps: a universe goes out up to its last channel in use, so the pixels follow each other. */
 export function sends(o) { let from = 1; return o.unis.map((u) => { const used = Math.max(0, ...show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === u).map(([a, n]) => (a % 512) + n))), n = o.kind === "DDP" ? used || 512 : 512, row = { u, n, from }; from += n; return row; }); }
 export const addressOk = (t) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? t.split(".").every((x) => Number(x) < 256) : /^[a-z][\w-]*(\.[\w-]+)*$/i.test(t));
@@ -375,36 +381,9 @@ export const addressOk = (t) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? t.split("."
 /** This universe goes to this output, or to none. */
 export function sendTo(u, id) { set("usel", [u]); if (id) connect(id); else if (outputsOf(u).length) disconnect([u]); }
 
-// ---- try an output: channels with no fixture and no universe. It is of the moment and not of the show
-export const tryOf = (id) => s.tries[id] ?? { from: 1, to: 16, how: "Off", at: 1, levels: {}, hold: [], dim: 20, size: 3 };
-const testing = () => show.outputs.filter((o) => tryOf(o.id).how !== "Off");
-/** What is on for a test and hides the show or stops a control, in words. It shows in each layout, and 1 press ends all of it. */
-export const tests = () => { const at = [...testing().map((o) => o.name), ...(s.quiet || s.leds ? ["APC mini mk2"] : [])], lamps = s.find.map(fixture).filter(Boolean); return [at.length && `Test on ${at.join(", ")}`, lamps.length && `Find on ${nameOf(lamps)}`].filter(Boolean); };
-export const endTests = () => { testing().forEach((o) => setTry(o.id, { how: "Off" })); set({ quiet: false, leds: false, find: [] }); };
-/** By hand starts with the values that are out now. */
-export const setTry = (id, part) => { const old = tryOf(id), now = { ...old, ...part }; if (part.how === "By hand" && old.how !== "Off") now.levels = { ...old.levels, ...Object.fromEntries(Array.from({ length: old.to - old.from + 1 }, (_, i) => [old.from + i, tried(id, old.from + i)])) }; set("tries", id, { ...now, at: Math.max(now.from, Math.min(now.to, now.at)) }); };
-/** The channel of each pixel that Colours has on now, from 0. */
-export const colourNow = (x) => Math.floor(performance.now() / 1000) % x.size;
-/** What a channel of this output gets from a test, 0 to 255, or undefined. In the steps, a held channel keeps its value, and the others are on only while he is on them. */
-export function tried(id, ch) {
-  const x = tryOf(id), step = x.how === "1 channel", held = step && x.hold.includes(ch); if (x.how === "Off" || ch < x.from || ch > x.to) return;
-  if (x.how === "All at full") return 255; if (x.how === "Colours") return (ch - x.from) % x.size === colourNow(x) ? Math.round(x.dim * 2.55) : 0;
-  return step && !held ? (ch === x.at ? x.now ?? 255 : 0) : x.levels[ch] ?? 0;
-}
-/** Channel by channel. It goes on where he was, also after By hand. */
-export function stepTry(id, by) { const x = tryOf(id); setTry(id, { how: "1 channel", now: undefined, at: x.how === "1 channel" ? x.at + by : x.at }); set("reveal", [`[data-ch="${tryOf(id).at}"]`]); }
-export const setChannel = (id, ch, v) => { const x = tryOf(id); if (x.how === "1 channel" && !x.hold.includes(ch)) return setTry(id, { at: ch, now: v }); if (x.how !== "1 channel") setTry(id, { how: "By hand" }); setTry(id, { levels: { ...tryOf(id).levels, [ch]: v } }); };
-export const holdChannel = (id, ch) => { const x = tryOf(id), on = x.hold.includes(ch); setTry(id, { hold: on ? x.hold.filter((c) => c !== ch) : [...x.hold, ch], levels: { ...x.levels, [ch]: on ? x.levels[ch] : tried(id, ch) || 255 } }); };
-export const nameChannel = (id, ch, l) => change(`Function of channel ${ch}`, (d) => { const o = d.outputs.find((x) => x.id === id); o.names = { ...o.names, [ch]: l || undefined }; });
-/** What the values of a channel do, in his words: "0 to 9 open, 20 red". The fixture type takes it. */
-export const noteChannel = (id, ch, text) => change(`Value ranges of channel ${ch}`, (d) => { const o = d.outputs.find((x) => x.id === id); o.notes = { ...o.notes, [ch]: text }; });
-/** Makes a fixture of the channels that he tried, with the names that he gave them. An output with too few universes for these channels gets the next free ones. */
-export function makeFixture(id) {
-  const x = tryOf(id), o = show.outputs.find((y) => y.id === id), busy = new Set([...show.fixtures.flatMap(usedBy), ...show.outputs.flatMap((y) => y.unis)]), row = sends(o).find((r) => x.from >= r.from && x.from < r.from + r.n), nth = row ? o.unis.indexOf(row.u) : Math.floor((x.from - 1) / 512), more = Array.from({ length: 64 }, (_, i) => i + 1).filter((n) => !busy.has(n) && n > Math.max(0, ...o.unis)).slice(0, Math.max(0, nth + 1 - o.unis.length)), unis = [...o.unis, ...more], u = unis[nth], n = x.to - x.from + 1;
-  const letters = Array.from({ length: n }, (_, i) => o.names?.[x.from + i] ?? "x").join(""), key = `own/${show.next}`, name = freeName(`Fixture with ${n} channels`), notes = Object.fromEntries(Object.entries(o.notes ?? {}).filter(([ch]) => ch >= x.from && ch <= x.to).map(([ch, text]) => [ch - x.from + 1, text])), type = { key, open: true, notes, maker: "Custom", name, kind: kindFor(letters), slots: {}, modes: ownMode(letters) }, at = (u - 1) * 512 + (row ? x.from - row.from : (x.from - 1) % 512), why = u ? (at % 512) + n > 512 ? `No space in universe ${u}` : refusal([{ f: { name, panel: { cols: n, rows: 1, px: "d", wire: "Zigzag", dir: "Rows", corner: "Top left", split: "Fill each universe" } }, at }], show.fixtures) : "No universe is free";
-  if (why) return set("say", why);
-  batch(() => { put([{ name, type: key, mode: "Channels", at }], "Create fixture", (d) => { d.next++; d.types.push(type); d.outputs.find((y) => y.id === id).unis = unis; }); setTry(id, { how: "Off" }); look("details", { naming: "fixture", say: `Patched at ${place(at)}. The type is in the library, under Custom` }); });
-}
+/** What hides the show or stops a control, in words. It shows in each layout, and 1 press ends all of it. */
+export const tests = () => { const lamps = s.find.map(fixture).filter(Boolean); return [(s.quiet || s.leds) && "Test on APC mini mk2", lamps.length && `Find on ${nameOf(lamps)}`].filter(Boolean); };
+export const endTests = () => set({ quiet: false, leds: false, find: [] });
 
 // ---- the controller: each control sends a message, and does 1 thing. He sets it with nothing in the show
 const BUTTON = {
@@ -454,7 +433,7 @@ export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand:
 export function seek(f, head, l, all = layers()) {
   const mine = groupsOf(f.id), last = f.group ? headsOf(f) - 1 : 0, heads = last ? (head ?? last / 2) / last : 0.5;
   for (let i = 0; i < all.length; i++) {
-    const v = unwrap(all[i].values); let got = v[`${f.id}/${head}`]?.[l] ?? (f.group ? v[f.id] && takes(f, v[f.id], l, heads) : v[f.id]?.[l]);
+    const v = unwrap(all[i].values), one = (part) => part && valueIn(f, part, l); let got = one(v[`${f.id}/${head}`]) ?? (f.group ? v[f.id] && takes(f, v[f.id], l, heads) : one(v[f.id]));
     for (let k = 0; got === undefined && k < mine.length; k++) {
       // A head of a group that had no fixture yet is now its fixture at this place, or the pixel of its 1 panel.
       const [g, n, of] = mine[k], own = v[`${g}/${of === 1 && f.panel ? head ?? 0 : n}`]; got = own && takes(f, own, l); if (got !== undefined || !v[g]) continue;
@@ -467,7 +446,8 @@ export function seek(f, head, l, all = layers()) {
 export const fxRuns = (f, head, g, all) => { const got = seek(f, head, `!${g}`, all); return got && fxOn(got[0]) ? got : undefined; };
 /** The value for the light. */
 export function level(f, head, l, all) {
-  const got = seek(f, head, l, all); if (!got) return l === "P" || l === "T" ? 50 : undefined;
+  const got = seek(f, head, l, all); if (!got && /^s\d/.test(l)) { const s = level(f, head, "s", all), list = listOn(f, "s"), to = s !== undefined && list && find(choiceOf(rangeAt(list, s), 0.5), listOn(f, l)); return to ? valueFor(to) : undefined; }
+  if (!got) return l === "P" || l === "T" ? 50 : undefined;
   return l === "d" ? (got[0] * got[2]) / 100 : got[0];
 }
 /** The value for the screen: it follows the hand. In Values of the cue stack it is the value of the cue that he changes. */
@@ -475,7 +455,7 @@ export function value(f, head, l) {
   watch(f, head, [l, "r", "g", "b"]); return level(f, head, l, here());
 }
 /** Reads these letters of the values that he changes, so the screen follows them. A wheel follows the colour. */
-const watch = (f, head, letters) => { const own = holder(); for (const k of [f.id, `${f.id}/${head}`, ...groupsOf(f.id).map(([g]) => g)]) for (const l of letters) own[k]?.[l]; };
+const watch = (f, head, letters) => { const own = holder(); for (const k of [f.id, `${f.id}/${head}`, ...groupsOf(f.id).map(([g]) => g)]) for (const l of letters) { const v = own[k]?.[l]; if (isChoice(v)) [v.is, v.name, v.place]; if (hasOwn(l) && own[k]) Object.keys(own[k]); } };
 /** The values go to the cue while he works in Values of the cue stack, and else to the Programmer. */
 const inCue = () => s.inCue && !!stackNow() && onScreen("cues"), here = () => (inCue() ? [{ values: holder() }] : layers());
 /** What the picture shows in place of the stage: the cue that he changes. */
@@ -489,17 +469,17 @@ export const holder = () => (inCue() ? stackNow()?.cues[cuesNow()[0]]?.values ??
 /** The 1 selected thing whose heads or pixels he can select, also of a group with no fixture yet. */
 export const boardOn = () => { const [f, more] = whom(); return f && !more && (!f.group || f.stand) && headsOf(f) > 1 ? f : null; };
 export const targets = () => (s.px.length && boardOn() ? s.px.map((h) => [boardOn(), h]) : whom().length || !inCue() ? whom().map((f) => [f, null]) : [[thing("all"), null]]);
-export const inHand = (f, head, l) => (holder()[`${f.id}/${head}`]?.[l] ?? holder()[f.id]?.[l] ?? (f.group && l === "C" ? holder()[f.id]?.r : undefined)) !== undefined;
+export const inHand = (f, head, l) => (holder()[`${f.id}/${head}`]?.[l] ?? holder()[f.id]?.[l] ?? (f.group && l[0] === "C" ? holder()[f.id]?.r : undefined)) !== undefined;
 /** The fixtures behind a thing: of a group its fixtures, or itself while it stands for them. */
 const behind = (f) => (f.group && f.ids.length ? f.ids.map(fixture) : [f]);
 /** Gives values to the selection. `make(thing, i, n)` gives { letter: percent }. A colour also takes the dimmer, so each button gives its own light. `more`: values for single fixtures on top. */
 export function give(what, make, more = {}) {
-  const list = targets(), from = {}, own = holder(), fit = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  const list = targets(), from = {}, own = holder(), fit = (v) => (typeof v === "number" ? Math.max(0, Math.min(100, Math.round(v * 10) / 10)) : v);
   list.forEach(([f, head], i) => {
-    const has = lettersOf(f), part = {}; for (const [l, v] of Object.entries(make(f, i, list.length) ?? {})) if (!LETTERS[l]) part[l] = v; else if (has.includes(l)) part[l] = Array.isArray(v) ? v.map(fit) : fit(v);
+    const has = lettersOf(f), part = {}; for (const [l, v] of Object.entries(make(f, i, list.length) ?? {})) if (!isLetter(l)) part[l] = v; else if (has.includes(l)) part[l] = Array.isArray(v) ? v.map(fit) : fit(v);
     const real = Object.keys(part).filter((l) => l[0] !== "@"); if (!real.length) return;
     const key = head === null ? f.id : `${f.id}/${head}`; from[key] = { ...from[key], ...part };
-    if (has.includes("d") && real.some((l) => groupOf(l) === "Colour")) (from[f.id] ??= {}).d ??= copy(own[f.id]?.d ?? (Math.round(value(f, null, "d") ?? 0) || 100));
+    if (has.includes("d") && real.some((l) => groupOf(l) === "Colour")) (from[f.id] ??= {}).d ??= copy(own[f.id]?.d ?? ((value(f, null, "d") || 100)));
   });
   if (!Object.keys(from).length) return set("say", list.length ? "The selected fixtures do not have this attribute" : "Select a group or a fixture first");
   alter(what, (values) => merge(merge(values, from, inside), more, inside)); const ids = Object.keys(from).map(ownerOf); set("lately", (l) => [...ids, ...l.filter((id) => !ids.includes(id))].slice(0, 200));
@@ -512,11 +492,22 @@ function alter(what, run) {
 /** Can this fixture or group take a value of this attribute? */
 export const canGive = (f, kind) => (kind === "Colour" ? hasColour(f) : lettersOf(f).some((l) => groupOf(l) === kind));
 export const giveColour = (rgb, mark) => give("Colour", (f) => (canGive(f, "Colour") ? { ...valuesFor(f, rgb), ...(mark ? { "@Colour": mark } : {}) } : null));
-export const usePalette = (p) => (p.rgb ? giveColour(p.rgb, p.id) : give(p.kind, (f) => (Object.keys(p.v).some((l) => lettersOf(f).includes(l)) ? { ...(p.each[f.id] ?? p.v), [`@${p.kind}`]: p.id } : null), Object.fromEntries(s.grp.flatMap((g) => thing(g).ids).filter((id) => p.each[id]).map((id) => [id, { ...p.each[id], [`@${p.kind}`]: p.id }]))));
-/** "50" for all, "0 to 100" or "0 > 100" as a spread over the selection. A group keeps the spread, also for the fixtures that come later. */
+export const usePalette = (p) => {
+  if (p.rgb) return giveColour(p.rgb, p.id); const mark = { [`@${p.kind}`]: p.id }, of = (f) => { const v = fitted(f, p.each[f.id] ?? p.v); return Object.keys(v).length ? { ...v, ...mark } : null; }, lost = [...new Set(targets().filter(([f]) => canGive(f, p.kind)).flatMap(([f]) => lacks(f, p.each[f.id] ?? p.v, String)))];
+  give(p.kind, of, Object.fromEntries(s.grp.flatMap((g) => thing(g).ids).filter((id) => p.each[id]).map((id) => [id, of(fixture(id))]))); if (lost.length) set("say", `${nameOf(targets().map(([f]) => f))}: ${lost.join(", ")}`);
+};
+/** The controls of the selection: each wheel, prism and program channel, for fixtures of 1 or more types. */
+export const controls = createRoot(() => createMemo(() => joined(whom())));
+export const controlOf = (l) => controls().find((c) => c.key === l);
+/** Gives a choice to the selection: each fixture gets it on its own channel. `place`: from 0 (slow) to 1 (fast) for an amount. */
+export const giveChoice = (c, range, place) => { set("last", c.key); give(c.name, (f) => { const l = c.keyOf(f); return l && find(choiceOf(range), listOn(f, l)) ? { [l]: choiceOf(range, place) } : null; }); };
+/** A plain value for a control: a percent. */
+export const slide = (l, v, what) => { const c = controlOf(l); set("last", l); give(c?.name ?? what, (f, i, n) => ({ [c ? c.keyOf(f) ?? "none" : l]: typeof v === "function" ? v(f, i, n) : v })); };
+/** "50" for all, "0 to 100" or "0 > 100" as a spread over the selection. A group keeps the spread, also for the fixtures that come later. A choice takes its name or its number. */
 export function type(text) {
-  const n = text.match(/-?\d+/g)?.map(Number); if (!n?.length) return set("say", "Type a number or a range, for example 0 to 100");
-  give(LETTERS[s.last][0], (f, i, all) => ({ [s.last]: n.length > 1 && f.group ? n.slice(0, 2) : n.length > 1 && all > 1 ? n[0] + ((n[1] - n[0]) * i) / (all - 1) : n[0] }));
+  const c = controlOf(s.last); if (c && c.how !== "slider") { const all = choicesOf(c, true), r = typed(all, text); return r ? giveChoice(c, r) : set("say", `${c.name}: type a name or a number, for example ${all.find((x) => /\d/.test(x.name))?.name ?? all[0]?.name}`); }
+  const n = text.match(/-?\d+(?:\.\d+)?/g)?.map(Number); if (!n?.length) return set("say", "Type a number or a range, for example 0 to 100");
+  slide(s.last, (f, i, all) => (n.length > 1 && f.group ? n.slice(0, 2) : n.length > 1 && all > 1 ? n[0] + ((n[1] - n[0]) * i) / (all - 1) : n[0]), LETTERS[s.last[0]][0]);
 }
 /** The FX of the selection now: [the FX, its layer]. Layer 0 is what he changes, and the others are the buttons that play. */
 export const fxOf = (g) => { for (const [f, h] of targets()) for (const b of behind(f)) { watch(b, h, [`!${g}`]); const got = seek(b, h ?? 0, `!${g}`, here()); if (got) return got; } return []; };
@@ -534,15 +525,17 @@ export const release = (ids) => { handle("Release", (hand) => { for (const k of 
 /** The groups and the fixtures that have values here. */
 export const holdersOf = (values) => [...new Set(Object.keys(values).filter((k) => Object.keys(values[k] ?? {}).length).map(ownerOf))].map(thing).filter(Boolean);
 export const holding = createRoot(() => createMemo(() => holdersOf(s.hand)));
-/** What values do, in 1 to 3 words: the palettes and the FX by their names. */
-export function wordsOf(values) {
-  const parts = Object.values(values), has = (g) => parts.some((p) => Object.keys(p).some((l) => LETTERS[l] && groupOf(l) === g)), names = (g) => [...new Set(parts.map((p) => p[`@${g}`]).filter(Boolean))].map((id) => show.palettes.find((p) => p.id === id)?.name).filter(Boolean);
+/** The names of the choices in these values that change the light: Gobo 3, Prism. */
+const picksIn = (parts, g) => [...new Set(parts.flatMap((p) => Object.entries(p).filter(([l, v]) => isLetter(l) && groupOf(l) === g && isChoice(v) && !/^(open|closed|(wheel |prism )?turn)/.test(v.is)).map(([, v]) => v.name)))];
+/** What values do, in 1 to 3 words: the palettes and the FX by their names, and with `short` nothing about other values. */
+export function wordsOf(values, short) {
+  const parts = Object.values(values), has = (g) => parts.some((p) => Object.keys(p).some((l) => isLetter(l) && groupOf(l) === g)), names = (g) => [...new Set(parts.map((p) => p[`@${g}`]).filter(Boolean))].map((id) => show.palettes.find((p) => p.id === id)?.name).filter(Boolean);
   const out = [], look = stripes(values, thing);
   if (has("Colour") && (names("Colour").length || !parts.some((p) => p["!Colour"]))) out.push(names("Colour").length > 2 ? "Colours" : names("Colour").join(" ") || (look.length > 1 ? "Picture" : look.length ? colourName(look[0]) : "Dark"));
   const fx = parts.flatMap((p) => Object.entries(p).filter(([l]) => l[0] === "!")), off = [...new Set(fx.filter(([, v]) => !fxOn(v)).map(([l]) => `No ${l.slice(1).toLowerCase()} FX`))];
   out.push(...new Set(fx.filter(([, v]) => fxOn(v)).map(([, v]) => v.shape)), ...(off.length > 1 ? [NO_FX] : off));
-  for (const g of ["Position", "Beam", "Other"]) if (has(g)) out.push(names(g)[0] ?? g);
-  return out.length ? out.slice(0, 3).join(" ") : parts.some((p) => p.s > 0) ? "Strobe" : "Dimmer";
+  for (const g of ["Position", "Beam", "Other"]) if (has(g)) out.push(...(names(g).length ? names(g).slice(0, 1) : short ? [] : picksIn(parts, g).slice(0, 2)), ...(short || names(g).length || picksIn(parts, g).length ? [] : [g]));
+  return out.length ? out.slice(0, 3).join(" ") : parts.some((p) => p.s > 0 || p.s?.is.startsWith("strobe")) ? "Strobe" : "Dimmer";
 }
 const handName = () => {
   const all = holding(), list = all.filter((f) => f.group || !all.some((g) => g.group && g.ids.includes(f.id))); if (!list.length) return ""; const g = list.length === 1 && list[0].group ? list[0] : groups().find((x) => x.ids.length === list.length && list.every((f) => x.ids.includes(f.id))), one = new Set(list.map(baseOf)).size === 1;
@@ -550,7 +543,7 @@ const handName = () => {
 };
 /** The name that Record offers: a new one on the page. */
 export const nameOfHand = () => { const name = handName(); let n = 1, full = name; while (show.stacks.some((x) => x.name === full)) full = `${name} ${++n}`; return full; };
-const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.split("/"), f = thing(ownerOf(id)); return f && Math.max(...colourOf(f, (l) => values[k][l] ?? values[id]?.[l], fxOn(values[k]["!Colour"]) && [1, 1, 1])) > 0.02; });
+const dark = (values) => !Object.keys(values).some((k) => { const [id, h] = k.split("/"), f = thing(ownerOf(id)); return f && Math.max(...colourOf(f, (l) => valueIn(f, values[k], l) ?? valueIn(f, values[id] ?? {}, l), fxOn(values[k]["!Colour"]) && [1, 1, 1])) > 0.02; });
 /** The cue that Replace changes: the one that plays, or the last one. */
 export const goalCue = (x) => running().find((r) => r.x.id === x.id)?.cue ?? x.cues.length - 1;
 /** Record. An empty cell gets a new cue stack. On a used cell, "add" adds a cue that starts as the cue before it, so the light stays as it is, and "replace" makes 1 cue new. */
@@ -598,7 +591,7 @@ export function storePalette(kind, old) {
   const [f, h] = targets().find(([x]) => canGive(x, kind)) ?? []; if (!f) return;
   let part; if (kind === "Colour") { const c = colourOf(f, (l) => (l === "d" ? 100 : value(f, h ?? 0, l))), top = Math.max(...c, 0.01); part = { rgb: c.map((x) => Math.min(1, x / top)) }; }
   // A position is not the same for each fixture, so the palette keeps the values of each one. A fixture that it does not know takes those of the first. What the group gives is not kept a second time.
-  else { const of = ([x, y]) => Object.fromEntries(lettersOf(x).filter((l) => groupOf(l) === kind && value(x, y, l) !== undefined).map((l) => [l, Array.isArray(s.hand[x.id]?.[l]) ? copy(s.hand[x.id][l]) : Math.round(value(x, y, l))])); const v = of([f, h]), n = f.group ? f.ids.length - 1 : 0, own = (x) => { const mine = of([x, h]); return f.group && f.ids.includes(x.id) && Object.entries(mine).every(([l, y]) => Math.round(takes(x, v, l, n ? f.ids.indexOf(x.id) / n : 0.5)) === y) ? [] : [[x.id, mine]]; }; part = { v, each: Object.fromEntries(selected().flatMap(own)) }; }
+  else { const of = ([x, y]) => Object.fromEntries(lettersOf(x).filter((l) => groupOf(l) === kind && value(x, y, l) !== undefined).map((l) => [l, Array.isArray(s.hand[x.id]?.[l]) ? copy(s.hand[x.id][l]) : kept(x, l, value(x, y, l))])); const v = of([f, h]), n = f.group ? f.ids.length - 1 : 0, own = (x) => { const mine = of([x, h]); return f.group && f.ids.includes(x.id) && Object.entries(mine).every(([l, y]) => JSON.stringify(kept(x, l, takes(x, v, l, n ? f.ids.indexOf(x.id) / n : 0.5))) === JSON.stringify(y)) ? [] : [[x.id, mine]]; }; part = { v, each: Object.fromEntries(selected().flatMap(own)) }; }
   const n = show.palettes.filter((p) => p.kind === kind).length + 1, name = old?.name ?? (kind === "Colour" ? colourName(part.rgb) : `${kind} ${n}`), id = old?.id ?? `p${show.next}`;
   change(old ? `Replace ${name}` : `Store ${name}`, (d) => {
     if (!old) { d.next++; d.palettes.push({ id, kind, name, ...part }); return; }
@@ -606,7 +599,7 @@ export function storePalette(kind, old) {
     for (const x of d.stacks) for (const c of x.cues) repaint(c.values, { id, kind, ...part }, thing);
   });
   // The hand has the palette now, so its cues follow it too.
-  set("hand", produce((hand) => { for (const [x, y] of targets()) for (const k of [x.id, `${x.id}/${y}`]) if (hand[k] && Object.keys(hand[k]).some((l) => LETTERS[l] && groupOf(l) === kind)) hand[k][`@${kind}`] = id; }));
+  set("hand", produce((hand) => { for (const [x, y] of targets()) for (const k of [x.id, `${x.id}/${y}`]) if (hand[k] && Object.keys(hand[k]).some((l) => isLetter(l) && groupOf(l) === kind)) hand[k][`@${kind}`] = id; }));
   set({ store: null, naming: old ? null : id, say: old ? `${name} has new values. It is ${paletteUse(old)}` : `${name} is stored` });
 }
 /** The cues keep the values that they have from it. */
@@ -709,7 +702,7 @@ export const CELLS = 64;
 export function fillPage(what = "Fill the page") {
   const lamps = show.fixtures, pals = show.palettes.filter((p) => p.rgb), fx = (shape, beats) => ({ shape, beats, size: 100, spread: 100, i: 0, of: 1, one: false }), flash = (f) => kindOf(f) === "Strobe" && !/uv/i.test(f.type);
   const one = (name, values, press) => ({ name, press, cues: [{ name, fade: 0, time: 0, values }] });
-  const colour = (g, p) => ({ [g.id]: { ...valuesFor(g, p.rgb), d: 100, "@Colour": p.id } }), can = (g, l) => g.shows.includes(l), paints = (g) => can(g, "r") || can(g, "C");
+  const colour = (g, p) => ({ [g.id]: { ...valuesFor(g, p.rgb), d: 100, "@Colour": p.id } }), can = (g, l) => g.shows.includes(l), paints = (g) => can(g, "r") || can(g, "C"), shutter = (f, on) => (on ? choiceFor(f, "s", "strobe", 0.7) ?? 80 : choiceFor(f, "s", "open") ?? 0);
   const moves = (g, name) => [
     ...(can(g, "r") ? ["Rainbow", ...(g.wall || (g.ids.length && g.ids.every((id) => fixture(id)?.panel)) ? ["Plasma"] : [])].map((shape) => one(name(shape), { [g.id]: { d: 100, "!Colour": fx(shape, 8) } })) : []),
     ...(can(g, "P") ? ["Circle", "Line"].map((shape) => one(name(shape), { [g.id]: { P: 50, T: 60, "!Position": fx(shape, 8) } })) : []),
@@ -717,9 +710,9 @@ export function fillPage(what = "Fill the page") {
   const all = thing("all"), kinds = new Map(); for (const f of lamps) if (!hasColour(f) && lettersOf(f).some((l) => "dsuo".includes(l))) kinds.set(baseOf(f), [...(kinds.get(baseOf(f)) ?? []), f]);
   const lines = [
     paints(all) ? pals.slice(0, 8).map((p) => ({ ...one(p.name, colour(all, p)), fade: 0.5 })) : [],
-    [...(paints(all) ? [{ name: "Colour chase", unit: "Beats", cues: pals.slice(0, 4).map((p) => ({ name: p.name, fade: 0.5, time: 2, values: colour(all, p) })) }] : []), ...moves(all, (x) => x), ...(lamps.length ? [] : [one("Strobe", { all: { ...valuesFor(all, [1, 1, 1]), d: 100, s: 80 } }, "Flash")])].slice(0, 8),
+    [...(paints(all) ? [{ name: "Colour chase", unit: "Beats", cues: pals.slice(0, 4).map((p) => ({ name: p.name, fade: 0.5, time: 2, values: colour(all, p) })) }] : []), ...moves(all, (x) => x), ...(lamps.length ? [] : [one("Strobe", { all: { ...valuesFor(all, [1, 1, 1]), d: 100, s: shutter(all, true) } }, "Flash")])].slice(0, 8),
     ...show.groups.map((g) => thing(g.id)).filter(paints).map((g) => [...[0, 4, 6, 8].map((i) => pals[i]).filter(Boolean).map((p) => one(`${p.name} ${g.name}`, colour(g, p))), ...moves(g, (x) => `${x} ${g.name}`)].slice(0, 8)),
-    [...kinds].map(([name, those]) => one(name, Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? (flash(f) ? 80 : 0) : 100) : 100]))])), those.some(flash) ? "Flash" : undefined)),
+    [...kinds].map(([name, those]) => one(name, Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? shutter(f, flash(f)) : choiceFor(f, "s", "open") ?? choiceFor(f, "s", "strobe", 0.7) ?? 100) : 100]))])), those.some(flash) ? "Flash" : undefined)),
   ];
   const cells = show.pages[s.page].cells, look = (cues) => JSON.stringify(cues.map((c) => c.values)), here = new Set(Object.values(cells).map((c) => look(stackOf(c.stack).cues))), fresh = lines.map((l) => l.filter((x) => !here.has(look(x.cues)))).filter((l) => l.length);
   if (!fresh.length) return set("say", "The page already has all these buttons");
