@@ -6,7 +6,7 @@ import { createSocket } from "node:dgram";
 import { existsSync, linkSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -686,30 +686,22 @@ test("the window shows the engine on the test port, its title has the name of th
   }
 });
 
-/** The processes of the pages of `program`. macOS names them after the program, so the program of the test has a name that no other app has. */
-const pagePids = (program: string): number[] =>
-  execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).split(`"${basename(program)} Web Content"`).slice(1).flatMap((each) => (each.match(/ pid = (\d+)/) ?? []).slice(1, 2).map(Number));
+/** The processes of the pages of `shell`. launchd starts them in the domain of the app, so it lists them by the process of the app. Their names prove nothing: an app with the process number of an app that ended can get the name of that app from macOS. */
+const pagePids = (shell: Shell): number[] =>
+  [...execFileSync("launchctl", ["print", `pid/${shell.process.pid}`], { encoding: "utf8" }).matchAll(/^\s+([1-9]\d*)\s+\S+\s+com\.apple\.WebKit\.WebContent\./gm)].map((each) => Number(each[1]));
 
-/** Ends the process of a page of `program` by force: a page that is not in `others`. */
-async function endPage(program: string, others: number[] = []) {
+/** Ends the process of a page of `shell` by force: a page that shows, and that is not in `others`. */
+async function endPage(shell: Shell, others: number[] = []) {
+  const page = () => pagePids(shell).find((each) => !others.includes(each));
+  expect(page(), "the page that shows has a process").toBeDefined(); // no event brings one later
   await until(
-    `macOS ends the process of a page of ${basename(program)}`,
+    "macOS ends the process of a page of the app",
     () => {
-      const pid = pagePids(program).find((each) => !others.includes(each));
+      const pid = page();
       return pid !== undefined && process.kill(pid, "SIGKILL"); // it throws for a process that ended before
     },
     (killed) => killed,
   );
-}
-
-/** The app with a name of its own, for `pagePids`. It starts the engine that is beside it. */
-function namedApp() {
-  const app = mkdtempSync(join(tmpdir(), "bossylights-app-"));
-  folders.add(app);
-  const program = join(app, `bossylights-${ADDRESS.split(":")[1]}`);
-  linkSync(programs().bossylights, program);
-  linkSync(programs()["bossylights-engine"], join(app, "bossylights-engine"));
-  return program;
 }
 
 /** The two dimmers of the Mover, its colour macro, which rests at 5, the dimmer of the UV wash and the dimmer of the Ball. */
@@ -722,8 +714,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
   test.slow(); // A busy computer gives the page of a hidden window little time (#413), and this test reads it more than once.
   const device = await litFolder();
   const window = await windowText();
-  const program = namedApp();
-  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script }, false, program);
+  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
   const file = `${device.show}.playing`;
   const again = playAgain(page);
   const starts = () => shell.said().split(`started the engine on ${ADDRESS}`).length - 1;
@@ -776,7 +767,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
     /** Ends the page process with no press after it, and waits until the window shows its next load. */
     const pageEnds = async () => {
       const loads = window.loads();
-      await endPage(program);
+      await endPage(shell);
       expect(await until("the window loads its page again", window.loads, (count) => count > loads)).toBe(loads + 1);
       const lines = await until("the window shows the desk or its text", window.lines, (shown) => shown.includes("connected") || shown.includes("show the desk again"));
       return lines.includes("connected");
@@ -847,8 +838,7 @@ test("Own window in the app: the Visualizer opens in a window with a page proces
   const note = "the visualizer is in its own window. close that window to show it here.";
   const device = await litFolder();
   const { desk, visualizer, script } = await windowTexts();
-  const program = namedApp();
-  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: script }, false, program);
+  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: script });
   const held = async () => ((await query(ADDRESS)) as unknown as { visualizer_window: boolean }).visualizer_window;
   try {
     await until("the window shows connected", desk.lines, (lines) => lines.includes("connected"));
@@ -856,7 +846,7 @@ test("Own window in the app: the Visualizer opens in a window with a page proces
     await device.drive(88);
     const lit = await device.next(UNIVERSE);
     const same = async (why: string) => expect(await device.next(UNIVERSE), `${why} changes no channel`).toEqual(lit);
-    const pages = pagePids(program);
+    const pages = pagePids(shell);
     expect(pages.length, "the desk has 1 page process").toBe(1);
 
     const opens = async () => {
@@ -888,7 +878,7 @@ test("Own window in the app: the Visualizer opens in a window with a page proces
 
     await test.step("The page process of the own window ends by force, and the next press loads the page again", async () => {
       await opens();
-      await endPage(program, pages);
+      await endPage(shell, pages);
       await back("the page of the own window ended");
       await opens();
     });
@@ -896,6 +886,7 @@ test("Own window in the app: the Visualizer opens in a window with a page proces
     await test.step("The desk closes and takes the own window with it", async () => {
       await desk.shut("main");
       await endsWell(shell);
+      await api.pictureWhere(ADDRESS, (picture) => !picture.visualizer_window); // macOS can close the connection of the page after the app ended
       expect(await held()).toBe(false);
       await same("the end of the app");
     });
