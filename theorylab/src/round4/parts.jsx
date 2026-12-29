@@ -5,7 +5,7 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, answers, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, ready, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
+import { accept, actionsNow, answers, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
 import { spend } from "./load.js";
 import { peek, previewLayers } from "./things.js";
 
@@ -141,8 +141,8 @@ const wayNow = (f, h, n, all, beats = clock.beats) => { const way = fxRuns(f, h,
 /** The light of these values alone, for a small picture: 1 entry for each fixture that they control, and for each group that has no fixture yet. A panel has at most 16 x 4 points here. No fade, and nothing of the stage.
  * { f, cols, rows, rgb: the points, lamp, look, ways: where each head looks, path(beats, h): the same at another time when it moves, fx: its intensity FX } */
 export function lightFor(values, beats) {
-  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.count === count) return old.list; const all = [{ values }], keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || v[k]["!Colour"] || v[k]["!Intensity"]);
-  const list = bodies().filter((f) => keys.has(f.id) || groupsOf(f.id).some(([g]) => keys.has(g))).map((f) => {
+  const v = unwrap(values), old = drawn.get(v); if (old?.beats === beats && old.count === count) return old.list; const here = rawBodies(), all = shared([{ values }], here), keys = new Set(Object.keys(v).map(ownerOf)), each = Object.keys(v).some((k) => k.includes("/") || v[k]["!Colour"] || v[k]["!Intensity"]);
+  const list = here.filter((f) => keys.has(f.id) || groupsOf(f.id).some(([g]) => keys.has(g))).map((f) => {
     const [c0, r0] = boardOf(f), n = headsOf(f), cols = Math.min(c0, 16), rows = Math.min(r0, 4), rgb = []; let lamp;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { if (!each && !f.group && rgb.length) { rgb.push(rgb[0]); continue; } const [c, l] = headNow(f, Math.floor(((y + 0.5) / rows) * r0) * c0 + Math.floor(((x + 0.5) / cols) * c0), [c0, r0], all, beats); lamp ??= l; rgb.push(c); }
     const moves = fxRuns(f, 0, "Position", all), size = fxRuns(f, 0, "Intensity", all);
@@ -158,8 +158,8 @@ const FADES = { zoom: 0.5, focus: 0.5, iris: 0, frost: 0 };
 const finds = (f, now) => (s.high && (s.sel.includes(f.id) || s.grp.includes(f.id)) ? 1 : !s.find.includes(f.id) ? 0 : now % 500 < 300 ? 1 : 0.05);
 /** The light of all fixtures into `light`. On the stage, Blackout wins over all: also over Highlight and Find. `ease`: the time of the fade that runs. */
 function shine(light, all, now, dt, ease, stage) {
-    const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = bodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
-    for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
+    const k = ease <= 0.02 ? 1 : 1 - Math.exp((-dt * 3.2) / ease), list = rawBodies(), ids = new Set(list.map((f) => f.id)), split = new Set(all.flatMap(({ values }) => { const v = unwrap(values); return Object.keys(v).filter((key) => key.includes("/") || v[key]["!Colour"] || v[key]["!Intensity"]).map(ownerOf); }));
+    all = shared(all, list); for (const id of light.keys()) if (!ids.has(id)) light.delete(id);
     for (const f of list) {
       const n = headsOf(f), board = boardOf(f), mine = groupsOf(f.id); let l = light.get(f.id); if (!l || l.rgb.length !== n * 3) light.set(f.id, (l = { rgb: new Float32Array(n * 3), lamp: [0, 0, 0], look: {}, way: Array.from({ length: f.group ? n : 1 }, () => [50, 50]) }));
       const parts = f.group || split.has(f.id) || mine.some(([g]) => split.has(g)), q = !stage ? 1 : s.hand[f.id] || parts || mine.some(([g]) => s.hand[g]) ? Math.max(k, 0.55) : k, black = stage && s.blackout, find = stage && !black && finds(f, now); let same;

@@ -87,7 +87,7 @@ function ControllerDetails() {
     <Show when={!onScreen("controller")}><Drawing /></Show>
     <div class="b-pair"><Choice label="Functions" options={["On", "Off"]} picked={s.quiet ? "Off" : "On"} onPick={(v) => set("quiet", v === "Off")} /><Choice label="Controller LEDs" options={["Page", "Test"]} picked={s.leds ? "Test" : "Page"} onPick={(v) => set("leds", v === "Test")} /></div>
     <p class="b-sends"><b>Received from {count()} of {CONTROLS.length} controls</b> <button type="button" class="b-small" disabled={!count()} onClick={() => set("arrived", reconcile({}))}>Clear the dots</button>{s.leds ? <> Each pad is <b>{(beat(), TRY[Math.floor(performance.now() / 1000) % 4][0].toLowerCase())}</b> now. Each round button has 1 colour. Shift has no LED.</> : ""}</p>
-    <Show when={jobs().length}><table class="b-table b-log"><thead><tr><th>Your mappings</th><th>Function</th><th /></tr></thead><tbody><For each={jobs()}>{(c) => <Line c={c}><td>{doesNow(c)}</td><td><button type="button" class="b-small" aria-label={`Remove the mapping of ${c.name}`} onClick={(e) => { e.stopPropagation(); learn(c, null); }}>Remove</button></td></Line>}</For></tbody></table></Show>
+    <Show when={jobs().length}><table class="b-table b-log"><thead><tr><th>Your mappings</th><th>Function</th><th /></tr></thead><tbody><For each={jobs()}>{(c) => <Line c={c}><td>{doesNow(c)}</td><td><button type="button" class="b-small" title="Remove the mapping" aria-label={`Remove the mapping of ${c.name}`} onClick={(e) => { e.stopPropagation(); learn(c, null); }}>×</button></td></Line>}</For></tbody></table></Show>
     <Log /></div>);
 }
 /** An input of the beat: what comes in now, and if the desk takes its tempo. */

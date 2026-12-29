@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Choice, Field, paint, View } from "./parts.jsx";
 import { Picture, Sign } from "./Picture.jsx";
-import { askGroup, askStack, groups, plays, removeGroup, removePalette, removeStack, renameGroup, renamePalette, renameStack, s, set, show, stackOf, storeGroup } from "./store.js";
+import { askGroup, askStack, groups, plays, removeGroup, removePalette, removeStack, renameGroup, renamePalette, renameStack, s, set, show, storeGroup } from "./store.js";
 import { addThing, canAdd, cuesOf, dragThing, found, heldSays, holdThing, KINDS, kindsNow, lame, mouse, pickThing, same } from "./things.js";
 
 /** What a thing looks like. */
@@ -27,7 +27,7 @@ export function Things() {
   return (
     <View name="Library" flush reading={text() || one() !== "all" ? `${list().length}` : ""}>
       <div class="b-lib">
-        <div class="b-lib-top"><input ref={box} class="b-search" data-search-things placeholder="Search" aria-label="Search the Library" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") enter(); if (e.key === "Escape") { setText(""); e.currentTarget.blur(); } }} />
+        <div class="b-lib-top"><input ref={box} class="b-search" data-search-things placeholder="Search  ⌘K" aria-label="Search the Library" value={text()} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") enter(); if (e.key === "Escape") { setText(""); e.currentTarget.blur(); } }} />
           <Choice bare label="Kind" options={["all", ...kindsNow()]} says={(k) => KINDS[k] ?? "All"} picked={one()} onPick={setKind} />
           <label class="b-for"><span title="A palette, an FX, a group master and an XY pad are for this group">For the group</span><select aria-label="The group for palettes, FX and controls" onChange={(e) => set({ forWhom: e.currentTarget.value })}><For each={groups()}>{(g) => <option value={g.id} selected={s.forWhom === g.id}>{g.name}</option>}</For></select></label></div>
         <div class="b-scroll b-things"><For each={sections()}>{(k) => <section><header><h4>{KINDS[k]}</h4><Show when={k === "group" && !text()}><button type="button" class="b-small" title="With the selected fixtures, or with no fixtures yet" onClick={() => { storeGroup(); set("picked", null); }}>New group{s.sel.length ? ` of ${s.sel.length}` : ""}</button></Show></header>

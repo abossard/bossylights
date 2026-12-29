@@ -8,9 +8,9 @@ import { clock, s, show } from "./store.js";
 
 /** What the pictures need of the rig, as 1 text: they change only when it changes. */
 const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos])));
-// 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time, for as long as this frame has time.
+// 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time: 1 or more in each frame, and no more than 4 ms.
 const live = new Set(), once = new Set(); let raf = 0, count = 0;
-const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Small pictures", () => { if (count % 2) for (const draw of live) draw(now); for (const draw of once) { if (performance.now() - now > 8) break; once.delete(draw); draw(now); } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
+const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Small pictures", () => { if (count % 2) for (const draw of live) draw(now); const from = performance.now(); for (const draw of once) { once.delete(draw); draw(now); if (performance.now() - from > 4) break; } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
 const wake = () => { raf ||= requestAnimationFrame(loop); };
 /** A canvas that draws itself: `draw(context, width, height, moves, scale)`, again when `key()` changes, and all the time while `moves()`. */
 export function Canvas(p) {

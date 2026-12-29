@@ -71,7 +71,13 @@ export function restore(b, a, list, thing) {
   for (const id of of("Palette")) { const p = get(a.palettes, id), q = get(out.palettes, id) ?? put(out.palettes, a.palettes, id); Object.assign(q, copy(values(p))); }
   // A palette with new values also gives them to what came back.
   for (const p of out.palettes) if (of("Palette").includes(p.id) || [a, b].some((d) => { const q = get(d.palettes, p.id); return q && flat(values(q)) !== flat(values(p)); })) for (const c of cues()) repaint(c.values, p, who);
-  for (const id of of("Cue stack")) { const at = cellOf(a, id); if (!at) { put(out.stacks, a.stacks, id); continue; } const { page, n, c } = at, cells = out.pages[page]?.cells; if (!cells) { put(out.stacks, a.stacks, id); continue; } if (cells[n]) why ||= `Cell ${page + 1}/${n + 1} is not free: ${get(out.stacks, cells[n].stack)?.name ?? "a control"}`; else { put(out.stacks, a.stacks, id); cells[n] = copy(c); } }
+  for (const id of of("Cue stack")) {
+    put(out.stacks, a.stacks, id);
+    for (const [page, p] of a.pages.entries()) for (const [n, c] of Object.entries(p.cells)) {
+      const cells = out.pages[page]?.cells, now = cells?.[n]; if (c.stack !== id || !cells) continue; if (!now) cells[n] = copy(c); else if (flat({ ...c, stack: undefined }) === flat({ ...now, stack: undefined }) && !now.stack) now.stack = id;
+      else why ||= `Cell ${page + 1}/${Number(n) + 1} is not free: ${get(out.stacks, now.stack)?.name ?? "a control"}`;
+    }
+  }
   for (const id of of("Output")) put(out.outputs, a.outputs, id);
   for (const u of of("Universe")) for (const o of out.outputs) { const had = get(a.outputs, o.id)?.unis.includes(u); if (had && !o.unis.includes(u)) o.unis = o.kind === "DMX USB Pro" ? [u] : [...o.unis, u].sort((x, y) => x - y); else if (!had) o.unis = o.unis.filter((x) => x !== u); }
   for (const id of of("Fixture")) { const f = get(out.fixtures, id), no = refusal([{ f, at: f.at }], out.fixtures.filter((x) => x.id !== id)); if (no) why ||= `${f.name} cannot go back to ${place(f.at)}: ${no}`; }

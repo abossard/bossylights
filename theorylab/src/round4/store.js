@@ -92,7 +92,6 @@ export const layoutNow = () => s.layouts.find((l) => l.name === s.layout) ?? s.l
 /** The layout, or the dock. While he drags, it is the one that he gets when he lets go. */
 export const gridOf = (dock) => (s.trying && !!s.trying.dock === !!dock ? s.trying.layout : dock ? s.dock : layoutNow());
 export const least = (widget, layout) => (table[widget].dock ? table[widget].least : grid.minimum(table[widget].least, layout));
-export const onLayout = (widget) => layoutNow().widgets.some((x) => x.widget === widget);
 export const onScreen = (widget) => layoutNow().widgets.some((x) => x.widget === widget && !x.closed);
 /** The actions of the widget that he used last. */
 export const actionsNow = () => table[s.used]?.actions;
@@ -104,6 +103,8 @@ export function look(widget, more) {
   const to = [layoutNow(), ...s.layouts].find((l) => l.widgets.some((x) => x.widget === widget)); if (!to) return set({ ...more, say: `No layout has the widget ${table[widget].name}. Add it with Edit layout` });
   batch(() => { if (to.name !== s.layout) goTo(to.name); if (!onScreen(widget)) shape(`Expand ${table[widget].name}`, grid.expand(layoutNow(), widget, least)); use(widget); set({ ...more }); });
 }
+/** Command K: shows the widget with a search, and gives its name. It is the one in use, else the first one of this layout, else the fixture library. */
+export function toSearch() { const has = layoutNow().widgets.map((x) => x.widget).filter((w) => table[w].search), w = has.includes(s.used) ? s.used : has[0] ?? Object.keys(table).find((x) => table[x].search); look(w); return w; }
 /** 1 step of Undo for the layouts and the dock. */
 export function lay(what, part) { batch(() => { past.push({ what, layout: s.layout, desk: desk() }); if (past.length > 100) past.shift(); next.length = 0; note(what); set({ say: "", ...part, undo: past.length, redo: 0 }); }); }
 export const refused = ({ why, widget, need }) => (why ? `${why === "full" ? "There is not enough space: " : ""}${table[widget].name} needs ${need[0]} x ${need[1]} cells or more` : "");
@@ -143,8 +144,8 @@ const tree = createRoot(() => createMemo(() => {
 export const groupsOf = (id) => tree().of.get(id) ?? [];
 /** The fixture or the group with this id. */
 export const thing = (id) => (typeof id === "number" ? fixture(id) : tree().things.get(id));
-/** What gives light in the picture: the fixtures, and a stand-in for each group with no fixture. */
-export const bodies = () => [...show.fixtures, ...tree().stands];
+/** What gives light in the picture: the fixtures, and a stand-in for each group with no fixture. `rawBodies` is for a picture: it is quicker, and nothing follows it. */
+export const bodies = () => [...show.fixtures, ...tree().stands], rawBodies = () => [...unwrap(show.fixtures), ...tree().stands];
 export const inside = (group, id) => id !== group && (group === "all" || (typeof id === "number" ? thing(group)?.ids.includes(id) : !!thing(id)?.ids.length && thing(id).ids.every((x) => thing(group)?.ids.includes(x))));
 export const outputsOf = (u) => show.outputs.filter((o) => o.unis.includes(u));
 /** Everything but the DMX USB Pro is in the network, and needs an address. */
@@ -468,8 +469,16 @@ const rank = (x) => PRIORITY.indexOf(x.priority ?? "Normal"), rate = (x) => SPEE
 export const groupPower = (id) => { const all = unwrap(s.masters); let part = 1; for (const g in all) if (g === id || groupsOf(id).some(([x]) => x === g)) part *= all[g] / 100; return part; };
 export const running = createRoot(() => createMemo(() => Object.entries(s.play).map(([id, p]) => ({ ...p, x: p && stackOf(Number(id)) })).filter((r) => r.x?.cues[r.cue]).sort((a, b) => rank(b.x) - rank(a.x) || b.at - a.at).map((r) => ({ ...r, speed: rate(r.x), values: r.x.cues[r.cue].values }))));
 export const layers = createRoot(() => createMemo(() => [{ values: s.hand, hand: true }, ...running()]));
+/** These layers for 1 picture. A fixture whose heads have no values of their own has the same values on each head, so `seek` finds each letter 1 time for it. */
+export function shared(all, list) {
+  const single = new Set(all.flatMap(({ values }) => Object.keys(unwrap(values)).filter((k) => k.includes("/")).map(ownerOf))), out = [...all];
+  out.kept = new Map(list.filter((f) => !f.group && headsOf(f) > 1 && !single.has(f.id) && !groupsOf(f.id).some(([g]) => single.has(g))).map((f) => [f.id, new Map()])); return out;
+}
 /** The value of a letter and the number of its layer: 0 is the hand. In 1 layer the head wins, then the fixture, then its smallest group. */
 export function seek(f, head, l, all = layers()) {
+  const own = all.kept?.get(f.id); if (!own) return seekIn(f, head, l, all); if (!own.has(l)) own.set(l, seekIn(f, head, l, all)); return own.get(l);
+}
+function seekIn(f, head, l, all) {
   const mine = groupsOf(f.id), last = f.group ? headsOf(f) - 1 : 0, heads = last ? (head ?? last / 2) / last : 0.5;
   for (let i = 0; i < all.length; i++) {
     const v = unwrap(all[i].values), one = (part) => part && valueIn(f, part, l); let got = one(v[`${f.id}/${head}`]) ?? (f.group ? v[f.id] && takes(f, v[f.id], l, heads) : one(v[f.id]));
@@ -743,7 +752,7 @@ export const renameStack = (id, name) => change("Rename a cue stack", (d) => { d
 export const editStackOf = (id, part) => change("Change the cue stack", (d) => Object.assign(d.stacks.find((x) => x.id === id), part));
 export const editStack = (part) => editStackOf(stackNow().id, part);
 /** Takes the button off the page. Its cue stack stays in the show. */
-export const clearCell = () => { const x = stackNow(), c = chosen(); change("Remove a button", (d) => { delete d.pages[s.page].cells[s.cell]; }); if (x && !c.control) set("say", `${x.name} is still in the Library`); };
+export const clearCell = () => { const x = stackNow(), c = chosen(); if (!c) return; change("Remove a button", (d) => { delete d.pages[s.page].cells[s.cell]; }); if (x && !c.control) set("say", `${x.name} is still in the Library`); };
 /** Removes a cue stack from the show and from each page. */
 export const removeStack = (id) => { const x = stackOf(id); stop(id); change(`Remove ${x.name}`, (d) => { d.stacks = d.stacks.filter((y) => y.id !== id); for (const p of d.pages) for (const [n, c] of Object.entries(p.cells)) if (c.stack === id) { if (c.control || c.press === "Fader") delete c.stack; else delete p.cells[n]; } }); };
 export const askStack = (id) => { const n = show.pages.reduce((t, p) => t + Object.values(p.cells).filter((c) => c.stack === id).length, 0); const used = [n && `on ${n} ${n > 1 ? "buttons" : "button"} of the pages`, useOf(show, id)].filter(Boolean).join(", "); return used ? `${stackOf(id).name} is ${used}. Press Remove again` : ""; };

@@ -1,5 +1,5 @@
 // The table of all widgets. A new widget is 1 component and 1 row here. `least`: the minimum in cells of a 12 x 8 grid, and in the dock of its own 48 x 2 grid.
-// `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it.
+// `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it. `search`: Command K goes to its search.
 import { Actions } from "./parts.jsx";
 import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
@@ -19,7 +19,7 @@ import { widgetsAre } from "./store.js";
 import { thingActions, Things } from "./Things.jsx";
 
 export const WIDGETS = {
-  library: { name: "Fixture library", view: Library, least: [2, 3], actions: patchActions },
+  library: { name: "Fixture library", view: Library, least: [2, 3], actions: patchActions, search: true },
   map: { name: "DMX map", view: DmxMap, least: [3, 2], actions: patchActions },
   details: { name: "Fixture details", view: Details, least: [2, 3], actions: patchActions },
   rig: { name: "Rig", view: Rig, least: [2, 1.5] },
@@ -31,7 +31,7 @@ export const WIDGETS = {
   cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], actions: playActions },
   page: { name: "Page", view: Page, least: [4, 4], actions: playActions },
   button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], actions: playActions },
-  things: { name: "Library", view: Things, least: [2, 3], actions: thingActions },
+  things: { name: "Library", view: Things, least: [2, 3], actions: thingActions, search: true },
   preview: { name: "Preview", view: Preview, least: [2, 1.5] },
   running: { name: "Running", view: Running, least: [2, 1], actions: playActions },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], actions: deviceActions },
@@ -39,7 +39,7 @@ export const WIDGETS = {
   connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
-  songs: { name: "Song list", view: Songs, least: [2, 2], actions: songActions },
+  songs: { name: "Song list", view: Songs, least: [2, 2], actions: songActions, search: true },
   timeline: { name: "Timeline", view: Timeline, least: [5, 1.5], actions: songActions },
   phases: { name: "Phases", view: Phases, least: [2, 2.5], actions: songActions },
   songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], actions: songActions },

@@ -219,7 +219,8 @@ export function lampOf(f, get, own) {
 export const colourOf = (f, get, own) => lampOf(f, get, own)[0];
 const far = (r, rgb) => hex(r.colours?.[0] ?? "#ffffff").reduce((t, x, i) => t + (x - rgb[i]) ** 2, 0);
 /** The range of the colour wheel that is the nearest to this colour, or undefined. A wheel with colours that nobody knows stays open: white light, and never black. */
-const slotOf = (f, rgb) => { const all = wheelOn(f)?.list.filter((r) => !r.amount && !r.half && (r.kind === "open" || r.colours?.length === 1)); return all?.length ? near(all, (r) => far(r, rgb)) : undefined; };
+const slots = new WeakMap(); // for the first slot of a wheel: a colour -> its nearest slot
+const slotOf = (f, rgb) => { const all = wheelOn(f)?.list.filter((r) => !r.amount && !r.half && (r.kind === "open" || r.colours?.length === 1)); if (!all?.length) return; const seen = slots.get(all[0]) ?? slots.set(all[0], new Map()).get(all[0]), key = rgb.join(); if (!seen.has(key)) { if (seen.size > 500) seen.clear(); seen.set(key, near(all, (r) => far(r, rgb))); } return seen.get(key); };
 const wheelTo = (f, rgb) => { const w = wheelOn(f), r = slotOf(f, rgb), l = w?.key ?? "C"; return { [l]: r ? choiceOf(r) : keep(f, l, 0) }; };
 /** What the fixtures of `f` cannot show from the light of their group, in words. `nameOfColour(rgb)` is the name of a colour of this light. */
 export function lacks(f, part, nameOfColour) {
