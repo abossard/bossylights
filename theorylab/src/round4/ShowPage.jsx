@@ -1,15 +1,15 @@
 // Show: the page on the left, the rig and the cues of the selected button on the right.
 import { createEffect, For, Show } from "solid-js";
 import { Actions, Choice, Edit, First, Panes, Rig, Slide, View } from "./parts.jsx";
-import { stripes } from "./model.js";
+import { nameOf, runs, stripes } from "./model.js";
 import { lookOf, Page, paint } from "./page.jsx";
 import { Groups, Pal, Rows } from "./Programmer.jsx";
-import { chosen, clearCell, cuesNow, dropCues, dropLight, editCell, editCue, editCues, editStack, fillPage, give, go, holder, moveCue, newCue, plays, PRESS, pressOf, running, s, set, setLevel, show, stackNow, stop, targets, thing, usePalette, value, CELLS } from "./store.js";
+import { chosen, clearCell, cuesNow, dropCues, dropLight, editCell, editCue, editCues, editStack, fillPage, give, go, holder, moveCue, newCue, plays, PRESS, pressOf, running, s, set, setLevel, show, stackNow, stop, targets, thing, usePalette, value, whom, CELLS } from "./store.js";
 
 /** The light of the cues that he changes: whom, what colour and how bright. The rest is in the Programmer. */
 function Light() {
   const level = () => { const [f] = targets()[0] ?? []; return f ? Math.round(value(f, null, "d") ?? 0) : 0; };
-  return (<div class="b-cue-light"><div class="b-cards-line"><Groups plain /></div>
+  return (<div class="b-cue-light"><p class="b-sends">Light in cue {runs(cuesNow().map((n) => n + 1))} for <b>{whom().length ? nameOf(whom()) : "All"}</b></p><div class="b-cards-line"><Groups plain /></div>
     <div class="b-pals-line"><For each={show.palettes.filter((p) => p.rgb)}>{(p) => <Pal of={p} run={() => usePalette(p)} />}</For></div>
     <Slide label="Dimmer" value={level()} onChange={(d) => give("Dimmer", () => ({ d }))} />
     <Rows values={holder} verb="Take out" onDrop={dropLight} none={`Cue ${cuesNow()[0] + 1} has no light yet. Press a colour: it is for All, or for the group that you select.`} /></div>);
@@ -41,7 +41,7 @@ export function ShowPage() {
   return (<>
     <Panes name="show" items={[{ id: "page", least: 480, view: () => <View name="Page"><Page /></View> },
       { id: "side", size: innerWidth < 1400 ? 500 : 600, least: 320, view: () => <Panes name="show-side" dir="rows" items={[{ id: "rig", size: 330, low: 190, least: 120, view: () => <Rig /> }, { id: "cues", least: 200, view: () => <Cues /> }, { id: "run", size: 150, low: 96, least: 80, view: () => <Running /> }]} /> }]} />
-    <Actions what={() => (s.lift !== null ? "Press the new place" : cue() && x() ? `${x().name}, ${s.cueSel.length > 1 ? `${s.cueSel.length} cues` : `cue ${s.cueSel[0] + 1}`}` : x()?.name ?? "Show")} list={() => [
+    <Actions what={() => (s.lift !== null ? "Press the new place" : cue() && x() ? `${x().name}, ${s.cueSel.length > 1 ? `${s.cueSel.length} cues` : `cue ${s.cueSel[0] + 1}`}` : x()?.name ?? (s.cell !== null ? `Place ${s.page + 1}/${s.cell + 1}` : "Show"))} list={() => [
       { name: "Go", key: " ", keyName: "Space", wide: 1.3, main: true, off: x() ? undefined : none, run: () => go(x().id, r() ? r().cue + 1 : 0) },
       { name: "Back", key: "Z", wide: 0.8, off: many() ? undefined : "It has 1 cue", run: () => go(x().id, (r()?.cue ?? 1) - 1) },
       { name: "Stop", key: "X", wide: 0.8, off: r() ? undefined : "It does not play", run: () => stop(x().id) },

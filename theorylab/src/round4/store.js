@@ -67,12 +67,12 @@ export const view = () => s.own.find((o) => o.name === s.layout)?.view ?? s.layo
 export const isGroup = (id) => id === "all" || show.groups.some((g) => g.id === id);
 /** All is always there: each lamp that gives light, and each group that has no fixture yet. */
 export const groups = () => [{ id: "all", name: "All", ids: show.fixtures.filter((f) => kindOf(f) !== "Haze").map((f) => f.id) }, ...show.groups];
-/** The groups as things that take light, the groups of each fixture with the smallest first, and the groups that stand for fixtures to come. */
+/** The groups as things that take light: each value of an idea, and on the screen only what the fixtures of now have. Also the groups of each fixture with the smallest first, and the groups that stand for fixtures to come. */
 const tree = createRoot(() => createMemo(() => {
   const list = groups(), stand = list.slice(1).filter((g) => !g.ids.length).map((g) => g.id), things = new Map(), of = new Map(), bodies = [...list[0].ids, ...stand];
   for (const g of list) {
-    const mine = g.id === "all" ? bodies : g.ids, lamps = g.ids.map(fixture).filter(Boolean), has = new Set(mine.length && !(g.id === "all" && stand.length) ? [] : IDEA); for (const f of lamps) for (const l of lettersOf(f)) if (!"cmy".includes(l)) has.add(l); if (lamps.some(mixes)) for (const l of "rgb") has.add(l);
-    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, letters: Object.keys(LETTERS).filter((l) => has.has(l)), slots: Object.fromEntries(["C", "G"].map((l) => [l, lamps.map((f) => slotsOf(f, l)).find(Boolean)])) });
+    const mine = g.id === "all" ? bodies : g.ids, lamps = g.ids.map(fixture).filter(Boolean), idea = !mine.length || (g.id === "all" && stand.length), known = lamps.flatMap(lettersOf), has = new Set([...known.filter((l) => !"cmy".includes(l)), ...(idea ? IDEA : lamps.some(mixes) ? "rgb" : "")]);
+    things.set(g.id, { id: g.id, name: g.name, group: true, ids: g.ids, spot: g.spot, letters: [...new Set([...IDEA, ...has])], shows: Object.keys(LETTERS).filter((l) => has.has(l)), slots: Object.fromEntries(["C", "G"].map((l) => [l, lamps.map((f) => slotsOf(f, l)).find(Boolean)])) });
   }
   const ranked = [...list.slice(1).map((g, k) => [g.id, g.ids, k]).sort((a, b) => a[1].length - b[1].length || b[2] - a[2]), ["all", bodies]];
   for (const [id, ids] of ranked) ids.forEach((x, n) => { if (!of.has(x)) of.set(x, []); of.get(x).push([id, n, ids.length]); });
@@ -228,12 +228,12 @@ export const tryOf = (id) => s.tries[id] ?? { from: 1, to: 16, how: "Off", at: 1
 export const setTry = (id, part) => { const old = tryOf(id), now = { ...old, ...part }; set("tries", id, { ...now, at: Math.max(now.from, Math.min(now.to, now.at)) }); };
 /** What a channel of this output gets from a try, or undefined. */
 export const tried = (id, ch) => { const x = tryOf(id); return x.how === "Off" || ch < x.from || ch > x.to ? undefined : x.how === "All at full" ? 100 : x.how === "1 channel" ? (ch === x.at ? 100 : 0) : x.levels[ch] ?? 0; };
-/** Makes a fixture of the channels that he tried, with the names that he gave them. An output with no universe gets the first free one. */
+/** Makes a fixture of the channels that he tried, with the names that he gave them. An output with too few universes for these channels gets the next free ones. */
 export function makeFixture(id) {
-  const x = tryOf(id), o = show.outputs.find((y) => y.id === id), busy = new Set([...show.fixtures.flatMap(usedBy), ...show.outputs.flatMap((y) => y.unis)]), u = o.unis[Math.floor((x.from - 1) / 512)] ?? Array.from({ length: 64 }, (_, i) => i + 1).find((n) => !busy.has(n)), n = x.to - x.from + 1;
+  const x = tryOf(id), o = show.outputs.find((y) => y.id === id), busy = new Set([...show.fixtures.flatMap(usedBy), ...show.outputs.flatMap((y) => y.unis)]), nth = Math.floor((x.from - 1) / 512), more = Array.from({ length: 64 }, (_, i) => i + 1).filter((n) => !busy.has(n) && n > Math.max(0, ...o.unis)).slice(0, Math.max(0, nth + 1 - o.unis.length)), unis = [...o.unis, ...more], u = unis[nth], n = x.to - x.from + 1;
   const letters = Array.from({ length: n }, (_, i) => x.names[x.from + i] ?? "k").join(""), f = { name: `Fixture with ${n} channels`, type: `own/${show.next}`, made: { maker: "Made here", name: `Fixture with ${n} channels`, kind: "Other", slots: {}, modes: [{ name: `${n} channels`, letters, heads: null }] }, mode: `${n} channels` }, at = (u - 1) * 512 + ((x.from - 1) % 512), why = refusal([{ f, at }], show.fixtures);
-  if (why) return set("say", why);
-  batch(() => { put([{ ...f, at }], "Make a fixture"); setShow("outputs", (y) => y.id === id, "unis", (l) => (l.includes(u) ? l : [...l, u])); frozen = null; setTry(id, { how: "Off" }); set({ layout: "Patch", say: `${place(at)}. Give it a name, or change its type` }); });
+  if (!u || why) return set("say", why || "No universe is free");
+  batch(() => { put([{ ...f, at }], "Make a fixture"); setShow("outputs", (y) => y.id === id, "unis", unis); frozen = null; setTry(id, { how: "Off" }); set({ layout: "Patch", say: `${place(at)}. Give it a name, or change its type` }); });
 }
 
 // ---- the controller: each control sends a message, and does 1 thing. He sets it with nothing in the show
@@ -310,7 +310,7 @@ const behind = (f) => (f.group && f.ids.length ? f.ids.map(fixture) : [f]);
 export function give(what, make, more = {}) {
   const list = targets(), from = {}, own = holder(), fit = (v) => Math.max(0, Math.min(100, Math.round(v)));
   list.forEach(([f, head], i) => {
-    const has = lettersOf(f), part = {}; for (const [l, v] of Object.entries(make(f, i, list.length) ?? {})) if (!LETTERS[l]) part[l] = v; else if (has.includes(l) || (f.group && "rgb".includes(l) && canGive(f, "Colour"))) part[l] = Array.isArray(v) ? v.map(fit) : fit(v);
+    const has = lettersOf(f), part = {}; for (const [l, v] of Object.entries(make(f, i, list.length) ?? {})) if (!LETTERS[l]) part[l] = v; else if (has.includes(l)) part[l] = Array.isArray(v) ? v.map(fit) : fit(v);
     const real = Object.keys(part).filter((l) => l[0] !== "@"); if (!real.length) return;
     const key = head === null ? f.id : `${f.id}/${head}`; from[key] = { ...from[key], ...part };
     if (has.includes("d") && real.some((l) => groupOf(l) === "Colour")) (from[f.id] ??= {}).d ??= copy(own[f.id]?.d ?? (Math.round(value(f, null, "d") ?? 0) || 100));
@@ -321,7 +321,7 @@ export function give(what, make, more = {}) {
   change(`${what} in ${x.name}`, (d) => { const y = d.stacks.find((z) => z.id === x.id); for (const n of cues) put(y.cues[n].values); });
 }
 /** Can this fixture or group take a value of this attribute? */
-export const canGive = (f, kind) => (kind === "Colour" ? hasColour(f) || (f.group && behind(f).some(hasColour)) : lettersOf(f).some((l) => groupOf(l) === kind));
+export const canGive = (f, kind) => (kind === "Colour" ? hasColour(f) : lettersOf(f).some((l) => groupOf(l) === kind));
 export const giveColour = (rgb, mark) => give("Colour", (f) => (canGive(f, "Colour") ? { ...valuesFor(f, rgb), ...(mark ? { "@Colour": mark } : {}) } : null));
 export const usePalette = (p) => (p.rgb ? giveColour(p.rgb, p.id) : give(p.kind, (f) => (Object.keys(p.v).some((l) => lettersOf(f).includes(l)) ? { ...(p.each[f.id] ?? p.v), [`@${p.kind}`]: p.id } : null), Object.fromEntries(s.grp.flatMap((g) => thing(g).ids).filter((id) => p.each[id]).map((id) => [id, { ...p.each[id], [`@${p.kind}`]: p.id }]))));
 /** "50" for all, "0 to 100" or "0 > 100" as a spread over the selection. A group keeps the spread, also for the fixtures that come later. */
@@ -411,7 +411,7 @@ export function storePalette(kind, old) {
   change(old ? `Replace ${name}` : `Store ${name}`, (d) => {
     if (!old) { d.next++; d.palettes.push({ id, kind, name, ...part }); return; }
     Object.assign(d.palettes.find((p) => p.id === id), part);
-    for (const x of d.stacks) for (const c of x.cues) for (const [k, p] of Object.entries(c.values)) if (p[`@${kind}`] === id) { const g = thing(ownerOf(k)); if (g) for (const [l, v] of Object.entries(part.rgb ? valuesFor(g, part.rgb) : part.each[g.id] ?? part.v)) if (g.group || lettersOf(g).includes(l)) p[l] = copy(v); }
+    for (const x of d.stacks) for (const c of x.cues) for (const [k, p] of Object.entries(c.values)) if (p[`@${kind}`] === id) { const g = thing(ownerOf(k)); if (g) for (const [l, v] of Object.entries(part.rgb ? valuesFor(g, part.rgb) : part.each[g.id] ?? part.v)) if (lettersOf(g).includes(l)) p[l] = copy(v); }
   });
   set({ store: null, say: old ? `${name} is new, ${paletteUse(old)}` : `${name} is stored. A right press changes its name` });
 }
@@ -500,16 +500,16 @@ export const renamePage = (i, name) => change("Rename a page", (d) => { d.pages[
 export const CELLS = 64;
 /** 1 command fills the page: colours, movement and FX for All, a flash, and 1 button for each lamp that has no colour. All also takes the fixtures that come later, so it works with an empty rig. */
 export function fillPage(what = "Fill the page") {
-  const all = thing("all"), lamps = show.fixtures, rest = lamps.filter((f) => !hasColour(f) && lettersOf(f).some((l) => "dsuo".includes(l)));
+  const all = thing("all"), lamps = show.fixtures, can = (l) => all.shows.includes(l), rest = lamps.filter((f) => !hasColour(f) && lettersOf(f).some((l) => "dsuo".includes(l)));
   const fx = (shape, beats) => ({ shape, beats, size: 100, spread: 100, i: 0, of: 1, one: false }), colour = (p) => ({ all: { ...valuesFor(all, p.rgb), d: 100, "@Colour": p.id } });
   const flash = (f) => kindOf(f) === "Strobe" && !/uv/i.test(f.type), free = CELLS - Object.keys(show.pages[s.page].cells).length;
   change(what, (d) => {
     const page = d.pages[s.page], list = [], add = (name, cues, press) => list.push([name, cues, press]), one = (name, values, fade = 0) => [{ name, fade, time: 0, values }], pals = show.palettes.filter((p) => p.rgb);
-    if (canGive(all, "Colour")) {
+    if (can("r") || can("C")) {
       for (const p of pals.slice(0, 8)) add(p.name, one(p.name, colour(p), 0.5)); add("Colour run", pals.slice(0, 4).map((p) => ({ name: p.name, fade: 0.5, time: 2, values: colour(p) })));
-      if (canFx(all, "Colour")) add("Rainbow", one("Rainbow", { all: { d: 100, "!Colour": fx("Rainbow", 8) } })); for (const shape of ["Wave", "Chase", "Sparkle"]) add(shape, one(shape, { all: { "!Intensity": fx(shape, 4) } }));
+      if (can("r")) add("Rainbow", one("Rainbow", { all: { d: 100, "!Colour": fx("Rainbow", 8) } })); for (const shape of ["Wave", "Chase", "Sparkle"]) add(shape, one(shape, { all: { "!Intensity": fx(shape, 4) } }));
     }
-    if (canFx(all, "Position")) for (const shape of ["Circle", "Line"]) add(shape, one(shape, { all: { P: 50, T: 60, "!Position": fx(shape, 8) } }));
+    if (can("P")) for (const shape of ["Circle", "Line"]) add(shape, one(shape, { all: { P: 50, T: 60, "!Position": fx(shape, 8) } }));
     if (!lamps.length) add("Strobe", one("Strobe", { all: { ...valuesFor(all, [1, 1, 1]), d: 100, s: 80 } }), "Flash");
     const kinds = new Map(); for (const f of rest) kinds.set(baseOf(f), [...(kinds.get(baseOf(f)) ?? []), f]);
     for (const [name, those] of kinds) add(name, one(name, Object.fromEntries(those.map((f) => [f.id, Object.fromEntries(lettersOf(f).filter((l) => "dsuo".includes(l)).map((l) => [l, l === "s" ? (lettersOf(f).includes("d") ? (flash(f) ? 80 : 0) : 100) : 100]))]))), those.some(flash) ? "Flash" : undefined);

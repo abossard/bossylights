@@ -40,8 +40,8 @@ function Board(p) {
 }
 
 function What() {
-  const list = whom, has = createMemo(() => { const l = new Set(list().flatMap(lettersOf)); return Object.keys(LETTERS).filter((x) => l.has(x)); });
-  const kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => LETTERS[l][1] === g)));
+  const list = whom, has = createMemo(() => { const l = new Set(list().flatMap((f) => f.shows ?? lettersOf(f))); return Object.keys(LETTERS).filter((x) => l.has(x)); });
+  const mixing = () => has().some((l) => "rc".includes(l)), kinds = createMemo(() => GROUPS.filter((g) => has().some((l) => LETTERS[l][1] === g)));
   createEffect(() => { if (s.only !== "All" && list().length && !kinds().includes(s.only)) set("only", "All"); });
   const raw = (l) => { const t = targets(); return t.length === 1 && t[0][0].group ? s.hand[t[0][0].id]?.[l] : undefined; };
   const now = (l) => { const t = targets().find(([f]) => lettersOf(f).includes(l)); return t ? Math.round(value(t[0], t[1], l) ?? 0) : 0; };
@@ -62,9 +62,9 @@ function What() {
   };
   const Group = (p) => { const letters = () => has().filter((l) => LETTERS[l][1] === p.name); return (
     <section class="b-group" data-kind={p.name}><h3>{p.name}</h3><div class="b-group-body">
-      <Show when={p.name === "Colour" && list().some(mixes)}><div class="b-xy"><XY kind="colour" label="Colour" across={spot()[0]} up={spot()[1]} onChange={(a, u) => { setHue([a, u]); giveColour(hsv(a / 100, u / 100)); }} /></div></Show>
+      <Show when={p.name === "Colour" && mixing()}><div class="b-xy"><XY kind="colour" label="Colour" across={spot()[0]} up={spot()[1]} onChange={(a, u) => { setHue([a, u]); giveColour(hsv(a / 100, u / 100)); }} /></div></Show>
       <Show when={p.name === "Position" && has().includes("P") && has().includes("T")}><div class="b-xy"><XY label="Pan and tilt" across={now("P")} up={now("T")} held={held("P")} onChange={aim} /></div></Show>
-      <For each={letters()}>{(l) => <One l={l} />}</For><For each={s.only === "All" && list().some(mixes) ? [] : letters().filter((l) => "CG".includes(l))}>{(l) => <Slots l={l} />}</For></div></section>); };
+      <For each={letters()}>{(l) => <One l={l} />}</For><For each={s.only === "All" && mixing() ? [] : letters().filter((l) => "CG".includes(l))}>{(l) => <Slots l={l} />}</For></div></section>); };
   // All groups stay in view: the faders get as low as 1, 2 or 3 lines need.
   let area; const fit = () => { if (!area) return; for (const n of [1, 2, 3]) { area.style.setProperty("--rows", n); if (area.scrollHeight <= area.clientHeight + 2) break; } };
   onMount(() => { const seen = new ResizeObserver(fit); createEffect(() => { has(); s.only; s.px; queueMicrotask(() => { seen.disconnect(); if (area) { seen.observe(area); fit(); } }); }); onCleanup(() => seen.disconnect()); });
@@ -88,7 +88,7 @@ export function Rows(p) {
 }
 const Hold = () => <View name="In the hand" reading={s.edit ? `Edit of ${stackOf(s.edit.stack)?.name}, cue ${s.edit.cue + 1}` : holding().length || ""}><Rows values={() => s.hand} verb="Release" onDrop={release} none="Nothing. Each value that you change is here until you record or release it." /></View>;
 /** 1 palette as a button. */
-export const Pal = (p) => <button type="button" class="b-pal" aria-disabled={p.off} style={{ "--own": p.of.rgb ? css(p.of.rgb) : "var(--edge)" }} data-wait={p.wait ? "" : undefined} onClick={() => !p.off && p.run()}>{p.children ?? p.of.name}</button>;
+export const Pal = (p) => <button type="button" class="b-pal" aria-disabled={p.off} style={{ "--own": p.of.rgb ? css(p.of.rgb) : "var(--edge)" }} data-wait={p.wait ? "" : undefined} onClick={() => p.run()}>{p.children ?? p.of.name}</button>;
 function Palettes() {
   const can = (k) => whom().some((f) => canGive(f, k));
   // The palettes of the filter come first.

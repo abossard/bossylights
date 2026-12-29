@@ -122,10 +122,10 @@ export const mixes = (f) => lettersOf(f).some((l) => "rc".includes(l));
 export const hasColour = (f) => mixes(f) || (lettersOf(f).includes("C") && !!slotsOf(f, "C"));
 /** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined, and `own` is the colour of an FX. */
 export function colourOf(f, get, own) {
-  const has = lettersOf(f), v = (l) => (has.includes(l) || f.group ? at(get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
+  const has = lettersOf(f), v = (l) => (has.includes(l) ? at(get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
   let c;
   if (own) c = own;
-  else if (has.includes("r") || (f.group && get("r") !== undefined)) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
+  else if (has.includes("r") && !(f.group && wheel && get("C") !== undefined)) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
   else if (has.includes("c")) c = [1 - v("c"), 1 - v("m"), 1 - v("y")];
   else if (has.includes("u")) c = [0.5 * v("u"), 0.15 * v("u"), v("u")];
   else if (wheel) c = hex(near(wheel, ([, at]) => Math.abs(at - v("C") * 100))[2]);
@@ -217,7 +217,7 @@ export function covered(values, above, bodies, groupsOf) {
 }
 /** The colours of a cue as 8 or fewer stripes: the look of its button. */
 export function stripes(values, fixture) {
-  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); if (!f || !f.group && !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
+  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(ownerOf(id)); if (!f || !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
   if (lit.some(([, v]) => v["!Colour"])) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
   const list = lit.map(rgb).filter(Boolean); if (!list.length) return [];
   const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return list[0][0].group ? list.filter(([f, , c], i) => f.group && list.findIndex((x) => css(x[2]) === css(c)) === i).slice(0, 8).map(([, , c]) => c) : [list[0][2]];
