@@ -1,0 +1,22 @@
+// The widgets of the dock.
+import { createEffect, For } from "solid-js";
+import { beat } from "./parts.jsx";
+import { clock, editLayout, goTo, holding, redo, redoName, release, rig, running, s, set, show, SOURCES, stopAll, tap, undo, undoName } from "./store.js";
+
+export const Blackout = () => <button type="button" class="b-black" aria-pressed={s.blackout} onClick={() => set("blackout", !s.blackout)}><b>Blackout</b><small>⌘B</small></button>;
+/** All layouts, the menu for them, and Edit layout. The menu opens above the +. */
+export function Layouts() {
+  let list; const menu = (e) => { const b = e.currentTarget.getBoundingClientRect(); set({ menu: s.menu === "layouts" ? null : "layouts", menuAt: (b.left / document.body.clientWidth) * 100 }); };
+  createEffect(() => { s.layout; s.layouts.length; queueMicrotask(() => list?.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" })); });
+  return (<div class="b-layouts"><div ref={list}><For each={s.layouts}>{(l, i) => <button type="button" aria-pressed={s.layout === l.name} onClick={() => goTo(l.name)}><b>{l.name}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For></div>
+    <button type="button" class="b-plus" aria-label="Layouts" aria-expanded={s.menu === "layouts"} onClick={menu}><b>+</b></button><button type="button" aria-label="Edit layout" title="Move, add and remove the widgets of this layout and of the dock" onClick={() => editLayout(true)}><b>Edit</b><small>layout</small></button></div>);
+}
+export function Tempo() {
+  const four = () => { beat(); return Math.floor(clock.beats) % 4; };
+  return <button type="button" class="b-slot b-tempo" onClick={tap} title="Press on each beat"><small>{SOURCES[show.tempo.source]?.[0] ?? "Tap T"}</small><b>{show.tempo.bpm}</b><span><For each={[0, 1, 2, 3]}>{(n) => <i data-on={four() === n ? "" : undefined} />}</For></span></button>;
+}
+export const UndoRedo = () => <div class="b-undo"><button type="button" class="b-slot" disabled={!undoName()} onClick={undo} title={undoName()}><small>Undo ⌘Z</small><b>{undoName() ?? "Nothing"}</b></button><button type="button" class="b-slot" disabled={!redoName()} onClick={redo} title={redoName() ?? "Nothing to redo"}><small>Redo</small><b>⇧⌘Z</b></button></div>;
+export const RigState = () => <button type="button" class="b-slot" data-test={rig()[0] === "test" ? "" : undefined} onClick={() => rig()[2]()} title={rig()[1]}><small>{rig()[3] ?? "Rig"}</small><b data-lamp={rig()[0]}>{rig()[1]}</b></button>;
+export const StopAll = () => <button type="button" class="b-slot" disabled={!running().length && rig()[0] !== "test"} onClick={stopAll}><small>⌘.</small><b>Stop all</b></button>;
+export const Release = () => <button type="button" class="b-slot b-hold" data-on={holding().length ? "" : undefined} disabled={!holding().length} onClick={() => release()}><small>⌘⌫</small><b>{holding().length ? `Release ${holding().length}` : "Release"}</b></button>;
+export const GrandMaster = () => <label class="b-grand" style={{ "--level": `${s.master}%` }}><small>Grand Master</small><b>{s.master}</b><input type="range" min="0" max="100" aria-label="Grand Master" value={s.master} onInput={(e) => set("master", Number(e.currentTarget.value))} /></label>;

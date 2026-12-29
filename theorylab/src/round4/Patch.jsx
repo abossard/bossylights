@@ -1,24 +1,24 @@
-// Patch: the library on the left, the universes or the list in the middle, the details on the right, the actions at the bottom.
+// The widgets of the patch: the fixture library, the DMX map or the list, and the details of the fixtures.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
-import { Actions, addressAt, Choice, Edit, Entry, Field, Goes, Panes, tint, Universe, universeCount, View } from "./parts.jsx";
+import { addressAt, Choice, Edit, Entry, Field, Goes, tint, Universe, universeCount, View } from "./parts.jsx";
 import { addresses, baseOf, channels, CORNERS, DOES, GROUPS, isNew, KINDS, LETTERS, nameOf, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
-import { accept, addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, freeAt, goTo, groupNames, hold, holdNew, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup } from "./store.js";
+import { accept, addNext, addressFault, askAddress, askClose, askGroup, askRemove, chooseType, closeGaps, drop, editType, freeAt, groupNames, hold, holdNew, look, makeType, misfits, modeName, namedNumber, nextNo, showSelected, startFault, startAt, tryClose, typeFault, numberFault, pick, pickGroup, placeFault, placesOf, plan, remake, remove, removeGroup, rename, renameGroup, rows, s, select, selected, set, setAddress, setNumbers, show, storeGroup, swapType, toggleGroup } from "./store.js";
 import { FIELDS, readSheet } from "./plan.js";
 
-const COLUMNS = [["no", "No.", 54], ["name", "Name", "22%"], ["at", "Address", 88], ["type", "Type"], ["mode", "Mode", "15%"], ["size", "Ch", 52], ["groups", "Groups", "15%"], ["out", "Output", 112]];
-function Work() {
+const COLUMNS = [["no", "No.", "3.4rem"], ["name", "Name", "22%"], ["at", "Address", "5.5rem"], ["type", "Type"], ["mode", "Mode", "15%"], ["size", "Ch", "3.2rem"], ["groups", "Groups", "15%"], ["out", "Output", "7rem"]];
+export function DmxMap() {
   const head = (id, name) => <th aria-sort={s.sort === id ? (s.down ? "descending" : "ascending") : undefined}><button type="button" onClick={() => set(s.sort === id ? { down: !s.down } : { sort: id, down: false })}>{name}</button></th>;
   const mine = (f) => (s.sel.includes(f.id) ? [...s.sel] : [f.id]), moved = () => show.fixtures.filter(isNew).length, all = () => show.fixtures.length;
   const onHead = (n) => (e) => { if (e.button || e.target.closest("select")) return; if (s.focus === "type") set("spot", freeAt(n)); else select(show.fixtures.filter((f) => span(f, f.at).some(([a]) => uni(a) === n)).map((f) => f.id)); };
   const says = () => (s.hover != null && s.map === "Map" ? place(s.hover) : `${s.filter ? `${rows().length} of ${all()}` : all()} ${all() === 1 ? "fixture" : "fixtures"}`);
   return (
-    <View name="Rig" flush reading={says()} tools={<>
+    <View name="DMX map" flush reading={says()} tools={<>
       <Show when={moved()}><button type="button" class="b-small" data-warn="" aria-pressed={s.filter === "new"} title="The address, mode or type of these fixtures changed in the patch. Set the same address and mode on each fixture" onClick={() => set({ filter: s.filter === "new" ? "" : "new", map: "List" })}>{moved()} {moved() > 1 ? "need" : "needs"} new settings</button></Show>
       <input class="b-search" placeholder="Filter" title="Type a name, a type, a group, an address or the word new" aria-label="Filter the rig" value={s.filter} onInput={(e) => set("filter", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape") set("filter", ""); if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur(); }} />
       <Show when={s.map === "Map"}><Choice bare label="Size" options={["S", "M", "L"]} picked={s.zoom} onPick={(z) => set("zoom", z)} /></Show>
       <Choice bare label="View" options={["Map", "List"]} picked={s.map} onPick={(m) => { set({ map: m, spot: null }); showSelected(); }} /></>}>
       <Show when={s.map === "Map"} fallback={
-        <div class="b-scroll b-list-box" onPointerDown={(e) => !e.target.closest("tr") && select([])}><table class="b-table b-list"><colgroup><For each={COLUMNS}>{([, , wide]) => <col style={{ width: typeof wide === "number" ? `${wide}px` : wide }} />}</For></colgroup><thead><tr><For each={COLUMNS}>{([id, name]) => head(id, name)}</For></tr></thead>
+        <div class="b-scroll b-list-box" onPointerDown={(e) => !e.target.closest("tr") && select([])}><table class="b-table b-list"><colgroup><For each={COLUMNS}>{([, , wide]) => <col style={{ width: wide }} />}</For></colgroup><thead><tr><For each={COLUMNS}>{([id, name]) => head(id, name)}</For></tr></thead>
           <tbody><For each={rows()}>{(f) => (
             <tr data-row={f.id} data-sel={s.sel.includes(f.id) ? "" : undefined} onPointerDown={(e) => e.target.tagName !== "INPUT" && !e.button && pick(f.id, e, rows().map((x) => x.id))}>
               <td class="n"><Edit value={f.no} label="Number" refuse={(t) => numberFault([f.id], t)} onText={(t) => setNumbers([f.id], t)} /></td>
@@ -32,7 +32,7 @@ function Work() {
   );
 }
 
-function Library() {
+export function Library() {
   const words = createMemo(() => s.text.toLowerCase().split(/\s+/).filter(Boolean));
   // A maker or a type that starts with the words comes before one that only has them inside.
   const starts = (text) => words().every((w) => /^\d+ch$/.test(w) || ` ${text.toLowerCase()}`.includes(` ${w}`)), rank = (t) => (words().includes(t.name.toLowerCase()) ? -1 : starts(t.maker) ? 0 : starts(`${t.maker} ${t.name}`) ? 1 : 2);
@@ -118,11 +118,11 @@ function TypeChannels(p) {
 const ChannelList = (p) => { const by = () => GROUPS.map((g) => [g, [...p.letters].map((l, i) => [l, i + 1]).filter(([l]) => LETTERS[l]?.[1] === g)]).filter(([, l]) => l.length); return <div class="b-chans"><For each={by()}>{([g, list]) => <div><b>{g}</b><span>{list.length > 14 ? `${list.length} channels, ${list[0][1]} to ${list.at(-1)[1]}` : list.map(([l, n]) => `${n} ${LETTERS[l][0]}`).join(" · ")}</span></div>}</For></div>; };
 
 const ModeOf = (p) => <Choice label="Mode" options={p.t.modes.map((m) => m.name)} says={(m) => `${m} (${p.t.modes.find((x) => x.name === m)?.letters.length})`} picked={p.picked} onPick={p.onPick} />;
-function Details() {
+export function Details() {
   const list = selected, one = () => (list().length === 1 ? list()[0] : null), type = createMemo(() => (s.type && s.type !== "panel" && typeBy(s.type)) || null);
   const same = (get) => { const v = [...new Set(list().map(get))]; return v.length === 1 ? v[0] : null; }, known = createMemo(() => (list().length && !list().some((f) => f.panel) ? same((f) => f.type) : null)), over = createMemo(() => (s.focus === "type" ? "" : askClose())), panels = () => list().length > 0 && list().every((f) => f.panel);
   return (
-    <Show when={!s.sheet} fallback={<Sheet />}><View name="Details" class="b-tight" reading={s.focus === "type" ? "Library" : list().length ? `${list().length} selected` : ""}>
+    <Show when={!s.sheet} fallback={<Sheet />}><View name="Fixture details" class="b-tight" reading={s.focus === "type" ? "Library" : list().length ? `${list().length} selected` : ""}>
       <Show when={s.focus === "type"} fallback={
         <Show when={list().length} fallback={<Facts />}>
           <div class="b-stack">
@@ -152,26 +152,25 @@ function Details() {
   );
 }
 
-export function Patch() {
-  const n = () => s.sel.length, lib = () => s.focus === "type", typed = () => (s.type ? undefined : "Select a type in the library"), some = () => (n() ? undefined : "Select a fixture");
-  // While a type of the library is selected, only Change type works on the fixtures: the line then never names a different thing.
-  const rig = () => some() ?? (lib() ? "Select fixtures in the rig first" : undefined), who = () => (lib() || !n() ? "" : nameOf(selected()));
-  // While Place, Move or Copy waits, the address is the field that takes the digits.
-  const quantity = () => <Show when={!s.held} fallback={<label class="b-type-value"><span>Address</span><Field digits label="New address" value="" needs="3/100" refuse={placeFault} onText={() => drop()} /></label>}><div class="b-qty"><button type="button" aria-label="Less" onClick={() => set("qty", Math.max(1, s.qty - 1))}>−</button><input value={s.qty} aria-label="Quantity" inputmode="numeric" data-digits="only" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => { if (e.key === "Enter") { e.currentTarget.blur(); if (lib()) addNext(); } if (e.key === "Escape") e.currentTarget.blur(); if (e.key.length === 1 && !/\d/.test(e.key) && !e.metaKey && !e.ctrlKey) e.preventDefault(); }} onInput={(e) => { const v = Number(e.currentTarget.value); if (v >= 1 && v <= 200) set("qty", Math.floor(v)); }} onBlur={(e) => { e.currentTarget.value = s.qty; }} /><button type="button" aria-label="More" onClick={() => set("qty", Math.min(200, s.qty + 1))}>+</button></div></Show>;
-  const what = () => (s.held ? (s.held.at == null ? (s.map === "Map" ? "Press an address" : "Type an address") : s.held.why || `${place(s.held.at)}${s.held.list.length > 1 ? ` to ${place(s.held.list.at(-1).at)}` : ""}`) : lib() ? (s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name) : n() ? nameOf(selected()) : "Rig");
-  const held = (how) => (s.held?.how === how ? true : undefined), take = (how, run) => () => (s.held ? set("held", null) : run(how));
-  return (<>
-    <Panes name="patch" items={[{ id: "library", fold: "Fixture library", size: innerWidth < 1400 ? 236 : 290, least: 210, view: () => <Library /> }, { id: "work", least: 420, view: () => <Work /> }, { id: "details", fold: "Details", size: innerWidth < 1400 ? 264 : 300, least: 240, view: () => <Details /> }]} />
-    <Actions what={what} list={() => [
-      { wide: 1.35, view: quantity },
-      { name: "Add", key: "Enter", keyName: "⏎", wide: 1.2, sub: plan().length ? place(plan()[0].at) : s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name, main: lib(), off: typed(), run: addNext },
-      { name: "Place", key: "P", wide: 0.8, on: held("new"), off: typed(), run: take("new", () => holdNew(false)) },
-      { name: "Change type", key: "Y", wide: 1.2, sub: lib() && n() ? nameOf(selected()) : "", off: typed() ?? some() ?? (s.type === "panel" ? "Add a pixel panel as a new fixture" : undefined), run: swapType },
-      { name: "Move", key: "M", wide: 0.8, on: held("move"), off: rig(), run: take("move", hold) }, { name: "Copy", key: "C", wide: 0.8, sub: !lib() && s.qty > 1 ? `${s.qty} times` : "", on: held("copy"), off: rig(), run: take("copy", hold) },
-      { name: "Close gaps", key: "G", off: rig() ?? (n() > 1 ? undefined : "Select 2 or more fixtures"), run: () => closeGaps() },
-      { name: "Rename", key: "W", wide: 0.9, off: rig(), run: () => set("naming", "fixture") },
-      { name: "Find", key: "F", wide: 0.8, on: s.find.length > 0, off: s.find.length ? undefined : rig(), run: () => set("find", s.find.length ? [] : [...s.sel]) },
-      { name: "Programmer", key: "L", wide: 1.1, off: some(), run: () => goTo("Programmer") },
-      { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.5, sub: who(), last: true, colour: "danger", off: rig(), ask: askRemove(), run: () => { set("find", []); remove(); } }]} />
-  </>);
-}
+const lib = () => s.focus === "type";
+// While Place, Move or Copy waits, the address is the field that takes the digits.
+const Quantity = () => <Show when={!s.held} fallback={<label class="b-type-value"><span>Address</span><Field digits label="New address" value="" needs="3/100" refuse={placeFault} onText={() => drop()} /></label>}><div class="b-qty"><button type="button" aria-label="Less" onClick={() => set("qty", Math.max(1, s.qty - 1))}>−</button><input value={s.qty} aria-label="Quantity" inputmode="numeric" data-digits="only" onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => { if (e.key === "Enter") { e.currentTarget.blur(); if (lib()) addNext(); } if (e.key === "Escape") e.currentTarget.blur(); if (e.key.length === 1 && !/\d/.test(e.key) && !e.metaKey && !e.ctrlKey) e.preventDefault(); }} onInput={(e) => { const v = Number(e.currentTarget.value); if (v >= 1 && v <= 200) set("qty", Math.floor(v)); }} onBlur={(e) => { e.currentTarget.value = s.qty; }} /><button type="button" aria-label="More" onClick={() => set("qty", Math.min(200, s.qty + 1))}>+</button></div></Show>;
+export const patchActions = {
+  what: () => (s.held ? (s.held.at == null ? (s.map === "Map" ? "Press an address" : "Type an address") : s.held.why || `${place(s.held.at)}${s.held.list.length > 1 ? ` to ${place(s.held.list.at(-1).at)}` : ""}`) : lib() ? (s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name) : s.sel.length ? nameOf(selected()) : "DMX map"),
+  list: () => {
+    const n = s.sel.length, typed = s.type ? undefined : "Select a type in the library", some = n ? undefined : "Select a fixture";
+    // While a type of the library is selected, only Change type works on the fixtures: the line then never names a different thing.
+    const rig = some ?? (lib() ? "Select fixtures in the DMX map first" : undefined), who = lib() || !n ? "" : nameOf(selected());
+    const held = (how) => (s.held?.how === how ? true : undefined), take = (how, run) => () => (s.held ? set("held", null) : run(how));
+    return [
+      { wide: 1.35, view: Quantity },
+      { name: "Add", key: "Enter", keyName: "⏎", wide: 1.2, sub: plan().length ? place(plan()[0].at) : s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name, main: lib(), off: typed, run: addNext },
+      { name: "Place", key: "P", wide: 0.8, on: held("new"), off: typed, run: take("new", () => holdNew(false)) },
+      { name: "Change type", key: "Y", wide: 1.2, sub: lib() && n ? nameOf(selected()) : "", off: typed ?? some ?? (s.type === "panel" ? "Add a pixel panel as a new fixture" : undefined), run: swapType },
+      { name: "Move", key: "M", wide: 0.8, on: held("move"), off: rig, run: take("move", hold) }, { name: "Copy", key: "C", wide: 0.8, sub: !lib() && s.qty > 1 ? `${s.qty} times` : "", on: held("copy"), off: rig, run: take("copy", hold) },
+      { name: "Close gaps", key: "G", off: rig ?? (n > 1 ? undefined : "Select 2 or more fixtures"), run: () => closeGaps() },
+      { name: "Rename", key: "W", wide: 0.9, off: rig, run: () => look("details", { naming: "fixture" }) },
+      { name: "Find", key: "F", wide: 0.8, on: s.find.length > 0, off: s.find.length ? undefined : rig, run: () => set("find", s.find.length ? [] : [...s.sel]) },
+      { name: "Programmer", key: "L", wide: 1.1, off: some, run: () => look("channels") },
+      { name: "Remove", key: "Backspace", keyName: "⌫", wide: 1.5, sub: who, last: true, colour: "danger", off: rig, ask: askRemove(), run: () => { set("find", []); remove(); } }]; },
+};

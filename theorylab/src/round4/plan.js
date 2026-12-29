@@ -1,6 +1,6 @@
 // The patch as a table: out to a file or to paper, and in from a file.
 import { channels, CORNERS, newPanel, ORDERS, place, refusal, SPLITS, typeBy, typeName, typeOf, TYPES } from "./model.js";
-import { addPlan, goTo, groupNames, modeName, rows, s, set, show } from "./store.js";
+import { addPlan, groupNames, look, modeName, rows, s, set, show } from "./store.js";
 
 const HEAD = ["Number", "Name", "Address", "Maker", "Type", "Mode", "Channels", "Groups"];
 /** The mode of a panel also has the way of its wire, so the table brings it back. */
@@ -34,7 +34,7 @@ export function importPatch(text) {
   const [head, ...list] = cells(text), low = head.map((h) => h.toLowerCase()), at = {}; let free = head.map((_, i) => i);
   // The exact title wins over a title that only has the word in it.
   for (const same of [(h, f) => h === f.toLowerCase(), (h, f) => TITLES[f].split(" ").some((w) => h.split(/[^a-z]+/).includes(w))]) for (const f of FIELDS) { const i = at[f] ?? free.find((x) => same(low[x], f)); if (i !== undefined) { at[f] = i; free = free.filter((x) => x !== i); } }
-  goTo("Patch", { sheet: { head, at, types: {}, notes: [], rows: list.map((row, i) => ({ n: i + 2, row })) } });
+  look("details", { sheet: { head, at, types: {}, notes: [], rows: list.map((row, i) => ({ n: i + 2, row })) } });
   if (at.Type !== undefined && at.Address !== undefined) readSheet(); else set("say", "Select the columns of the table in Details");
 }
 /** Each row that is right comes in. The others stay in the sheet, with the reason, until they are right too. */

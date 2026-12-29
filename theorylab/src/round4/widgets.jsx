@@ -1,0 +1,41 @@
+// The table of all widgets. A new widget is 1 component and 1 row here. `least`: the minimum in cells of a 12 x 8 grid, and in the dock of its own 48 x 2 grid.
+// `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it.
+import { Actions } from "./parts.jsx";
+import { CueStack } from "./Cues.jsx";
+import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, UndoRedo } from "./Dock.jsx";
+import { Connections, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
+import { ButtonSettings, Page, playActions, Running } from "./page.jsx";
+import { Details, DmxMap, Library, patchActions } from "./Patch.jsx";
+import { Channels, Fx, Hand, Palettes, Selection, valueActions } from "./Programmer.jsx";
+import { Rig } from "./Rig.jsx";
+import { widgetsAre } from "./store.js";
+
+export const WIDGETS = {
+  library: { name: "Fixture library", view: Library, least: [2, 3], actions: patchActions },
+  map: { name: "DMX map", view: DmxMap, least: [3, 2], actions: patchActions },
+  details: { name: "Fixture details", view: Details, least: [2, 3], actions: patchActions },
+  rig: { name: "Rig", view: Rig, least: [2, 1] },
+  selection: { name: "Selection", view: Selection, least: [3, 1], actions: valueActions },
+  channels: { name: "Channels", view: Channels, least: [4, 2.5], actions: valueActions, hand: true },
+  hand: { name: "Programmer values", view: Hand, least: [2, 1], actions: valueActions, hand: true },
+  palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], actions: valueActions, hand: true },
+  fx: { name: "FX", view: Fx, least: [2, 1.5], actions: valueActions, hand: true },
+  cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], actions: playActions },
+  page: { name: "Page", view: Page, least: [4, 3], actions: playActions },
+  button: { name: "Button settings", view: ButtonSettings, least: [2, 1], actions: playActions },
+  running: { name: "Running", view: Running, least: [2, 1], actions: playActions },
+  inputs: { name: "Inputs", view: Inputs, least: [2, 1], actions: deviceActions },
+  connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
+  device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
+  messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
+  actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
+  blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
+  layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },
+  tempo: { name: "Tempo", view: Tempo, least: [2, 1], dock: true },
+  undo: { name: "Undo and Redo", view: UndoRedo, least: [4, 1], dock: true },
+  state: { name: "State of the rig", view: RigState, least: [3, 1], dock: true },
+  stopAll: { name: "Stop all", view: StopAll, least: [2, 1], dock: true },
+  release: { name: "Release", view: Release, least: [2, 1], dock: true },
+  master: { name: "Grand Master", view: GrandMaster, least: [3, 1], dock: true },
+};
+widgetsAre(WIDGETS);
