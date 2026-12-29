@@ -46,10 +46,7 @@
 //! patch. The file's text is the show file's to write (`crates/show-file`), so its
 //! [`Limit`] brings the measure.
 //!
-//! No fixture loses a channel ([`Patch::unstreamed`]): a fixture over more than one
-//! universe needs one output streaming them all, and every channel of a fixture an
-//! output streams is one it sends. What an output sends is the outputs' to know
-//! (`crates/outputs`), so [`Whole`] brings it in.
+//! An output is no part of the patch: a fixture needs none, and an output can go at any time.
 
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
@@ -77,9 +74,9 @@ use engine_core::{
     Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry, CueValues, EngineCommand, Field,
     FixtureOptions, Flags, Follows, FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid,
     GridCell, GroupMaster, Grouped, Home, Homes, Levels, Light, LightNumber, LightRun, Lights,
-    Limited, Limits, Member, Members, NameChange, OutputKind, Pair, PaletteKind, PatchCommand,
-    Patched, Position, PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedCue,
-    Setting, Target, Text, Universes, Value,
+    Limited, Limits, Member, Members, NameChange, Pair, PaletteKind, PatchCommand, Patched,
+    Position, PositionPalette, Property, RawChange, Refusal, Rgb, SavedCue, Setting, Target, Text,
+    UniverseSet, Universes, Value,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -107,25 +104,9 @@ pub struct Patch {
     position_palettes: Vec<NamedPositions>,
     /// The show file it is kept in, `None` when it is kept in none.
     limit: Option<Limit>,
-    /// What each kind of output sends of its run.
-    whole: Whole,
     /// The controls of the configuration.
     controls: Arc<ControlLines>,
 }
-
-/// What a kind of output sends of its run: whole units of this many channels, the last
-/// channels that make no whole unit never (a DDP RGB pixel is 3). A calculation of the
-/// outputs', brought in so the patch checks every channel is sent without knowing bytes.
-#[derive(Clone, Copy, Debug)]
-pub struct Whole(pub fn(OutputKind) -> NonZeroU16);
-
-impl PartialEq for Whole {
-    fn eq(&self, other: &Self) -> bool {
-        core::ptr::fn_addr_eq(self.0, other.0)
-    }
-}
-
-impl Eq for Whole {}
 
 /// The show file a patch is kept in: its most bytes, and whether a patch's file is at
 /// most that long. A calculation of the show file's, brought in so the patch measures
@@ -608,9 +589,8 @@ pub enum PatchEffect {
 }
 
 impl Patch {
-    /// An empty patch for an engine of `universes` and `lights`, whose outputs send what
-    /// `whole` says.
-    pub fn new(universes: Universes, lights: Lights, whole: Whole) -> Self {
+    /// An empty patch for an engine of `universes` and `lights`.
+    pub fn new(universes: Universes, lights: Lights) -> Self {
         Self {
             universes,
             lights,
@@ -622,7 +602,6 @@ impl Patch {
             palettes: Vec::new(),
             position_palettes: Vec::new(),
             limit: None,
-            whole,
             controls: Arc::new(ControlLines::shipped()),
         }
     }
@@ -641,7 +620,7 @@ impl Patch {
     pub fn emptied(&self) -> Self {
         Self {
             controls: Arc::clone(&self.controls),
-            ..Self::new(self.universes, self.lights, self.whole)
+            ..Self::new(self.universes, self.lights)
         }
     }
 
@@ -2556,71 +2535,24 @@ impl Patch {
     }
 
     /// The lowest and the highest channel any fixture is patched on in the stream of
-    /// `run`, counted from 1 in that stream. `None`: no fixture has a channel there.
-    pub fn patched_in(&self, run: Run) -> Option<RangeInclusive<u32>> {
-        let from = flat(ChannelNumbers {
-            universe: run.first(),
-            address: 1,
-        });
-        let to = from + usize::from(run.count()) * ADDRESSES;
-        // each fixture's channels in the stream: from its first, up to after its last
-        let inside = self.fixtures.iter().filter_map(|e| {
+    /// `universes`, counted from 1 in that stream. `None`: no fixture has a channel there.
+    pub fn patched_in(&self, universes: UniverseSet) -> Option<RangeInclusive<u32>> {
+        let channels = self.fixtures.iter().flat_map(|e| {
             let first = flat(e.at);
-            let (start, end) = (first.max(from), (first + e.mode.channels.len()).min(to));
-            (start < end).then(|| (start - from, end - from))
+            first..first + e.mode.channels.len()
         });
-        let lowest = inside.clone().map(|(start, _)| start).min()?;
-        let highest = inside.map(|(_, end)| end).max()?;
-        Some(u32::try_from(lowest + 1).ok()?..=u32::try_from(highest).ok()?)
-    }
-
-    /// The first fixture that would lose a channel with the outputs of `project`: its
-    /// number, and why ([`Self::lost`]). The front keeps this `None` through every change of
-    /// the patch and of the outputs.
-    pub fn unstreamed(&self, project: &Project) -> Option<(u16, Refusal)> {
-        (self.fixtures.iter())
-            .find_map(|e| Some((e.number, self.lost(project, e.at, e.mode.channels.len())?)))
-    }
-
-    /// Why a fixture of `channels` channels at `at` would lose a channel with the outputs of
-    /// `project`. `NotStreamed`: it runs over more than one universe and no output streams them
-    /// all as one run. `NotSent`: an output streams one of its channels and never sends it. A
-    /// fixture in one universe needs no output.
-    fn lost(&self, project: &Project, at: ChannelNumbers, channels: usize) -> Option<Refusal> {
-        let first = flat(at);
-        let end = first + channels;
-        let last = unflat(end.checked_sub(1)?)?.universe;
-        if last > at.universe && !project.streams(at.universe, last) {
-            let first = at.universe;
-            return Some(Refusal::NotStreamed { first, last });
-        }
-        project.sends().find_map(|(output, kind, run)| {
-            let from = flat(ChannelNumbers {
-                universe: run.first(),
-                address: 1,
-            });
-            let to = from + usize::from(run.count()) * ADDRESSES;
-            let whole = usize::from(kind.map_or(1, |kind| (self.whole.0)(kind).get()));
-            let sent = from + (to - from) / whole * whole;
-            // its channels from `sent` to `to` are streamed and never sent
-            let lost = first.max(sent);
-            (lost < end.min(to))
-                .then_some(lost)
-                .and_then(unflat)
-                .map(|at| Refusal::NotSent {
-                    output,
-                    universe: at.universe,
-                    address: at.address,
-                })
-        })
+        let places = channels.filter_map(|at| universes.place_of(at));
+        let (lowest, highest) = places.fold(None, |ends, at| {
+            let (lowest, highest) = ends.unwrap_or((at, at));
+            Some((at.min(lowest), at.max(highest)))
+        })?;
+        Some(u32::try_from(lowest + 1).ok()?..=u32::try_from(highest + 1).ok()?)
     }
 
     /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on:
-    /// the first place from there that has room and that the outputs of `project` send. `None` when
-    /// the universes have none.
+    /// the first place from there that has room. `None` when the universes have none.
     pub fn next_place(
         &self,
-        project: &Project,
         after: ChannelNumbers,
         channels: usize,
         quantity: NonZeroU16,
@@ -2628,14 +2560,10 @@ impl Patch {
         let mut at = (0..quantity.get()).try_fold(after, |at, _| following(at, channels))?;
         while flat(at) + channels <= usize::from(self.universes.count()) * ADDRESSES {
             let used = (self.fixtures.iter()).find(|e| overlaps(e, at, channels));
-            at = if let Some(used) = used {
-                fitting(flat(used.at) + used.mode.channels.len(), channels)?
-            } else if self.lost(project, at, channels).is_some() {
-                // the channels that an output does not send are the last ones of a universe
-                unflat((flat(at) / ADDRESSES + 1) * ADDRESSES)?
-            } else {
+            let Some(used) = used else {
                 return Some(at);
             };
+            at = fitting(flat(used.at) + used.mode.channels.len(), channels)?;
         }
         None
     }
@@ -3272,7 +3200,6 @@ impl Patch {
             palettes: self.palettes.clone(),
             position_palettes: self.position_palettes.clone(),
             limit: self.limit,
-            whole: self.whole,
             controls: Arc::clone(&self.controls),
         };
         patch.table = Box::new(patch.plan());

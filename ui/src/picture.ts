@@ -672,8 +672,8 @@ const isByte = (value: unknown): boolean => Number.isInteger(value) && (value as
 /** The bytes of each universe: the frame and the universes. */
 const isLevels = (levels: unknown): boolean => Array.isArray(levels) && levels.every((each) => Array.isArray(each) && each.every(isByte));
 
-/** A run of universes: from universe 1, at least 1 universe. */
-const isRun = (run: unknown): boolean => isObject(run) && positive(run.first) && positive(run.count);
+/** The universes of an output, from 1. An output can have none. */
+const areUniverses = (list: unknown): boolean => Array.isArray(list) && list.every(positive);
 
 /** The word of each status of an output, but "reconnecting", which comes with a count. */
 const STATE_WORDS: Record<Extract<Status, string>, string> = { NotFound: "not found", Connecting: "connecting", Running: "running" };
@@ -692,8 +692,8 @@ const isOutput = (output: unknown): boolean =>
 const isProjectOutput = (output: unknown): boolean => {
   if (output === null) return true;
   if (!singleTag(output)) return false;
-  if ("Attached" in output) return isObject(output.Attached) && isRun(output.Attached.universes);
-  if (!("Kind" in output) || !isObject(output.Kind) || !isRun(output.Kind.universes) || !singleTag(output.Kind.kind)) return false;
+  if ("Attached" in output) return isObject(output.Attached) && areUniverses(output.Attached.universes);
+  if (!("Kind" in output) || !isObject(output.Kind) || !areUniverses(output.Kind.universes) || !singleTag(output.Kind.kind)) return false;
   const kind = output.Kind.kind;
   if ("Ddp" in kind) return isObject(kind.Ddp) && typeof kind.Ddp.address === "string" && isOneOf(VALUES.Color, kind.Ddp.color);
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
@@ -1147,10 +1147,10 @@ export function litChannels(frame: Levels[]): ChannelLevel[] {
   return frame.flatMap((levels, u) => levels.flatMap((value, a) => (value === 0 ? [] : [{ universe: u + 1, address: a + 1, value }])));
 }
 
-/** Lists each channel that an output sent and that is not at 0. Its bytes start at address 1 of universe `first`, 512 to a universe. */
-export function sentLevels(first: number, bytes: number[]): ChannelLevel[] {
-  const frame = Array.from({ length: Math.ceil(bytes.length / 512) }, (_, u) => bytes.slice(u * 512, (u + 1) * 512));
-  return litChannels(frame).map((channel) => ({ ...channel, universe: channel.universe + first - 1 }));
+/** Lists each channel that an output sent and that is not at 0. Its bytes are those of `universes`, 512 to a universe. */
+export function sentLevels(universes: number[], bytes: number[]): ChannelLevel[] {
+  const frame = universes.map((_, at) => bytes.slice(at * 512, (at + 1) * 512));
+  return litChannels(frame).map((channel) => ({ ...channel, universe: universes[channel.universe - 1]! }));
 }
 
 /**
@@ -1163,26 +1163,27 @@ export function shownFrame(picture: number, cells: ReadonlyArray<number | undefi
 }
 
 /** What the debug mode of an output shows: "1/1 255 · 1/3 40". */
-export function sentText(first: number, bytes: number[]): string {
+export function sentText(universes: number[], bytes: number[]): string {
   if (bytes.length === 0) return "No values sent yet";
-  return sentLevels(first, bytes).map(({ universe, address, value }) => `${universe}/${address} ${value}`).join(" · ") || "Every channel at 0";
+  return sentLevels(universes, bytes).map(({ universe, address, value }) => `${universe}/${address} ${value}`).join(" · ") || "Every channel at 0";
 }
 
 /**
  * The number of channels that the outputs send in each universe, from channel 1. 0: no output sends the universe.
- * A DDP output sends whole pixels of its run: RGB sends 510 of 512 channels in one universe (RunNumbers::span).
+ * A DDP output sends whole pixels: RGB sends 510 of 512 channels in one universe.
  */
 export function sentChannels(outputs: Array<ProjectOutput | null>, universes: number): number[] {
   return Array.from({ length: universes }, (_, u) => Math.max(0, ...outputs.map((output) => (output ? sentIn(output, u + 1) : 0))));
 }
 
 function sentIn(output: ProjectOutput, universe: number): number {
-  const { first, count } = "Kind" in output ? output.Kind.universes : output.Attached.universes;
-  if (universe < first || universe >= first + count) return 0;
+  const universes = universesOf(output);
+  const at = universes.indexOf(universe);
+  if (at < 0) return 0;
   const kind = "Kind" in output ? output.Kind.kind : undefined;
   const whole = kind && "Ddp" in kind ? (kind.Ddp.color === "Rgb" ? 3 : 4) : 1;
-  const run = count * 512 - ((count * 512) % whole);
-  return Math.min(512, run - (universe - first) * 512);
+  const all = universes.length * 512;
+  return Math.min(512, all - (all % whole) - at * 512);
 }
 
 /** The universes with these channels at their new levels. Counts from 1, as the engine does. */
@@ -1246,10 +1247,18 @@ export function outputName(setUp: ProjectOutput | null | undefined): string {
   return adapterName(kind.DmxUsbPro.adapter);
 }
 
-/** The universes that an output sends: "universe 1", "universes 2 to 5". */
+const universesOf = (output: ProjectOutput): number[] => ("Kind" in output ? output.Kind : output.Attached).universes;
+
+/** The universes that an output sends: "universe 1", "universes 1, 3 to 5", "no universe". */
 export function outputUniverses(setUp: ProjectOutput): string {
-  const { first, count } = "Kind" in setUp ? setUp.Kind.universes : setUp.Attached.universes;
-  return count === 1 ? `universe ${first}` : `universes ${first} to ${first + count - 1}`;
+  const runs: [number, number][] = [];
+  for (const universe of universesOf(setUp)) {
+    const last = runs.at(-1);
+    if (last?.[1] === universe - 1) last[1] = universe;
+    else runs.push([universe, universe]);
+  }
+  const names = runs.map(([first, last]) => (first === last ? `${first}` : `${first} to ${last}`)).join(", ");
+  return names === "" ? "no universe" : `universe${universesOf(setUp).length === 1 ? "" : "s"} ${names}`;
 }
 
 /** The name of a DMX USB Pro adapter in the UI: "DMX USB Pro" for adapter 1, "DMX USB Pro 2" for adapter 2. */

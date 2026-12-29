@@ -15,7 +15,7 @@ use engine_core::{
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, rows_after_back, rows_after_go,
 };
-use rig::{ControlLines, FieldPlan, Part, PatchEffect, Whole};
+use rig::{ControlLines, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod opening;
@@ -134,7 +134,6 @@ pub struct Sender {
     commands: CommandQueue,
     project: Project,
     /// Explicit routes brought by attach_route. The project carries only their bounds.
-    routed: Arc<AttachedRoutes>,
     /// The fixtures, their lights and writers. Shared with readers as it is: a change
     /// makes a new one.
     patch: Arc<Patch>,
@@ -240,7 +239,6 @@ pub(crate) enum Brings {
     /// Take a live device from another output or universe, with the same frame size.
     Reuse {
         from: OutputNumber,
-        span: Span,
     },
     /// An accepted route change to the same adapter, in its new lane.
     Reroute(LaneDelivery, bool),
@@ -309,8 +307,6 @@ pub enum Begun {
 pub struct Base {
     reservations: [Option<Live>; PLAYS],
     project: Project,
-    pending: [Option<PriorOutput>; MAX_OUTPUTS],
-    routed: Arc<AttachedRoutes>,
     patch: Arc<Patch>,
     show: Arc<Show>,
     locked: bool,
@@ -323,94 +319,6 @@ pub struct Base {
     linked: Option<[u8; 32]>,
     /// The step that Undo takes back.
     step: Option<Arc<Step>>,
-}
-
-/// Only explicit attachments need a span list here. A run from `SetOutput` supplies its own span.
-#[derive(Clone, Default)]
-struct AttachedRoutes([Option<Arc<[Span]>>; MAX_OUTPUTS]);
-
-impl AttachedRoutes {
-    /// Refuse a route edit that moves or discards a byte belonging to a patched fixture.
-    fn check_edit(
-        &self,
-        patch: &Patch,
-        project: &Project,
-        output: OutputNumber,
-        after: &[Span],
-    ) -> Result<(), Refusal> {
-        let run;
-        let before = match project.output(output) {
-            Some(ProjectOutput::Kind { kind, universes }) => {
-                run = universes.span(outputs::limits(kind).whole);
-                std::slice::from_ref(&run)
-            }
-            Some(ProjectOutput::Attached { universes }) => {
-                run = universes.span(outputs::Limits::RAW.whole);
-                self.0
-                    .get(output.slot())
-                    .and_then(Option::as_deref)
-                    .unwrap_or(std::slice::from_ref(&run))
-            }
-            None => return Ok(()),
-        };
-        if before == after {
-            return Ok(());
-        }
-        let mut patched: Vec<_> = patch
-            .fixtures()
-            .into_iter()
-            .map(|fixture| {
-                let start = u32::from(fixture.universe - 1) * ADDRESSES as u32
-                    + u32::from(fixture.address - 1);
-                (start..start + u32::from(fixture.channels), fixture.fixture)
-            })
-            .collect();
-        // Patched fixtures do not overlap, so their ends are also in address order.
-        patched.sort_unstable_by_key(|(range, _)| range.start);
-        let mut next = after.iter().copied().peekable();
-        for mut old in before.iter().copied() {
-            while old.len > 0 {
-                // Walk the two streams in step, stopping at each span boundary.
-                let len = next.peek().map_or(old.len, |new| old.len.min(new.len));
-                if next.peek().is_none_or(|new| old.start != new.start) {
-                    let first = patched.partition_point(|(range, _)| range.end <= old.start);
-                    if let Some((range, fixture)) = patched.get(first)
-                        && range.start < old.start + len
-                    {
-                        return Err(Refusal::StreamsFixture { fixture: *fixture });
-                    }
-                }
-                old.start += len;
-                old.len -= len;
-                if let Some(new) = next.peek_mut() {
-                    new.start += len;
-                    new.len -= len;
-                    if new.len == 0 {
-                        next.next();
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// A patch added during an open must fit both the current and requested routes.
-    fn check_patch(&self, patch: &Patch, project: &Project) -> Result<(), Refusal> {
-        if let Some((_, reason)) = patch.unstreamed(project) {
-            return Err(reason);
-        }
-        for (number, kind, run) in project.sends() {
-            if let (Ok(output), Some(kind)) = (OutputNumber::try_from(number), kind) {
-                self.check_edit(
-                    patch,
-                    project,
-                    output,
-                    &[run.span(outputs::limits(kind).whole)],
-                )?;
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -449,7 +357,9 @@ impl ProjectView {
 
     /// Each output the engine opened, as the show file keeps it: while one switches,
     /// what it switches from ([`Project::kept_outputs`]).
-    pub fn kept_outputs(&self) -> impl Iterator<Item = (OutputNumber, OutputKind, Run, Rate)> {
+    pub fn kept_outputs(
+        &self,
+    ) -> impl Iterator<Item = (OutputNumber, OutputKind, UniverseSet, Rate)> {
         self.project.kept_outputs()
     }
 
@@ -510,7 +420,7 @@ enum Change {
     Open {
         output: OutputNumber,
         kind: OutputKind,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
     /// The raw channels of these sets, by universe counted from 0, take the hold.
@@ -805,69 +715,16 @@ impl<E: Into<Edit>> From<E> for Change {
     }
 }
 
-/// Keep the old stream in the patch checks until T9, including overlap with
-/// independent switches on other outputs. Project already checks both sides of
-/// a pending SetOutput. Explicit routes cannot guarantee a cross-universe stream.
-fn check_pending_patch(
-    patch: &Patch,
-    mut project: Project,
-    pending: &[Option<PriorOutput>; MAX_OUTPUTS],
-    routed: &AttachedRoutes,
-) -> Result<(), Refusal> {
-    routed.check_patch(patch, &project)?;
-    for (slot, old) in pending.iter().enumerate() {
-        let Some(old) = old else { continue };
-        let output = old.number;
-        let next = project.output(output);
-        project = old.restore(project);
-        match next {
-            Some(ProjectOutput::Kind { kind, universes }) => {
-                project = project
-                    .update(ProjectEvent::Client(Command::SetOutput {
-                        output,
-                        kind,
-                        universes: RunNumbers {
-                            first: universes.first(),
-                            count: universes.count(),
-                        },
-                        rate: None,
-                    }))?
-                    .0;
-            }
-            Some(ProjectOutput::Attached { .. }) | None => {
-                // a route attached now: the old run is no stream to count on either
-                if routed.0.get(slot).is_some_and(Option::is_some)
-                    && let Some(
-                        ProjectOutput::Kind { universes, .. }
-                        | ProjectOutput::Attached { universes },
-                    ) = project.output(output)
-                {
-                    project = project
-                        .update(ProjectEvent::Routed {
-                            output,
-                            bounds: universes,
-                        })?
-                        .0;
-                }
-            }
-        }
-    }
-    if pending.iter().any(Option::is_some) {
-        routed.check_patch(patch, &project)?;
-    }
-    Ok(())
-}
-
 /// The frame of `output` with the rig at rest in Blackout.
 fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box<[u8]>> {
-    let span = match project.output(output)? {
-        ProjectOutput::Kind { kind, universes } => universes.span(outputs::limits(kind).whole),
-        ProjectOutput::Attached { universes } => universes.span(outputs::Limits::RAW.whole),
+    let (limits, universes) = match project.output(output)? {
+        ProjectOutput::Kind { kind, universes } => (outputs::limits(kind), universes),
+        ProjectOutput::Attached { universes } => (outputs::Limits::RAW, universes),
     };
-    let mut dark = vec![0; span.len as usize].into_boxed_slice();
+    let mut dark = vec![0; limits.length(universes)].into_boxed_slice();
     for channel in patch.prepare().configured() {
-        if let Some(at) = channel.at.checked_sub(span.start)
-            && let Some(byte) = dark.get_mut(at as usize)
+        if let Some(at) = universes.place_of(channel.at as usize)
+            && let Some(byte) = dark.get_mut(at)
         {
             *byte = channel.rest_in_blackout();
         }
@@ -881,60 +738,31 @@ impl Base {
     /// is where `Patch` looks up its fixture. Nothing is queued until it is admitted.
     pub fn prepare(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
         let (project, effect) = self.project.update(ProjectEvent::Client(command))?;
-        // Check an output edit against the run it will actually install. The
-        // pending project stays conservative for other clients' patch edits.
-        let checked = match effect {
-            Some(
-                ProjectEffect::Open {
-                    output,
-                    kind,
-                    universes,
-                    rate,
-                }
-                | ProjectEffect::Restart {
-                    output,
-                    kind,
-                    universes,
-                    rate,
-                }
-                | ProjectEffect::Keep {
-                    output,
-                    kind,
-                    universes,
-                    rate,
-                },
-            ) => {
-                let limits = outputs::limits(kind);
-                limits.check(universes, Some(rate))?;
-                // the show file keeps the outputs in their own room: a patch and cue stacks
-                // that leave it the room (`fits_cues`) leave room for every output
-                self.patch.fits_cues(self.show.rows())?;
-                self.routed.check_edit(
-                    &self.patch,
-                    &self.project,
-                    output,
-                    &[universes.span(limits.whole)],
-                )?;
-                Some(project.update(ProjectEvent::Opened { output, kind })?.0)
+        if let Some(
+            ProjectEffect::Open {
+                kind,
+                universes,
+                rate,
+                ..
             }
-            Some(ProjectEffect::Send(EngineCommand::RemoveOutput { .. })) => Some(project),
-            Some(
-                ProjectEffect::Send(_)
-                | ProjectEffect::GroupMaster { .. }
-                | ProjectEffect::Lock { .. }
-                | ProjectEffect::RecordOption { .. }
-                | ProjectEffect::Blackout { .. }
-                | ProjectEffect::BlackoutLost
-                | ProjectEffect::Show(_)
-                | ProjectEffect::Undo
-                | ProjectEffect::Patch(_)
-                | ProjectEffect::Channels { .. }
-                | ProjectEffect::Release { .. },
-            )
-            | None => None,
-        };
-        if let Some((fixture, _)) = checked.and_then(|p| self.patch.unstreamed(&p)) {
-            return Err(Refusal::StreamsFixture { fixture });
+            | ProjectEffect::Restart {
+                kind,
+                universes,
+                rate,
+                ..
+            }
+            | ProjectEffect::Keep {
+                kind,
+                universes,
+                rate,
+                ..
+            },
+        ) = effect
+        {
+            outputs::limits(kind).check(universes, Some(rate))?;
+            // the show file keeps the outputs in their own room: a patch and cue stacks
+            // that leave it the room (`fits_cues`) leave room for every output
+            self.patch.fits_cues(self.show.rows())?;
         }
         let change = match effect {
             None => Change::Nothing,
@@ -994,11 +822,7 @@ impl Base {
                 let (patch, mut effects) =
                     self.patch
                         .update_with_cues(command, library, self.show.rows())?;
-                // and a change of the patch that would make one is refused
-                if let Some(patch) = &patch {
-                    check_pending_patch(patch, project, &self.pending, &self.routed)?;
-                }
-                // as is one that would leave a saved cue stack naming nothing. Remove fixture
+                // A change is refused that would leave a saved cue stack naming nothing. Remove fixture
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
                 // values of the fixture to its new lights (A 227).
@@ -1112,8 +936,8 @@ impl Base {
     /// the same device with at least as many universes: the device stays lit.
     fn dark_frame(&self, output: OutputNumber) -> Option<Box<[u8]>> {
         if let ProjectOutput::Kind { kind, universes } = self.project.output(output)?
-            && self.project.kept_outputs().any(|(other, sends, run, _)| {
-                other != output && sends.same_device(kind) && run.count() >= universes.count()
+            && self.project.kept_outputs().any(|(other, sends, more, _)| {
+                other != output && sends.same_device(kind) && more.count() >= universes.count()
             })
         {
             return None;
@@ -1939,12 +1763,7 @@ impl Sender {
             lane_pause: None,
             commands: CommandQueue::new(commands, universes),
             project: Project::new(universes),
-            routed: Arc::default(),
-            patch: Arc::new(Patch::new(
-                universes,
-                LIGHTS,
-                Whole(|kind| outputs::limits(kind).whole),
-            )),
+            patch: Arc::new(Patch::new(universes, LIGHTS)),
             show,
             steps: Steps::default(),
             recorded: None,
@@ -2444,8 +2263,6 @@ impl Sender {
         Base {
             reservations: self.plays.clone(),
             project: self.project,
-            pending: self.pending_outputs(),
-            routed: Arc::clone(&self.routed),
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
             locked: self.commands.desk().locked,
@@ -2476,7 +2293,6 @@ impl Sender {
         // An abandoned opening undoes its edit: a base from before that is stale.
         self.take_back_abandoned();
         if !(base.project == self.project
-            && Arc::ptr_eq(&base.routed, &self.routed)
             && Arc::ptr_eq(&base.patch, &self.patch)
             && Arc::ptr_eq(&base.show, &self.show))
         {
@@ -2570,7 +2386,6 @@ impl Sender {
                     lane.set_last_frame(None);
                 }
                 pushed?;
-                self.set_attached_route(output, None);
                 Begun::Queued
             }
             Change::Open {
@@ -2589,12 +2404,7 @@ impl Sender {
                 {
                     self.check_handoff(output)?;
                 }
-                // prepare checked the run against the kind's limits already
-                let route = Route::of_run(universes, outputs::limits(kind)).map_err(|_| {
-                    Refusal::TooManyUniverses {
-                        most: outputs::limits(kind).universes,
-                    }
-                })?;
+                let route = Route::new(universes, outputs::limits(kind));
                 let source = if project.restarting(output) {
                     if outputs::exclusive(kind) {
                         DeviceSource::Exclusive
@@ -4816,7 +4626,6 @@ impl Sender {
                 }))
             });
         let event = if sent.is_ok() {
-            self.set_attached_route(output, None);
             ProjectEvent::Opened { output, kind }
         } else {
             if let Some(old) = previous {
@@ -4847,74 +4656,19 @@ impl Sender {
         }
     }
 
-    /// Attaches a test device which takes every channel in the wire run. Tests only:
+    /// Attaches a test device which takes every channel of its universes. Tests only:
     /// the product opens every device from the project (`publish_output`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn attach(
         &mut self,
         output: OutputNumber,
         device: Box<dyn Device>,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
-    ) -> Result<(), Refusal> {
-        let route = Route::of_run(universes, outputs::Limits::RAW).map_err(|_| REFUSED_ROUTE)?;
-        self.attach_device(
-            output,
-            device,
-            route,
-            rate,
-            ProjectEvent::Attached { output, universes },
-        )
-    }
-
-    /// Attaches a device with its validated route. The project shows the route bounds.
-    /// Tests only, as [`Engine::attach`].
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn attach_route(
-        &mut self,
-        output: OutputNumber,
-        device: Box<dyn Device>,
-        route: Route,
-        rate: Rate,
-    ) -> Result<(), Refusal> {
-        device
-            .limits()
-            .route(route.spans())
-            .map_err(|_| REFUSED_ROUTE)?;
-        let bounds = route.bounds();
-        self.attach_device(
-            output,
-            device,
-            route,
-            rate,
-            ProjectEvent::Routed { output, bounds },
-        )
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    fn attach_device(
-        &mut self,
-        output: OutputNumber,
-        device: Box<dyn Device>,
-        route: Route,
-        rate: Rate,
-        event: ProjectEvent,
     ) -> Result<(), Refusal> {
         self.check_handoff(output)?;
-        let universes = route.bounds();
-        RunNumbers {
-            first: universes.first(),
-            count: universes.count(),
-        }
-        .check(self.universes)?;
-        let (project, _) = self.project.update(event)?;
-        self.routed
-            .check_edit(&self.patch, &self.project, output, route.spans())?;
-        if let Some((fixture, _)) = self.patch.unstreamed(&project) {
-            return Err(Refusal::StreamsFixture { fixture });
-        }
-        let explicit =
-            matches!(event, ProjectEvent::Routed { .. }).then(|| Arc::from(route.spans()));
+        let route = Route::new(universes.check(self.universes)?, outputs::Limits::RAW);
+        let (project, _) = (self.project).update(ProjectEvent::Attached { output, universes })?;
         let previous = self.lanes.get(output.slot()).cloned().flatten();
         if let Some(old) = &previous
             && old.cutover().apply(CutoverEvent::Begin) != CutoverEffect::Open
@@ -4966,20 +4720,9 @@ impl Sender {
             previous.publish();
             previous.finish_handoff(&next, lane::OldDevice::Retired);
         }
-        self.set_attached_route(output, explicit);
         self.project = project;
         Ok(())
     }
-
-    fn set_attached_route(&mut self, output: OutputNumber, spans: Option<Arc<[Span]>>) {
-        let current = self.routed.0.get(output.slot()).and_then(Option::as_deref);
-        if current != spans.as_deref()
-            && let Some(slot) = Arc::make_mut(&mut self.routed).0.get_mut(output.slot())
-        {
-            *slot = spans;
-        }
-    }
-
     /// The project with each route as of its last visible switch.
     pub fn project(&self) -> Project {
         let mut project = self.project;
@@ -4991,17 +4734,6 @@ impl Sender {
             }
         }
         project
-    }
-
-    fn pending_outputs(&self) -> [Option<PriorOutput>; MAX_OUTPUTS] {
-        std::array::from_fn(|slot| {
-            let prior = self.previous_outputs.get(slot).copied().flatten()?;
-            self.lanes
-                .get(slot)?
-                .as_ref()?
-                .waits_to_serve()
-                .then_some(prior)
-        })
     }
 
     /// Capture the descriptors that can be visible in a snapshot of this revision.

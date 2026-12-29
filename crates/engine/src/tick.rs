@@ -1525,11 +1525,14 @@ impl Ticker {
                 let _ = self.retired.push(Retired::Probe(probe));
                 return;
             }
-            Brings::Reuse { from, span } => {
-                if let EngineCommand::Attach { output, .. } = command {
+            Brings::Reuse { from } => {
+                if let EngineCommand::Attach {
+                    output, universes, ..
+                } = command
+                {
                     self.devices.swap(from.slot(), output.slot());
                     if let Some(Some(lane)) = self.devices.get_mut(output.slot()) {
-                        lane.move_run(span);
+                        lane.reuse(universes);
                     }
                     self.start_wait(output);
                     self.carried.attached(output.slot(), true);

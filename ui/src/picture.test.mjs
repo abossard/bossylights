@@ -12,7 +12,7 @@ const lostInput = { devices: ["Mixer"], chosen: "BlackHole 2ch", state: "Lost" }
 const link = { latency: null, work: null, refused: 0 };
 // 1 FX runs, at place 1 of 8.
 const fx = [summary, ...Array(7).fill(null)];
-const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 1, count: 1 } } }, null] };
+const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: [1] } }, null] };
 const move = { shape: "Line2", width: 60, height: 40, turn: 0, spread: 100 };
 const movement = { group: "Back", kind: { Move: move }, speed: 200, size: 50 };
 const script = { file: "steps.js", colours: [{ red: 100, green: 0, blue: 0 }], settings: { orientation: "Vertical" }, turn: "Quarter", mirror: { horizontal: true, vertical: false, blend: "Max" }, on_beat: { effect: "Invert", selection: "Walk", along: "Rows" }, white: "Rgbw" };
@@ -236,7 +236,7 @@ for (const [reply, message] of saveReplies) {
 }
 
 // An output in plain words: where it sends, its state, and the rate while it runs. Written by hand (owner, #266).
-const run = { first: 1, count: 1 };
+const run = [1];
 const counters = { accepted: 9, dropped: 1, failed: 2, off_beat: 3 };
 const usb = (adapter) => ({ Kind: { kind: { DmxUsbPro: { adapter } }, universes: run } });
 const ddpTo = (address) => ({ Kind: { kind: { Ddp: { address, color: "Rgb" } }, universes: run } });
@@ -290,17 +290,18 @@ const lit = [
 for (const [what, frame, channels] of lit) test(`lit channels: ${what}`, () => assert.deepEqual(litChannels(frame), channels));
 
 // A DDP output sends whole pixels of its run, a DMX USB Pro or a test device all 512 channels (DP5.1, FR5.1).
-const sends = (kind, first, count) => ({ Kind: { kind, universes: { first, count } } });
+const sends = (kind, ...universes) => ({ Kind: { kind, universes } });
 const rgb = { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } };
 // Each entry is [what, outputs, universes in the frame, the channels sent in each universe].
 const sent = [
-  ["DDP RGB, one universe: 170 pixels", [sends(rgb, 1, 1)], 1, [510]],
+  ["DDP RGB, one universe: 170 pixels", [sends(rgb, 1)], 1, [510]],
   ["DDP RGB, a run of 2 universes: 341 pixels", [sends(rgb, 1, 2)], 2, [512, 511]],
-  ["DDP RGBW", [sends({ Ddp: { address: "127.0.0.1:4048", color: "Rgbw" } }, 1, 1)], 1, [512]],
-  ["DMX USB Pro", [sends({ DmxUsbPro: { adapter: 1 } }, 1, 1)], 1, [512]],
-  ["a test device", [{ Attached: { universes: { first: 1, count: 1 } } }], 1, [512]],
-  ["a universe that no output covers", [sends(rgb, 2, 1)], 2, [0, 510]],
-  ["two outputs over one universe: the larger", [null, sends(rgb, 1, 1), sends({ DmxUsbPro: { adapter: 1 } }, 1, 1)], 1, [512]],
+  ["DDP RGB, universes 1 and 3: 341 pixels", [sends(rgb, 1, 3)], 3, [512, 0, 511]],
+  ["DDP RGBW", [sends({ Ddp: { address: "127.0.0.1:4048", color: "Rgbw" } }, 1)], 1, [512]],
+  ["DMX USB Pro", [sends({ DmxUsbPro: { adapter: 1 } }, 1)], 1, [512]],
+  ["a test device", [{ Attached: { universes: [1] } }], 1, [512]],
+  ["a universe that no output covers", [sends(rgb, 2)], 2, [0, 510]],
+  ["two outputs over one universe: the larger", [null, sends(rgb, 1), sends({ DmxUsbPro: { adapter: 1 } }, 1)], 1, [512]],
   ["no outputs", [], 2, [0, 0]],
 ];
 for (const [what, outputs, universes, channels] of sent) test(`sent channels: ${what}`, () => assert.deepEqual(sentChannels(outputs, universes), channels));

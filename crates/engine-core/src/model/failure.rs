@@ -91,27 +91,10 @@ pub enum Refusal {
     },
     /// The fixture has no mode of that name.
     NoSuchMode,
-    /// The mode's `channels` run past the engine's last universe from there.
+    /// The fixture's `channels` run past the engine's last universe from there, or past the end
+    /// of the universe: only a fixture with pixels goes on in the next one.
     PastTheEnd {
         channels: u16,
-    },
-    /// The fixture would run over universes `first` to `last`, and no output streams
-    /// them all as one run.
-    NotStreamed {
-        first: u16,
-        last: u16,
-    },
-    /// Output `output` streams the fixture's channel at `universe`, `address` and never
-    /// sends it: its run ends in channels that make no whole unit (a pixel, for some kinds).
-    NotSent {
-        output: u8,
-        universe: u16,
-        address: u16,
-    },
-    /// Then fixture `fixture` would lose a channel: no output would stream every universe
-    /// it runs over, or an output would stream one of its channels and never send it.
-    StreamsFixture {
-        fixture: u16,
     },
     /// The fixture would be on a channel of fixture `fixture`: no two fixtures share one.
     Overlaps {

@@ -95,7 +95,7 @@
 //!     }
 //!   },
 //!   "outputs": [
-//!     {"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}
+//!     {"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}
 //!   ]
 //! }
 //! ```
@@ -177,10 +177,10 @@ use engine_core::{
     Command, Control, Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions,
     GROUP_MASTERS, Grid, GridCell, Home, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members,
     MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position,
-    PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, RunNumbers, SavedCue, SavedTiming,
-    SelectedGrid, SongScope, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
-    TimeUnit, Unopened,
+    PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, SavedCue, SavedTiming, SelectedGrid,
+    SongScope, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
+    StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, UniverseSet,
+    Unopened,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -439,7 +439,7 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
 pub const CUES_ROOM: usize = CUES * (ROW_MOST + 6) + BESIDE_ROWS_ROOM;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
-pub const OUTPUT_MOST: usize = 128;
+pub const OUTPUT_MOST: usize = 320;
 
 /// The space guaranteed for the outputs: each output number with the longest line, and
 /// the separators. So a change of the outputs never takes the file over its most bytes.
@@ -1595,7 +1595,7 @@ pub struct SavedOutput {
     pub id: OutputNumber,
     pub kind: OutputKind,
     pub rate: Rate,
-    pub universes: RunNumbers,
+    pub universes: UniverseSet,
 }
 
 impl SavedOutput {
@@ -1615,13 +1615,7 @@ struct OutputRow<'a> {
     id: usize,
     kind: &'a OutputKind,
     rate: Rate,
-    universes: Universes,
-}
-
-#[derive(Serialize)]
-struct Universes {
-    first: u16,
-    count: u16,
+    universes: UniverseSet,
 }
 
 impl<'a> OutputRow<'a> {
@@ -1630,10 +1624,7 @@ impl<'a> OutputRow<'a> {
             id: output.id.slot() + 1,
             kind: &output.kind,
             rate: output.rate,
-            universes: Universes {
-                first: output.universes.first,
-                count: output.universes.count,
-            },
+            universes: output.universes,
         }
     }
 }

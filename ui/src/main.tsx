@@ -49,12 +49,12 @@ type Cell = { sent: Sent; frame: number };
 
 /** The DMX values that one output sent: in words, and one hidden mark for each channel that is not at 0. */
 function OutputDebug(props: { output: number; sent: Sent | undefined }) {
-  const first = () => props.sent?.first ?? 1;
+  const universes = () => props.sent?.universes ?? [];
   const bytes = () => props.sent?.bytes ?? [];
   return (
     <span data-testid={`debug-${props.output}`}>
-      {sentText(first(), bytes())}
-      <For each={sentLevels(first(), bytes())}>{({ universe, address, value }) => <span data-channel={`${universe}/${address}`} data-value={value} aria-hidden="true" />}</For>
+      {sentText(universes(), bytes())}
+      <For each={sentLevels(universes(), bytes())}>{({ universe, address, value }) => <span data-channel={`${universe}/${address}`} data-value={value} aria-hidden="true" />}</For>
     </span>
   );
 }
@@ -156,11 +156,11 @@ const IP_EXAMPLE = "for example 192.168.1.50:4048";
 const ipAddressFault = (text: string): string | undefined => (isIpAddress(text.trim()) ? undefined : `Type the IP address, ${IP_EXAMPLE}`);
 
 /** Why a text is not a number of universes: a whole number from 1. */
-const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number of universes from 1");
+const countFault = (text: string): string | undefined => (/^[1-9]\d?$/.test(text.trim()) ? undefined : "Type a number of universes from 1");
 
 /**
  * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number, which the engine finds (A 2).
- * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. RGB can lose the last channels of its last universe: the desk refuses it when a fixture uses one of them. A DMX USB Pro sends 1 universe (A 6).
+ * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
  * A new state of a device moves no control: the choices are in a line that scrolls to the side and takes its width from the row, Add output comes before the fields, and the fields that only DDP has keep their room.
@@ -194,9 +194,9 @@ function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
     if (usb === 0 && !count()) return props.say("Type the number of universes");
     props.say("");
     const kind: OutputKind = usb === 0 ? { Ddp: { address: address().trim(), color: colour() } } : { DmxUsbPro: { adapter: usb } };
-    const universes = { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 };
+    const universes = Array.from({ length: usb === 0 ? Number(count()) : 1 }, (_, at) => Number(universe()) + at);
     const reply = await props.engine.command({ AddOutput: { kind, universes } });
-    props.say(commandError(reply, "output", { picture: props.engine.picture(), output: { Kind: { kind, universes } } }) ?? "");
+    props.say(commandError(reply, "output", { picture: props.engine.picture() }) ?? "");
   };
   return (
     <Row>

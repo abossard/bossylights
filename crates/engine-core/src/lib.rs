@@ -98,10 +98,7 @@ pub use model_song_show::{
     TakeEdit,
 };
 pub use model_text::Text;
-pub use output::{
-    Counters, OFF_BEAT, Output, ROUTE_MOST, RouteFault, Run, RunNumbers, SPANS_MOST, Span, bounds,
-    gather, route_length,
-};
+pub use output::{Counters, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
     ColourPalette, DimmerCurve, FixtureOption, FixtureOptions, Grid, GridCell, GroupMaster,
     Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members, NameChange, PaletteKind,
@@ -230,11 +227,16 @@ impl State {
         self.outputs.get(output.slot()).copied().flatten()
     }
 
-    /// A reroute schedule for `output`, with a fresh run and preserved adapter state.
-    pub fn rerouted_output(&self, output: OutputNumber, run: Run, rate: Rate) -> Option<Output> {
+    /// A reroute schedule for `output`, with fresh universes and preserved adapter state.
+    pub fn rerouted_output(
+        &self,
+        output: OutputNumber,
+        universes: UniverseSet,
+        rate: Rate,
+    ) -> Option<Output> {
         Some(
             self.attached_output(output)?
-                .rerouted(run, rate, self.first_due(rate)),
+                .rerouted(universes, rate, self.first_due(rate)),
         )
     }
 
@@ -694,14 +696,16 @@ pub enum Command {
     SetOutput {
         output: OutputNumber,
         kind: OutputKind,
-        universes: RunNumbers,
+        #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+        universes: UniverseSet,
         rate: Option<Rate>,
     },
     /// Add an output at the first free number, with the default rate of its kind. Refused with
     /// `NoSuchOutput` when each number has an output.
     AddOutput {
         kind: OutputKind,
-        universes: RunNumbers,
+        #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+        universes: UniverseSet,
     },
     /// Remove an output. Nothing happens if there is none.
     RemoveOutput { output: OutputNumber },
@@ -1650,10 +1654,10 @@ pub enum EngineCommand {
         option: RecordOption,
     },
     /// An opened device takes the place of `output`, or the device there stays and only
-    /// its run and rate change. Its counters start at zero.
+    /// its universes and rate change. Its counters start at zero.
     Attach {
         output: OutputNumber,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
     RemoveOutput {

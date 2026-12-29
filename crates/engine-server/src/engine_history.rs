@@ -5,7 +5,7 @@
 use cue_stacks::Show;
 use engine_core::record::{Part, Record, What};
 use engine_core::{
-    ADDRESSES, ControlSet, CueFx, Member, Project, RunNumbers, SavedCue, StackTimeUnit, TimeUnit,
+    ADDRESSES, ControlSet, CueFx, Member, Project, SavedCue, StackTimeUnit, TimeUnit,
 };
 use projection::{
     Answer, CueStack, Fixture, Graph, Output, Projection, Question, RuleError, Rules, Worked,
@@ -108,12 +108,9 @@ impl Shown {
             let fixtures = self.show.patch.fixtures();
             Arc::new(Graph::new(&projection::Show {
                 outputs: outputs
-                    .map(|(number, _, run, rate)| Output {
+                    .map(|(number, _, universes, rate)| Output {
                         number,
-                        universes: RunNumbers {
-                            first: run.first(),
-                            count: run.count(),
-                        },
+                        universes,
                         rate,
                     })
                     .collect(),

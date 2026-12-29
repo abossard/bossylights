@@ -10,7 +10,7 @@
 
 use crate::Picture;
 use engine::Sends;
-use engine_core::{ADDRESSES, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
+use engine_core::{MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
 use projection::check::{Check, Event, Expects, Fact, Seen, Turn};
 use rig::LitFixture;
 use std::collections::BTreeMap;
@@ -109,11 +109,7 @@ fn place_of(picture: &Picture, at: u32) -> Option<(Named, usize)> {
         let ProjectOutput::Kind { universes, .. } = picture.project.output(output.number)? else {
             return None;
         };
-        let first = usize::from(universes.first().checked_sub(1)?) * ADDRESSES;
-        let count = usize::from(universes.count()) * ADDRESSES;
-        (first..first + count)
-            .contains(&at)
-            .then(|| (output, at - first))
+        Some((output, universes.place_of(at)?))
     })
 }
 
@@ -142,7 +138,7 @@ pub(crate) fn rig(picture: &Picture) -> BTreeMap<String, String> {
         let ProjectOutput::Kind { universes, .. } = picture.project.output(output.number)? else {
             return None;
         };
-        let way = format!("universe {}, {}", universes.first(), universes.count());
+        let way = format!("universes {:?}", universes.iter().collect::<Vec<_>>());
         Some((output.name(), way))
     });
     devices.chain(lights).collect()

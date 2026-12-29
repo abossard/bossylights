@@ -2860,7 +2860,7 @@ async fn answer(
             quantity,
         } => {
             let now = api.newest().await;
-            let at = (now.patch).next_place(&now.project, after, channels.into(), quantity);
+            let at = (now.patch).next_place(after, channels.into(), quantity);
             json(&Reply::NextPlace { at })
         }
         Later::Sent { output } => {
@@ -2974,7 +2974,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the
-/// first universe of its run. A test device that the engine did not open has none.
+/// first of its universes. A test device that the engine did not open has none.
 fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String> {
     let Some(ProjectOutput::Kind { kind, universes }) = project.output(output) else {
         return json(&Reply::Refused {
@@ -2984,7 +2984,7 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
     let bytes = sends.last(kind).unwrap_or_default();
     json(&Reply::Sent {
         output: u8::try_from(output.slot() + 1).unwrap_or(u8::MAX),
-        first: universes.first(),
+        universes,
         bytes: &bytes,
     })
 }

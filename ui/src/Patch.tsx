@@ -164,10 +164,10 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
   const controls = createControls(props.engine, () => props.fixture);
   /** No reply from before: a home value goes to a channel by its number, and another mode can have another channel there. */
   const reply = () => (controls.loading ? undefined : controls());
-  const send = async (command: Command, channels = 0) => {
+  const send = async (command: Command) => {
     props.refused("");
     const reply = await props.engine.command(command);
-    props.refused(commandError(reply, "patch", { picture: props.engine.picture(), channels }) ?? "");
+    props.refused(commandError(reply, "patch", { picture: props.engine.picture() }) ?? "");
   };
   const modes = createModes(props.engine, () => props.fixture);
   /** The modes of the fixture type, or only the mode in use while they are not known. */
@@ -175,12 +175,12 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     const all = modes() ?? [];
     return all.length > 0 ? all.map(({ name, channels }) => ({ name, sub: channelCount(channels.length) })) : [{ name: props.fixture.mode, sub: channelCount(props.fixture.channels) }];
   });
-  /** Changes the fixture to the mode `mode` of a type with the modes `of`. */
-  const change = ({ maker, model, mode }: FixtureType & { mode: string }, of: LibraryMode[] | undefined) =>
-    void send({ ChangeType: { fixture: props.fixture.fixture, maker, model, mode } }, of?.find(({ name }) => name === mode)?.channels.length);
+  /** Changes the fixture to the mode `mode`. */
+  const change = ({ maker, model, mode }: FixtureType & { mode: string }) =>
+    void send({ ChangeType: { fixture: props.fixture.fixture, maker, model, mode } });
   const setMode = (mode: string) => {
     const { maker, model } = props.fixture;
-    if (mode !== props.fixture.mode) change({ maker, model, mode }, modes());
+    if (mode !== props.fixture.mode) change({ maker, model, mode });
   };
   const newModes = createModes(props.engine, () => props.type);
   /** The attributes that the fixture takes a value of and the selected type does not. */
@@ -199,7 +199,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
         <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
         <Picker kind="cards" label="Mode" options={choices()} picked={props.fixture.mode} {...offWith(modes()?.length === 0 ? "This fixture type is not in the library" : undefined)} onPick={setMode} />
       </Row>
-      <Confirm label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type, newModes())} />
+      <Confirm label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type)} />
       <Row>
         <Button kind="toggle" label="Exclude from Grand Master" state={props.fixture.options.exclude_grand_master ? "on" : "off"} onPress={() => set({ ExcludeGrandMaster: !props.fixture.options.exclude_grand_master })} />
         <Button kind="toggle" label="Exclude from Blackout" state={props.fixture.options.exclude_blackout ? "on" : "off"} onPress={() => set({ ExcludeBlackout: !props.fixture.options.exclude_blackout })} />
@@ -306,7 +306,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     const at = { universe: Number(universe()), address: Number(address()) };
     const many = Number(quantity());
     const reply = await props.engine.command(patching(at, many));
-    if (typeof reply !== "object" || !("Patched" in reply)) return setReason(commandError(reply, "patch", { picture: props.engine.picture(), channels }) ?? "");
+    if (typeof reply !== "object" || !("Patched" in reply)) return setReason(commandError(reply, "patch", { picture: props.engine.picture() }) ?? "");
     const next = await props.engine.nextPlace(at, channels, many);
     if (typeof next === "object" && "NextPlace" in next && next.NextPlace.at) aim(next.NextPlace.at);
   };
@@ -327,7 +327,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     if (!address()) return setReason("Type the address");
     setReason("");
     const reply = await props.engine.command({ Move: { fixture: fixture.fixture, at: { universe: Number(universe()), address: Number(address()) } } });
-    setReason(commandError(reply, "patch", { picture: props.engine.picture(), channels: fixture.channels }) ?? "");
+    setReason(commandError(reply, "patch", { picture: props.engine.picture() }) ?? "");
   };
   const usesOfSelected = () => {
     const picture = props.engine.picture();

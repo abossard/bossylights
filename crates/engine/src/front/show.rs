@@ -6,14 +6,13 @@ use super::*;
 
 impl Sender {
     /// Checks a show before any device of it opens: each of `outputs` (`SetOutput`) as
-    /// the project and its kind take it, settled as if open, then `patch` against them. A
-    /// calculation: the front does not change.
-    pub fn check_show(&self, outputs: &[Command], patch: &Patch) -> Result<(), Refusal> {
+    /// the project and its kind take it, settled as if open. A calculation: the front does
+    /// not change.
+    pub fn check_show(&self, outputs: &[Command]) -> Result<(), Refusal> {
         if !self.as_it_starts() {
             return Err(Refusal::Stale);
         }
-        let project = configured(self.project, outputs)?;
-        check_pending_patch(patch, project, &self.pending_outputs(), &self.routed)
+        configured(self.project, outputs).map(drop)
     }
 
     /// Takes the devices of a show's outputs (`opened`, each begun as `SetOutput`), its
@@ -92,9 +91,6 @@ impl Sender {
         match pushed {
             Ok((project, show)) => {
                 self.project = project;
-                for output in numbers {
-                    self.set_attached_route(output, None);
-                }
                 self.patch = Arc::new(patch);
                 self.show.set(Arc::new(show));
                 self.steps.clear();
@@ -144,7 +140,6 @@ impl Sender {
                 })?
                 .0;
         }
-        check_pending_patch(patch, project, &self.pending_outputs(), &self.routed)?;
         Ok((project, show.rebind(patch)?))
     }
 }
@@ -308,7 +303,6 @@ impl ShowBase {
         group_masters: [u8; GROUP_MASTERS],
     ) -> Result<Replacement, Refusal> {
         let project = configured(Project::new(self.universes), outputs)?;
-        AttachedRoutes::default().check_patch(&patch, &project)?;
         let show = show.rebind(&patch)?;
         let mut commands = vec![
             (EngineCommand::ReleaseAll, Brings::Nothing),
@@ -344,7 +338,7 @@ impl ShowBase {
                 let from = OutputNumber::from_slot(slot)?;
                 outputs::same_destination(kind, was).then_some((from, route))
             });
-            let Some((from, (origin, was, run, old_rate))) = source else {
+            let Some((from, (origin, was, sent, old_rate))) = source else {
                 fresh.push((attach, kind, universes));
                 continue;
             };
@@ -353,23 +347,21 @@ impl ShowBase {
             if let Some(used) = unused.get_mut(output.slot()) {
                 *used = None;
             }
-            if kind == was && run.count() == universes.count() {
-                let span = universes.span(outputs::limits(kind).whole);
-                commands.push((attach, Brings::Reuse { from, span }));
+            if kind == was && sent.count() == universes.count() {
+                commands.push((attach, Brings::Reuse { from }));
                 continue;
             }
             // A reroute drains the previous lane at the target output. If it moved,
             // bring its old route there first, in the same chunk as the switch.
             with_history = with_history.with_previous_output(output, &self.project, origin);
             if origin != output {
-                let span = run.span(outputs::limits(was).whole);
                 commands.push((
                     EngineCommand::Attach {
                         output,
-                        universes: run,
+                        universes: sent,
                         rate: old_rate,
                     },
-                    Brings::Reuse { from, span },
+                    Brings::Reuse { from },
                 ));
             }
             let previous = self
@@ -396,7 +388,7 @@ impl ShowBase {
             commands.push((attach, Brings::Reroute(lane, old.reused())));
         }
         // A move can leave an empty slot with an old schedule, or a device in a
-        // slot that used to be empty. Remove either if the new project has no run.
+        // slot that used to be empty. Remove either if the new project has no output there.
         for (slot, old) in self.lanes.iter().enumerate() {
             if let Some(output) = OutputNumber::from_slot(slot)
                 && (old.is_some() || self.project.output(output).is_some())
@@ -405,8 +397,8 @@ impl ShowBase {
                 commands.push((EngineCommand::RemoveOutput { output }, Brings::Nothing));
             }
         }
-        for (attach, kind, run) in fresh {
-            let lane = self.open_lane(kind, run, None)?;
+        for (attach, kind, universes) in fresh {
+            let lane = self.open_lane(kind, universes, None)?;
             commands.push((attach, Brings::Device(lane)));
         }
         Ok(Replacement {
@@ -422,13 +414,10 @@ impl ShowBase {
     fn open_lane(
         &self,
         kind: OutputKind,
-        run: Run,
+        universes: UniverseSet,
         transfer: Option<(&lane::Control, lane::OldDevice)>,
     ) -> Result<LaneDelivery, Refusal> {
-        let limits = outputs::limits(kind);
-        let route = Route::of_run(run, limits).map_err(|_| Refusal::TooManyUniverses {
-            most: limits.universes,
-        })?;
+        let route = Route::new(universes, outputs::limits(kind));
         let device = if transfer.is_some_and(|(_, old)| old.reused()) {
             None
         } else {
@@ -539,7 +528,6 @@ impl Sender {
         self.steps.clear();
         self.recorded = None;
         self.project = next.project;
-        self.routed = Arc::default();
         self.patch = Arc::new(next.patch);
         self.show.set(Arc::new(next.show));
         Ok(ShowHandoff(handoffs))

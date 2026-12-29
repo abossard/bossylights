@@ -68,7 +68,7 @@ pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
     Axis, Cells, ChannelUse, FxLayer, Given, GroupHold, GroupProperties, LayerLight, LayerLights,
     Limit, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed, Swing, Unplaced,
-    Whole, properties_in,
+    properties_in,
 };
 pub use table::{FieldPlan, Targets, Words};
 

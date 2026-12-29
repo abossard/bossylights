@@ -1,31 +1,18 @@
 // The words of the desk for each refusal of the engine: one table. A new reason of the engine does not compile until it has a line here.
-import { type ChannelNumbers, LIMITS, type ProjectOutput, type Refusal, type Reply } from "./engine-api";
-import { CHANNELS, flat, type Picture, sentChannels } from "./picture";
+import { LIMITS, type Refusal, type Reply } from "./engine-api";
+import type { Picture } from "./picture";
 
 type NamesOf<R> = R extends string ? R : keyof R;
 type ReasonName = NamesOf<Refusal>;
 type DetailOf<N extends ReasonName> = Refusal extends infer R ? (R extends { [K in N]: infer D } ? D : never) : never;
 
-/** What the words name beside the reason: the picture, the size of the fixture, the output or the cue stacks of the request. */
+/** What the words name beside the reason: the picture or the cue stacks of the request. */
 export interface About {
   picture?: Picture | undefined;
-  channels?: number;
-  output?: ProjectOutput;
   removed?: number[];
 }
 /** A sentence, or one with the details of the reason. No sentence: the words of the reason alone. */
 type Words<N extends ReasonName> = string | ((detail: DetailOf<N>, about: About) => string | undefined);
-
-/** The channels of its last universe that `output` does not send, because they make no whole pixel. RGBW sends each channel. */
-const unsent = (output: ProjectOutput): ChannelNumbers[] => {
-  const { first, count } = "Kind" in output ? output.Kind.universes : output.Attached.universes;
-  const universe = first + count - 1;
-  const sent = sentChannels([output], universe)[universe - 1] ?? CHANNELS;
-  return Array.from({ length: CHANNELS - sent }, (_, at) => ({ universe, address: sent + at + 1 }));
-};
-
-/** The names of channels, for example "6/511 and 6/512". */
-const channelNames = (channels: ChannelNumbers[]): string => channels.map(({ universe, address }) => `${universe}/${address}`).join(" and ");
 
 const fixtureOf = ({ picture }: About, number: number) => picture?.patch.find(({ fixture }) => fixture === number);
 const otherAddress = (_: unknown, { picture }: About) => `The desk has ${picture?.universes.length ?? 0} universes. Select another address.`;
@@ -104,14 +91,11 @@ export const WORDS = {
   NoSuchUniverse: null,
   NotInGroup: null,
   NotPatched: null,
-  NotSent: null,
-  NotStreamed: null,
   Opening: null,
   OutsideTravel: null,
   Overlaps: null,
   PastTheEnd: null,
   ShowFileFull: null,
-  StreamsFixture: null,
   TickFailed: null,
   TooFast: null,
   TooManyEdits: null,
@@ -134,31 +118,16 @@ export const AT = {
   song: { NotACommand: WORDS.Stale },
   output: {
     NoSuchOutput: "Each output number is in use",
-    StreamsFixture: ({ fixture }, about) => {
-      const its = fixtureOf(about, fixture);
-      const lost = about.output ? unsent(about.output) : [];
-      if (its && lost.some((at) => flat(its) <= flat(at) && flat(at) < flat(its) + its.channels)) return `RGB does not send ${channelNames(lost)}. ${its.name} uses a channel there. Select RGBW, or move ${its.name}.`;
-    },
   },
   removedOutput: {
     Opening: "The desk still opens this output. Try again.",
-    StreamsFixture: ({ fixture }, about) => {
-      const its = fixtureOf(about, fixture);
-      return its && `${its.name} needs this output. Add an output for its universes, or remove the fixture.`;
-    },
   },
   patch: {
     NoLightsLeft: "The desk has too few free heads. Use a mode with fewer heads, or fewer fixtures.",
     PastTheEnd: otherAddress,
     NoSuchUniverse: otherAddress,
-    NotStreamed: ({ first, last }, { channels = 0 }) =>
-      channels > CHANNELS ? `One output must send universes ${first} to ${last} for this fixture` : `The fixture does not fit in the rest of universe ${first}. Select another address.`,
     Unsupported: "The desk cannot set the colour of this mode. Select another mode.",
     TooManyEntries: CUE_FULL,
-    NotSent: ({ output }, { picture }) => {
-      const its = picture?.project.outputs[output - 1];
-      return its ? `The RGB output does not send ${channelNames(unsent(its))}. Select another address.` : undefined;
-    },
     Overlaps: ({ fixture }, about) => {
       const its = fixtureOf(about, fixture);
       return its && `${its.name} uses these channels`;

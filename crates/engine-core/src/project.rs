@@ -12,8 +12,7 @@
 
 use crate::{
     ChannelRuns, Command, EngineCommand, MAX_OUTPUTS, OutputKind, OutputNumber, PatchCommand,
-    Press, Property, Rate, Refusal, Rgb, Run, RunNumbers, StoredLayout, Target, Text, Universes,
-    Value,
+    Press, Property, Rate, Refusal, Rgb, StoredLayout, Target, Text, UniverseSet, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -82,50 +81,37 @@ enum Settled {
     /// A device the engine opened for this kind, sending at `rate`.
     Kind {
         kind: OutputKind,
-        run: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
-    /// A device a test brought, sending the whole run.
-    Attached { run: Run },
-    /// A device a test brought with its own route: its bounds are display data, never a
-    /// stream a patch check can count on (a route can have holes).
-    Routed { bounds: Run },
+    /// A device a test brought.
+    Attached { universes: UniverseSet },
 }
 
 impl Settled {
     const fn wire(self) -> Option<ProjectOutput> {
         match self {
             Self::Empty => None,
-            Self::Kind { kind, run, .. } => Some(ProjectOutput::Kind {
-                kind,
-                universes: run,
-            }),
-            Self::Attached { run } | Self::Routed { bounds: run } => {
-                Some(ProjectOutput::Attached { universes: run })
-            }
-        }
-    }
-
-    /// What it sends that a patch check can count on: its kind, if known, and its run.
-    const fn stream(self) -> Option<(Option<OutputKind>, Run)> {
-        match self {
-            Self::Kind { kind, run, .. } => Some((Some(kind), run)),
-            Self::Attached { run } => Some((None, run)),
-            Self::Empty | Self::Routed { .. } => None,
+            Self::Kind {
+                kind, universes, ..
+            } => Some(ProjectOutput::Kind { kind, universes }),
+            Self::Attached { universes } => Some(ProjectOutput::Attached { universes }),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opening {
-    Open(OutputKind, Run, Rate),
-    Restart(OutputKind, Run, Rate),
+    Open(OutputKind, UniverseSet, Rate),
+    Restart(OutputKind, UniverseSet, Rate),
 }
 
 impl Opening {
-    const fn next(self) -> (OutputKind, Run, Rate) {
+    const fn next(self) -> (OutputKind, UniverseSet, Rate) {
         match self {
-            Self::Open(kind, run, rate) | Self::Restart(kind, run, rate) => (kind, run, rate),
+            Self::Open(kind, universes, rate) | Self::Restart(kind, universes, rate) => {
+                (kind, universes, rate)
+            }
         }
     }
 }
@@ -135,9 +121,16 @@ impl Opening {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ProjectOutput {
     /// A device the engine opened for this kind: where it sends is in the kind.
-    Kind { kind: OutputKind, universes: Run },
+    Kind {
+        kind: OutputKind,
+        #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+        universes: UniverseSet,
+    },
     /// A device a test brought itself. Its kind is not known.
-    Attached { universes: Run },
+    Attached {
+        #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+        universes: UniverseSet,
+    },
 }
 
 /// What happens to the project: a client's command, or what came of an effect.
@@ -157,15 +150,10 @@ pub enum ProjectEvent {
     OpenFailed {
         output: OutputNumber,
     },
-    /// A device with its own route. Only its bounds are visible on the wire.
-    Routed {
-        output: OutputNumber,
-        bounds: Run,
-    },
     /// A device a test brought takes the place of `output`.
     Attached {
         output: OutputNumber,
-        universes: Run,
+        universes: UniverseSet,
     },
     /// Back to the settled state the output's last switch replaced, for a view of the
     /// project before that switch is visible. Refused (`Stale`) when there is none.
@@ -212,18 +200,18 @@ pub enum ProjectEffect {
     Show(Command),
     /// The front gives the show back as it was before its last change (UNDO).
     Undo,
-    /// The output keeps its lane and run. Its rate may change.
+    /// The output keeps its lane and universes. Its rate may change.
     Keep {
         output: OutputNumber,
         kind: OutputKind,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
     /// Take the device back, start its new lane, then report `Opened` or `OpenFailed`.
     Restart {
         output: OutputNumber,
         kind: OutputKind,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
     /// Open a device of `kind`, off the tick thread and off the API, then attach it and
@@ -231,7 +219,7 @@ pub enum ProjectEffect {
     Open {
         output: OutputNumber,
         kind: OutputKind,
-        universes: Run,
+        universes: UniverseSet,
         rate: Rate,
     },
 }
@@ -315,20 +303,26 @@ impl Project {
                     Command::SetOutput {
                         output,
                         kind,
-                        universes: run,
+                        universes: asked,
                         rate,
                     } => {
-                        let universes = run.check(universes)?;
+                        let universes = asked.check(universes)?;
                         self.idle(output)?;
                         let rate = rate.unwrap_or(kind.default_rate());
                         let was = self.settled(output);
                         let (to, effect) = match was {
                             Settled::Kind {
-                                kind: same, run, ..
+                                kind: same,
+                                universes: now,
+                                ..
                             } if same == kind => {
-                                if run == universes {
+                                if now == universes {
                                     let kept = self.with(output, |slot| Slot {
-                                        setup: Setup::Settled(Settled::Kind { kind, run, rate }),
+                                        setup: Setup::Settled(Settled::Kind {
+                                            kind,
+                                            universes,
+                                            rate,
+                                        }),
                                         ..slot
                                     });
                                     return Ok((
@@ -351,10 +345,7 @@ impl Project {
                                     },
                                 )
                             }
-                            Settled::Empty
-                            | Settled::Kind { .. }
-                            | Settled::Attached { .. }
-                            | Settled::Routed { .. } => (
+                            Settled::Empty | Settled::Kind { .. } | Settled::Attached { .. } => (
                                 Opening::Open(kind, universes, rate),
                                 ProjectEffect::Open {
                                     output,
@@ -716,7 +707,7 @@ impl Project {
                     Setup::Switching { to, .. } => Slot {
                         setup: Setup::Settled(Settled::Kind {
                             kind,
-                            run: to.next().1,
+                            universes: to.next().1,
                             rate: to.next().2,
                         }),
                         ..slot
@@ -735,16 +726,9 @@ impl Project {
                 });
                 Ok((project, None))
             }
-            ProjectEvent::Attached {
-                output,
-                universes: run,
-            } => {
+            ProjectEvent::Attached { output, universes } => {
                 self.idle(output)?;
-                Ok((self.attach(output, Settled::Attached { run }), None))
-            }
-            ProjectEvent::Routed { output, bounds } => {
-                self.idle(output)?;
-                Ok((self.attach(output, Settled::Routed { bounds }), None))
+                Ok((self.attach(output, Settled::Attached { universes }), None))
             }
             ProjectEvent::Restore { output } => {
                 let before = self.slot(output).and_then(|slot| slot.before);
@@ -768,14 +752,21 @@ impl Project {
         &self.outputs
     }
 
-    /// Each output the engine opened, as a show file keeps it: its number, kind, run and
-    /// rate. While one switches, what it switches from. A test's own device is not kept.
-    pub fn kept_outputs(&self) -> impl Iterator<Item = (OutputNumber, OutputKind, Run, Rate)> {
+    /// Each output the engine opened, as a show file keeps it: its number, kind,
+    /// universes and rate. While one switches, what it switches from. A test's own device is not kept.
+    pub fn kept_outputs(
+        &self,
+    ) -> impl Iterator<Item = (OutputNumber, OutputKind, UniverseSet, Rate)> {
         self.slots.iter().enumerate().filter_map(|(slot, s)| {
-            let Settled::Kind { kind, run, rate } = s.setup.settled() else {
+            let Settled::Kind {
+                kind,
+                universes,
+                rate,
+            } = s.setup.settled()
+            else {
                 return None;
             };
-            Some((OutputNumber::from_slot(slot)?, kind, run, rate))
+            Some((OutputNumber::from_slot(slot)?, kind, universes, rate))
         })
     }
 
@@ -788,13 +779,17 @@ impl Project {
             let output = OutputNumber::from_slot(slot)?;
             match (was.setup.settled(), now.setup.settled()) {
                 (was, now) if was == now => None,
-                (Settled::Kind { kind, run, rate }, _) => Some(Command::SetOutput {
+                (
+                    Settled::Kind {
+                        kind,
+                        universes,
+                        rate,
+                    },
+                    _,
+                ) => Some(Command::SetOutput {
                     output,
                     kind,
-                    universes: RunNumbers {
-                        first: run.first(),
-                        count: run.count(),
-                    },
+                    universes,
                     rate: Some(rate),
                 }),
                 (_, Settled::Kind { .. }) => Some(Command::RemoveOutput { output }),
@@ -806,44 +801,6 @@ impl Project {
     /// Each output's acceptable delay in µs, by number, as the wire shows them.
     pub const fn acceptable_delays_us(&self) -> &[Option<NonZeroU32>; MAX_OUTPUTS] {
         &self.acceptable_delays_us
-    }
-
-    /// Whether one output streams every universe from `first` to `last` as one run. An
-    /// output changing kind must cover it before and after opening. A restart retains the old
-    /// run on failure, so a patch must fit either outcome. A routed attachment never counts.
-    pub fn streams(&self, first: u16, last: u16) -> bool {
-        self.slots.iter().any(|slot| {
-            slot.setup
-                .settled()
-                .stream()
-                .is_some_and(|(_, run)| run.covers(first, last))
-                && match slot.setup {
-                    Setup::Settled(_) => true,
-                    Setup::Switching { to, .. } => to.next().1.covers(first, last),
-                }
-        })
-    }
-
-    /// What each output sends: its number as a client counts it, its kind and its run. The
-    /// kind is `None` for a device a test brought, which sends every channel. An output
-    /// changing kind appears with its current and requested runs. The same holds for a
-    /// restart until the new lane is ready.
-    pub fn sends(&self) -> impl Iterator<Item = (u8, Option<OutputKind>, Run)> + '_ {
-        (1_u8..).zip(&self.slots).flat_map(|(number, slot)| {
-            let next = match slot.setup {
-                Setup::Switching { to, .. } => {
-                    let (kind, run, _) = to.next();
-                    Some((Some(kind), run))
-                }
-                Setup::Settled(_) => None,
-            };
-            slot.setup
-                .settled()
-                .stream()
-                .into_iter()
-                .chain(next)
-                .map(move |(kind, run)| (number, kind, run))
-        })
     }
 
     /// Keep the old route for `Restore` until the new one is visible. The receiver

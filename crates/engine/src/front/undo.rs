@@ -166,7 +166,6 @@ impl Base {
             .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?;
         let (mut effects, mut invalid) = (Vec::new(), Vec::new());
         if let Some(patch) = &patch {
-            check_pending_patch(patch, self.project, &self.pending, &self.routed)?;
             effects = self.patch.effects_to(patch);
             effects.extend(self.patch.raw_to(patch));
             invalid = self.invalid_on(patch)?;

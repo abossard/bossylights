@@ -120,7 +120,7 @@ use engine_core::{
     MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project, Property,
     Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile, SongLevel, StackChaseOrder,
     StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, State,
-    StoredLayout, Text, Unopened,
+    StoredLayout, Text, UniverseSet, Unopened,
 };
 use measure::Summary;
 use projection::Question;
@@ -845,7 +845,8 @@ pub enum Reply<'a> {
     /// of universe `first`. Empty until the device takes a frame.
     Sent {
         output: u8,
-        first: u16,
+        #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+        universes: UniverseSet,
         bytes: &'a [u8],
     },
     /// The answer to `Why`, from the newest frame. `name` is the name of the channel in its fixture

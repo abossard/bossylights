@@ -3,7 +3,7 @@
 //! the device; the replies read them. Off the tick: the opening workers note.
 
 use crate::Open;
-use engine_core::{Outcome, OutputKind};
+use engine_core::{ADDRESSES, Outcome, OutputKind};
 use outputs::{Device, Limits, Reading};
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, PoisonError, Weak};
@@ -29,7 +29,9 @@ impl Sends {
         let noted = sends.clone();
         let noting: Open = Box::new(move |kind| {
             let device = open(kind)?;
-            let last = Arc::new(Last::new(device.limits().channels as usize));
+            let last = Arc::new(Last::new(
+                usize::from(device.limits().universes) * ADDRESSES,
+            ));
             noted.note(kind, Arc::downgrade(&last));
             Ok(Box::new(Noting { device, last }) as Box<dyn Device>)
         });

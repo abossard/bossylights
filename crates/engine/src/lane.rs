@@ -48,8 +48,8 @@ use crate::life::{EngineLife, Life};
 use crate::output_wait::{Point, Receipts};
 use crate::recovery::{self, Event as RecoveryEvent, Recovery, State as RecoveryState, Watch};
 use crate::wake::Clock;
-use crate::{Device, Levels, Outcome, Run};
-use engine_core::{RouteFault, Span, bounds, gather};
+use crate::{Device, Levels, Outcome};
+use engine_core::{UniverseSet, gather};
 use outputs::Limits;
 use std::io;
 use std::iter;
@@ -73,39 +73,19 @@ const LOOK: Duration = Duration::from_micros(200);
 /// look, so it is quick to run when the frame comes.
 const LEAD: Duration = Duration::from_millis(3);
 
-/// The checked channel spans that form one output's byte stream.
-#[derive(Debug)]
+/// What one output sends: its universes, and the bytes of a frame.
+#[derive(Clone, Copy, Debug)]
 pub struct Route {
-    spans: Box<[Span]>,
-    length: u32,
-    bounds: Run,
+    universes: UniverseSet,
+    length: usize,
 }
 
 impl Route {
-    /// Checks the assembled stream against the device's limits before owning its spans.
-    pub fn new(limits: Limits, spans: &[Span]) -> Result<Self, RouteFault> {
-        let length = limits.route(spans)?;
-        let bounds = bounds(spans).ok_or(RouteFault::PastChannels)?;
-        Ok(Self {
-            spans: spans.into(),
-            length,
-            bounds,
-        })
-    }
-
-    /// The API supplies one run. Its last partial pixel is omitted.
-    pub fn of_run(run: Run, limits: Limits) -> Result<Self, RouteFault> {
-        Self::new(limits, &[run.span(limits.whole)])
-    }
-
-    /// The first through last universes the route touches, as the API reports them.
-    pub fn bounds(&self) -> Run {
-        self.bounds
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn spans(&self) -> &[Span] {
-        &self.spans
+    pub fn new(universes: UniverseSet, limits: Limits) -> Self {
+        Self {
+            universes,
+            length: limits.length(universes),
+        }
     }
 }
 
@@ -752,7 +732,7 @@ impl Devices {
 
 /// The tick keeps the last accepted lane and its boxes throughout a pending restart.
 pub(crate) struct Lane {
-    spans: Box<[Span]>,
+    universes: UniverseSet,
     frames: rtrb::Producer<Frame>,
     back: rtrb::Consumer<Frame>,
     spare: [Option<Frame>; BOXES],
@@ -806,8 +786,8 @@ impl Lane {
             ),
             number: previous.map_or(0, |old| old.0.shared.number + 1),
             clock,
-            held: previous.map(|_| Held::new(route.length as usize)),
-            length: route.length as usize,
+            held: previous.map(|_| Held::new(route.length)),
+            length: route.length,
             streams: AtomicBool::new(false),
             last: previous.map_or_else(Arc::default, |old| Arc::clone(&old.0.shared.last)),
         });
@@ -819,7 +799,7 @@ impl Lane {
                     result: read,
                 }),
                 Some(HeldReader {
-                    bytes: vec![0; route.length as usize].into(),
+                    bytes: vec![0; route.length].into(),
                     result,
                 }),
             )
@@ -855,7 +835,7 @@ impl Lane {
         let spare = std::array::from_fn(|index| {
             Some(Frame {
                 index,
-                bytes: vec![0; route.length as usize].into_boxed_slice(),
+                bytes: vec![0; route.length].into_boxed_slice(),
                 due: Duration::ZERO,
                 next: Duration::ZERO,
                 prefix: Prefix::default(),
@@ -886,7 +866,7 @@ impl Lane {
         let front = control.clone();
         Ok((
             Self {
-                spans: route.spans,
+                universes: route.universes,
                 frames,
                 back,
                 spare,
@@ -897,12 +877,10 @@ impl Lane {
         ))
     }
 
-    /// A single run moves to a different universe. Its size and the device stay the same.
-    pub(crate) fn move_run(&mut self, span: Span) {
-        if let [run] = self.spans.as_mut() {
-            debug_assert_eq!(run.len, span.len);
-            *run = span;
-        }
+    /// The lane sends as many other universes to the same device.
+    pub(crate) fn reuse(&mut self, universes: UniverseSet) {
+        debug_assert_eq!(universes.count(), self.universes.count());
+        self.universes = universes;
     }
 
     pub(crate) fn attach(&self, prefix: Prefix, output: engine_core::Output) {
@@ -951,7 +929,7 @@ impl Lane {
         let Some(mut free) = self.spare.iter_mut().find_map(Option::take) else {
             return Hand::Full;
         };
-        gather(frame, &self.spans, &mut free.bytes);
+        gather(frame, self.universes, &mut free.bytes);
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)
             && held.write(&free.bytes, prefix, next)

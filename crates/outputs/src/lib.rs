@@ -24,8 +24,7 @@ pub mod dmx_usb_pro;
 mod udp;
 
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::{Adapter, Color, Outcome, OutputKind, Rate, Refusal, Run};
-use engine_core::{ROUTE_MOST, RouteFault, SPANS_MOST, Span, route_length};
+use engine_core::{Adapter, Color, Outcome, OutputKind, Rate, Refusal, UniverseSet};
 
 use std::io;
 use std::num::NonZeroU16;
@@ -120,16 +119,12 @@ pub fn same_destination(left: OutputKind, right: OutputKind) -> bool {
     }
 }
 
-/// What a kind can send. An output whose run does not fit is refused when it is set.
+/// What a kind can send. An output whose universes do not fit is refused when it is set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// The most universes in one output's run.
+    /// The most universes of one output.
     pub universes: u16,
-    /// The most spans in one route.
-    pub spans: usize,
-    /// The most bytes in their joined stream.
-    pub channels: u32,
-    /// The run's channels go out in whole units of this many: the last channels of a run
+    /// The channels go out in whole units of this many: the last channels of the stream
     /// that make no whole unit are never sent. DDP: a pixel, 3 for RGB, 4 for RGBW.
     pub whole: NonZeroU16,
     /// The fastest rate it sends at (theory.md, idea 1: a USB DMX adapter only lower
@@ -200,8 +195,6 @@ fn computed(low: Duration, high: Duration, source: &'static str) -> HandoffSpan 
 impl Limits {
     const USB: Self = Self {
         universes: 1,
-        spans: 1,
-        channels: engine_core::ADDRESSES as u32,
         whole: NonZeroU16::MIN,
         rate: Rate::FortyFour,
     };
@@ -213,24 +206,29 @@ impl Limits {
         }
     }
 
-    /// A device brought through the engine's attach door takes every routed byte.
+    /// A device brought through the engine's attach door takes every byte.
     pub const RAW: Self = Self {
         universes: engine_core::MAX_UNIVERSES,
-        spans: SPANS_MOST,
-        channels: ROUTE_MOST,
         whole: NonZeroU16::MIN,
         rate: Rate::Sixty,
     };
 
-    /// The length in bytes of a route this kind can send.
-    pub fn route(self, spans: &[Span]) -> Result<u32, RouteFault> {
-        route_length(spans, self.spans, self.channels, self.whole)
+    /// How many bytes a frame of `universes` has: whole units. With no universe a frame has the
+    /// room of one, for a test of the output.
+    pub const fn length(self, universes: UniverseSet) -> usize {
+        let count = universes.count() as usize;
+        let channels = (if count == 0 { 1 } else { count }) * engine_core::ADDRESSES;
+        channels - channels % self.whole.get() as usize
     }
 
-    /// The run, if all of it fits and the rate (`None`: the kind's default) is not
+    /// The universes, if all of them fit and the rate (`None`: the kind's default) is not
     /// faster than the kind sends; else why not.
-    pub const fn check(self, run: Run, rate: Option<Rate>) -> Result<Run, Refusal> {
-        if run.count() > self.universes {
+    pub const fn check(
+        self,
+        universes: UniverseSet,
+        rate: Option<Rate>,
+    ) -> Result<UniverseSet, Refusal> {
+        if universes.count() > self.universes {
             return Err(Refusal::TooManyUniverses {
                 most: self.universes,
             });
@@ -239,7 +237,7 @@ impl Limits {
             Some(rate) if rate.per_second() > self.rate.per_second() => {
                 Err(Refusal::TooFast { most: self.rate })
             }
-            Some(_) | None => Ok(run),
+            Some(_) | None => Ok(universes),
         }
     }
 }

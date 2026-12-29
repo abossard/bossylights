@@ -7,7 +7,7 @@ use crate::copies::Copies;
 use crate::library;
 use cue_stacks::{Pass, Show};
 use engine::{Begun, Opened, Opening, Sender, Unsent};
-use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
+use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, ShowFile, Unopened};
 use rig::Patch;
 use show_file::{SavedOutput, Shown, Song};
 use std::fs::File;
@@ -281,7 +281,7 @@ fn begin_and_open(
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<(), Unsent> {
     let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
-    sender.check_show(&commands, &patch)?;
+    sender.check_show(&commands)?;
     let mut openings = Vec::with_capacity(commands.len());
     for command in commands {
         // Dropped, each opening begun before a refusal goes back to the front (T4).
@@ -327,16 +327,13 @@ impl Kept {
 
     pub(crate) fn of_show(sender: &Sender, show_id: u32, songs: Arc<[Song]>) -> Self {
         let mut outputs = [None; MAX_OUTPUTS];
-        for (id, kind, run, rate) in sender.project_for_snapshot().kept_outputs() {
+        for (id, kind, universes, rate) in sender.project_for_snapshot().kept_outputs() {
             if let Some(kept) = outputs.get_mut(id.slot()) {
                 *kept = Some(SavedOutput {
                     id,
                     kind,
                     rate,
-                    universes: RunNumbers {
-                        first: run.first(),
-                        count: run.count(),
-                    },
+                    universes,
                 });
             }
         }

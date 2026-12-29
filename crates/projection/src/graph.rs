@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 use engine_core::record::{Group, Need, Part, PartKind};
-use engine_core::{ADDRESSES, Cue, OutputNumber, Property, Rate, RunNumbers};
+use engine_core::{ADDRESSES, Cue, OutputNumber, Property, Rate, UniverseSet};
 
 /// The parts of a show. The default is a show with no part.
 #[derive(Default)]
@@ -29,7 +29,7 @@ pub struct CueStack {
 
 pub struct Output {
     pub number: OutputNumber,
-    pub universes: RunNumbers,
+    pub universes: UniverseSet,
     pub rate: Rate,
 }
 
@@ -122,11 +122,14 @@ impl Graph {
         let tempo = Part::only(PartKind::Tempo);
         lines.extend(in_beats.map(|stack| (tempo, Part::cue_stack(stack.stack))));
         for output in &show.outputs {
-            let RunNumbers { first, count } = output.universes;
-            let start = u32::from(first.saturating_sub(1)) * ADDRESSES as u32;
-            let end = start + u32::from(count) * ADDRESSES as u32;
-            let sent =
-                |fixture: &&Fixture| fixture.channels.start < end && start < fixture.channels.end;
+            let sent = |fixture: &&Fixture| {
+                let universe = |at: u32| u16::try_from(at / ADDRESSES as u32 + 1).ok();
+                let ends = universe(fixture.channels.start)
+                    .zip(universe(fixture.channels.end.saturating_sub(1)));
+                ends.is_some_and(|(first, last)| {
+                    (first..=last).any(|universe| output.universes.has(universe))
+                })
+            };
             let part = Part::output(output.number);
             let lights = show.fixtures.iter().filter(sent);
             lines.extend(lights.map(|to| (part, light(to))));
