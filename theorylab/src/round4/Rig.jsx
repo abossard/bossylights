@@ -80,6 +80,6 @@ export const Rig = () => (
 );
 /** The light of the button, the cue or the thing that he selected, before the press. It never goes to the output. */
 export const Preview = () => { const now = createMemo(peek); return (
-  <View name="Preview" flush reading={now() ? `${now().name}${now().cue ? `, cue ${now().cue}` : ""}` : ""}>
+  <View name="Preview" flush reading={now() ? `${now().name}${now().cue ? `, cue ${now().cue}` : ""}${now().unlit ? ", shown in white" : ""}` : ""}>
     <Show when={now()} fallback={<p class="b-none b-inset">Right-click a button, or select a cue or a thing in the Library, to see its light here. It does not go to the output.</p>}><div class="b-rig b-preview-rig"><Picture own name="Preview" /></div></Show></View>
 ); };

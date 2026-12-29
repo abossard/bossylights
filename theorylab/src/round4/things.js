@@ -6,8 +6,8 @@
 //      put: does it. next: the place for a double press or Enter, or null. selected: the free place that he selected, or null. The last 2 are optional.
 // While he holds a thing, s.held is { how: "thing", thing, drag, to: the name of the target, spot, plan }.
 import { createSignal } from "solid-js";
-import { FX, fxValues, lettersOf, valuesFor } from "./model.js";
-import { canGive, chosen, cuesNow, groups, newGesture, preview, s, set, show, stackNow, stackOf, thing as body, use } from "./store.js";
+import { FX, fxValues, groupOf, lettersOf, ownerOf, valuesFor } from "./model.js";
+import { canGive, chosen, cuesNow, groups, newGesture, preview, s, set, show, SPEEDS, stackNow, stackOf, thing as body, use } from "./store.js";
 
 // ---- what there is
 export const KINDS = { stack: "Cue stacks", palette: "Palettes", fx: "FX", group: "Groups", control: "Controls" };
@@ -76,8 +76,13 @@ export function addThing(twice) {
 export const canAdd = () => targets.size > 0;
 
 // ---- the preview
-/** What the preview shows: { name, cue, values, speed }, or null. It is the selected thing of the Library, else the selected cue, else the cue of the selected button. It never goes to the output. */
-export function peek() {
+/** Values that only move the heads or shape the beam have no light of their own. */
+const unlit = (values) => { const all = Object.values(values).flatMap(Object.keys); return all.length > 0 && !all.some((l) => ["Intensity", "Colour", "Other"].includes(groupOf(l))); };
+/** The layers of the preview. Without light of their own, the fixtures are white, so he sees the movement and the gobo. */
+export function previewLayers({ values, speed }) { if (!unlit(values)) return [{ values, speed }]; const white = Object.fromEntries([...new Set(Object.keys(values).map(ownerOf))].filter(body).map((id) => [id, { d: 80, ...valuesFor(body(id), [1, 0.95, 0.86]) }])); return [{ values, speed }, { values: white }]; }
+/** What the preview shows: { name, cue, values, speed, unlit }, or null. It is the selected thing of the Library, else the selected cue, else the cue of the selected button. It never goes to the output. */
+export function peek() { const now = shows(); return now && { ...now, speed: SPEEDS[now.x?.speed ?? "Normal"], unlit: unlit(now.values) }; }
+function shows() {
   if (s.picked) { const list = cuesOf(s.picked); return list.length ? { name: s.picked.name, cue: list.length > 1 ? 1 : 0, values: list[0].values, x: stackOf(s.picked.kind === "stack" ? s.picked.id : null) } : null; }
   const c = chosen(), g = c?.of && body(c.of); if (g) return { name: g.name, cue: 0, values: cuesOf({ kind: "group", id: g.id, name: g.name })[0].values };
   const x = stackNow(); if (!x) return null; const n = Math.min(cuesNow()[0], x.cues.length - 1); return { name: x.name, cue: x.cues.length > 1 ? n + 1 : 0, values: preview()?.[0].values ?? x.cues[n].values, x };

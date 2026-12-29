@@ -5,8 +5,8 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import { addresses, boardOf, channels, controlsOf, css, fxNow, groupOf, headsOf, homeOn, kindOf, lampOf, listOn, mixes, ownerOf, place, span, stripes, uni, valuesFor, wire } from "./model.js";
 import { flash, turned } from "./beam.js";
 import { beamLook, hasOwn } from "./ranges.js";
-import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, SPEEDS, thing, wasOf } from "./store.js";
-import { peek } from "./things.js";
+import { accept, actionsNow, bodies, cellOf, clock, deaf, easing, fixture, fxRuns, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, onScreen, outputsOf, over, pick, plan, plays, preview, reject, s, seek, select, set, show, thing, wasOf } from "./store.js";
+import { peek, previewLayers } from "./things.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
   <section class={`b-view ${p.class ?? ""}`} aria-label={p.name}>
@@ -171,7 +171,7 @@ function shine(light, all, now, dt, ease, stage) {
 }
 export function runLight(tick) {
   const frame = (now) => {
-    const dt = Math.min(0.1, (now - last) / 1000), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? [{ values: seen.values, speed: seen.x ? SPEEDS[seen.x.speed ?? "Normal"] : 1 }] : null); last = now; clock.beats += (dt * show.tempo.bpm) / 60; tick(now);
+    const dt = Math.min(0.1, (now - last) / 1000), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; clock.beats += (dt * show.tempo.bpm) / 60; tick(now);
     shine(light, layers(), now, dt, easing(), true); if (look && count % 2) shine(shown, look, now, dt * 2, 0, false);
     if (++count % 4 === 0) setBeat(count);
     raf = requestAnimationFrame(frame);
