@@ -1,0 +1,2628 @@
+{
+ "title": "Architecture",
+ "asOf": "29 December 2026",
+ "levels": [
+  {
+   "level": 1,
+   "name": "Test",
+   "text": "A test does what you do and shows that it works. You can run it again."
+  },
+  {
+   "level": 2,
+   "name": "Log",
+   "text": "Somebody ran it. A log, a measurement or a picture shows the result."
+  },
+  {
+   "level": 3,
+   "name": "Code and reasoning",
+   "text": "The code says it, or it follows from the code. Nobody ran it."
+  }
+ ],
+ "levelNote": "No statement about the new architecture has level 1, because nothing of it is built. Each fundamental gets its test first.",
+ "answer": [
+  {
+   "text": "The part of the desk that sends DMX is good, and it stays.",
+   "level": 3,
+   "code": "engine/tick.rs, lane.rs, playback.rs, mix.rs, clock.rs"
+  },
+  {
+   "text": "The parts around it depend on each other too much. For example, the engine knows the names of the layouts.",
+   "level": 3,
+   "code": "core/api.rs:1932, :2252; server/controller.rs:125"
+  },
+  {
+   "text": "8 fundamentals repair this. After them, each function of the mockup is a widget, a setting or a layout, and not a new engine.",
+   "level": 3,
+   "code": "ARCHITECTURE.md, parts 4 and 5"
+  }
+ ],
+ "future": {
+  "title": "The desk after the work",
+  "intro": "Each box has 1 job. An arrow shows who gives what to whom. No box knows the inside of another box.",
+  "parts": [
+   {
+    "id": "widgets",
+    "name": "Widgets",
+    "side": "window",
+    "does": {
+     "text": "Each widget shows 1 kind of thing, for example the DMX map or the cue stack. A widget does not know the other widgets.",
+     "level": 3,
+     "code": "ui/src/widgets/"
+    },
+    "job": "Each one shows 1 kind of thing",
+    "tag": "Changed",
+    "owns": [
+     "How 1 kind of thing looks"
+    ],
+    "never": [
+     "The other widgets",
+     "How a command goes to the engine"
+    ],
+    "files": "ui/src/widgets/"
+   },
+   {
+    "id": "fabric",
+    "name": "Frame of the window",
+    "side": "window",
+    "does": {
+     "text": "It puts the widgets on the grid. It knows what you selected, what you drag, and what each key does.",
+     "level": 3,
+     "code": "ui/src/fabric/, 12 names for a widget"
+    },
+    "job": "Grid, selection, drag, keys",
+    "tag": "New",
+    "owns": [
+     "The grid and the dock",
+     "What you selected and what you drag",
+     "The table of widgets, actions and keys"
+    ],
+    "never": [
+     "A rule of the show. It asks the engine",
+     "What a widget draws"
+    ],
+    "files": "ui/src/fabric/"
+   },
+   {
+    "id": "controls",
+    "name": "Controller, keys",
+    "side": "outside",
+    "does": {
+     "text": "They send the same commands as the window. A pad can do each thing that a button on the screen can do.",
+     "level": 3,
+     "code": "act, change"
+    },
+    "job": "A pad can do each command",
+    "tag": "Changed",
+    "owns": [
+     "The pads, faders and keys that you press"
+    ],
+    "never": [
+     "Which layout is open",
+     "A command of its own. It uses those of the window"
+    ],
+    "files": "server/controller.rs, crates/midi"
+   },
+   {
+    "id": "desk",
+    "name": "Entrance of the engine",
+    "side": "engine",
+    "does": {
+     "text": "All commands come in here. It keeps the steps for Undo, the selection and the open page, and it says why something is refused.",
+     "level": 3,
+     "code": "engine/front.rs, server"
+    },
+    "job": "All commands come in here",
+    "tag": "Changed",
+    "owns": [
+     "The steps for Undo and Redo",
+     "The selection and the open page",
+     "The show that you accepted",
+     "What each window must get"
+    ],
+    "never": [
+     "A layout, a widget or a key",
+     "How the light is calculated"
+    ],
+    "files": "engine/front.rs, server",
+    "inside": [
+     "Undo and Redo",
+     "Selection",
+     "Open page",
+     "Changes to accept"
+    ]
+   },
+   {
+    "id": "show",
+    "name": "Show",
+    "side": "engine",
+    "does": {
+     "text": "It has all things of the show: fixtures, groups, palettes, cues, pages, songs, outputs. It has their rules, for example which address is free.",
+     "level": 3,
+     "code": "new crate show"
+    },
+    "job": "All things, and their rules",
+    "tag": "1 place, today 4",
+    "owns": [
+     "Fixtures, groups, palettes, cues, pages, songs, outputs",
+     "What uses what",
+     "Which address is free",
+     "The form of the show file"
+    ],
+    "never": [
+     "What plays now",
+     "How a value becomes DMX",
+     "What is in a layout. It only stores it"
+    ],
+    "files": "new crate show"
+   },
+   {
+    "id": "values",
+    "name": "Values",
+    "side": "engine",
+    "does": {
+     "text": "It stores what you set: Red, a gobo by its picture, 20 to 80 %. It calculates the DMX values for each type of fixture.",
+     "level": 3,
+     "code": "Values, lower, choices in rig"
+    },
+    "job": "What you set, as DMX values",
+    "tag": "Changed",
+    "owns": [
+     "What a value means, for example Red",
+     "Which value wins in 1 cue",
+     "How each type of fixture shows it, and what gets lost"
+    ],
+    "never": [
+     "What plays now",
+     "The time and the beat"
+    ],
+    "files": "the form in show, the way to channels in rig"
+   },
+   {
+    "id": "light",
+    "name": "Light calculation",
+    "side": "engine",
+    "does": {
+     "text": "It calculates 1 picture of the light from cues, FX, fades and the Programmer. The stage and each preview use the same calculation.",
+     "level": 3,
+     "code": "stacks/light.rs"
+    },
+    "job": "1 for the stage and each preview",
+    "tag": "A part of its own",
+    "owns": [
+     "How cues, FX, fades and the Programmer become 1 picture"
+    ],
+    "never": [
+     "If it calculates for the stage or for a preview",
+     "The clock and the files. It gets the time from the part that asks"
+    ],
+    "files": "stacks/light.rs"
+   },
+   {
+    "id": "output",
+    "name": "Output loop",
+    "side": "engine",
+    "does": {
+     "text": "It plays the show and sends each DMX frame. It takes only finished plans, so an edit or a window cannot stop it.",
+     "level": 3,
+     "code": "engine/tick.rs"
+    },
+    "job": "Plays the show and sends each DMX frame",
+    "tag": "Stays",
+    "owns": [
+     "What plays now",
+     "The time and the order in 1 frame"
+    ],
+    "never": [
+     "The show, an edit or a question",
+     "The window",
+     "The previews"
+    ],
+    "files": "engine/tick.rs, engine/lane.rs"
+   },
+   {
+    "id": "preview",
+    "name": "Preview",
+    "side": "engine",
+    "does": {
+     "text": "It calculates the light that is not on the stage. It runs beside the output loop and shares nothing with it that can change.",
+     "level": 3,
+     "code": "engine/preview.rs"
+    },
+    "job": "Light that is not on the stage",
+    "tag": "New",
+    "owns": [
+     "Which previews you look at",
+     "The clock of each preview",
+     "Which script does not answer"
+    ],
+    "never": [
+     "The state of the output loop. It cannot change the stage"
+    ],
+    "files": "engine/preview.rs"
+   },
+   {
+    "id": "devices",
+    "name": "Devices",
+    "side": "outside",
+    "does": {
+     "text": "1 list of all outputs, controllers and audio inputs. It shows if a device answers, and if something uses it.",
+     "level": 3,
+     "code": "Device, wishes, steps"
+    },
+    "job": "Outputs, controllers, audio",
+    "tag": "1 list, today 5",
+    "owns": [
+     "How a device is found, opened and lost",
+     "If it answers",
+     "If something uses it"
+    ],
+    "never": [
+     "What a cue or a group is"
+    ],
+    "files": "server, midi, outputs, beat-input"
+   }
+  ],
+  "contracts": [
+   {
+    "from": "widgets",
+    "to": "fabric",
+    "gives": {
+     "text": "What the widget wants to show, and what you changed in it.",
+     "level": 3,
+     "code": "all, get, light, choices, change, act"
+    },
+    "id": "widgets>fabric",
+    "word": "what you press"
+   },
+   {
+    "from": "fabric",
+    "to": "desk",
+    "gives": {
+     "text": "Change this. What would this change do? Show me this light.",
+     "level": 3,
+     "code": "change, ask, act, select, watch"
+    },
+    "id": "fabric>desk",
+    "word": "commands"
+   },
+   {
+    "from": "controls",
+    "to": "desk",
+    "gives": {
+     "text": "The same commands as from the window.",
+     "level": 3,
+     "code": "act, change"
+    },
+    "id": "controls>desk",
+    "word": "commands"
+   },
+   {
+    "from": "desk",
+    "to": "show",
+    "gives": {
+     "text": "The change. The answer is the new show, or the reason why it is not possible.",
+     "level": 3,
+     "code": "after, compare, give_back"
+    },
+    "id": "desk>show",
+    "word": "the change"
+   },
+   {
+    "from": "show",
+    "to": "values",
+    "gives": {
+     "text": "What you set for fixtures and groups.",
+     "level": 3,
+     "code": "Values"
+    },
+    "id": "show>values",
+    "word": "what you set"
+   },
+   {
+    "from": "values",
+    "to": "output",
+    "gives": {
+     "text": "Finished plans with DMX channels.",
+     "level": 3,
+     "code": "lower, Plan"
+    },
+    "id": "values>output",
+    "word": "DMX plan"
+   },
+   {
+    "from": "values",
+    "to": "preview",
+    "gives": {
+     "text": "The same finished plans.",
+     "level": 3,
+     "code": "lower, Plan"
+    },
+    "id": "values>preview",
+    "word": "DMX plan"
+   },
+   {
+    "from": "desk",
+    "to": "output",
+    "gives": {
+     "text": "Go, Stop, a fader, and the new plan after a change, all in 1 frame.",
+     "level": 3,
+     "code": "handover"
+    },
+    "id": "desk>output",
+    "word": "Go, Stop, faders"
+   },
+   {
+    "from": "output",
+    "to": "light",
+    "gives": {
+     "text": "What plays now, and the beat.",
+     "level": 3,
+     "code": "light(plans, Live, ..)"
+    },
+    "id": "output>light",
+    "word": "asks for the light"
+   },
+   {
+    "from": "preview",
+    "to": "light",
+    "gives": {
+     "text": "What the preview plays, and the beat.",
+     "level": 3,
+     "code": "light(plans, Live, ..)"
+    },
+    "id": "preview>light",
+    "word": "asks for the light"
+   },
+   {
+    "from": "output",
+    "to": "devices",
+    "gives": {
+     "text": "The DMX frames.",
+     "level": 3,
+     "code": "engine/lane.rs"
+    },
+    "id": "output>devices",
+    "word": "DMX"
+   },
+   {
+    "from": "preview",
+    "to": "desk",
+    "gives": {
+     "text": "The pictures for the window.",
+     "level": 3,
+     "code": "topic light"
+    },
+    "id": "preview>desk",
+    "word": "pictures"
+   },
+   {
+    "from": "desk",
+    "to": "fabric",
+    "gives": {
+     "text": "Only the things that changed, and the live values that are on the screen.",
+     "level": 3,
+     "code": "things, live, light, levels"
+    },
+    "id": "desk>fabric",
+    "word": "only what changed"
+   }
+  ],
+  "borders": [
+   {
+    "text": "The engine has no word of a screen. It stores a layout and does not read it.",
+    "level": 3,
+    "code": "Screen { name, data }"
+   },
+   {
+    "text": "The window has no rule of the show. It asks the engine.",
+    "level": 3,
+    "code": "ask"
+   },
+   {
+    "text": "A preview never changes the stage.",
+    "level": 3,
+    "code": "Live, 1 for the stage and 1 for each preview"
+   },
+   {
+    "text": "Blackout, the Grand Master and Release work also when a widget or a layout has a fault.",
+    "level": 3,
+    "code": "the fabric opens the dock from the code"
+   },
+   {
+    "text": "A new name changes 1 place, and nothing else needs a repair.",
+    "level": 3,
+    "code": "Ref, id"
+   }
+  ]
+ },
+ "today": {
+  "title": "The desk today",
+  "intro": "The same boxes. The marked lines show the parts that cannot change alone.",
+  "parts": [
+   {
+    "id": "widgets",
+    "name": "Views",
+    "state": "mixed",
+    "does": {
+     "text": "15 views. Their files import each other, and most commands are written directly at the button.",
+     "level": 2,
+     "code": "77 imports from view to view, 144 places with a command: ui.txt"
+    },
+    "job": "They depend on each other",
+    "tag": ""
+   },
+   {
+    "id": "fabric",
+    "name": "Frame of the window",
+    "state": "missing",
+    "does": {
+     "text": "There is no common selection, no common way to drag, and no table of actions.",
+     "level": 3,
+     "code": "facts.md, part 18"
+    },
+    "job": "",
+    "tag": "Missing"
+   },
+   {
+    "id": "controls",
+    "name": "Controller, keys",
+    "state": "mixed",
+    "does": {
+     "text": "A pad can show a layout, a page or a cue stack, or do Blackout and Tap. It cannot do Go, Stop all or Release.",
+     "level": 3,
+     "code": "core/api.rs:2271"
+    },
+    "job": "No Go, Stop all or Release",
+    "tag": ""
+   },
+   {
+    "id": "desk",
+    "name": "Entrance of the engine",
+    "state": "mixed",
+    "does": {
+     "text": "It has 136 commands, almost 1 for each setting. Undo has no name and no Redo.",
+     "level": 3,
+     "code": "core/lib.rs:624, engine/front/undo.rs:9"
+    },
+    "job": "136 commands. Undo has no name",
+    "tag": ""
+   },
+   {
+    "id": "show",
+    "name": "Show",
+    "state": "mixed",
+    "does": {
+     "text": "The show is in 4 parts of the engine, each time in another form.",
+     "level": 3,
+     "code": "rig, cue-stacks, show-file, server/songs.rs"
+    },
+    "job": "",
+    "tag": "In 4 parts",
+    "pieces": [
+     "Patch",
+     "Cue stacks",
+     "Show file",
+     "Songs"
+    ]
+   },
+   {
+    "id": "values",
+    "name": "Values",
+    "state": "mixed",
+    "does": {
+     "text": "Colour, position and intensity are stored by meaning. A gobo is stored as the number of its slot.",
+     "level": 3,
+     "code": "core/api.rs:675, core/model/light.rs:325"
+    },
+    "job": "A gobo is only a slot number",
+    "tag": ""
+   },
+   {
+    "id": "light",
+    "name": "Light calculation",
+    "state": "mixed",
+    "does": {
+     "text": "It is there and correct, but it is inside the output loop. Nothing else can use it.",
+     "level": 3,
+     "code": "engine/tick.rs:138 to 337, :1990 to 2238"
+    },
+    "job": "Locked in the output loop",
+    "tag": ""
+   },
+   {
+    "id": "output",
+    "name": "Output loop",
+    "state": "good",
+    "does": {
+     "text": "It is good and stays as it is.",
+     "level": 3,
+     "code": "engine/tick.rs, lane.rs"
+    },
+    "job": "Sends each DMX frame. It is good.",
+    "tag": "Stays"
+   },
+   {
+    "id": "preview",
+    "name": "Preview",
+    "state": "missing",
+    "does": {
+     "text": "There is only a picture of an FX that plays now. There is no preview of a cue or a button.",
+     "level": 3,
+     "code": "wire/lib.rs:238"
+    },
+    "job": "",
+    "tag": "Missing"
+   },
+   {
+    "id": "devices",
+    "name": "Devices",
+    "state": "mixed",
+    "does": {
+     "text": "Outputs, controllers and audio inputs have 5 different forms. The desk opens only a controller that it has a profile for.",
+     "level": 3,
+     "code": "server/controller.rs:46, engine-blockers.md"
+    },
+    "job": "",
+    "tag": "In 5 forms",
+    "pieces": [
+     "DMX USB Pro",
+     "DDP",
+     "Controller",
+     "Audio",
+     "VirtualDJ"
+    ]
+   }
+  ],
+  "coupled": [
+   {
+    "parts": [
+     "fabric",
+     "desk",
+     "controls"
+    ],
+    "says": {
+     "text": "The engine asks if the layout has the name Programmer. Only then the faders of the controller set values. A layout with another name stops this function.",
+     "level": 3,
+     "code": "server/controller.rs:125"
+    },
+    "removedBy": "screens",
+    "id": 1,
+    "name": "The engine knows a layout by its name"
+   },
+   {
+    "parts": [
+     "show",
+     "widgets"
+    ],
+    "says": {
+     "text": "Each cue stack needs a button on a page, and it can have only 1. When the page is full, the desk refuses Record.",
+     "level": 2,
+     "code": "stacks/lib.rs:1187; facts.md, part 2"
+    },
+    "removedBy": "things",
+    "id": 2,
+    "name": "Each cue stack needs a button"
+   },
+   {
+    "parts": [
+     "show",
+     "controls"
+    ],
+    "says": {
+     "text": "The name of a group is also its identity. A new name changes each cue, button and pad that uses it.",
+     "level": 3,
+     "code": "NameChange, core/patch.rs:282"
+    },
+    "removedBy": "things",
+    "id": 3,
+    "name": "A new name changes each cue and pad"
+   },
+   {
+    "parts": [
+     "values",
+     "show"
+    ],
+    "says": {
+     "text": "A gobo is the number of a slot. On another type of fixture, slot 4 is another picture.",
+     "level": 3,
+     "code": "core/api.rs:687"
+    },
+    "removedBy": "values",
+    "id": 4,
+    "name": "A gobo is only the number of a slot"
+   },
+   {
+    "parts": [
+     "values",
+     "light"
+    ],
+    "says": {
+     "text": "An FX is only in a cue. While the Programmer holds the position of a head, a Circle from a cue stack does not move this head.",
+     "level": 2,
+     "code": "attack-code/hand-fx.txt"
+    },
+    "removedBy": "values",
+    "id": 5,
+    "name": "The Programmer stops an FX"
+   },
+   {
+    "parts": [
+     "light",
+     "output"
+    ],
+    "says": {
+     "text": "The light calculation is a part of the output loop. So a preview is not possible.",
+     "level": 3,
+     "code": "engine/tick.rs:1990"
+    },
+    "removedBy": "light",
+    "id": 6,
+    "name": "No preview is possible"
+   },
+   {
+    "parts": [
+     "light",
+     "output",
+     "values"
+    ],
+    "says": {
+     "text": "8 FX can run at the same time on the full stage, and each layer counts. The desk refuses the next cue with an FX.",
+     "level": 2,
+     "code": "repair/same-play.txt, NoFreeFx"
+    },
+    "removedBy": "values",
+    "id": 7,
+    "name": "Only 8 FX at the same time"
+   },
+   {
+    "parts": [
+     "desk",
+     "fabric"
+    ],
+    "says": {
+     "text": "Each window gets the DMX values of all universes about 60 times in a second. A new name for 1 of 64 cue stacks sends all cue stacks again.",
+     "level": 2,
+     "code": "sizes.txt: 41 KB"
+    },
+    "removedBy": "acts",
+    "id": 8,
+    "name": "Each window gets all data again"
+   },
+   {
+    "parts": [
+     "desk",
+     "show",
+     "widgets"
+    ],
+    "says": {
+     "text": "1 new setting of a cue stack changes 13 files. 1 new view changes at least 6 files.",
+     "level": 2,
+     "code": "facts.md, part 18"
+    },
+    "removedBy": "things",
+    "id": 9,
+    "name": "1 new setting changes 13 files"
+   },
+   {
+    "parts": [
+     "desk",
+     "values"
+    ],
+    "says": {
+     "text": "Undo does not take back a value of the Programmer.",
+     "level": 2,
+     "code": "facts2.mjs; facts.md, part 4"
+    },
+    "removedBy": "changes",
+    "id": 10,
+    "name": "Undo misses the Programmer"
+   }
+  ],
+  "contracts": [
+   {
+    "id": "widgets>desk",
+    "from": "widgets",
+    "to": "desk",
+    "word": "commands",
+    "gives": {
+     "text": "The commands. Most of them are written directly at the button.",
+     "level": 2,
+     "code": "144 places with a command: ui.txt"
+    }
+   },
+   {
+    "id": "desk>widgets",
+    "from": "desk",
+    "to": "widgets",
+    "word": "all data",
+    "gives": {
+     "text": "The DMX values of all universes, about 60 times in a second, and each list that changed.",
+     "level": 2,
+     "code": "sizes.txt"
+    }
+   },
+   {
+    "id": "controls>desk",
+    "from": "controls",
+    "to": "desk",
+    "word": "some commands",
+    "gives": {
+     "text": "A layout, a page, a cue stack, a level, Blackout or Tap.",
+     "level": 3,
+     "code": "core/api.rs:2271"
+    }
+   },
+   {
+    "id": "desk>show",
+    "from": "desk",
+    "to": "show",
+    "word": "the change",
+    "gives": {
+     "text": "1 of 136 commands. 95 of them change the show.",
+     "level": 3,
+     "code": "core/lib.rs:624"
+    }
+   },
+   {
+    "id": "show>values",
+    "from": "show",
+    "to": "values",
+    "word": "what you set",
+    "gives": {
+     "text": "The values of the cues, in the form of each list.",
+     "level": 3,
+     "code": "core/api.rs:675"
+    }
+   },
+   {
+    "id": "values>output",
+    "from": "values",
+    "to": "output",
+    "word": "DMX plan",
+    "gives": {
+     "text": "Finished plans with DMX channels, as after the changes.",
+     "level": 3,
+     "code": "engine/front.rs:4346"
+    }
+   },
+   {
+    "id": "desk>output",
+    "from": "desk",
+    "to": "output",
+    "word": "Go, Stop, faders",
+    "gives": {
+     "text": "Go, Stop and the faders.",
+     "level": 3,
+     "code": "engine/front.rs"
+    }
+   },
+   {
+    "id": "output>devices",
+    "from": "output",
+    "to": "devices",
+    "word": "DMX",
+    "gives": {
+     "text": "The DMX frames.",
+     "level": 3,
+     "code": "engine/lane.rs"
+    }
+   }
+  ]
+ },
+ "fundamentals": [
+  {
+   "order": 1,
+   "id": "light",
+   "name": "1 light calculation",
+   "codeName": "Light",
+   "needs": [],
+   "makesPossible": [
+    {
+     "text": "Preview of a cue, a button, a palette or an FX before the press.",
+     "level": 3
+    },
+    {
+     "text": "Small moving pictures on the buttons.",
+     "level": 3
+    },
+    {
+     "text": "Cues in their colours on the timeline.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "The separate way for the picture of an FX.",
+     "level": 3,
+     "code": "FxPicture, Lights"
+    }
+   ],
+   "changes": {
+    "text": "The calculation moves out of the output loop into a part of its own. The preview gets threads of its own.",
+    "level": 3,
+    "code": "stacks/light.rs, engine/preview.rs"
+   },
+   "proof": {
+    "text": "The old and the new engine play the same show, and each DMX frame is equal. With 64 previews, no byte of the output changes.",
+    "level": 3,
+    "code": "npm run compare -- OLD NEW, garage and theatre"
+   },
+   "risk": {
+    "grade": "high",
+    "says": {
+     "text": "It touches the output loop. So the move is alone in its step. In a test, 64 previews beside the output did not make it slower.",
+     "level": 2,
+     "code": "attack/beside/run.txt: 86 µs against 87 µs, 1 cue, no FX"
+    }
+   },
+   "state": "open",
+   "done": [],
+   "marks": {
+    "light": "Moves out of the output loop",
+    "preview": "New. It uses the same calculation",
+    "output": "Sends the same frames as before"
+   },
+   "flows": [
+    "output>light",
+    "preview>light",
+    "values>preview",
+    "preview>desk"
+   ],
+   "part": false,
+   "stateText": "Not started"
+  },
+  {
+   "order": 2,
+   "id": "screens",
+   "name": "Layouts free of the engine",
+   "codeName": "Screens",
+   "needs": [],
+   "makesPossible": [
+    {
+     "text": "Each grid, for example 24 x 16. The dock.",
+     "level": 3
+    },
+    {
+     "text": "The same widget 2 times.",
+     "level": 3
+    },
+    {
+     "text": "A new widget with no change in the engine.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "The names of layouts and views in the engine.",
+     "level": 3,
+     "code": "core/api.rs:1932 to 2265"
+    }
+   ],
+   "changes": {
+    "text": "The engine stores a layout as text and does not read it. The faders of the controller get a function in place of the layout name.",
+    "level": 3,
+    "code": "Screen { name, data }, faders_set"
+   },
+   "proof": {
+    "text": "The engine stores a layout with a widget that it does not know. After Save, Open and Undo, the layout is equal.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "low",
+    "says": {
+     "text": "The light does not change. 3 tests for the controller must be written again.",
+     "level": 3,
+     "code": "exec-grid.spec.ts:4672, :4857, :5076"
+    }
+   },
+   "state": "open",
+   "done": [],
+   "marks": {
+    "show": "Stores a layout and does not read it",
+    "desk": "Knows no name of a layout",
+    "controls": "A function for the faders"
+   },
+   "flows": [],
+   "part": false,
+   "stateText": "Not started"
+  },
+  {
+   "order": 3,
+   "id": "things",
+   "name": "Each thing has an id",
+   "codeName": "Things",
+   "needs": [],
+   "makesPossible": [
+    {
+     "text": "Start with any part. A cue stack can be on no page, or on 2 pages with another press on each.",
+     "level": 3
+    },
+    {
+     "text": "Names for outputs, trusses, own types of fixtures.",
+     "level": 3
+    },
+    {
+     "text": "You can select, move and compare a cue of a song or a button of a page.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "The rule that each cue stack needs a button.",
+     "level": 3,
+     "code": "stacks/lib.rs:1187"
+    },
+    {
+     "text": "The repair of all places after a new name.",
+     "level": 3,
+     "code": "NameChange"
+    }
+   ],
+   "changes": {
+    "text": "All things of the show go into 1 part, each with a number that never changes. The show file has the same form.",
+    "level": 3,
+    "code": "new crate show; rig::Patch is split first"
+   },
+   "proof": {
+    "text": "Each old show opens and gives the same DMX frames. A new name of a group changes exactly 1 thing.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "medium",
+    "says": {
+     "text": "The show file gets a new version. An older app cannot open a show that the new app saved. The desk says it at Save and keeps the old file.",
+     "level": 3,
+     "code": "show-file/src/lib.rs:1826"
+    }
+   },
+   "state": "open",
+   "done": [
+    {
+     "text": "A fixture needs no output, and a cue stack can have a cue with no values.",
+     "level": 2,
+     "code": "commits 58153df7, 7e33f3ad; tests-e2e.log: 628 passed, 1 failed, 1 skipped"
+    }
+   ],
+   "marks": {
+    "show": "1 part in place of 4. Each thing has an id",
+    "values": "Gives its rules for the patch to the show",
+    "desk": "Each change goes to the output in 1 way"
+   },
+   "flows": [
+    "desk>show",
+    "show>values"
+   ],
+   "part": true,
+   "stateText": "A part is there"
+  },
+  {
+   "order": 4,
+   "id": "values",
+   "name": "Values as you set them",
+   "codeName": "Values",
+   "needs": [
+    "things"
+   ],
+   "makesPossible": [
+    {
+     "text": "Choose a gobo or a colour by its picture. The cue also works on another type of fixture that has this gobo.",
+     "level": 3
+    },
+    {
+     "text": "HUE Scripts on each group and each combination of channels, for example Amber and UV together.",
+     "level": 3
+    },
+    {
+     "text": "An FX in the Programmer. A stored FX that each cue uses.",
+     "level": 3
+    },
+    {
+     "text": "20 to 80 % over a group that changes later.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "The gobo as only a number. The guess which group you meant.",
+     "level": 3,
+     "code": "CueValues, group_entries"
+    },
+    {
+     "text": "The separate commands for each kind of palette.",
+     "level": 3
+    }
+   ],
+   "changes": {
+    "text": "The Programmer, a cue, a palette and an FX store their values in the same form. 1 calculation turns them into DMX values.",
+    "level": 3,
+    "code": "Values, lower, choices"
+   },
+   "proof": {
+    "text": "1 colour, 1 gobo, 1 position and 1 script go to a group with 10 types of fixtures. The DMX values are correct, or the desk names what is missing.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "high",
+    "says": {
+     "text": "The way from the Programmer to the output changes. So the first step is a measurement. If it is too slow, only the lights with an FX use the new way.",
+     "level": 3,
+     "code": "the hand as a play; 67 µs in the Garage, 594 ms with 10,000 PARs"
+    }
+   },
+   "state": "open",
+   "done": [
+    {
+     "text": "A group with no fixture takes values, and a fixture that you add later gets them.",
+     "level": 2,
+     "code": "commit 9c0da37c; facts.md, part 7"
+    },
+    {
+     "text": "A position and a Circle in the same cue work together: the head moves around the position.",
+     "level": 2,
+     "code": "repair/same-play.txt"
+    }
+   ],
+   "marks": {
+    "values": "1 form for cue, palette, FX, Programmer",
+    "light": "An FX can move each channel",
+    "output": "Plays the Programmer as it plays a cue"
+   },
+   "flows": [
+    "show>values",
+    "values>output",
+    "values>preview"
+   ],
+   "part": true,
+   "stateText": "A part is there"
+  },
+  {
+   "order": 5,
+   "id": "devices",
+   "name": "1 list of devices",
+   "codeName": "Devices",
+   "needs": [
+    "things"
+   ],
+   "makesPossible": [
+    {
+     "text": "2 controllers of the same kind. A controller that the desk does not know.",
+     "level": 3
+    },
+    {
+     "text": "Found devices that nothing uses yet, also several WLED devices.",
+     "level": 3
+    },
+    {
+     "text": "The desk shows the name of a device that does not answer.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "5 different forms for outputs, controllers and audio inputs.",
+     "level": 3,
+     "code": "facts.md, parts 15 and 16"
+    }
+   ],
+   "changes": {
+    "text": "The show stores which device you want. The desk opens it when it is there, and shows when it is lost.",
+    "level": 3,
+    "code": "wishes, steps"
+   },
+   "proof": {
+    "text": "2 controllers with the same profile do 2 different things. When you pull a cable, no byte of the other outputs changes.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "medium",
+    "says": {
+     "text": "The risk is high for the output that changes, and low for all others.",
+     "level": 3,
+     "code": "engine/cutover.rs stays"
+    }
+   },
+   "state": "open",
+   "done": [
+    {
+     "text": "An output sends any set of universes. You can remove it at any time.",
+     "level": 2,
+     "code": "commit 58153df7; tests-e2e.log"
+    }
+   ],
+   "marks": {
+    "devices": "Shows what answers",
+    "show": "Stores which device you want",
+    "controls": "2 of 1 kind, and unknown ones"
+   },
+   "flows": [
+    "output>devices"
+   ],
+   "part": true,
+   "stateText": "A part is there"
+  },
+  {
+   "order": 6,
+   "id": "changes",
+   "name": "1 way for each change",
+   "codeName": "Changes",
+   "needs": [
+    "light",
+    "screens",
+    "things",
+    "values",
+    "devices"
+   ],
+   "makesPossible": [
+    {
+     "text": "Undo and Redo with a name, also for values of the Programmer.",
+     "level": 3
+    },
+    {
+     "text": "Was and Now, Accept and Reject for severe changes.",
+     "level": 3
+    },
+    {
+     "text": "The desk says why a place is wrong before you release the mouse.",
+     "level": 3
+    },
+    {
+     "text": "The desk shows where a thing is used, for example in 3 cue stacks.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "71 of the 95 commands that change the show.",
+     "level": 3,
+     "code": "ousterhout.md, part 4"
+    },
+    {
+     "text": "3 different kinds of steps for Undo.",
+     "level": 3,
+     "code": "engine/front/undo.rs:23"
+    }
+   ],
+   "changes": {
+    "text": "Each change goes the same way. The same way also answers the question what a change will do, and then stores nothing.",
+    "level": 3,
+    "code": "after, handover, compare, give_back"
+   },
+   "proof": {
+    "text": "2 hands make many random changes. Undo goes back to the start, Redo goes to the end, and the show and the light are equal at each step.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "medium",
+    "says": {
+     "text": "Undo of a value changes the stage at once. The button says it before you press it.",
+     "level": 3,
+     "code": "Undo live"
+    }
+   },
+   "state": "open",
+   "done": [],
+   "marks": {
+    "desk": "Undo and Redo, with names",
+    "show": "Says what a change will do"
+   },
+   "flows": [
+    "desk>show",
+    "fabric>desk"
+   ],
+   "part": false,
+   "stateText": "Not started"
+  },
+  {
+   "order": 7,
+   "id": "acts",
+   "name": "Each control can do all",
+   "codeName": "Acts",
+   "needs": [
+    "light",
+    "things",
+    "values",
+    "devices",
+    "changes"
+   ],
+   "makesPossible": [
+    {
+     "text": "Go, Stop all, Release, a palette or an FX on a pad.",
+     "level": 3
+    },
+    {
+     "text": "The size or the speed of an FX on a fader while it plays.",
+     "level": 3
+    },
+    {
+     "text": "Highlight and Find.",
+     "level": 3
+    },
+    {
+     "text": "A second window or a tablet that gets only what it shows.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "4 different forms of a press.",
+     "level": 3,
+     "code": "Command, Act, MappingAction, Deed"
+    },
+    {
+     "text": "The message with all data for each window.",
+     "level": 3,
+     "code": "Picture, Changed"
+    }
+   ],
+   "changes": {
+    "text": "A button, a pad, a key and a second client send the same command. A window gets only what changed.",
+    "level": 3,
+    "code": "Function, things, live"
+   },
+   "proof": {
+    "text": "Each command from the window and from the controller gives the same DMX frames.",
+    "level": 3,
+    "code": "npm run compare -- ENGINE ENGINE --hand controller"
+   },
+   "risk": {
+    "grade": "low",
+    "says": {
+     "text": "The output loop does not change. Your old mappings of the controller must open.",
+     "level": 3
+    }
+   },
+   "state": "open",
+   "done": [
+    {
+     "text": "A pad can have a cell that is empty now. The desk records each message of the controller.",
+     "level": 2,
+     "code": "commit efecff4a"
+    }
+   ],
+   "marks": {
+    "controls": "A pad can do each command",
+    "desk": "1 command for window, pad and key",
+    "fabric": "Gets only what changed"
+   },
+   "flows": [
+    "controls>desk",
+    "fabric>desk",
+    "desk>fabric"
+   ],
+   "part": true,
+   "stateText": "A part is there"
+  },
+  {
+   "order": 8,
+   "id": "fabric",
+   "name": "Widgets on a grid",
+   "codeName": "Fabric",
+   "needs": [
+    "screens",
+    "things",
+    "changes",
+    "acts"
+   ],
+   "makesPossible": [
+    {
+     "text": "All 6 layouts of the mockup, and layouts that nobody planned.",
+     "level": 3
+    },
+    {
+     "text": "1 selection, 1 way to drag and place, 1 line of actions.",
+     "level": 3
+    },
+    {
+     "text": "The tour from an empty desk.",
+     "level": 3
+    }
+   ],
+   "goesAway": [
+    {
+     "text": "The fixed views, and most of the code that joins them by hand.",
+     "level": 3,
+     "code": "main.tsx, Arrange.tsx, layouts.ts, Bar.tsx: 1,363 lines"
+    }
+   ],
+   "changes": {
+    "text": "The window gets 1 frame with a grid, a selection and a table of actions. Each view becomes a widget.",
+    "level": 3,
+    "code": "ui/src/fabric/, ui/src/widgets/"
+   },
+   "proof": {
+    "text": "With the mouse, you build the layout Patch from an empty layout, on 12 x 8 and on 24 x 16. 1 new widget is 1 file and 1 row.",
+    "level": 3
+   },
+   "risk": {
+    "grade": "low",
+    "says": {
+     "text": "The output does not depend on the window. 58 test files use the old layouts and need 1 changed helper.",
+     "level": 3,
+     "code": "e2e/layout.ts"
+    }
+   },
+   "state": "open",
+   "done": [
+    {
+     "text": "The grid works in the mockup, with 6 layouts and Edit layout.",
+     "level": 2,
+     "code": "commit 960ee281, theorylab/src/round4"
+    }
+   ],
+   "marks": {
+    "fabric": "Grid, selection, drag, keys",
+    "widgets": "Each view becomes a widget"
+   },
+   "flows": [
+    "widgets>fabric"
+   ],
+   "part": false,
+   "stateText": "Only in the mockup"
+  }
+ ],
+ "order": [
+  {
+   "text": "2 lines of work run beside each other. The engine line goes from 1 to 7. The window line starts after fundamental 2, so you see new layouts early.",
+   "level": 3
+  },
+  {
+   "text": "The desk works after each fundamental. The old window and its tests use the new engine through a small adapter until fundamental 7 is done.",
+   "level": 3
+  },
+  {
+   "text": "Piece 3 starts with the cue stack only. We count how many files 1 new setting changes. If it is more than 3, we repair the design first.",
+   "level": 3,
+   "code": "gate 1: today 13 files"
+  }
+ ],
+ "capabilityStates": {
+  "there": "The engine has it. It needs only a widget.",
+  "part": "A part of it is there.",
+  "new": "It needs the fundamentals first."
+ },
+ "capabilities": [
+  {
+   "group": "Each layout",
+   "name": "Move, resize, add, remove and collapse a widget",
+   "uses": [
+    "screens",
+    "fabric"
+   ],
+   "state": "part",
+   "note": "The desk has this only for its fixed views.",
+   "level": 3,
+   "id": 0,
+   "parts": [
+    "widgets",
+    "fabric",
+    "show"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Own layouts, another grid, the dock",
+   "uses": [
+    "screens",
+    "fabric"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 1,
+   "parts": [
+    "fabric",
+    "show"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Line of actions, keys, and the reason for each action that is off",
+   "uses": [
+    "fabric",
+    "changes"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 2,
+   "parts": [
+    "fabric",
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Undo and Redo with names",
+   "uses": [
+    "changes"
+   ],
+   "state": "part",
+   "note": "Undo is there, with no name and no Redo.",
+   "level": 3,
+   "id": 3,
+   "parts": [
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Changes with Accept and Reject",
+   "uses": [
+    "changes"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 4,
+   "parts": [
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Blackout, Grand Master, Stop all, Release, Tap",
+   "uses": [
+    "acts",
+    "fabric"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 5,
+   "parts": [
+    "fabric",
+    "controls",
+    "desk",
+    "output"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Doctor, Load, Output rates, Messages, Session log",
+   "uses": [
+    "acts",
+    "fabric"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 6,
+   "parts": [
+    "widgets",
+    "desk",
+    "output",
+    "devices"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "File and folder selector of macOS",
+   "uses": [
+    "fabric"
+   ],
+   "state": "part",
+   "note": "It is there for the show file.",
+   "level": 3,
+   "id": 7,
+   "parts": [
+    "fabric"
+   ]
+  },
+  {
+   "group": "Each layout",
+   "name": "Start from an empty desk, with a tour",
+   "uses": [
+    "things",
+    "fabric"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 8,
+   "parts": [
+    "fabric",
+    "show"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Library with cue stacks, palettes, gobos, groups and FX",
+   "uses": [
+    "things",
+    "values",
+    "fabric"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 9,
+   "parts": [
+    "widgets",
+    "show",
+    "values"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Drag, double press or Enter to put a thing on a page",
+   "uses": [
+    "changes",
+    "fabric"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 10,
+   "parts": [
+    "fabric",
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Small moving picture on each button",
+   "uses": [
+    "light"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 11,
+   "parts": [
+    "widgets",
+    "preview",
+    "light"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Preview of a button or a cue before the press",
+   "uses": [
+    "light"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 12,
+   "parts": [
+    "widgets",
+    "preview",
+    "light"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Buttons with a size, pages with other columns and rows",
+   "uses": [
+    "things"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 13,
+   "parts": [
+    "widgets",
+    "show"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "The same cue stack on 2 pages",
+   "uses": [
+    "things"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 14,
+   "parts": [
+    "widgets",
+    "show"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Cue table with name, fade and wait time",
+   "uses": [
+    "things"
+   ],
+   "state": "part",
+   "note": "New: Go for 1 cue and a time for the next one.",
+   "level": 3,
+   "id": 15,
+   "parts": [
+    "widgets",
+    "show",
+    "output"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Running with level, time to the next cue, and what another cue stack overrides",
+   "uses": [
+    "acts"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 16,
+   "parts": [
+    "widgets",
+    "desk",
+    "output",
+    "light"
+   ]
+  },
+  {
+   "group": "Show",
+   "name": "Fill the page",
+   "uses": [
+    "values",
+    "changes"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 17,
+   "parts": [
+    "desk",
+    "show",
+    "values"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Select fixtures, groups, heads and pixels, also by number",
+   "uses": [
+    "acts",
+    "fabric"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 18,
+   "parts": [
+    "fabric",
+    "desk"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "All channels, with choices by name or picture",
+   "uses": [
+    "values"
+   ],
+   "state": "part",
+   "note": "The ranges and pictures of 1 fixture are there.",
+   "level": 3,
+   "id": 19,
+   "parts": [
+    "widgets",
+    "values"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Palettes for colour, position, beam and FX",
+   "uses": [
+    "values"
+   ],
+   "state": "part",
+   "note": "Colour and position are there.",
+   "level": 3,
+   "id": 20,
+   "parts": [
+    "widgets",
+    "show",
+    "values"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "HUE Scripts on each selection or group",
+   "uses": [
+    "values"
+   ],
+   "state": "part",
+   "note": "Today a script is only in a cue.",
+   "level": 3,
+   "id": 21,
+   "parts": [
+    "widgets",
+    "values",
+    "light"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "HUE Scripts on any combination of channels",
+   "uses": [
+    "values"
+   ],
+   "state": "new",
+   "note": "Today: colour or brightness.",
+   "level": 3,
+   "id": 22,
+   "parts": [
+    "widgets",
+    "values",
+    "light"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Large preview of a script, and each setting changes it at once",
+   "uses": [
+    "light",
+    "values"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 23,
+   "parts": [
+    "widgets",
+    "values",
+    "preview",
+    "light"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Fan, and values from 20 to 80 % over a group",
+   "uses": [
+    "values"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 24,
+   "parts": [
+    "widgets",
+    "values"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Record, Replace, Update, No FX",
+   "uses": [
+    "changes",
+    "values"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 25,
+   "parts": [
+    "desk",
+    "show",
+    "values"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Rig with gobo, prism, focus, zoom, iris and frost",
+   "uses": [
+    "light"
+   ],
+   "state": "part",
+   "note": "Focus and the turn of the prism are missing.",
+   "level": 3,
+   "id": 26,
+   "parts": [
+    "widgets",
+    "light"
+   ]
+  },
+  {
+   "group": "Programmer and FX",
+   "name": "Highlight and Find",
+   "uses": [
+    "acts"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 27,
+   "parts": [
+    "controls",
+    "desk",
+    "output"
+   ]
+  },
+  {
+   "group": "Patch",
+   "name": "Add several fixtures at the next free place",
+   "uses": [
+    "things"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 28,
+   "parts": [
+    "widgets",
+    "show"
+   ]
+  },
+  {
+   "group": "Patch",
+   "name": "Drag on the DMX map, and a wrong place says why",
+   "uses": [
+    "changes",
+    "fabric"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 29,
+   "parts": [
+    "fabric",
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Patch",
+   "name": "Pixel panel with its wire and split",
+   "uses": [
+    "things"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 30,
+   "parts": [
+    "widgets",
+    "show"
+   ]
+  },
+  {
+   "group": "Patch",
+   "name": "Another type or mode, and what the cues lose",
+   "uses": [
+    "values",
+    "changes"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 31,
+   "parts": [
+    "desk",
+    "show",
+    "values"
+   ]
+  },
+  {
+   "group": "Patch",
+   "name": "Own type of fixture, import, export, print",
+   "uses": [
+    "things",
+    "changes"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 32,
+   "parts": [
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "I/O",
+   "name": "Connect any universes to an output",
+   "uses": [
+    "devices"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 33,
+   "parts": [
+    "widgets",
+    "output",
+    "devices"
+   ]
+  },
+  {
+   "group": "I/O",
+   "name": "Found devices that nothing uses, and No answer from",
+   "uses": [
+    "devices"
+   ],
+   "state": "part",
+   "note": "The desk finds addresses today, with no name.",
+   "level": 3,
+   "id": 34,
+   "parts": [
+    "widgets",
+    "devices"
+   ]
+  },
+  {
+   "group": "I/O",
+   "name": "Each message of a controller, also an unknown one",
+   "uses": [
+    "devices",
+    "acts"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 35,
+   "parts": [
+    "controls",
+    "devices",
+    "desk"
+   ]
+  },
+  {
+   "group": "I/O",
+   "name": "A function, a cue stack, a palette or a layout on a pad",
+   "uses": [
+    "acts"
+   ],
+   "state": "part",
+   "note": "",
+   "level": 3,
+   "id": 36,
+   "parts": [
+    "controls",
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Stage",
+   "name": "Room with trusses, and fixtures with no place yet",
+   "uses": [
+    "things"
+   ],
+   "state": "part",
+   "note": "Walls and places are there.",
+   "level": 3,
+   "id": 37,
+   "parts": [
+    "widgets",
+    "show"
+   ]
+  },
+  {
+   "group": "Stage",
+   "name": "Point heads at a place, also in a palette",
+   "uses": [
+    "values"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 38,
+   "parts": [
+    "widgets",
+    "values"
+   ]
+  },
+  {
+   "group": "Song",
+   "name": "Timeline, phases, takes, PERFORM",
+   "uses": [
+    "things",
+    "fabric"
+   ],
+   "state": "there",
+   "note": "",
+   "level": 3,
+   "id": 39,
+   "parts": [
+    "widgets",
+    "show",
+    "output"
+   ]
+  },
+  {
+   "group": "Song",
+   "name": "Record live makes cues of the song",
+   "uses": [
+    "things",
+    "changes"
+   ],
+   "state": "part",
+   "note": "Today Record live makes a take.",
+   "level": 3,
+   "id": 40,
+   "parts": [
+    "desk",
+    "show"
+   ]
+  },
+  {
+   "group": "Song",
+   "name": "Cues and waveform in the colours of the light",
+   "uses": [
+    "light"
+   ],
+   "state": "new",
+   "note": "",
+   "level": 3,
+   "id": 41,
+   "parts": [
+    "widgets",
+    "preview",
+    "light"
+   ]
+  }
+ ],
+ "capabilityResult": {
+  "text": "The list has 42 functions of the mockup. Each one uses only fundamentals from this list of 8.",
+  "level": 3,
+  "code": "ARCHITECTURE.md, part 5"
+ },
+ "methods": [
+  {
+   "name": "Axiomatic Design",
+   "asks": "Can each part change alone?",
+   "results": [
+    {
+     "text": "Today the 13 needs of the operator depend on each other in 1 circle. In the new design there is no circle.",
+     "level": 3,
+     "code": "axiomatic.md, parts 2 and 3; adx.py matrix"
+    },
+    {
+     "text": "12 connections between the parts must go. 8 of them have 1 cause: the engine knows words of the screen.",
+     "level": 3,
+     "code": "axiomatic.md, part 1"
+    },
+    {
+     "text": "The table of needs and fundamentals gives the order of the work.",
+     "level": 3,
+     "code": "repair/matrix.txt"
+    }
+   ]
+  },
+  {
+   "name": "A Philosophy of Software Design (Ousterhout)",
+   "asks": "Does a part hide much behind a small interface?",
+   "results": [
+    {
+     "text": "The show has no part of its own. So 1 new setting of a cue stack changes 13 files.",
+     "level": 2,
+     "code": "facts.md, part 18"
+    },
+    {
+     "text": "44 of 89 cases in 1 part of the engine only pass a command on to another part.",
+     "level": 2,
+     "code": "ousterhout-arms.txt"
+    },
+    {
+     "text": "The mockup has the same fault: its store gives 235 names to the widgets. We use its behaviour and not its code.",
+     "level": 2,
+     "code": "ousterhout.md, part 1"
+    }
+   ]
+  },
+  {
+   "name": "Grokking Simplicity",
+   "asks": "What is data, what is a calculation, and what acts on the world?",
+   "results": [
+    {
+     "text": "A few calculations do most of the work of the mockup. Undo, Reject, the preview and the output use the same ones.",
+     "level": 3,
+     "code": "after, handover, compare, lower, light"
+    },
+    {
+     "text": "The light calculation needs no engine around it. It gave the same light in 500 of 500 frames outside of the engine.",
+     "level": 2,
+     "code": "grokking-wasm/native.txt, window.txt"
+    },
+    {
+     "text": "Each press waits while the desk stores a cue. In a very large rig this is about half a second.",
+     "level": 3,
+     "code": "engine/front.rs:2540, :3627; compile time from facts.md"
+    }
+   ]
+  }
+ ],
+ "attacks": {
+  "intro": {
+   "text": "3 people then tried to break this architecture. They found 48 points. 41 are repaired as they said, and 7 in another way.",
+   "level": 3,
+   "code": "ARCHITECTURE.md, part 9"
+  },
+  "results": [
+   {
+    "text": "In the first design, a light that you released came back when you used Undo for an older change. Now Undo gives back only what its step changed.",
+    "level": 3,
+    "code": "attack-live.md, point 2"
+   },
+   {
+    "text": "A Circle in the Programmer did not move the head while the Programmer also set the position. Now both go the same way to the output.",
+    "level": 2,
+    "code": "attack-code/hand-fx.txt, repair/same-play.txt"
+   },
+   {
+    "text": "1 bad script could stop all previews for 1 second at each picture. Now scripts in a preview run apart from the other previews.",
+    "level": 2,
+    "code": "attack/run.txt"
+   },
+   {
+    "text": "An empty dock could take Blackout away. Now the frame of the window always gives you Blackout, the Grand Master and Release.",
+    "level": 3,
+    "code": "attack-live.md, point 6"
+   },
+   {
+    "text": "Another type of fixture often has other gobos. So the desk also names the gobos that are missing.",
+    "level": 2,
+    "code": "attack-code/gobos.txt: 6.6 % in common for 2 types by chance"
+   }
+  ]
+ },
+ "examples": [
+  {
+   "id": "new-widget",
+   "title": "A new widget",
+   "say": "You want to see what comes in the next 16 bars of the song.",
+   "steps": [
+    {
+     "part": "widgets",
+     "text": "We write 1 file for the widget and 1 row in the list of widgets.",
+     "level": 3,
+     "code": "ui/src/widgets/, WIDGETS"
+    },
+    {
+     "part": "fabric",
+     "text": "The widget is now in the list of Edit layout. You put it on the grid of any layout, in any size.",
+     "level": 3,
+     "code": "LAYOUTS"
+    },
+    {
+     "part": "show",
+     "text": "The engine stores the layout. It does not know the new widget, and it does not have to.",
+     "level": 3,
+     "code": "Screen { name, data }"
+    },
+    {
+     "part": "fabric",
+     "text": "The widget asks for the light of the song at 16 times.",
+     "level": 3,
+     "code": "light({ light: song, at: [..], detail: \"colours\" })"
+    },
+    {
+     "part": "preview",
+     "text": "The preview calculates these 16 pictures beside the output loop.",
+     "level": 3,
+     "code": "engine/preview.rs"
+    },
+    {
+     "part": "light",
+     "text": "It uses the same calculation as the stage, so the colours are correct.",
+     "level": 3,
+     "code": "light"
+    },
+    {
+     "part": "widgets",
+     "text": "The widget draws them.",
+     "level": 3
+    }
+   ],
+   "notTouched": [
+    "values",
+    "output",
+    "devices",
+    "controls"
+   ],
+   "cost": {
+    "text": "2 files in the window, and no change in the engine.",
+    "level": 3,
+    "code": "a test adds a widget and counts the files"
+   }
+  },
+  {
+   "id": "preview-cue",
+   "title": "A preview of a cue",
+   "say": "You press a cue with the right mouse button before the show.",
+   "steps": [
+    {
+     "part": "widgets",
+     "text": "The cue table says which cue you pressed.",
+     "level": 3,
+     "code": "select"
+    },
+    {
+     "part": "fabric",
+     "text": "The widget Preview asks for the light of this cue, and it must move.",
+     "level": 3,
+     "code": "light({ id, light: cue, moves: true })"
+    },
+    {
+     "part": "desk",
+     "text": "The engine gives the show of now to the preview. The stage gets nothing.",
+     "level": 3,
+     "code": "watch"
+    },
+    {
+     "part": "values",
+     "text": "The values of the cue become DMX values for each type of fixture, as after a press.",
+     "level": 3,
+     "code": "lower"
+    },
+    {
+     "part": "preview",
+     "text": "The preview starts the cue with a clock of its own. A script gets a thread of its own.",
+     "level": 3,
+     "code": "engine/preview.rs"
+    },
+    {
+     "part": "light",
+     "text": "The calculation gives colour, gobo, prism and movement for each head.",
+     "level": 3,
+     "code": "light"
+    },
+    {
+     "part": "fabric",
+     "text": "The picture comes to the window. You move the speed: the picture changes at once and does not start again.",
+     "level": 3,
+     "code": "the same id"
+    },
+    {
+     "part": "output",
+     "text": "During all of this, the output sends the same bytes as before.",
+     "level": 3,
+     "code": "npm run compare"
+    }
+   ],
+   "notTouched": [
+    "devices",
+    "controls"
+   ],
+   "cost": {
+    "text": "After fundamental 1, each new kind of preview is only a question to the same calculation.",
+    "level": 3
+   }
+  },
+  {
+   "id": "review-change",
+   "title": "A change from the review",
+   "say": "You say: \"The next cue must come at the next drop.\"",
+   "steps": [
+    {
+     "part": "show",
+     "text": "After fundamental 3, the field for the next cue has Go and a time. It gets 1 more choice: at the next drop.",
+     "level": 3,
+     "code": "Cue.next"
+    },
+    {
+     "part": "output",
+     "text": "The rule that starts the next cue gets 1 more case. The engine already knows the phase of the song.",
+     "level": 3,
+     "code": "core/playback.rs"
+    },
+    {
+     "part": "widgets",
+     "text": "The cue table shows 1 more choice in the list.",
+     "level": 3,
+     "code": "ui/src/widgets/"
+    },
+    {
+     "part": "desk",
+     "text": "Undo, Was and Now, the show file and the message need no work. They take each field as it is.",
+     "level": 3,
+     "code": "change, compare"
+    },
+    {
+     "part": "controls",
+     "text": "The controller needs no work. Go is still Go.",
+     "level": 3
+    },
+    {
+     "part": "output",
+     "text": "A comparison shows that all other shows give the same light as before.",
+     "level": 3,
+     "code": "npm run compare"
+    }
+   ],
+   "notTouched": [
+    "fabric",
+    "devices",
+    "values",
+    "preview"
+   ],
+   "cost": {
+    "text": "Only the setting, its rule, its widget and its test change. Today the last new setting of a cue stack is in 13 files.",
+    "level": 3,
+    "code": "facts.md, part 18; gate 1 proves or refutes it"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "start",
+   "kind": "D3",
+   "question": "Can the work on the real desk start now, while you review the mockup?",
+   "before": "light",
+   "why": {
+    "text": "The first fundamentals do not change how the desk looks. Your review changes how the fundamentals are used, and not the first fundamentals.",
+    "level": 3
+   },
+   "options": [
+    {
+     "name": "Start now with fundamentals 1 and 2, and with the cue stack in fundamental 3",
+     "means": "You lose no time. If your review finds a missing fundamental, we repair the plan before the other fundamentals.",
+     "level": 3
+    },
+    {
+     "name": "Wait until your review is finished",
+     "means": "No work can be lost. The preview and the new layouts come later.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "Piece 1 is necessary for each preview, whatever your review says.",
+    "level": 3
+   }
+  },
+  {
+   "id": "fx-places",
+   "kind": "D2",
+   "question": "What must the desk do when too many FX play at the same time?",
+   "before": "values",
+   "why": {
+    "text": "Today 8 FX can play on the full stage, and each layer counts. The desk then refuses Go, also on the beat.",
+    "level": 2,
+    "code": "repair/same-play.txt"
+   },
+   "options": [
+    {
+     "name": "Go always works",
+     "means": "The FX that comes last does not move. Its lights show the values below it, and the desk says it.",
+     "level": 3
+    },
+    {
+     "name": "Refuse Go, as today",
+     "means": "You see the reason, but the light does not change on the beat.",
+     "level": 3
+    },
+    {
+     "name": "Stop the oldest FX",
+     "means": "The new cue is complete. A movement on the stage stops.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "A press must always change the light. We first measure if 16 or 32 FX are possible. Then this case is rare.",
+    "level": 3
+   }
+  },
+  {
+   "id": "lost-window",
+   "kind": "D3",
+   "question": "You hold Flash in a window, and this window stops working. What happens to the light?",
+   "before": "acts",
+   "why": {
+    "text": "When a window closes, the light goes off today. When a window hangs, the light stays on, because the engine does not see it.",
+    "level": 3,
+    "code": "server/end.rs:57"
+   },
+   "options": [
+    {
+     "name": "The light goes off after a short time",
+     "means": "A blinder cannot stay on. A window that stops only for a moment changes nothing.",
+     "level": 3
+    },
+    {
+     "name": "The light stays on",
+     "means": "This is the same as a finger that stays on the button.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "A blinder that nobody can turn off is worse than a Flash that ends too early.",
+    "level": 3
+   }
+  },
+  {
+   "id": "space",
+   "kind": "D3",
+   "question": "What does the key Space do?",
+   "before": "fabric",
+   "why": {
+    "text": "In the real desk, Space is Blackout. In the mockup, Space is Go, or Play while the timeline is open. Blackout is Command B there.",
+    "level": 3,
+    "code": "ui/src/PlaybackControls.tsx:86; theorylab/src/round4/Page.jsx:116, Song.jsx:158, Desk.jsx:45"
+   },
+   "options": [
+    {
+     "name": "Go or Play, as in the mockup",
+     "means": "It is the usual key in audio and light programs. You must learn the new key for Blackout.",
+     "level": 3
+    },
+    {
+     "name": "Blackout, as today",
+     "means": "Your hand knows it. Go needs another key.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "You press Go much more often than Blackout. If you use Space for Blackout in a show today, select the second option.",
+    "level": 3
+   }
+  },
+  {
+   "id": "layouts",
+   "kind": "D3",
+   "question": "Where do your layouts belong?",
+   "before": "screens",
+   "why": {
+    "text": "A pad can open a layout, and a widget can always show 1 cue stack. Both are easier when the layout is in the show.",
+    "level": 3,
+    "code": "ARCHITECTURE.md, part 8"
+   },
+   "options": [
+    {
+     "name": "In the show file, as today",
+     "means": "You take the show to another computer, and your layouts are there. A new show starts with the layouts of the desk.",
+     "level": 3
+    },
+    {
+     "name": "On the computer",
+     "means": "You have the same layouts in each show. Another computer does not have them.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "It is as today. Import of layouts from another show can come later with no new fundamental.",
+    "level": 3
+   }
+  },
+  {
+   "id": "overlap",
+   "kind": "D3",
+   "question": "2 groups in 1 cue share some fixtures. Which value is on the stage?",
+   "before": "values",
+   "why": {
+    "text": "The mockup uses the value of the smaller group, also when you pressed the larger one later. The real desk uses the later press.",
+    "level": 2,
+    "code": "lead/who-wins.txt; rig/patch.rs:1972"
+   },
+   "options": [
+    {
+     "name": "The later press",
+     "means": "It is as in the real desk today, and old shows keep their light.",
+     "level": 3
+    },
+    {
+     "name": "The smaller group",
+     "means": "It is as in the mockup. Some old shows change their light.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "When 1 group is inside the other one, both options gave the same light in the test. The difference comes only when groups overlap in part.",
+    "level": 3
+   }
+  },
+  {
+   "id": "record-live",
+   "kind": "D3",
+   "question": "What does Record live store when you move a fader while the song plays?",
+   "before": "things",
+   "why": {
+    "text": "In the mockup, each press becomes a cue of the song. The real desk records all of it as 1 take, also the lines of the faders.",
+    "level": 3,
+    "code": "stacks/take.rs:263, theorylab/src/round4/song-store.js"
+   },
+   "options": [
+    {
+     "name": "Presses become cues, and faders stay in a take below them",
+     "means": "You move each cue on the timeline. The line of a fader is not lost.",
+     "level": 3
+    },
+    {
+     "name": "Only cues",
+     "means": "It is simple. The movement of a fader is lost.",
+     "level": 3
+    },
+    {
+     "name": "Only a take, as today",
+     "means": "Nothing is lost. You cannot use the cue table for it.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "You approved cues from presses. Old shows also have takes, and they must play.",
+    "level": 3
+   }
+  },
+  {
+   "id": "messages",
+   "kind": "D3",
+   "question": "Can the engine also change where the new window does not strictly need it?",
+   "before": "acts",
+   "why": {
+    "text": "You said that the engine changes only for a hard blocker. 1 part of fundamental 7 is no blocker: the window gets only the things that changed.",
+    "level": 3,
+    "code": "axiomatic.md, part 8"
+   },
+   "options": [
+    {
+     "name": "Yes, for this part",
+     "means": "Code goes away, and a tablet or a second window needs much less data.",
+     "level": 3
+    },
+    {
+     "name": "No",
+     "means": "The engine changes less. The window keeps the code that sorts the large message.",
+     "level": 3
+    }
+   ],
+   "recommended": 0,
+   "reason": {
+    "text": "You also expect less code and more reuse. The code that makes and sorts the large message goes away here.",
+    "level": 3
+   }
+  }
+ ],
+ "notNow": [
+  {
+   "text": "Art-Net, sACN and other DJ players. Each one is 1 more kind of device.",
+   "level": 3
+  },
+  {
+   "text": "Pictures and video on a panel. They are 1 more kind of picture for an FX.",
+   "level": 3
+  },
+  {
+   "text": "2 operators with 2 selections. 9 things in the design must change for it.",
+   "level": 3,
+   "code": "ARCHITECTURE.md, part 6"
+  },
+  {
+   "text": "2 rigs in 1 show. The values are ready for it, and the patch is not.",
+   "level": 3
+  },
+  {
+   "text": "Draft, where the stage keeps the accepted show while you edit.",
+   "level": 3
+  }
+ ],
+ "notTested": [
+  {
+   "text": "A script in a preview inside the engine.",
+   "level": 3
+  },
+  {
+   "text": "The Programmer with FX on its new way to the output.",
+   "level": 3
+  },
+  {
+   "text": "16 or 32 FX at the same time.",
+   "level": 3
+  },
+  {
+   "text": "2 controllers at the same time.",
+   "level": 3
+  },
+  {
+   "text": "64 previews beside a real output.",
+   "level": 3
+  }
+ ],
+ "read": [
+  "You press a button in a widget or on the controller.",
+  "The command goes in at the entrance of the engine. The show changes.",
+  "The values of the show become a DMX plan.",
+  "The output loop plays the plan and sends the light to the stage."
+ ]
+}

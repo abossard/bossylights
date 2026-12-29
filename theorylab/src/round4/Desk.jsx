@@ -14,6 +14,7 @@ import { carry, dropThing, useTarget } from "./things.js";
 import { Carried } from "./Things.jsx";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
+import { Architecture } from "./Architecture.jsx";
 import { Marks, Start, startTours, TourBar } from "./Tour.jsx";
 
 function Menu() {
@@ -22,7 +23,7 @@ function Menu() {
   return (
     <header class="b-menu"><b>Bossylights</b><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "file"} onClick={() => set("menu", s.menu === "file" ? null : "file")}>File</button>
       <Show when={s.menu === "file"}><div class="b-over"><For each={list()}>{(x) => (x ? <button type="button" disabled={x[2]} onClick={done(x[1])}>{x[0]}</button> : <hr />)}</For><For each={["Open…", "Save as…", "Copies", "Quit"]}>{(n) => <button type="button" disabled>{n}<small>not in the mockup</small></button>}</For></div></Show></div>
-      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Show when={count()}><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "changes"} onClick={() => set("menu", s.menu === "changes" ? null : "changes")}>{count()} {count() > 1 ? "changes" : "change"} to accept</button><Show when={s.menu === "changes"}><div class="b-over b-changes-over"><Changes /></div></Show></div></Show><button type="button" class="t-open" onClick={startTours}>Tours</button><Notes /><Show when={s.menu === "design"}><Design /></Show></header>
+      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Show when={count()}><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "changes"} onClick={() => set("menu", s.menu === "changes" ? null : "changes")}>{count()} {count() > 1 ? "changes" : "change"} to accept</button><Show when={s.menu === "changes"}><div class="b-over b-changes-over"><Changes /></div></Show></div></Show><button type="button" class="t-open" onClick={startTours}>Tours</button><Architecture /><Notes /><Show when={s.menu === "design"}><Design /></Show></header>
   );
 }
 
