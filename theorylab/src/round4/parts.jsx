@@ -57,7 +57,7 @@ export function Actions(p) {
 export function Field(p) {
   const [bad, setBad] = createSignal(""); let box, off = false, question = null; const open = () => { box.focus(); box.select(); };
   const save = (stay) => {
-    if (off) return false; const t = box.value.trim(), same = t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "Type a text", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
+    if (off) return false; const t = box.value.trim(), same = t === String(p.value ?? ""), why = same ? "" : t ? p.refuse?.(t) ?? "" : "This field cannot be empty", ask = same || why || (stay && question === t) ? "" : p.ask?.(t); question = ask ? t : null;
     if ((why || ask) && stay) { setBad(why || ask); box.select(); return false; }
     setBad(""); if (why || ask) { box.value = p.value ?? ""; if (ask) set("trial", null); else if (t) set("say", `${t}: ${why}`); } else if (!same) p.onText(t);
     off = !!p.onDone; p.onDone?.(); return true;
@@ -72,7 +72,7 @@ export const Entry = (p) => <label class="b-entry"><span>{p.label}</span><Field 
 /** A text in a list or on a button that he changes at its place. A double press opens the field, as Rename does for the thing with this `id`. With `press`, 1 press opens it. */
 export function Edit(p) {
   const [open, setOpen] = createSignal(false); createEffect(() => { if (p.id && s.naming === p.id) { set("naming", null); setOpen(true); } }); const go = (e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); };
-  return <Show when={open()} fallback={<span class="b-edit" title={p.press ? "Press to change it" : "Double press, or Rename, to change it"} data-press={p.press ? "" : undefined} onClick={(e) => p.press && go(e)} onDblClick={go}>{p.says ?? p.value}</span>}><Field {...p} onDone={() => setOpen(false)} /></Show>;
+  return <Show when={open()} fallback={<span class="b-edit" title={p.press ? "Press to change it" : "Double-click, or press Rename, to change it"} data-press={p.press ? "" : undefined} onClick={(e) => p.press && go(e)} onDblClick={go}>{p.says ?? p.value}</span>}><Field {...p} onDone={() => setOpen(false)} /></Show>;
 }
 export const Choice = (p) => (
   <div class="b-choice" role="group" aria-label={p.label}><Show when={!p.bare}><span>{p.label}</span></Show><div><For each={p.options}>{(o) => <button type="button" aria-pressed={p.picked === o} disabled={p.off?.(o)} onClick={() => p.onPick(o)}>{p.says?.(o) ?? o}</button>}</For></div></div>
@@ -204,7 +204,7 @@ export function Bars(p) {
   let canvas; createEffect(() => { beat(); const u = p.u, o = p.out, first = p.first ?? 1; if (!canvas?.clientWidth) return; const w = (canvas.width = canvas.clientWidth * 2), h = (canvas.height = canvas.clientHeight * 2), c = canvas.getContext("2d"), v = outNow(u, o, first), d = w / 512; c.fillStyle = "#151310"; c.fillRect(0, 0, w, h); c.fillStyle = "#2b2722"; for (let i = 0; i < 512; i += 32) c.fillRect(i * d, 0, 1, h);
     if (o && tryOf(o).how !== "Off") { const x = tryOf(o), a = Math.max(0, x.from - first), b = Math.min(511, x.to - first); if (b >= a) { c.fillStyle = "#3a2430"; c.fillRect(a * d, 0, (b - a + 1) * d, h); } }
     c.fillStyle = "#f4efe6"; v.forEach((x, i) => { if (x) c.fillRect(i * d, h - (x / 100) * h, Math.max(1.5, d - 0.5), (x / 100) * h); }); });
-  return <canvas class="b-bars" ref={canvas} aria-label="What goes out on the 512 channels" />;
+  return <canvas class="b-bars" ref={canvas} aria-label="Output values of the 512 channels" />;
 }
 
 /** The rig as a picture: heads on the truss with their beams, lamps, bars and panels. A press selects, as everywhere. */
@@ -219,7 +219,7 @@ export function Rig() {
     spots.length = 0; names.length = 0; const light = preview() ? shown : stageLight, kind = kindOf, at = (f, x, y) => (f.spot ? [f.spot[0] * w, f.spot[1] * h] : [x, y]), top = show.fixtures.filter((f) => ["Moving head", "Effect", "Laser", "Strobe"].includes(kind(f))), ideas = bodies().filter((f) => f.group), washes = ideas.filter((f) => f.stand?.kind === "Wash"), stands = ideas.filter((f) => !f.wall && !washes.includes(f)), panels = [...show.fixtures.filter((f) => f.panel), ...ideas.filter((f) => f.wall)], haze = show.fixtures.filter((f) => kind(f) === "Haze"), low = show.fixtures.filter((f) => !top.includes(f) && !f.panel && !haze.includes(f));
     const rgb = (l, i, a = 1) => `rgb(${(l.rgb[i * 3] * 255) | 0} ${(l.rgb[i * 3 + 1] * 255) | 0} ${(l.rgb[i * 3 + 2] * 255) | 0} / ${a})`, sum = (l, i) => Math.max(l.rgb[i * 3], l.rgb[i * 3 + 1], l.rgb[i * 3 + 2]);
     // A name shows when it has room: first the one under the mouse, then the selected ones.
-    const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixture yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { // With no room for the name, the number.
+    const label = (f, x, y) => { names.push([f, x, y]); }, write = () => { const done = [], text = (f) => (f.group ? `${f.name}, no fixtures yet` : rank(f) === 2 && isDeaf(f) ? `${f.name}, no output` : f.name); c.font = "700 11px Archivo, sans-serif"; c.textAlign = "center"; for (const [f, x, y] of names.sort((a, b) => rank(b[0]) - rank(a[0]))) { // With no room for the name, the number.
       let wide, px; const t = [text(f), f.no].find((t) => { if (!t) return false; wide = c.measureText(t).width / 2 + 5; px = Math.max(wide, Math.min(w - wide, x)); return rank(f) === 2 || !(walls.some(([a, b, e, g]) => px + wide > a && px - wide < a + e && y > b && y - 9 < b + g) || done.some(([a, b, n]) => Math.abs(a - px) < n + wide && Math.abs(b - y) < 13)); }); if (!t) continue; done.push([px, y, wide]); if (rank(f) === 2) { c.fillStyle = "#0b0a09"; c.fillRect(px - wide, y - 11, wide * 2, 15); } c.fillStyle = rank(f) ? "#f4efe6" : "#a89f91"; c.fillText(t, px, y); } };
     const rank = (f) => (point === f.id ? 2 : s.sel.includes(f.id) || s.grp.includes(f.id) ? 1 : 0);
     const ring = (f, x, y, a, b) => { spots.push([f.id, x, y, a, b]); if (f.group || s.sel.includes(f.id)) { c.strokeStyle = s.sel.includes(f.id) || s.grp.includes(f.id) ? "#f4efe6" : "#6b6255"; c.lineWidth = 2; c.setLineDash(f.group ? [5, 4] : []); c.strokeRect(x - 4, y - 4, a + 8, b + 8); c.setLineDash([]); } if (!f.group && isDeaf(f)) { c.fillStyle = "#ff9233"; c.beginPath(); c.arc(x + a + 2, y - 2, 4.5, 0, 7); c.fill(); } };
@@ -261,11 +261,11 @@ export function Rig() {
     if (thing(hit[0]).group) pickGroup(hit[0], e); else pick(hit[0], e); if (!s.arrange || hit[0] === "all") return;
     // Arrange: the fixture goes to its real place in the picture.
     const b = canvas.getBoundingClientRect(), f = thing(hit[0]), lamp = !f.panel && !f.wall && kindOf(f) !== "Haze", off = [e.clientX - b.left - hit[1] - (lamp ? hit[3] / 2 : 0), e.clientY - b.top - hit[2] - (lamp ? hit[4] / 1.5 : kindOf(f) === "Haze" ? 6 : 0)]; canvas.setPointerCapture(e.pointerId);
-    const move = (m) => change("Arrange the picture", (d) => { [...d.fixtures, ...d.groups].find((x) => x.id === f.id).spot = [(m.clientX - off[0] - b.left) / b.width, (m.clientY - off[1] - b.top) / b.height].map((x) => Math.max(0.02, Math.min(0.96, x))); }), up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
+    const move = (m) => change("Arrange the rig", (d) => { [...d.fixtures, ...d.groups].find((x) => x.id === f.id).spot = [(m.clientX - off[0] - b.left) / b.width, (m.clientY - off[1] - b.top) / b.height].map((x) => Math.max(0.02, Math.min(0.96, x))); }), up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); };
     canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up);
   };
   return (
-    <View name="Rig" flush reading={preview() ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture to its real place">Arrange</button>}>
+    <View name="Rig" flush reading={preview() ? `Preview of ${stackNow().name}, cue ${cuesNow()[0] + 1}` : ""} tools={<button type="button" class="b-small" aria-pressed={s.arrange} onClick={() => set("arrange", !s.arrange)} title="Drag each fixture to its position on the stage">Arrange</button>}>
       <div class="b-rig"><canvas ref={canvas} data-arrange={s.arrange ? "" : undefined} aria-label="The rig" onPointerDown={down} onPointerMove={(e) => { point = hitAt(e)?.[0] ?? null; }} onPointerLeave={() => { point = null; }} /></div></View>
   );
 }

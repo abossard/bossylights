@@ -15,7 +15,7 @@ export function exportPatch() {
 /** What the lamp is still set to, when that is not the plan. */
 const was = (f) => [f.was != null && place(f.was), f.old && f.old.mode].filter(Boolean).join(", ");
 export function printPatch() {
-  const w = window.open("", "_blank"); if (!w) return set("say", "The browser did not open the page to print"); const d = w.document, put = (into, tag, text) => { const e = d.createElement(tag); if (text !== undefined) e.textContent = text; into.append(e); return e; };
+  const w = window.open("", "_blank"); if (!w) return set("say", "The browser blocked the page to print"); const d = w.document, put = (into, tag, text) => { const e = d.createElement(tag); if (text !== undefined) e.textContent = text; into.append(e); return e; };
   put(d.head, "title", `${show.name}, patch`); put(d.head, "style", "body{font:12px sans-serif;margin:24px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #999}thead{display:table-header-group}tr{break-inside:avoid}td:nth-child(-n+4){white-space:nowrap}@page{margin:14mm;@bottom-right{content:\"page \" counter(page) \" of \" counter(pages)}}");
   put(d.body, "h1", show.name); put(d.body, "p", new Date().toLocaleString()); const t = put(d.body, "table"), row = (into, tag, l) => { const r = put(into, "tr"); for (const x of l) put(r, tag, x); }, body = (row(put(t, "thead"), "th", [...HEAD.slice(0, 3), "Was", ...HEAD.slice(3)]), put(t, "tbody")); lines().forEach((l, i) => row(body, "td", [...l.slice(0, 3), was(rows()[i]), ...l.slice(3)])); w.print();
 }
@@ -35,25 +35,25 @@ export function importPatch(text) {
   // The exact title wins over a title that only has the word in it.
   for (const same of [(h, f) => h === f.toLowerCase(), (h, f) => TITLES[f].split(" ").some((w) => h.split(/[^a-z]+/).includes(w))]) for (const f of FIELDS) { const i = at[f] ?? free.find((x) => same(low[x], f)); if (i !== undefined) { at[f] = i; free = free.filter((x) => x !== i); } }
   goTo("Patch", { sheet: { head, at, types: {}, notes: [], rows: list.map((row, i) => ({ n: i + 2, row })) } });
-  if (at.Type !== undefined && at.Address !== undefined) readSheet(); else set("say", "Pick the columns of the table in Details");
+  if (at.Type !== undefined && at.Address !== undefined) readSheet(); else set("say", "Select the columns of the table in Details");
 }
 /** Each row that is right comes in. The others stay in the sheet, with the reason, until they are right too. */
 export function readSheet() {
   const { rows: list, at, types: own } = s.sheet, good = [], bad = [], notes = [], low = (x) => x.toLowerCase(), types = [...show.types, ...TYPES], taken = new Set(show.fixtures.map((f) => f.no));
   for (const { n, row } of list) {
     const get = (h) => row[at[h]] ?? "", words = `${get("Maker")} ${get("Type")}`.trim(), fail = (why, type) => bad.push({ n, row: [...row], what: [get("Number"), get("Name") || words].filter(Boolean).join(" "), why, type }), [, u, a] = get("Address").match(/^(?:(\d+)[/.])?(\d+)$/) ?? [], first = u ?? (get("Universe") || 1), panel = get("Mode").match(/^(\d+) x (\d+) (\w+)/), f = { name: get("Name"), at: (first - 1) * 512 + Number(a) - 1 };
-    if (!a || !(first >= 1) || a < 1 || (a > 512 && (u || get("Universe")))) { fail(`${get("Address") || "no address"} is no address such as 3/100`); continue; }
-    if (low(get("Type")) === "pixel panel") { if (!panel || !ORDERS.includes(panel[3])) { fail("the mode of a panel is as 80 x 4 RGBW"); continue; } const way = get("Mode").split(" / "), one = (all, old) => all.find((x) => way.includes(x)) ?? old, p = newPanel(); f.panel = { cols: Number(panel[1]), rows: Number(panel[2]), px: panel[3], corner: one(CORNERS, p.corner), wire: one(["Snake", "Zigzag"], p.wire), dir: one(["Rows", "Columns"], p.dir), split: one(SPLITS, p.split) }; }
+    if (!a || !(first >= 1) || a < 1 || (a > 512 && (u || get("Universe")))) { fail(get("Address") ? `${get("Address")} is not an address. Type it as 3/100` : "There is no address in this row"); continue; }
+    if (low(get("Type")) === "pixel panel") { if (!panel || !ORDERS.includes(panel[3])) { fail("The mode of a pixel panel must have the form 80 x 4 RGBW"); continue; } const way = get("Mode").split(" / "), one = (all, old) => all.find((x) => way.includes(x)) ?? old, p = newPanel(); f.panel = { cols: Number(panel[1]), rows: Number(panel[2]), px: panel[3], corner: one(CORNERS, p.corner), wire: one(["Snake", "Zigzag"], p.wire), dir: one(["Rows", "Columns"], p.dir), split: one(SPLITS, p.split) }; }
     else {
-      const t = own[words] ? typeBy(own[words]) : types.find((x) => [low(x.name), low(`${x.maker} ${x.name}`)].includes(low(get("Type"))) && (!get("Maker") || low(x.maker) === low(get("Maker")))); if (!t) { fail(`The library has no ${words || "type here"}`, words); continue; }
+      const t = own[words] ? typeBy(own[words]) : types.find((x) => [low(x.name), low(`${x.maker} ${x.name}`)].includes(low(get("Type"))) && (!get("Maker") || low(x.maker) === low(get("Maker")))); if (!t) { fail(words ? `The library has no ${words}` : "There is no type in this row", words); continue; }
       const wide = Number(get("Channels")), mode = t.modes.find((x) => low(x.name) === low(get("Mode"))) ?? t.modes.find((x) => x.letters.length === wide) ?? (own[words] || !(get("Mode") || wide) ? t.modes.at(-1) : null); if (!mode) { fail(`${t.name} has no mode ${get("Mode") || `with ${wide} channels`}`); continue; } f.type = t.key; f.mode = mode.name;
-      if (own[words]) notes.push({ n, what: get("Name") || words, why: `It is ${t.name}, ${mode.name}, now` });
+      if (own[words]) notes.push({ n, what: get("Name") || words, why: `Imported as ${t.name}, ${mode.name}` });
     }
     const why = refusal([{ f, at: f.at }], [...show.fixtures, ...good.map((g) => ({ ...g.f, name: g.f.name || `Row ${g.n}` }))]), no = Number(get("Number")); if (why) { fail(why); continue; }
     if (no > 0 && Number.isInteger(no) && !taken.has(no)) { f.no = no; taken.add(no); } else if (get("Number")) notes.push({ n, f, what: get("Name") || words, why: `Another fixture has the number ${get("Number")}` });
     good.push({ n, f, groups: get("Groups").split(",").map((x) => x.trim()).filter(Boolean) });
   }
-  if (good.length) for (const f of addPlan(good)) { const x = notes.find((y) => y.f && y.f.at === f.at); if (x) x.why += `, so it has ${f.no}`; }
+  if (good.length) for (const f of addPlan(good)) { const x = notes.find((y) => y.f && y.f.at === f.at); if (x) x.why += `, so this fixture has the number ${f.no}`; }
   const all = [...s.sheet.notes, ...notes.map(({ f, ...x }) => x)];
-  set({ sheet: bad.length || all.length ? { ...s.sheet, rows: bad, notes: all } : null, say: `${good.length} of ${list.length} fixtures came in${bad.length ? `. ${bad.length} did not: Details says why` : ""}` });
+  set({ sheet: bad.length || all.length ? { ...s.sheet, rows: bad, notes: all } : null, say: `Imported ${good.length} of ${list.length} fixtures${bad.length ? `. See Details for the other ${bad.length}` : ""}` });
 }

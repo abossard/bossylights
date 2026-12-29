@@ -14,7 +14,7 @@ function NewName() {
 }
 function Cell(p) {
   const c = () => show.pages[s.page]?.cells[p.n], x = () => c() && stackOf(c().stack), on = () => x() && plays(x().id), fader = () => x() && pressOf(c()) === "Fader", look = () => lookOf(x());
-  const says = () => (s.lift === p.n ? "Moves" : s.record ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : fader() ? `${x().level}` : [x().cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
+  const says = () => (s.lift === p.n ? "Moving" : s.record ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : fader() ? `${x().level}` : [x().cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
   const down = (e) => {
     if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); pressDown(p.n); if (!fader() || s.record) return;
     // The full button is the fader: a drag moves the level by its way.
@@ -30,7 +30,7 @@ function Cell(p) {
 /** The name of the new button. It takes the letters at once, with the name of the desk selected. */
 function RecordName() {
   let box; onMount(() => { box.focus(); box.select(); });
-  return <label class="b-name"><span>Name</span><input ref={box} value={s.name ?? ""} aria-label="Name of the new button" onFocus={(e) => e.currentTarget.select()} onInput={(e) => set("name", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") set({ record: null, name: null }); }} /></label>;
+  return <label class="b-name"><span>Name</span><input ref={box} value={s.name ?? ""} aria-label="Name of the new cue" onFocus={(e) => e.currentTarget.select()} onInput={(e) => set("name", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") set({ record: null, name: null }); }} /></label>;
 }
 /** How many letters 1 line of the name needs, when it can have 2 lines. The size of the letters follows it. */
 const longest = (name) => { const words = name.split(" "), lines = words.map((_, i) => Math.max(words.slice(0, i).join(" ").length, words.slice(i).join(" ").length)); return Math.max(4, Math.min(...lines)); };
@@ -39,5 +39,5 @@ export function Page() {
     <div class="b-pages"><For each={show.pages}>{(x, i) => <button type="button" aria-pressed={s.page === i()} onClick={() => choose(null, i())}><Edit id={`page ${i()}`} value={x.name} label="Name of the page" onText={(t) => renamePage(i(), t)} /></button>}</For><button type="button" aria-label="Add page" onClick={addPage}>+</button><Show when={show.pages.length > 1}><span class="b-none">Keys ← →</span></Show>
       <Show when={s.record}><RecordName /></Show></div>
     <div class="b-page"><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => <Cell n={n} />}</For>
-      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><First name="Fill the page" text="Colours, FX and movement for All and for each group. Or press a place and type a name" run={() => fillPage()} /></Show></div></div>);
+      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><First name="Fill the page" text="Adds buttons with colours, FX and movement for All and for each group. Or press a cell and type a name" run={() => fillPage()} /></Show></div></div>);
 }

@@ -21,15 +21,15 @@ function Bar() {
   const [name, setName] = createSignal("");
   const add = () => { const base = view(); let n = name().trim() || `${base} 2`; while (NAMES.includes(n) || s.own.some((o) => o.name === n)) n += " 2"; const size = Object.fromEntries(Object.entries(s.size)); set("own", (l) => [...l, { name: n, view: base, size }]); set({ layout: n, menu: null }); setName(""); };
   return (
-    <nav class="b-bar" aria-label="Bar">
+    <nav class="b-bar" aria-label="Desk bar">
       <button type="button" class="b-black" aria-pressed={s.blackout} onClick={() => set("blackout", !s.blackout)}><b>Blackout</b><small>⌘B</small></button>
       <div class="b-layouts"><For each={[...NAMES, ...s.own.map((o) => o.name)]}>{(n, i) => <button type="button" aria-pressed={s.layout === n} onClick={() => goTo(n)}><b>{n}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For>
         <button type="button" class="b-plus" aria-label="Layouts" aria-expanded={s.menu === "layouts"} onClick={() => set("menu", s.menu === "layouts" ? null : "layouts")}><b>+</b></button>
         <Show when={s.menu === "layouts"}><div class="b-over b-manage"><h3>Layouts</h3>
-          <For each={NAMES}>{(n) => <div class="b-manage-row"><b>{n}</b><span>Layout of the desk</span></div>}</For>
-          <For each={s.own}>{(o, i) => <div class="b-manage-row"><input value={o.name} aria-label="Name of the layout" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} onChange={(e) => { const was = o.name, n = e.currentTarget.value.trim(); if (!n) return; batch(() => { set("own", i(), "name", n); if (s.layout === was) set("layout", n); }); }} /><span>from {o.view}</span><Button colour="danger" label="Remove" onPress={() => { if (s.layout === o.name) set("layout", o.view); set("own", (l) => l.filter((x) => x !== o && x.name !== o.name)); }} /></div>}</For>
+          <For each={NAMES}>{(n) => <div class="b-manage-row"><b>{n}</b><span>Built-in</span></div>}</For>
+          <For each={s.own}>{(o, i) => <div class="b-manage-row"><input value={o.name} aria-label="Name of the layout" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} onChange={(e) => { const was = o.name, n = e.currentTarget.value.trim(); if (!n) return; batch(() => { set("own", i(), "name", n); if (s.layout === was) set("layout", n); }); }} /><span>Copy of {o.view}</span><Button colour="danger" label="Remove" onPress={() => { if (s.layout === o.name) set("layout", o.view); set("own", (l) => l.filter((x) => x !== o && x.name !== o.name)); }} /></div>}</For>
           <div class="b-manage-row b-new"><input value={name()} placeholder={`${s.layout} 2`} aria-label="Name of the new layout" onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") add(); }} /><Button filled label="Add layout" onPress={add} /></div>
-          <p>A new layout is a copy of the one that shows. Drag its lines to change it.</p></div></Show>
+          <p>A new layout is a copy of the current layout. Drag the lines between its parts to change their size.</p></div></Show>
       </div>
       <button type="button" class="b-slot b-tempo" onClick={tap} title="Press on each beat"><small>{SOURCES[show.tempo.source]?.[0] ?? "Tap T"}</small><b>{show.tempo.bpm}</b><span><For each={[0, 1, 2, 3]}>{(n) => <i data-on={four() === n ? "" : undefined} />}</For></span></button>
       <div class="b-undo"><button type="button" class="b-slot" disabled={!undoName()} onClick={undo} title={undoName()}><small>Undo ⌘Z</small><b>{undoName() ?? "Nothing"}</b></button><button type="button" class="b-slot" disabled={!redoName()} onClick={redo} title={redoName() ?? "Nothing to redo"}><small>Redo</small><b>⇧⌘Z</b></button></div>
@@ -42,11 +42,11 @@ function Bar() {
 }
 function Menu() {
   let file; const none = () => !show.fixtures.length, done = (run) => () => { set("menu", null); run(); };
-  const list = () => [["New", () => open("new")], ["Open the example Garage", () => open("garage")], null, ["Import a patch from a table…", () => file.click()], ["Export the patch as a table", exportPatch, none()], ["Print the patch", printPatch, none()], null];
+  const list = () => [["New", () => open("new")], ["Open the Garage example", () => open("garage")], null, ["Import a patch from a CSV file…", () => file.click()], ["Export the patch as a CSV file", exportPatch, none()], ["Print the patch", printPatch, none()], null];
   return (
     <header class="b-menu"><b>Bossylights</b><div class="b-menu-file"><button type="button" aria-expanded={s.menu === "file"} onClick={() => set("menu", s.menu === "file" ? null : "file")}>File</button>
       <Show when={s.menu === "file"}><div class="b-over"><For each={list()}>{(x) => (x ? <button type="button" disabled={x[2]} onClick={done(x[1])}>{x[0]}</button> : <hr />)}</For><For each={["Save as…", "Copies", "Quit"]}>{(n) => <button type="button" disabled>{n}<small>not in the mockup</small></button>}</For></div></Show></div>
-      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="The table with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Design /><Notes /></header>
+      <input ref={file} type="file" accept=".csv,.txt" hidden aria-label="CSV file with the patch" onChange={async (e) => { const f = e.currentTarget.files[0]; e.currentTarget.value = ""; if (f) importPatch(await f.text()); }} /><Edit press value={show.name} label="Name of the show" onText={renameShow} /><Design /><Notes /></header>
   );
 }
 

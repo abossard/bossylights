@@ -2,40 +2,40 @@
 import { createSignal, For, Show } from "solid-js";
 import { s, set } from "./store.js";
 const STARTS = [
-  ["Show", "Prepare a show", "Pages, cue stacks, cues with names, light, times and an order. Groups with no fixture keep their values, and the picture shows them.", "Fixtures come: each one that he puts in a group uses the values of the group in each cue. All takes each fixture."],
-  ["Programmer", "Set values", "All and his own groups take intensity, colour, position, beam and FX. Palettes, Record and Update work.", "Fixtures come: each one takes only what it can do. A value for 1 fixture is an exception in its group."],
-  ["Patch", "Plan a rig", "Fixtures, addresses, groups, panels, the list. With no output in use, nothing is wrong and nothing warns.", "An output comes: he picks it at the universe, here or in I/O. From then on, a universe with no output warns."],
-  ["I/O", "Check the devices", "Each message of a controller and what it does. Lights of the controller. A job for each control. A test of the channels of an output, 1 after the other.", "A show comes: the pads play the page. The channels that he found are a fixture with 1 press."],
+  ["Show", "Prepare a show", "You can build pages, cue stacks and cues, with names, values, times and an order. A group with no fixtures keeps its values, and the rig picture shows them.", "When you add a fixture to a group, the fixture uses the values of the group in each cue. The group All includes each fixture."],
+  ["Programmer", "Set values", "You can set the intensity, colour, position, beam and FX of All and of your groups. Palettes, Record and Update work.", "When you add a fixture to a group, it uses only the values that it has channels for. A value for 1 fixture has priority over the value of its group."],
+  ["Patch", "Plan a rig", "You can add fixtures, addresses, groups and pixel panels. While no output is in use, there are no warnings.", "Connect a universe to an output, here or in I/O. After that, each universe with no output shows a warning."],
+  ["I/O", "Check the devices", "You can see each message of a controller, test the controller LEDs and set the function of each control. You can also test the channels of an output, 1 at a time.", "When the show has cue stacks, the pads play them. Create fixture adds a fixture with the channels that you tested."],
 ];
 const ROWS = [
-  ["lines", "Give each part the room that it needs", "Lines between the parts that move", [], "Patch", "Patch 1, Programmer 1"],
-  ["fixed", "A press works on what he pressed", "Details and actions with a fixed place", [], "Patch", "Patch 4, Output 6, 17"],
-  ["selection", "Know what he works on", "1 selection for the full desk", [], "Programmer", "Patch 12, 20"],
-  ["group", "Prepare light for fixtures that are not there yet", "Group: you can set its values with or with no fixture", ["selection"], "Programmer", "No fixed order"],
-  ["library", "Find a fixture type", "Library of makers and kinds, always open", [], "Patch", "Patch 7, 9, 10, Programmer 26"],
-  ["panel", "Describe an LED panel", "Panel fields with the picture of the wire", [], "Patch", "Patch 22, Programmer 5, 7, 11 to 13"],
-  ["universes", "See and change the rig", "Universes as a map or a list", ["selection", "library", "panel"], "Patch", "Patch 16, Output 1, 2, Programmer 4"],
-  ["held", "Put a fixture where he wants", "A held thing on the mouse: a fixture, a line or a button", ["selection", "universes"], "Patch", "Patch 14, 15, 21"],
-  ["outputs", "Send light to the devices", "Lines from universes to outputs", ["universes"], "I/O", "Output 9, 13, 25, Programmer 10, 14"],
-  ["try", "Know what a new fixture does at its address", "Test of the channels of an output", [], "I/O", "No fixed order"],
-  ["input", "Know what a control sends, and set what it does", "Messages of the input, and 1 job for each control", [], "I/O", "Output 12, 19, 22, 23"],
+  ["lines", "Change the size of each part", "Lines between the parts that you drag", [], "Patch", "Patch 1, Programmer 1"],
+  ["fixed", "Know what an action changes", "Details and actions that stay in the same position", [], "Patch", "Patch 4, Output 6, 17"],
+  ["selection", "Know what is selected", "1 selection for all layouts", [], "Programmer", "Patch 12, 20"],
+  ["group", "Set values before the fixtures are patched", "Group: you can set its values with or without fixtures", ["selection"], "Programmer", "No fixed order"],
+  ["library", "Find a fixture type", "Fixture library by maker and kind, always open", [], "Patch", "Patch 7, 9, 10, Programmer 26"],
+  ["panel", "Set up an LED panel", "Pixel panel fields, with a picture of the wire", [], "Patch", "Patch 22, Programmer 5, 7, 11 to 13"],
+  ["universes", "See and change the patch", "Universes as a map or a list", ["selection", "library", "panel"], "Patch", "Patch 16, Output 1, 2, Programmer 4"],
+  ["held", "Move a fixture, a line or a button to a new position", "The item follows the pointer until you press the new position", ["selection", "universes"], "Patch", "Patch 14, 15, 21"],
+  ["outputs", "Send universes to the devices", "Lines from universes to outputs", ["universes"], "I/O", "Output 9, 13, 25, Programmer 10, 14"],
+  ["try", "Find out what each channel of a new fixture does", "Test of the channels of an output", [], "I/O", "No fixed order"],
+  ["input", "See what a control sends, and set what it does", "Messages of the input, and 1 function for each control", [], "I/O", "Output 12, 19, 22, 23"],
   ["channels", "Control each channel", "All channels in groups, with a filter", ["selection", "group"], "Programmer", "Programmer 20, 21, 24, 29 to 32"],
-  ["pixels", "Work on the pixels of a panel", "Board of pixels", ["selection", "channels"], "Programmer", "Programmer 22, 25"],
-  ["hand", "Know what his hand holds", "List In the hand, with Release", ["channels"], "Programmer", "Programmer 2, 19"],
-  ["palettes", "Use values again", "Palettes with their own place", ["selection", "group"], "Programmer", "Programmer 23"],
-  ["page", "Build and play a show", "Page, and the cue table with New cue and Light", ["group", "palettes"], "Show", "Round 3, no fixed order"],
-  ["record", "Keep light on a button", "Record to a place of the page", ["hand", "page"], "Programmer", "Round 3"],
-  ["bar", "Go to a different layout", "Bar with the full bottom", [], "Show", "Bottombar 2, 4"],
-  ["own", "Make his own layouts", "Overlay at +", ["lines", "bar"], "Show", "Bottombar 5, 8"],
-  ["tempo", "Follow the music", "Tempo in the bar, by Tap or from an input", ["input"], "Show", "Output 12, 3 operators"],
-  ["fx", "Move the values with the beat", "FX: a value of the hand that moves with the beat", ["channels", "tempo"], "Programmer", "3 operators"],
-  ["undo", "Take back each step", "Undo and Redo for the show, the hand and what plays", [], "Programmer", "3 operators"],
+  ["pixels", "Set values for single pixels of a panel", "Picture of the pixels, to select them", ["selection", "channels"], "Programmer", "Programmer 22, 25"],
+  ["hand", "See which values are in the Programmer", "List Programmer values, with Release", ["channels"], "Programmer", "Programmer 2, 19"],
+  ["palettes", "Use values again", "Palettes in a part of their own", ["selection", "group"], "Programmer", "Programmer 23"],
+  ["page", "Build and play a show", "Page, and the cue table with New cue and Values", ["group", "palettes"], "Show", "Round 3, no fixed order"],
+  ["record", "Play stored values with a button", "Record to a cell of the page", ["hand", "page"], "Programmer", "Round 3"],
+  ["bar", "Go to a different layout", "Desk bar along the bottom", [], "Show", "Bottom bar 2, 4"],
+  ["own", "Create your own layouts", "List of layouts, opened with +", ["lines", "bar"], "Show", "Bottom bar 5, 8"],
+  ["tempo", "Follow the tempo of the music", "Tempo in the desk bar, from Tap or from an input", ["input"], "Show", "Output 12, 3 test operators"],
+  ["fx", "Change values with the beat", "FX: a value that changes with the beat", ["channels", "tempo"], "Programmer", "3 test operators"],
+  ["undo", "Take back each change", "Undo and Redo for the show, the Programmer and the cue stacks that run", [], "Programmer", "3 test operators"],
 ];
 export function Design() {
   const [on, setOn] = createSignal(false), go = (layout) => { set("layout", layout); setOn(false); };
   return (<div class="b-notes b-design"><button type="button" aria-expanded={on()} onClick={() => setOn(!on())}>Axiomatic design</button>
-    <Show when={on()}><div class="b-over"><h3>4 parts, and each one works with nothing else in the show</h3>
+    <Show when={on()}><div class="b-over"><h3>Each of the 4 layouts works without the others</h3>
       <div class="b-starts"><For each={STARTS}>{([layout, need, alone, later]) => <button type="button" onClick={() => go(layout)}><b>{need}: {layout}</b><p>{alone}</p><p><small>Later: {later}</small></p></button>}</For></div>
-      <h3>1 part of the desk for each need</h3><p>A light square is the part that answers the need. A grey square is a part that it uses. All grey squares are left of the light one, so each part can change with no harm to a part before it. A press on a row opens its layout.</p>
-      <table class="b-matrix"><thead><tr><th>Need of the operator</th><th>Part of the desk</th><For each={ROWS}>{(_, i) => <th class="n">{i() + 1}</th>}</For><th>From</th></tr></thead><tbody><For each={ROWS}>{([key, need, part, uses, layout, from], r) => <tr data-here={s.layout === layout ? "" : undefined} onClick={() => go(layout)}><td>{need}</td><td>{r() + 1}. {part}</td><For each={ROWS}>{([other]) => <td class="n"><i data-x={other === key ? "own" : uses.includes(other) ? "uses" : undefined} /></td>}</For><td>{from}</td></tr>}</For></tbody></table></div></Show></div>);
+      <h3>1 part of the desk for each need</h3><p>A white square shows the part that meets the need. A grey square shows a part that it uses. All grey squares are to the left of the white square, so a change to a part does not affect the parts before it. Press a row to open its layout.</p>
+      <table class="b-matrix"><thead><tr><th>Need of the operator</th><th>Part of the desk</th><For each={ROWS}>{(_, i) => <th class="n">{i() + 1}</th>}</For><th>From comments</th></tr></thead><tbody><For each={ROWS}>{([key, need, part, uses, layout, from], r) => <tr data-here={s.layout === layout ? "" : undefined} onClick={() => go(layout)}><td>{need}</td><td>{r() + 1}. {part}</td><For each={ROWS}>{([other]) => <td class="n"><i data-x={other === key ? "own" : uses.includes(other) ? "uses" : undefined} /></td>}</For><td>{from}</td></tr>}</For></tbody></table></div></Show></div>);
 }

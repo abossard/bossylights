@@ -33,6 +33,8 @@ export const isNew = (f) => f.was != null || f.old != null;
 export const baseOf = (f) => (f.group || f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
 /** Numbers in short form: 1 to 3, 5. */
 export const runs = (list) => { const out = []; for (const n of [...list].sort((a, b) => a - b)) { const last = out.at(-1); if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); } return out.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(", "); };
+/** Universes in words: universe 1, or universes 2 to 4. */
+export const universes = (list, first = "u") => { const all = [...list]; return `${first}niverse${all.length > 1 ? "s" : ""} ${runs(all)}`; };
 /** 1 short name for a set of fixtures. */
 export function nameOf(list) {
   const base = new Set(list.map(baseOf)), ends = list.map((f) => Number(f.name.match(/ (\d+)$/)?.[1] ?? 0));
@@ -87,12 +89,12 @@ export const channels = (f) => (f.panel ? f.panel.cols * f.panel.rows * f.panel.
 export function refusal(items, others) {
   const used = others.flatMap((o) => span(o, o.at).map(([a, n]) => [a, n, o.name])), mine = [];
   for (const { f, at } of items) {
-    if (at < 0 || at >= 512 * 64) return "There is no universe here";
+    if (at < 0 || at >= 512 * 64) return "No universe here";
     for (const [a, n] of span(f, at)) {
-      if (!f.panel && (a % 512) + n > 512) return `Universe ${uni(a)} ends here`;
+      if (!f.panel && (a % 512) + n > 512) return `No space in universe ${uni(a)}`;
       if (a + n > 512 * 64) return "The last universe is 64";
       const hit = used.find(([b, m]) => a < b + m && b < a + n) ?? mine.find(([b, m]) => a < b + m && b < a + n);
-      if (hit) return `${hit[2]} is here`;
+      if (hit) return `${hit[2]} is already here`;
       mine.push([a, n, f.name]);
     }
   }
@@ -158,11 +160,11 @@ const slotFor = (f, rgb) => (slotsOf(f, "C") ? slotOf(f, rgb)[1] : 0);
 export function lacks(f, part, nameOfColour) {
   const rgb = COLOURS.map((l) => at(part[l] ?? 0) / 100), out = [];
   if (Math.max(...rgb) - Math.min(...rgb) > 0.3 && !mixes(f)) {
-    if (!hasColour(f)) out.push("no colour, it stays dark"); else if (!slotsOf(f, "C")) out.push("the library does not know the colours of its wheel, it stays white");
+    if (!hasColour(f)) out.push("no colour, so no light"); else if (!slotsOf(f, "C")) out.push("the library has no colours for its wheel, so it stays white");
     else if (far(slotOf(f, rgb), rgb) > 0.1) out.push(`${nameOfColour(rgb)} becomes ${slotOf(f, rgb)[0]}`);
   }
-  if (fxOn(part["!Colour"]) && !mixes(f)) out.push(`no ${part["!Colour"].shape}`);
-  if ((fxOn(part["!Position"]) || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no movement");
+  if (fxOn(part["!Colour"]) && !mixes(f)) out.push(`no ${part["!Colour"].shape} FX`);
+  if ((fxOn(part["!Position"]) || part.P !== undefined) && !lettersOf(f).includes("P")) out.push("no pan and tilt");
   return out;
 }
 /** The values that give the colour `rgb` (0 to 1 each) on a fixture. A wheel takes its nearest slot. */
