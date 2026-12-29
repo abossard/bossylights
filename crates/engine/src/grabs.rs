@@ -24,7 +24,7 @@ use engine_core::{
     GrabEntry, HeldLight, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, PaletteKind,
     Position, Property, RawChange, Refusal, Text, Universes, Value, Wheel, hold_raw,
 };
-use rig::{GroupHold, PaletteNumbers, Patch, PatchEffect, Words};
+use rig::{GroupHold, GroupValue, PaletteNumbers, Patch, PatchEffect, Words};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,6 +116,8 @@ pub struct Grabs {
     holders: Box<[[Option<GrabEntry>; Property::ALL.len()]]>,
     /// By entry.
     entries: Box<[Option<Grab>]>,
+    /// The values of the hand for groups that have no light for them.
+    groups: Vec<GroupValue>,
     /// The runs the grabs keep, all together.
     runs: usize,
     /// Boxes let go by the changes made since the last [`Grabs::sent`].
@@ -135,10 +137,11 @@ pub(crate) fn lights(runs: &[LightRun]) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-/// What a change of the palettes makes of the holds that come from them ([`Grabs::news`]).
+/// What a change of the palettes makes of the holds that come from them, and what the lights take that
+/// come into a group ([`Grabs::news`]).
 #[derive(Default)]
 pub(crate) struct News {
-    /// New values of the palettes, each on the lights that take it.
+    /// New values, each on the lights that take it.
     pub set: Vec<Held>,
     /// The lights whose value the palette does not have any more.
     gone: Vec<(Property, Vec<LightRun>)>,
@@ -173,6 +176,7 @@ impl Grabs {
         Self {
             holders: vec![[None; Property::ALL.len()]; usize::from(MAX_LIGHTS)].into_boxed_slice(),
             entries: std::iter::repeat_with(|| None).take(GRABS).collect(),
+            groups: Vec::new(),
             runs: 0,
             dropped: Vec::new(),
             retiring: VecDeque::new(),
@@ -332,9 +336,40 @@ impl Grabs {
 
     /// What the change from the patch `before` to `now` gives the lights that hold a palette: its new
     /// value. A control that the palette gets goes to each light that holds its colour and nothing of
-    /// the control, and a control that it does not have any more goes.
+    /// the control, and a control that it does not have any more goes. A light that comes into a
+    /// group takes each value that the hand holds for the group.
     pub(crate) fn news(&self, before: &Patch, now: &Patch) -> News {
         let mut news = News::default();
+        for (group, runs) in now.joining(before) {
+            let is_group = |of: Text| now.group_after(before, of) == Some(group);
+            let mut given = Vec::new();
+            let mut give = |value: Value, palette: Option<u16>, from| {
+                if given.contains(&value.property()) {
+                    return;
+                }
+                given.push(value.property());
+                let held = now.given_to(&runs, value, from).into_iter();
+                news.set.extend(held.map(|(value, runs)| Held {
+                    value,
+                    palette,
+                    group: Some(group),
+                    runs,
+                    until: None,
+                }));
+            };
+            for of in self.groups.iter().filter(|of| is_group(of.group)) {
+                give(of.value, of.palette, GroupValue::TRAVEL);
+            }
+            for (at, grab) in self.entries.iter().enumerate() {
+                if let (Some(entry), Some(grab)) = (GrabEntry::new(at), grab)
+                    && grab.is_of_hand()
+                    && grab.group.is_some_and(is_group)
+                    && let Some(first) = self.held_by(entry).first()
+                {
+                    give(grab.value, grab.palette, before.travel(first.first()));
+                }
+            }
+        }
         for (at, grab) in self.entries.iter().enumerate() {
             let (Some(entry), Some(grab)) = (GrabEntry::new(at), grab) else {
                 continue;
@@ -421,6 +456,19 @@ impl Grabs {
                 .and_then(|at| now.palette_after(before, kind, at))
                 .filter(has);
         }
+        let given = |of: &GroupValue| {
+            let same = |held: &Held| {
+                held.group == Some(of.group) && held.value.property() == of.value.property()
+            };
+            news.set.iter().any(same)
+        };
+        self.groups.retain_mut(|of| {
+            let after = |at| now.palette_after(before, PaletteKind::Colour, at);
+            of.palette = of.palette.and_then(after);
+            let group = now.group_after(before, of.group);
+            of.group = group.unwrap_or(of.group);
+            group.is_some() && !given(of)
+        });
         let mut changes = Vec::new();
         for (property, runs) in news.gone {
             changes.extend(self.let_go(Some(property), &runs, now, Duration::ZERO));
@@ -458,6 +506,38 @@ impl Grabs {
         let mut changes = self.drop_holds(property, runs, patch, fade);
         changes.extend(self.rescale(property, runs, patch));
         changes
+    }
+
+    /// The hand holds `value` for its group, in place of a value of the same property. A colour is
+    /// complete, as in [`Grabs::hold`].
+    pub(crate) fn hold_group(&mut self, value: GroupValue, patch: &Patch) {
+        let property = value.value.property();
+        let parts = patch.colour_parts();
+        self.groups.retain(|of| {
+            let own = of.value.property();
+            let part = matches!(own, Property::Control(part) if parts.has(part));
+            of.group != value.group || own != property && !(part && property == Property::Colour)
+        });
+        self.groups.push(value);
+        self.revision += 1;
+    }
+
+    /// The hand holds `property`, or each property when `None`, no more for the group `group`, or for
+    /// each group. Gives whether it held one.
+    pub(crate) fn let_go_group(&mut self, group: Option<Text>, property: Option<Property>) -> bool {
+        let before = self.groups.len();
+        self.groups.retain(|of| {
+            group.is_some_and(|group| group != of.group)
+                || property.is_some_and(|property| property != of.value.property())
+        });
+        let gone = self.groups.len() < before;
+        self.revision += u64::from(gone);
+        gone
+    }
+
+    /// The values of the hand for groups that have no light for them.
+    pub fn group_values(&self) -> &[GroupValue] {
+        &self.groups
     }
 
     /// The fades of `property`, or of each property when `None`, on the lights of `runs` end, also
@@ -786,6 +866,7 @@ impl Grabs {
                     group: grab.group,
                 })
             })
+            .chain(self.groups.iter().copied().map(PatchEffect::GroupValue))
             .collect()
     }
 
@@ -852,7 +933,11 @@ impl Grabs {
         let mut coloured: BTreeSet<usize> = BTreeSet::new();
         for effect in held {
             let PatchEffect::Grab { value, runs, .. } = effect else {
-                back.push(effect.clone());
+                let newer = matches!(effect, PatchEffect::GroupValue(of) if (self.groups.iter())
+                    .any(|own| own.group == of.group && own.value.property() == of.value.property()));
+                if !newer {
+                    back.push(effect.clone());
+                }
                 continue;
             };
             let property = value.property();
@@ -901,6 +986,7 @@ impl Grabs {
             self.dropped.push(Kept::Words(grab.words));
         }
         self.runs = 0;
+        self.groups.clear();
     }
 
     /// The changes just made went with the command that makes `sent` commands sent: the
@@ -951,32 +1037,61 @@ impl Grabs {
             let entry = self.holder(at, property)?;
             Some(self.grab(entry)?.value)
         };
-        let intensity = match value(Property::Intensity) {
-            Some(Value::Intensity(level)) => Some(level),
-            _ => None,
-        };
-        let colour = match value(Property::Colour) {
-            Some(Value::Colour(colour)) => Some(colour),
-            _ => None,
-        };
-        let position = match value(Property::Position) {
-            Some(Value::Position(position)) => Some(position),
-            _ => None,
-        };
-        let gobo = |wheel| value(Property::Gobo(wheel)).is_some();
-        Some(HeldLight {
-            light,
-            intensity,
-            colour,
-            position,
-            gobos: core::array::from_fn(|at| {
-                u8::try_from(at + 1)
-                    .ok()
-                    .and_then(Wheel::new)
-                    .is_some_and(gobo)
-            }),
-            controls: self.held_at(at).controls,
-        })
+        Some(as_held(light, value, self.held_at(at).controls))
+    }
+
+    /// What the hand holds for each group that has no light for it, as a light with the number 0.
+    /// A position is the one of a head with the travel [`GroupValue::TRAVEL`].
+    pub fn held_groups(&self) -> Vec<(Text, HeldLight)> {
+        let mut held: Vec<(Text, HeldLight)> = Vec::new();
+        for GroupValue { group, .. } in &self.groups {
+            if held.iter().any(|(of, _)| of == group) {
+                continue;
+            }
+            let of = |property| {
+                let mut own = self.groups.iter().filter(|of| of.group == *group);
+                own.find(|of| of.value.property() == property)
+                    .map(|of| of.value)
+            };
+            let mut controls = Controls::NONE;
+            for of in self.groups.iter().filter(|of| of.group == *group) {
+                if let Value::Control(ControlValue { control, setting }) = of.value {
+                    controls.set(control, Some(setting));
+                }
+            }
+            held.push((*group, as_held(0, of, controls)));
+        }
+        held
+    }
+}
+
+/// The light `light` that holds `value` of each property, and `controls`.
+fn as_held(light: u16, value: impl Fn(Property) -> Option<Value>, controls: Controls) -> HeldLight {
+    let intensity = match value(Property::Intensity) {
+        Some(Value::Intensity(level)) => Some(level),
+        _ => None,
+    };
+    let colour = match value(Property::Colour) {
+        Some(Value::Colour(colour)) => Some(colour),
+        _ => None,
+    };
+    let position = match value(Property::Position) {
+        Some(Value::Position(position)) => Some(position),
+        _ => None,
+    };
+    let gobo = |wheel| value(Property::Gobo(wheel)).is_some();
+    HeldLight {
+        light,
+        intensity,
+        colour,
+        position,
+        gobos: core::array::from_fn(|at| {
+            u8::try_from(at + 1)
+                .ok()
+                .and_then(Wheel::new)
+                .is_some_and(gobo)
+        }),
+        controls,
     }
 }
 

@@ -130,9 +130,9 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
-    Follows, HeldChannels, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake, OpenSong,
-    OutputLoad, PhaseStacks, Reply, Request, RoomPicture, SaveFailure, ScopeStacks, Select,
-    ShownPage, SongCues, SongPhases, SongStack,
+    Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake,
+    OpenSong, OutputLoad, PhaseStacks, Reply, Request, RoomPicture, SaveFailure, ScopeStacks,
+    Select, ShownPage, SongCues, SongPhases, SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -798,6 +798,7 @@ struct Picture {
     held: Arc<HeldLights>,
     /// The controls of the attribute that shows in the programmer (ALL-FADERS).
     programmer_controls: Vec<ControlShown>,
+    held_groups: Arc<[HeldGroup]>,
 }
 
 impl Picture {
@@ -814,7 +815,9 @@ impl Picture {
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
-        let programmer_controls = (finds.place.programmer()).controls(&moment.patch, held, shown);
+        let programmer = finds.place.programmer();
+        let programmer_controls =
+            programmer.controls(&moment.patch, held, &moment.held_groups, shown);
         let source = Arc::downgrade(&moment.show);
         let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
@@ -951,6 +954,7 @@ impl Picture {
             source,
             held: Arc::clone(&moment.held),
             programmer_controls,
+            held_groups: Arc::clone(&moment.held_groups),
         }
     }
 }
@@ -1107,6 +1111,7 @@ struct Moment {
     mappings: OnceLock<Arc<[Mapping]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<HeldLights>,
+    held_groups: Arc<[HeldGroup]>,
     /// What the lights show at the output.
     lights: LightsNow,
 }
@@ -1249,6 +1254,7 @@ impl Moment {
             room: OnceLock::new(),
             mappings: OnceLock::new(),
             held: Arc::new(HeldLights::of(&sender.held_lights())),
+            held_groups: programmer::held_groups(sender).into(),
             lights: sender.lights_now(),
         }
     }
@@ -4119,7 +4125,8 @@ fn picture(
         controller: now.finds.place.shown(),
         session_log: &now.finds.session_log,
         doctor: now.finds.doctor.as_deref(),
-        programmer: (now.finds.place.programmer()).shown(&now.programmer_controls),
+        programmer: (now.finds.place.programmer())
+            .shown(&now.programmer_controls, &now.held_groups),
         show,
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,
@@ -4293,8 +4300,11 @@ fn changed(
             .then_some(&*now.finds.session_log),
         doctor: (now.finds.doctor.as_deref()).filter(|_| last.finds.doctor != now.finds.doctor),
         programmer: (last.finds.place.programmer() != now.finds.place.programmer()
-            || last.programmer_controls != now.programmer_controls)
-            .then(|| (now.finds.place.programmer()).shown(&now.programmer_controls)),
+            || last.programmer_controls != now.programmer_controls
+            || last.held_groups != now.held_groups)
+            .then(|| {
+                (now.finds.place.programmer()).shown(&now.programmer_controls, &now.held_groups)
+            }),
         show,
         lost_at_quit: lost_at_quit(show),
         show_id: now.show_id,

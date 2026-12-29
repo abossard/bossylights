@@ -1252,7 +1252,8 @@ impl Cue {
     /// value that `held` has replaces the value of the head entry, and the other values of
     /// the cue stay. A light of `held` that no head entry has comes in. The head entries have
     /// priority over the group entries, so the values of `held` show, except where the cue has a
-    /// channel value: it stays, and wins. Its group entries, its
+    /// channel value: it stays, and wins. The values of a group entry of `held` come into the entry
+    /// of the group in the same way. Its
     /// Fade in, its Hold, its note and the cue stack that it refers to stay. `None` when it
     /// then has more than [`Cue::MOST`] entries. `parts` are the controls that are a part of the
     /// colour ([`CueValues::with_held`]).
@@ -1300,7 +1301,19 @@ impl Cue {
                 })?,
             }
         }
-        Some(Self { entries, ..*self })
+        let mut groups = self.groups;
+        for over in held.groups() {
+            let own = groups.as_mut_slice().iter_mut();
+            match own.into_iter().find(|entry| entry.group == over.group) {
+                Some(entry) => entry.values = entry.values.with_held(&over.values, parts),
+                None => groups.push(*over)?,
+            }
+        }
+        Some(Self {
+            entries,
+            groups,
+            ..*self
+        })
     }
 
     /// The values of the head entry that has `light`, counted from 1.

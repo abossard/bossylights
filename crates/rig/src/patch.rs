@@ -320,6 +320,22 @@ pub struct GroupHold {
     pub lights: Vec<LightRun>,
 }
 
+/// A value that the programmer set on a group when no light of the group had the property, for
+/// example on a group with no fixture. A light that comes into the group takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupValue {
+    pub group: Text,
+    /// A position is the one of a head with the travel [`GroupValue::TRAVEL`].
+    pub value: Value,
+    /// The number of the palette that gave `value`.
+    pub palette: Option<u16>,
+}
+
+impl GroupValue {
+    /// How far the head pans and tilts that a group stands for, in degrees.
+    pub const TRAVEL: (u16, u16) = (540, 270);
+}
+
 /// A position palette: the position of each light that it holds (M8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedPositions {
@@ -571,6 +587,8 @@ pub enum PatchEffect {
         fade: Duration,
         group: Option<Text>,
     },
+    /// A value for a group that has no light for it: the programmer holds it for the group.
+    GroupValue(GroupValue),
     /// The lights of a fixture with new options: each grab that holds one of them takes
     /// its words again, as the new options give them.
     Rebind { lights: LightRun },
@@ -820,7 +838,7 @@ impl Patch {
             PatchCommand::Grab { target, value } => Ok((
                 None,
                 vec![self.grab(
-                    group_of(&target),
+                    target.group(),
                     self.runs(target)?,
                     value,
                     (None, Duration::ZERO),
@@ -965,10 +983,10 @@ impl Patch {
                 let runs = self.runs(target)?;
                 let from = (Some(number), fade);
                 let colour =
-                    self.grab(group_of(&target), runs.clone(), Value::Colour(colour), from)?;
+                    self.grab(target.group(), runs.clone(), Value::Colour(colour), from)?;
                 let parts = (parts.values())
-                    .filter(|part| self.shows(&runs, part.property()))
-                    .map(|part| self.grab(group_of(&target), runs.clone(), part, from));
+                    .filter(|part| runs.is_empty() || self.shows(&runs, part.property()))
+                    .map(|part| self.grab(target.group(), runs.clone(), part, from));
                 let grabs = core::iter::once(Ok(colour)).chain(parts);
                 Ok((None, grabs.collect::<Result<_, _>>()?))
             }
@@ -985,7 +1003,7 @@ impl Patch {
                     .map(|(p, number)| (number, &p.heads))
                     .ok_or(Refusal::NoSuchPalette)?;
                 let runs = self.runs(target)?;
-                let group = group_of(&target);
+                let group = target.group();
                 let named = |light: LightNumber| {
                     runs.iter().any(|run| {
                         (run.first().index()..run.first().index() + run.count())
@@ -1032,8 +1050,9 @@ impl Patch {
     }
 
     /// A new grab of `value` on the lights of `runs`, from the palette `palette` when one
-    /// gives it, with the Fade `fade`, set on the group `group` when one (M6). Refused when
-    /// the lights do not have the property.
+    /// gives it, with the Fade `fade`, set on the group `group` when one (M6). A group takes each
+    /// value, also when none of its lights has the property. Else refused when the lights do not
+    /// have it.
     fn grab(
         &self,
         group: Option<Text>,
@@ -1041,6 +1060,13 @@ impl Patch {
         value: Value,
         (palette, fade): (Option<u16>, Duration),
     ) -> Result<PatchEffect, Refusal> {
+        if let Some(group) = group.filter(|_| !self.shows(&runs, value.property())) {
+            return Ok(PatchEffect::GroupValue(GroupValue {
+                group,
+                value,
+                palette,
+            }));
+        }
         if runs.is_empty() {
             return Err(Refusal::EmptyGroup); // a grab holds at least one light
         }
@@ -1092,7 +1118,7 @@ impl Patch {
     }
 
     /// How far `light` pans and tilts, in degrees: 0 on an axis that does not move.
-    fn travel(&self, light: LightNumber) -> (u16, u16) {
+    pub fn travel(&self, light: LightNumber) -> (u16, u16) {
         self.fixtures
             .iter()
             .find(|e| {
@@ -1597,20 +1623,22 @@ impl Patch {
     /// number of a palette refers to that palette in place of its colour or its position
     /// (Q21), a colour with each part that the palette gives. For each value of `groups`, in their order, the cue has one group entry when
     /// each head of the group holds its property and the lights where it still holds have
-    /// one value of it (M6): at most [`Cue::GROUPS`] groups. The head entries hold each
+    /// one value of it (M6): at most [`Cue::GROUPS`] groups. The entry of a group also has its
+    /// `values`. The head entries hold each
     /// other value, so the cue gives each light what it holds: lights one after the other
     /// with the same values share one head entry.
     pub fn cue(
         &self,
         held: &[(LightRun, Light, PaletteNumbers)],
         groups: &[GroupHold],
+        values: &[GroupValue],
     ) -> Result<Cue, Refusal> {
         let most = Refusal::TooManyEntries {
             most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
         };
         let lights = self.held_values(held)?;
         let grouped = Cue::new(&[])
-            .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups)))
+            .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups, values)))
             .ok_or(most)?;
         self.with_values(&grouped, lights).ok_or(most)
     }
@@ -1655,6 +1683,7 @@ impl Patch {
         &self,
         lights: &[(u16, CueValues)],
         groups: &[GroupHold],
+        values: &[GroupValue],
     ) -> Vec<CueGroupEntry> {
         let part = |light: u32, property: Property| {
             lights
@@ -1665,6 +1694,25 @@ impl Patch {
                 .unwrap_or_default()
         };
         let mut entries: Vec<CueGroupEntry> = Vec::new();
+        let mut give = |group: Text, value: CueValues| {
+            let room = entries.len() < Cue::GROUPS;
+            match entries.iter_mut().find(|entry| entry.group == group) {
+                Some(entry) => {
+                    // the group holds each part of a colour beside the colour
+                    let parts = entry.values.controls;
+                    entry.values = entry.values.with_held(&value, ControlSet::NONE);
+                    entry.values.controls = parts.with(&value.controls);
+                }
+                None if room => entries.push(CueGroupEntry {
+                    group,
+                    values: value,
+                }),
+                None => {}
+            }
+        };
+        for each in values {
+            give(each.group, self.values_of(each));
+        }
         for hold in groups {
             let Ok(heads) = self.runs(Target::Group { group: hold.group }) else {
                 continue;
@@ -1679,22 +1727,88 @@ impl Patch {
             if values.any(|other| other != value) {
                 continue;
             }
-            let room = entries.len() < Cue::GROUPS;
-            match entries.iter_mut().find(|entry| entry.group == hold.group) {
-                Some(entry) => {
-                    // the group holds each part of a colour beside the colour
-                    let parts = entry.values.controls;
-                    entry.values = entry.values.with_held(&value, ControlSet::NONE);
-                    entry.values.controls = parts.with(&value.controls);
-                }
-                None if room => entries.push(CueGroupEntry {
-                    group: hold.group,
-                    values: value,
-                }),
-                None => {}
-            }
+            give(hold.group, value);
         }
         entries
+    }
+
+    /// `of` in real units, with the number of its palette in place of the values of the palette.
+    fn values_of(&self, of: &GroupValue) -> CueValues {
+        let is_part = matches!(of.value.property(), Property::Control(part) if self.controls.parts().has(part));
+        let (pan, tilt) = GroupValue::TRAVEL;
+        let own = CueValues::of(&of.value.light(), pan, tilt).unwrap_or_default();
+        match of.value.property() {
+            Property::Colour if of.palette.is_some() => CueValues {
+                colour_palette: of.palette,
+                ..CueValues::default()
+            },
+            Property::Control(_) if of.palette.is_some() && is_part => CueValues::default(),
+            Property::Intensity
+            | Property::Colour
+            | Property::Position
+            | Property::Gobo(_)
+            | Property::Control(_) => own,
+        }
+    }
+
+    /// The lights that come into a group when this patch takes the place of `before`, with the
+    /// name of the group here.
+    pub fn joining(&self, before: &Self) -> Vec<(Text, Vec<LightRun>)> {
+        let lights = |patch: &Self, group: &Group| -> BTreeSet<u32> {
+            let runs = patch.members_runs(&group.members).unwrap_or_default();
+            numbers(&runs).collect()
+        };
+        let (was, now) = (before.group_names(), self.group_names());
+        let come = self.groups.iter().filter_map(|group| {
+            let old = place_in(&now, &was, &group.name).and_then(|at| before.groups.get(at));
+            let old = old.map(|old| lights(before, old)).unwrap_or_default();
+            let runs = lights(self, group)
+                .into_iter()
+                .filter(|light| !old.contains(light));
+            let run = |light: u32| {
+                let index = u16::try_from(light.checked_sub(1)?).ok()?;
+                LightRun::new(LightNumber::new(index, self.lights)?, 1, self.lights)
+            };
+            let runs = self.joined(runs.filter_map(run).collect());
+            (!runs.is_empty()).then_some((Text::new(&group.name)?, runs))
+        });
+        come.collect()
+    }
+
+    /// `value`, a value of a head that pans and tilts `from` degrees, for each light of `runs` that
+    /// shows it: a position is in the same degrees on each travel.
+    pub fn given_to(
+        &self,
+        runs: &[LightRun],
+        value: Value,
+        from: (u16, u16),
+    ) -> Vec<(Value, Vec<LightRun>)> {
+        let mut given: Vec<(Value, Vec<LightRun>)> = Vec::new();
+        for light in runs.iter().copied().flat_map(ranged) {
+            let index = light.checked_sub(1).and_then(|at| u16::try_from(at).ok());
+            let Some(light) = index.and_then(|index| LightNumber::new(index, self.lights)) else {
+                continue;
+            };
+            let shows = self
+                .fields(light)
+                .is_some_and(|own| own.shows(value.property()));
+            let Some(run) = LightRun::new(light, 1, self.lights).filter(|_| shows) else {
+                continue;
+            };
+            let value = if let Value::Position(at) = value {
+                Value::Position(turned(at, from, self.travel(light)))
+            } else {
+                value
+            };
+            match given.iter_mut().find(|(same, _)| *same == value) {
+                Some((_, runs)) => runs.push(run),
+                None => given.push((value, vec![run])),
+            }
+        }
+        for (_, runs) in &mut given {
+            *runs = self.joined(core::mem::take(runs));
+        }
+        given
     }
 
     /// What each light of each fixture that `of` takes by its lights shows (A 126), as
@@ -3890,14 +4004,6 @@ fn refusal(unfit: Unfit) -> Refusal {
             channels: u16::try_from(channels).unwrap_or(u16::MAX),
         },
         Unfit::TooManyLights { .. } => Refusal::NoLightsLeft,
-    }
-}
-
-/// The group that `target` names, when it names one.
-fn group_of(target: &Target) -> Option<Text> {
-    match target {
-        Target::Group { group } => Some(*group),
-        Target::Light { .. } | Target::Fixture { .. } | Target::Members { .. } => None,
     }
 }
 

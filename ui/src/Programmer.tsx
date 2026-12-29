@@ -616,7 +616,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         </Match>
         <Match when={attribute() === "Colour"}>
           <Row faders={shownControls().length}>
-            <Has when={chosen()}>
+            <Has when={chosen() || shownControls().length > 0}>
               <Controls />
             </Has>
             <Stack>
@@ -629,7 +629,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         </Match>
         <Match when={attribute() === "Position"}>
           <Row>
-            <Has when={chosen() && controls() !== undefined}>
+            <Has when={shownControls().length > 0}>
               <Controls />
               {/* A fixture type with no travel in degrees has only the pad. */}
               <Show when={(travelOf(controls()).pan > 0) === (travelOf(controls()).tilt > 0)}>
@@ -643,7 +643,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         </Match>
         <Match when={attribute() === "Beam"}>
           <Row faders={shownControls().filter((control) => control.kind === "Fader").length + speeds().reduce((all, speed) => all + speed.faders.length, 0)}>
-            <Has when={chosen()}>
+            <Has when={chosen() || shownControls().length > 0}>
               <Controls kind="Fader" />
               <Speeds speeds={speeds().filter((speed) => speed.strobe)} values={channelValues} />
               <Show when={shownControls().some((control) => control.kind === "Buttons")}>

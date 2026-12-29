@@ -708,7 +708,7 @@ impl Hold {
             let held: Vec<_> = (runs.iter())
                 .map(|run| (*run, step.light, step.palettes))
                 .collect();
-            match patch.cue(&held, &[]) {
+            match patch.cue(&held, &[], &[]) {
                 Ok(cue) => Some((step.at, cue.with_fade_in(Real::of_millis(step.fade)))),
                 Err(reason) => {
                     refused = Some(reason);

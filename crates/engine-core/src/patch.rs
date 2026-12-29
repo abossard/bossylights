@@ -43,6 +43,16 @@ pub enum Target {
     },
 }
 
+impl Target {
+    /// The group that it names.
+    pub const fn group(&self) -> Option<Text> {
+        match *self {
+            Self::Group { group } => Some(group),
+            Self::Light { .. } | Self::Fixture { .. } | Self::Members { .. } => None,
+        }
+    }
+}
+
 /// One member of a group: a light, or every light of a fixture. Counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

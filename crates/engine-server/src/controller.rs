@@ -1258,7 +1258,7 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
         Does::Act(MappingAction::Level(_)) | Does::Move(_) => return None,
         Does::Select(select) => place.programmer.has(select),
         Does::Record => picture.holds_value(),
-        Does::Paint(_) => place.programmer.has_fixtures(),
+        Does::Paint(_) => place.programmer.selects(),
         Does::Show { level, from } => {
             return (level_of(picture, level) >= from).then_some(Shows::Running);
         }

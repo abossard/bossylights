@@ -20,12 +20,14 @@ use engine_core::{
     Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
 };
 use rig::room::fixture_of;
-use rig::{ControlLine, ControlPlace, Part, Patch};
+use rig::{ControlLine, ControlPlace, GroupValue, Part, Patch};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 use std::ops::Range;
-use wire::{Act, Attribute, Band, ControlKind, ControlShown, Linear, Ring, Select, Sense};
+use wire::{
+    Act, Attribute, Band, ControlKind, ControlShown, HeldGroup, Linear, Ring, Select, Sense,
+};
 
 /// The word of the level 1.
 const LEVEL: u16 = 257;
@@ -186,7 +188,7 @@ impl Programmer {
     /// The programmer after the selection got a value.
     pub fn applied(&self) -> Self {
         let mut applied = self.clone();
-        applied.selection.applied = self.has_fixtures();
+        applied.selection.applied = self.selects();
         applied
     }
 
@@ -234,7 +236,11 @@ impl Programmer {
         }
     }
 
-    pub fn shown<'a>(&'a self, controls: &'a [ControlShown]) -> wire::Programmer<'a> {
+    pub fn shown<'a>(
+        &'a self,
+        controls: &'a [ControlShown],
+        groups: &'a [HeldGroup],
+    ) -> wire::Programmer<'a> {
         wire::Programmer {
             attribute: self.attribute,
             fixtures: &self.selection.fixtures,
@@ -245,13 +251,24 @@ impl Programmer {
             shows: self.shows,
             light: self.light,
             coloured: self.coloured,
+            groups,
             controls,
             ring: &self.ring,
         }
     }
 
-    pub fn has_fixtures(&self) -> bool {
+    fn has_fixtures(&self) -> bool {
         !self.selection.fixtures.is_empty()
+    }
+
+    /// Whether something is selected: fixtures, or a group with no fixture yet.
+    pub fn selects(&self) -> bool {
+        self.has_fixtures() || self.selection.group.is_some()
+    }
+
+    /// The selected group when it has no fixture: it takes each value for the fixtures to come.
+    fn open_group(&self) -> Option<Text> {
+        self.selection.group.filter(|_| !self.has_fixtures())
     }
 
     /// The faders of the attribute that shows, from left to right as on the screen.
@@ -261,12 +278,21 @@ impl Programmer {
 
     /// The controls of the attribute that shows that a selected fixture has. The value is what `held`
     /// has for a light, counted from 1, else what `shown` says that the light shows.
+    /// A group with no fixture shows each fader, with what `groups` has for it.
     pub fn controls(
         &self,
         patch: &Patch,
         held: impl Fn(u16) -> Option<HeldLight>,
+        groups: &[HeldGroup],
         shown: impl Fn(u16) -> Option<Light>,
     ) -> Vec<ControlShown> {
+        if let Some(group) = self.open_group() {
+            let held = held_for(group, groups);
+            let lines = lines_of(self.attribute, patch);
+            return lines
+                .filter_map(|line| fader_of_group(line, held))
+                .collect();
+        }
         let control = |line: &ControlLine| {
             let part = line.part_of_value();
             let fixtures = self.selection.moved_by(line, patch);
@@ -451,7 +477,7 @@ impl Programmer {
                 fade,
             },
             Act::Release { fade } => Command::Release {
-                target: self.has_fixtures().then(|| self.target()).transpose()?,
+                target: self.selects().then(|| self.target()).transpose()?,
                 fade,
             },
             Act::Press {
@@ -464,6 +490,7 @@ impl Programmer {
                 let shown = self.controls(
                     &patch,
                     |light| now.sender.held_light(light),
+                    &[],
                     |light| lights_now.light(&patch, light, |at| now.sender.held_channel(at)),
                 );
                 // the same rule as for the mark on the screen
@@ -502,10 +529,13 @@ impl Programmer {
                         }
                     }))
                 };
+                let of_group = self.open_group();
+                let of_group = of_group.and_then(|of| held_for(of, &held_groups(now.sender)));
+                let first = |property| Ok(first(property)?.or(of_group));
                 let colour = first(Property::Colour)?.and_then(|held| held.colour);
                 let mut parts = Controls::NONE;
                 for part in patch.colour_parts().iter() {
-                    let held = first(Property::Control(part))?;
+                    let held: Option<HeldLight> = first(Property::Control(part))?;
                     parts.set(part, held.and_then(|held| held.controls.get(part)));
                 }
                 Command::StoreColourPalette {
@@ -562,10 +592,21 @@ impl Programmer {
             }
             Linear::Control(control) => control,
         };
+        let patch = now.sender.patch();
+        if let Some(group) = self.open_group() {
+            let held = held_for(group, &held_groups(now.sender));
+            let value = match patch.controls().part_of_value(control) {
+                Some(part) => value_of(part, to, held),
+                None => Value::Control(ControlValue {
+                    control,
+                    setting: Setting::Amount(to),
+                }),
+            };
+            return Ok(Change::Values(self.each(value)?));
+        }
         if !self.has_fixtures() {
             return Err(Refusal::EmptyGroup);
         }
-        let patch = now.sender.patch();
         let Some(part) = patch.controls().part_of_value(control) else {
             return self.moved_control(control, to, now);
         };
@@ -814,6 +855,63 @@ fn value_of(part: Part, to: u16, held: Option<HeldLight>) -> Value {
             ..position
         }),
     }
+}
+
+/// What the programmer holds for groups that have no light for it.
+pub(crate) fn held_groups(sender: &Sender) -> Vec<HeldGroup> {
+    let held = sender.held_groups().into_iter();
+    held.map(|(group, held)| HeldGroup { group, held })
+        .collect()
+}
+
+/// What `groups` has for the group `group`.
+fn held_for(group: Text, groups: &[HeldGroup]) -> Option<HeldLight> {
+    let own = groups.iter().find(|of| of.group == group);
+    own.map(|of| of.held)
+}
+
+/// The fader of `line` for a group with no fixture that holds `held`. `None` for a line of buttons:
+/// only a fixture has their names.
+fn fader_of_group(line: &ControlLine, held: Option<HeldLight>) -> Option<ControlShown> {
+    if line.kind == rig::ControlKind::Buttons {
+        return None;
+    }
+    let own = held.and_then(|held| match line.part_of_value() {
+        Some(part) => part.value_in(&as_light(held)).map(Setting::Amount),
+        None => held.controls.get(line.control),
+    });
+    let (pan, tilt) = GroupValue::TRAVEL;
+    let travel = if line.part_of_value() == Some(Part::Tilt) {
+        tilt
+    } else {
+        pan
+    };
+    let most = if line.most > 0 { line.most } else { travel };
+    let amount = own
+        .and_then(Setting::amount)
+        .and_then(|at| Real::of(at, most));
+    let off = line.kind == rig::ControlKind::FaderWithOff;
+    Some(ControlShown {
+        number: line.control,
+        name: line.name.clone(),
+        kind: ControlKind::Fader,
+        most,
+        unit: line.unit,
+        step: line.by,
+        steps: if off {
+            vec!["Off".to_owned()]
+        } else {
+            Vec::new()
+        },
+        picked: None,
+        start: amount.unwrap_or_default(),
+        lowest: amount,
+        highest: amount,
+        held: own.is_some(),
+        off: own == Some(Setting::Off),
+        fixtures: 0,
+        of: 0,
+    })
 }
 
 /// The values that `held` has, as a light.

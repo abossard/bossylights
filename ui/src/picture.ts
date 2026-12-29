@@ -81,7 +81,7 @@ export const stacksOf = (cues: readonly SavedCue[]): SavedCue[] => cues.filter((
 /** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
 export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
 /** The programmer before the first picture. */
-export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, coloured: 0, controls: [], ring: [] };
+export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, shows: null, light: null, coloured: 0, groups: [], controls: [], ring: [] };
 
 /** The Speed of one saved cue stack (A 132). */
 export type StackSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
@@ -530,7 +530,7 @@ const isShownControl = (control: unknown): boolean =>
   isObject(control) && number16(control.number) && isText(control.name) && typeof control.kind === "string" && number16(control.most) && typeof control.unit === "string" && typeof control.start === "number" && Array.isArray(control.steps) && control.steps.every(isText) && (control.picked === null || unsigned(control.picked, 255)) && [control.lowest, control.highest].every((value) => value === null || typeof value === "number") && typeof control.held === "boolean" && typeof control.off === "boolean" && typeof control.step === "number" && control.step > 0 && number16(control.fixtures) && number16(control.of);
 /** The three views of the programmer read the attribute, the selection, the page of Channels, the controls and the ring. */
 const isProgrammed = (programmer: unknown): boolean =>
-  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && (programmer.coloured == null || unsigned(programmer.coloured, WORD)) && (programmer.controls == null || (Array.isArray(programmer.controls) && programmer.controls.every(isShownControl))) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
+  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && (programmer.coloured == null || unsigned(programmer.coloured, WORD)) && Array.isArray(programmer.groups) && programmer.groups.every((each) => isObject(each) && isText(each.group) && isObject(each.held)) && (programmer.controls == null || (Array.isArray(programmer.controls) && programmer.controls.every(isShownControl))) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
 
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
@@ -1156,7 +1156,7 @@ export function channelAt({ runs }: Patched, channel: number): number {
 }
 
 /** Whether the programmer holds a value: of a light, or a channel. */
-export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0);
+export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0 || picture.programmer.groups.length > 0);
 
 /** Whether `runs`, the held channels of the picture, have a channel of the `count` channels from `at`, counted from 0 over all universes. */
 export const holdsChannel = (runs: Picture["held_channels"], at: number, count = 1): boolean => runs.some((run) => flat(run) < at + count && flat(run) + run.count > at);

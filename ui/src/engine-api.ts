@@ -1053,7 +1053,12 @@ light: number | null,
  */
 coloured: number, 
 /**
- * The controls of the attribute that a selected fixture has, by their number.
+ * What the programmer holds for groups that have no light for it.
+ */
+groups: Array<HeldGroup>, 
+/**
+ * The controls of the attribute that a selected fixture has, by their number. A selected group
+ * with no fixture has each fader.
  */
 controls: Array<{ number: number, name: string, kind: "Fader" | "Buttons", 
 /**
@@ -2179,7 +2184,12 @@ light: number | null,
  */
 coloured: number, 
 /**
- * The controls of the attribute that a selected fixture has, by their number.
+ * What the programmer holds for groups that have no light for it.
+ */
+groups: Array<HeldGroup>, 
+/**
+ * The controls of the attribute that a selected fixture has, by their number. A selected group
+ * with no fixture has each fader.
  */
 controls: Array<{ number: number, name: string, kind: "Fader" | "Buttons", 
 /**
@@ -3105,6 +3115,12 @@ export type Along = "Rows" | "Columns";
 export type Split = "Fill" | "FullPixels" | "FullRows";
 
 export type ChannelRun = { start: number, count: number, };
+
+export type HeldGroup = { group: string, 
+/**
+ * As a light with the number 0, which pans 540 and tilts 270 degrees.
+ */
+held: HeldLight, };
 
 export type Layout = { width: number, height: number, };
 

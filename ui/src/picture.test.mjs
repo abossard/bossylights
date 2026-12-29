@@ -17,7 +17,7 @@ const move = { shape: "Line2", width: 60, height: 40, turn: 0, spread: 100 };
 const movement = { group: "Back", kind: { Move: move }, speed: 200, size: 50 };
 const script = { file: "steps.js", colours: [{ red: 100, green: 0, blue: 0 }], settings: { orientation: "Vertical" }, turn: "Quarter", mirror: { horizontal: true, vertical: false, blend: "Max" }, on_beat: { effect: "Invert", selection: "Walk", along: "Rows" }, white: "Rgbw" };
 const saved = [{ stack: 2, name: "Cue stack 2", cue: { entries: [], fx: [movement, { ...movement, kind: { Colour: { red: 100, green: 0, blue: 0 } } }, { ...movement, kind: { Script: script } }], fade_in: 0, hold: 1, note: "" } }];
-const programmer = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], ring: [], channel: 1 };
+const programmer = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], groups: [], ring: [], channel: 1 };
 // VirtualDJ with 1 deck. A value that VirtualDJ did not send is null.
 const deck = { loaded: true, playing: false, master: true, song: { InList: { song: 0 } }, title: "Jamming", artist: null, length: 406, bpm: 126, elapsed: 64000, remains: 342000, beat: 64 };
 const virtualdj = { report_period: 10, mixer: { crossfader: 0.5, decks: [deck] } };

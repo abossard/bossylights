@@ -162,7 +162,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Graph | In the view Engine, the picture of the parts and of the lines between them, in the columns Comes in, Reads, Plays, Frame, Goes out and Lights. | none |
 | Grid | The button of Edit room that puts the selected fixtures in rows and columns, in the order of selection, around the middle of their places. Row 1 is at the back. | none |
 | Grid confidence | In Open song: how sure the analysis is of the beat grid, in percent. It does not show for a grid of VirtualDJ or one that a person corrected. Below 80 %, the Song list says Check the beat grid. | none |
-| Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
+| Group | A named grid of fixtures or heads. A list is a grid with one row. A group can have no fixture: it takes light in the Programmer, and a cue keeps the light for the group. A fixture that comes into the group later has this light at once, as far as it can show it. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. The bar also says how many group masters are below 100%, for example "6 below 100%". | none |
 | Hang | The button of Edit room that hangs the selected fixtures from the top of the room, upside down. | none |
 | Haze | In Edit room, how much haze the picture shows, from 0% to 100%. More haze shows more light in the beams. It is only in the picture: it sends nothing to a hazer. When a real hazer makes more, the picture shows that. | none |

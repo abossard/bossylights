@@ -5,7 +5,9 @@ use crate::{ActiveCue, Band, UpdateSource};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::room::{PlaceAct, StripAct};
-use engine_core::{ChannelRuns, Control, Kind, Level, PaletteKind, Property, Real, Text, Value};
+use engine_core::{
+    ChannelRuns, Control, HeldLight, Kind, Level, PaletteKind, Property, Real, Text, Value,
+};
 use rig::{ControlLines, ControlPlace};
 use serde::{Deserialize, Serialize};
 
@@ -290,6 +292,17 @@ pub struct ControlShown {
     pub of: u16,
 }
 
+/// What the programmer holds for a group that has no light for it, for example a group with no
+/// fixture yet: a fixture that comes into the group takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HeldGroup {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub group: Text,
+    /// As a light with the number 0, which pans 540 and tilts 270 degrees.
+    pub held: HeldLight,
+}
+
 /// The attribute that shows and the selection: what the values of the programmer go to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -316,7 +329,10 @@ pub struct Programmer<'a> {
     pub light: Option<u16>,
     /// How many of the selected fixtures take a colour palette.
     pub coloured: u16,
-    /// The controls of the attribute that a selected fixture has, by their number.
+    /// What the programmer holds for groups that have no light for it.
+    pub groups: &'a [HeldGroup],
+    /// The controls of the attribute that a selected fixture has, by their number. A selected group
+    /// with no fixture has each fader.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub controls: &'a [ControlShown],
     /// What the last change on the MIDI controller set. Each press ends it.

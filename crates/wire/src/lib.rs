@@ -101,8 +101,8 @@ pub use library::{
 pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
-    Act, Attribute, ControlKind, ControlShown, Linear, Programmer, Ring, Select, Taken, UpdateLine,
-    taken,
+    Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select, Taken,
+    UpdateLine, taken,
 };
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};

@@ -31,6 +31,7 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
     const lit = ({ first, lights: count }: Patched) => Array.from({ length: count }, (_, at) => first + at).some((light) => numbers.has(light));
     return new Set(patch().filter((each) => lit(each) || each.runs.some(({ start, count }) => holdsChannel(channels(), start, count))).map(({ fixture }) => fixture));
   });
+  const holdsGroup = (name: string) => props.engine.picture()?.programmer.groups.some(({ group }) => group === name) ?? false;
   const press = async (palette: PaletteOf) => setReason(await pressPalette(props.engine, props.programmer, palette));
   const nothing = () => typed() !== "" && groups().length + fixtures().length + colours().length + positions().length === 0;
   return (
@@ -43,7 +44,7 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
               <For each={groups()}>
                 {(group) => {
                   const members = createMemo(() => fixturesOf(group, patch()));
-                  return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture))} light={props.lights().get(members()[0] ?? 0)} onPress={() => select({ Group: { group: group.name } })} />;
+                  return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture)) || holdsGroup(group.name)} light={props.lights().get(members()[0] ?? 0)} onPress={() => select({ Group: { group: group.name } })} />;
                 }}
               </For>
             </Row>

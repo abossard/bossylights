@@ -550,6 +550,8 @@ enum Store {
         cue: u16,
         property: Property,
         runs: Vec<LightRun>,
+        /// The group of the target, for its values that no light has.
+        group: Option<Text>,
     },
     /// The values that the programmer holds on the raw channels of `sets`, read when the
     /// change is admitted, as channel values of the cue (UPDATE-ADD).
@@ -1110,6 +1112,7 @@ impl Base {
                 cue,
                 property,
                 runs: self.patch.runs(target)?,
+                group: target.group(),
             }),
             Command::UpdateCueChannels {
                 stack,
@@ -1919,6 +1922,7 @@ impl Sender {
             | PatchEffect::Send(_)
             | PatchEffect::Release { .. }
             | PatchEffect::Gone { .. }
+            | PatchEffect::GroupValue(_)
             | PatchEffect::Rebind { .. } => None,
         });
         channels.flatten()
@@ -3713,6 +3717,7 @@ impl Sender {
 
     /// The hand let the values `released` go, because Record took them. What waits for a cue stays.
     fn did_record(&mut self, released: &Released) {
+        self.grabs.let_go_group(None, None);
         if self.grabs.waits().next().is_none() {
             return self.did(What::Did(NOTHING_HELD));
         }
@@ -3838,10 +3843,18 @@ impl Sender {
                     cue,
                     property,
                     runs,
+                    group,
                 } => {
                     let parts = self.patch.colour_parts();
                     let held = self.grabs.held_property(property, &runs, parts);
-                    ((stack, cue), self.patch.cue(&held, &[])?)
+                    let is_part = |own| matches!(own, Property::Control(part) if parts.has(part));
+                    let mut values = self.grabs.group_values().to_vec();
+                    values.retain(|of| {
+                        let own = of.value.property();
+                        let named = own == property || property == Property::Colour && is_part(own);
+                        Some(of.group) == group && named
+                    });
+                    ((stack, cue), self.patch.cue(&held, &[], &values)?)
                 }
                 Store::UpdateCueChannels { stack, cue, sets } => {
                     let named = |at: usize| {
@@ -3851,11 +3864,11 @@ impl Sender {
                     };
                     let channels = (self.patch)
                         .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
-                    let held = (self.patch.cue(&[], &[])?).with_channels(&channels).ok_or(
-                        Refusal::TooManyEntries {
+                    let held = (self.patch.cue(&[], &[], &[])?)
+                        .with_channels(&channels)
+                        .ok_or(Refusal::TooManyEntries {
                             most: engine_core::Cue::MOST as u16,
-                        },
-                    )?;
+                        })?;
                     ((stack, cue), held)
                 }
                 Store::PositionPalette { name, runs } => {
@@ -3869,7 +3882,8 @@ impl Sender {
                     continue;
                 }
             };
-            if held.as_slice().is_empty() && held.channels().is_empty() {
+            if held.as_slice().is_empty() && held.channels().is_empty() && held.groups().is_empty()
+            {
                 return Err(Refusal::EmptyProgrammer);
             }
             let show = show.update_cue(cue, &held, patch)?;
@@ -3930,10 +3944,11 @@ impl Sender {
             RecordOption::TouchedFixtures => shown(&touched),
             RecordOption::FullOutput => shown(&|_| true),
         };
-        if values.is_empty() && channels.is_empty() {
+        let groups = self.grabs.group_values();
+        if values.is_empty() && channels.is_empty() && groups.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let cue = (self.patch.cue(&values, &self.grabs.group_holds())?)
+        let cue = (self.patch.cue(&values, &self.grabs.group_holds(), groups)?)
             .with_channels(&channels)
             .ok_or(Refusal::TooManyEntries {
                 most: engine_core::Cue::MOST as u16,
@@ -3972,7 +3987,12 @@ impl Sender {
         self.let_go_grabs(raw, cut, visits, |grabs| {
             grabs.let_go(property, &held, &patch, fade)
         })?;
-        if !held.is_empty() {
+        let of_group = match target {
+            None => self.grabs.let_go_group(None, property),
+            Some(Target::Group { group }) => self.grabs.let_go_group(Some(group), property),
+            Some(_) => false,
+        };
+        if !held.is_empty() || of_group {
             self.did(What::Did(deed));
         }
         Ok(())
@@ -4325,9 +4345,8 @@ impl Sender {
         released: &[LightRun],
         moved: Option<CueMove>,
     ) -> Result<Begun, Refusal> {
-        let news = (patch.filter(|patch| patch.palettes_differ(&self.patch)))
-            .map(|patch| self.grabs.news(&self.patch, patch))
-            .unwrap_or_default();
+        let news = patch.map(|patch| self.grabs.news(&self.patch, patch));
+        let news = news.unwrap_or_default();
         let grabbing = !released.is_empty()
             || !news.is_empty()
             || effects.iter().any(|e| {
@@ -4416,6 +4435,7 @@ impl Sender {
                 PatchEffect::Rebind { lights } => {
                     sets.extend(self.grabs.rebind(&[lights], patch));
                 }
+                PatchEffect::GroupValue(value) => self.grabs.hold_group(value, patch),
                 PatchEffect::Release {
                     property,
                     runs,
@@ -4809,6 +4829,11 @@ impl Sender {
         self.grabs.held_lights()
     }
 
+    /// What the programmer holds for each group that has no light for it.
+    pub fn held_groups(&self) -> Vec<(Text, engine_core::HeldLight)> {
+        self.grabs.held_groups()
+    }
+
     /// What the programmer holds on the light `light`, counted from 1, after every admitted
     /// command. `None` when it holds nothing.
     pub fn held_light(&self, light: u16) -> Option<engine_core::HeldLight> {
@@ -5174,7 +5199,10 @@ fn light_visits(effect: &PatchEffect) -> usize {
         PatchEffect::Gone { lights } | PatchEffect::Rebind { lights } => {
             usize::from(lights.count())
         }
-        PatchEffect::Fields(_) | PatchEffect::Send(_) | PatchEffect::Patched { .. } => 0,
+        PatchEffect::Fields(_)
+        | PatchEffect::Send(_)
+        | PatchEffect::Patched { .. }
+        | PatchEffect::GroupValue(_) => 0,
     }
 }
 
@@ -5187,6 +5215,7 @@ fn places(effect: &PatchEffect) -> usize {
         | PatchEffect::Release { .. }
         | PatchEffect::Gone { .. }
         | PatchEffect::Grab { .. }
+        | PatchEffect::GroupValue(_)
         | PatchEffect::Rebind { .. } => 0,
     }
 }
