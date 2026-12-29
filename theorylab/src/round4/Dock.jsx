@@ -8,7 +8,7 @@ export const Blackout = () => <button type="button" class="b-black" aria-pressed
 export function Layouts() {
   let list; const menu = (e) => { const b = e.currentTarget.getBoundingClientRect(); set({ menu: s.menu === "layouts" ? null : "layouts", menuAt: (b.left / document.body.clientWidth) * 100 }); };
   createEffect(() => { s.layout; s.layouts.length; queueMicrotask(() => list?.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" })); });
-  return (<div class="b-layouts"><div ref={list}><For each={s.layouts}>{(l, i) => <button type="button" aria-pressed={s.layout === l.name} onClick={() => goTo(l.name)}><b>{l.name}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For></div>
+  return (<div class="b-layouts" style={{ "--long": s.layouts.reduce((t, l) => t + l.name.length, 5), "--count": s.layouts.length + 2 }}><div ref={list}><For each={s.layouts}>{(l, i) => <button type="button" aria-pressed={s.layout === l.name} onClick={() => goTo(l.name)}><b>{l.name}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For></div>
     <button type="button" class="b-plus" aria-label="Layouts" aria-expanded={s.menu === "layouts"} onClick={menu}><b>+</b></button><button type="button" aria-label="Edit layout" title="Move, add and remove the widgets of this layout and of the dock" onClick={() => editLayout(true)}><b>Edit</b><small>layout</small></button></div>);
 }
 export function Tempo() {

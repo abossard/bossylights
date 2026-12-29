@@ -31,7 +31,7 @@ export function Desk() {
   const menu = (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); };
   const key = (e) => {
     const cmd = e.metaKey || e.ctrlKey, k = e.key.length === 1 ? e.key.toUpperCase() : e.key, list = e.target.tagName === "SELECT"; typed = list; if (!list) newGesture(); else if (k === "Enter" || k === "Escape") { e.preventDefault(); return e.target.blur(); }
-    if (s.editing) { if (e.target.tagName === "INPUT" && k !== "Escape") return; if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (k !== "Escape") return; else if (s.menu) set("menu", null); else editLayout(false); return e.preventDefault(); }
+    if (s.editing) { if (e.target.tagName === "INPUT" && k !== "Escape") return; if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (cmd && k === "B") set("blackout", !s.blackout); else if (k !== "Escape") return; else if (s.menu) set("menu", null); else editLayout(false); return e.preventDefault(); }
     // While Record waits for a place, each letter goes in the name.
     if (s.record && !cmd && e.key.length === 1 && e.target.tagName !== "INPUT") return document.querySelector(".b-name input")?.focus(); if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== "range" && !(cmd && /^[1-9KB.]$/.test(k))) { if (e.target.dataset.digits !== "only" || cmd || !/^[A-Z]$/.test(k)) return; e.target.blur(); }
     const run = (name) => { const a = actions().find((x) => x.key === name); if (a) press(a); return !!a; }; let done = true;
