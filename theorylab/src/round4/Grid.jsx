@@ -35,7 +35,7 @@ const resize = (widget) => (e) => {
 const pull = (b) => (e) => drag(e, false, "Change the size of widgets", (base, now) => { const got = grid.moveBorder(base, b, Math.max(0, Math.round(now[b.i])), least); return [got, got.why && grid.find(got.layout, got.widget).at]; });
 
 function Widget(p) {
-  const row = WIDGETS[p.of]; let last; const at = () => (last = grid.find(gridOf(p.dock), p.of)?.at ?? last), side = () => !p.dock && !s.editing && grid.sideOf(gridOf(), at());
+  const row = WIDGETS[p.of]; let last; const at = () => (last = grid.find(gridOf(p.dock), p.of)?.at ?? last), side = () => !p.dock && !s.editing && (grid.sideOf(gridOf(), at()) ?? row.side);
   return (<div class="b-widget" data-widget={p.of} data-side={side()} style={area(at())}>
     <div class="b-inside" inert={s.editing}><Dynamic component={row.view} />
       <Show when={side()}><button type="button" class="b-fold" aria-label={`Collapse ${row.name}`} title={`Collapse ${row.name}`} onClick={() => shape(`Collapse ${row.name}`, { layout: grid.collapse(layoutNow(), p.of) })}>{side() === "left" ? "‹" : "›"}</button></Show></div>

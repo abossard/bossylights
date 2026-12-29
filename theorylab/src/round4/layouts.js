@@ -4,7 +4,7 @@ export const LAYOUTS = [
   layout("Show", 24, 16, { things: [0, 0, 4, 16], page: [4, 0, 12, 16], rig: [16, 0, 8, 4], cues: [16, 4, 8, 4], preview: [16, 8, 4, 5], button: [20, 8, 4, 5], running: [16, 13, 8, 3] }),
   layout("Programmer", 24, 16, { rig: [0, 0, 18, 4], channels: [0, 4, 18, 8], selection: [0, 12, 18, 4], hand: [18, 0, 6, 3], cues: [18, 3, 6, 6], palettes: [18, 9, 6, 7], fx: [18, 9, 6, 7, true] }),
   layout("Patch", 24, 16, { library: [0, 0, 4, 16], map: [4, 0, 16, 16], details: [20, 0, 4, 16] }),
-  layout("I/O", 24, 16, { inputs: [0, 0, 4, 6], things: [0, 6, 4, 10], controller: [4, 0, 7, 16], connections: [11, 0, 8, 16], device: [19, 0, 5, 16] }),
+  layout("I/O", 24, 16, { inputs: [0, 0, 4, 16], things: [0, 6, 4, 10, true], controller: [4, 0, 7, 16, true], connections: [4, 0, 15, 16], device: [19, 0, 5, 16] }),
   layout("Stage", 24, 16, { stageFixtures: [0, 0, 4, 16], stage: [4, 0, 15, 12], fx: [4, 12, 7, 4], palettes: [11, 12, 8, 4], stageDetails: [19, 0, 5, 16] }),
   layout("Song", 24, 16, { songs: [0, 0, 4, 16], timeline: [4, 0, 20, 4], phases: [4, 4, 5, 12], page: [9, 4, 9, 12], rig: [18, 4, 6, 5], songCues: [18, 9, 6, 7], things: [18, 9, 6, 7, true] }),
 ];

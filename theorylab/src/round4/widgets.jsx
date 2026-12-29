@@ -1,5 +1,5 @@
 // The table of all widgets. A new widget is 1 component and 1 row here. `least`: the minimum in cells of a 12 x 8 grid, and in the dock of its own 48 x 2 grid.
-// `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it. `search`: Command K goes to its search.
+// `actions`: what the line of actions shows after he used this widget. `hand`: it changes the values of the Programmer. `stays`: he cannot remove it. `search`: Command K goes to its search. `side`: it can collapse to this side from each place.
 import { Actions } from "./parts.jsx";
 import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
@@ -35,7 +35,7 @@ export const WIDGETS = {
   preview: { name: "Preview", view: Preview, least: [2, 1.5] },
   running: { name: "Running", view: Running, least: [2, 1], actions: playActions },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], actions: deviceActions },
-  controller: { name: "Controller", view: Controller, least: [3, 3], actions: deviceActions },
+  controller: { name: "Controller", view: Controller, least: [3, 3], actions: deviceActions, side: "right" },
   connections: { name: "Connections", view: Connections, least: [4, 2], actions: deviceActions },
   device: { name: "I/O details", view: Device, least: [2.5, 3], actions: deviceActions },
   messages: { name: "Messages", view: Messages, least: [3, 1.5], actions: deviceActions },
