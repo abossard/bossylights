@@ -109,7 +109,9 @@ export function pack(list, others, from) {
 // ---- light. A group is as a fixture here: it has letters, and 4 heads that stand for its fixtures while it has none
 export const IDEA = [..."dsrgbPTzfXFi"];
 export const STANDS = 4;
-export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : [...new Set(modeOf(f).letters)].filter((l) => LETTERS[l]));
+export const lettersOf = (f) => (f.group ? f.letters : f.panel ? ["d", ...f.panel.px.toLowerCase()] : withDimmer([...new Set(modeOf(f).letters)].filter((l) => LETTERS[l])));
+/** A fixture with colours and no dimmer channel also has a dimmer: the desk dims its colours. */
+const withDimmer = (l) => (!l.includes("d") && l.some((x) => "rcu".includes(x)) ? ["d", ...l] : l);
 export const headsOf = (f) => (f.group ? STANDS : f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
 export const boardOf = (f) => (f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
 /** The slots of a wheel: [name, percent, colour]. */
@@ -130,7 +132,7 @@ export function colourOf(f, get, own) {
   else if (has.includes("u")) c = [0.5 * v("u"), 0.15 * v("u"), v("u")];
   else if (wheel) c = hex(near(wheel, ([, at]) => Math.abs(at - v("C") * 100))[2]);
   else c = /uv/i.test(f.type ?? "") ? [0.5, 0.15, 1] : [1, 0.95, 0.86];
-  const level = has.includes("d") ? v("d") : has.some((l) => "ru".includes(l)) ? 1 : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
+  const level = has.includes("d") ? v("d") : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
   return c.map((x) => Math.min(1, x) * level);
 }
 /** The nearest slot of the colour wheel. */
@@ -170,8 +172,7 @@ export function takes(f, part, l, t) {
   const has = lettersOf(f); if (!has.includes(l)) return undefined;
   if (l === "d") return kindOf(f) === "Haze" || (mix && !hasColour(f) && Math.max(...rgb) - Math.min(...rgb) > 0.3) ? undefined : own;
   if (groupOf(l) !== "Colour" || !mix || (own !== undefined && !COLOURS.includes(l))) return own;
-  const got = own !== undefined && [..."waul"].some((x) => part[x] !== undefined) ? own : valuesFor(f, rgb)[l];
-  return got === undefined || has.includes("d") || l === "C" ? got : (got * at(part.d ?? 100, t)) / 100;
+  return own !== undefined && [..."waul"].some((x) => part[x] !== undefined) ? own : valuesFor(f, rgb)[l];
 }
 /** The letters and the FX that a fixture takes from the light of its group. */
 export const reach = (f, part) => [...lettersOf(f), ...FXS].filter((l) => takes(f, part, l, 0) !== undefined);

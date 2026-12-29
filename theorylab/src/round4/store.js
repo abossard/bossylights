@@ -142,6 +142,8 @@ function byName(d, ids) {
   const list = ids.map((id) => d.fixtures.find((f) => f.id === id)), base = baseOf(list[0]), mates = d.fixtures.filter((f) => baseOf(f) === base && f.type === list[0].type).map((f) => f.id); if (list.some((f) => baseOf(f) !== base) || mates.length < 2) return;
   const same = d.groups.find((g) => g.name === base) ?? d.groups.find((g) => g.made && g.ids.length === ids.length && g.ids.every((id) => ids.includes(id)));
   if (same) { same.name = base; same.ids = [...new Set([...same.ids, ...mates])]; } else d.groups.push({ id: `g${d.next++}`, name: base, ids: mates, made: true });
+  // The group of the old name goes when nothing uses it.
+  d.groups = d.groups.filter((g) => !g.made || g.name === base || !g.ids.every((id) => ids.includes(id)) || inButtons([g.id], d.stacks));
 }
 /** Adds fixtures. One with `like` is a copy: it is in the same groups and does the same in each cue. */
 function put(list, what) {
@@ -289,7 +291,7 @@ export function seek(f, head, l) {
 /** The value for the light. */
 export function level(f, head, l) {
   const got = seek(f, head, l); if (!got) return l === "P" || l === "T" ? 50 : undefined;
-  return l === "d" || (!lettersOf(f).includes("d") && groupOf(l) === "Colour" && l !== "C") ? (got[0] * got[2]) / 100 : got[0];
+  return l === "d" ? (got[0] * got[2]) / 100 : got[0];
 }
 /** The value for the screen: it follows the hand. In Show it is the value of the cue that he changes. */
 export function value(f, head, l) {

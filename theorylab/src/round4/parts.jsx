@@ -2,7 +2,7 @@
 import { children, createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { Button } from "../../../ui/src/kit/index.ts";
-import { addresses, boardOf, channels, colourOf, css, fxNow, headsOf, kindOf, lettersOf, modeOf, ownerOf, place, span, uni, wire } from "./model.js";
+import { addresses, boardOf, channels, colourOf, css, fxNow, groupOf, headsOf, kindOf, lettersOf, modeOf, ownerOf, place, span, uni, wire } from "./model.js";
 import { bodies, change, clock, deaf, easing, fixture, groupsOf, hold, isDeaf, lastUniverse, layers, level, outputsOf, over, pick, pickGroup, plan, s, seek, select, sendTo, set, show, thing, tried, tryOf } from "./store.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
@@ -165,7 +165,7 @@ export const brightOf = (id) => { beat(); return Math.round(Math.max(0, ...(ligh
 export function outNow(u, o, first = 1) {
   const out = new Float32Array(512); for (const f of u ? show.fixtures : []) {
     if (f.panel) { const l = light.get(f.id); if (l) wireOf(f).forEach(([px, at]) => { if (uni(at) === u) for (let i = 0; i < 3; i++) out[(at % 512) + i] = l.rgb[px * 3 + i] * 100; }); }
-    else if (uni(f.at) === u) [...modeOf(f).letters].forEach((x, i) => { out[(f.at % 512) + i] = level(f, null, x) ?? 0; }); }
+    else if (uni(f.at) === u) { const all = modeOf(f).letters, dim = all.includes("d") ? 1 : (level(f, null, "d") ?? 0) / 100; [...all].forEach((x, i) => { out[(f.at % 512) + i] = (level(f, null, x) ?? 0) * (groupOf(x) === "Colour" && x !== "C" ? dim : 1); }); } }
   if (o) for (let i = 0; i < 512; i++) out[i] = tried(o, first + i) ?? out[i];
   return out;
 }
