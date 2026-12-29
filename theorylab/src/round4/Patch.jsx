@@ -1,4 +1,4 @@
-// Patch: the universes or the list on the left, the library beside them, the details on the right, the actions at the bottom.
+// Patch: the library on the left, the universes or the list in the middle, the details on the right, the actions at the bottom.
 import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { Actions, addressAt, Choice, Edit, Entry, Field, Goes, Panes, tint, Universe, universeCount, View } from "./parts.jsx";
 import { addresses, baseOf, channels, CORNERS, DOES, GROUPS, isNew, KINDS, LETTERS, nameOf, ORDERS, place, span, SPLITS, typeBy, typeName, typeOf, TYPES, uni, wire } from "./model.js";
