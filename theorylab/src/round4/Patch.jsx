@@ -122,7 +122,7 @@ function Details() {
   const list = selected, one = () => (list().length === 1 ? list()[0] : null), type = createMemo(() => (s.type && s.type !== "panel" && typeBy(s.type)) || null);
   const same = (get) => { const v = [...new Set(list().map(get))]; return v.length === 1 ? v[0] : null; }, known = createMemo(() => (list().length && !list().some((f) => f.panel) ? same((f) => f.type) : null)), over = createMemo(() => (s.focus === "type" ? "" : askClose())), panels = () => list().length > 0 && list().every((f) => f.panel);
   return (
-    <Show when={!s.sheet} fallback={<Sheet />}><View name="Details" reading={s.focus === "type" ? "Library" : list().length ? `${list().length} selected` : ""}>
+    <Show when={!s.sheet} fallback={<Sheet />}><View name="Details" class="b-tight" reading={s.focus === "type" ? "Library" : list().length ? `${list().length} selected` : ""}>
       <Show when={s.focus === "type"} fallback={
         <Show when={list().length} fallback={<Facts />}>
           <div class="b-stack">
@@ -161,7 +161,7 @@ export function Patch() {
   const what = () => (s.held ? (s.held.at == null ? (s.map === "Map" ? "Press an address" : "Type an address") : s.held.why || `${place(s.held.at)}${s.held.list.length > 1 ? ` to ${place(s.held.list.at(-1).at)}` : ""}`) : lib() ? (s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name) : n() ? nameOf(selected()) : "Rig");
   const held = (how) => (s.held?.how === how ? true : undefined), take = (how, run) => () => (s.held ? set("held", null) : run(how));
   return (<>
-    <Panes name="patch" items={[{ id: "work", least: 420, view: () => <Work /> }, { id: "library", size: innerWidth < 1400 ? 246 : 330, least: 220, view: () => <Library /> }, { id: "details", size: innerWidth < 1400 ? 330 : 400, least: 300, view: () => <Details /> }]} />
+    <Panes name="patch" items={[{ id: "library", fold: "Fixture library", size: innerWidth < 1400 ? 236 : 290, least: 210, view: () => <Library /> }, { id: "work", least: 420, view: () => <Work /> }, { id: "details", fold: "Details", size: innerWidth < 1400 ? 264 : 300, least: 240, view: () => <Details /> }]} />
     <Actions what={what} list={() => [
       { wide: 1.35, view: quantity },
       { name: "Add", key: "Enter", keyName: "⏎", wide: 1.2, sub: plan().length ? place(plan()[0].at) : s.type === "panel" ? "Pixel panel" : typeBy(s.type)?.name, main: lib(), off: typed(), run: addNext },

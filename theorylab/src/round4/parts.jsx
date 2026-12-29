@@ -12,16 +12,17 @@ export const View = (p) => { const reading = children(() => p.reading); return (
   </section>
 ); };
 
-/** Panes beside or below each other. `items`: [{ id, size, view }], with no size it takes the rest. A drag on a line changes the size, a double press gives the first one back. */
+/** Panes beside or below each other. `items`: [{ id, size, view }], with no size it takes the rest. A drag on a line changes the size, a double press gives the first one back. An item with `fold`, its name, can collapse to a narrow strip at the side. */
 export function Panes(p) {
   const down = p.dir === "rows"; let box;
   const low = innerHeight < 940, size = (i) => s.size[`${p.name}.${i.id}`] ?? (low && i.low ? i.low : i.size);
-  const track = () => p.items.map((i) => (i.size ? `minmax(${i.least ?? 120}px, ${size(i)}px)` : `minmax(${i.least ?? 200}px, 1fr)`)).join(" 6px ");
+  const id = (i) => `${p.name}.${i.id}`, shut = (i) => i.fold && s.closed[id(i)], turn = (i) => set("closed", id(i), !shut(i));
+  const track = () => p.items.map((i) => (shut(i) ? "34px" : i.size ? `minmax(${i.least ?? 120}px, ${size(i)}px)` : `minmax(${i.least ?? 200}px, 1fr)`)).join(" 6px ");
   const drag = (n) => (e) => {
-    const [before, after] = [p.items[n], p.items[n + 1]], it = before.size ? before : after, sign = before.size ? 1 : -1, from = down ? e.clientY : e.clientX, was = box.children[n * 2 + (before.size ? 0 : 2)].getBoundingClientRect()[down ? "height" : "width"];
+    const [before, after] = [p.items[n], p.items[n + 1]], it = before.size ? before : after; if (shut(it)) return; const sign = before.size ? 1 : -1, from = down ? e.clientY : e.clientX, was = box.children[n * 2 + (before.size ? 0 : 2)].getBoundingClientRect()[down ? "height" : "width"];
     e.currentTarget.setPointerCapture(e.pointerId);
     // The other parts always keep their least size.
-    const most = (down ? box.clientHeight : box.clientWidth) - p.items.reduce((t, i) => t + (i === it ? 0 : (i.least ?? (i.size ? 120 : 200)) + 6), 0);
+    const most = (down ? box.clientHeight : box.clientWidth) - p.items.reduce((t, i) => t + (i === it ? 0 : shut(i) ? 40 : (i.least ?? (i.size ? 120 : 200)) + 6), 0);
     const move = (m) => set("size", `${p.name}.${it.id}`, Math.max(it.least ?? 120, Math.min(most, was + sign * ((down ? m.clientY : m.clientX) - from))));
     const el = e.currentTarget, up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
@@ -30,7 +31,7 @@ export function Panes(p) {
     <div ref={box} class="b-panes" style={{ [down ? "grid-template-rows" : "grid-template-columns"]: track() }}>
       <For each={p.items}>{(i, n) => (<>
         <Show when={n() > 0}><div class="b-line" data-dir={down ? "rows" : "cols"} title="Drag to change the size" onPointerDown={drag(n() - 1)} onDblClick={() => { const it = p.items[n() - 1].size ? p.items[n() - 1] : i; set("size", `${p.name}.${it.id}`, undefined); }} /></Show>
-        <div class="b-pane">{i.view()}</div>
+        <div class="b-pane" data-fold={i.fold ? "" : undefined}><Show when={i.fold}><button type="button" class="b-fold" aria-expanded={!shut(i)} aria-label={`${shut(i) ? "Expand" : "Collapse"} ${i.fold}`} title={`${shut(i) ? "Expand" : "Collapse"} ${i.fold}`} onClick={() => turn(i)}><i>{(n() === 0) === !shut(i) ? "‹" : "›"}</i><Show when={shut(i)}><b>{i.fold}</b></Show></button></Show><Show when={!shut(i)}>{i.view()}</Show></div>
       </>)}</For>
     </div>
   );

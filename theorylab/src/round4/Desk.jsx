@@ -68,7 +68,7 @@ export function Desk() {
     if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (cmd && k === "A") select((view() === "Patch" ? rows() : show.fixtures).map((f) => f.id)); else if (cmd && k === "B") set("blackout", !s.blackout); else if (cmd && k === ".") stopAll(); else if (cmd && k === "Backspace") release(); else if (cmd && keys.has(`⌘${k}`)) keys.get(`⌘${k}`)(); else if (cmd && /^[1-9]$/.test(k) && all[k - 1]) goTo(all[k - 1]);
     // A number goes to the field that takes numbers here: the value, the quantity or the address.
     else if (!cmd && /^\d$/.test(k)) { document.querySelector("[data-digits]")?.focus(); done = false; }
-    else if (cmd && k === "K") { const box = document.querySelector("[data-search]"); box?.focus(); box?.select(); }
+    else if (cmd && k === "K") { if (view() === "Patch") set("closed", "patch.library", false); const box = document.querySelector("[data-search]"); box?.focus(); box?.select(); }
     else if (cmd) done = false;
     else if (k === "Escape") { if (!(s.held || s.wire || s.lift !== null || s.record || s.store || s.asked || s.menu)) select([]); set({ trial: null, held: null, wire: false, lift: null, record: null, name: null, store: null, asked: null, menu: null }); } else if (k === "T") tap(); else if (view() === "Patch" && /^Arrow(Up|Down)$/.test(k)) stepRow(k === "ArrowUp" ? -1 : 1, e.shiftKey); else if (!keys.has(k) && /^Arrow(Left|Right)$/.test(k) && show.pages[s.page + (k === "ArrowLeft" ? -1 : 1)]) choose(null, s.page + (k === "ArrowLeft" ? -1 : 1));
     else if (keys.has(e.shiftKey ? `⇧${k}` : k)) keys.get(e.shiftKey ? `⇧${k}` : k)(); else if (k === "Delete" && keys.has("Backspace")) keys.get("Backspace")(); else done = false;
