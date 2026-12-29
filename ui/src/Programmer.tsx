@@ -296,7 +296,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   };
   const moveOff = () => (moving() === undefined ? NOT_ONE : freeCell() === undefined ? NO_FREE_CELL : undefined);
   /** What the programmer holds for the light that the faders show. A value that it does not hold is null. */
-  const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === selection().light);
+  const heldLight = (): HeldLight | undefined => heldLights().find(({ light }) => light === (selection().light ?? 0));
   const first = createMemo(() => fixture()?.fixture);
   /** The faders forget the value that they sent when the engine goes, and when another fixture shows. */
   const session = createMemo(() => {
@@ -316,8 +316,10 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   const position = inputTarget<Position>({ engine: props.engine, session });
   const shownPosition = () => position.read(heldLight()?.position ?? { pan: 0, tilt: 0 });
   const setPosition = (next: Position) => move(position, next, { Set: { Position: next } });
-  /** What the programmer holds for the lights of the fixture that shows. */
+  /** What the programmer holds for the lights of the fixture that shows, or for a selected group with no fixture: the engine gives that as light 0. */
   const heldLights = (): HeldLight[] => {
+    const { fixtures, group, groups } = selection();
+    if (fixtures.length === 0) return groups.flatMap((of) => (of.group === group ? [of.held] : []));
     const shown = fixture();
     return shown === undefined ? [] : (props.engine.picture()?.lights ?? []).filter(({ light }) => light >= shown.first && light < shown.first + shown.lights);
   };
