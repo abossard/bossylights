@@ -3,12 +3,12 @@ import { Button } from "../../../ui/src/kit/index.ts";
 import "../../../ui/src/kit/kit.css";
 import "../../../ui/src/kit/layout.css";
 import "./round4.css";
-import { addressAt, keys, runLight } from "./parts.jsx";
+import { addressAt, beat, keys, runLight } from "./parts.jsx";
 import { Patch } from "./Patch.jsx";
 import { InOut } from "./InOut.jsx";
 import { Programmer } from "./Programmer.jsx";
 import { ShowPage } from "./ShowPage.jsx";
-import { drop, go, holding, open, over, release, s, select, set, show, stackOf, undo, undoName } from "./store.js";
+import { choose, clock, drop, goOn, holding, newGesture, open, over, pressUp, redo, redoName, release, rig, running, s, seconds, select, set, show, SOURCES, stopAll, tap, undo, undoName } from "./store.js";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
 
@@ -16,13 +16,13 @@ const BENCH = { Show: ShowPage, Programmer, Patch, "I/O": InOut };
 const NAMES = Object.keys(BENCH);
 
 function Bar() {
-  const trouble = () => { const lost = show.outputs.find((o) => o.kind === "DDP" && !o.address && o.unis.length); return lost ? `${lost.name} needs its address` : ""; };
+  const four = () => { beat(); return Math.floor(clock.beats) % 4; };
   const [name, setName] = createSignal("");
   const add = () => { const base = s.own.find((o) => o.name === s.layout)?.view ?? s.layout; let n = name().trim() || `${base} 2`; while (NAMES.includes(n) || s.own.some((o) => o.name === n)) n += " 2"; const size = Object.fromEntries(Object.entries(s.size)); set("own", (l) => [...l, { name: n, view: base, size }]); set({ layout: n, menu: null }); setName(""); };
   return (
     <nav class="b-bar" aria-label="Bar">
       <button type="button" class="b-black" aria-pressed={s.blackout} onClick={() => set("blackout", !s.blackout)}><b>Blackout</b><small>B</small></button>
-      <div class="b-layouts"><For each={[...NAMES, ...s.own.map((o) => o.name)]}>{(n, i) => <button type="button" aria-pressed={s.layout === n} onClick={() => set({ layout: n, menu: null })}><b>{n}</b><small>{i() < 9 ? `${i() + 1}` : ""}</small></button>}</For>
+      <div class="b-layouts"><For each={[...NAMES, ...s.own.map((o) => o.name)]}>{(n, i) => <button type="button" aria-pressed={s.layout === n} onClick={() => set({ layout: n, menu: null })}><b>{n}</b><small>{i() < 9 ? `⌘${i() + 1}` : ""}</small></button>}</For>
         <button type="button" class="b-plus" aria-label="Layouts" aria-expanded={s.menu === "layouts"} onClick={() => set("menu", s.menu === "layouts" ? null : "layouts")}><b>+</b></button>
         <Show when={s.menu === "layouts"}><div class="b-over b-manage"><h3>Layouts</h3>
           <For each={NAMES}>{(n) => <div class="b-manage-row"><b>{n}</b><span>Layout of the desk</span></div>}</For>
@@ -30,10 +30,12 @@ function Bar() {
           <div class="b-manage-row b-new"><input value={name()} placeholder={`${s.layout} 2`} aria-label="Name of the new layout" onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") add(); }} /><Button filled label="Add layout" onPress={add} /></div>
           <p>A new layout is a copy of the one that shows. Drag its lines to change it.</p></div></Show>
       </div>
-      <button type="button" class="b-slot" disabled={!undoName()} onClick={undo}><small>Undo ⌘Z</small><b>{undoName() ?? "Nothing"}</b></button>
-      <button type="button" class="b-slot" onClick={() => set("layout", "I/O")}><small>Rig</small><b data-lamp={trouble() ? "warn" : show.outputs.some((o) => o.unis.length) ? "ok" : "off"}>{trouble() || (show.outputs.some((o) => o.unis.length) ? "All right" : "Not connected")}</b></button>
-      <button type="button" class="b-slot b-hold" data-on={holding().length ? "" : undefined} disabled={!holding().length} onClick={() => release()}><small>Release</small><b>{holding().length ? `${holding().length} held` : "Nothing held"}</b></button>
-      <label class="b-grand"><small>Grand Master</small><input type="range" min="0" max="100" value={s.master} onInput={(e) => set("master", Number(e.currentTarget.value))} /><b>{s.master}</b></label>
+      <button type="button" class="b-slot b-tempo" onClick={tap} title="Press on each beat"><small>{SOURCES[show.tempo.source]?.[0] ?? "Tap T"}</small><b>{show.tempo.bpm}</b><span><For each={[0, 1, 2, 3]}>{(n) => <i data-on={four() === n ? "" : undefined} />}</For></span></button>
+      <div class="b-undo"><button type="button" class="b-slot" disabled={!undoName()} onClick={undo} title={undoName()}><small>Undo ⌘Z</small><b>{undoName() ?? "Nothing"}</b></button><button type="button" class="b-slot" disabled={!redoName()} onClick={redo} title={redoName() ?? "Nothing to redo"}><small>Redo</small><b>⇧⌘Z</b></button></div>
+      <button type="button" class="b-slot" onClick={() => rig()[2]()} title={rig()[1]}><small>Rig</small><b data-lamp={rig()[0]}>{rig()[1]}</b></button>
+      <button type="button" class="b-slot" disabled={!running().length} onClick={stopAll}><small>S</small><b>Stop all</b></button>
+      <button type="button" class="b-slot b-hold" data-on={holding().length ? "" : undefined} disabled={!holding().length} onClick={() => release()}><small>Q</small><b>{holding().length ? `Release ${holding().length}` : "Release"}</b></button>
+      <label class="b-grand" style={{ "--level": `${s.master}%` }}><small>Grand Master</small><b>{s.master}</b><input type="range" min="0" max="100" aria-label="Grand Master" value={s.master} onInput={(e) => set("master", Number(e.currentTarget.value))} /></label>
     </nav>
   );
 }
@@ -48,25 +50,31 @@ function Menu() {
 
 export function Desk() {
   // A cue with a time goes on by itself.
-  runLight((now) => { for (const [id, p] of Object.entries(s.play)) { const x = p && stackOf(Number(id)), t = x?.cues[p.cue]?.time; if (t && now - p.since > t * 1000) go(Number(id), p.cue + 1); } });
-  const move = (e) => s.held && over(addressAt(e.clientX, e.clientY)), up = () => s.held?.drag && drop();
-  const down = (e) => { if (s.held && !s.held.drag && e.target.closest("[data-u]")) { e.preventDefault(); e.stopPropagation(); over(addressAt(e.clientX, e.clientY)); drop(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file")) set("menu", null); };
+  runLight((now) => { for (const r of running()) { const t = r.x.cues[r.cue].time; if (t && r.x.id !== s.edit?.stack && now - r.since > seconds(r.x, t) * 1000) goOn(r); } });
+  const move = (e) => s.held && over(addressAt(e.clientX, e.clientY)), up = () => { if (s.held?.drag) drop(); pressUp(); };
+  const down = (e) => { newGesture(); if (s.held && !s.held.drag && e.target.closest("[data-u]")) { e.preventDefault(); e.stopPropagation(); over(addressAt(e.clientX, e.clientY)); drop(); } if (s.menu && !e.target.closest(".b-over, .b-plus, .b-menu-file")) set("menu", null); };
+  // A press on a button does not take the keyboard, so Space is always Go. The search field also keeps its keyboard while he presses a filter beside it.
+  const mouse = (e) => { if (!e.target.closest("button, .b-cell, tr")) return; e.preventDefault(); if (!(document.activeElement.matches("[data-search]") && e.target.closest(".b-lib-top"))) document.activeElement.blur(); };
+  const menu = (e) => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); };
   const key = (e) => {
-    if (/INPUT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "range") return;
-    const cmd = e.metaKey || e.ctrlKey, k = e.key.length === 1 ? e.key.toUpperCase() : e.key, all = [...NAMES, ...s.own.map((o) => o.name)]; let done = true;
-    if (cmd && k === "Z") undo(); else if (cmd && k === "A") select(show.fixtures.map((f) => f.id)); else if (!cmd && /^[1-9]$/.test(k) && all[k - 1]) set("layout", all[k - 1]);
-    else if (cmd && k === "K") document.querySelector("[data-search]")?.focus();
+    newGesture();
+    const cmd = e.metaKey || e.ctrlKey, k = e.key.length === 1 ? e.key.toUpperCase() : e.key; if (/INPUT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "range" && !(cmd && /^[1-9K]$/.test(k))) return;
+    const all = [...NAMES, ...s.own.map((o) => o.name)]; let done = true;
+    if (cmd && k === "Z") (e.shiftKey ? redo : undo)(); else if (cmd && k === "A") select(show.fixtures.map((f) => f.id)); else if (cmd && /^[1-9]$/.test(k) && all[k - 1]) set("layout", all[k - 1]);
+    // A number goes to the field that takes numbers here: the value, the quantity or the address.
+    else if (!cmd && /^\d$/.test(k)) { document.querySelector("[data-digits]")?.focus(); done = false; }
+    else if (cmd && k === "K") { const box = document.querySelector("[data-search]"); box?.focus(); box?.select(); }
     else if (cmd) done = false;
-    else if (k === "Escape") set({ held: null, record: false, menu: null }); else if (k === "B") set("blackout", !s.blackout);
-    else if (keys.has(k)) keys.get(k)(); else done = false;
+    else if (k === "Escape") set({ held: null, wire: false, lift: null, record: null, name: null, store: null, asked: null, menu: null }); else if (k === "B") set("blackout", !s.blackout); else if (k === "S") stopAll(); else if (k === "T") tap(); else if (k === "Q") release(); else if (/^Arrow(Left|Right)$/.test(k) && show.pages[s.page + (k === "ArrowLeft" ? -1 : 1)]) choose(null, s.page + (k === "ArrowLeft" ? -1 : 1));
+    else if (keys.has(e.shiftKey ? `⇧${k}` : k)) keys.get(e.shiftKey ? `⇧${k}` : k)(); else if (k === "Delete" && keys.has("Backspace")) keys.get("Backspace")(); else done = false;
     if (done) e.preventDefault();
   };
-  onMount(() => { addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointerdown", down, true); addEventListener("keydown", key); });
-  onCleanup(() => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointerdown", down, true); removeEventListener("keydown", key); });
-  createEffect(() => { s.layout; set({ held: null, record: false }); });
+  onMount(() => { addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointerdown", down, true); addEventListener("mousedown", mouse); addEventListener("contextmenu", menu); addEventListener("keydown", key); });
+  onCleanup(() => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointerdown", down, true); removeEventListener("mousedown", mouse); removeEventListener("contextmenu", menu); removeEventListener("keydown", key); });
+  createEffect(() => { s.layout; set({ held: null, wire: false, lift: null, record: null, store: null, asked: null }); });
   const view = () => BENCH[s.own.find((o) => o.name === s.layout)?.view ?? s.layout];
   return (
-    <div class="bench" data-black={s.blackout ? "" : undefined} data-record={s.record ? "" : undefined} data-held={s.held ? "" : undefined}>
+    <div class="bench" data-black={s.blackout ? "" : undefined} data-record={s.record ? "" : undefined} data-held={s.held || s.wire || s.lift !== null ? "" : undefined}>
       <Menu /><main class="b-main"><Show when={view()} keyed>{(V) => <V />}</Show></main><Bar />
     </div>
   );

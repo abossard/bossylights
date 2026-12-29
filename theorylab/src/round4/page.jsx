@@ -1,27 +1,31 @@
-// The page of cue stacks: large in Show, small in the Programmer, so Record has its goal in view.
-import { createSignal, For, Show } from "solid-js";
-import { css } from "./model.js";
-import { change, go, moveCell, press, s, set, show, stackOf, stop } from "./store.js";
-export const CELLS = 48;
-export function Page(p) {
-  const [from, setFrom] = createSignal(null), [to, setTo] = createSignal(null);
-  const cells = () => show.pages[s.page]?.cells ?? {};
-  const down = (n) => (e) => {
-    if (e.button) return; const c = cells()[n]; if (s.record || !c) return press(n);
-    const at = [e.clientX, e.clientY]; let moved = false;
-    const find = (m) => { const x = document.elementsFromPoint(m.clientX, m.clientY).map((y) => y.closest?.("[data-cell]")).find(Boolean); return x ? Number(x.dataset.cell) : null; };
-    const move = (m) => { if (!moved && Math.hypot(m.clientX - at[0], m.clientY - at[1]) > 8) { moved = true; setFrom(n); } if (moved) setTo(find(m)); };
-    const up = (m) => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); if (moved) { const t = find(m); if (t !== null) moveCell(n, t); setFrom(null); setTo(null); } else press(n); };
-    addEventListener("pointermove", move); addEventListener("pointerup", up);
+// The page of buttons, as large as the pads of the controller. A press plays at once, a right press selects and plays nothing.
+import { For, Show } from "solid-js";
+import { Edit, First } from "./parts.jsx";
+import { css, inkOn, stripes } from "./model.js";
+import { addPage, CELLS, choose, cover, fixture, goalCue, pageFromRig, plays, pressDown, pressOf, renamePage, s, set, setLevel, show, stackOf } from "./store.js";
+
+/** The colours of the cue that plays, or of the first cue. */
+export const lookOf = (x) => { const c = x.cues[plays(x.id)?.cue ?? 0]; return stripes(c.values, fixture); };
+export const paint = (list) => (list.length > 1 ? `linear-gradient(90deg, ${list.map((c, i) => `${css(c)} ${(i / list.length) * 100}% ${((i + 1) / list.length) * 100}%`).join(", ")})` : list.length ? css(list[0]) : "#6d7f92");
+function Cell(p) {
+  const c = () => show.pages[s.page]?.cells[p.n], x = () => c() && stackOf(c().stack), on = () => x() && plays(x().id), fader = () => x() && pressOf(c()) === "Fader", look = () => lookOf(x());
+  const says = () => (s.lift === p.n ? "Press its new place" : s.record ? (s.record === "replace" ? `Replace cue ${goalCue(x()) + 1}` : `Add cue ${x().cues.length + 1}`) : fader() ? `${x().level}` : [x().cues.length > 1 && `${on() ? on().cue + 1 : "–"} of ${x().cues.length}`, pressOf(c()) === "Flash" && "Flash"].filter(Boolean).join(" · "));
+  const down = (e) => {
+    if (e.button === 2) return s.record || choose(p.n); if (e.button) return; e.currentTarget.releasePointerCapture?.(e.pointerId); pressDown(p.n); if (!fader() || s.record) return;
+    // The full button is the fader: a drag moves the level by its way.
+    const box = e.currentTarget, from = e.clientX, id = x().id, was = plays(id) ? x().level : 0; box.setPointerCapture(e.pointerId);
+    const move = (m) => setLevel(id, Math.round(Math.max(0, Math.min(100, was + ((m.clientX - from) / box.clientWidth) * 100)))), up = () => { box.removeEventListener("pointermove", move); box.removeEventListener("pointerup", up); };
+    box.addEventListener("pointermove", move); box.addEventListener("pointerup", up);
   };
-  return (<div class="b-page-wrap">
-    <div class="b-pages"><For each={show.pages}>{(x, i) => <button type="button" aria-pressed={s.page === i()} onClick={() => set({ page: i(), cell: null })}>{x.name}</button>}</For><button type="button" onClick={() => { change("Add page", (d) => { d.pages.push({ name: `Page ${d.pages.length + 1}`, cells: {} }); }); set("page", show.pages.length - 1); }}>+</button></div>
-    <div class="b-page" data-small={p.small ? "" : undefined}><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => { const c = () => cells()[n], x = () => c() && stackOf(c().stack), on = () => x() && s.play[x().id]; return (
-      <div role="button" tabindex="0" class="b-cell" data-cell={n} data-set={x() ? "" : undefined} data-on={on() ? "" : undefined} data-picked={s.focus === "cell" && s.cell === n ? "" : undefined} data-to={to() === n && from() !== n ? "" : undefined} data-from={from() === n ? "" : undefined} style={{ "--own": x() ? css(x().colour) : undefined }} onPointerDown={down(n)} onKeyDown={(e) => { if (e.key === " ") { e.preventDefault(); press(n); } }}>
-        <Show when={x()}><b>{x().name}</b><Show when={!p.small || x().cues.length > 1}><small>{x().cues.length > 1 ? `${on() ? on().cue + 1 : "–"} of ${x().cues.length}` : ""}</small></Show>
-          <Show when={c().face === "fader"}><input type="range" min="0" max="100" value={x().level} aria-label={`Level of ${x().name}`} onPointerDown={(e) => e.stopPropagation()} onInput={(e) => { const v = Number(e.currentTarget.value); setLevel(x().id, v); if (v && !s.play[x().id]) go(x().id, 0); if (!v) stop(x().id); }} /></Show></Show>
-        <Show when={!x() && s.record}><em>Record here</em></Show>
-      </div>); }}</For></div></div>);
+  return (
+    <div class="b-cell" data-cell={p.n} data-set={x() ? "" : undefined} data-on={on() ? (cover().get(x().id) ? "part" : "all") : undefined} data-fader={fader() ? "" : undefined} data-picked={s.cell === p.n ? "" : undefined} style={x() ? { "--own": paint(look()), "--text": inkOn(look().length ? look() : [[0.43, 0.5, 0.57]]), "--long": Math.max(4, ...x().name.split(" ").map((w) => w.length)), "--level": `${on() ? x().level : 0}%` } : {}} title={x()?.name} onPointerDown={down}>
+      <Show when={x()} fallback={<Show when={s.record}><em>Record here</em></Show>}><b>{x().name}</b><small data-wait={s.record || s.lift === p.n ? "" : undefined}>{says()}</small></Show>
+    </div>);
 }
-import { setShow } from "./store.js";
-export const setLevel = (id, v) => setShow("stacks", (x) => x.id === id, "level", v);
+export function Page() {
+  return (<div class="b-page-wrap">
+    <div class="b-pages"><For each={show.pages}>{(x, i) => <button type="button" aria-pressed={s.page === i()} onClick={() => choose(null, i())}><Edit right value={x.name} label="Name of the page" onText={(t) => renamePage(i(), t)} /></button>}</For><button type="button" aria-label="Add page" onClick={addPage}>+</button><Show when={show.pages.length > 1}><span class="b-none">Keys ← →</span></Show>
+      <Show when={s.record}><label class="b-name"><span>Name</span><input value={s.name ?? ""} aria-label="Name of the new button" onFocus={(e) => e.currentTarget.select()} onInput={(e) => set("name", e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") set({ record: null, name: null }); }} /></label></Show></div>
+    <div class="b-page"><For each={Array.from({ length: CELLS }, (_, i) => i)}>{(n) => <Cell n={n} />}</For>
+      <Show when={!s.record && !Object.keys(show.pages[s.page]?.cells ?? {}).length}><Show when={show.fixtures.length} fallback={<First />}><First name="Page from the rig" text="Colours, FX, movement and a flash for this rig" run={() => pageFromRig()} /></Show></Show></div></div>);
+}

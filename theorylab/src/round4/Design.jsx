@@ -8,7 +8,7 @@ const ROWS = [
   ["Find a fixture type", "Library of makers and kinds, always open", [], "Patch", "Patch 7, 9, 10, Programmer 26"],
   ["Describe an LED panel", "Panel fields with the picture of the wire", [], "Patch", "Patch 22, Programmer 5, 7, 11 to 13"],
   ["See and change the rig", "Universes as a map or a list", [2, 3, 4], "Patch", "Patch 16, Output 1, 2, Programmer 4"],
-  ["Put a fixture where he wants", "Fixture that hangs on the mouse", [2, 5], "Patch", "Patch 14, 15, 21"],
+  ["Put a fixture where he wants", "A held thing on the mouse: a fixture, a line or a button", [2, 5], "Patch", "Patch 14, 15, 21"],
   ["Send light to the devices", "Lines from universes to outputs", [5], "I/O", "Output 9, 13, 25, Programmer 10, 14"],
   ["Set up an input", "Details of the input", [2], "I/O", "Output 12, 23"],
   ["Control each channel", "All channels in groups, with a filter", [2], "Programmer", "Programmer 20, 21, 24, 29 to 32"],
@@ -19,6 +19,9 @@ const ROWS = [
   ["Play and change a show", "Page, cue table, Running", [13], "Show", "Round 3"],
   ["Go to a different layout", "Bar with the full bottom", [], "Show", "Bottombar 2, 4"],
   ["Make his own layouts", "Overlay at +", [0, 15], "Show", "Bottombar 5, 8"],
+  ["Follow the music", "Tempo in the bar, by Tap or from an input", [8], "Show", "Output 12, 3 operators"],
+  ["Make the light move", "FX: a value of the hand that moves with the beat", [2, 9, 17], "Programmer", "3 operators"],
+  ["Take back each step", "Undo and Redo for the show, the hand and what plays", [], "Programmer", "3 operators"],
 ];
 export function Design() {
   const [on, setOn] = createSignal(false);

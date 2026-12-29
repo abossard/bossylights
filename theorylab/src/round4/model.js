@@ -2,7 +2,7 @@
 import library from "./library.json";
 
 export const LETTERS = {
-  d: ["Dimmer", "Intensity"], s: ["Strobe", "Intensity"],
+  d: ["Dimmer", "Intensity"], s: ["Strobe", "Intensity"], t: ["Flash time", "Intensity"],
   r: ["Red", "Colour"], g: ["Green", "Colour"], b: ["Blue", "Colour"], w: ["White", "Colour"], a: ["Amber", "Colour"], u: ["UV", "Colour"], l: ["Lime", "Colour"], c: ["Cyan", "Colour"], m: ["Magenta", "Colour"], y: ["Yellow", "Colour"], C: ["Colour wheel", "Colour"],
   P: ["Pan", "Position"], T: ["Tilt", "Position"], v: ["Speed", "Position"],
   z: ["Zoom", "Beam"], f: ["Focus", "Beam"], G: ["Gobo", "Beam"], X: ["Prism", "Beam"], F: ["Frost", "Beam"], i: ["Iris", "Beam"],
@@ -11,17 +11,29 @@ export const LETTERS = {
 export const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
 const KIND = { "Color Changer": "Wash", Flower: "Effect", "LED Bar (Beams)": "Bar", "LED Bar (Pixels)": "Bar", Smoke: "Haze", Hazer: "Haze", Scanner: "Moving head", "Moving Head": "Moving head", Fan: "Effect" };
 export const KINDS = ["Moving head", "Wash", "Bar", "Strobe", "Effect", "Laser", "Haze", "Dimmer", "Other"];
-export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map(([name, kind, modes]) => ({
-  key: `${maker}/${name}`, maker, name, kind: KIND[kind] ?? kind,
+export const TYPES = Object.entries(library).flatMap(([maker, list]) => list.map(([name, kind, modes, slots]) => ({
+  key: `${maker}/${name}`, maker, name, kind: KIND[kind] ?? kind, slots: slots ?? {},
   modes: modes.map(([mode, letters, heads]) => ({ name: mode, letters, heads: heads ?? null })),
 }))).sort((a, b) => a.maker.localeCompare(b.maker) || a.name.localeCompare(b.name));
 export const TYPE = new Map(TYPES.map((t) => [t.key, t]));
+export const typeName = (f) => (f.panel ? "Pixel panel" : TYPE.get(f.type).name);
+export const kindOf = (f) => (f.panel ? "Panel" : TYPE.get(f.type).kind);
+/** The name with no number at its end: the fixtures with 1 base name are 1 group. */
+export const baseOf = (f) => (f.name === typeName(f) ? f.name : f.name.replace(/ \d+$/, ""));
+/** Numbers in short form: 1 to 3, 5. */
+export const runs = (list) => { const out = []; for (const n of [...list].sort((a, b) => a - b)) { const last = out.at(-1); if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); } return out.map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`)).join(", "); };
+/** 1 short name for a set of fixtures. */
+export function nameOf(list) {
+  const base = new Set(list.map(baseOf)), ends = list.map((f) => Number(f.name.match(/ (\d+)$/)?.[1] ?? 0));
+  return list.length === 1 ? list[0].name : base.size === 1 ? `${[...base][0]} ${ends.every(Boolean) ? runs(ends) : `(${list.length})`}` : `${list.length} fixtures`;
+}
 export const modeOf = (f) => (f.panel ? null : TYPE.get(f.type).modes.find((m) => m.name === f.mode));
 
 // ---- pixel panels
 export const CORNERS = ["Top left", "Top right", "Bottom left", "Bottom right"];
 export const SPLITS = ["Full rows", "Full pixels", "Fill each universe"];
-export const newPanel = () => ({ cols: 80, rows: 4, px: "RGBW", corner: "Top left", wire: "Snake", dir: "Rows", split: "Fill each universe" });
+export const ORDERS = ["RGB", "GRB", "BGR", "RGBW", "GRBW"];
+export const newPanel = () => ({ cols: 80, rows: 4, px: "RGBW", corner: "Top left", wire: "Snake", dir: "Rows", split: "Full pixels" });
 /** Each pixel in the order of the wire: its column and its row on the panel. */
 export function wire(p) {
   const down = p.dir === "Columns", lines = down ? p.cols : p.rows, long = down ? p.rows : p.cols, out = [];
@@ -49,7 +61,8 @@ export function addresses(p, start) {
 }
 const join = (starts, size) => {
   const out = [];
-  for (const at of starts) { const last = out.at(-1); if (last && last[0] + last[1] === at && at % 512) last[1] += size; else out.push([at, size]); }
+  const add = (at, n) => { const last = out.at(-1); if (last && last[0] + last[1] === at && at % 512) last[1] += n; else out.push([at, n]); };
+  for (const at of starts) { const here = Math.min(size, 512 - (at % 512)); add(at, here); if (here < size) add(at + here, size - here); }
   return out;
 };
 /** The channels that a fixture takes when it starts at `at`: a list of [first, count]. */
@@ -73,14 +86,16 @@ export function refusal(items, others) {
   }
   return "";
 }
-/** Places for `list` one after the other from `from`, each at the next free place. */
+/** Places for `list` one after the other, each at the next free place from `from`. With no `from`, lamps do not go into the universes of a panel. */
 export function pack(list, others, from) {
-  const done = [], all = [...others]; let at = Math.max(0, from);
+  const done = [], all = [...others], walls = from == null ? new Set(others.filter((o) => o.panel).flatMap((o) => span(o, o.at).map(([a]) => uni(a)))) : new Set(); let at = Math.max(0, from ?? 0);
+  const next = () => { at = (Math.floor(at / 512) + 1) * 512; };
   for (const f of list) {
-    for (let guard = 0; guard < 5000 && refusal([{ f, at }], all); guard++) {
-      const n = f.panel ? 0 : channels(f), over = !f.panel && (at % 512) + n > 512;
-      const hit = all.flatMap((o) => span(o, o.at)).filter(([b, m]) => span(f, at).some(([a, k]) => a < b + m && b < a + k)).sort((x, y) => x[0] - y[0])[0];
-      at = over ? (Math.floor(at / 512) + 1) * 512 : hit ? hit[0] + hit[1] : at + 1;
+    for (let guard = 0; guard < 5000; guard++) {
+      const parts = span(f, at), over = f.panel ? at % 512 && uni(at) !== uni(parts.at(-1)[0]) && at !== from : (at % 512) + parts[0][1] > 512;
+      if (over || (!f.panel && walls.has(uni(at)))) { next(); continue; }
+      const hit = all.flatMap((o) => span(o, o.at)).filter(([b, m]) => parts.some(([a, k]) => a < b + m && b < a + k)).sort((x, y) => x[0] - y[0])[0];
+      if (!hit) break; at = hit[0] + hit[1];
     }
     const got = { ...f, at }; done.push(got); all.push(got);
     const last = span(got, at).at(-1); at = last[0] + last[1];
@@ -92,26 +107,92 @@ export function pack(list, others, from) {
 export const lettersOf = (f) => (f.panel ? ["d", ...f.panel.px.toLowerCase()] : [...new Set(modeOf(f).letters)].filter((l) => LETTERS[l]));
 export const headsOf = (f) => (f.panel ? f.panel.cols * f.panel.rows : modeOf(f).heads?.length ?? 1);
 export const boardOf = (f) => (f.panel ? [f.panel.cols, f.panel.rows] : [headsOf(f), 1]);
-export const hasColour = (f) => lettersOf(f).some((l) => "rgbcmy".includes(l));
-/** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined. */
-export function colourOf(f, get) {
-  const has = lettersOf(f), v = (l) => (has.includes(l) ? (get(l) ?? 0) / 100 : 0);
+/** The slots of a wheel: [name, percent, colour]. */
+export const slotsOf = (f, l) => (f.panel ? null : TYPE.get(f.type).slots[l]);
+const near = (list, far) => list.reduce((a, b) => (far(b) < far(a) ? b : a));
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+export const mixes = (f) => lettersOf(f).some((l) => "rc".includes(l));
+export const hasColour = (f) => mixes(f) || (lettersOf(f).includes("C") && !!slotsOf(f, "C"));
+/** The colour of 1 head from its values in percent, as [r, g, b] from 0 to 1. `get(letter)` gives a value or undefined, and `own` is the colour of an FX. */
+export function colourOf(f, get, own) {
+  const has = lettersOf(f), v = (l) => (has.includes(l) ? (get(l) ?? 0) / 100 : 0), wheel = has.includes("C") && slotsOf(f, "C");
   let c;
-  if (has.includes("r")) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
+  if (own) c = own;
+  else if (has.includes("r")) c = [v("r") + v("w") + v("a") + v("l") * 0.7 + v("u") * 0.35, v("g") + v("w") * 0.95 + v("a") * 0.6 + v("l"), v("b") + v("w") * 0.85 + v("u")];
   else if (has.includes("c")) c = [1 - v("c"), 1 - v("m"), 1 - v("y")];
-  else c = /uv/i.test(f.type ?? "") ? [0.42, 0.12, 1] : [1, 0.95, 0.86];
-  const level = has.includes("d") ? v("d") : has.includes("r") ? 1 : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
+  else if (has.includes("u")) c = [0.5 * v("u"), 0.15 * v("u"), v("u")];
+  else if (wheel) c = hex(near(wheel, ([, at]) => Math.abs(at - v("C") * 100))[2]);
+  else c = /uv/i.test(f.type ?? "") ? [0.5, 0.15, 1] : [1, 0.95, 0.86];
+  const level = has.includes("d") ? v("d") : has.some((l) => "ru".includes(l)) ? 1 : has.includes("s") ? v("s") : has.includes("o") ? v("o") : 0;
   return c.map((x) => Math.min(1, x) * level);
 }
-/** The values that give the colour `rgb` (0 to 1 each) on a fixture. */
+/** The values that give the colour `rgb` (0 to 1 each) on a fixture. A wheel takes its nearest slot. */
 export function valuesFor(f, [r, g, b]) {
-  const has = lettersOf(f), top = Math.max(r, g, b), low = Math.min(r, g, b), out = {}, p = (x) => Math.round(x * 100);
+  const has = lettersOf(f), low = Math.min(r, g, b), out = {}, p = (x) => Math.round(x * 100);
   if (has.includes("r")) {
-    const white = has.includes("w") && low > 0.55 ? low : 0;
+    const white = has.includes("w") && low > 0.25 ? low : 0;
     Object.assign(out, { r: p(r - white), g: p(g - white), b: p(b - white) }); if (has.includes("w")) out.w = p(white);
   } else if (has.includes("c")) Object.assign(out, { c: p(1 - r), m: p(1 - g), y: p(1 - b) });
-  return top >= 0 ? out : out;
+  if (!mixes(f) && slotsOf(f, "C")) out.C = near(slotsOf(f, "C"), ([, , h]) => hex(h).reduce((t, x, i) => t + (x - [r, g, b][i]) ** 2, 0))[1];
+  return out;
 }
+
+// ---- FX: a value as each other one, with a sign before the name of its attribute
+export const FX = { Intensity: ["Chase", "Wave", "Pulse", "Sparkle", "Noise"], Colour: ["Rainbow", "Plasma"], Position: ["Circle", "Eight", "Line"] };
+export const canFx = (f, g) => (g === "Position" ? lettersOf(f).includes("P") : g === "Colour" ? mixes(f) : lettersOf(f).includes("d") || hasColour(f));
+const part = (x) => x - Math.floor(x), turn = (x) => Math.sin(x * 2 * Math.PI), chance = (n) => part(Math.sin(n * 127.1 + 3.7) * 43758.5);
+/** An FX now, for the head at `[x, y]` (0 to 1) of its fixture. Intensity gives a factor, Colour an [r, g, b], Position the way of pan and tilt. */
+export function fxNow(fx, beats, [x, y], seed) {
+  const at = fx.one ? fx.i / fx.of : (fx.i + x) / fx.of, t = beats / fx.beats, go = part(t - at * (fx.spread / 100)), size = fx.size / 100, plasma = 0.5 + 0.25 * (turn(at * 1.7 + t) + turn(y * 0.8 - t * 0.7 + at));
+  if (fx.shape === "Rainbow" || fx.shape === "Plasma") return hsv(part(fx.shape === "Rainbow" ? go : plasma + t * 0.2), size);
+  if (FX.Position.includes(fx.shape)) return [(fx.shape === "Eight" ? turn(go * 2) * 0.6 : turn(go)) * 25 * size, fx.shape === "Line" ? 0 : turn(go + 0.25) * 25 * size];
+  const w = { Chase: go < 0.25 ? 1 : 0, Wave: 0.5 + 0.5 * turn(go), Pulse: (1 - go) ** 2, Sparkle: chance(seed + Math.floor(t * 8) * 31) > 0.8 ? 1 : 0, Noise: plasma ** 2 * 1.4 }[fx.shape];
+  return 1 - size * (1 - Math.min(1, w));
+}
+
+// ---- values: { "fixture" or "fixture/head": { letter: percent, "!attribute": FX, "@attribute": the palette } }
+export const groupOf = (l) => LETTERS[l]?.[1] ?? l.slice(1);
+const copy = (x) => JSON.parse(JSON.stringify(x));
+/** Puts `from` over `into`. A value of a full fixture takes the place of the values of its heads. */
+export function merge(into, from) {
+  for (const [key, part] of Object.entries(from)) {
+    into[key] ??= {}; const [id, head] = key.split("/"), own = into[key], heads = head === undefined ? Object.keys(into).filter((k) => k.startsWith(`${id}/`)) : [];
+    for (const g of new Set(Object.keys(part).filter((l) => LETTERS[l]).map(groupOf))) for (const k of [key, ...heads]) { delete into[k][`@${g}`]; if (g === "Colour") delete into[k]["!Colour"]; }
+    for (const [l, v] of Object.entries(part)) { own[l] = copy(v); for (const k of heads) delete into[k][l]; }
+  }
+  for (const k of Object.keys(into)) if (!Object.keys(into[k]).length) delete into[k];
+  return into;
+}
+/** The values of a fixture in the new size of its board: each new pixel takes the nearest old one. */
+export function rescale(values, id, [c0, r0], [c1, r1]) {
+  const old = Object.fromEntries(Object.entries(values).filter(([k]) => k.startsWith(`${id}/`))); if (!Object.keys(old).length) return false;
+  for (const k of Object.keys(old)) delete values[k];
+  for (let i = 0; i < c1 * r1; i++) { const x = Math.floor((((i % c1) + 0.5) / c1) * c0), y = Math.floor(((Math.floor(i / c1) + 0.5) / r1) * r0), v = old[`${id}/${y * c0 + x}`]; if (v) values[`${id}/${i}`] = { ...v }; }
+  return true;
+}
+const colourLike = (l) => l === "!Colour" || "rcC".includes(l);
+/** How much of `values` the newer ones in `above` take away: "", "part" or "all". */
+export function covered(values, above, fixture) {
+  let some = false, all = true;
+  for (const [key, own] of Object.entries(values)) { const [id, head] = key.split("/"), f = fixture(Number(id)); if (!f) continue;
+    for (const l of Object.keys(own)) { if (l[0] === "@") continue;
+      const has = (v, k) => v[k] && (v[k][l] !== undefined || (colourLike(l) && Object.keys(v[k]).some(colourLike)));
+      const hit = above.some((v) => has(v, id) || (head !== undefined ? has(v, key) : has(v, `${id}/0`) && Array.from({ length: headsOf(f) }).every((_, h) => has(v, `${id}/${h}`))));
+      if (hit) some = true; else all = false; } }
+  return some ? (all ? "all" : "part") : "";
+}
+/** The colours of a cue as 8 or fewer stripes: the look of its button. */
+export function stripes(values, fixture) {
+  const lit = Object.entries(values).map(([k, v]) => [k.split("/"), v]), rgb = ([[id, head], v]) => { const f = fixture(Number(id)); if (!f || !mixes(f) && v.C === undefined || !("r" in v || "c" in v || "C" in v)) return null; const c = colourOf(f, (l) => (l === "d" ? 100 : v[l] ?? values[id]?.[l])), top = Math.max(...c); return top < 0.03 ? null : [f, Number(head ?? -1), c]; };
+  if (lit.some(([, v]) => v["!Colour"])) return Array.from({ length: 8 }, (_, i) => hsv(i / 8, 0.9));
+  const list = lit.map(rgb).filter(Boolean); if (!list.length) return [];
+  const wide = list.filter(([f, h]) => h >= 0 && f.id === list.find(([, n]) => n >= 0)[0].id); if (!wide.length) return [list[0][2]];
+  const [cols] = boardOf(wide[0][0]), n = Math.min(8, cols), sum = Array.from({ length: n }, () => [0, 0, 0, 0]);
+  for (const [, h, c] of wide) { const s = sum[Math.floor(((h % cols) / cols) * n)]; c.forEach((x, i) => { s[i] += x; }); s[3]++; }
+  return sum.map(([r, g, b, k]) => (k ? [r / k, g / k, b / k] : [0.05, 0.05, 0.05]));
+}
+/** Black or white text, the one that he can read on this colour. */
+export const inkOn = (list) => { const t = list.reduce((sum, [r, g, b]) => sum + 0.3 * r + 0.59 * g + 0.11 * b, 0) / Math.max(1, list.length); return t > 0.42 ? "var(--ink)" : "#fff"; };
 export const hsv = (h, s, v = 1) => { const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
 export const css = ([r, g, b]) => `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)})`;
 export function colourName([r, g, b]) {

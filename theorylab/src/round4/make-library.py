@@ -1,31 +1,42 @@
-# Makes library.json for the mockup from the fixture files of the repository: maker, name, kind, modes and 1 letter for each channel.
+# Makes library.json for the mockup from the fixture files of the repository: maker, name, kind, modes with 1 letter for each channel, and the slots of the wheels.
 import glob, json, os, re, sys, xml.etree.ElementTree as X
 ROOT = os.path.join(os.path.dirname(__file__), "../../../fixtures/qlcplus")
 tag = lambda e: e.tag.split("}")[-1]
 P = {"IntensityMasterDimmer":"d","IntensityDimmer":"d","IntensityRed":"r","IntensityGreen":"g","IntensityBlue":"b","IntensityWhite":"w","IntensityAmber":"a","IntensityUV":"u","IntensityCyan":"c","IntensityMagenta":"m","IntensityYellow":"y","IntensityLime":"l","PositionPan":"P","PositionTilt":"T","PositionPanFine":".","PositionTiltFine":".","SpeedPanTiltSlowFast":"v","SpeedPanTiltFastSlow":"v","ShutterStrobeSlowFast":"s","ShutterStrobeFastSlow":"s","BeamZoomSmallBig":"z","BeamZoomBigSmall":"z","BeamFocusNearFar":"f","BeamFocusFarNear":"f","ColorMacro":"C","ColorWheel":"C","GoboWheel":"G","PrismRotationSlowFast":"X"}
 G = {"Intensity":"d","Colour":"C","Gobo":"G","Speed":"v","Prism":"X","Shutter":"s","Beam":"z","Effect":"e","Maintenance":"k","Nothing":"-","Pan":"P","Tilt":"T"}
-def letter(c):
+def letter(c, strobe):
     p = c.get("Preset") or ""; n = (c.get("Name") or "").lower()
     if p in P: return P[p]
     if p.endswith("Fine"): return "."
     g = next((x for x in c if tag(x) == "Group"), None); t = (g.text or "").strip() if g is not None else ""; low = next((x.text for x in c if tag(x) == "Colour"), None)
     if g is not None and g.get("Byte") == "1": return "."
+    if t == "Speed" and (strobe or "flash" in n): return "t" if "dur" in n or "length" in n or "time" in n else "s"
     for w, l in (("mic","h"),("sens","h"),("fan","n"),("haze","o"),("fog","o"),("smoke","o"),("strob","s"),("shutter","s"),("zoom","z"),("focus","f"),("gobo","G"),("prism","X"),("frost","F"),("iris","i"),("speed","v" if t in ("Pan","Tilt","Speed") and ("pan" in n or "tilt" in n) else "e"),("macro","e"),("program","e"),("scene","e"),("auto","e"),("reset","k")):
         if w in n: return l
     if t == "Intensity" and low: return {"Red":"r","Green":"g","Blue":"b","White":"w","Amber":"a","UV":"u","Cyan":"c","Magenta":"m","Yellow":"y","Lime":"l"}.get(low,"d")
     return G.get(t, "e")
+def slots(r, ch):
+    # The colours and the gobos of the first wheel of each: name, the middle of the slot in percent, and the colour.
+    got = {}
+    for c in (e for e in r if tag(e) == "Channel"):
+        l = ch.get(c.get("Name"))
+        if l not in "CG" or l in got: continue
+        list = [((k.text or "").strip()[:22], round((int(k.get("Min")) + int(k.get("Max"))) / 5.1, 1), k.get("Res1")) for k in c if tag(k) == "Capability" and (k.get("Preset") == "ColorMacro" if l == "C" else k.get("Preset") == "GoboMacro" or re.match(r"(open|gobo ?\d+)$", (k.text or "").strip().lower()))]
+        list = [x for i, x in enumerate(list) if x[0] not in [y[0] for y in list[:i]]]
+        if len(list) > 1: got[l] = [[n, p] + ([h] if l == "C" else []) for n, p, h in list[:16] if l == "G" or h]
+    return got
 out = {}
 for f in sorted(glob.glob(ROOT + "/*/*.qxf")):
     try: r = X.parse(f).getroot()
     except X.ParseError: continue
     one = lambda n: next((e.text for e in r if tag(e) == n), "") or ""
-    ch = {e.get("Name"): letter(e) for e in r if tag(e) == "Channel"}
+    ch = {e.get("Name"): letter(e, one("Type") == "Strobe") for e in r if tag(e) == "Channel"}
     modes = []
     for m in (e for e in r if tag(e) == "Mode"):
         cs = sorted((int(c.get("Number")), (c.text or "")) for c in m if tag(c) == "Channel"); s = "".join(ch.get(n, "e") for _, n in cs)
         heads = [[int(c.text) for c in h if tag(c) == "Channel"] for h in m if tag(h) == "Head"]
         if s and len(s) <= 512: modes.append([m.get("Name"), s] + ([heads] if len(heads) > 1 else []))
-    if modes: out.setdefault(one("Manufacturer"), []).append([one("Model"), one("Type"), modes])
+    if modes: out.setdefault(one("Manufacturer"), []).append([one("Model"), one("Type"), modes] + ([w] if (w := slots(r, ch)) else []))
 json.dump(out, open(os.path.join(os.path.dirname(__file__), "library.json"), "w"), ensure_ascii=False, separators=(",", ":"))
 n = sum(map(len, out.values())); print(len(out), "makers", n, "types", os.path.getsize(os.path.join(os.path.dirname(__file__), "library.json")))
 import collections; print(collections.Counter(t[1] for l in out.values() for t in l).most_common(16))
