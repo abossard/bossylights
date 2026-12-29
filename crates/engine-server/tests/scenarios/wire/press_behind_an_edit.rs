@@ -17,7 +17,7 @@ async fn receiver(output: u8, universe: u16) -> (UdpSocket, Value) {
     let set = json!({"Send": {"command": {"SetOutput": {
         "output": output,
         "kind": {"Ddp": {"address": address, "color": "Rgb"}},
-        "universes": {"first": universe, "count": 1},
+        "universes": [universe],
         "rate": null,
     }}}});
     (udp, set)

@@ -89,7 +89,7 @@ async fn check_locator(case: &str, active: &Path, bytes: &[u8], recent: Option<&
             opened["recent_files"] == json!(paths),
             "{case}: expected the other files in order"
         );
-        let edit = json!({"Move": {"fixture": 3, "at": {"universe": 1, "address": 100}}});
+        let edit = json!({"Move": {"fixtures": [3], "at": {"universe": 1, "address": 100}}});
         assert_eq!(command(&mut desk, edit).await, "Accepted", "{case}");
     } else {
         assert_eq!(

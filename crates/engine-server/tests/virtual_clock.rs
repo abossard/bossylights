@@ -188,7 +188,7 @@ async fn run() -> Run {
         (2, json!({"DmxUsbPro": {"adapter": 1}}), "44"),
     ] {
         let set = json!({"SetOutput": {
-            "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": rate,
+            "output": output, "kind": kind, "universes": [1], "rate": rate,
         }});
         assert_eq!(command(&mut socket, set).await, "Accepted");
     }

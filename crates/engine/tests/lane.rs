@@ -11,7 +11,7 @@ mod test_waits;
 use engine::*;
 use engine_core::health::HealthSample;
 use engine_core::{
-    ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, Run, RunNumbers, Status,
+    ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, Status, UniverseSet,
     Universes,
 };
 use engine_core::{TEST_KIND, TEST_STREAM_KIND};
@@ -74,13 +74,13 @@ fn set_output(kind: OutputKind, first: u16) -> Command {
     Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     }
 }
 
-fn run(first: u16) -> Run {
-    RunNumbers { first, count: 1 }
+fn run(first: u16) -> UniverseSet {
+    UniverseSet::run(first, 1)
         .check(Universes::new(2).unwrap())
         .unwrap()
 }

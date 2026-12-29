@@ -89,7 +89,7 @@ impl Desk {
             s,
             json!({"SetOutput": {
                 "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-                "universes": {"first": 1, "count": 1}, "rate": "44",
+                "universes": [1], "rate": "44",
             }}),
         )
         .await;

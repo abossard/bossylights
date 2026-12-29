@@ -6,7 +6,7 @@ use engine::{Begun, Engine, Event, Records, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::record::{Condition, Part, What};
 use engine_core::{
-    Adapter, ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Status,
+    Adapter, ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, Status, UniverseSet,
     Universes,
 };
 use outputs::Device;
@@ -91,7 +91,7 @@ fn the_records_tell_the_loss_and_the_return_of_a_usb_output_across_a_reroute() {
         kind: OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
         },
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(RATE),
     };
     for (universe, value) in [(1, 11), (2, 91)] {

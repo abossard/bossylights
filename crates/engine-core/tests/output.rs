@@ -4,30 +4,42 @@
 mod stream_kind;
 
 use engine_core::*;
-use std::num::NonZeroU16;
 
 #[test]
-fn a_run_takes_its_universes_of_the_frame() {
+fn an_output_takes_its_universes_of_the_frame() {
     // universe n of the frame is filled with n
-    let frame: Vec<Levels> = (1..=4)
-        .map(|n| Levels([n; engine_core::ADDRESSES]))
-        .collect();
+    let frame: Vec<Levels> = (1..=4).map(|n| Levels([n; ADDRESSES])).collect();
     let four = Universes::new(4).unwrap();
-    let one = NonZeroU16::MIN;
-    // (first, count, frame universes there, the first byte of each universe gathered)
+    let full = Ends::default();
+    // universe 1 leaves its last 2 channels free, and universe 4 its last 412
+    let free = full.with(0, 510).with(3, 100);
+    // (universes, frame universes there, ends, the universe and the channels of each part)
     let cases = [
-        (1, 1, 4, vec![1]),
-        (2, 3, 4, vec![2, 3, 4]),
-        (4, 1, 4, vec![4]),
-        (4, 1, 2, vec![0]), // a shorter frame gives nothing
+        (vec![1], 4, full, vec![(1, 512)]),
+        (vec![4, 2, 3], 4, full, vec![(2, 512), (3, 512), (4, 512)]),
+        (vec![1, 3, 4], 4, full, vec![(1, 512), (3, 512), (4, 512)]),
+        (vec![1, 3], 4, free, vec![(1, 510), (3, 512)]),
+        // the last universe goes out in full
+        (vec![1, 4], 4, free, vec![(1, 510), (4, 512)]),
+        (vec![4], 2, full, vec![(0, 512)]), // a shorter frame gives nothing
+        (vec![], 4, full, vec![]),
     ];
-    for (first, count, there, expected) in cases {
-        let run = RunNumbers { first, count }.check(four).unwrap();
-        let mut out = vec![0; usize::from(count) * engine_core::ADDRESSES];
-        gather(&frame[..there], &[run.span(one)], &mut out);
-        let taken: Vec<u8> = out.chunks(engine_core::ADDRESSES).map(|u| u[0]).collect();
-        assert_eq!(run.count(), count, "{first}, {count}");
-        assert_eq!(taken, expected, "{first}, {count}, a frame of {there}");
+    for (universes, there, ends, expected) in cases {
+        let set = UniverseSet::of(universes.clone()).check(four).unwrap();
+        let expected: Vec<u8> = (expected.iter())
+            .flat_map(|&(value, channels)| vec![value; channels])
+            .collect();
+        let mut out = vec![0; expected.len()];
+        gather(&frame[..there], set, &ends, &mut out);
+        assert_eq!(out, expected, "{universes:?}, a frame of {there}");
+    }
+    for strange in [0, 5, 300] {
+        let refused = Err(Refusal::NoSuchUniverse { universes: 4 });
+        assert_eq!(
+            UniverseSet::of([1, strange]).check(four),
+            refused,
+            "{strange}"
+        );
     }
 }
 
@@ -41,7 +53,7 @@ fn a_moved_output_restores_the_receivers_run_from_the_previous_show() {
         let command = Command::SetOutput {
             output,
             kind,
-            universes: RunNumbers { first: 2, count },
+            universes: UniverseSet::run(2, count),
             rate: None,
         };
         let project = Project::new(Universes::new(5).unwrap());
@@ -60,7 +72,4 @@ fn a_moved_output_restores_the_receivers_run_from_the_previous_show() {
         .unwrap();
     assert_eq!(restored.output(first), None);
     assert_eq!(restored.output(second), previous.output(first));
-    assert!(restored.streams(2, 2));
-    assert!(!restored.streams(2, 5));
-    assert!(next.streams(2, 5));
 }

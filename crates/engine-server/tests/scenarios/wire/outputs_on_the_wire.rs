@@ -255,7 +255,7 @@ impl Rig {
         for output in 1..=outputs {
             let set = json!({"SetOutput": {
                 "output": output, "kind": {"DmxUsbPro": {"adapter": output}},
-                "universes": {"first": 1, "count": 1}, "rate": "30",
+                "universes": [1], "rate": "30",
             }});
             assert_eq!(command(&mut self.desk, set).await, json!("Accepted"));
         }
@@ -353,7 +353,7 @@ async fn an_output_names_what_follows_its_handoff_for_its_kind_and_patched_slots
     rig.follows(1, &usb_after_handoff(194, 2_351, PATCHED))
         .await;
 
-    let moved = json!({"Move": {"fixture": 2, "at": {"universe": 1, "address": 100}}});
+    let moved = json!({"Move": {"fixtures": [2], "at": {"universe": 1, "address": 100}}});
     assert_eq!(command(&mut rig.desk, moved).await, json!("Accepted"));
     rig.follows(1, &usb_after_handoff(194, 4_639, PATCHED))
         .await;
@@ -361,7 +361,7 @@ async fn an_output_names_what_follows_its_handoff_for_its_kind_and_patched_slots
     let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let ddp = json!({"SetOutput": {"output": 2,
         "kind": {"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}},
-        "universes": {"first": 1, "count": 1}, "rate": "30"}});
+        "universes": [1], "rate": "30"}});
     assert_eq!(command(&mut rig.desk, ddp).await, json!("Accepted"));
     // output 2's hand-overs: kept, never drained, its device is no fake adapter
     rig.handed.push(vec![]);
@@ -400,7 +400,7 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_what_follows_i
     let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let ddp = json!({"SetOutput": {"output": 2,
         "kind": {"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}},
-        "universes": {"first": 1, "count": 1}, "rate": "30"}});
+        "universes": [1], "rate": "30"}});
     assert_eq!(command(&mut rig.desk, ddp).await, json!("Accepted"));
     // output 2's hand-overs: kept, never drained, its device is no fake adapter
     rig.handed.push(vec![]);

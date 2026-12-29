@@ -3,7 +3,7 @@
 use engine::Unsent;
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, OutputNumber, Refusal, RunNumbers, Target, Text, Universes,
+    ChannelNumbers, Color, Command, OutputNumber, Refusal, Target, Text, UniverseSet, Universes,
 };
 
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]
@@ -19,7 +19,7 @@ fn a_new_value_can_fill_the_last_place_left_by_an_output_resize() {
     let set_output = |count| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first: 1, count },
+        universes: UniverseSet::run(1, count),
         rate: None,
     };
     let (mut engine, mut sender, wakes) =

@@ -5,8 +5,8 @@ use crate::output_common::{ASKED, Fake, read_message};
 use cue_stacks::Show;
 use engine::{Engine, Open, Sender, Wakes};
 use engine_core::{
-    Adapter, ChannelNumbers, Color, OpenFailure, OutputKind, OutputNumber, Rate, Refusal,
-    RunNumbers, Status, Text, Universes,
+    Adapter, ChannelNumbers, Color, OpenFailure, OutputKind, OutputNumber, Rate, Refusal, Status,
+    Text, UniverseSet, Universes,
 };
 use engine_core::{PatchCommand, Pixels, ShowFile, Unopened};
 use engine_server::Virtual;
@@ -25,7 +25,7 @@ fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> Saved
         id: OutputNumber::try_from(id).unwrap(),
         kind,
         rate,
-        universes: RunNumbers { first, count },
+        universes: UniverseSet::run(first, count),
     }
 }
 
@@ -147,22 +147,22 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             "O8 no output streams the strip",
             Some(vec![]),
             true,
-            Some(Refusal::NotStreamed { first: 1, last: 2 }),
+            None,
             vec![],
         ),
         (
             "O8 an output that does not stream the strip",
             Some(vec![output(1, local, Rate::Sixty, 1, 1)]),
             true,
-            Some(Refusal::NotStreamed { first: 1, last: 2 }),
-            vec![],
+            None,
+            vec![1],
         ),
         (
-            "O9a count 0",
+            "O8 an output with no universe",
             Some(vec![output(1, local, Rate::Sixty, 1, 0)]),
-            false,
-            Some(Refusal::NoSuchUniverse { universes: 4 }),
-            vec![],
+            true,
+            None,
+            vec![1],
         ),
         (
             "O9a universe 5 of 4",
@@ -264,7 +264,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
 /// (`"default": 128`), and output 1 on adapter 1.
 fn a_head_on_adapter_1() -> String {
     let mode = r#"{"name":"1ch","channels":[{"name":"Pan","byte":"Coarse","default":128,"direction":null,"ranges":[]}],"pixels":[],"layout":null,"degrees":null}"#;
-    let pro = r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#;
+    let pro = r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#;
     format!(
         r#"{{"patch":[{{"fixture":1,"name":"Head","mode":"m","at":{{"universe":1,"address":1}},"first":1}}],"groups":[],"looks":[],"rules":{{"brightness":"Latest","other_end":"Reveal"}},"modes":{{"m":{{"maker":"Example","model":"Head","mode":{mode}}}}},"outputs":[{pro}]}}"#
     )
@@ -348,8 +348,8 @@ fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
         Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let head = a_head_on_adapter_1();
     // output 2 sends to port 0, which the socket refuses
-    let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
-    let file = head.replace(r#"}}]}"#, &format!(r#"}}}},{ddp}]}}"#));
+    let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":[1]}"#;
+    let file = head.replace("[1]}]}", &format!("[1]}},{ddp}]}}"));
     assert!(file.contains(ddp), "{file}");
     let sent = sender.sent();
     let opened = open_show("cannot", Some(&file), &mut sender);
@@ -426,10 +426,10 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
     };
     let set = |rate: serde_json::Value, count: u16| {
         json!({"SetOutput": {"output": 1, "kind": {"Ddp": {"address": "127.0.0.1:4048", "color": "Rgb"}},
-            "universes": {"first": 1, "count": count}, "rate": rate}})
+            "universes": (1..=count).collect::<Vec<_>>(), "rate": rate}})
     };
     let pro_at_60 = json!({"SetOutput": {"output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-        "universes": {"first": 1, "count": 1}, "rate": "60"}});
+        "universes": [1], "rate": "60"}});
     let remove = json!({"RemoveOutput": {"output": 1}});
     let accepted = json!("Accepted");
     let refused = |reason: serde_json::Value| json!({"Refused": {"reason": reason}});
@@ -478,12 +478,12 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
             Some(one(Rate::Thirty, 1)),
         ),
         (
-            "W4 RemoveOutput of the output a strip needs",
+            "W4 RemoveOutput of the output that a strip uses",
             true,
             one(Rate::Sixty, 2),
             vec![remove.clone()],
-            vec![refused(json!({"StreamsFixture": {"fixture": 1}}))],
-            None,
+            vec![accepted.clone()],
+            Some(vec![]),
         ),
         (
             "W5 SetOutput too fast",
@@ -498,8 +498,8 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
             true,
             one(Rate::Sixty, 2),
             vec![set(json!("60"), 1)],
-            vec![refused(json!({"StreamsFixture": {"fixture": 1}}))],
-            None,
+            vec![accepted.clone()],
+            Some(one(Rate::Sixty, 1)),
         ),
     ];
     for (row, strip, before, commands, replies, after) in cases {
@@ -678,7 +678,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
         let mut writer = connect(address).await;
         let mut operator = connect(address).await;
         let set = json!({"SetOutput": {"output": 1, "kind": kind, "rate": "60",
-            "universes": {"first": 1, "count": 1}}});
+            "universes": [1]}});
         send(&mut writer, &json!({"Send": {"command": set}})).await;
         waiting.await.unwrap();
         let (expected, held_file) = match case {
@@ -826,7 +826,7 @@ async fn a_shown_output_reroutes_through_the_cutover() {
     advance(address, FRAME_TIME).await;
     let mut socket = connect(address).await;
     let to_ddp = json!({"SetOutput": {"output": 1, "kind": kind,
-        "universes": {"first": 1, "count": 1}, "rate": "60"}});
+        "universes": [1], "rate": "60"}});
     let reply = tokio::spawn(async move {
         let reply = command(&mut socket, to_ddp).await;
         (socket, reply)

@@ -10,7 +10,7 @@ mod test_waits;
 use burst::{burst_schedule, fill};
 use engine::{Engine, Sender};
 use engine_core::{
-    Command, Outcome, OutputNumber, Press, Rate, Refusal, RunNumbers, Target, Universes,
+    Command, Outcome, OutputNumber, Press, Rate, Refusal, Target, UniverseSet, Universes,
 };
 use outputs::Device;
 use rig::{RED, Workload, colour, prepare, pulse, send};
@@ -28,12 +28,9 @@ impl Device for Nowhere {
 
 /// Every universe streamed by each of all 16 outputs: the biggest show admitted.
 fn stream(sender: &mut Sender, universes: Universes) {
-    let run = RunNumbers {
-        first: 1,
-        count: universes.count(),
-    }
-    .check(universes)
-    .unwrap();
+    let run = UniverseSet::run(1, universes.count())
+        .check(universes)
+        .unwrap();
     for output in 1..=u8::try_from(engine_core::MAX_OUTPUTS).unwrap() {
         sender
             .attach(

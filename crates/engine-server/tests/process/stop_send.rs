@@ -47,7 +47,7 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
                 &mut window,
                 json!({"SetOutput": {
                     "output": output, "kind": {"Ddp": {"address": destination, "color": "Rgb"}},
-                    "universes": {"first": 1, "count": 1}, "rate": "30",
+                    "universes": [1], "rate": "30",
                 }})
             )
             .await,

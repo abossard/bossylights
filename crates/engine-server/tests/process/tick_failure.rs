@@ -218,7 +218,7 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
     for (output, socket) in [(1, &stuck), (2, &live)] {
         let configure = json!({"SetOutput":{"output":output,
             "kind":{"Ddp":{"address":socket.local_addr().unwrap().to_string(),"color":"Rgb"}},
-            "universes":{"first":1,"count":1},"rate":"30"}});
+            "universes": [1],"rate":"30"}});
         assert_eq!(wire::command(&mut writer, configure).await, "Accepted");
     }
     assert_eq!(wire::command(&mut writer, level(91)).await, "Accepted");

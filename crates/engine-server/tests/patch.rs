@@ -117,7 +117,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
     let dmx = json!({"DmxUsbPro": {"adapter": 1}});
     for (output, kind) in [(1, ddp), (2, dmx)] {
         let set = json!({"SetOutput": {
-            "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": null,
+            "output": output, "kind": kind, "universes": [1], "rate": null,
         }});
         assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     }
@@ -145,7 +145,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
     )
     .await;
 
-    let unpatch = json!({"Unpatch": {"fixture": 1}});
+    let unpatch = json!({"Unpatch": {"fixtures": [1]}});
     assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
     until_both(address, &udp, &heard, None, [0, 0, 0]).await;
     until_picture(&mut socket, "patch", &json!([])).await;
@@ -163,7 +163,7 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
     let dmx = json!({"DmxUsbPro": {"adapter": 1}});
     for (output, kind) in [(1, ddp), (2, dmx)] {
         let set = json!({"SetOutput": {
-            "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": null,
+            "output": output, "kind": kind, "universes": [1], "rate": null,
         }});
         assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     }
@@ -240,7 +240,7 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let dmx = json!({"DmxUsbPro": {"adapter": 1}});
     for (output, kind) in [(1, ddp), (2, dmx)] {
         let set = json!({"SetOutput": {
-            "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": null,
+            "output": output, "kind": kind, "universes": [1], "rate": null,
         }});
         assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     }
@@ -288,15 +288,15 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
             [255, 0, 0, 255, 0, 0, 255, 0, 0],
         ),
         (
-            json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 100}}}),
+            json!({"Move": {"fixtures": [1], "at": {"universe": 1, "address": 100}}}),
             [0, 0, 0, 255, 0, 0, 255, 0, 0],
         ),
         (
-            json!({"Unpatch": {"fixture": 2}}),
+            json!({"Unpatch": {"fixtures": [2]}}),
             [0, 0, 0, 0, 0, 0, 255, 0, 0],
         ),
         (
-            json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 37}}}),
+            json!({"Move": {"fixtures": [1], "at": {"universe": 1, "address": 37}}}),
             [255, 0, 0, 0, 0, 0, 255, 0, 0],
         ),
         (

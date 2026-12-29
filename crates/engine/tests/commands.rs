@@ -7,8 +7,8 @@ mod test_waits;
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::{
-    ChannelNumbers, Command, Levels, Output, OutputNumber, Press, Rate, Refusal, RunNumbers,
-    Status, Universes,
+    ChannelNumbers, Command, Levels, Output, OutputNumber, Press, Rate, Refusal, Status,
+    UniverseSet, Universes,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
@@ -38,8 +38,8 @@ fn output(number: u8) -> OutputNumber {
     OutputNumber::try_from(number).unwrap()
 }
 
-fn run(first: u16, count: u16) -> RunNumbers {
-    RunNumbers { first, count }
+fn run(first: u16, count: u16) -> UniverseSet {
+    UniverseSet::run(first, count)
 }
 
 #[test]

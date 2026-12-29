@@ -43,7 +43,7 @@ impl Device for Drain {
 
 fn route(kind: OutputKind, first: u16, count: u16) -> Value {
     json!({"SetOutput": {
-        "output": 1, "kind": kind, "universes": {"first": first, "count": count}, "rate": "60"
+        "output": 1, "kind": kind, "universes": (first..first + count).collect::<Vec<_>>(), "rate": "60"
     }})
 }
 
@@ -164,14 +164,13 @@ async fn walk(action: DuringDrain) {
 
     match action {
         DuringDrain::EditAgain => {
-            // The pixel crosses a universe boundary that only the pending
-            // output streams. It cannot appear in a picture of the old run.
+            // The pixel crosses a universe boundary that only the pending output streams.
             let pixel = json!({"PatchStrip": {
                 "name": "Edge", "pixels": 1, "color": "Rgb", "at": {"universe": 2, "address": 512}
             }});
             assert_eq!(
                 common::command(&mut performer, pixel).await,
-                json!({"Refused": {"reason": {"NotStreamed": {"first": 2, "last": 3}}}})
+                json!({"Patched": {"fixture": 1}})
             );
             // T12: begin before T8, then keep the clock held across Accepted.
             common::send(
@@ -232,7 +231,7 @@ async fn walk(action: DuringDrain) {
 #[test]
 fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     use engine::Begun;
-    use engine_core::{ChannelNumbers, Command, Rate, Refusal, RunNumbers};
+    use engine_core::{ChannelNumbers, Command, Rate, Refusal, UniverseSet};
 
     struct LostAfterFirst(Box<dyn Device>, bool);
     impl Device for LostAfterFirst {
@@ -273,7 +272,7 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     let set = |first| Command::SetOutput {
         output: 1.try_into().unwrap(),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     for (universe, value) in [(1, 11), (2, 93)] {
@@ -337,7 +336,7 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
 #[test]
 fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     use engine::{Begun, Event};
-    use engine_core::{ChannelNumbers, Command, Refusal, RunNumbers};
+    use engine_core::{ChannelNumbers, Command, Refusal, UniverseSet};
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (tell, told) = mpsc::channel();
     let (mut engine, mut sender, mut wakes) = Engine::start_stepped(
@@ -354,7 +353,7 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     let set = |first| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     };
     let remove = Command::RemoveOutput { output };
@@ -385,7 +384,17 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     engine.latest();
     wakes.wake().unwrap();
     if removed == Err(Unsent::Refused(Refusal::Opening)) {
-        assert_eq!(engine.latest().output(output).unwrap().universes.first(), 2);
+        assert_eq!(
+            engine
+                .latest()
+                .output(output)
+                .unwrap()
+                .universes
+                .iter()
+                .next()
+                .unwrap(),
+            2
+        );
         assert_eq!(read(&wire, 510), 93);
         sender.send(remove).unwrap();
         engine.latest();
@@ -424,12 +433,11 @@ impl Device for Told {
     }
 }
 
-/// T1 depends on replacing the lane even when both adapters use identical spans.
+/// T1 depends on replacing the lane even when both adapters send the same universe.
 // proves: f-reroute
 #[test]
 fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
-    use engine::Route;
-    use engine_core::{ChannelNumbers, Command, Rate, Span};
+    use engine_core::{ChannelNumbers, Command, Rate, UniverseSet};
 
     #[derive(Debug, PartialEq)]
     enum Stage {
@@ -471,7 +479,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
     let (stage, observed) = mpsc::channel();
     let (drained, release_drain) = mpsc::channel();
     let output = 1.try_into().unwrap();
-    let route = || Route::new(outputs::Limits::RAW, &[Span { start: 0, len: 3 }]).unwrap();
+    let one = UniverseSet::of([1]);
     let set = |value| Command::SetChannel {
         channel: ChannelNumbers {
             universe: 1,
@@ -481,14 +489,14 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
     };
     sender.send(set(11)).unwrap();
     sender
-        .attach_route(
+        .attach(
             output,
             Box::new(Old {
                 device: outputs::open(old_kind).unwrap(),
                 write: Some((entered, release_write)),
                 drain: Some((stage.clone(), release_drain)),
             }),
-            route(),
+            one,
             Rate::Sixty,
         )
         .unwrap();
@@ -502,19 +510,14 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
         let sender = &mut sender;
         threads.spawn(move || {
             sender
-                .attach_route(
-                    output,
-                    outputs::open(new_kind).unwrap(),
-                    route(),
-                    Rate::Sixty,
-                )
+                .attach(output, outputs::open(new_kind).unwrap(), one, Rate::Sixty)
                 .unwrap();
             stage.send(Stage::Accepted).unwrap();
         });
         send_old.send(()).unwrap();
         let first = observed.recv().unwrap();
         if first == Stage::Draining {
-            assert_eq!([read(&old_wire, 3), read(&old_wire, 3)], [11, 73]);
+            assert_eq!([read(&old_wire, 510), read(&old_wire, 510)], [11, 73]);
             empty(&new_wire);
         }
         drop(drained);
@@ -527,7 +530,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
     });
     sender.send(set(91)).unwrap();
     wakes.wake().unwrap();
-    assert_eq!(read(&new_wire, 3), 91);
+    assert_eq!(read(&new_wire, 510), 91);
     empty(&old_wire);
 }
 
@@ -539,7 +542,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
 fn the_new_run_shows_how_late_its_held_frames_were() {
     use engine::{Begun, Event};
     use engine_core::health::HealthSample;
-    use engine_core::{Command, OutputNumber, Rate, RunNumbers, Status};
+    use engine_core::{Command, OutputNumber, Rate, Status, UniverseSet};
 
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (mut engine, mut sender, mut wakes) =
@@ -548,7 +551,7 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
     let set = |first| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     wakes.hold().unwrap();
@@ -617,7 +620,7 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
 #[test]
 fn t9_counts_its_own_outputs_old_frames_before_any_other() {
     use engine::{Begun, Event};
-    use engine_core::{Command, OutputNumber, Rate, RunNumbers};
+    use engine_core::{Command, OutputNumber, Rate, UniverseSet};
 
     let wires = [stream::receiver(Color::Rgb), stream::receiver(Color::Rgb)];
     let (_engine, mut sender, mut wakes) =
@@ -625,7 +628,7 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
     let set = |number: u8, first| Command::SetOutput {
         output: OutputNumber::try_from(number).unwrap(),
         kind: wires[usize::from(number) - 1].1,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     let both = || {
@@ -667,7 +670,7 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
 #[test]
 fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
     use engine::Begun;
-    use engine_core::{Command, OutputNumber, Rate, Refusal, RunNumbers};
+    use engine_core::{Command, OutputNumber, Rate, Refusal, UniverseSet};
 
     // (T9 comes while the open waits, devices opened for the third route, the answer)
     let unavailable = Refusal::CannotOpen {
@@ -692,7 +695,7 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
         let set = |kind, first| Command::SetOutput {
             output,
             kind,
-            universes: RunNumbers { first, count: 1 },
+            universes: UniverseSet::run(first, 1),
             rate: Some(Rate::Sixty),
         };
         wakes.hold().unwrap();
@@ -731,7 +734,7 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
 fn the_old_runs_counters_end_at_the_last_snapshot_before_t9() {
     use engine::{Begun, Event};
     use engine_core::health::HealthSample;
-    use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Status};
+    use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, Status, UniverseSet};
 
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (mut engine, mut sender, mut wakes) =
@@ -740,7 +743,7 @@ fn the_old_runs_counters_end_at_the_last_snapshot_before_t9() {
     let set = |first| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     wakes.hold().unwrap();

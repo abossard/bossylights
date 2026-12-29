@@ -12,10 +12,7 @@ fn after_a_stall_two_outputs_of_one_rate_send_on_their_grid() {
             .send(Command::SetOutput {
                 output: output(number),
                 kind,
-                universes: RunNumbers {
-                    first: u16::from(number),
-                    count: 1,
-                },
+                universes: UniverseSet::run(u16::from(number), 1),
                 rate: Some(Rate::Sixty),
             })
             .unwrap();

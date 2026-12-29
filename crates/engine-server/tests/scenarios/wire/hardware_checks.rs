@@ -88,7 +88,7 @@ impl Rig {
     async fn output(&self, universe: u16) {
         let usb = json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": universe, "count": 1}, "rate": null,
+            "universes": [universe], "rate": null,
         }});
         assert_eq!(self.ask(usb).await, json!("Accepted"));
     }

@@ -1,6 +1,5 @@
 //! From the unit tests of the front: an output that restarts on a longer run, through the
-//! engine and real stream packets. Expected values from output-cutover.md (T4, T9);
-//! `StreamsFixture` is no invalid patch.
+//! engine and real stream packets. Expected values from output-cutover.md (T4, T9).
 
 #![deny(warnings)]
 
@@ -18,7 +17,7 @@ mod test_waits;
 use engine::*;
 use engine_core::Pixels;
 use engine_core::{
-    ChannelNumbers, Color, Command, OpenFailure, OutputNumber, Rate, Refusal, RunNumbers, Text,
+    ChannelNumbers, Color, Command, OpenFailure, OutputNumber, Rate, Refusal, Text, UniverseSet,
     Universes,
 };
 use std::io;
@@ -39,7 +38,7 @@ fn strip(pixels: u16, at: ChannelNumbers) -> Command {
 }
 
 #[test]
-fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
+fn a_refused_restart_keeps_the_stream_of_a_patched_strip() {
     let (receiver, kind) = stream::receiver(Color::Rgb);
     let mut initial = true;
     let open = Box::new(move |kind| {
@@ -55,7 +54,7 @@ fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
     let set = |count| Command::SetOutput {
         output: output(),
         kind,
-        universes: RunNumbers { first: 1, count },
+        universes: UniverseSet::run(1, count),
         rate: Some(Rate::Sixty),
     };
     let at = ChannelNumbers {
@@ -72,8 +71,7 @@ fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
     assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + 1023);
     assert_eq!(packet[10 + 511], 91);
     let before = sender.project().output(output());
-    let old_run = RunNumbers { first: 1, count: 2 }.check(universes).unwrap();
-    assert_eq!(sender.patch().unstreamed(&sender.project()), None);
+    let old_run = UniverseSet::run(1, 2).check(universes).unwrap();
 
     let Begun::Opening(restart) = sender.begin(set(3), &[]).unwrap() else {
         panic!("the longer run needs a restart");
@@ -94,10 +92,9 @@ fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
     assert_eq!(
         (
             sender.project().output(output()),
-            sender.patch().unstreamed(&sender.project()),
             snapshot.output(output()).map(|out| out.universes),
         ),
-        (before, None, Some(old_run)),
+        (before, Some(old_run)),
         "the refused edit must leave the fixture on its previous output"
     );
     assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + 1023);
@@ -105,9 +102,11 @@ fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
 }
 
 #[test]
-fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
-    // (fixture universe, run length, packet length, offset of the byte)
-    for (fixture_universe, count, len, offset) in [(1, 1, 510, 0), (2, 2, 1023, 512)] {
+fn a_route_edit_drops_or_moves_a_patched_byte() {
+    // (fixture universe, run length, packet length, offset of the byte before and after)
+    for (fixture_universe, count, len, before, after) in
+        [(1, 1, 510, 0, None), (2, 2, 1023, 512, Some(0))]
+    {
         let case = format!("a fixture on universe {fixture_universe}, {count} streamed");
         let (receiver, kind) = stream::receiver(Color::Rgb);
         let universes = Universes::new(3).unwrap();
@@ -117,7 +116,7 @@ fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
         let set = |first| Command::SetOutput {
             output: output(),
             kind,
-            universes: RunNumbers { first, count },
+            universes: UniverseSet::run(first, count),
             rate: Some(Rate::Sixty),
         };
         let at = ChannelNumbers {
@@ -135,13 +134,13 @@ fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
         wakes.wake().unwrap();
         let mut packet = [0; 2048];
         assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + len, "{case}");
-        assert_eq!(packet[10 + offset], 91, "{case}");
+        assert_eq!(packet[10 + before], 91, "{case}");
 
-        assert!(sender.send(set(2)).is_err(), "{case}: the move is refused");
+        sender.send(set(2)).unwrap();
         wakes.wake().unwrap();
         assert_eq!(receiver.recv(&mut packet).unwrap(), 10 + len, "{case}");
         let in_packet = packet[10..10 + len].iter().position(|byte| *byte == 91);
-        assert_eq!(in_packet, Some(offset), "{case}: the byte stays");
+        assert_eq!(in_packet, after, "{case}: a fixture needs no output");
     }
 }
 
@@ -166,7 +165,7 @@ fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
     let set = |kind, rate| Command::SetOutput {
         output: output(),
         kind,
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate: Some(rate),
     };
     let desk = |sender: &Sender| {

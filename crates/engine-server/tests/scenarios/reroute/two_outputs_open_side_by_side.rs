@@ -8,7 +8,7 @@ use crate::wire_common as common;
 
 use engine::{Begun, Engine, Open, Sender, Wakes};
 use engine_core::{
-    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Status,
+    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, Status, UniverseSet,
     Universes,
 };
 use outputs::Device;
@@ -69,7 +69,7 @@ impl Hook {
 
 fn route(output: u8, kind: OutputKind, rate: &str) -> Value {
     json!({"SetOutput": {
-        "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": rate
+        "output": output, "kind": kind, "universes": [1], "rate": rate
     }})
 }
 
@@ -277,7 +277,7 @@ fn set(output: u8, kind: OutputKind) -> Command {
     Command::SetOutput {
         output: OutputNumber::try_from(output).unwrap(),
         kind,
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate: None,
     }
 }

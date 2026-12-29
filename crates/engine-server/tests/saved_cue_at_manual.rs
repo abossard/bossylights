@@ -39,7 +39,7 @@ async fn serve(show: &Path, library: bool, heard: &Heard) -> (Served, Socket) {
     let mut socket = connect(address).await;
     let dmx = json!({"SetOutput": {
         "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-        "universes": {"first": 1, "count": 1}, "rate": null,
+        "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, dmx).await, json!("Accepted"));
     (served, socket)

@@ -127,7 +127,7 @@ async fn a_dimmer_two_heads_name_is_the_fixtures_own_light_and_nothing_overlaps_
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let at = |model: &str, mode: &str, address: u16| {
@@ -164,7 +164,7 @@ async fn a_master_dimmer_is_the_only_dimming_of_cells_without_one() {
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let frost = json!({"Patch": {
@@ -195,7 +195,7 @@ async fn a_master_dimmer_beside_head_dimmers_rests_open() {
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let hydra = json!({"Patch": {

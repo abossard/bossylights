@@ -9,12 +9,12 @@ mod test_waits;
 mod usb;
 
 use engine::Unsent;
-use engine::{Begun, Engine, Event, Open, Route, Sender, Wakes};
+use engine::{Begun, Engine, Event, Open, Sender, Wakes};
 use engine_core::Pixels;
 use engine_core::health::HealthSample;
 use engine_core::{
     Adapter, ChannelNumbers, Color, Command, Outcome, Output, OutputKind, OutputNumber, Rate,
-    Refusal, RunNumbers, Span, Status, Text, Universes,
+    Refusal, Status, Text, UniverseSet, Universes,
 };
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};
@@ -81,36 +81,30 @@ fn no_more_packets(socket: &UdpSocket, wakes: &mut Wakes, at: Duration) {
     assert_eq!(common::arrived(socket), Vec::<Vec<u8>>::new());
 }
 
-const fn span(start: u32, len: u32) -> Span {
-    Span { start, len }
+/// Output 1 of `kind`, which sends `universes`.
+fn universes<const N: usize>(kind: OutputKind, universes: [u16; N]) -> Command {
+    Command::SetOutput {
+        output: output(1),
+        kind,
+        universes: UniverseSet::of(universes),
+        rate: None,
+    }
 }
 
-const ROWS: [Span; 4] = [
-    span(0, 320),
-    span(512, 320),
-    span(1024, 320),
-    span(1536, 320),
-];
-
-fn attach_ddp(sender: &mut Sender, kind: OutputKind, spans: &[Span]) {
-    let route = Route::new(outputs::limits(kind), spans).unwrap();
+fn attach_ddp(sender: &mut Sender, kind: OutputKind, universe: u16) {
+    let one = UniverseSet::of([universe]);
     sender
-        .attach_route(output(1), outputs::open(kind).unwrap(), route, Rate::Sixty)
+        .attach(output(1), outputs::open(kind).unwrap(), one, Rate::Sixty)
         .unwrap();
 }
 
-fn attach_usb(sender: &mut Sender, from: u32) -> serialport::TTYPort {
-    let kind = OutputKind::DmxUsbPro {
-        adapter: Adapter::FIRST,
-    };
-    let route = Route::new(outputs::limits(kind), &[span(from, 512)]).unwrap();
+fn attach_usb(sender: &mut Sender, universe: u16) -> serialport::TTYPort {
     let (find, mut fake) = usb::Fake::new(true);
     let pro = Box::new(DmxUsbPro::open(find).unwrap());
     let end = fake.next_end();
     usb::until_answered(&pro);
-    sender
-        .attach_route(output(2), pro, route, Rate::FortyFour)
-        .unwrap();
+    let one = UniverseSet::of([universe]);
+    sender.attach(output(2), pro, one, Rate::FortyFour).unwrap();
     end
 }
 

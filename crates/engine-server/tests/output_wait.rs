@@ -30,7 +30,7 @@ const CHECKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../doctor");
 fn set_output(kind: OutputKind, universe: u16, rate: Rate) -> Value {
     json!({"Send": {"command": {"SetOutput": {
         "output": OUTPUT, "kind": kind, "rate": rate,
-        "universes": {"first": universe, "count": 1}
+        "universes": [universe]
     }}}})
 }
 
@@ -464,7 +464,7 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
     }
     let channel = |address| json!({"universe": 3, "address": address});
     let press = |address| json!({"SetChannel": {"channel": channel(address), "value": 91}});
-    let unpatch = |fixture| json!({"Unpatch": {"fixture": fixture}});
+    let unpatch = |fixture| json!({"Unpatch": {"fixtures": [fixture]}});
     let place = json!({"NextPlace": {
         "after": {"universe": 4, "address": 1}, "channels": 40, "quantity": 1
     }});
@@ -633,7 +633,7 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
     let path = folder.path().join("Saturday.bossylights");
     let mut show: Value = serde_json::from_slice(&std::fs::read(GARAGE).unwrap()).unwrap();
     show["outputs"] = json!([{
-        "id": OUTPUT, "kind": strip.kind, "rate": Rate::Thirty, "universes": {"first": 2, "count": 1}
+        "id": OUTPUT, "kind": strip.kind, "rate": Rate::Thirty, "universes": [2]
     }]);
     std::fs::write(&path, serde_json::to_vec(&show).unwrap()).unwrap();
     // The desk opens another show only when the show that is open has a file.

@@ -52,7 +52,7 @@ impl Desk {
             dark: false,
         };
         desk.send(json!({"SetOutput": {
-            "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null
+            "output": 1, "kind": ddp, "universes": [1], "rate": null
         }}))
         .await;
         desk

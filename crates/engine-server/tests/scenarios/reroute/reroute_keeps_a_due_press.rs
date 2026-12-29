@@ -4,7 +4,7 @@ use crate::output_stream as stream;
 
 use engine::{Begun, Engine, Event};
 use engine_core::{
-    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, RunNumbers, Universes,
+    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, UniverseSet, Universes,
 };
 use outputs::Device;
 use std::net::UdpSocket;
@@ -55,7 +55,7 @@ fn a_single_due_press_queued_before_reroute_reaches_the_old_run() {
     let set = |first| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     let hold = |universe, value| Command::SetChannel {

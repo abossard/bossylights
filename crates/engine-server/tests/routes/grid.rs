@@ -2,7 +2,7 @@ fn grid_output(number: u8, kind: OutputKind, first: u16, rate: Rate) -> Command 
     Command::SetOutput {
         output: output(number),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(rate),
     }
 }
@@ -58,7 +58,7 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     let handed: Vec<_> = grid_due(&events, 2).collect();
     assert_eq!(packet(&second, 0x41, 0x0B, 0, 510).2[0], 13);
     let visible = engine.latest().output(output(1)).unwrap();
-    assert_eq!(visible.universes.first(), 1, "old run until T9");
+    assert_eq!(visible.universes.iter().next().unwrap(), 1, "old run until T9");
     assert!(visible.runs_at(Rate::Thirty), "old rate until T9");
     assert!(handoff.wait(), "T8");
     wakes.wake().unwrap();
@@ -365,7 +365,7 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     let visible = engine.latest().output(output(1)).unwrap();
     if row.order != AtVisibility {
         assert_eq!(
-            visible.universes.first(),
+            visible.universes.iter().next().unwrap(),
             1,
             "{} {:?}: old run until T9",
             row.name,
@@ -410,7 +410,7 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     wakes.wake().unwrap(); // T9: the shifted output can send to its receiver.
     let visible = engine.latest().output(output(1)).unwrap();
     assert_eq!(
-        visible.universes.first(),
+        visible.universes.iter().next().unwrap(),
         2,
         "{} {:?}: new run at T9",
         row.name,

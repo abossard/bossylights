@@ -108,7 +108,7 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
             &mut b,
             json!({"SetOutput": {
                 "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-                "universes": {"first": 1, "count": 1}, "rate": null,
+                "universes": [1], "rate": null,
             }})
         )
         .await,

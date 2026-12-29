@@ -238,7 +238,7 @@ impl Desk {
         ];
         for (slot, (kind, rate, at)) in kinds.into_iter().enumerate() {
             self.accepted(json!({"SetOutput":{"output":slot+1,"kind":kind,
-                "universes":{"first":1,"count":1},"rate":rate}}))
+                "universes": [1],"rate":rate}}))
                 .await;
             self.next[slot] = at;
             assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);

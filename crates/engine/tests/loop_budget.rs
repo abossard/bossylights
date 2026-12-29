@@ -8,7 +8,7 @@ mod test_waits;
 use engine::{Begun, Engine, Sender, Unsent, Wakes};
 use engine_core::Pixels;
 use engine_core::{
-    ChannelNumbers, Color, Command, Property, Rate, Refusal, RunNumbers, Target, Text, Universes,
+    ChannelNumbers, Color, Command, Property, Rate, Refusal, Target, Text, UniverseSet, Universes,
     When,
 };
 use std::sync::Arc;
@@ -22,10 +22,7 @@ fn wall(pixels: u16, streams: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) 
         &mut sender,
         universes,
         1,
-        RunNumbers {
-            first: 1,
-            count: streams,
-        },
+        UniverseSet::run(1, streams),
         Rate::Sixty,
     );
     sender

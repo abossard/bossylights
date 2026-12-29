@@ -6,17 +6,12 @@ use engine_core::{
     CUES, ChannelNumbers, Color, Lights, PatchCommand, Pixels, Refusal, SavedCue, Text, Universes,
     Unopened, Wheel,
 };
-use rig::{Patch, Whole};
+use rig::Patch;
 use show_file::{read, write};
-use std::num::NonZeroU16;
 
 #[test]
 fn the_reader_stops_decoding_cues_at_the_count_limit() {
-    let empty = Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(8).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    );
+    let empty = Patch::new(Universes::new(1).unwrap(), Lights::new(8).unwrap());
     let file = write(&empty, &Show::new(), &[]).unwrap();
     // The next element is valid JSON, but could never deserialize as a cue stack.
     // Only a reader that stops decoding at the limit can report TooManyCues.
@@ -48,11 +43,7 @@ fn the_reader_stops_decoding_cues_at_the_count_limit() {
 
 #[test]
 fn a_saved_row_with_a_wave_is_broken_also_beside_a_cue_and_if_one_is_null() {
-    let empty = Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(8).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    );
+    let empty = Patch::new(Universes::new(1).unwrap(), Lights::new(8).unwrap());
     let file = write(&empty, &Show::new(), &[]).unwrap();
     for fields in [
         r#""cue":{"entries":[{"light":1,"count":1,"values":{}}]},"pattern":null"#,
@@ -74,11 +65,7 @@ fn a_saved_row_with_a_wave_is_broken_also_beside_a_cue_and_if_one_is_null() {
     reason = "the JSON fixture uses named fields"
 )]
 fn a_cue_that_refers_to_a_later_row_opens_and_round_trips() {
-    let empty = Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(8).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    );
+    let empty = Patch::new(Universes::new(1).unwrap(), Lights::new(8).unwrap());
     // A one-cell RGB strip. The row that refers occurs before the cue stack that it plays.
     let patch = empty
         .update(

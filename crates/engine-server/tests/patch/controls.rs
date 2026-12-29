@@ -168,7 +168,7 @@ async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_cue_stack_wins()
             &mut socket,
             json!({"SetOutput": {
                 "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-                "universes": {"first": 1, "count": 1}, "rate": null,
+                "universes": [1], "rate": null,
             }})
         )
         .await,
@@ -300,7 +300,7 @@ async fn patched_controls(socket: &mut Socket, patch: &Value) -> Result<Value, V
     }
     send(socket, &json!({"Controls": {"fixture": fixture}})).await;
     let controls = answer(socket).await;
-    let unpatch = json!({"Unpatch": {"fixture": fixture}});
+    let unpatch = json!({"Unpatch": {"fixtures": [fixture]}});
     assert!(taken(&command(socket, unpatch).await), "{name}");
     Ok(controls)
 }

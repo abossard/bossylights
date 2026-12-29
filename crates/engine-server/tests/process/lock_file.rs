@@ -131,7 +131,7 @@ async fn a_new_engine_gets_the_port_after_the_devices_of_the_old_one_ended() {
         json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 200}}),
         json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": "44",
+            "universes": [1], "rate": "44",
         }}),
     ] {
         assert!(taken(&command(&mut desk, edit).await));

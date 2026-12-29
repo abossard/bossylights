@@ -23,7 +23,7 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
     wakes.hold().unwrap();
     let set = |first| {
         json!({"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": first, "count": 1}, "rate": "60"
+            "output": 1, "kind": kind, "universes": [first], "rate": "60"
         }})
     };
     let press =
@@ -95,7 +95,7 @@ async fn accepting_a_reroute_does_not_hide_the_adapters_existing_outage() {
     let mut reader = common::connect(address).await;
     let set = |first| {
         json!({"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": first, "count": 1}, "rate": "44"
+            "output": 1, "kind": kind, "universes": [first], "rate": "44"
         }})
     };
     for (universe, value) in [(1, 11), (2, 91)] {
@@ -117,7 +117,7 @@ async fn accepting_a_reroute_does_not_hide_the_adapters_existing_outage() {
 
     assert_eq!(common::command(&mut writer, set(2)).await, "Accepted");
     let after = output_picture(&mut reader, |out| {
-        out["universes"]["first"] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
+        out["universes"][0] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
     })
     .await;
     fake.plugged().store(true, Ordering::Release);
@@ -162,7 +162,7 @@ fn an_accepted_usb_reroute_stays_reconnecting_until_the_lost_port_returns() {
     let set = |first| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     };
     for (universe, value) in [(1, 11), (2, 91)] {
@@ -188,7 +188,7 @@ fn an_accepted_usb_reroute_stays_reconnecting_until_the_lost_port_returns() {
     });
     sender.send(set(2)).unwrap();
     let after = state_until(&mut engine, |state| {
-        state.universes.first() == 2 && state.counters.failed > 0
+        state.universes.iter().next().unwrap() == 2 && state.counters.failed > 0
     });
     let mut health = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
     assert!(
@@ -249,7 +249,7 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
     let set = |count| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first: 1, count },
+        universes: UniverseSet::run(1, count),
         rate: None,
     };
     wakes.hold().unwrap();
@@ -333,7 +333,7 @@ async fn a_press_reaches_the_accepted_output_while_its_replacement_lane_starts()
         .send(Command::SetOutput {
             output,
             kind,
-            universes: RunNumbers { first: 1, count: 1 },
+            universes: UniverseSet::run(1, 1),
             rate: Some(Rate::Sixty),
         })
         .unwrap();
@@ -352,7 +352,7 @@ async fn a_press_reaches_the_accepted_output_while_its_replacement_lane_starts()
     common::send(
         &mut writer,
         &json!({"Send": {"command": {"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": 2, "count": 1}, "rate": "60"
+            "output": 1, "kind": kind, "universes": [2], "rate": "60"
         }}}}),
     )
     .await;
@@ -408,7 +408,7 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
     };
     let route = |first| {
         json!({"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": first, "count": 1}, "rate": null
+            "output": 1, "kind": kind, "universes": [first], "rate": null
         }})
     };
     let press = json!({"SetChannel": {"channel": {"universe": 2, "address": 1}, "value": 91}});
@@ -435,7 +435,7 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
             .unwrap();
     assert_eq!(common::command(&mut desk, route(2)).await, "Accepted");
     let after = output_picture(&mut desk, |out| {
-        out["universes"]["first"] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
+        out["universes"][0] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
     })
     .await;
     let output = &after["Picture"]["state"]["outputs"][0];

@@ -9,7 +9,7 @@ use engine::Engine;
 use engine::Unsent;
 use engine_core::Pixels;
 use engine_core::{
-    ChannelNumbers, Color, Command, Rate, RunNumbers, Target, Text, Universes, When,
+    ChannelNumbers, Color, Command, Rate, Target, Text, UniverseSet, Universes, When,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,10 +19,7 @@ fn strip(pixels: u16, universes: u16) -> (Engine, engine::Sender, engine::Wakes,
     let (engine, mut sender, wakes) =
         Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
-    let output = RunNumbers {
-        first: 1,
-        count: universes.count(),
-    };
+    let output = UniverseSet::run(1, universes.count());
     let heard = mock::attach(&mut sender, universes, 1, output, Rate::Sixty);
     let name = Text::new("red pixels").unwrap();
     sender
@@ -189,16 +186,17 @@ fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
 /// (WORK-RESERVE), so a colour on lights 13 to 4096 and full intensity on each light fit.
 /// The strip has no dimmer, but an intensity hold still books its 2 visits. The holds keep
 /// the colour of lights 1 to 12 as it is. A light that is held already books only the write
-/// of its new value, so the same intensity on single lights then takes the rest.
+/// of its new value, so the same intensity on single lights then takes the rest. Each run has a
+/// group of its own, because a light that comes into a group takes the values of the group.
 fn hold_lights(sender: &mut engine::Sender) {
-    let group = Text::new("fill").unwrap();
     let full = |target| Command::SetIntensity {
         target,
         intensity: u16::MAX,
     };
     let lights: Vec<_> = (1..=PANEL).collect();
     for (lights, colour) in [(&lights[12..], true), (&lights[..], false)] {
-        for run in lights.chunks(engine_core::Members::MOST) {
+        for (at, run) in lights.chunks(engine_core::Members::MOST).enumerate() {
+            let group = Text::new(&format!("{colour} {at}")).unwrap();
             let members: Vec<_> = run
                 .iter()
                 .map(|&light| engine_core::Member::Light { light })

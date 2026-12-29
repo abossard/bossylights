@@ -163,7 +163,7 @@ async fn start(heard: Option<Heard>, udp: &UdpSocket, ddp: &str, dmx: &str) -> (
     ];
     for (output, kind, rate) in kinds {
         let set = json!({"SetOutput": {
-            "output": output, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": rate,
+            "output": output, "kind": kind, "universes": [1], "rate": rate,
         }});
         assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     }

@@ -84,6 +84,7 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Fields(_) => "fields".to_string(),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
         PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
+        PatchEffect::GroupValue(of) => format!("group {} {:?}", of.group.as_str(), of.value),
         PatchEffect::Grab {
             value, runs: of, ..
         } => {
@@ -231,8 +232,9 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3, par("PAR 4", 1, 40)],
             PatchCommand::Move {
-                fixture: 2,
+                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
                 at: at(2, 100),
+                in_line: false,
             },
             Ok(&["fields"]),
             &[
@@ -244,8 +246,9 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Move {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 at: at(2, 511),
+                in_line: false,
             },
             Err(Refusal::PastTheEnd { channels: 3 }),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
@@ -254,8 +257,9 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Move {
-                fixture: 2,
+                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
                 at: at(1, 1),
+                in_line: false,
             },
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
@@ -264,21 +268,31 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         (
             many,
             vec![par_3, bar],
-            PatchCommand::Unpatch { fixture: 1 },
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+            },
             Ok(&["fields", "gone 0+1"]),
             &["2 Bar: X-240Bar RGB, 26 Channel at 2.1 (26) lights 2+9"],
         ),
         (
             many,
             vec![par_3],
-            PatchCommand::Unpatch { fixture: 2 },
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+            },
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
         // a free number and free lights are taken again, the lowest first
         (
             many,
-            vec![par_3, bar, PatchCommand::Unpatch { fixture: 1 }],
+            vec![
+                par_3,
+                bar,
+                PatchCommand::Unpatch {
+                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                },
+            ],
             par("PAR 5", 1, 1),
             Ok(&["patched 1", "fields"]),
             &[
@@ -290,7 +304,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![par_3],
             PatchCommand::Rename {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 name: text("Front left"),
             },
             Ok(&[]),
@@ -300,7 +314,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             many,
             vec![],
             PatchCommand::Rename {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 name: text("X"),
             },
             Err(Refusal::NotPatched),
@@ -422,7 +436,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
     ];
     for (lights, before, command, expected, after) in cases {
-        let empty = Patch::new(two, lights, common::whole());
+        let empty = Patch::new(two, lights);
         let project = before.iter().fold(empty, |patch, command| {
             let (new, _) = patch.update(*command, &library).unwrap();
             new.unwrap_or(patch)
@@ -463,8 +477,9 @@ fn patches_never_overlap() {
     let par_3 = par("PAR 3", 1, 37);
     let overlaps = Err(Refusal::Overlaps { fixture: 1 });
     let move_ = |fixture, universe, address| PatchCommand::Move {
-        fixture,
+        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
         at: at(universe, address),
+        in_line: false,
     };
     // (name, patch before, command, refused or not)
     let cases = [
@@ -534,7 +549,7 @@ fn patches_never_overlap() {
         ),
     ];
     for (name, before, command, expected) in cases {
-        let empty = Patch::new(two, Lights::new(64).unwrap(), common::whole());
+        let empty = Patch::new(two, Lights::new(64).unwrap());
         let project = before.iter().fold(empty, |patch, command| {
             let (new, _) = patch.update(*command, &library).unwrap();
             new.unwrap_or(patch)
@@ -551,7 +566,7 @@ fn patches_never_overlap() {
 fn a_prepared_patch_frames_each_channel_at_its_files_rest() {
     use engine_core::{ChannelSet, Channels, Grabs, Levels, Priority, State, frame};
     let mistral = vec![fixture("Ayrton-Mistral.qxf")];
-    let empty = Patch::new(Universes::ONE, Lights::new(16).unwrap(), common::whole());
+    let empty = Patch::new(Universes::ONE, Lights::new(16).unwrap());
     let (patched, _) = empty
         .update(
             PatchCommand::Patch {
@@ -600,7 +615,7 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
         mode: text("Standard"),
         at: at(1, 1),
     };
-    let mut patched = Patch::new(Universes::ONE, Lights::new(16).unwrap(), common::whole());
+    let mut patched = Patch::new(Universes::ONE, Lights::new(16).unwrap());
     for command in [par("PAR", 1, 101), mh6] {
         let (next, _) = patched.update(command, &library).unwrap();
         patched = next.unwrap();
@@ -625,8 +640,9 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
         assert_eq!(config.follows, follows, "channel {at}");
     }
     let moved = PatchCommand::Move {
-        fixture: 1,
+        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
         at: at(1, 201),
+        in_line: false,
     };
     let (moved, _) = patched.update(moved, &library).unwrap();
     let mut expected = wash.to_vec();
@@ -638,7 +654,7 @@ fn a_prepared_patch_lists_its_followers_a_pair_as_one_word() {
 fn a_cue_binds_its_values_to_the_lights_of_its_entries() {
     use engine_core::{Cue, CueEntry, CueValues, Levels, Light};
     let library = library();
-    let mut patched = Patch::new(Universes::ONE, Lights::new(16).unwrap(), common::whole());
+    let mut patched = Patch::new(Universes::ONE, Lights::new(16).unwrap());
     for command in [par("PAR 1", 1, 1), par("PAR 2", 1, 4)] {
         patched = patched.update(command, &library).unwrap().0.unwrap();
     }

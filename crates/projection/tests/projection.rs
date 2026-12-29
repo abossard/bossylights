@@ -5,7 +5,7 @@
 #![deny(warnings)]
 
 use engine_core::record::{Part, PartKind, Record, What};
-use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, RunNumbers};
+use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, UniverseSet};
 use projection::check::{
     Checks, Entry, Event, Expects, Fact, Judged, Now, Outcome as Ended, Results, Run, Seen,
     Standing, Turn, Verdict, judge,
@@ -31,7 +31,7 @@ const VIEW: &str = "view Signal parts all lines data shows measure";
 fn projection(rules: Rules) -> Projection {
     let output = |number, first, count, rate| Output {
         number: OutputNumber::try_from(number).unwrap(),
-        universes: RunNumbers { first, count },
+        universes: UniverseSet::run(first, count),
         rate,
     };
     let show = Show {

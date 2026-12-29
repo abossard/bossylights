@@ -6,11 +6,11 @@ use engine_core::{
     FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews, Light, Limits,
     MAX_LIGHTS, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output,
     OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority, PriorityLevel,
-    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, Run, RunNumbers,
-    RunningLed, SavedTiming, Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup,
-    StackTiming, Status, StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel,
-    When,
+    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed, SavedTiming,
+    Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
+    StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
 };
+use engine_core::{Along, ChannelRun, Corner, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
@@ -50,6 +50,11 @@ fn values() -> String {
         ("TempoSource", TempoSource::inline(&config)),
         ("TimeUnit", TimeUnit::inline(&config)),
         ("When", When::inline(&config)),
+        ("Wire", Wire::inline(&config)),
+        ("Split", Split::inline(&config)),
+        ("PixelOrder", PixelOrder::inline(&config)),
+        ("Corner", Corner::inline(&config)),
+        ("Along", Along::inline(&config)),
     ];
     let lines = types.map(|(name, union)| {
         let values: Vec<String> = (union.split(" | "))
@@ -125,7 +130,6 @@ fn typescript_types_match_the_rust_types() {
             Request::decl(&config),
             Command::decl(&config),
             ChannelNumbers::decl(&config),
-            RunNumbers::decl(&config),
             OutputNumber::decl(&config),
             OutputKind::decl(&config),
             Adapter::decl(&config),
@@ -190,7 +194,6 @@ fn typescript_types_match_the_rust_types() {
             MixRules::decl(&config),
             OtherEnd::decl(&config),
             Output::decl(&config),
-            Run::decl(&config),
             Status::decl(&config),
             Counters::decl(&config),
             Library::decl(&config),
@@ -229,6 +232,15 @@ fn typescript_types_match_the_rust_types() {
             Target::decl(&config),
             Patched::decl(&config),
             Pixels::decl(&config),
+            Panel::decl(&config),
+            PixelOrder::decl(&config),
+            Wiring::decl(&config),
+            Corner::decl(&config),
+            Wire::decl(&config),
+            Along::decl(&config),
+            Split::decl(&config),
+            ChannelRun::decl(&config),
+            HeldGroup::decl(&config),
             Layout::decl(&config),
             FixtureOptions::decl(&config),
             Home::decl(&config),

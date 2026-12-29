@@ -9,7 +9,7 @@ use engine_core::{
     SavedCue, Setting, StoredLayout, TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
-use rig::{Patch, Whole};
+use rig::Patch;
 use serde_json::Value;
 use std::num::NonZeroU8;
 use std::path::Path;
@@ -88,18 +88,12 @@ fn changed_library() -> Vec<Fixture> {
 }
 
 fn empty() -> Patch {
-    // no output here: what an output sends is never asked
-    let whole = Whole(|_| std::num::NonZeroU16::MIN);
-    Patch::new(Universes::new(2).unwrap(), Lights::new(64).unwrap(), whole)
+    Patch::new(Universes::new(2).unwrap(), Lights::new(64).unwrap())
 }
 
 #[test]
 fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
-    let empty = Patch::new(
-        Universes::new(18).unwrap(),
-        Lights::MOST,
-        Whole(|_| std::num::NonZeroU16::MIN),
-    );
+    let empty = Patch::new(Universes::new(18).unwrap(), Lights::MOST);
     let patch = empty
         .update(
             PatchCommand::PatchStrip {
@@ -283,8 +277,9 @@ fn named_beams_keep_their_targets_when_moved_or_reopened() {
     let moved = saved
         .update(
             PatchCommand::Move {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 at: at(2, 30),
+                in_line: false,
             },
             &[],
         )
@@ -453,7 +448,9 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
                 lib(par("PAR 1", 1)),
                 lib(par("PAR 2", 4)),
                 lib(par("PAR 3", 7)),
-                lib(PatchCommand::Unpatch { fixture: 1 }),
+                lib(PatchCommand::Unpatch {
+                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                }),
             ],
         ),
         (
@@ -461,7 +458,9 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
             vec![
                 lib(par("PAR 1", 1)),
                 lib(par("PAR 2", 4)),
-                lib(PatchCommand::Unpatch { fixture: 1 }),
+                lib(PatchCommand::Unpatch {
+                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                }),
                 lib(bar()),
             ],
         ),
@@ -667,14 +666,15 @@ fn a_change_of_one_fixture_is_one_line_of_the_file() {
         (
             "move",
             PatchCommand::Move {
-                fixture: 2,
+                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
                 at: at(1, 100),
+                in_line: false,
             },
         ),
         (
             "rename",
             PatchCommand::Rename {
-                fixture: 2,
+                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
                 name: text("Back"),
             },
         ),
@@ -747,7 +747,7 @@ fn a_patch_kept_in_its_file_refuses_the_command_that_would_take_the_file_over_th
     // the file at the most, with the PAR named "PAR 1"
     let full = par_with_a_longer_name(most - short).kept_in(show_file::LIMIT);
     let rename = |name: &str| PatchCommand::Rename {
-        fixture: 1,
+        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
         name: text(name),
     };
     let refused = Err(Refusal::ShowFileFull {
@@ -760,7 +760,13 @@ fn a_patch_kept_in_its_file_refuses_the_command_that_would_take_the_file_over_th
         ("renamed one byte shorter", rename("PAR"), Ok(most - 2)),
         ("a group more", group("front", &[f(1)]), refused),
         ("a fixture more", par("PAR 2", 4), refused),
-        ("unpatched", PatchCommand::Unpatch { fixture: 1 }, Ok(none)),
+        (
+            "unpatched",
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+            },
+            Ok(none),
+        ),
     ];
     for (case, command, bytes) in cases {
         let after = full.update(command, &library());
@@ -1073,7 +1079,7 @@ fn a_home_value_does_not_turn_a_laser_on_after_a_change_of_type() {
         let saved = show_of(&head(before));
         let (patch, _) = opened_with(&saved, &[]).unwrap();
         let command = PatchCommand::ChangeType {
-            fixture: 1,
+            fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
             maker: text("Shehds"),
             model: text("LED Spot 100W"),
             mode: text("14 Channel"),
@@ -1137,9 +1143,10 @@ const RED: Light = Light {
 
 /// The file is of the build of 2026-12-28. It has each key that names a cue stack or an FX: the
 /// names of the code change, and the keys and the bytes of a show stay. The settings `look` and
-/// `stack` are names that the script of an operator has: they are no key of the desk.
+/// `stack` are names that the script of an operator has: they are no key of the desk. Only the
+/// universes of an output have a new form: a list.
 #[test]
-fn an_old_show_that_is_saved_again_is_equal_byte_for_byte() {
+fn an_old_show_that_is_saved_again_has_a_list_of_universes_and_each_other_byte() {
     let old = include_str!("old_show.bossylights");
     let shown = show_file::read_with_masters(old, &empty(), &[]).unwrap();
     let again = show_file::write_with_masters(
@@ -1149,7 +1156,9 @@ fn an_old_show_that_is_saved_again_is_equal_byte_for_byte() {
         &shown.group_masters,
         &shown.songs,
     );
-    assert_eq!(again.as_deref(), Some(old));
+    let (run, list) = (r#""universes":{"first":1,"count":1}"#, r#""universes":[1]"#);
+    assert_eq!(old.matches(run).count(), 1);
+    assert_eq!(again, Some(old.replace(run, list)));
 }
 
 #[test]
@@ -1269,7 +1278,7 @@ fn a_cue_the_patch_refuses_is_not_read() {
 /// line fits in the file, and the cue stacks keep their room. B2: the patch may still edit to its limit.
 #[test]
 fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
-    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, RunNumbers};
+    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, UniverseSet};
     let longest = |id| show_file::SavedOutput {
         id: OutputNumber::try_from(id).unwrap(),
         kind: OutputKind::Ddp {
@@ -1277,10 +1286,7 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
             color: Color::Rgbw,
         },
         rate: Rate::FortyFour,
-        universes: RunNumbers {
-            first: 64,
-            count: 64,
-        },
+        universes: UniverseSet::run(64, 64),
     };
     let most = show_file::MOST_BYTES - show_file::CUES_ROOM - show_file::OUTPUTS_ROOM;
     assert_eq!(show_file::LIMIT.most, most, "reserved output room");
@@ -1309,7 +1315,7 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
     ] {
         let result = below.update(
             PatchCommand::Rename {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 name: text(name),
             },
             &[],
@@ -1329,7 +1335,7 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
 
 #[test]
 fn a_file_one_byte_over_the_most_is_not_read() {
-    use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};
+    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
     let most = show_file::MOST_BYTES;
     let too_big = Err(Unopened::TooBig {
         most: u32::try_from(most).unwrap(),
@@ -1341,7 +1347,7 @@ fn a_file_one_byte_over_the_most_is_not_read() {
             color: Color::Rgbw,
         },
         rate: Rate::Sixty,
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
     };
     // (case, the outputs of the file)
     for (case, outputs) in [("no output", vec![]), ("two outputs", vec![ddp(1), ddp(2)])] {
@@ -1772,16 +1778,16 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
 /// broken entry breaks the file at its line.
 #[test]
 fn a_file_keeps_its_outputs_each_number_once() {
-    use engine_core::{Color, OutputKind, OutputNumber, Rate, RunNumbers};
+    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
     use show_file::SavedOutput;
 
-    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
-    let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":2,"count":1}}"#;
+    let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":[1]}"#;
+    let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[2]}"#;
     let saved = |id, kind, rate, first| SavedOutput {
         id: OutputNumber::try_from(id).unwrap(),
         kind,
         rate,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
     };
     let both = vec![
         saved(
@@ -1816,16 +1822,12 @@ fn a_file_keeps_its_outputs_each_number_once() {
         ("R3 DDP and DMX USB Pro", vec![ddp, pro], Ok(both.clone())),
         (
             "R4 number 0",
-            vec![
-                r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#,
-            ],
+            vec![r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
             broken(first),
         ),
         (
             "R4 number 17",
-            vec![
-                r#"{"id":17,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1}}"#,
-            ],
+            vec![r#"{"id":17,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
             broken(first),
         ),
         // serde names a check of the whole list just after the entry after the second one
@@ -1836,28 +1838,24 @@ fn a_file_keeps_its_outputs_each_number_once() {
         ),
         (
             "R6 an unknown kind",
-            vec![r#"{"id":1,"kind":{"Laser":{}},"rate":"44","universes":{"first":1,"count":1}}"#],
+            vec![r#"{"id":1,"kind":{"Laser":{}},"rate":"44","universes":[1]}"#],
             broken(first),
         ),
         (
             "R7 an unknown key",
             vec![
-                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":{"first":1,"count":1},"route":[]}"#,
+                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1],"route":[]}"#,
             ],
             broken(first),
         ),
         (
             "R8 a rate of 50",
-            vec![
-                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"50","universes":{"first":1,"count":1}}"#,
-            ],
+            vec![r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"50","universes":[1]}"#],
             broken(first),
         ),
         (
             "R9 no rate",
-            vec![
-                r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"universes":{"first":1,"count":1}}"#,
-            ],
+            vec![r#"{"id":1,"kind":{"DmxUsbPro":{"adapter":1}},"universes":[1]}"#],
             broken(first),
         ),
     ];

@@ -2,17 +2,12 @@
 
 use cue_stacks::{CueMove, Plan, Show, WORK_LIMIT, play_work};
 use engine_core::*;
-use rig::{Patch, Whole};
-use std::num::NonZeroU16;
+use rig::Patch;
 use std::sync::Arc;
 use std::time::Duration;
 
 fn empty() -> Patch {
-    Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(32).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    )
+    Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap())
 }
 
 fn patch() -> Patch {
@@ -195,11 +190,7 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
 fn strips(universes: u16, pixels: u16) -> Patch {
     let lights = Lights::new(universes * pixels).unwrap();
     (1..=universes).fold(
-        Patch::new(
-            Universes::new(universes).unwrap(),
-            lights,
-            Whole(|_| NonZeroU16::MIN),
-        ),
+        Patch::new(Universes::new(universes).unwrap(), lights),
         |patch, universe| {
             patch
                 .update(
@@ -508,42 +499,38 @@ fn at_press(field: Field, word: u16) -> u16 {
 fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     let fixture = fixture_library::parse("mover.qxf", MOVER).unwrap();
     let text = |name| Text::new(name).unwrap();
-    let patch = Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(8).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    )
-    .update(
-        PatchCommand::Patch {
-            name: text("mover"),
-            maker: text("Desk"),
-            model: text("Mover"),
-            mode: text("16 bit"),
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
+    let patch = Patch::new(Universes::new(1).unwrap(), Lights::new(8).unwrap())
+        .update(
+            PatchCommand::Patch {
+                name: text("mover"),
+                maker: text("Desk"),
+                model: text("Mover"),
+                mode: text("16 bit"),
+                at: ChannelNumbers {
+                    universe: 1,
+                    address: 1,
+                },
             },
-        },
-        core::slice::from_ref(&fixture),
-    )
-    .unwrap()
-    .0
-    .unwrap()
-    .update(
-        PatchCommand::PatchStrip {
-            name: text("strip"),
-            pixels: Pixels::try_from(4).unwrap(),
-            color: Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 11,
+            core::slice::from_ref(&fixture),
+        )
+        .unwrap()
+        .0
+        .unwrap()
+        .update(
+            PatchCommand::PatchStrip {
+                name: text("strip"),
+                pixels: Pixels::try_from(4).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address: 11,
+                },
             },
-        },
-        &[],
-    )
-    .unwrap()
-    .0
-    .unwrap();
+            &[],
+        )
+        .unwrap()
+        .0
+        .unwrap();
     // light 1 is the mover, lights 2 to 5 are the pixels
     let mover = |position: Option<(u16, u16)>| CueEntry {
         light: 1,

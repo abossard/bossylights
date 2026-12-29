@@ -45,7 +45,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     let set = |first| Command::SetOutput {
         output: OutputNumber::try_from(1).unwrap(),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     let hold = |universe, value| Command::SetChannel {

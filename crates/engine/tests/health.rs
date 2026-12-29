@@ -8,7 +8,7 @@ mod test_waits;
 use engine::*;
 use engine_core::health::HealthSample;
 use engine_core::{
-    ChannelNumbers, Command, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes,
+    ChannelNumbers, Command, Outcome, OutputNumber, Rate, Status, UniverseSet, Universes,
 };
 use outputs::Device;
 use std::sync::Arc;
@@ -131,7 +131,7 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
     let set_output = |rate| Command::SetOutput {
         output: 1.try_into().unwrap(),
         kind: engine_core::TEST_KIND,
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate,
     };
     for (reconfigure, generation, outages) in [(true, 2, 0), (false, 1, 1)] {
@@ -182,7 +182,7 @@ fn the_send_to_frame_time_runs_from_a_send_to_the_wake_that_hands_its_frame() {
         .send(Command::SetOutput {
             output: 1.try_into().unwrap(),
             kind: engine_core::TEST_KIND,
-            universes: RunNumbers { first: 1, count: 1 },
+            universes: UniverseSet::run(1, 1),
             rate: None,
         })
         .unwrap();
@@ -210,7 +210,7 @@ fn a_new_route_starts_a_new_generation_of_the_health_of_its_output() {
     let set = |first| Command::SetOutput {
         output: 1.try_into().unwrap(),
         kind: engine_core::TEST_KIND,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     };
     desk.sender.send(set(1)).unwrap();
@@ -271,9 +271,7 @@ fn scorecard_stamps_the_admission_and_the_device_handoff() {
         calls: 0,
     };
     let output = OutputNumber::try_from(1).unwrap();
-    let run = RunNumbers { first: 1, count: 1 }
-        .check(Universes::ONE)
-        .unwrap();
+    let run = UniverseSet::run(1, 1).check(Universes::ONE).unwrap();
     let rate = Rate::Sixty;
     let first = timings.now() + Duration::from_secs(1);
     wakes.set_time(first);

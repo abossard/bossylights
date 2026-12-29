@@ -175,7 +175,7 @@ async fn two_pars() -> (Socket, Wire) {
         s,
         json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
+            "universes": [1], "rate": null,
         }}),
     )
     .await;

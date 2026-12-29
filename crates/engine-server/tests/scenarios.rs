@@ -24,8 +24,6 @@ mod fog_and_haze;
 mod front_on_the_wire;
 #[path = "scenarios/wire/hardware_checks.rs"]
 mod hardware_checks;
-#[path = "scenarios/wire/last_pixel.rs"]
-mod last_pixel;
 #[path = "scenarios/wire/message_size.rs"]
 mod message_size;
 #[path = "scenarios/wire/mover_cue_on_the_wire.rs"]

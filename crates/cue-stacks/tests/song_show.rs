@@ -4,8 +4,7 @@
 
 use cue_stacks::*;
 use engine_core::*;
-use rig::{Patch, Whole};
-use std::num::NonZeroU16;
+use rig::Patch;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,26 +89,22 @@ fn red(hold: Real) -> Cue {
 }
 
 fn patch() -> Patch {
-    Patch::new(
-        Universes::new(1).unwrap(),
-        Lights::new(32).unwrap(),
-        Whole(|_| NonZeroU16::MIN),
-    )
-    .update(
-        PatchCommand::PatchStrip {
-            name: Text::new("strip").unwrap(),
-            pixels: Pixels::try_from(3).unwrap(),
-            color: Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
+    Patch::new(Universes::new(1).unwrap(), Lights::new(32).unwrap())
+        .update(
+            PatchCommand::PatchStrip {
+                name: Text::new("strip").unwrap(),
+                pixels: Pixels::try_from(3).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address: 1,
+                },
             },
-        },
-        &[],
-    )
-    .unwrap()
-    .0
-    .unwrap()
+            &[],
+        )
+        .unwrap()
+        .0
+        .unwrap()
 }
 
 /// [`patch`] with the group Heads, which has the strip, and the colour palette Red.

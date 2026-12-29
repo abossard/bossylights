@@ -40,7 +40,7 @@ async fn receiver() -> (UdpSocket, Value) {
     let add = json!({"Send": {"command": {"SetOutput": {
         "output": 1,
         "kind": {"Ddp": {"address": address, "color": "Rgb"}},
-        "universes": {"first": 1, "count": 1},
+        "universes": [1],
         "rate": null,
     }}}});
     (udp, add)
@@ -262,21 +262,21 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             refused(json!("NotACommand")),
         ),
         (
-            output(here.clone(), json!({"first": 2, "count": 2}), json!(null)),
+            output(here.clone(), json!([2, 3]), json!(null)),
             refused(json!({"NoSuchUniverse": {"universes": 2}})),
         ),
         (
-            output(here.clone(), json!({"first": 1, "count": 1}), json!("50")),
+            output(here.clone(), json!([1]), json!("50")),
             refused(json!("NotACommand")),
         ),
         (
-            output(json!("Mock"), json!({"first": 1, "count": 1}), json!(null)),
+            output(json!("Mock"), json!([1]), json!(null)),
             refused(json!("NotACommand")),
         ),
         (
             output(
                 json!({"Ddp": {"address": "wled.local:4048", "color": "Rgb"}}),
-                json!({"first": 1, "count": 1}),
+                json!([1]),
                 json!(null),
             ),
             refused(json!("NotACommand")),
@@ -284,7 +284,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         (
             output(
                 json!({"Ddp": {"address": "127.0.0.1:0", "color": "Rgb"}}),
-                json!({"first": 1, "count": 1}),
+                json!([1]),
                 json!(null),
             ),
             refused(json!({"CannotOpen": {"why": {"Device": {"with": null}}}})),
@@ -292,7 +292,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         (
             output(
                 json!({"DmxUsbPro": {"adapter": 1}}),
-                json!({"first": 1, "count": 2}),
+                json!([1, 2]),
                 json!(null),
             ),
             refused(json!({"TooManyUniverses": {"most": 1}})),
@@ -300,7 +300,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         (
             output(
                 json!({"DmxUsbPro": {"adapter": 0}}),
-                json!({"first": 1, "count": 1}),
+                json!([1]),
                 json!(null),
             ),
             refused(json!("NotACommand")),
@@ -353,7 +353,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         ),
         (
             json!({"Send": {"command": {"SetOutput": {
-                "output": 2, "kind": here.clone(), "universes": {"first": 1, "count": 1}, "Rate": "30",
+                "output": 2, "kind": here.clone(), "universes": [1], "Rate": "30",
             }}}}),
             refused(json!("NotACommand")),
         ),
@@ -368,7 +368,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         (
             output(
                 json!({"Ddp": {"address": address, "color": "Rgb", "colour": "Rgbw"}}),
-                json!({"first": 1, "count": 1}),
+                json!([1]),
                 json!(null),
             ),
             refused(json!("NotACommand")),
@@ -376,7 +376,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         (
             output(
                 json!({"DmxUsbPro": {"adapter": 1, "adaptor": 2}}),
-                json!({"first": 1, "count": 1}),
+                json!([1]),
                 json!(null),
             ),
             refused(json!("NotACommand")),
@@ -487,7 +487,7 @@ async fn a_press_behind_a_pending_open_on_its_connection_reaches_the_output_at_o
 
     let (_second_udp, mut second) = receiver().await;
     second["Send"]["command"]["SetOutput"]["output"] = json!(2);
-    second["Send"]["command"]["SetOutput"]["universes"]["first"] = json!(2);
+    second["Send"]["command"]["SetOutput"]["universes"] = json!([2]);
     send(&mut desk, &second).await;
     opened.await.unwrap();
     send(&mut desk, &set(1, 1, 123)).await;
@@ -558,7 +558,7 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     let mut b = open(address).await;
     let adapter = json!({"SetOutput": {
         "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-        "universes": {"first": 1, "count": 1}, "rate": null,
+        "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut b, adapter).await, "Accepted");
     block_in_place(|| wakes.hold()).unwrap();

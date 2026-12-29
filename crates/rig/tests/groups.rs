@@ -92,6 +92,7 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Send(command) => format!("{command:?}"),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
         PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
+        PatchEffect::GroupValue(of) => format!("group {} {:?}", of.group.as_str(), of.value),
         PatchEffect::Release {
             property, runs: of, ..
         } => runs(format!("release {}", lower(*property)), of),
@@ -193,19 +194,25 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         // unpatching a fixture takes it, and each of its lights, out of every group
         (
             with(&[front, back]),
-            PatchCommand::Unpatch { fixture: 1 },
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+            },
             Ok(&["fields", "gone 0+1"]),
             &["front: F3 F2", "back: L6 L5"],
         ),
         (
             with(&[front, back]),
-            PatchCommand::Unpatch { fixture: 4 },
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[4]).unwrap(),
+            },
             Ok(&["fields", "gone 3+9"]),
             &["front: F3 F1 F2", "back: F1"],
         ),
         (
             with(&[set("bar", &[l(5)])]),
-            PatchCommand::Unpatch { fixture: 4 },
+            PatchCommand::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[4]).unwrap(),
+            },
             Ok(&["fields", "gone 3+9"]),
             &["bar:"],
         ),
@@ -213,11 +220,12 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Move {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 at: ChannelNumbers {
                     universe: 1,
                     address: 100,
                 },
+                in_line: false,
             },
             Ok(&["fields"]),
             &["front: F3 F1 F2", "back: L6 L5 F1"],
@@ -225,7 +233,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[front, back]),
             PatchCommand::Rename {
-                fixture: 3,
+                fixtures: engine_core::Fixtures::new(&[3]).unwrap(),
                 name: text("PAR 9"),
             },
             Ok(&[]),
@@ -282,7 +290,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (
             with(&[set("empty", &[])]),
             red("empty"),
-            Err(Refusal::EmptyGroup),
+            Ok(&["group empty Colour(Rgb { red: 65535, green: 0, blue: 0 })"]),
             &["empty:"],
         ),
         (
@@ -291,20 +299,21 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             Err(Refusal::NoSuchGroup),
             &["front: F3 F1 F2"],
         ),
-        // a group that lost its last member is still there, and grabs nothing
+        // a group that lost its last member is still there, and the value is for the group
         (
-            with(&[set("one", &[f(2)]), PatchCommand::Unpatch { fixture: 2 }]),
+            with(&[
+                set("one", &[f(2)]),
+                PatchCommand::Unpatch {
+                    fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                },
+            ]),
             red("one"),
-            Err(Refusal::EmptyGroup),
+            Ok(&["group one Colour(Rgb { red: 65535, green: 0, blue: 0 })"]),
             &["one:"],
         ),
     ];
     for (before, command, expected, after) in cases {
-        let empty = Patch::new(
-            Universes::new(2).unwrap(),
-            Lights::new(64).unwrap(),
-            common::whole(),
-        );
+        let empty = Patch::new(Universes::new(2).unwrap(), Lights::new(64).unwrap());
         let patch = before.iter().fold(empty, |patch, command| {
             let (new, _) = patch.update(*command, &library).unwrap();
             new.unwrap_or(patch)

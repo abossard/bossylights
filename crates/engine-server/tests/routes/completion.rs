@@ -16,7 +16,7 @@ fn a_press_already_due_on_the_old_run_reaches_the_wire_before_reroute_acceptance
         let set = |first| Command::SetOutput {
             output: output(1),
             kind,
-            universes: RunNumbers { first, count: 1 },
+            universes: UniverseSet::run(first, 1),
             rate: Some(Rate::Sixty),
         };
         hold(&mut sender, 0, 11);
@@ -81,7 +81,7 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     let set = |first| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     hold(&mut sender, 0, 11);
@@ -101,7 +101,7 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
             wakes.wake_at(at).unwrap();
             let snapshot = engine.latest();
             if let Some(out) = snapshot.output(output(1))
-                && out.universes.first() == first
+                && out.universes.iter().next().unwrap() == first
                 && out.counters.failed == failed
             {
                 let mut health = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
@@ -138,7 +138,7 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
     let set = |first| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     hold(&mut sender, 0, 11);

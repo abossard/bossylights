@@ -10,7 +10,7 @@ mod test_waits;
 use engine::*;
 use engine_core::Press::{self, Flash, Hybrid, Toggle};
 use engine_core::{BlackoutHold, Pixels};
-use engine_core::{ChannelNumbers, Color, Command, RunNumbers, Text, Universes};
+use engine_core::{ChannelNumbers, Color, Command, Text, UniverseSet, Universes};
 use std::time::Duration;
 
 /// A strip of three pixels at 1, each channel held at 200: all nine follow Blackout.
@@ -441,7 +441,7 @@ fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press(
     let [old, new] = [first, second].map(|output| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first: 2, count: 1 },
+        universes: UniverseSet::run(2, 1),
         rate: None,
     });
     let channel = ChannelNumbers {

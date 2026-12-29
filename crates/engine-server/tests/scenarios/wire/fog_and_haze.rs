@@ -55,7 +55,7 @@ async fn a_brightness_never_moves_fog_or_haze() {
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let patch = |maker: &str, model: &str, mode: &str, address: u16| {

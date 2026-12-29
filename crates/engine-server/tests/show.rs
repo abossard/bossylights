@@ -247,7 +247,7 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
         );
     }
     // a hole: fixtures 1 and 3 on lights 1 and 3
-    let unpatch = json!({"Unpatch": {"fixture": 2}});
+    let unpatch = json!({"Unpatch": {"fixtures": [2]}});
     assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
     let front = json!({"SetGroup": {"name": "front", "members": [
         {"Fixture": {"fixture": 3}}, {"Fixture": {"fixture": 1}},
@@ -276,7 +276,7 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let group = json!({"Group": {"group": "front"}});
@@ -344,8 +344,8 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
             .collect();
         Some(json!({"SetGroup": {"name": "front", "members": members}}))
     };
-    let move_1 = json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 100}}});
-    let rename_1 = json!({"Rename": {"fixture": 1, "name": "Left"}});
+    let move_1 = json!({"Move": {"fixtures": [1], "at": {"universe": 1, "address": 100}}});
+    let rename_1 = json!({"Rename": {"fixtures": [1], "name": "Left"}});
     let lock = |on: bool| Some(json!({"LockExecute": {"on": on}}));
     let row = [(1, -1200, 0, false), (2, 0, 0, false), (3, 1200, 0, false)];
     let own = [(1, 1500, 0, true), row[1], row[2]];
@@ -391,7 +391,7 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
         ("no Lock", lock(false), true, &four),
         (
             "the fixture goes",
-            Some(json!({"Unpatch": {"fixture": 1}})),
+            Some(json!({"Unpatch": {"fixtures": [1]}})),
             true,
             &without,
         ),
@@ -433,7 +433,7 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
     );
 
     // The new fixture at the old address gets the old number, and not the old place.
-    let unpatch = json!({"Unpatch": {"fixture": 1}});
+    let unpatch = json!({"Unpatch": {"fixtures": [1]}});
     assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
     assert_eq!(
         patch_once_read(&mut socket, par("New", 100)).await,
@@ -957,7 +957,7 @@ async fn the_form_of_a_bar_follows_its_fixture_and_a_new_fixture_starts_with_the
     patch_once_read(&mut socket, bar.clone()).await;
     let mode = |mode: &str| {
         json!({"ChangeType": {
-            "fixture": 1, "maker": "American DJ", "model": "Mega Bar RGBA", "mode": mode,
+            "fixtures": [1], "maker": "American DJ", "model": "Mega Bar RGBA", "mode": mode,
         }})
     };
     let shape =
@@ -980,20 +980,24 @@ async fn the_form_of_a_bar_follows_its_fixture_and_a_new_fixture_starts_with_the
         4,
     );
     let undo = || json!("Undo");
-    let to = json!({"Move": {"fixture": 1, "at": {"universe": 1, "address": 101}}});
+    let to = json!({"Move": {"fixtures": [1], "at": {"universe": 1, "address": 101}}});
     let events = [
         ("a length", shape(json!({"Length": 2000})), &long),
         ("from the right", shape(json!({"Start": "Right"})), &own),
         (
             "a new name",
-            json!({"Rename": {"fixture": 1, "name": "Long bar"}}),
+            json!({"Rename": {"fixtures": [1], "name": "Long bar"}}),
             &own,
         ),
         ("a new address", to, &own),
         ("fewer heads", mode("18 Channel"), &half),
         ("no pixels", mode("4 Channel"), &json!([])),
         ("the old type", mode("34 Channel"), &own),
-        ("no fixture", json!({"Unpatch": {"fixture": 1}}), &json!([])),
+        (
+            "no fixture",
+            json!({"Unpatch": {"fixtures": [1]}}),
+            &json!([]),
+        ),
         ("a new fixture with its number", bar, &general),
         ("Undo of the new fixture", undo(), &json!([])),
         ("Undo of Remove", undo(), &own),
@@ -1541,7 +1545,7 @@ async fn each_start_place_of_300_fixtures_is_inside_the_room() {
 async fn full_white(socket: &mut Socket, udp: &UdpSocket, bytes: &[u8]) {
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(socket, set).await, json!("Accepted"));
     let fixture = json!({"Fixture": {"fixture": 1}});
@@ -1973,7 +1977,7 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
     let to = old.local_addr().unwrap().to_string();
     let set = json!({"SetOutput": {
         "output": 1, "kind": {"Ddp": {"address": to, "color": "Rgb"}},
-        "universes": {"first": 1, "count": 1}, "rate": null,
+        "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     stop(&mut socket, &mut first).await;
@@ -2066,7 +2070,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     let (mut second, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     assert_show(&mut socket, &json!("Kept")).await;
-    let rename = |name: &str| json!({"Rename": {"fixture": 1, "name": name}});
+    let rename = |name: &str| json!({"Rename": {"fixtures": [1], "name": name}});
     let full = json!({"Refused": {"reason": {"ShowFileFull": {"most": most}}}});
     assert_eq!(command(&mut socket, rename("PAR 12")).await, full);
     assert_eq!(
@@ -2095,7 +2099,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
         json!({"SaveFailed": {"why": "ChooseFile"}})
     );
     assert_eq!(
-        command(&mut socket, json!({"Unpatch": {"fixture": 1}})).await,
+        command(&mut socket, json!({"Unpatch": {"fixtures": [1]}})).await,
         json!("Accepted")
     );
     assert_eq!(
@@ -2228,7 +2232,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
             address: udp.local_addr().unwrap().to_string().parse().unwrap(),
             color: engine_core::Color::Rgb,
         };
-        let run = engine_core::RunNumbers { first: 1, count: 1 }
+        let run = engine_core::UniverseSet::run(1, 1)
             .check(engine_core::Universes::ONE)
             .unwrap();
         sender
@@ -2315,7 +2319,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     // refused edits and a press: none of them saves cue stack 2
     let refused = [
         (
-            json!({"Unpatch": {"fixture": 2}}),
+            json!({"Unpatch": {"fixtures": [2]}}),
             json!({"Refused": {"reason": "NotPatched"}}),
         ),
         (
@@ -2566,8 +2570,8 @@ fn a_show_opens_whole_or_not_at_all() {
             "a strip no output streams",
             Holds::AcrossTwoUniverses,
             Room::Plenty,
-            left(Refusal::NotStreamed { first: 1, last: 2 }),
-            0,
+            ShowFile::Kept,
+            1,
             0,
             unset,
         ),
@@ -3214,7 +3218,7 @@ async fn a_show_saved_as_opens_from_the_locator_and_lights_up() {
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
     let set = json!({"SetOutput": {
-        "output": 1, "kind": ddp, "universes": {"first": 1, "count": 1}, "rate": null,
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, set).await, json!("Accepted"));
     let par = json!({"Fixture": {"fixture": 1}});

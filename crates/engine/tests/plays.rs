@@ -12,8 +12,8 @@ use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
     Kind, LONG_PRESS, Member, MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
-    PlayId, Press, Property, Rate, Refusal, RunNumbers, SelectedGrid, Setting, SongScope,
-    StackTiming, Target, Text, TimeUnit, Transport, Universes, Value, When,
+    PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongScope, StackTiming, Target,
+    Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
 use std::time::Duration;
@@ -233,10 +233,7 @@ fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
     let (engine, mut sender, wakes) =
         Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
-    let run = RunNumbers {
-        first: 1,
-        count: 25,
-    };
+    let run = UniverseSet::run(1, 25);
     mock::attach(&mut sender, universes, 1, run, Rate::Sixty);
     let name = Text::new("wall").unwrap();
     let after = 3 * pixels;

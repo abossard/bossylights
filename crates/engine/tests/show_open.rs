@@ -17,7 +17,7 @@ use cue_stacks::{Show, SongMaps};
 use engine::{Begun, DoctorWaits, Engine, Event, Replacement, Sender, Unsent, Wakes};
 use engine_core::{
     ChannelNumbers, Color, Command, Member, MemberList, Members, Outcome, OutputKind, OutputNumber,
-    PatchCommand, Pixels, Press, RecordOption, Refusal, RunNumbers, Target, Text, Universes,
+    PatchCommand, Pixels, Press, RecordOption, Refusal, Target, Text, UniverseSet, Universes,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -47,7 +47,7 @@ fn set_output(output: OutputNumber, kind: OutputKind, first: u16, count: u16) ->
     Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count },
+        universes: UniverseSet::run(first, count),
         rate: None,
     }
 }
@@ -101,7 +101,17 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
     sender.send(set_output(first, kind, 1, 1)).unwrap();
     engine.latest();
     wakes.wake().unwrap();
-    assert_eq!(engine.latest().output(first).unwrap().universes.first(), 1);
+    assert_eq!(
+        engine
+            .latest()
+            .output(first)
+            .unwrap()
+            .universes
+            .iter()
+            .next()
+            .unwrap(),
+        1
+    );
     wakes.written().unwrap();
 
     open_matrix_in_red(&mut sender, second, kind);
@@ -109,7 +119,16 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
     let frame = engine.latest();
     assert_eq!(frame.applied(), sender.sent());
     assert!(frame.output(first).is_none());
-    assert_eq!(frame.output(second).unwrap().universes.first(), 2);
+    assert_eq!(
+        frame
+            .output(second)
+            .unwrap()
+            .universes
+            .iter()
+            .next()
+            .unwrap(),
+        2
+    );
     assert_eq!(frame.sent(2, 1), 255);
     assert!(
         wakes
@@ -159,7 +178,7 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
     let (mut engine, mut sender, wakes, _) = desk();
     let output = OutputNumber::try_from(1).unwrap();
     open_matrix_in_red(&mut sender, output, kind);
-    assert_eq!(sender.check_show(&[], &sender.patch()), Err(Refusal::Stale));
+    assert_eq!(sender.check_show(&[]), Err(Refusal::Stale));
     sender.send(Command::Record).unwrap();
     sender.send(Command::ReleaseAll).unwrap();
     sender
@@ -552,7 +571,7 @@ fn a_refused_move_can_retry_with_a_longer_run_on_the_same_receiver() {
     let frame = engine.latest();
     assert!(frame.output(first).is_none());
     let run = frame.output(second).unwrap().universes;
-    assert_eq!((run.first(), run.count()), (2, 2));
+    assert_eq!(run, engine_core::UniverseSet::run(2, 2));
     wakes.written().unwrap();
     let bytes = engine.sends().last(kind).unwrap();
     assert_eq!(bytes.len(), 1024);

@@ -69,7 +69,7 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
 
     let set = |first| {
         json!({"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": first, "count": 1}, "rate": "60"
+            "output": 1, "kind": kind, "universes": [first], "rate": "60"
         }})
     };
     let press = |universe, value| {
@@ -131,8 +131,8 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     assert_eq!(common::answer(&mut waiter).await, "Accepted");
     common::send(&mut writer, &json!("Stop")).await;
 
-    let state_run = &pending["state"]["outputs"][0]["universes"]["first"];
-    let project_run = &pending["project"]["outputs"][0]["Kind"]["universes"]["first"];
+    let state_run = &pending["state"]["outputs"][0]["universes"][0];
+    let project_run = &pending["project"]["outputs"][0]["Kind"]["universes"][0];
     assert_eq!(
         (state_run, project_run),
         (&json!(1), &json!(1)),

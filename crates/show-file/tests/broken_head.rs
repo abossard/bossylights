@@ -1,8 +1,7 @@
 use cue_stacks::Show;
 use engine_core::{ChannelNumbers, Color, Lights, PatchCommand, Pixels, Text, Universes, Unopened};
-use rig::{Patch, Whole};
+use rig::Patch;
 use serde_json::{Value, json};
-use std::num::NonZeroU16;
 
 // Opening a show must refuse a pinned mode whose head points outside the mode.
 // Source: docs/design/theory.md, owner decision Q18 ("A mode with a broken head is refused").
@@ -25,11 +24,7 @@ fn a_show_whose_head_names_a_channel_past_its_mode_is_refused() {
         ),
     ];
     for (case, pixels, written, broken) in cases {
-        let empty = Patch::new(
-            Universes::ONE,
-            Lights::new(8).unwrap(),
-            Whole(|_| NonZeroU16::MIN),
-        );
+        let empty = Patch::new(Universes::ONE, Lights::new(8).unwrap());
         let patch = empty
             .update(
                 PatchCommand::PatchStrip {

@@ -18,7 +18,7 @@ use engine::Unsent;
 use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
 use engine_core::{
     Adapter, ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, PlayId, Refusal,
-    RunNumbers, Target, Text, Universes,
+    Target, Text, UniverseSet, Universes,
 };
 use engine_core::{GridCell, PLAYS};
 use fixture_library::Fixture;
@@ -130,7 +130,7 @@ impl Front {
             kind: OutputKind::DmxUsbPro {
                 adapter: Adapter::FIRST,
             },
-            universes: RunNumbers { first: 1, count: 1 },
+            universes: UniverseSet::run(1, 1),
             rate: None,
         };
         let Ok(Begun::Opening(opening)) = front.begin(dmx) else {
@@ -246,7 +246,7 @@ type Case = (
 #[test]
 fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
     let rename = || Command::Rename {
-        fixture: 1,
+        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
         name: text("renamed"),
     };
     let record_cue = || Command::Record;
@@ -258,7 +258,7 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
             address: "127.0.0.1:4048".parse().unwrap(),
             color: Color::Rgb,
         },
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate: None,
     };
     let cases: [Case; 11] = [
@@ -283,11 +283,12 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
         (
             "a move over new cue stacks",
             |_| Command::Move {
-                fixture: 1,
+                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
                 at: ChannelNumbers {
                     universe: 1,
                     address: 4,
                 },
+                in_line: false,
             },
             Before::Admitted(record_cue),
             &[Refusal::Stale],
@@ -521,7 +522,7 @@ impl Served {
             kind: OutputKind::DmxUsbPro {
                 adapter: Adapter::FIRST,
             },
-            universes: RunNumbers { first: 1, count: 1 },
+            universes: UniverseSet::run(1, 1),
             rate: None,
         };
         let Ok(Begun::Opening(opening)) = sender.begin(dmx, &library) else {
@@ -674,7 +675,7 @@ async fn the_first_picture_after_admission_shows_the_patch_and_the_hold() {
 
     // Move the UV wash from 1/27 to 1/100, then hold its intensity there.
     let change = |command: Value| json!({"Send": {"command": command}});
-    let edit = json!({"Move": {"fixture": 3, "at": {"universe": 1, "address": 100}}});
+    let edit = json!({"Move": {"fixtures": [3], "at": {"universe": 1, "address": 100}}});
     let moved = admitted(&mut desk, change(edit), "Accepted").await;
     assert_eq!(moved["patch"][2]["address"], 100);
     assert_eq!(moved["lights"], json!([]));

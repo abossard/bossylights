@@ -3,12 +3,12 @@
 #![allow(dead_code, reason = "each test file uses its own part")]
 
 use engine_core::{
-    Channel, ChannelNumbers, Color, Field, FixtureOptions, Levels, Light, LightNumber, Lights,
-    MAX_LIGHTS, OutputKind, Universes,
+    Channel, ChannelNumbers, Field, FixtureOptions, Levels, Light, LightNumber, Lights, MAX_LIGHTS,
+    Universes,
 };
 use fixture_library::{Fixture, Mode, parse};
 use rig::writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
-use rig::{Patch, Placed, Rigged, Whole};
+use rig::{Patch, Placed, Rigged};
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -58,7 +58,7 @@ pub fn mode(file: &str, name: &str) -> Mode {
 
 /// A patch of one universe with one fixture: number 1 in `mode` at 1/1, its first light 1.
 pub fn alone(mode: Mode) -> Patch {
-    Patch::new(Universes::ONE, Lights::MOST, whole())
+    Patch::new(Universes::ONE, Lights::MOST)
         .restore(vec![Placed {
             fixture: NonZeroU16::MIN,
             name: "Alone".into(),
@@ -69,26 +69,11 @@ pub fn alone(mode: Mode) -> Patch {
                 universe: 1,
                 address: 1,
             },
+            wiring: Default::default(),
             first: 1,
             options: FixtureOptions::default(),
         }])
         .unwrap_or_else(|(_, why)| panic!("the fixture does not fit: {why:?}"))
-}
-
-/// What outputs send, as `outputs` says: DDP whole pixels, a DMX USB Pro every channel.
-pub const fn whole() -> Whole {
-    Whole(|kind| {
-        let channels = match kind {
-            OutputKind::Ddp {
-                color: Color::Rgb, ..
-            } => 3,
-            OutputKind::Ddp {
-                color: Color::Rgbw, ..
-            } => 4,
-            OutputKind::DmxUsbPro { .. } => 1,
-        };
-        NonZeroU16::new(channels).unwrap()
-    })
 }
 
 pub fn lights() -> Lights {

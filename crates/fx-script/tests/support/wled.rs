@@ -40,7 +40,7 @@ fn output(port: u16, channels: Channels) -> OutputKind {
 pub fn most(channels: Channels) -> usize {
     let limits = outputs::limits(output(0, channels));
     let row = ACROSS * CELLS * usize::from(limits.whole.get());
-    ACROSS * (limits.channels as usize / row)
+    ACROSS * (usize::from(limits.universes) * engine_core::ADDRESSES / row)
 }
 
 /// The wall at `frame`: each animation is the list of the cells of all its frames.

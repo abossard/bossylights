@@ -3,17 +3,12 @@ use engine_core::{
     CUES, ChannelNumbers, Color, Cue, CueEntry, CueFx, CueValues, FxChange, Lights, PatchCommand,
     Pixels, Refusal, Text, Universes, Unopened,
 };
-use rig::{Patch, Whole};
+use rig::Patch;
 use serde_json::{Value, json};
-use std::num::NonZeroU16;
 
 #[test]
 fn a_show_near_its_compiled_plan_limit_opens() {
-    let empty = Patch::new(
-        Universes::new(18).unwrap(),
-        Lights::MOST,
-        Whole(|_| NonZeroU16::MIN),
-    );
+    let empty = Patch::new(Universes::new(18).unwrap(), Lights::MOST);
     let (patch, _) = empty
         .update(
             PatchCommand::PatchStrip {

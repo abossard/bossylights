@@ -179,7 +179,7 @@ impl Desk {
         let mut socket = connect(address).await;
         let usb = json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
+            "universes": [1], "rate": null,
         }});
         assert_eq!(command(&mut socket, usb).await, json!("Accepted"));
         for (fixture, (maker, model, mode, address)) in fixtures.iter().enumerate() {

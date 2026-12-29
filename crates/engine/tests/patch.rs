@@ -17,7 +17,7 @@ use engine_core::room::{
 use engine_core::{
     ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
     Member, MemberList, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb,
-    RunNumbers, Setting, Target, Text, Universes, Value,
+    Setting, Target, Text, UniverseSet, Universes, Value,
 };
 use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
@@ -103,7 +103,7 @@ fn red(fixture: u16) -> [Command; 2] {
 /// An engine with two universes and a mock output that takes both.
 fn start() -> (Engine, Sender, Arc<Heard>) {
     let (engine, mut sender) = Engine::start(Universes::new(2).unwrap()).unwrap();
-    let run = RunNumbers { first: 1, count: 2 };
+    let run = UniverseSet::run(1, 2);
     let heard = mock::attach(&mut sender, engine.universes(), 1, run, Rate::Sixty);
     heard.two_more_frames();
     (engine, sender, heard)
@@ -126,13 +126,16 @@ fn bytes(heard: &Heard, universe: u16, first: u16) -> [u8; 3] {
 
 #[test]
 fn a_patched_fixture_shows_its_light_and_keeps_it_through_any_change_of_the_patch() {
-    let unpatch = |fixture| Command::Unpatch { fixture };
+    let unpatch = |fixture| Command::Unpatch {
+        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+    };
     let moved = |fixture, universe, address| Command::Move {
-        fixture,
+        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
         at: at(universe, address),
+        in_line: false,
     };
     let rename = Command::Rename {
-        fixture: 2,
+        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
         name: text("PAR 4, now left"),
     };
     // PAR 3 (1) at 1.37 and PAR 4 (2) at 1.50, PAR 4 red by the hand. Then a change, and where PAR 4 is: (change,
@@ -196,7 +199,12 @@ fn a_patch_the_front_refuses_changes_nothing() {
         Err(Refusal::PastTheEnd { channels: 3 })
     );
     assert_eq!(
-        send(&mut sender, Command::Unpatch { fixture: 9 }),
+        send(
+            &mut sender,
+            Command::Unpatch {
+                fixtures: engine_core::Fixtures::new(&[9]).unwrap()
+            }
+        ),
         Err(Refusal::NotPatched)
     );
     assert_eq!(sender.patch(), before);
@@ -314,7 +322,9 @@ fn an_open_takes_patch_and_show_whole_on_a_front_as_it_starts_or_changes_nothing
                 for command in red(1) {
                     assert_eq!(send(&mut sender, command), Ok(None), "{case}");
                 }
-                let unpatch = Command::Unpatch { fixture: 1 };
+                let unpatch = Command::Unpatch {
+                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                };
                 assert_eq!(send(&mut sender, unpatch), Ok(None), "{case}");
             }
             Front::OtherMixerSettings => {
@@ -378,13 +388,16 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
             },
         }
     };
-    let unpatch = Command::Unpatch { fixture: 2 };
+    let unpatch = Command::Unpatch {
+        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+    };
     let moved = Command::Move {
-        fixture: 2,
+        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
         at: at(1, 53),
+        in_line: false,
     };
     let rename = Command::Rename {
-        fixture: 2,
+        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
         name: text("PAR 4, now left"),
     };
     let colour = Some(Property::Colour);
@@ -678,6 +691,7 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
         Command::SetPositionPalette {
             name: side,
             members: MemberList::Fits(Members::new(&members).unwrap()),
+            group: None,
         }
     };
     let apply = |fixture| Command::ApplyPositionPalette {
@@ -772,7 +786,7 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
             value: 30,
         },
         Command::SetOption {
-            fixture: 2,
+            fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
             option: FixtureOption::ExcludeBlackout(true),
         },
         uv,

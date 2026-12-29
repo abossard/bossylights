@@ -1,6 +1,6 @@
 use engine::Engine;
 use engine_core::Outcome;
-use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Universes};
+use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, UniverseSet, Universes};
 use outputs::Device;
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -47,9 +47,7 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
     let (send_frame, frames) = mpsc::channel();
     let (release_first, released) = mpsc::channel();
     let output = OutputNumber::try_from(1).unwrap();
-    let run = RunNumbers { first: 1, count: 1 }
-        .check(Universes::ONE)
-        .unwrap();
+    let run = UniverseSet::run(1, 1).check(Universes::ONE).unwrap();
     let rate = Rate::Sixty;
     sender
         .attach(

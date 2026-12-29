@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{at, fixture, light, lights, mode, whole};
+use common::{at, fixture, light, lights, mode};
 use engine_core::Field;
 use engine_core::{
     ChannelNumbers, FixtureOptions, Light, LightNumber, Lights, PatchCommand, Position, Rgb, Text,
@@ -268,7 +268,7 @@ fn the_patch_gives_each_light_its_fields() {
     ]
     .map(fixture);
     let lights = Lights::new(8).unwrap();
-    let empty = Patch::new(Universes::new(2).unwrap(), lights, whole());
+    let empty = Patch::new(Universes::new(2).unwrap(), lights);
     let par = |universe, address| patch("Generic", "Generic RGB", "RGB", universe, address);
     let mac = patch(
         "Martin",
@@ -285,13 +285,16 @@ fn the_patch_gives_each_light_its_fields() {
         1,
     );
     let moved = PatchCommand::Move {
-        fixture: 1,
+        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
         at: ChannelNumbers {
             universe: 2,
             address: 1,
         },
+        in_line: false,
     };
-    let gone = PatchCommand::Unpatch { fixture: 1 };
+    let gone = PatchCommand::Unpatch {
+        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+    };
     let by = |commands: Vec<PatchCommand>| {
         commands.into_iter().fold(empty.clone(), |patch, command| {
             patch.update(command, &library).unwrap().0.unwrap_or(patch)
@@ -309,6 +312,7 @@ fn the_patch_gives_each_light_its_fields() {
                 universe: 1,
                 address: 37,
             },
+            wiring: Default::default(),
             first: 2,
             options: FixtureOptions::default(),
         }])

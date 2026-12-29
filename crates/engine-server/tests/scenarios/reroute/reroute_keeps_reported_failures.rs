@@ -4,7 +4,7 @@ use crate::output_stream as stream;
 
 use engine::{Begun, Engine, Event};
 use engine_core::{
-    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes,
+    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, Status, UniverseSet, Universes,
 };
 use outputs::Device;
 use std::net::UdpSocket;
@@ -73,7 +73,7 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
     let set = |first| Command::SetOutput {
         output,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     let hold = |universe, value| Command::SetChannel {
@@ -121,7 +121,7 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
     engine.latest();
     wakes.wake().unwrap();
     let rerouted = engine.latest().output(output).unwrap();
-    assert_eq!(rerouted.universes.first(), 2);
+    assert_eq!(rerouted.universes.iter().next().unwrap(), 2);
     restore.send(()).unwrap();
     drop(restore);
     assert_eq!(first_slot(&socket), 91);

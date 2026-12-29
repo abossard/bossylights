@@ -6,7 +6,7 @@ use crate::output_common as common;
 use common::ASKED;
 use engine::{Engine, Open, Sender};
 use engine_core::{
-    Adapter, ChannelNumbers, Command, OutputKind, OutputNumber, Rate, Refusal, RunNumbers,
+    Adapter, ChannelNumbers, Command, OutputKind, OutputNumber, Rate, Refusal, UniverseSet,
     Universes,
 };
 use outputs::Device;
@@ -93,7 +93,7 @@ fn set_output(output: u8, rate: Option<Rate>) -> Command {
         kind: OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
         },
-        universes: RunNumbers { first: 1, count: 1 },
+        universes: UniverseSet::run(1, 1),
         rate,
     }
 }

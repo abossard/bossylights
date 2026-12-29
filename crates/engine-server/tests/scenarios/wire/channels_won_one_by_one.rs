@@ -88,7 +88,7 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
         &mut socket,
         json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
-            "universes": {"first": 1, "count": 1}, "rate": null,
+            "universes": [1], "rate": null,
         }}),
     )
     .await;

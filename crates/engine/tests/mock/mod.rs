@@ -8,7 +8,7 @@
 use engine::{Engine, Sender, Snapshot, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, Command, Outcome, OutputNumber, Rate, RunNumbers, StackTiming, Status, Target,
+    ADDRESSES, Command, Outcome, OutputNumber, Rate, StackTiming, Status, Target, UniverseSet,
     Universes,
 };
 use outputs::Device;
@@ -101,10 +101,7 @@ pub struct Frame<'a> {
 pub fn single_output(universes: Universes) -> (SingleOutput, Sender) {
     let (engine, mut sender, wakes) =
         Engine::start_virtual(universes, Box::new(outputs::open)).unwrap();
-    let run = RunNumbers {
-        first: 1,
-        count: universes.count(),
-    };
+    let run = UniverseSet::run(1, universes.count());
     let heard = attach(&mut sender, universes, 1, run, Rate::Sixty);
     (
         SingleOutput {
@@ -214,7 +211,7 @@ pub fn attach(
     sender: &mut Sender,
     universes: Universes,
     output: u8,
-    run: RunNumbers,
+    run: UniverseSet,
     rate: Rate,
 ) -> Arc<Heard> {
     let output = OutputNumber::try_from(output).unwrap();

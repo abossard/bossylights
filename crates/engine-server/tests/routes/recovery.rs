@@ -127,7 +127,7 @@ async fn check_recovery(ever_sent: bool) {
     let mut watch = common::connect(address).await;
     let set = |count| {
         json!({"SetOutput": {
-            "output": 1, "kind": kind, "universes": {"first": 1, "count": count}, "rate": "60"
+            "output": 1, "kind": kind, "universes": (1..=count).collect::<Vec<_>>(), "rate": "60"
         }})
     };
     assert_eq!(common::command(&mut writer, set(2)).await, "Accepted");
@@ -179,7 +179,7 @@ async fn check_recovery(ever_sent: bool) {
 }
 
 #[test]
-fn a_refused_restart_keeps_the_only_stream_for_a_patched_strip() {
+fn a_refused_restart_keeps_the_stream_of_a_patched_strip() {
     let (socket, kind) = ddp(Color::Rgb);
     let mut opened = false;
     let (engine, mut sender, wakes) = start(Box::new(move |kind| {
@@ -192,7 +192,7 @@ fn a_refused_restart_keeps_the_only_stream_for_a_patched_strip() {
     let set = |count| Command::SetOutput {
         output: one,
         kind,
-        universes: RunNumbers { first: 1, count },
+        universes: UniverseSet::run(1, count),
         rate: None,
     };
     sender.send(set(2)).unwrap();
@@ -211,7 +211,6 @@ fn a_refused_restart_keeps_the_only_stream_for_a_patched_strip() {
     wakes.wake().unwrap();
     assert_eq!(packet(&socket, 0x41, 0x0B, 0, 1023).2[516], 91);
     let before = sender.project();
-    assert_eq!(sender.patch().unstreamed(&before), None);
 
     engine.stall_reclamation(true);
     let Begun::Opening(restart) = sender.begin(set(3), &[]).unwrap() else {
@@ -229,51 +228,10 @@ fn a_refused_restart_keeps_the_only_stream_for_a_patched_strip() {
     );
     let after = sender.project();
     assert_eq!(
-        (after.output(one), sender.patch().unstreamed(&after)),
-        (before.output(one), None),
+        after.output(one),
+        before.output(one),
         "a refused restart must leave the fixture's old stream in place"
     );
-}
-
-#[test]
-fn replacing_a_route_cannot_drop_a_patched_pixel() {
-    let (_engine, mut sender, wakes) = start(Box::new(outputs::open));
-    let (socket, kind) = ddp(Color::Rgbw);
-    let one = output(1);
-    sender
-        .send(Command::SetOutput {
-            output: one,
-            kind,
-            universes: RunNumbers { first: 1, count: 1 },
-            rate: None,
-        })
-        .unwrap();
-    sender
-        .send(Command::PatchStrip {
-            name: Text::new("Pixel").unwrap(),
-            pixels: Pixels::try_from(1).unwrap(),
-            color: Color::Rgbw,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 317,
-            },
-        })
-        .unwrap();
-    hold(&mut sender, 319, 91);
-    wakes.wake().unwrap();
-    assert_eq!(packet(&socket, 0x41, 0x1B, 0, 512).2[319], 91);
-
-    let route = Route::new(outputs::limits(kind), &[span(0, 316), span(512, 4)]).unwrap();
-    let result = sender.attach_route(one, outputs::open(kind).unwrap(), route, Rate::Sixty);
-    if result.is_ok() {
-        wakes.wake().unwrap();
-        let (_, _, payload) = packet(&socket, 0x41, 0x1B, 0, 320);
-        assert_eq!(
-            payload[319], 91,
-            "the accepted reroute dropped the patched pixel"
-        );
-    }
-    assert_eq!(result, Err(Refusal::StreamsFixture { fixture: 1 }));
 }
 
 struct ObserveLane {
@@ -312,7 +270,7 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     let set = |first| Command::SetOutput {
         output: OutputNumber::try_from(1).unwrap(),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     };
     for (universe, value) in [(1, 11), (2, 91)] {

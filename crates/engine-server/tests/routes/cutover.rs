@@ -28,7 +28,7 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
     let set = |first| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: None,
     };
     for (index, marker) in [(0, 11), (512, 91)] {
@@ -188,21 +188,20 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
     }));
     // After the engine: a failed assert drops the gate first, and the engine can stop.
     let release = release;
-    for (channel, level) in [(0, 11), (15, 91)] {
+    for (channel, level) in [(0, 11), (512, 91)] {
         hold(&mut sender, channel, level);
     }
     sender
         .send(Command::SetOutput {
             output: output(1),
             kind,
-            universes: RunNumbers { first: 1, count: 1 },
+            universes: UniverseSet::run(1, 1),
             rate: Some(Rate::Sixty),
         })
         .unwrap();
     wakes.wake().unwrap();
     taking.recv().unwrap();
 
-    // Moving to channel 15 changes the route within the same displayed universe.
     let (started, attaching) = mpsc::channel();
     old_send_at_acceptance(
         &socket,
@@ -212,34 +211,33 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
         &[11],
         || {
             started.send(()).unwrap();
-            attach_ddp(&mut sender, kind, &[span(15, 3)]);
+            attach_ddp(&mut sender, kind, 2);
         },
         || attaching.recv().unwrap(),
     );
     wakes.wake().unwrap();
-    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 3).2[0], 91);
+    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2[0], 91);
 }
 
 #[test]
 fn an_explicit_reroute_refused_by_a_full_queue_keeps_sending_the_old_route() {
     let (socket, kind) = ddp(Color::Rgb);
     let (_engine, mut sender, wakes) = start(Box::new(outputs::open));
-    attach_ddp(&mut sender, kind, &[span(15, 3)]);
-    hold(&mut sender, 15, 11);
+    attach_ddp(&mut sender, kind, 1);
+    hold(&mut sender, 0, 11);
     wakes.wake().unwrap();
-    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 3).2[0], 11);
+    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2[0], 11);
 
     while sender.send(Command::SetMaster { level: 255 }).is_ok() {}
-    let new_route = Route::new(outputs::limits(kind), &[span(123, 3)]).unwrap();
-    let result = sender.attach_route(
+    let result = sender.attach(
         output(1),
         outputs::open(kind).unwrap(),
-        new_route,
+        UniverseSet::of([2]),
         Rate::Sixty,
     );
     assert_eq!(result, Err(Refusal::QueueFull));
     wakes.wake().unwrap();
-    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 3).2[0], 11);
+    assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2[0], 11);
 }
 
 #[test]
@@ -257,7 +255,7 @@ fn resizing_and_shifting_a_run_restart_its_lane_on_the_same_device() {
     let set = |first, count| Command::SetOutput {
         output: one,
         kind,
-        universes: RunNumbers { first, count },
+        universes: UniverseSet::run(first, count),
         rate: None,
     };
     sender.send(set(1, 1)).unwrap();
@@ -308,7 +306,7 @@ fn a_prepared_reroute_keeps_the_old_run_sending_until_finish() {
     let set = |first| Command::SetOutput {
         output: one,
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     hold(&mut sender, 0, 11);
@@ -344,7 +342,7 @@ fn a_reroute_after_cutoff_keeps_the_due_press_on_the_old_run() {
     let set = |first| Command::SetOutput {
         output: output(1),
         kind,
-        universes: RunNumbers { first, count: 1 },
+        universes: UniverseSet::run(first, 1),
         rate: Some(Rate::Sixty),
     };
     hold(&mut sender, 0, 11);
@@ -405,7 +403,7 @@ fn finishing_a_prepared_reroute_needs_no_second_blocking_worker() {
                 .send(Command::SetOutput {
                     output: output(1),
                     kind,
-                    universes: RunNumbers { first: 1, count: 1 },
+                    universes: UniverseSet::run(1, 1),
                     rate: Some(Rate::Sixty),
                 })
                 .unwrap();
@@ -424,7 +422,7 @@ fn finishing_a_prepared_reroute_needs_no_second_blocking_worker() {
             common::send(
                 &mut desk,
                 &json!({"Send": {"command": {"SetOutput": {
-                    "output": 1, "kind": kind, "universes": {"first": 2, "count": 1}, "rate": "60"
+                    "output": 1, "kind": kind, "universes": [2], "rate": "60"
                 }}}}),
             )
             .await;
@@ -485,7 +483,7 @@ async fn press_during_setup(at: Pause) {
     wakes.hold().unwrap();
     let set = |number, kind| {
         json!({"SetOutput": {
-            "output": number, "kind": kind, "universes": {"first": 1, "count": 1}, "rate": "60"
+            "output": number, "kind": kind, "universes": [1], "rate": "60"
         }})
     };
     assert_eq!(

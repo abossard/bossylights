@@ -8,7 +8,7 @@ mod mock;
 mod test_waits;
 
 use engine::Engine;
-use engine_core::{ChannelNumbers, Command, OutputNumber, Press, Rate, RunNumbers, Universes};
+use engine_core::{ChannelNumbers, Command, OutputNumber, Press, Rate, UniverseSet, Universes};
 
 fn set(value: u8) -> Command {
     Command::SetChannel {
@@ -27,7 +27,7 @@ fn every_picture_is_one_wake_its_frame_outputs_and_levels_belong_together() {
     for (rate, count) in cases {
         let universes = Universes::new(count).unwrap();
         let (mut engine, mut sender) = Engine::start(universes).unwrap();
-        let run = RunNumbers { first: 1, count };
+        let run = UniverseSet::run(1, count);
         let heard = mock::attach(&mut sender, universes, 1, run, rate);
         heard.two_more_frames();
         let output = OutputNumber::try_from(1).unwrap();

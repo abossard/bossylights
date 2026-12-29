@@ -117,7 +117,7 @@ async fn sixty_four_connections_keep_their_places_and_the_next_gets_1013() {
     let add = json!({"Send": {"command": {"SetOutput": {
         "output": 1,
         "kind": {"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}},
-        "universes": {"first": 1, "count": 1},
+        "universes": [1],
         "rate": null,
     }}}});
     send(&mut open[0], &add).await;

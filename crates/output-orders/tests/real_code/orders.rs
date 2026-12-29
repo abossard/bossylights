@@ -239,10 +239,7 @@ fn set_output(
     let command = Command::SetOutput {
         output,
         kind: kind(light),
-        universes: RunNumbers {
-            first: universe,
-            count: 1,
-        },
+        universes: UniverseSet::run(universe, 1),
         rate: Some(Rate::FortyFour),
     };
     let opening = loop {
