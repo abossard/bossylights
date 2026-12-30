@@ -1,15 +1,19 @@
 import { For } from "solid-js";
 import { KEYS } from "../fabric/keys";
 import { Press } from "../fabric/Press";
-import { useFabric } from "../fabric/store";
+import { useFabric, useInside } from "../fabric/store";
+import "./audio.css";
 
-/** A press on each beat sets the tempo. It shows the tempo and the beat of the bar, also while an input gives them. */
+/** A press on each beat sets the tempo. It shows the tempo and the beat of the bar, also while an input gives them. The small button selects the source of the tempo, over the dock. */
 export function Tap() {
   const { live, act } = useFabric();
+  const { edit } = useInside();
+  const isOpen = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === "tempo"; };
   return (
     <div class="w-slot w-tap">
       <Press label={String(live().tempo)} says="Tap" sub={live().tempoFrom ?? `Tap ${KEYS.Tap}`} off={live().off("Tap")} onPress={() => act("Tap")} />
       <span class="w-beats"><For each={[0, 1, 2, 3]}>{(beat) => <i data-on={live().beat === beat ? "" : undefined} />}</For></span>
+      <button type="button" class="w-from" aria-label="Tempo source" aria-expanded={isOpen()} title="Select where the tempo comes from" onClick={({ currentTarget }) => edit.toggleMenu(currentTarget.closest(".w-tap")!.getBoundingClientRect().left / document.body.clientWidth, "tempo")}>▴</button>
     </div>
   );
 }

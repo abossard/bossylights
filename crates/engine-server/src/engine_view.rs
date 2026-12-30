@@ -269,7 +269,10 @@ const INPUTS: [(PartKind, Input); 3] = [
     }),
     (PartKind::Audio, |picture, before| {
         picture.audio_input?;
-        let connected = picture.finds.input.state != InputState::Lost;
+        let connected = !matches!(
+            picture.finds.input.state,
+            InputState::Lost | InputState::Refused
+        );
         let state = connected_or_lost(connected, before);
         Some((state, &[PartKind::Tempo]))
     }),

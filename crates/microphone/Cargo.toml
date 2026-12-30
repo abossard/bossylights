@@ -1,0 +1,13 @@
+[package]
+name = "microphone"
+description = "Asks macOS whether this program may use the audio inputs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioApplication"] } # the answer of macOS

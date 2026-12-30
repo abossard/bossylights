@@ -780,7 +780,8 @@ const isAudioInput = (input: unknown): boolean =>
   Array.isArray(input.devices) &&
   input.devices.every((device) => typeof device === "string") &&
   (input.chosen === null || typeof input.chosen === "string") &&
-  isOneOf(VALUES.InputState, input.state);
+  isOneOf(VALUES.InputState, input.state) &&
+  typeof input.level === "number";
 
 /** Each part of the outputs and the show that a reply brings whole, with its check (FR10.1). `state` and `project` come after: each of their outputs is a part. */
 const OUTPUT = {
@@ -1025,7 +1026,7 @@ const blank = (library: Library): Picture => ({
   ddp: [],
   devices: [],
   searching: false,
-  audio_input: { devices: [], chosen: null, state: "Off" },
+  audio_input: { devices: [], chosen: null, state: "Off", level: -60 },
   unread: [],
 });
 

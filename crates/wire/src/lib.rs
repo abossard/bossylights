@@ -1281,6 +1281,8 @@ pub struct AudioInput<'a> {
     pub chosen: Option<Text>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub state: InputState,
+    /// The level of the sound in dB, from -60 to 0.
+    pub level: i8,
 }
 
 /// One value that the programmer holds, and the cue that gives the value below the

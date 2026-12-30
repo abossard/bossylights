@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/fixture-library", "crates/show", "crates/rig", "crates/cue-stacks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/output-orders", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/beat-input", "crates/fx-script", "crates/fx-2d", "crates/fx-layer", "crates/fx-move", "crates/os2l", "crates/song-fingerprint", "crates/song-data", "crates/measure", "crates/midi", "crates/projection", "shell"]
+members = ["crates/engine-core", "crates/fixture-library", "crates/show", "crates/rig", "crates/cue-stacks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/output-orders", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/beat-input", "crates/fx-script", "crates/fx-2d", "crates/fx-layer", "crates/fx-move", "crates/os2l", "crates/song-fingerprint", "crates/song-data", "crates/measure", "crates/microphone", "crates/midi", "crates/projection", "shell"]
 
 [workspace.package]
 version = "0.0.0"
@@ -11,7 +11,7 @@ publish = false
 # A state is closed and a match names each stage (design/RULES.md, rule 2), and errors are values. Every package uses these.
 # The core crates add unwrap_used, expect_used, panic and indexing_slicing in their lib.rs.
 [workspace.lints.rust]
-unsafe_code = "deny" # each crate root forbids it; only rt-thread, the test window of the shell (debug builds) and the allocation guard test may expect it
+unsafe_code = "deny" # each crate root forbids it; only rt-thread, microphone, the test window of the shell (debug builds) and the allocation guard test may expect it
 
 [workspace.lints.clippy]
 struct_excessive_bools = "deny"

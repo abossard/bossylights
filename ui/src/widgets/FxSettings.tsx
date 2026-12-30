@@ -6,6 +6,7 @@ import { useFabric } from "../fabric/store";
 import { createFx, cssOf } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Fader, Field } from "../kit/index";
+import { AudioInput } from "./AudioInput";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
 
@@ -91,6 +92,7 @@ export function FxSettings() {
       <div class="x-settings">
         <Show keyed when={key()}>
           {(_key) => (<>
+            <Show when={file()?.music}><Group name="Audio input"><AudioInput /></Group></Show>
             <Show when={!isMove()}>
               <Group name="Colours">
                 <Show when={colours() > 0} fallback={<p>{nameOf(layer().draws)} has its own colours.</p>}>

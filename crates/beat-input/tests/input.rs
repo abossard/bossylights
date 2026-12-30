@@ -98,6 +98,10 @@ impl Devices for Rack {
         if plugged { vec![name()] } else { Vec::new() }
     }
 
+    fn refused(&self) -> bool {
+        false
+    }
+
     fn open(&self, chosen: &Text, start: impl FnOnce(u32) -> (Samples, Failed)) -> Option<Cable> {
         assert_eq!(*chosen, name(), "the device that the operator chose");
         let _ = self.seen.send(Seen::Asked(self.input.view().state));
@@ -261,6 +265,9 @@ fn a_device_that_comes_back_gives_beats_again() {
     assert_eq!(input.view().state, InputState::Off, "no choice at first");
     assert_hears_nothing(&input, "no choice at first");
     input.choose(Some(name()));
+    input.refuse(true);
+    assert_eq!(input.view().state, InputState::Refused, "macOS refuses it");
+    input.refuse(false);
     let plug = Arc::new(Mutex::new(Plug {
         plugged: true,
         now: FIRST.device,
@@ -297,6 +304,7 @@ fn a_device_that_comes_back_gives_beats_again() {
     let lost = InputView {
         devices: Arc::new([]),
         state: InputState::Lost,
+        level: beat_input::SILENT_DB,
     };
     assert_eq!(input.view(), lost, "the device is lost");
     assert_eq!(input.open(), None, "no device is open after the loss");

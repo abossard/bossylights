@@ -324,7 +324,7 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   const profile = details.getByRole("button", { name: /^Profile: / });
   const load = async (text: string) => { await profile.click(); await details.getByLabel("Profile file", { exact: true }).setInputFiles({ name: "foo.json", mimeType: "application/json", buffer: Buffer.from(text) }); };
   await load('{ "name": "Foo Box",\n  "controls": 7 }');
-  await expect(page.getByRole("status").filter({ hasText: "line 2 has an error" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "error in line 2" })).toBeVisible();
   await expect(profile).toHaveText("Generic MIDI");
   /** The engine opens the port again for another profile. */
   const opens = () => new Promise<void>((done) => box.leds.once("opened", () => done()));

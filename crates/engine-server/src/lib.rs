@@ -4386,6 +4386,7 @@ fn audio_input(now: &Picture) -> AudioInput<'_> {
         devices: &now.finds.input.devices,
         chosen: now.audio_input,
         state: now.finds.input.state,
+        level: now.finds.input.level,
     }
 }
 

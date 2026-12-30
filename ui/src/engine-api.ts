@@ -430,7 +430,11 @@ devices: Array<string>,
 /**
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
-chosen: string | null, state: "Off" | "Lost" | "Silent" | "Sound", }, 
+chosen: string | null, state: "Off" | "Lost" | "Refused" | "Silent" | "Sound", 
+/**
+ * The level of the sound in dB, from -60 to 0.
+ */
+level: number, }, 
 /**
  * The decks of VirtualDJ, and the time between two of their reports (VDJ-DECKS).
  */
@@ -1697,7 +1701,11 @@ devices: Array<string>,
 /**
  * The name that the operator selected, or `None` for no input. The engine may not find it.
  */
-chosen: string | null, state: "Off" | "Lost" | "Silent" | "Sound", }, 
+chosen: string | null, state: "Off" | "Lost" | "Refused" | "Silent" | "Sound", 
+/**
+ * The level of the sound in dB, from -60 to 0.
+ */
+level: number, }, 
 /**
  * The decks of VirtualDJ, and the time between two of their reports, when they changed
  * since the last message, else `None` (VDJ-DECKS).
@@ -4396,7 +4404,7 @@ export const VALUES = {
   Color: ["Rgb","Rgbw"],
   DimmerCurve: ["Linear","SquareLaw"],
   HeldPress: ["AtOnce","FadeTimes"],
-  InputState: ["Off","Lost","Silent","Sound"],
+  InputState: ["Off","Lost","Refused","Silent","Sound"],
   Playback: ["Button","Fader"],
   Press: ["Hybrid","Toggle","Flash","Go"],
   PriorityLevel: ["Low","Normal","High"],

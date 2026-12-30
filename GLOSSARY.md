@@ -48,7 +48,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | As group | The button of Edit room that gives the fixtures of the selected group the cells of its grid. A free cell stays empty. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
-| Audio input | The choice in the controls of the tempo that selects the device that the desk hears for the Tempo source Audio. A driver that gives the sound of the computer back, for example BlackHole, is one of the devices. No input is the first value. The Show file keeps the name of the device. | Input device |
+| Audio input | The sound that the desk hears. You select its Device in Inputs of the layout I/O, in Tempo, or in FX settings of a script with music. It shows the Sound level, and a text says what to do while no sound arrives. A driver that gives the sound of the computer back, for example BlackHole, is one of the devices. No input is the first value. The Show file keeps the name of the device. | Input device |
 | Automatic | The text that Play shows while PERFORM is on. VirtualDJ plays the song, and a press on Play does nothing. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Back side | In Edit room, the Z of the side of the room behind the fixtures, in m. Left side and Right side are an X, and Front side is a Z too. A drag on a selected side moves it. No fixture moves with a side. | none |
@@ -249,7 +249,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | I/O | The layout for the devices: the inputs, the universes with their outputs, and the MIDI controller. | Setup |
 | Import a patch | The command in the menu File that reads fixtures from a table in a CSV file. | none |
-| Input lost | The text beside the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
+| Audio device not connected | The text of the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
 | Inputs | The widget in I/O with what the desk receives from: the MIDI controllers, VirtualDJ and the Audio input. Below them it has the part Found. | none |
 | Instead of the show file | The setting of This song for a phase: the cue stacks of the show file do not play in it, and This song plays alone. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
@@ -337,7 +337,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. Until the desk read a song, they show "The desk still reads the song data." instead. | none |
 | No show file | At the top, the text in place of the name when the show has no file. Save as in the menu File gives it a file. | none |
 | No song | The state of a deck with no song, for example after an eject. The line of the deck keeps the values of its last song. | none |
-| No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
+| No signal | The text of the Audio input while the selected device gives no sound for more than 2 seconds. When macOS does not allow the microphone, the text says that and where to allow it. | none |
 | No take | The first choice of Take on the Timeline: the song plays no take, and its takes stay in the show. | none |
 | No waveform | The text of the row Waveform for a song whose waveform the desk cannot read, or that has none. | none |
 | Not connected | The state of a controller of the show that is not plugged in. Its mappings stay, and work again when it comes back. | none |
@@ -497,6 +497,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Song link | The cue stack that plays for the whole song when a deck plays this song. You set it in the list Song link on the line of a deck in Decks. The list has each cue stack, and No cue stack takes the link away. Two cue stacks with the same name show their number too. The view Phases shows the link as This song, Whole song. | none |
 | Song list | The view with all songs of the desk. Add songs with Add folder, and a song with no file with New recording. The show file keeps the list. | none |
 | SONG mode | The layout Song. A press on its layout button Song in the bar shows the Timeline, the Song list and the open song. | Show Manager |
+| Sound level | The bar of the Audio input: the level of the sound from -60 to 0 dB. | none |
 | Sources | In Why, the list of each source that gives the channel a value now, with the source in control first and the home value last. A part of the show of a song has its Level, its cue stack and its cue, and on a deck first the deck and Show with the level. A cue that has the value from a palette has Palette and its name after the cue. An FX has its number and its Shape, and a Script also its Layer. | none |
 | Space all on the floor | The button in Stage details that gives all fixtures of 1 kind on the floor the same distance over its full length. A truss and a wall have the same button. | none |
 | Space evenly | The button of the layout Stage, key E, that gives 3 or more selected fixtures the same distance from one to the next. The first one and the last one stay. | none |
@@ -529,7 +530,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Take | What you did with the desk while a song ran, as a list of actions. The Timeline shows one row for each thing that you triggered. A take plays with its song, above the cue stacks of the phases and the cues, and below the cue stacks that you start in Execute. A value or a palette of the programmer that the take has is above the cue stacks of the take. You select, move and delete actions on the Timeline. When you move or press a thing that the take has, you have it up to the next action of the take on it. A cue stack that you turn off stays off up to its next On. Play and a jump give all of it back to the take. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. The desk takes the average of the last 8 taps. After a pause of more than 2 seconds, or a tap that is clearly a new tempo, it starts again. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with the Time unit Beats and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
-| Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
+| Tempo source | Where the tempo comes from: Tap, VirtualDJ or Audio. You select it in Tempo, which opens with the small button beside Tap, or with Use as tempo source in I/O details. | Beat generator |
 | Test channels | Values for the channels of 1 output, with no fixture and no universe. While a test is on, the output sends the test and not the light of the show. Blackout takes a test to 0. The Grand Master does not change it. Release all ends each test. | none |
 | The desk alone | In Doctor, the checks that the desk decides from your normal work, with no step and no question. | none |
 | The desk found | In Doctor, each fault that the desk found alone, for example 2 of 10 presses came late. | none |

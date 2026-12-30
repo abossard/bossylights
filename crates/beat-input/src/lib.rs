@@ -66,6 +66,10 @@ const KICK_DELAY_NANOS: i64 = (KICK_DELAY_MS * 1000.0) as i64 * 1000;
 
 /// A sample other than 0 counts as sound for 2 s, in nanoseconds.
 const SOUND_NANOS: i64 = 2_000_000_000;
+/// The lowest level of the sound that the desk shows, in dB.
+pub const SILENT_DB: i8 = -60;
+/// How much the level falls in 1 block, in dB: 24 dB in 1 s.
+const FALL_DB: f32 = 0.4;
 
 /// The bytes of a sound are not a whole number of samples.
 #[derive(Debug, PartialEq, Eq)]
@@ -107,6 +111,9 @@ struct Analysis {
     from: Option<i64>,
     /// The engine time of the end of the last block with a sample other than 0, in nanoseconds.
     sound_at: Option<i64>,
+    /// The level of the sound in dB: the largest sample of the last block, or the level before it
+    /// that falls.
+    level: f32,
 }
 
 impl Analysis {
@@ -117,6 +124,7 @@ impl Analysis {
             place: Writer::new(),
             from: None,
             sound_at: None,
+            level: f32::from(SILENT_DB),
         }
     }
 
@@ -126,6 +134,7 @@ impl Analysis {
         self.kicks = 0;
         self.from = None;
         self.sound_at = None;
+        self.level = f32::from(SILENT_DB);
     }
 
     /// Reads a block that ends at the engine time `end`, in nanoseconds: writes its `Values` to
@@ -137,6 +146,8 @@ impl Analysis {
         }
         let values = self.analyser.push(block);
         self.place.write(end, values);
+        self.level =
+            (values.volume.peak_db.max(self.level - FALL_DB)).clamp(f32::from(SILENT_DB), 0.0);
         self.from.get_or_insert(end);
         let kicked = values.events.kick > self.kicks;
         self.kicks = values.events.kick;
@@ -167,6 +178,7 @@ impl Analysis {
             place: self.place.place(),
             from,
             sound: self.sounds(now),
+            level: self.level.round() as i8,
         })
     }
 }

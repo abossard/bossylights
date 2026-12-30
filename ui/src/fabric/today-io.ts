@@ -136,7 +136,19 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
   return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
 }
 
-const SOUND = { Off: ["off", "No input selected"], Lost: ["danger", "Audio device not connected"], Silent: ["warn", "No signal"], Sound: ["ok", "Signal"] } as const;
+type AudioNow = Picture["audio_input"];
+/** The lowest sound level that the engine sends, in dB. */
+const SILENT_DB = -60;
+/** What the desk hears of the audio input, and what the operator can do while no sound arrives. */
+function soundOf({ state, chosen }: AudioNow): { lamp: OutputNow["lamp"]; says: string; help?: string } {
+  switch (state) {
+    case "Off": return { lamp: "off", says: "No input selected", help: "Select the device that receives the music." };
+    case "Lost": return { lamp: "danger", says: "Audio device not connected", help: "The desk connects again when it finds the device." };
+    case "Refused": return { lamp: "danger", says: "macOS does not allow the microphone", help: "macOS does not let Bossylights hear this device. Open System Settings, Privacy & Security, Microphone, and switch on Bossylights." };
+    case "Silent": return { lamp: "warn", says: "No signal", help: `No signal. Play music, and check that it goes to ${chosen}. For music from this computer, select ${chosen} as the sound output of macOS or of the music program.` };
+    case "Sound": return { lamp: "ok", says: "Signal" };
+  }
+}
 
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */
 function didOf(commands: readonly Command[], picture: Picture | undefined): string {
@@ -358,9 +370,9 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const inputs = createMemo((): InputNow[] => {
     const now = picture();
     if (!now) return [];
-    const { selected } = now.state.clock;
-    const tempo = `Tempo source, ${Math.round(now.state.clock.bpm)} BPM`;
-    const [lamp, sound] = SOUND[now.audio_input.state];
+    const { selected, no_beat, bpm } = now.state.clock;
+    const tempo = `Tempo source, ${no_beat ? "no beat" : `${Math.round(bpm)} BPM`}`;
+    const { lamp, says: sound } = soundOf(now.audio_input);
     return [
       ...controllers().map(({ input, name, state }): InputNow => {
         const last = messages.rows().find(({ controller: from }) => from === input);
@@ -368,7 +380,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
         return { id: "controller", controller: input, name, lamp: state === "Answers" ? "ok" : "warn", says };
       }),
       { id: "virtualdj", name: "VirtualDJ", lamp: now.virtualdj.mixer ? "ok" : "off", says: selected === "VirtualDJ" ? tempo : now.virtualdj.mixer ? "Beat and song time" : "Not connected" },
-      { id: "audio", name: "Audio input", lamp, says: selected === "Audio" ? tempo : sound },
+      { id: "audio", name: "Audio input", lamp, says: selected === "Audio" && lamp === "ok" ? tempo : sound },
     ];
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
@@ -406,7 +418,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     page: createMemo(() => { const now = picture(); return now && pageNames(now.pages)[now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page))]; }),
     /** The ids of the pages, in the order of `pages`. */
     pageIds: createMemo(() => (picture()?.pages ?? []).map(([, , id]) => id)),
-    clock, audio: createMemo(() => picture()?.audio_input), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
+    clock, SILENT_DB, audio: createMemo(() => picture()?.audio_input), sound: createMemo(() => soundOf(picture()?.audio_input ?? { devices: [], chosen: null, state: "Off", level: SILENT_DB })), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
     setTempoSource: (source: "Number" | "Audio" | "VirtualDJ") => answer(engine.command({ SetTempoSource: { source } })),
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),
   };

@@ -7,8 +7,8 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const span = { secs: 0, nanos: 1500 };
 const summary = { count: 2, mean: span, median: span, p95: span, p99: span, worst: span };
-const input = { devices: [], chosen: null, state: "Off" };
-const lostInput = { devices: ["Mixer"], chosen: "BlackHole 2ch", state: "Lost" };
+const input = { devices: [], chosen: null, state: "Off", level: -60 };
+const lostInput = { devices: ["Mixer"], chosen: "BlackHole 2ch", state: "Lost", level: -60 };
 const link = { latency: null, work: null, refused: 0 };
 // 1 FX runs, at place 1 of 8.
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: [1] } }, null] };

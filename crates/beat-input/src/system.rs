@@ -47,6 +47,10 @@ impl Devices for System {
         names
     }
 
+    fn refused(&self) -> bool {
+        microphone::refused()
+    }
+
     /// Opens the device with its own rate and channels. The desk hears the mean of the channels
     /// 1 and 2: a loopback driver can have more channels, and they are silent.
     fn open(

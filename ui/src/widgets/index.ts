@@ -33,6 +33,7 @@ import { Stage } from "./Stage";
 import { StageDetails } from "./StageDetails";
 import { StageFixtures } from "./StageFixtures";
 import { StopAll } from "./StopAll";
+import { Tempo } from "./Tempo";
 import { Tap } from "./Tap";
 import { Undo } from "./Undo";
 import { ButtonSettings } from "./ButtonSettings";
@@ -106,6 +107,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   engineDetails: { name: "Engine details", view: EngineDetails, least: [2, 3], ...ENGINE },
   log: { name: "Session log", view: SessionLog, least: [2, 1], ...ENGINE },
   messages: { name: "Messages", view: Messages, least: [2, 1], ...ENGINE },
+  tempo: { name: "Tempo", view: Tempo, least: [2, 2] },
   doctor: { name: "Doctor", view: Doctor, least: [2, 2] },
   changes: { name: "Changes", view: Changes, least: [3, 2] },
   actions: { name: "Actions", view: Actions, least: [24, 1], dock: true },

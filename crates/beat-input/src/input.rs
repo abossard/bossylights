@@ -9,7 +9,7 @@
 //! A device with no sound gives samples of 0. So a device that gives no samples is lost, also
 //! when the system tells no failure.
 
-use crate::{Capture, Place, Sink};
+use crate::{Capture, Place, SILENT_DB, Sink};
 use audio::{RATE, Values};
 use engine_core::{InputState, Text};
 use measure::{Summary, Times};
@@ -38,6 +38,8 @@ pub trait Devices: Send + Sync + 'static {
     type Stream: Stream;
     /// The names of the devices that have an input.
     fn names(&self) -> Vec<Text>;
+    /// True when the system does not let the desk hear them.
+    fn refused(&self) -> bool;
     /// Opens the device `chosen`. `start` takes the samples a second of the device, and gives
     /// the way for its samples and for a failure of its stream. `None` when the device does
     /// not open.
@@ -59,6 +61,8 @@ pub trait Stream {
 pub struct InputView {
     pub devices: Arc<[Text]>,
     pub state: InputState,
+    /// The level of the sound in dB, from [`SILENT_DB`] to 0. It rises at once and falls slowly.
+    pub level: i8,
 }
 
 /// What the input hears at an engine time.
@@ -84,6 +88,8 @@ pub struct Heard {
     pub(crate) from: i64,
     /// It has sound now.
     pub(crate) sound: bool,
+    /// The level of its sound in dB, as [`InputView`] has it.
+    pub(crate) level: i8,
 }
 
 /// The audio input: the devices, the choice of the operator, and the device that is open. Each
@@ -96,6 +102,8 @@ struct Held {
     /// `None` before the first list.
     devices: Option<Arc<[Text]>>,
     chosen: Option<Text>,
+    /// The system does not let the desk hear the devices.
+    refused: bool,
     /// The thread that opens the devices. `None` without [`listen`].
     listener: Option<Listener>,
     /// `None` with no open device, and before its first block.
@@ -150,6 +158,7 @@ impl Held {
     fn state(&self) -> InputState {
         match (self.chosen, self.open()) {
             (None, _) => InputState::Off,
+            (Some(_), _) if self.refused && !self.sounds() => InputState::Refused,
             (Some(_), Some(_)) if self.sounds() => InputState::Sound,
             (Some(_), Some(_)) => InputState::Silent,
             (Some(chosen), None) if self.opens(chosen) => InputState::Silent,
@@ -180,6 +189,11 @@ impl Input {
             held.heard = None;
         }
         held.wake();
+    }
+
+    /// Sets whether the system does not let the desk hear the devices.
+    pub fn refuse(&self, refused: bool) {
+        self.held().refused = refused;
     }
 
     /// Sets the choice of the operator: a device, or no input.
@@ -229,6 +243,7 @@ impl Input {
         InputView {
             devices: held.devices.clone().unwrap_or_default(),
             state: held.state(),
+            level: held.heard.as_ref().map_or(SILENT_DB, |heard| heard.level),
         }
     }
 
@@ -338,6 +353,7 @@ pub fn listen(input: Input, devices: impl Devices, sink: impl Sink + 'static) ->
         .spawn(move || {
             loop {
                 input.list(devices.names());
+                input.refuse(devices.refused());
                 thread::sleep(LIST);
             }
         })?;

@@ -243,6 +243,7 @@ dependencies = [
  "cpal",
  "engine-core",
  "measure",
+ "microphone",
  "os2l",
  "rtrb",
  "rubato",
@@ -2446,6 +2447,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "microphone"
+version = "0.0.0"
+dependencies = [
+ "objc2-avf-audio",
 ]
 
 [[package]]

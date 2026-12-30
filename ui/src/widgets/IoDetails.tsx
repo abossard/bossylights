@@ -193,15 +193,12 @@ function VirtualDj() {
   );
 }
 
-const NO_INPUT = "No input";
 function Audio() {
   const { io } = useFabric();
-  const devices = createMemo(() => { const now = io.audio(); return [...new Set([...(now?.devices ?? []), ...(now?.chosen ? [now.chosen] : [])])]; });
   return (
     <>
       <h3>Audio input</h3>
-      <Picker kind="list" label="Device" options={named([NO_INPUT, ...devices()])} picked={io.audio()?.chosen ?? NO_INPUT} onPick={(name) => io.listenTo(name === NO_INPUT ? null : name)} />
-      <Facts rows={[["State", { Off: "No input selected", Lost: "Audio device not connected", Silent: "No signal", Sound: "Signal" }[io.audio()?.state ?? "Off"]], ...beatOf(io.clock(), "Audio")]} />
+      <Facts rows={[["Device", io.audio()?.chosen ?? "No input"], ["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io.clock(), "Audio")]} />
       <TempoSource source="Audio" />
     </>
   );
