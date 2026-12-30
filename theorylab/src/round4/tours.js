@@ -33,14 +33,15 @@ export const WAYS = [
     { say: "Press a free cell of the page. The new button plays at once.", widget: "selection", at: [() => (s.record ? document.querySelector("[data-cell]") : action("Record")())], mark: ["Press"], keep: true, done: has.button },
     open("running", "Open the layout with the page, to play your buttons.")],
     end: () => `You have ${count(show.groups.length, "group")}, 1 cue stack and a button that plays it. The fixtures can come later.`, next: ["fixtures", "songs", "fx"] },
-  { id: "devices", name: "I have new devices", text: "Connect an LED controller, and give a function to a pad of a MIDI controller.", gives: "A pad that works", steps: [
-    open("connections", "Open the layout for inputs and outputs."),
-    { say: "The desk found this device on the network. Press Add.", widget: "connections", at: [inside("connections", ".b-net-row > button")], mark: ["Press"], keep: true, done: () => show.outputs.length > 1 },
-    { say: "Drag from the point of universe 1 to the new output.", widget: "connections", at: [inside("connections", '[data-port="1"]'), () => all('[data-widget="connections"] [data-out]').at(-1)], mark: ["Drag this", "to here"], keep: true, done: () => show.outputs.some((o) => o.unis.length) },
-    { say: "Press the MIDI controller that the desk found.", widget: "inputs", at: [inside("inputs", ".b-dev", "APC")], mark: ["Press"], done: () => (s.io === "input" && s.input === "apc") || onScreen("controller") },
+  { id: "devices", name: "I have new devices", text: "Add a MIDI controller, give a function to a pad, and connect an LED controller.", gives: "A pad that works", steps: [
+    open("inputs", "Open the layout for inputs and outputs."),
+    { say: "The desk found this controller. Press Add.", widget: "inputs", at: [inside("inputs", ".b-net-row > button")], mark: ["Press"], keep: true, done: () => show.inputs.length > 0 },
+    { say: "The desk took the profile that fits. Press it to see the others.", widget: "device", at: [inside("device", ".b-profile button")], mark: ["Press"], done: () => !!inside("device", ".b-profile [aria-expanded='true']")() || onScreen("controller") },
     { say: "Press Map controls. It shows the controller and the Library.", widget: "inputs", at: [action("Map controls")], mark: ["Press"], done: () => (onScreen("controller") && onScreen("things")) || Object.keys(show.learn).length > 0 },
-    { say: "Drag a colour from the Library to a pad.", widget: "controller", at: [inside("things", '[data-thing^="palette"]'), inside("controller", '[data-control="pad 27"]')], mark: ["Drag this", "to here"], keep: true, done: () => Object.keys(show.learn).length > 0 },
-    { say: "Press this pad, here or on the real controller.", widget: "controller", at: [inside("controller", "[data-job]")], mark: ["Press"], done: () => running().length > 0 }],
+    { say: "Drag a colour from the Library to a pad.", widget: "controller", at: [inside("things", '[data-thing^="palette"]'), () => inside("controller", '[data-control="pad 27"]')() ?? inside("controller", "[data-control]")()], mark: ["Drag this", "to here"], keep: true, done: () => Object.keys(show.learn).length > 0 },
+    { say: "Press this pad, here or on the real controller.", widget: "controller", at: [inside("controller", "[data-job]")], mark: ["Press"], done: () => running().length > 0 },
+    { say: "The desk found this device on the network. Press Add.", widget: "connections", at: [inside("connections", ".b-net-row > button")], mark: ["Press"], keep: true, done: () => show.outputs.length > 1 },
+    { say: "Drag from the point of universe 1 to the new output.", widget: "connections", at: [inside("connections", '[data-port="1"]'), () => all('[data-widget="connections"] [data-out]').at(-1)], mark: ["Drag this", "to here"], keep: true, done: () => show.outputs.some((o) => o.unis.length) }],
     end: () => `You have ${count(show.outputs.filter((o) => o.unis.length).length, "output")} with a universe, and a pad that starts a cue stack.`, next: ["fixtures", "idea", "songs"] },
   { id: "songs", name: "I have songs", text: "Give light to the parts of a song.", gives: "A phase with light", steps: [
     open("timeline", "Open the layout for songs."),

@@ -21,8 +21,10 @@ export const valuesOf = (d) => new Map(d.stacks.flatMap((x) => x.cues.map((c) =>
 /** What uses a cue stack and does not work without it: songs, and controls of the controller. `then`: the show with the controls, when he removed it. */
 export function useOf(d, id, then = d) {
   const at = cellOf(d, id), by = Object.values(then.learn).filter((j) => j.stack === id || (j.job === FIXED && at && j.page === at.page && j.cell === at.n)).length, { all, by: songs } = d.songs, has = (of = {}) => Object.values(of).some((list) => list.includes(id)), n = Object.values(songs).filter((x) => has(x.of) || x.cues?.some((c) => c.stack === id)).length;
-  return [by && `used by ${many(by, "control")} of the controller`, has(all) ? "used in all songs" : n && `used in ${many(n, "song")}`].filter(Boolean).join(", ");
+  return [by && `used by ${many(by, "control")} of the controller${then.inputs.length > 1 ? "s" : ""}`, has(all) ? "used in all songs" : n && `used in ${many(n, "song")}`].filter(Boolean).join(", ");
 }
+/** The mappings of a controller: [the control, its function]. */
+const mappings = (d, id) => Object.entries(d.learn).filter(([key]) => key.startsWith(`${id}/`));
 /** THE LIMIT: which changes are severe. All others are accepted at once, and only Undo takes them back. Each one is { kind, id, x: the thing, how, used: what used it, rows: [what, was, now], lost }. */
 export function severe(a, b) {
   const out = [], stacks = (test) => { const n = a.stacks.filter((x) => get(b.stacks, x.id) && x.cues.some((c) => Object.entries(c.values).some(test))).length; return n ? `used in ${many(n, "cue stack")}` : ""; }, of = (ids) => stacks(([k]) => ids.includes(ownerOf(k))), palette = (p) => stacks(([, v]) => v[`@${p.kind}`] === p.id);
@@ -36,6 +38,7 @@ export function severe(a, b) {
   for (const p of a.palettes) { const q = get(b.palettes, p.id), used = (!q || flat(values(p)) !== flat(values(q))) && palette(p); if (used && !q) add("Palette", p, "Removed", used); else if (used && !used.includes(" 1 ")) add("Palette", q, "", used, [["Values", ...[p, q].map((x) => (x.rgb ? { rgb: x.rgb } : Object.entries(x.v).map(([l, n]) => `${LETTERS[l[0]][0]} ${says(n)}`).join(", ")))]]); }
   for (const x of a.stacks) if (!get(b.stacks, x.id)) { const used = useOf(a, x.id, b); if (used) add("Cue stack", x, "Removed", used); }
   for (const o of a.outputs) if (!get(b.outputs, o.id) && o.unis.length) add("Output", o, "Removed", `used by ${universes(o.unis)}`);
+  for (const i of a.inputs) if (!get(b.inputs, i.id)) { const n = mappings(a, i.id).length; if (n) add("Controller", i, "Removed", `with ${many(n, "mapping")}`); }
   const list = (d, u) => d.outputs.filter((o) => o.unis.includes(u)), busy = new Set(b.fixtures.flatMap((f) => span(f, f.at).map(([at]) => uni(at))));
   for (const u of [...busy].sort((x, y) => x - y)) { const now = list(b, u); if (list(a, u).some((o) => get(b.outputs, o.id) && !get(now, o.id))) add("Universe", { id: u, name: `${u}` }, "", "", [["Output", ...[a, b].map((d) => list(d, u).map((o) => (get(b.outputs, o.id) ?? o).name).join(", ") || "no output")]]); }
   return out;
@@ -79,6 +82,7 @@ export function restore(b, a, list, thing) {
     }
   }
   for (const id of of("Output")) put(out.outputs, a.outputs, id);
+  for (const id of of("Controller")) { put(out.inputs, a.inputs, id); Object.assign(out.learn, copy(Object.fromEntries(mappings(a, id)))); }
   for (const u of of("Universe")) for (const o of out.outputs) { const had = get(a.outputs, o.id)?.unis.includes(u); if (had && !o.unis.includes(u)) o.unis = o.kind === "DMX USB Pro" ? [u] : [...o.unis, u].sort((x, y) => x - y); else if (!had) o.unis = o.unis.filter((x) => x !== u); }
   for (const id of of("Fixture")) { const f = get(out.fixtures, id), no = refusal([{ f, at: f.at }], out.fixtures.filter((x) => x.id !== id)); if (no) why ||= `${f.name} cannot go back to ${place(f.at)}: ${no}`; }
   return { show: out, why };

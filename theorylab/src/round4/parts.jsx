@@ -34,7 +34,7 @@ export function Actions() {
   const One = (p) => { const a = p.of, key = () => a().keyName ?? a().key, asks = () => a().ask && s.asked === a().ask, field = a().view, off = createMemo(() => (a().off ? key() ?? " " : undefined)); return <div class="b-act" title={a().off ? `${a().name}: ${a().off}` : a().name} style={{ "--wide": a().wide ?? 1 }}>{field ? field() : <Button kind={a().on === undefined ? "action" : "toggle"} state={a().on ? "on" : "off"} label={a().name} sub={asks() ? "Press again" : [key(), a().sub].filter(Boolean).join(" · ") || " "} filled={(a().main && !a().off) || asks()} colour={a().colour ?? "plain"} off={off()} onPress={() => press(a())} />}</div>; };
   return (
     <div class="b-actions" role="toolbar" aria-label="Actions">
-      <div class="b-what"><b>{actionsNow()?.what() ?? s.layout}</b><span class="b-say" role="status" title={s.say}>{s.say}</span></div>
+      <div class="b-what"><b>{actionsNow()?.what() ?? s.layout}</b><span class="b-say" role="status" title={s.say}>{s.say}</span><Show when={s.offer?.say === s.say && s.offer}>{(x) => <button type="button" class="b-small b-offered" onClick={() => x().run()}>{x().name}</button>}</Show></div>
       <Show when={actionsNow()} keyed>{(_) => { const list = createMemo(actions); return <Index each={list()}>{(a) => <>{a().last && <i class="b-gap" />}<One of={a} /></>}</Index>; }}</Show>
     </div>
   );

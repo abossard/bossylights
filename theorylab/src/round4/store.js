@@ -464,7 +464,7 @@ export const foundMidi = () => (s.searching === "midi" ? [] : s.ports.filter((po
 const foundAt = (port) => { const p = proposed(port); return { name: p.grows ? port : p.name, kind: p.grows ? "No profile fits" : "MIDI", address: port }; };
 export function addInputs(found) {
   const ids = []; change(found.length > 1 ? "Add controllers" : `Add ${found[0].name}`, (d) => { for (const { name, address: port } of found) { const id = `in${d.next++}`; ids.push(id); d.inputs.push({ id, name: spare(name, d.inputs), port, profile: proposed(port).id }); } });
-  set("offer", null); look("inputs", { ...showIo("input", ids[0]), say: `${found.length > 1 ? "Added" : "In use:"} ${ids.map((id) => inputOf(id).name).join(", ")}` });
+  set("offer", null); look("inputs", { ...showIo("input", ids[0]), reveal: [`[data-input="${ids.at(-1)}"]`], say: `${found.length > 1 ? "Added" : "In use:"} ${ids.map((id) => inputOf(id).name).join(", ")}` });
 }
 /** Plugs a controller in or out. The desk says it in the place where he is, and 1 press adds a new one. */
 export function plug(port) {
