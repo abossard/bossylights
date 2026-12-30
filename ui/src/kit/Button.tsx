@@ -36,6 +36,8 @@ interface Shared extends Pressable {
   ellipsis?: boolean;
   /** What a screen reader hears, where the words on it are not enough. */
   says?: string;
+  /** The text that shows when the mouse stays on it, for example a full path. */
+  title?: string | undefined;
   /** A picture before the label. */
   before?: JSX.Element;
   /**
@@ -149,6 +151,7 @@ export function Button(given: ButtonProps) {
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}
       aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" || (toggle()?.some ? "mixed" : false) : undefined}
       aria-label={heard()}
+      title={props.title}
       {...offSays(props.off, reason)}
       onPointerDown={down}
       onPointerUp={contact.onPointerUp}

@@ -5,7 +5,7 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, Waveform } from "./engine-api";
-import { decode, outputWaits, receive, type Picture } from "./picture";
+import { decode, outputWaits, receive, type Picture, type RenameShow } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
 import type { OtherTake } from "./take";
@@ -15,7 +15,7 @@ import { socketPort } from "./socket-port";
 /** What the operator changes of the session log. */
 export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
-export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }> | RenameShow;
 
 /** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
 export type Act = Extract<Request, { Program: unknown }>["Program"]["act"];
@@ -335,6 +335,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
       if ("NewShow" in request) return answered({ NewShow: { ...request.NewShow, show_id } });
       if ("RecoverCopy" in request) return answered({ RecoverCopy: { ...request.RecoverCopy, show_id } });
+      if ("RenameShow" in request) return answered({ RenameShow: { ...request.RenameShow, show_id } } as unknown as Request);
       return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
     },
     quit: () => answered("Stop"),

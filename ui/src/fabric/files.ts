@@ -1,0 +1,115 @@
+// The show file: the rows of the menu File, what each one asks the engine, and what the menu says about it.
+import { createEffect, createSignal, mapArray, on, type Accessor } from "solid-js";
+import { copyTime, nativeShowPath } from "../picture";
+import type { ShowFile } from "./today";
+
+/** The 1 function that opens the file selector of the system. The app gives it to its page. `open` is false for a new file. The answer is the path, or null after Cancel. */
+type Selector = (open: boolean, title: string) => Promise<string | null>;
+const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SHOW__?: Selector }).__BOSSYLIGHTS_PICK_SHOW__;
+const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
+
+/** 1 action of the menu. `tip` is the text that shows when the mouse stays on it, and `off` says why it does nothing. */
+export interface Row {
+  name: string;
+  key?: string;
+  sub?: string | undefined;
+  tip?: string;
+  off?: string | undefined;
+  does: () => Promise<void> | void;
+}
+interface Note {
+  says: string;
+  refused?: boolean;
+}
+
+/** The key that opens the menu. The frame then goes to the row with this key. */
+export const OPEN_KEY = "⌘O";
+const NEW_FILE = "Save a new show file";
+const LIST = new Intl.ListFormat("en-GB");
+/** The menu names up to so many cue stacks. For more it says how many play. */
+const NAMES_SHOWN = 3;
+
+const partsOf = (path: string) => path.split(/[\\/]/);
+const fileOf = (path: string) => partsOf(path).at(-1)!;
+const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
+
+/** What goes when another show opens. */
+export function goesOf(plays: readonly string[], holds: boolean): string[] {
+  const who = plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays);
+  return [
+    ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "plays. It stops" : "play. They stop"} when another show opens. A device that the new show does not use keeps its last light.`] : []),
+    ...(holds ? ["The programmer holds values that you did not record. They are gone when another show opens."] : []),
+  ];
+}
+export const oldFileWords = (name: string) => `The old file stays beside the new one: ${name}`;
+
+export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => void }) {
+  const { file } = desk;
+  const [isOpen, setOpen] = createSignal(false);
+  /** What the menu says about the last press, until the next one. */
+  const [note, setNote] = createSignal<Note>();
+  createEffect(on(file.isSaved, (saved) => saved && setNote(undefined), { defer: true }));
+  /** What a row waits for. A press on another one then says it. */
+  let waits: string | undefined;
+
+  const refuse = (says: string) => { setNote({ says, refused: true }); };
+  const stays = () => `${file.name()} stays open.`;
+  const open = async (path: string) => {
+    const why = await file.open(path);
+    if (why === undefined) setOpen(false);
+    else refuse(`${fileOf(path)} did not open. ${why} ${stays()}`);
+  };
+  /** Makes a new file with `make`. */
+  const make = (send: (path: string) => Promise<string | undefined>) => async (path: string) => {
+    const why = await send(nativeShowPath(path));
+    if (why === undefined) setOpen(false);
+    else refuse(why);
+  };
+  /** A row that opens the selector. `then` gets the path that the operator selected. */
+  const selects = (name: string, isThere: boolean, title: string, then: (path: string) => Promise<void>): Row => {
+    const select = selectorNow();
+    const word = name.replace("…", "");
+    return {
+      name,
+      off: select ? undefined : `${word}: ${NO_SELECTOR}`,
+      does: async () => {
+        waits = "Close the file selector first.";
+        const path = await select!(isThere, title).catch((error: unknown) => {
+          console.error(error);
+          refuse(`The file selector did not open. Try ${word} again.`);
+          return null;
+        });
+        waits = "The desk still opens or saves a show.";
+        if (path !== null) await then(path);
+      },
+    };
+  };
+
+  return {
+    isOpen, setOpen, note,
+    next: () => { setNote(undefined); },
+    press: ({ off, does }: Row) => {
+      const why = off ?? waits;
+      if (why !== undefined) return setNote({ says: why });
+      Promise.resolve(does()).catch(desk.failed).finally(() => { waits = undefined; });
+    },
+    /** The rows of the menu, as they are when it opens. A row stays the same object, so its button keeps the frame. */
+    rows: () => {
+      const first: Row[] = [
+        selects("New…", false, NEW_FILE, make(file.create)),
+        { ...selects("Open…", true, "Open a show file", open), key: OPEN_KEY },
+        selects("Save as…", false, NEW_FILE, make(file.saveAs)),
+      ];
+      const retry: Row = { name: "Retry save", does: async () => { const why = await file.retry(); if (why !== undefined) refuse(why); } };
+      return {
+        show: () => (file.canRetry() ? [...first, retry] : first),
+        recent: mapArray(file.recent, (path): Row => {
+          const isDouble = () => file.recent().some((other) => other !== path && fileOf(other) === fileOf(path));
+          return { name: nameOf(path), tip: path, get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; }, does: () => open(path) };
+        }),
+        copies: mapArray(file.copies, (time) => selects(copyTime(time), false, `New file for the copy of ${copyTime(time)}`, make((path) => file.openCopy(time, path)))),
+      } satisfies Record<string, Accessor<readonly Row[]>>;
+    },
+  };
+}
+export type Files = ReturnType<typeof createFiles>;

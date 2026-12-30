@@ -66,8 +66,36 @@ body { overflow: hidden; background: var(--room); }
 
 .f-file { position: relative; }
 .f-file > .k-btn { min-height: 0; height: var(--tool); padding: 0 var(--sp-2); border: 0; color: var(--mute); }
-.f-top:has(.f-file > .f-over) { overflow: visible; }
+.f-top:has(.f-file > .f-over, .f-show input) { overflow: visible; }
 .f-file > .f-over { top: 100%; left: 0; }
+.f-file:has(> .f-over) > .k-btn { background: var(--s2); color: var(--paper); }
+/* the rows of the menu File, with a line between its parts */
+.f-menu { width: 25rem; max-height: calc(100vh - var(--tool) - var(--sp-2)); padding: var(--sp-1); color: var(--paper); white-space: normal; }
+.f-menu > div:not(.f-row) { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--line); }
+.f-menu :is(h3, p) { padding: var(--sp-1) var(--pad); }
+.f-menu h3 { font-size: var(--display-sm); }
+.f-menu p { color: var(--mute); overflow-wrap: anywhere; }
+/* in view also when the menu has no room for all rows */
+.f-notes { position: sticky; bottom: calc(-1 * var(--sp-1)); padding-bottom: var(--sp-1); background: var(--s1); }
+.f-notes > p { border-left: var(--frame) solid var(--warn); color: var(--paper); }
+.f-notes > p[role="alert"] { border-color: var(--danger); }
+.f-row { height: var(--target); }
+.f-row .k-btn, .f-row .k-btn[aria-disabled] { padding: 0 var(--pad); background: none; border: 0; }
+.f-row .k-btn:hover:not([aria-disabled]) { background: var(--s2); }
+.f-row .k-btn[aria-disabled] { color: var(--quiet); }
+.f-row .k-btn-text { flex: 1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+.f-row .k-label { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.f-row .k-reason { flex: none; margin: 0; }
+.f-copies { display: grid; grid-template-columns: 1fr 1fr; }
+.f-copies > :is(h3, p) { grid-column: 1 / -1; }
+
+/* the name of the show, and whether it is saved. A reason lies over the layout */
+.f-show { min-width: 0; display: flex; align-items: center; gap: var(--sp-3); }
+.f-show > .k-in-place { max-width: 24rem; color: var(--paper); font-weight: 650; }
+.f-show > .k-in-place:has(input) { position: relative; width: 13.75rem; }
+.f-show .k-input { height: 1.5rem; background: var(--room); }
+.f-show .k-reason { position: absolute; z-index: 8; top: 100%; left: 0; padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); color: var(--paper); }
+.f-show > [data-saved="false"] { color: var(--danger); }
 
 /* the bar of Edit layout takes the place of the line at the top */
 .f-top[data-editing] { height: calc(var(--press) - 2px); overflow: visible; }

@@ -84,8 +84,6 @@ export type Act = "Blackout" | "Grand Master" | "Release" | "Undo";
 
 /** What the desk does now. Each part is on its own: a widget that reads one draws only when this part changes. */
 export interface Live {
-  /** The name of the show file. */
-  readonly show: string;
   readonly blackout: boolean;
   /** The Grand Master in percent. */
   readonly master: number;

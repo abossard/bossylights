@@ -6,6 +6,7 @@ import type { Panel } from "../engine-api";
 import { ADDRESS } from "./address";
 import { createAdding, type Picked, type Planned, type Size } from "./adding";
 import { createEdit } from "./edit";
+import { createFiles, oldFileWords } from "./files";
 import { opened } from "./grid";
 import { createImporting, type Importing } from "./importing";
 import { createHand, type Ask, type Ghost, type Place, type Target } from "./hand";
@@ -15,7 +16,7 @@ import { isSame } from "./library";
 import { kept, NOTHING, pressed, type Selection } from "./selection";
 import type { ActionRow, Change, Subject, Tables } from "./tables";
 import { WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
-import { change as send, createLive, createModes, createThings, createTypes, freePlace } from "./today";
+import { change as send, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
 
 export interface Fabric {
   /** The things of a kind, in the order of the show. Each one stays the same object while it changes. */
@@ -144,6 +145,7 @@ export function createFabric(engine: Engine, tables: Tables) {
     console.error(error);
     hand.end();
     edit.end();
+    files.setOpen(false);
     say(() => "This action stopped. The output works.");
   };
   /** An error border catches no fault in an event: this does, and the window says it. */
@@ -187,8 +189,12 @@ export function createFabric(engine: Engine, tables: Tables) {
     answered = asked();
     setAsked(undefined);
     say(() => undefined);
+    files.next();
     hand.next();
   };
+  const file = createShowFile(engine);
+  const files = createFiles({ file, failed });
+  createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));
   const ask: Ask = { get, freePlace: (from, channels, isAfter) => freePlace(engine, from, channels, isAfter) };
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
@@ -299,14 +305,12 @@ export function createFabric(engine: Engine, tables: Tables) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const [isFileOpen, setFileOpen] = createSignal(false);
-  const file = { isOpen: isFileOpen, setOpen: setFileOpen };
-  const keys = createKeys({ file, tables, layouts, edit, hand, actions, subject, offOf, run, act, selectAll, selectNone: () => select("Fixture", NOTHING), next, guarded });
+  const keys = createKeys({ files, tables, layouts, edit, hand, actions, subject, offOf, run, act, selectAll, selectNone: () => select("Fixture", NOTHING), next, guarded });
 
   const importing = createImporting({ types, change, say: (text) => say(() => text), failed });
 
   const names: Fabric = { all, get, live: () => live, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing };
-  return { ...names, ...keys, tables, layouts, edit, failed, main, line, actions, subject, offOf, run, waits, asked, file, hand, setQuantity: adding.setQuantity, said, places, showsSaid };
+  return { ...names, ...keys, tables, layouts, edit, failed, main, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

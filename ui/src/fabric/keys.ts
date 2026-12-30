@@ -2,6 +2,7 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
+import { OPEN_KEY } from "./files";
 import { createFrame, isField, isOption, isSearch, isSlider, OPTION, type Way } from "./frame";
 import type { DeskHand } from "./hand";
 import type { Layouts } from "./layouts";
@@ -21,8 +22,8 @@ const nameOf = ({ key, metaKey }: KeyboardEvent): string => `${metaKey ? "⌘" :
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
-const IN_TEXT = /^⌘[1-9BK]$/;
-const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
+const IN_TEXT = /^⌘[1-9BKO]$/;
+const IN_DIGITS = /^(⌘[1-9BKO⌫]|[A-Z])$/;
 
 /**
  * | Key                | What it does                                                                                                   |
@@ -34,15 +35,17 @@ const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
+ * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
+ * While a dialog is open, the keys do nothing behind it: only Blackout, Command O, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
  * The frame is the focus of the browser. `next` hears each press, and `guarded` hears a fault. Only Tab and the arrows repeat while he holds them down.
  */
 export function createKeys(desk: {
   tables: Tables; layouts: Layouts; edit: Edit; hand: DeskHand;
   actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
   selectNone: () => void; selectAll: () => void;
-  file: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
+  files: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
@@ -88,7 +91,12 @@ export function createKeys(desk: {
   };
   const escape = (field: HTMLInputElement | undefined): boolean => {
     if (slider()) { giveNumber(); return true; }
-    if (desk.file.isOpen()) { desk.file.setOpen(false); return true; }
+    if (desk.files.isOpen()) {
+      const had = frame.at();
+      desk.files.setOpen(false);
+      if (had) { if (before?.isConnected) frame.go(before); else frame.back(); }
+      return true;
+    }
     if (!field) {
       if (edit.press("Esc")) return true;
       if (hand.isEmpty()) desk.selectNone();
@@ -120,10 +128,19 @@ export function createKeys(desk: {
     frame.go(document.querySelector<HTMLElement>(`[data-widget="${found.widget}"] [data-goal="${goal}"] input`) ?? undefined);
     return true;
   };
+  /** The control that had the frame before the menu File. */
+  let before: HTMLElement | undefined;
+  const openFile = () => {
+    if (!desk.files.isOpen()) before = frame.at();
+    desk.files.setOpen(true);
+    frame.go(document.querySelector<HTMLElement>(`[data-key="${OPEN_KEY}"] button`) ?? undefined);
+    return true;
+  };
   const command = (key: string): boolean => {
     if (edit.press(key)) return true;
     // The widgets do nothing in Edit layout. Only Blackout works there.
     if (edit.editing() && key !== KEYS.Blackout) return false;
+    if (key === OPEN_KEY) return openFile();
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
     const [act, row] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
@@ -132,12 +149,15 @@ export function createKeys(desk: {
     return act !== undefined || row !== undefined;
   };
 
+  const isDialogOpen = () => document.querySelector('[role="dialog"]') !== null;
   const press = (key: string, shift: boolean, field: HTMLInputElement | undefined): boolean => {
     const way = ARROWS[key];
+    if (way && desk.files.isOpen() && !frame.at()) return openFile();
     if (way) return !(field && shift) && frame.arrow(way);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
-    if (key === ENTER) return enter(frame.at());
     if (key === "Esc") return escape(field);
+    if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
+    if (key === ENTER) return enter(frame.at());
     if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
     return /^\d$/.test(key) ? digit() : command(key);
   };

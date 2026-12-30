@@ -123,6 +123,12 @@ export function keptPage(kept: KeptPage, pages: readonly ExecutePage[], ready: b
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
+/** The answers for a new name of the show, a wrong record and an old show file: a local type until the engine has it. */
+export type RenameShow = { RenameShow: { name: string } };
+type NoName = "EmptyName" | "SlashInName";
+/** `stack` is null for a cue stack, and for a cue whose cue stack is not there. */
+type WrongThing = { Thing: { kind: string; id: number; name: string; stack: { id: number; name: string } | null; field: string } };
+
 export interface Picture {
   state: StateRead;
   project: Pick<Project, "outputs">;
@@ -135,6 +141,8 @@ export interface Picture {
   /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
   show_name?: string | null;
   recent_files?: string[];
+  /** The name of the file that the first save of a show from an older desk kept beside the new one. */
+  old_file?: string | null;
   /** The copies of the show file: the time of each in ms since 1970, the newest first. `failed` while the last saved state has no copy. Null as `show_name`, and when the engine keeps no copies. */
   copies?: { times: number[]; failed: boolean } | null;
   /** The cue stacks that Play again starts, in the order of their starts. */
@@ -646,12 +654,16 @@ export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
   return `The script has an error when it draws, so its picture does not change. ${fault.Thrown.text}`;
 }
 
+const isNamed = (thing: unknown): boolean => isObject(thing) && Number.isSafeInteger(thing.id) && isText(thing.name);
+const isWrongThing = (thing: unknown): boolean => isNamed(thing) && isObject(thing) && isText(thing.kind) && isText(thing.field) && (thing.stack === null || isNamed(thing.stack));
+
 /** The file reader reports line, column and size as u32, and fixture and numbers as u16. */
 function isUnopened(why: unknown): boolean {
   if (why === "CannotRead") return true;
   if (!singleTag(why)) return false;
   const tag = Object.keys(why)[0];
   const fields = why[tag];
+  if (tag === "Thing") return isWrongThing(fields);
   if (!isObject(fields) || Object.keys(fields).length !== (tag === "Broken" ? 2 : 1)) return false;
   switch (tag) {
     case "Broken": return unsigned(fields.line, 0xffff_ffff) && unsigned(fields.column, 0xffff_ffff);
@@ -1056,7 +1068,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1068,6 +1080,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
+  const old = isText(body.old_file) ? body.old_file : gone ? null : picture.old_file;
   const copies = isCopies(body.copies) ? body.copies : gone ? null : picture.copies;
   return {
     parts: {
@@ -1076,6 +1089,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
       ...((name || "show_name" in body) && { show_name: name }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
+      ...((old || "old_file" in body) && { old_file: old }),
       ...((copies || "copies" in body) && { copies }),
       ...((again || "play_again" in body) && { play_again: again }),
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
@@ -1097,8 +1111,17 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   return [...by.values()].sort((a, b) => a.light - b.light);
 }
 
-function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
+/** Names the record as the operator finds it. He does not see the number of a cue in the show. */
+function wrongThing({ kind, id, name, stack, field }: WrongThing["Thing"]): string {
+  const cueStack = (of: { id: number; name: string }) => `cue stack ${of.id} "${of.name}"`;
+  const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  const what = capital(kind === "Stack" ? cueStack({ id, name }) : `${kind}${name && ` "${name}"`}${stack ? ` of ${cueStack(stack)}` : ""}`);
+  return kind === "Cue" && field === "stack" ? `${what} has no cue stack.` : `${what} has a wrong value: ${capital(field.replaceAll("_", " "))}.`;
+}
+
+function unopenedReason(why: Unopened | WrongThing, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
+  if ("Thing" in why) return wrongThing(why.Thing);
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
   if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
@@ -1133,12 +1156,13 @@ const SAVE_FAILURE = {
   InvalidPath: "Enter a full path ending in .bossylights.",
   AlreadyExists: "A file already exists there. Choose a new name.",
   CannotWrite: "Could not write the show. Choose a writable folder or check the disk space.",
-} satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"], string>;
+  EmptyName: "Type a name.",
+  SlashInName: "A name cannot have the character /.",
+} satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"] | NoName, string>;
 
 /** Some system file choosers return the bare name even when a file type was selected. */
 export function nativeShowPath(path: string): string {
-  const name = path.split(/[\\/]/).at(-1);
-  return name && !name.includes(".") ? `${path}.bossylights` : path;
+  return path.endsWith(".bossylights") ? path : `${path}.bossylights`;
 }
 
 /** What the engine reported about this attempt. The subscription supplies the current file state. */

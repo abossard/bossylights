@@ -1,11 +1,51 @@
-import { Show } from "solid-js";
-import { Button } from "../kit/index";
+import { For, onCleanup, Show } from "solid-js";
+import { Button, InPlace } from "../kit/index";
 import { listen } from "./drag";
+import { goesOf, oldFileWords, type Row } from "./files";
+import { Press } from "./Press";
 import { useInside } from "./store";
+
+/** The id of the line in the menu that says why a row does nothing. */
+const NOTE = "file-note";
+
+function Rows(props: { each: readonly Row[] }) {
+  const { files } = useInside();
+  return <For each={props.each}>{(row) => <div class="f-row" data-key={row.key}><Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} /></div>}</For>;
+}
+
+function Menu(props: { onImport: () => void }) {
+  const { file, files, live } = useInside();
+  const { show, recent, copies } = files.rows();
+  // Edit layout takes the place of the menu.
+  onCleanup(() => files.setOpen(false));
+  const says = () => [...goesOf(file.plays(), live().holds), !file.canRetry() && file.trouble(), file.oldFile() && oldFileWords(file.oldFile()!)].filter((text) => text);
+  return (
+    <div class="f-over f-menu" role="dialog" aria-label="File">
+      <Rows each={show()} />
+      <Show when={recent().length > 0}>
+        <div role="group" aria-label="Recent shows"><h3>Recent shows</h3><Rows each={recent()} /></div>
+      </Show>
+      <Show when={copies().length > 0 || file.copyFailed()}>
+        <div role="group" aria-label="Copies" class="f-copies">
+          <h3>Copies</h3>
+          <p>{file.copyFailed() ? "Could not write a copy of the show. The show file is saved." : `A copy opens as a new show. ${file.name()} stays as it is.`}</p>
+          <Rows each={copies()} />
+        </div>
+      </Show>
+      <div><Rows each={[{ name: "Import a patch from a CSV file…", does: props.onImport }]} /></div>
+      <Show when={says().length > 0 || files.note()}>
+        <div class="f-notes">
+          <For each={says()}>{(text) => <p>{text}</p>}</For>
+          <Show when={files.note()}>{(note) => <p id={NOTE} role={note().refused ? "alert" : "status"}>{note().says}</p>}</Show>
+        </div>
+      </Show>
+    </div>
+  );
+}
 
 /** The button File at the top, and its dialog. */
 export function FileMenu() {
-  const { failed, file: { isOpen, setOpen }, importing } = useInside();
+  const { failed, files: { isOpen, setOpen }, importing } = useInside();
   let box: HTMLDivElement | undefined;
   let input: HTMLInputElement | undefined;
   listen("pointerdown", ({ target }) => { if (!(target instanceof Node && box!.contains(target))) setOpen(false); });
@@ -19,12 +59,19 @@ export function FileMenu() {
   return (
     <div class="f-file" ref={(element) => { box = element; }}>
       <Button label="File" onPress={() => setOpen(!isOpen())} />
-      <Show when={isOpen()}>
-        <div class="f-over" role="dialog" aria-label="File">
-          <Button label="Import a patch from a CSV file…" onPress={() => input!.click()} />
-        </div>
-      </Show>
+      <Show when={isOpen()}><Menu onImport={() => input!.click()} /></Show>
       <input type="file" accept=".csv,.tsv,.txt,text/csv" hidden ref={(element) => { input = element; }} onChange={() => { read().catch(failed); }} />
+    </div>
+  );
+}
+
+/** The name of the show at the top, which 1 press changes, and whether the show is saved. */
+export function ShowName() {
+  const { file, say } = useInside();
+  return (
+    <div class="f-show" role="group" aria-label="Show">
+      <Show when={file.name()} fallback={file.trouble() && "No show file"}><InPlace press clears label="Name of the show" value={file.name()} onText={file.rename} onRefused={say} /></Show>
+      <span role="status" aria-label="Show file" data-saved={file.isSaved()}>{{ true: "saved", false: "changes are unsaved", undefined: "" }[`${file.isSaved()}`]}</span>
     </div>
   );
 }

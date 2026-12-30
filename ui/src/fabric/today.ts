@@ -1,11 +1,11 @@
 // The messages of today: the things and the state of the desk from the picture, and the commands for what the operator does. No other file of the fabric knows a message.
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
-import type { Engine } from "../engine";
+import type { Engine, SaveRequest } from "../engine";
 import { createStore } from "solid-js/store";
 import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
-import { commandError, WORDS } from "../refusals";
+import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
+import { commandError, refusalWords, WORDS } from "../refusals";
 import { addressOf } from "./channels";
 import { changed } from "./panel";
 import { baseOf } from "./things";
@@ -236,7 +236,6 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const frame = () => picture()?.state.frame;
   /** The level that the hand gave last, until the picture has it. */
   const [level, setLevel] = createSignal<Target<number>>({ sent: 0 });
-  const show = createMemo(() => picture()?.show_name ?? "");
   const blackout = createMemo(() => engine.ready() && picture()?.state.blackout === true);
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
   const holds = createMemo(() => holdsValue(picture()));
@@ -244,7 +243,6 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const universes = createMemo(() => picture()?.universes.length ?? 0);
   const rig = createMemo(() => rigOf(picture(), engine.ready()), undefined, { equals: (was, now) => was.says === now.says });
   const live: Live = {
-    get show() { return show(); },
     get blackout() { return blackout(); },
     get master() { return master(); },
     get holds() { return holds(); },
@@ -268,6 +266,38 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     },
   };
 }
+
+/** What the window knows of the show file, and what it asks the engine for it. Each question answers why the engine refused it. */
+export function createShowFile(engine: Engine) {
+  const { picture } = engine;
+  const name = createMemo(() => picture()?.show_name ?? "");
+  /** Undefined: the engine is gone, or it did not say it. */
+  const state = () => (engine.ready() ? picture()?.show : undefined);
+  const trouble = createMemo(() => { const now = state(); return now && showTrouble(now); });
+  const copies = createMemo(() => picture()?.copies);
+  const ask = async (request: SaveRequest) => { const reply = await engine.save(request); return refusalWords(reply) ?? saveError(reply); };
+  return {
+    name, trouble,
+    isSaved: createMemo(() => state() && trouble() === undefined),
+    canRetry: createMemo(() => state() === "NotSaved"),
+    /** The path of each show that was open before, the newest first. */
+    recent: createMemo(() => picture()?.recent_files ?? []),
+    /** The time of each copy, the newest first. */
+    copies: createMemo(() => copies()?.times ?? []),
+    copyFailed: createMemo(() => state() === "Kept" && copies()?.failed === true),
+    /** The name of the file from before the first save, when the show came from an older desk. */
+    oldFile: createMemo(() => picture()?.old_file ?? undefined),
+    /** The names of the cue stacks that play. */
+    plays: () => [...new Set(picture()?.state.plays.map(({ stack }) => stack))].map((id) => picture()?.cues.find(({ stack }) => stack === id)?.name || `Cue stack ${id}`),
+    open: (path: string) => ask({ OpenShow: { path } }),
+    create: (path: string) => ask({ NewShow: { path } }),
+    saveAs: (path: string) => ask({ SaveShowAs: { path } }),
+    openCopy: (copy: number, path: string) => ask({ RecoverCopy: { copy, path } }),
+    retry: () => ask("RetrySave"),
+    rename: (to: string) => ask({ RenameShow: { name: to } }),
+  };
+}
+export type ShowFile = ReturnType<typeof createShowFile>;
 
 /** Gives each group a number that stays, because the engine has only its name. A group with a new name at the place of an old one is this group: he renamed it, or Undo did. */
 function createNumbers() {

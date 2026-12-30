@@ -277,7 +277,7 @@ for (const [picked, file] of [
   ["/home/operator/Friday", "/home/operator/Friday.bossylights"],
   ["/home/operator/Friday.bossylights", "/home/operator/Friday.bossylights"],
   ["/folder.with.dots/Friday", "/folder.with.dots/Friday.bossylights"],
-  ["/home/operator/old.json", "/home/operator/old.json"],
+  ["/home/operator/Set 1.5", "/home/operator/Set 1.5.bossylights"],
   ["C:\\Shows\\Friday", "C:\\Shows\\Friday.bossylights"],
 ]) test(`new show picked as ${picked}`, () => assert.equal(nativeShowPath(picked), file));
 

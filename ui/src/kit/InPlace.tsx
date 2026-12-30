@@ -1,7 +1,7 @@
 import { createEffect, createSignal, on, Show } from "solid-js";
 import { Field, type TextProps } from "./Field.tsx";
 
-export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "refuse" | "onText" | "onRefused" | "onDone"> {
+export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "clears" | "refuse" | "onText" | "onRefused" | "onDone"> {
   /** It is a button: 1 press opens it. Else a double press opens it, and Tab in the row of a table. */
   press?: boolean;
   /** Opens it with no press, for the name of a new thing. */
@@ -33,7 +33,7 @@ export function InPlace(props: InPlaceProps) {
           <button type="button" title={props.value} onClick={open}>{props.value}</button>
         </Show>
       }>
-        <Field kind="text" saves="enter or leave" label={props.label} value={props.value} refuse={props.refuse} onText={props.onText} onRefused={props.onRefused} onDone={done} />
+        <Field kind="text" saves="enter or leave" label={props.label} value={props.value} clears={props.clears} refuse={props.refuse} onText={props.onText} onRefused={props.onRefused} onDone={done} />
       </Show>
     </span>
   );
