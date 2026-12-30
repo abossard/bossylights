@@ -20,6 +20,7 @@ mod input;
 mod merge;
 mod output;
 mod page;
+mod palette;
 mod rows;
 mod source;
 mod stack;
@@ -40,6 +41,7 @@ pub use input::{Input, Port};
 pub use merge::{How, light_with, trim_list, trim_map};
 pub use output::Output;
 pub use page::{Cell, Page};
+pub use palette::Palette;
 pub use rows::{Row, Values};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -96,6 +98,7 @@ impl Ref {
             | Kind::Page
             | Kind::Cell
             | Kind::Fx
+            | Kind::Palette
             | Kind::Hand => Refusal::NotInShow,
         }
     }
@@ -111,6 +114,7 @@ pub enum Record {
     Page(#[cfg_attr(feature = "ts", ts(inline))] Page),
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
     Fx(#[cfg_attr(feature = "ts", ts(inline))] StoredFx),
+    Palette(#[cfg_attr(feature = "ts", ts(inline))] Palette),
     /// It is not there when the Programmer is empty.
     Hand(#[cfg_attr(feature = "ts", ts(inline))] Values),
 }
@@ -125,6 +129,7 @@ impl Record {
             Self::Page(_) => Kind::Page,
             Self::Cell(_) => Kind::Cell,
             Self::Fx(_) => Kind::Fx,
+            Self::Palette(_) => Kind::Palette,
             Self::Hand(_) => Kind::Hand,
         }
     }
@@ -392,6 +397,7 @@ impl Show {
             | Record::Page(_)
             | Record::Cell(_)
             | Record::Fx(_)
+            | Record::Palette(_)
             | Record::Hand(_) => {}
         }
         let next = self.next.entry(of.kind).or_insert(1);

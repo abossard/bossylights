@@ -11,21 +11,22 @@
 //! | 3 | each gobo wheel | open, each gobo, each shake and the rotation of the wheel |
 //! | 4 | with 1 type and mode: each coarse channel with no control, and each colour wheel | each range of the file |
 //!
-//! No channel of a laser is a control.
+//! No channel of a laser is a control. A selection of groups with no fixture has the controls of
+//! [`planned`], and the cue keeps their values for the group.
 
 use crate::capabilities::{is_colour_wheel, is_open_gobo, slot_byte};
 use crate::channels::ranges::sweep;
 use crate::channels::{Sense, Travel as Band};
 use crate::controls::ControlTake;
 use crate::patch::{Entry, Parts, travel_of};
-use crate::{ControlLine, ControlPlace, LightFields, Patch};
+use crate::{ControlKind, ControlLine, ControlPlace, GroupValue, LightFields, Patch};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
-    CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Property,
-    Real, Refusal, Setting, Wheel,
+    CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Position,
+    Property, Real, Refusal, Rgb, Setting, Wheel,
 };
 use fixture_library::{Byte, Channel, Does, Function, Range, Step};
 use serde::Serialize;
@@ -38,6 +39,8 @@ pub struct Choices {
     pub lost: Vec<Lost>,
     /// In the order of the selection.
     seats: Vec<Seat>,
+    /// The names of the selected groups, when no fixture is selected.
+    groups: Vec<String>,
 }
 
 /// A control, as the operator finds it.
@@ -170,6 +173,8 @@ pub trait Values {
     fn word(&self, field: Field) -> u16;
     /// The intensity of a light that no dimmer carries.
     fn intensity(&self, light: LightNumber) -> Option<u16>;
+    /// What the programmer holds for the group `group`, which has no light for it.
+    fn group(&self, group: &str) -> Option<HeldLight>;
 }
 
 /// A selected light, or a fixture for its raw channels, with the places of its controls in
@@ -278,6 +283,7 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
             | Kind::Page
             | Kind::Cell
             | Kind::Fx
+            | Kind::Palette
             | Kind::Hand,
             _,
         ) => Err(Why::NotInShow),
@@ -296,6 +302,7 @@ pub fn check(selection: &[Ref], patch: &Patch) -> Result<(), Refusal> {
         | Kind::Page
         | Kind::Cell
         | Kind::Fx
+        | Kind::Palette
         | Kind::Hand => Err(Refusal::InvalidField),
         Kind::Fixture | Kind::Group => match found(*on, patch) {
             Err(Why::NotInShow) => Err(Refusal::NotInShow),
@@ -338,6 +345,24 @@ impl Choices {
     pub fn of(selection: &[Ref], patch: &Patch) -> Self {
         let (fixtures, lost) = selected(selection, patch);
         let lines = || patch.controls().lines().iter();
+        if fixtures.is_empty() {
+            let groups = patch.groups().into_iter();
+            let groups = groups.filter(|group| {
+                (selection.iter())
+                    .any(|on| (on.kind, on.id, on.part) == (Kind::Group, group.id, None))
+            });
+            let groups: Vec<String> = groups.map(|group| group.name.to_owned()).collect();
+            return Self {
+                controls: if groups.is_empty() {
+                    Vec::new()
+                } else {
+                    planned(lines())
+                },
+                lost,
+                seats: Vec::new(),
+                groups,
+            };
+        }
         let line_of = |of: Of| lines().find(|line| of == Of::Control(line.control));
         let values = [Of::Intensity, Of::Colour, Of::Position].into_iter();
         let own = lines().filter(|line| line.part_of_value().is_none());
@@ -394,11 +419,23 @@ impl Choices {
             controls,
             lost,
             seats,
+            groups: Vec::new(),
         }
     }
 
     /// What each control shows, in the order of `controls`. `patch` is the one of [`Self::of`].
     pub fn now(&self, patch: &Patch, values: &impl Values) -> Vec<ChoiceNow> {
+        if !self.groups.is_empty() {
+            let held: Vec<_> = self
+                .groups
+                .iter()
+                .map(|group| values.group(group))
+                .collect();
+            let controls = self.controls.iter();
+            return controls
+                .map(|control| planned_now(control, &held))
+                .collect();
+        }
         let mut now: Vec<Option<ChoiceNow>> = self.controls.iter().map(|_| None).collect();
         for seat in &self.seats {
             let Some(entry) = patch.all_entries().get(seat.fixture) else {
@@ -432,6 +469,134 @@ impl Choices {
         // each control has a light, so none is left out
         now.into_iter().flatten().collect()
     }
+}
+
+/// The controls of a group with no fixture: those that mean the same on each type.
+fn planned<'a>(lines: impl Iterator<Item = &'a ControlLine>) -> Vec<Choice> {
+    let plain = |of: Of, name: &str, group: ControlGroup| Choice {
+        of,
+        part: None,
+        name: name.to_owned(),
+        group,
+        unit: None,
+        most: None,
+        travel: None,
+        ranges: Vec::new(),
+        has: 0,
+        from: 0,
+    };
+    let (pan, tilt) = GroupValue::TRAVEL;
+    let mut all: Vec<Choice> = [
+        Choice {
+            unit: Some("%"),
+            most: Some(100),
+            ..plain(Of::Intensity, "Intensity", ControlGroup::Intensity)
+        },
+        plain(Of::Colour, "Colour", ControlGroup::Colour),
+        Choice {
+            unit: Some("degrees"),
+            travel: Some(Travel { pan, tilt }),
+            ..plain(Of::Position, "Position", ControlGroup::Position)
+        },
+    ]
+    .into();
+    all.extend(lines.filter_map(|line| {
+        let of = Of::Control(line.control);
+        let own = plain(of, &line.name, group_of(line.place));
+        match line.kind {
+            ControlKind::Fader if line.part_of_value().is_none() && !line.part => Some(Choice {
+                unit: Some(line.unit),
+                most: Some(line.most),
+                ..own
+            }),
+            ControlKind::Ranges => {
+                let strobe = |number, name| ChoiceRange {
+                    amount: true,
+                    ..choose(of, flash(number), name)
+                };
+                Some(Choice {
+                    ranges: [
+                        choose(of, Is::Open, "Off"),
+                        strobe(1, "Strobe"),
+                        strobe(5, "Random strobe"),
+                    ]
+                    .into(),
+                    ..own
+                })
+            }
+            ControlKind::Fader | ControlKind::FaderWithOff | ControlKind::Buttons => None,
+        }
+    }));
+    all
+}
+
+/// What the control `of` of [`planned`] shows, where `held` has the values of each group.
+fn planned_now(of: &Choice, held: &[Option<HeldLight>]) -> ChoiceNow {
+    const MIDDLE: Position = Position {
+        pan: u16::MAX / 2,
+        tilt: u16::MAX / 2,
+    };
+    let shown = held.iter().map(|held| {
+        let held = held.as_ref();
+        match of.of {
+            Of::Intensity => {
+                let own = held.and_then(|held| held.intensity);
+                (amount(of.of, own.unwrap_or(0), 100), own.is_some())
+            }
+            Of::Colour => {
+                let own = held.and_then(|held| held.colour);
+                (colour(own.unwrap_or(Rgb::BLACK)), own.is_some())
+            }
+            Of::Position => {
+                let own = held.and_then(|held| held.position);
+                let at = angles(own.unwrap_or(MIDDLE), GroupValue::TRAVEL);
+                (Some(at), own.is_some())
+            }
+            Of::Control(control) => {
+                let own = held.and_then(|held| held.controls.get(control));
+                let setting = own.unwrap_or(Setting::Off);
+                let what = if let Some(most) = of.most {
+                    amount(of.of, setting.amount().unwrap_or(0), most)
+                } else {
+                    let (number, amount) = chosen(setting);
+                    Some(What::Choice {
+                        of: of.of,
+                        is: if number == 0 { Is::Open } else { flash(number) },
+                        amount: amount.and_then(|amount| Real::of(amount, 100)),
+                    })
+                };
+                (what, own.is_some())
+            }
+            Of::Gobo(_) | Of::Raw(_) => (None, false),
+        }
+    });
+    let shown: Vec<(Option<What>, bool)> = shown.collect();
+    let first = shown.first().and_then(|(what, _)| what.clone());
+    ChoiceNow {
+        mixed: shown.iter().any(|(what, _)| *what != first),
+        now: first,
+        held: shown.iter().any(|(_, held)| *held),
+    }
+}
+
+fn amount(of: Of, word: u16, most: u16) -> Option<What> {
+    Real::of(word, most).map(|at| What::Amount { of, at })
+}
+
+fn colour(rgb: Rgb) -> Option<What> {
+    let percent = |word| Real::of(word, 100);
+    Some(What::Colour(CueColour {
+        red: percent(rgb.red)?,
+        green: percent(rgb.green)?,
+        blue: percent(rgb.blue)?,
+    }))
+}
+
+fn angles(at: Position, (pan, tilt): (u16, u16)) -> What {
+    What::Position(Place::Angles(CuePosition {
+        pan: Real::of(at.pan, pan).unwrap_or_default(),
+        tilt: Real::of(at.tilt, tilt).unwrap_or_default(),
+    }))
 }
 
 /// The control `of`, which `line` of the configuration describes when it is one of its controls. `None` when
@@ -969,34 +1134,21 @@ impl<'a> Shown<'a> {
     /// The value of `of`, whose amount goes to `most`, and whether the programmer has it.
     fn value(&self, of: Of, most: u16, values: &impl Values) -> (Option<What>, bool) {
         let held = self.held.as_ref();
-        let percent = |word| Real::of(word, 100);
         match of {
             Of::Intensity => {
                 let own = held.and_then(|held| held.intensity);
                 // a light with no dimmer has no intensity while nothing gives it one
                 let word = own.or(self.light.intensity).unwrap_or(0);
-                let at = percent(word);
-                (at.map(|at| What::Amount { of, at }), own.is_some())
+                (amount(of, word, 100), own.is_some())
             }
             Of::Colour => {
                 let own = held.and_then(|held| held.colour);
-                let colour = own.or(self.light.colour).and_then(|rgb| {
-                    Some(CueColour {
-                        red: percent(rgb.red)?,
-                        green: percent(rgb.green)?,
-                        blue: percent(rgb.blue)?,
-                    })
-                });
-                (colour.map(What::Colour), own.is_some())
+                (own.or(self.light.colour).and_then(colour), own.is_some())
             }
             Of::Position => {
                 let own = held.and_then(|held| held.position);
-                let (pan, tilt) = travel_of(&self.entry.mode);
-                let angles = own.or(self.light.position).map(|at| CuePosition {
-                    pan: Real::of(at.pan, pan).unwrap_or_default(),
-                    tilt: Real::of(at.tilt, tilt).unwrap_or_default(),
-                });
-                let what = angles.map(|angles| What::Position(Place::Angles(angles)));
+                let at = own.or(self.light.position);
+                let what = at.map(|at| angles(at, travel_of(&self.entry.mode)));
                 (what, own.is_some())
             }
             Of::Control(control) => {

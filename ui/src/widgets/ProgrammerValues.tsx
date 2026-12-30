@@ -1,4 +1,5 @@
 import { createMemo, For, Show, untrack } from "solid-js";
+import { rangeNow } from "../fabric/Choice";
 import { useFabric } from "../fabric/store";
 import type { Control, What } from "../fabric/things";
 import { createProgrammerRows, type HeldRow } from "../fabric/today-cues";
@@ -12,10 +13,14 @@ const wordsOf = ({ name, unit, mixed, ranges }: Control, now: What | null) => {
   if (!now || "Colour" in now) return name;
   if ("Amount" in now) return `${name} ${Math.round(now.Amount.at)}${unit ?? ""}`;
   if ("Position" in now) return `Pan ${Math.round(now.Position.Angles.pan)}°, tilt ${Math.round(now.Position.Angles.tilt)}°`;
-  if ("Raw" in now) return `${name} ${now.Raw.value}`;
-  const { is } = now.Choice;
-  return `${name}: ${ranges.find(({ what }) => "Choice" in what && JSON.stringify(what.Choice.is) === JSON.stringify(is))?.name ?? "set"}`;
+  const range = rangeNow(ranges, now);
+  if ("Raw" in now) return range ? `${name}: ${range.name}` : `${name} ${now.Raw.value}`;
+  const { amount } = now.Choice;
+  return `${name}: ${range?.name ?? "set"}${range?.amount && amount !== undefined ? ` ${Math.round(amount)}%` : ""}`;
 };
+
+/** The colour of a wheel in the Programmer. */
+const slotOf = (controls: readonly Control[]) => controls.flatMap(({ held, mixed, now, ranges }) => (held && !mixed && now ? (rangeNow(ranges, now)?.colours ?? []) : [])).map((rgb) => `rgb(${rgb.join(" ")})`)[0];
 
 /** What the programmer has a value for: 1 row for all fixtures with the same values. A press selects them, and Release takes their values out. */
 export function ProgrammerValues() {
@@ -28,12 +33,13 @@ export function ProgrammerValues() {
     const { refs } = untrack(row);
     const [first] = refs;
     const answer = watch(() => ({ choices: refs }));
-    const words = createMemo(() => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.filter(({ held }) => held).map((control) => wordsOf(control, control.now)).join(", ") : ""; });
+    const controls = createMemo(() => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.filter(({ held }) => held) : []; });
+    const words = createMemo(() => controls().map((control) => wordsOf(control, control.now)).join(", "));
     const name = () => `${first?.kind === "Group" ? "Group " : ""}${named(refs)}`;
     return (
       <li aria-label={name()}>
         <button type="button" class="c-held" title={`${name()}: ${words()}`} onClick={() => first && select(first.kind, refs.map(({ id }) => id))}>
-          <i style={{ background: row().colour }} /><b>{name()}</b><small>{words()}</small>
+          <i style={{ background: row().colour ?? slotOf(controls()) }} /><b>{name()}</b><small>{words()}</small>
         </button>
         <Button local label="Release" says={`Release ${name()}`} onPress={() => void release(row())} />
       </li>

@@ -68,6 +68,7 @@
 .c-values .k-btn, .c-palettes header .k-btn { flex: none; width: auto; height: var(--tool); min-height: 0; padding: 0 var(--pad); }
 
 /* ---- the palettes */
+@container widget (width < 24rem) { .f-head .f-tools .k-pick .k-pick-opt { min-width: 0; padding: 0 0.375rem; } }
 .c-palettes { padding: var(--sp-1) var(--pad) var(--pad); }
 .c-palettes header { display: flex; align-items: center; gap: var(--sp-1); min-height: 2.5rem; }
 .c-palettes h4 { flex: 1; margin: 0; color: var(--mute); font-size: var(--text-sm); }
@@ -80,6 +81,8 @@
 .c-palette > button:hover { border-color: var(--edge); }
 .c-palette > button[aria-disabled] { color: var(--mute); border-style: dashed; cursor: default; }
 .c-palette i { flex: none; align-self: stretch; width: 0.9375rem; }
+.c-palette > button > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; white-space: normal; line-height: 1.05; text-align: left; }
+.c-gobo { flex: none; width: 1.75rem; height: 1.75rem; margin-left: 0.25rem; }
 .c-palette b, .c-palette > .k-in-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-palette :is(b, .k-in-place):first-child { padding-left: var(--sp-2); }
 .c-palette > .k-in-place:has(input) { overflow: visible; }

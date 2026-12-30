@@ -265,4 +265,28 @@ test("the layout Programmer: the operator stores a colour, gives it to another f
     await page.setViewportSize(size);
     await expectWhole(page, ["Palettes", "Programmer values"]);
   }
+
+  // Beam: the values of the beam in the Programmer become 1 palette with the name and the picture of the gobo.
+  const beams = palettes.getByRole("region", { name: "Beam", exact: true });
+  const range = (control: string, choice: string) => widgetOf(page, "Channels").getByRole("group", { name: control, exact: true }).getByRole("button", { name: choice, exact: true });
+  const beam = async () => { const now = await lit(); return [now["1/10"], now["1/13"]]; };
+  await card("Mover").click();
+  await range("Gobo wheel", "Gobo 4 shake").click();
+  await range("Prism", "Prism").click();
+  await expect.poll(beam).toEqual([113, 69]);
+  await expect(range("Prism", "Prism")).toHaveAttribute("data-held", "");
+  await beams.getByRole("button", { name: "Store Beam", exact: true }).click();
+  const both = beams.getByRole("button", { name: "Gobo 4 shake Prism", exact: true });
+  await expect(both).toBeVisible();
+  await range("Gobo wheel", "Open").click();
+  await range("Prism", "Off").click();
+  await expect.poll(beam).toEqual([3, 3]);
+  await both.click();
+  await expect.poll(beam, "the palette gives the shake and the prism").toEqual([113, 69]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(beam, "1 step of Undo takes both back").toEqual([3, 3]);
+  await expectWhole(page, ["Palettes"]);
+  await beams.getByRole("button", { name: "Edit the palettes of Beam", exact: true }).click();
+  await beams.getByRole("button", { name: "Remove Gobo 4 shake Prism", exact: true }).click();
+  await expect(both).toHaveCount(0);
 });

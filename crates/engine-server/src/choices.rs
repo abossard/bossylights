@@ -185,4 +185,12 @@ impl Values for Picture {
     fn intensity(&self, light: LightNumber) -> Option<u16> {
         self.lights.intensity(light)
     }
+
+    fn group(&self, group: &str) -> Option<HeldLight> {
+        let own = self
+            .held_groups
+            .iter()
+            .find(|of| of.group.as_str() == group);
+        own.map(|of| of.held)
+    }
 }

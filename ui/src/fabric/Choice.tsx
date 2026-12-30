@@ -12,6 +12,7 @@ const short = (name: string) => { const numbered = name.length > 14 ? name.match
 /** What the slider of a control sets. */
 const wordOf = (ranges: readonly Range[], picked: Range | undefined) => {
   const is = [picked, ...ranges].flatMap((range) => (range && hasSlider(range) && "Choice" in range.what && typeof range.what.Choice.is === "object" ? [range.what.Choice.is] : []))[0];
+  if (!is && ranges.some(({ what, amount }) => "Raw" in what && amount)) return "Speed";
   return is && "Shake" in is ? "Shake" : is && ("Flash" in is || ("Turn" in is && is.Turn !== "Index")) ? "Speed" : "Amount";
 };
 const css = (colours: Range["colours"]) => (colours ?? []).map((rgb) => `rgb(${rgb.join(" ")})`);
@@ -23,6 +24,8 @@ function isNow({ what, values }: Range, now: Control["now"]) {
   if ("Raw" in what) return "Raw" in now && values !== undefined && now.Raw.value >= Math.min(...values) && now.Raw.value <= Math.max(...values);
   return "Choice" in what && "Choice" in now && JSON.stringify(what.Choice.is) === JSON.stringify(now.Choice.is);
 }
+/** The range that the light has now. */
+export const rangeNow = (ranges: readonly Range[], now: Control["now"]) => ranges.find((range) => isNow(range, now));
 /** How much of the range the light has, in percent. */
 function amountIn({ values }: Range, now: Control["now"]) {
   if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / (values[1] - values[0] || 1));
@@ -39,7 +42,7 @@ function valueAt({ what, values, amount }: Range, percent: number): What {
 export function Choice(props: { of: Control; large: boolean; onOpen: () => void }): JSX.Element {
   const { shown, give, takeOut, setLast, dialOf } = useFabric().values;
   const now = createMemo(() => shown(props.of));
-  const picked = createMemo(() => (now().mixed ? undefined : props.of.ranges.find((range) => isNow(range, now().now))));
+  const picked = createMemo(() => (now().mixed ? undefined : rangeNow(props.of.ranges, now().now)));
   const isSeen = () => props.of.ranges.some(({ what, colours }) => colours || ("Choice" in what && typeof what.Choice.is === "object" && "Gobo" in what.Choice.is));
   /** A control with a fader and an Off, for example the colour temperature. */
   const isFader = () => props.of.most !== undefined;

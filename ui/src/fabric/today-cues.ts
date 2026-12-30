@@ -6,7 +6,7 @@ import type { Command, HeldLight } from "../engine-api";
 import { commandError } from "../refusals";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
-import { freeName, type PercentColour, type Ref } from "./things";
+import { freeName, type Of, type PercentColour, type Ref, type What } from "./things";
 import { memberOf, until } from "./today";
 import { createShow, cssOf } from "./today-show";
 import { takerOf } from "./today-values";
@@ -193,32 +193,77 @@ export function createProgrammerRows(engine: Engine, desk: Fabric) {
   };
 }
 
-export type PaletteKind = "Colour" | "Position";
+export type PaletteKind = "Colour" | "Position" | "Beam";
 export interface Palette {
+  /** The id of a Beam palette. The engine has the others by their name. */
+  id?: number;
   name: string;
   /** Position palettes have none. */
   colour?: string | undefined;
+  /** The gobo of a Beam palette, as the fixture library has it. */
+  picture?: string | undefined;
+  values?: readonly What[];
 }
+/** What a value sets. */
+const setBy = (what: What): Of => ("Amount" in what ? what.Amount.of : "Choice" in what ? what.Choice.of : "Raw" in what ? { Raw: what.Raw.channel } : "Colour" in what ? "Colour" : "Position");
+const pictureOf = (values: readonly What[]) => values.flatMap((what) => { const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined; return is && "Gobo" in is ? [is.Gobo.picture] : is && "Shake" in is ? [is.Shake.picture] : []; }).find(Boolean) ?? undefined;
+const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
-/** The palettes of the show. The engine has a palette by its name. */
+/** The palettes of the show. */
 export function createPalettes(engine: Engine, desk: Fabric) {
   const { picture } = engine;
   const controls = desk.values.controls();
-  const list = { Colour: createMemo<readonly Palette[]>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) }))), Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name }) => ({ name }))) };
-  const controlOf = (kind: PaletteKind) => controls().find(({ of }) => of === kind);
+  const [beams, setBeams] = createSignal<ReadonlyMap<number, Palette>>(new Map());
+  engine.onThings(({ all, things, removed }) => setBeams((before) => {
+    const next = new Map(all ? [] : before);
+    for (const { kind, id } of removed) if (kind === "Palette") next.delete(id);
+    for (const { id, is } of things) if ("Palette" in is) { const values = is.Palette.values as readonly What[]; next.set(id, { id, name: is.Palette.name, picture: pictureOf(values), values }); }
+    return next;
+  }));
+  // A list with the same palettes stays, so a button is there from the start of a press to its end.
+  const list: Record<PaletteKind, () => readonly Palette[]> = {
+    Colour: createMemo<readonly Palette[]>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) })), [], { equals: isSame }),
+    Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name }) => ({ name })), [], { equals: isSame }),
+    Beam: createMemo<readonly Palette[]>(() => [...beams().values()].sort((one, other) => one.id! - other.id!)),
+  };
+  const controlOf = (kind: PaletteKind) => controls().find(({ of, group }) => (kind === "Beam" ? group === "Beam" : of === kind));
   const [naming, setNaming] = createSignal<{ kind: PaletteKind; name: string }>();
   const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
+  const change = async (edits: ShowEdits) => { const why = commandError(await engine.change(edits)); desk.say(why); return why === undefined; };
   /** Why the selected fixtures cannot take or give a palette of this kind. */
   const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or a group first" : controlOf(kind) ? undefined : `The selected fixtures have no ${kind.toLowerCase()}`);
   const colourNow = (): PercentColour | undefined => { const control = controlOf("Colour"); const now = control && desk.values.shown(control).now; return now && "Colour" in now ? now.Colour : undefined; };
   const wide = (percent: number) => Math.round((percent * WIDE) / 100);
+  /** The values of the beam in the Programmer for the selected fixtures, each with the name of its choice. */
+  const beamNow = () => controls().flatMap((control) => {
+    const { now, mixed, held } = desk.values.shown(control);
+    if (control.group !== "Beam" || !held || mixed || !now) return [];
+    const is = "Choice" in now && now.Choice.is !== "Open" ? now.Choice.is : undefined;
+    return [{ now, name: is && control.ranges.find(({ what }) => "Choice" in what && isSame(what.Choice.is, is))?.name }];
+  });
+  const storeBeam = async (over?: Palette) => {
+    const now = beamNow();
+    if (now.length === 0) return desk.say("Set a gobo, a prism or another value of the beam first");
+    const values = now.map((each) => each.now);
+    if (over) return change([{ Set: { of: { kind: "Palette", id: over.id! }, to: { values } } }]);
+    const names = now.flatMap(({ name }) => name ?? []);
+    const own = [...names.filter((each) => /gobo/i.test(each)), ...names.filter((each) => !/gobo/i.test(each))].slice(0, 2).join(" ");
+    const name = own && !list.Beam().some((each) => each.name === own) ? own : freeName(list.Beam(), own || "Beam");
+    if ((await change([{ Put: { new: 1, is: { Palette: { name, values } } } }])) && !own) setNaming({ kind: "Beam", name });
+  };
   return {
     of: (kind: PaletteKind) => list[kind](),
     off, naming, setNaming, colourNow,
     /** The basic colours become palettes of the show. */
     addBasicColours: () => send("AddBasicColours"),
     /** The selected fixtures and groups take the palette. */
-    apply: async (kind: PaletteKind, palette: string) => {
+    apply: async (kind: PaletteKind, { name: palette, values }: Palette) => {
+      if (values) {
+        const own = values.flatMap((what) => { const control = controls().find(({ of, group }) => group === "Beam" && isSame(of, setBy(what))); return control ? [{ control, what }] : []; });
+        if (own.length === 0) desk.say("The selected fixtures have no channel for this palette");
+        for (const { control, what } of own) desk.values.give(control, what);
+        return;
+      }
       const step = engine.gesture();
       const now = untrack(picture);
       if (!now) return;
@@ -229,9 +274,10 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       const whys = replies.map((reply) => commandError(reply));
       if (!whys.includes(undefined)) desk.say(whys[0]);
     },
-    /** The colour or the positions of the selected fixtures become a new palette, or the values of `over`. */
-    store: async (kind: PaletteKind, over?: string) => {
-      const name = over ?? freeName(list[kind](), kind);
+    /** The colour, the positions or the beam of the selected fixtures become a new palette, or the values of `over`. */
+    store: async (kind: PaletteKind, over?: Palette) => {
+      if (kind === "Beam") return void (await storeBeam(over));
+      const name = over?.name ?? freeName(list[kind](), kind);
       const colour = colourNow();
       if (kind === "Colour" && !colour) return desk.say("Set a colour first");
       const [group] = desk.selected("Group");
@@ -240,7 +286,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
         : { SetPositionPalette: { name, members: desk.selected("Fixture").map(({ id }) => memberOf(id)), ...(group && desk.fixturesOf(group.id).length === 0 ? { group: desk.get(group)?.name ?? "" } : {}) } };
       if ((await send(command)) && over === undefined) setNaming({ kind, name });
     },
-    rename: async (kind: PaletteKind, from: string, to: string) => { if (await send({ RenamePalette: { kind, from, to } })) setNaming(undefined); },
-    remove: (kind: PaletteKind, name: string) => send({ RemovePalette: { kind, name } }),
+    rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => { if (kind === "Beam" ? await change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await send({ RenamePalette: { kind, from, to } })) setNaming(undefined); },
+    remove: (kind: PaletteKind, { id, name }: Palette) => (kind === "Beam" ? change([{ Remove: { kind: "Palette", id: id! } }]) : send({ RemovePalette: { kind, name } })),
   };
 }

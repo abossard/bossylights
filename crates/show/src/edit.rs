@@ -80,6 +80,7 @@ pub enum New {
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     /// It must have the field `fx`.
     Fx(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    Palette(#[cfg_attr(feature = "ts", ts(inline))] Fields),
 }
 
 /// What an edit does beside its fields.
@@ -205,6 +206,7 @@ impl Show {
                         New::Page(fields) => (Kind::Page, fields),
                         New::Cell(fields) => (Kind::Cell, fields),
                         New::Fx(fields) => (Kind::Fx, fields),
+                        New::Palette(fields) => (Kind::Palette, fields),
                     };
                     let of = next.put(kind, news.fill(fields)?, fade_out)?;
                     news.0.insert(*new, of);
@@ -268,6 +270,9 @@ impl Show {
         }
         if let Record::Fx(fx) = &mut is {
             fx.name = self.fx_name(fx.name)?;
+        }
+        if let Record::Palette(palette) = &mut is {
+            palette.name = palette.name.given(Refusal::InvalidField)?;
         }
         if let Record::Cue(cue) = &mut is
             && !goes_on
@@ -357,6 +362,9 @@ impl Show {
                 is.name = is.name.given(Refusal::InvalidField)?;
             }
             (Record::Fx(_), Record::Fx(is)) => is.name = is.name.given(Refusal::InvalidField)?,
+            (Record::Palette(_), Record::Palette(is)) => {
+                is.name = is.name.given(Refusal::InvalidField)?;
+            }
             (Record::Cue(was), Record::Cue(is)) if was.stack != is.stack => {
                 self.list(was.stack).retain(|cue| *cue != of.id);
                 self.list(is.stack).push(of.id);
@@ -383,7 +391,11 @@ impl Show {
     fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
         let gone = self.things.remove(&of).ok_or(of.missing())?;
         match &*gone {
-            Record::Input(_) | Record::Output(_) | Record::Cell(_) | Record::Hand(_) => {}
+            Record::Input(_)
+            | Record::Output(_)
+            | Record::Cell(_)
+            | Record::Palette(_)
+            | Record::Hand(_) => {}
             Record::Page(_) => self.drop_cells(),
             Record::Fx(stored) => self.keep_fx(of.id, &stored.fx),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),

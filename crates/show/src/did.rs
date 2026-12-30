@@ -170,6 +170,7 @@ impl Show {
             .or_else(|| compare(Part::Cue))
             .or_else(moved)
             .or_else(|| compare(Part::Fx))
+            .or_else(|| compare(Part::Palette))
             .or_else(|| compare(Part::Controller))
             .or_else(|| compare(Part::Output))
             .or_else(buttons)
@@ -226,6 +227,13 @@ impl Show {
                     ..fx.clone()
                 };
                 Some((Record::Fx(is), text(fx.name)))
+            }
+            (Part::Palette, Record::Palette(palette)) => {
+                let is = crate::Palette {
+                    name: none,
+                    ..palette.clone()
+                };
+                Some((Record::Palette(is), text(palette.name)))
             }
             (Part::Page, Record::Page(page)) => {
                 let is = crate::Page {

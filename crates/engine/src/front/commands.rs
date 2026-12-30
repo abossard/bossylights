@@ -277,6 +277,7 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
             | Kind::Input
             | Kind::Output
             | Kind::Fx
+            | Kind::Palette
             | Kind::Hand => false,
         },
         Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
