@@ -1107,6 +1107,9 @@ pub enum Command {
         green: u16,
         blue: u16,
     },
+    /// Make a colour palette of each of the 10 basic colours, but not of one whose name a colour
+    /// palette has. Refused as `SetColourPalette`.
+    AddBasicColours,
     /// `SetColourPalette` with the values of the controls that are a part of the colour, for
     /// example of an amber LED (ALL-FADERS).
     StoreColourPalette {
@@ -1647,11 +1650,11 @@ pub enum Command {
     /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
     /// is not there is a harmless no-op.
     SetPlayLevel { play: PlayId, level: u8 },
-    /// Start the next cue of the cue stack `stack` with cue timing, after the last cue Cue 1,
-    /// from the next frame with the Fade in of the cue (A 55, A 56). Its play becomes the
-    /// latest (M17). A cue stack that does not run, also one in its Fade out, starts with
-    /// Cue 1 as the latest start: answered `Started` with its play (A 40). A cue stack with
-    /// chase timing, or a play that is kept, is a harmless no-op.
+    /// Start the next cue of the cue stack `stack`, after the last cue Cue 1,
+    /// from the next frame with the Fade in of the cue (A 55, A 56). A chase goes on from there. Its play
+    /// becomes the latest (M17). A cue stack that does not run, also one in its Fade out, starts with
+    /// Cue 1 as the latest start: answered `Started` with its play (A 40). A play that is kept is a
+    /// harmless no-op.
     Go { stack: u16 },
     /// Start the cue `cue` of the cue stack `stack`, counted from 1, from the next frame with its Fade in.
     /// The cue stack goes on from this cue, and its play becomes the latest. A cue stack that does not
@@ -1660,10 +1663,9 @@ pub enum Command {
     /// Go on the cue stack with cue timing that started last, or had the last Go, of those that run:
     /// the picture shows it as `go`. Refused with `NothingToGo` when none runs.
     GoLatest,
-    /// Start the cue before of a play of a cue stack with cue timing, before Cue 1 the last
-    /// cue, from the next frame with the Fade in of the cue (A 55, A 56). The play keeps its
-    /// start order. A play that is not there, does not play, or has chase timing is a
-    /// harmless no-op.
+    /// Start the cue before of a play of a cue stack, before Cue 1 the last
+    /// cue, from the next frame with the Fade in of the cue (A 55, A 56). A chase goes on from there. The
+    /// play keeps its start order. A play that is not there or does not play is a harmless no-op.
     Back { play: PlayId },
     /// Back on the cue stack `stack`, as `Back` does it on the play that runs. A cue stack that does not
     /// run is a harmless no-op.
@@ -1806,6 +1808,7 @@ impl Command {
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
             | Self::SetColourPalette { .. }
+            | Self::AddBasicColours
             | Self::StoreColourPalette { .. }
             | Self::SetPositionPalette { .. }
             | Self::RemoveStack { .. }

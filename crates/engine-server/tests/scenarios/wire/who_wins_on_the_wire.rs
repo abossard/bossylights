@@ -2685,11 +2685,15 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     let shown = colours(&wire, &[1900, 600, 1000, 1000, 1000]).await;
     assert_eq!(shown, "RGBGR", "a chase");
     accepted(s, go()).await;
-    assert_eq!(colours(&wire, &[1000]).await, "R", "a chase has no Go");
+    assert_eq!(colours(&wire, &[900]).await, "G", "Go steps a chase");
     assert_eq!(play_rows(s).await, json!([]));
-    assert_eq!(play_cue(s).await, json!(1), "a chase shows red");
-    assert_eq!(colours(&wire, &[1000]).await, "G");
     assert_eq!(play_cue(s).await, json!(2), "a chase shows green");
+    assert_eq!(
+        colours(&wire, &[1000]).await,
+        "B",
+        "the chase goes on from there"
+    );
+    assert_eq!(play_cue(s).await, json!(3), "a chase shows blue");
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

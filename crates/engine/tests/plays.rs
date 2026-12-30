@@ -1892,7 +1892,7 @@ fn the_front_says_what_each_accepted_press_did() {
             ],
         ),
         (
-            "Go does nothing with chase timing, and a cue stack in its Fade out takes no level and no Back",
+            "Go goes to the next cue with chase timing, and a cue stack in its Fade out takes no level and no Back",
             Press::Toggle,
             HeldPress::AtOnce,
             &[
@@ -1905,6 +1905,7 @@ fn the_front_says_what_each_accepted_press_did() {
             ],
             &[
                 (0, on(1, None, None)),
+                (100, Some(Deed::GoTo { stack: 1, cue: 1 })),
                 (200, on(3, None, None)),
                 (300, level(3, 0)),
             ],
@@ -2189,12 +2190,11 @@ fn the_front_says_what_each_accepted_press_did() {
     }
 }
 
-/// ACTION-DECISION: a Back of a play that is not there, is kept or has chase timing is a
-/// harmless no-op (docs of `Command::Back`): the front queues nothing and the output stays.
-/// Only a play of a cue stack with cue timing that plays goes to the cue before. Cue 1 is red
-/// on light 1, and Cue 2 is red on light 2.
+/// ACTION-DECISION: a Back of a play that is not there or is kept is a harmless no-op (docs of
+/// `Command::Back`): the front queues nothing and the output stays. A play that plays goes to the cue
+/// before, with each timing. Cue 1 is red on light 1, and Cue 2 is red on light 2.
 #[test]
-fn back_queues_a_step_only_for_a_play_with_cue_timing_that_plays() {
+fn back_queues_a_step_only_for_a_play_that_plays() {
     #[derive(Clone, Copy, Debug)]
     enum Then {
         Plays,
@@ -2216,9 +2216,17 @@ fn back_queues_a_step_only_for_a_play_with_cue_timing_that_plays() {
             "Chase timing, plays",
             StackTiming::Chase,
             Then::Plays,
+            [0, 255],
+            true,
             [255, 0],
+        ),
+        (
+            "Chase timing, kept",
+            StackTiming::Chase,
+            Then::Kept,
+            [0, 255],
             false,
-            [255, 0],
+            [0, 255],
         ),
         (
             "Cue timing, kept",
@@ -2365,10 +2373,9 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
             engine.latest();
             wakes.wake_at(at).unwrap();
             let there = (engine.latest().play_at(play.slot())).filter(|there| there.play == play);
-            let cues = !acts.iter().any(|act| matches!(act, OneTime));
             let tick = there.is_some_and(|there| match question {
                 0 => there.state.runs(),
-                1 => there.state.plays() && cues,
+                1 => there.state.plays(),
                 _ => there.state.takes_stop(),
             });
             let sent = sender.sent();
@@ -2392,6 +2399,6 @@ fn the_front_and_the_tick_say_the_same_about_a_play_after_each_command() {
         });
         seen.insert(answers);
     }
-    // waits (as chase timing that plays), plays, kept, in its Fade out or gone
+    // waits, plays, kept, in its Fade out or gone
     assert_eq!(seen.len(), 4, "{seen:?}");
 }

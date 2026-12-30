@@ -1648,6 +1648,7 @@ impl Base {
             | Command::Release { .. }
             | Command::SetGroup { .. }
             | Command::SetColourPalette { .. }
+            | Command::AddBasicColours
             | Command::StoreColourPalette { .. }
             | Command::ApplyPalette { .. }
             | Command::ApplyPositionPalette { .. }
@@ -2851,11 +2852,6 @@ impl Sender {
             }
             Change::Back { play, row } => self.back(play, row)?,
             Change::BackStack { stack } => match self.runs(stack) {
-                Some(play) if self.is_chase(play, stack) => {
-                    let before =
-                        |cue: u16, cues: u16| cue.checked_sub(1).unwrap_or(cues.saturating_sub(1));
-                    self.step_chase(play, stack, before)?
-                }
                 Some(play) => self.back(play, None)?,
                 None => Begun::Queued,
             },
@@ -3477,7 +3473,7 @@ impl Sender {
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
         match self.runs(stack) {
-            Some(play) if self.is_chase(play, stack) => {
+            Some(play) if self.chase_of(play).is_some() => {
                 self.step_chase(play, stack, engine_core::next_cue)
             }
             Some(play) => {
@@ -3501,9 +3497,11 @@ impl Sender {
         }
     }
 
-    /// Whether `play` of the cue stack `stack` has chase timing.
-    fn is_chase(&self, play: PlayId, stack: u16) -> bool {
-        (self.live(play)).is_some_and(|live| live.current.plan.go_cues(stack).is_none())
+    /// The cue stack of `play` when it plays with chase timing.
+    fn chase_of(&self, play: PlayId) -> Option<u16> {
+        let live = self.live(play).filter(|live| live.state.plays())?;
+        let stack = live.source.stack()?;
+        live.current.plan.go_cues(stack).is_none().then_some(stack)
     }
 
     /// The chase `play` of `stack` goes to the cue that `to` gives for the cue that shows, both counted from
@@ -3525,8 +3523,14 @@ impl Sender {
         }
     }
 
-    /// Back in the row `row` of `play`, when it runs.
+    /// Back in the row `row` of `play`, when it runs. With chase timing the cue before comes now, and the chase
+    /// goes on from there.
     fn back(&mut self, play: PlayId, row: Option<CueRow>) -> Result<Begun, Refusal> {
+        if let Some(stack) = self.chase_of(play).filter(|_| row.is_none()) {
+            return self.step_chase(play, stack, |cue, cues| {
+                cue.checked_sub(1).unwrap_or(cues.saturating_sub(1))
+            });
+        }
         if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
             self.press_row(play, back)?;
         }
