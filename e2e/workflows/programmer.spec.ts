@@ -504,7 +504,7 @@ const MOVER_FULL = { "1/6": 255, "1/14": 255 };
 /** Drags on the colour wheel to its rim at the top and past it: full red. */
 const dragToRed = async (page: Page, wheel: Locator) => { const { x, y, width } = (await wheel.boundingBox())!; const middle = Math.round(x + width / 2); await drag(page, { x: middle, y: Math.round(y + 8) }, { x: middle, y: Math.round(y - 8) }); };
 
-test("the widget Channels: the intensity and the colour of the selected fixtures with a drag, a typed number and the value field. It follows another client, releases a value, and a group keeps its fixtures lit after a new name and after its end", async ({ page, engine: ENGINE, network }) => {
+test("the widget Channels: the intensity and the colour of the selected fixtures with a drag, a typed number and the value field. It follows another client, releases a value, and a group keeps its fixtures lit after a new name and after its end, and a cue keeps the values of a group with no fixture", async ({ page, engine: ENGINE, network }) => {
   const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
   const { channels, selection } = await openProgrammer(page, ENGINE);
   const lit = () => stage.lit();
@@ -597,6 +597,28 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await type("100");
   await expect.poll(async () => { const now = await lit(); return ["1/6", "1/14", "1/27", "1/36"].map((channel) => now[channel]); }).toEqual([255, 255, 255, 255]);
 
+  // A group with no fixture keeps its values in a cue, and the fixture that comes into it shows them.
+  await stage.release();
+  await selection.getByRole("button", { name: "New group", exact: true }).click();
+  await expect(selection.getByRole("textbox", { name: "Name of the group" })).toBeFocused();
+  await page.keyboard.type("Movers");
+  await page.keyboard.press("Enter");
+  await expect(cardIn(selection, "Groups", "Movers")).toHaveAttribute("aria-selected", "true");
+  await type("60");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "60");
+  await dragToRed(page, wheel);
+  await expect(channels.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "100");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "60");
+  expect(await lit()).toEqual(REST);
+  await actionOf(page, "Record").click();
+  await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
+  await expect.poll(async () => (await query(ENGINE)).programmer.groups).toEqual([]);
+  expect(await lit()).toEqual(REST);
+  await fixture("Mover").click();
+  await page.keyboard.press("g");
+  await cardIn(selection, "Groups", "Movers").click();
+  await expect.poll(lit).toEqual({ ...REST, "1/6": 153, "1/14": 153, "1/8": 18, "1/16": 255 });
+
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await expectWhole(page, ["Rig", "Channels", "Selection", "Actions"]);
@@ -662,14 +684,14 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await expect(range("Gobo wheel", "Gobo 4")).toHaveAttribute("aria-pressed", "true");
   await range("Prism", "Prism").click();
   await expect.poll(bytes("1/13")).toEqual([69]);
-  await range("Color wheel", "Red").click();
+  await range("Colour wheel", "Red").click();
   await expect.poll(bytes("1/8")).toEqual([18]);
   // The spot and the wash have a strobe each.
-  await range("Spot: Strobe", "Strobe").click();
+  await range("Spot: strobe", "Strobe").click();
   await expect.poll(bytes("1/7", "1/15")).toEqual([130, 0]);
-  await range("Wash: Strobe", "Strobe").click();
+  await range("Wash: strobe", "Strobe").click();
   await expect.poll(bytes("1/7", "1/15")).toEqual([130, 130]);
-  await range("Spot: Strobe", "Off").click();
+  await range("Spot: strobe", "Off").click();
   await expect.poll(bytes("1/7", "1/15")).toEqual([4, 130]);
   // A gobo that shakes, the wheel that turns, and the gobo again.
   await range("Gobo wheel", "Gobo 4 shake").click();

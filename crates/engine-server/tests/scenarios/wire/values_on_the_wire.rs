@@ -211,7 +211,7 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
             json!([line(23), "Prism", "Beam", 1, from]),
             json!([
                 line(25),
-                if from == 1 { "Spot: Strobe" } else { "Strobe" },
+                if from == 1 { "Spot: strobe" } else { "Strobe" },
                 "Intensity",
                 from,
                 from
@@ -229,16 +229,16 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
         focus,
         prism,
         strobe,
-        json!([line(25), "Wash: Strobe", "Intensity", 1, 1]),
+        json!([line(25), "Wash: strobe", "Intensity", 1, 1]),
         gobo,
         second,
-        json!([raw(5), "Pan/Tilt speed", "Other", 1, 1]),
-        json!([raw(8), "Color wheel", "Other", 1, 1]),
+        json!([raw(5), "Pan/tilt speed", "Position", 1, 1]),
+        json!([raw(8), "Colour wheel", "Colour", 1, 1]),
         json!([raw(11), "Gobo rotation", "Beam", 1, 1]),
-        json!([raw(20), "Colour temperature", "Other", 1, 1]),
-        json!([raw(21), "Color macro", "Other", 1, 1]),
-        json!([raw(22), "Colour Sequences", "Other", 1, 1]),
-        json!([raw(23), "Automatic Shows & Reset", "Other", 1, 1]),
+        json!([raw(20), "Colour temperature", "Colour", 1, 1]),
+        json!([raw(21), "Colour macro", "Colour", 1, 1]),
+        json!([raw(22), "Colour sequences", "Colour", 1, 1]),
+        json!([raw(23), "Automatic shows & reset", "Other", 1, 1]),
     ];
     let [both_bright, both_coloured] = light(2, 2);
     let [position, one_white, focus, prism, strobe, gobo, second] = of_the_mover(2);
@@ -266,7 +266,7 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
     ];
     let hazer = [
         json!([raw(1), "Haze", "Other", 1, 1]),
-        json!([raw(2), "Fan Speed", "Other", 1, 1]),
+        json!([raw(2), "Fan speed", "Other", 1, 1]),
     ];
     let pixel = part(&fixture(10), 1 + 1024 + 2);
     let no_pixel = part(&fixture(10), 1 + 2 * 1024);
@@ -320,7 +320,7 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
     };
     // the haze machine has no intensity, and it and the UV wash have no colour
     for (of, has) in [(&intensity, 10), (&colour, 9), (&json!("Position"), 3)] {
-        let wanted = json!({"has": has, "from": 11});
+        let wanted = json!({"has": has, "from": 10});
         assert!(
             holds(control(everything, of), &wanted),
             "{of}: {everything}"
@@ -423,8 +423,8 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
         (movers, line(25), only_strobe),
         // the file of the Mover does not say how many faces
         (mover, line(23), prism),
-        (spot, line(23), faces(23, 6, "6 Facet Circular Prism")),
-        (spot, line(24), faces(24, 5, "5 Facet Linear Prism")),
+        (spot, line(23), faces(23, 6, "6 facet circular prism")),
+        (spot, line(24), faces(24, 5, "5 facet linear prism")),
         (mover, wheel(2), json!(gobos)),
         // the pan and tilt speed has no ranges in the file
         (mover, raw(5), json!([])),
@@ -593,21 +593,21 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     let seen = message(p).await["Choices"].take();
     assert_eq!(seen["id"], 2, "{seen}");
     let wanted = [
-        json!([{"Raw": 5}, "Color wheel", "Other", 1, 1]),
+        json!([{"Raw": 5}, "Colour wheel", "Colour", 1, 1]),
         json!([{"Raw": 8}, "Gobo rotation", "Beam", 1, 1]),
     ];
     assert_eq!(raws(&seen), wanted, "{seen}");
 
     // all fixtures: a new one is in the next message
     let first = watched(p, "Choices", &[choices(4, &[all()])]).await;
-    assert_eq!(control(&first[0], &intensity)["from"], 9, "{first:?}");
+    assert_eq!(control(&first[0], &intensity)["from"], 8, "{first:?}");
     let spot = json!({"Patch": {
         "name": "Spot", "maker": "American DJ", "model": "Focus Spot 4Z", "mode": "16 Channel",
         "at": {"universe": 1, "address": 161},
     }});
     done(s, spot).await;
     let seen = message(p).await["Choices"].take();
-    assert_eq!(control(&seen, &intensity)["from"], 10, "{seen}");
+    assert_eq!(control(&seen, &intensity)["from"], 9, "{seen}");
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

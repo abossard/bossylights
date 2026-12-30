@@ -19,6 +19,7 @@ use crate::channels::ranges::sweep;
 use crate::channels::{Sense, Travel as Band};
 use crate::controls::ControlTake;
 use crate::patch::{Entry, Parts, travel_of};
+use crate::stage::Form;
 use crate::{ControlKind, ControlLine, ControlPlace, GroupValue, LightFields, Patch};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -253,12 +254,19 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
             }
             .ok_or(Why::NoPart)
         }
-        (Kind::Group, 0) => match on.part {
-            None => Ok((0..entries.len()).filter_map(whole).collect()),
-            Some(part) => (place(part).and_then(whole))
-                .map(|one| [one].into())
-                .ok_or(Why::NoPart),
-        },
+        (Kind::Group, 0) => {
+            // a haze machine gives no light
+            let lit = (patch.bodies().into_iter().enumerate())
+                .filter(|(_, body)| body.form != Form::Hazer)
+                .map(|(at, _)| at);
+            let mut lit = lit.filter_map(whole);
+            match on.part {
+                None => Ok(lit.collect()),
+                Some(part) => (place(part).and_then(|at| lit.nth(at)))
+                    .map(|one| [one].into())
+                    .ok_or(Why::NoPart),
+            }
+        }
         (Kind::Group, id) => {
             let groups = patch.groups();
             let group = (groups.iter())
@@ -415,6 +423,12 @@ impl Choices {
             }));
         }
         controls.extend(raw);
+        for control in &mut controls {
+            control.name = in_words(&control.name);
+            for range in &mut control.ranges {
+                range.name = in_words(&range.name);
+            }
+        }
         Self {
             controls,
             lost,
@@ -745,10 +759,7 @@ fn lamps(of: Of, fixtures: &[Selected]) -> Vec<(usize, String)> {
     let name = |light: usize| {
         let mut takes = first.entry.fields.get(light)?.controls();
         let (at, _) = takes.find(|(_, take)| take.control == control)?;
-        let name = channel(first.entry, at)?
-            .name
-            .replace("Stroboscope", "Strobe");
-        Some((light, name))
+        Some((light, channel(first.entry, at)?.name.clone()))
     };
     let lamps: Vec<_> = first
         .lights
@@ -794,11 +805,7 @@ fn raw_choices(fixtures: &[Selected]) -> Vec<Choice> {
             of: Of::Raw(number),
             part: None,
             name: channel.name.clone(),
-            group: if matches!(channel.role(), Function::Gobo | Function::Prism) {
-                ControlGroup::Beam
-            } else {
-                ControlGroup::Other
-            },
+            group: raw_group(channel),
             unit: None,
             most: None,
             travel: None,
@@ -808,6 +815,46 @@ fn raw_choices(fixtures: &[Selected]) -> Vec<Choice> {
         })
     })
     .collect()
+}
+
+/// Where the operator looks for a channel with no control.
+fn raw_group(channel: &Channel) -> ControlGroup {
+    let name = channel.name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+    let role = channel.role();
+    if matches!(role, Function::Gobo | Function::Prism) {
+        ControlGroup::Beam
+    } else if role == Function::ColorWheel || has(&["color", "colour"]) {
+        ControlGroup::Colour
+    } else if role == Function::Speed && has(&["pan", "tilt"]) {
+        ControlGroup::Position
+    } else {
+        ControlGroup::Other
+    }
+}
+
+/// A name of the fixture file as the screen shows it: 1 capital at the start, short forms as they are, and
+/// British English.
+fn in_words(name: &str) -> String {
+    let mut words = String::new();
+    for part in name.split_inclusive(|c: char| !c.is_alphabetic()) {
+        let mut letters = part.chars();
+        let is_a_word = letters.next().is_some_and(char::is_uppercase)
+            && part.chars().filter(|c| c.is_alphabetic()).count() > 1
+            && letters.all(|c| !c.is_uppercase());
+        if is_a_word {
+            words.push_str(&part.to_lowercase());
+        } else {
+            words.push_str(part);
+        }
+    }
+    let words = (words.replace("color", "colour"))
+        .replace("stroboscope", "strobe")
+        .replace("preprogrammed ", "");
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// Each range of `channel`, and Stop 1 time.
