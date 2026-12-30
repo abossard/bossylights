@@ -4,7 +4,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45). The level of a show is the one of its side of the crossfader (DECK-SHOWS) |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45). The level of a show is the one of its side of the crossfader (DECK-SHOWS), and its take has the full level |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) over the shows of the songs, and in a show its levels ([`SongLevel`]). What a take plays has a rank in place of a level ([`Offers::rank`]) |
 //! | 3 Among equals | the latest start, and in the show of a song the later place ([`SongPart`]). Each side of the crossfader can have a show, and each show mixes as a whole: the show that offers first is below the other one ([`Offers::join_shows`]). A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`). In the Fade in which the programmer lets it go, a fade channel gets a word between the held byte and the value below ([`Leaves`], PROGRAMMER-CHANNELS) |
@@ -136,6 +136,21 @@ impl SongLevel {
         Self::Take,
         Self::TakeValues,
     ];
+
+    /// The number of the level in the 2 levels of a take, else `None`.
+    pub const fn of_take(self) -> Option<usize> {
+        match self {
+            Self::Take => Some(0),
+            Self::TakeValues => Some(1),
+            Self::ShowFile
+            | Self::WholeSong
+            | Self::EachPhase
+            | Self::OnePhase
+            | Self::Hit
+            | Self::Cues
+            | Self::Values => None,
+        }
+    }
 }
 
 /// A side of the crossfader (DECK-SHOWS). Each side has the show of 1 song at most.
@@ -211,18 +226,8 @@ impl SongPart {
     }
 
     /// The number of its level in the 2 levels of a take, else `None`.
-    const fn of_take(self) -> Option<usize> {
-        match self.level {
-            SongLevel::Take => Some(0),
-            SongLevel::TakeValues => Some(1),
-            SongLevel::ShowFile
-            | SongLevel::WholeSong
-            | SongLevel::EachPhase
-            | SongLevel::OnePhase
-            | SongLevel::Hit
-            | SongLevel::Cues
-            | SongLevel::Values => None,
-        }
+    pub const fn of_take(self) -> Option<usize> {
+        self.level.of_take()
     }
 
     /// The part with the entry `entry`: `None` for a play and for a grab.
@@ -1421,10 +1426,11 @@ impl Offers<'_> {
         );
     }
 
-    /// The level of the fader of the play in `slot`, or of the show of a part. The own level of a
-    /// part comes with each of its offers.
+    /// The level of the fader of the play in `slot`, or of the show of a part: the crossfader and the
+    /// volume of the deck do not change a take. The own level of a part comes with each of its offers.
     fn fader(&self, slot: usize) -> Option<u8> {
         match SongPart::at(slot) {
+            Some(part) if part.of_take().is_some() => Some(u8::MAX),
             Some(part) => Some(*part.side.of(&self.levels)),
             None if slot == PROGRAMMER_FX => Some(u8::MAX),
             None => self.plays.at(slot).map(|play| play.level),

@@ -86,7 +86,7 @@ pub use channel::{
     mastered,
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
-pub use hands::{HandStop, Hands, Held, HoldName};
+pub use hands::{HandStop, Hands, Held, HoldName, SongParts};
 pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
 pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
@@ -211,6 +211,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     sides: [Playhead; 2],
+    /// The side that has the master song ([`Follow::master`]).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    master_song: Option<Side>,
     /// What the hand took from the take of the song that plays ([`Self::leads`], RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -248,6 +252,7 @@ impl State {
             song: Playhead::START,
             behind: None,
             sides: [Playhead::START; 2],
+            master_song: None,
             hands: Hands::NONE,
             take: [None; MODIFIERS],
         }
@@ -442,7 +447,8 @@ impl State {
     }
 
     /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]). The
-    /// show of a song is one of them while it gives light: at the level 0 it gives no value at all.
+    /// show of a song is one of them while it gives light. At the level 0 only the master song is, with its
+    /// take ([`Self::parts_of`]).
     pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
         self.plays.sounding(|song| self.lit_since(song))
     }
@@ -452,9 +458,10 @@ impl State {
         self.plays.sort(|song| self.lit_since(song), places);
     }
 
-    fn lit_since(&self, song: &[u8; 32]) -> Option<Duration> {
-        let lit = self.lit(song).filter(|lit| lit.level() > 0)?;
-        Some(lit.from)
+    fn lit_since(&self, song: &[u8; 32]) -> Option<(bool, Duration)> {
+        let leads = self.leads().song().as_ref() == Some(song);
+        let lit = self.lit(song).filter(|lit| leads || lit.level() > 0)?;
+        Some((leads, lit.from))
     }
 
     /// Whether the show of `song` gives light now, and how (DECK-SHOWS): `None` while it gives none.
@@ -463,9 +470,10 @@ impl State {
     /// |---|---|---|
     /// | off | the open song | from the first run of its Playhead, at the full level |
     /// | on | a song on a side of the crossfader | from the first run of its Playhead, while its deck plays. After it, as [`MixRules::other_end`] says |
-    /// | on | the open song | also while its deck does not play or no deck has it, and no other show gives light at a level above 0 |
+    /// | on | the master song | also while its deck does not play or no deck has it |
+    /// | on, with no master song | the open song | also while its deck does not play or no deck has it, and no other show gives light at a level above 0 |
     ///
-    /// The level is the one that VirtualDJ says about the song. At the level 0 the show offers nothing.
+    /// The level is the one that VirtualDJ says about the song. At the level 0 the show offers only its take.
     /// Each view that says what a show does asks this.
     pub fn lit(&self, song: &[u8; 32]) -> Option<Lit> {
         if !self.song.perform() {
@@ -491,6 +499,9 @@ impl State {
         {
             return Some(lit(side, *side.of(&self.sides), from));
         }
+        if self.master_song.is_some() {
+            return None;
+        }
         let another = |side: Side| {
             let playhead = side.of(&self.sides);
             let song = playhead.song();
@@ -506,7 +517,8 @@ impl State {
         let playhead = side.of(&self.sides);
         let plays = playhead.followed().is_some_and(|deck| deck.plays);
         let stays = matches!(self.rules.other_end, OtherEnd::Stay);
-        playhead.ran().filter(|_| plays || stays)
+        let is_master = self.master_song == Some(side);
+        playhead.ran().filter(|_| plays || stays || is_master)
     }
 
     /// The side of the crossfader that has `song`.
@@ -531,10 +543,14 @@ impl State {
         self.behind.filter(|behind| self.has_show(*behind))
     }
 
-    /// The Playhead of the song that has the hand and its take, and the light while PERFORM is off: the
-    /// song that plays, and never the one that the operator opened beside it (SONG-OPEN).
+    /// The Playhead of the song that has the hand and its take. While PERFORM is on, it is the master song,
+    /// and the open song before the first one. While PERFORM is off, it is the song that plays, and never
+    /// the one that the operator opened beside it (SONG-OPEN).
     fn leads(&self) -> Playhead {
-        self.behind().unwrap_or(self.song)
+        match self.master_song.filter(|_| self.song.perform()) {
+            Some(side) => *side.of(&self.sides),
+            None => self.behind().unwrap_or(self.song),
+        }
     }
 
     /// The Playhead of the song that gives the light while it is not the open one: with PERFORM on, the
@@ -645,20 +661,23 @@ impl State {
         Some(*self.side_with(&song)?.of(&self.sides))
     }
 
-    /// What the hand took from the take that `play` plays: only the hand on the song that plays counts.
-    pub fn hands_of(&self, play: &Play) -> &Hands {
-        if self.plays_led(play) {
-            &self.hands
-        } else {
-            &Hands::NONE
+    /// The parts of `play`, the show of a song, that sound: only the song that has the hand plays its take.
+    /// A cue stack has no such parts.
+    pub fn parts_of(&self, play: &Play) -> SongParts<'_> {
+        let shines = |song: [u8; 32]| self.lit(&song).is_some_and(|lit| lit.level() > 0);
+        SongParts {
+            cues: play.song.is_some_and(shines),
+            take: self.plays_led(play).then_some(&self.hands),
         }
     }
 
     /// VirtualDJ said `follow`: while PERFORM is on, each Playhead follows its deck (SONG-FOLLOW,
     /// DECK-SHOWS). A song that comes to a side brings the Playhead that it has, from the other side or
-    /// as the open song: so its show goes on. Else it gets a new one.
+    /// as the open song: so its show goes on. Else it gets a new one. Another master song has its complete
+    /// take.
     pub fn hear(&mut self, follow: Follow) {
         let (perform, now) = (self.song.perform(), self.now);
+        let led = self.leads().song();
         let [left, right] = self.sides;
         let had = [Some(left), Some(right), perform.then_some(self.song)];
         self.sides = follow.sides.map(|on| {
@@ -668,7 +687,11 @@ impl State {
                 .heard((on, follow.linked), now)
         });
         self.song = self.song.heard((follow.open, follow.linked), now);
+        self.master_song = follow.master;
         self.join_open();
+        if self.leads().song() != led {
+            self.hands = Hands::NONE;
+        }
     }
 
     /// While PERFORM is on, the open song on a side has 1 Playhead, which follows the deck of the side:
@@ -2331,15 +2354,15 @@ impl State {
                 }
                 self.join_open();
                 let keeps_hands = match transport {
-                    Transport::Open(_) => self.leads().song() == led,
                     Transport::Jump(_) => self.behind().is_some(),
-                    Transport::Pause
+                    Transport::Open(_)
+                    | Transport::Pause
                     | Transport::Perform(false)
                     | Transport::Show
                     | Transport::End(_) => true,
                     Transport::Play | Transport::Perform(true) => false,
                 };
-                if !keeps_hands {
+                if !keeps_hands || self.leads().song() != led {
                     self.hands = Hands::NONE;
                 }
             }

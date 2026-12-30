@@ -22,7 +22,8 @@ use engine_core::{
     ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
     FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pages, Pair, Progress, Refusal,
-    Since, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
+    Since, SongParts, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back,
+    rows_after_go,
 };
 use rig::{Patch, Targets, Words};
 use show::{Fx, Next};
@@ -1772,14 +1773,14 @@ impl Plan {
     /// plan itself, or each part of the show of a song at the Playhead `since`, with its own time
     /// and its Fade out (SONG-SHOW). Allocates nothing.
     pub fn sounding(&self, since: Since) -> impl Iterator<Item = Sounding<'_>> {
-        self.sounding_with(since, &Hands::NONE)
+        self.sounding_with(since, SongParts::ALL)
     }
 
-    /// As [`Self::sounding`], while the hand has what `hands` say of the take of the song.
+    /// As [`Self::sounding`], with only the `parts` of the show of a song.
     pub fn sounding_with<'a>(
         &'a self,
         since: Since,
-        hands: &'a Hands,
+        parts: SongParts<'a>,
     ) -> impl Iterator<Item = Sounding<'a>> {
         let (itself, show) = match &self.kind {
             PlanKind::Show(show) => (None, Some(show)),
@@ -1804,7 +1805,7 @@ impl Plan {
         };
         let parts = show
             .into_iter()
-            .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds), hands));
+            .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds), parts));
         itself.into_iter().chain(parts)
     }
 
@@ -1817,11 +1818,11 @@ impl Plan {
     }
 
     /// How long the Playhead has from `since` to the next beat on which the FX of the show of a song
-    /// step, while the hand has what `hands` say. `None` for a plan that is no show, and while
+    /// step, with only the `parts`. `None` for a plan that is no show, and while
     /// nothing of the show sounds.
-    pub fn until_beat(&self, since: Since, hands: &Hands) -> Option<Duration> {
+    pub fn until_beat(&self, since: Since, parts: SongParts<'_>) -> Option<Duration> {
         match &self.kind {
-            PlanKind::Show(show) => show.until_beat(since.of(TimeUnit::Seconds), hands),
+            PlanKind::Show(show) => show.until_beat(since.of(TimeUnit::Seconds), parts),
             PlanKind::Cues(_) => None,
         }
     }
@@ -2553,33 +2554,39 @@ impl Plan {
     /// come before its cue: those of the show of a song that start in a later part come after the
     /// parts before it, and a part in its Fade out starts no cue. The FX of a cue that shows are not
     /// in them, because they go on when it starts again ([`Self::run_fx`]). An FX can come more than
-    /// once. The hand has what `hands` say of the take of the song. Allocates nothing.
+    /// once. Of the show of a song only the parts `sounds` sound, and the FX of the others can start too:
+    /// the crossfader comes to the song, or it is the next master song. Allocates nothing.
     pub fn fx_next<'a>(
         &'a self,
         active: &ActiveCues,
         since: Since,
-        hands: &'a Hands,
+        sounds: SongParts<'a>,
     ) -> impl Iterator<Item = (usize, Sounding<'a>, &'a LeafFx)> + use<'a> {
         let active = *active;
+        let all = SongParts {
+            cues: true,
+            take: sounds.take.or(SongParts::ALL.take),
+        };
+        let is_silent = move |part: SongPlace| sounds.hands_on(part.level).is_none();
         // the cue that shows with the FX of `sounding`
         let shown = move |sounding: &Sounding<'_>| {
             let mut same =
-                (self.sounding_with(since, hands)).filter(|of| of.fx_of == sounding.fx_of);
+                (self.sounding_with(since, sounds)).filter(|of| of.fx_of == sounding.fx_of);
             same.find_map(|of| {
                 let (leaf, ..) =
                     (of.plan.with_fx()?).leaf(of.plan.number, &of.active(active), of.since)?;
                 Some(leaf)
             })
         };
-        let now = (self.sounding_with(since, hands))
+        let now = (self.sounding_with(since, all))
             .filter(|sounding| sounding.fade_out.is_none())
-            .map(|sounding| (0, sounding, false));
+            .map(move |sounding| (0, sounding, sounding.part.is_some_and(is_silent)));
         let show = match &self.kind {
             PlanKind::Show(show) => Some(show),
             PlanKind::Cues(_) => None,
         };
         let later = (show.into_iter())
-            .flat_map(move |show| show.coming(since.of(TimeUnit::Seconds), hands))
+            .flat_map(move |show| show.coming(since.of(TimeUnit::Seconds), all))
             .map(|(before, sounding)| (before, sounding, true));
         now.chain(later)
             .flat_map(move |(before, sounding, starts)| {

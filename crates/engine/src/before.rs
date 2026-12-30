@@ -3,14 +3,14 @@
 //! option Touched fixtures or Full output). A sequence lock of atomics: the tick never
 //! waits, and the front reads again while the tick writes.
 //!
-//! With it comes what the take of the open song has in the frame (RECORD-LIVE): the front reads it
+//! With it comes what the take of the song that has the hand has in the frame (RECORD-LIVE): the front reads it
 //! for a press, because the hand then takes the thing from the take.
 
 use crate::grown::Grown;
 use cue_stacks::light::Size;
 use engine_core::{
     ADDRESSES, ChannelSet, Field, Held, HoldName, LIGHTS_OF_PAGE, Levels, LightNumber, MODIFIERS,
-    Pages, Property,
+    Pages, PlayId, Property,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
@@ -73,6 +73,8 @@ pub(crate) struct BeforeMasters {
     lights: Grown<Lights>,
     /// What the take has from the first place on, and 0 in each other place.
     take: Grown<Things>,
+    /// The show of the song that has this take, as [`play_code`] gives it.
+    led: AtomicU64,
     /// How many values of the take the hand let go.
     gone: AtomicUsize,
 }
@@ -104,6 +106,11 @@ fn code(thing: Held) -> (u64, u32) {
             (VALUES | values, light)
         }
     }
+}
+
+/// A play as a number, which is never 0.
+fn play_code(play: PlayId) -> u64 {
+    (u64::from(play.slot) + 1) << 32 | u64::from(play.generation)
 }
 
 fn thing_of((code, light): (u64, u32)) -> Option<Held> {
@@ -160,6 +167,13 @@ impl BeforeMasters {
         self.gone.load(Ordering::Relaxed)
     }
 
+    /// The front: the show of the song that had the take in the last frame.
+    pub(crate) fn led(&self) -> Option<PlayId> {
+        let code = self.led.load(Ordering::Relaxed);
+        // each cast takes its own bits
+        PlayId::new((code >> 32).checked_sub(1)? as usize, code as u32)
+    }
+
     /// The front: what the take had in the last frame.
     pub(crate) fn take(&self) -> Vec<Held> {
         self.settled(|| {
@@ -170,11 +184,12 @@ impl BeforeMasters {
         })
     }
 
-    /// The tick, after a frame: the take has `things`, and the hand let `gone` values of it go. `rows` are the
+    /// The tick, after a frame: the take of the show `led` has `things`, and the hand let `gone` values of it go. `rows` are the
     /// bytes of the universes, `direct` the channels that a play holds with a channel value of its cue, and
     /// `intensities` the intensity of each light that it names. Never waits.
     pub(crate) fn write<'a>(
         &self,
+        led: Option<PlayId>,
         (things, gone): (impl Iterator<Item = Held>, usize),
         rows: &Pages<Levels>,
         direct: impl Iterator<Item = (usize, &'a ChannelSet)>,
@@ -185,6 +200,7 @@ impl BeforeMasters {
             .store(sequence.wrapping_add(1), Ordering::Relaxed);
         fence(Ordering::Release);
         self.gone.store(gone, Ordering::Relaxed);
+        self.led.store(led.map_or(0, play_code), Ordering::Relaxed);
         let codes = things.map(code).chain(std::iter::repeat((0, 0)));
         let places = self.take.iter().flat_map(|(_, things)| &things.0);
         for ((place, of), (code, light)) in places.zip(codes) {

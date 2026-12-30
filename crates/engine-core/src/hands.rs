@@ -1,7 +1,7 @@
 //! The hand over the take of the open song (RECORD-LIVE): what the operator took from it, and when.
 //! The take is silent on a thing from the press up to its next action on it.
 
-use crate::Property;
+use crate::{Property, SongLevel};
 use core::ops::Range;
 use core::time::Duration;
 
@@ -68,6 +68,31 @@ pub struct Hands {
     /// gives no other thing back to the take. They are in the order of their names, and the free places
     /// are at the end.
     values: [Option<Gone>; Self::VALUES],
+}
+
+/// The parts of the show of a song that sound.
+#[derive(Clone, Copy, Debug)]
+pub struct SongParts<'a> {
+    /// The cues and the phases of the song.
+    pub cues: bool,
+    /// The take, while the hand has what these [`Hands`] say. `None` while the song leaves it out.
+    pub take: Option<&'a Hands>,
+}
+
+impl<'a> SongParts<'a> {
+    /// The show of a song that plays alone.
+    pub const ALL: Self = Self {
+        cues: true,
+        take: Some(&Hands::NONE),
+    };
+
+    /// What the hand took from the parts of `level`. `None` when they do not sound.
+    pub fn hands_on(self, level: SongLevel) -> Option<&'a Hands> {
+        match level.of_take() {
+            Some(_) => self.take,
+            None => self.cues.then_some(&Hands::NONE),
+        }
+    }
 }
 
 impl Hands {

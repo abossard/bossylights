@@ -5,7 +5,7 @@
 use super::{Api, Finds, Picture, Turn, cue_of};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
-use engine_core::{Cue, Hands, Lit, Play, Since, SongPart, State};
+use engine_core::{Cue, Lit, Play, Since, SongPart, SongParts, State};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::SongStack;
@@ -96,13 +96,13 @@ pub(super) struct SongShow<'a> {
     leads: bool,
     plan: &'a Plan,
     since: Since,
-    hands: Hands,
+    parts: SongParts<'a>,
 }
 
 impl<'a> SongShow<'a> {
     /// The show that `play` plays, also at the level 0: `None` for a cue stack, and while
     /// [`State::lit`] gives it no light.
-    fn of(state: &State, plans: &'a [SongPlan], play: Play) -> Option<Self> {
+    fn of(state: &'a State, plans: &'a [SongPlan], play: Play) -> Option<Self> {
         let song = play.song?;
         let lit = state.lit(&song)?;
         let (since, _) = play.state.samples_at(state.sample_since(&play))?;
@@ -112,12 +112,12 @@ impl<'a> SongShow<'a> {
             leads: state.plays_led(&play),
             plan: &plans.iter().find(|each| each.song == song)?.plan,
             since,
-            hands: *state.hands_of(&play),
+            parts: state.parts_of(&play),
         })
     }
 
-    /// Each show that gives light above the level 0, from the lowest in the Mixer.
-    pub(super) fn sounding(snapshot: &Snapshot, plans: &'a [SongPlan]) -> Vec<Self> {
+    /// Each show that gives light, from the lowest in the Mixer.
+    pub(super) fn sounding(snapshot: &'a Snapshot, plans: &'a [SongPlan]) -> Vec<Self> {
         let state = snapshot.performance();
         let plays = state.sounding_plays();
         plays
@@ -132,7 +132,7 @@ impl<'a> SongShow<'a> {
 
     /// The level that the line of a deck says, with the number of the deck: for each show that
     /// gives light at this song time, also at the level 0.
-    pub(super) fn deck_levels(snapshot: &Snapshot, plans: &'a [SongPlan]) -> Vec<(u8, u8)> {
+    pub(super) fn deck_levels(snapshot: &'a Snapshot, plans: &'a [SongPlan]) -> Vec<(u8, u8)> {
         let state = snapshot.performance();
         (state.active_plays())
             .filter(|play| play.state.sounds())
@@ -150,7 +150,7 @@ impl<'a> SongShow<'a> {
 
     /// Each part that sounds in the frame, from the lowest to the highest.
     pub(super) fn parts(&self) -> impl Iterator<Item = (SongPart, Sounding<'_>)> {
-        (self.plan.sounding_with(self.since, &self.hands))
+        (self.plan.sounding_with(self.since, self.parts))
             .filter_map(|sounding| Some((sounding.part?.on(self.lit.side), sounding)))
     }
 
@@ -183,7 +183,9 @@ impl<'a> SongShow<'a> {
                         load: u32::try_from(plan.work()).unwrap_or(u32::MAX),
                         take: take.map(|own| own.level),
                         deck: show.lit.deck,
-                        show_level: show.level_percent(),
+                        // the crossfader does not change a take
+                        show_level: (show.level_percent())
+                            .map(|level| if part.of_take().is_some() { 100 } else { level }),
                     };
                     Some((part, stack))
                 })

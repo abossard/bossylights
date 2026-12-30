@@ -995,7 +995,7 @@ impl Ticker {
             let playhead = state.playhead_of(&play)?;
             let version = self.room.plans.plays.get(play.play.slot())?.as_ref()?;
             let next =
-                (version.plan).until_beat(state.sample_since(&play), state.hands_of(&play))?;
+                (version.plan).until_beat(state.sample_since(&play), state.parts_of(&play))?;
             playhead.until(next)
         });
         (in_song.min()).unwrap_or_else(|| state.clock().settle(now).until_beat(now))
@@ -1789,7 +1789,9 @@ impl Ticker {
         let given = |slot: &usize| live.state.take_level(*slot).is_some();
         let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
         let things = modifiers.chain(out.take.iter().copied());
+        let led = (live.state.active_plays()).find(|play| live.state.plays_led(play));
         self.shared.before_masters.write(
+            led.map(|play| play.play),
             (things, live.state.hands().values_gone()),
             &live.mixed,
             out.channels.direct(),

@@ -2410,8 +2410,7 @@ impl Sender {
         let Deed::Release { target, property } = deed else {
             return false;
         };
-        let song = (self.another_song().and_then(|play| self.live(play)))
-            .or_else(|| self.song_shows().next());
+        let song = (self.shared.before_masters.led()).and_then(|play| self.live(play));
         let held = song.and_then(|song| song.current.plan.held(name));
         let Some(mut lights) = held else {
             return false;

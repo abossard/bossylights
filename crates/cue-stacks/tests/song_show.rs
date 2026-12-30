@@ -225,7 +225,13 @@ fn heard_with(show: &cue_stacks::Plan, at: u64, hands: &Hands) -> Vec<String> {
     let mut places = Vec::new();
     let since = Since::from(Duration::from_millis(at));
     let heard = show
-        .sounding_with(since, hands)
+        .sounding_with(
+            since,
+            SongParts {
+                cues: true,
+                take: Some(hands),
+            },
+        )
         .map(|sounding| {
             let part = sounding.part.expect("a part of the show of the song");
             places.push((part.level, part.place));

@@ -133,7 +133,7 @@ pub fn light(
                     (moment, plans.of(slot), pressed.get(slot))
                 {
                     // the play itself, or each part of the show of a song
-                    for sounding in plan.sounding_with(moment.since, state.hands_of(&play)) {
+                    for sounding in plan.sounding_with(moment.since, state.parts_of(&play)) {
                         let entry = entry_of((slot, side), sounding.part);
                         offers.rank(entry, sounding.rank);
                         if intensities != Some(true) {
@@ -251,7 +251,7 @@ pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
         if let (Some(moment), Some(plan), Some(pressed)) =
             (moment, plans.of(slot), pressed.get(slot))
         {
-            for sounding in plan.sounding_with(moment.since, state.hands_of(&play)) {
+            for sounding in plan.sounding_with(moment.since, state.parts_of(&play)) {
                 let sounding = moment.sounding(&play, sounding);
                 let own = Own::of(&play, pressed, &sounding);
                 let of = ((slot, side), &sounding, &own);
@@ -270,18 +270,23 @@ pub fn scripts_next<'a>(
 ) -> impl Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)> {
     let state = &live.state;
     let desk = desk_of(state);
-    let plays = state.sounding_plays().filter(|play| play.state.plays());
-    let next = plays.filter_map(move |play| {
-        let moment = Moment::of(state, &play, None)?;
-        let slot = play.play.slot();
-        let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.hands_of(&play));
-        Some(next.map(move |(place, sounding, fx)| {
-            let frame = frame_of(desk, &sounding);
-            let count = fx.count(moment.sounding(&play, sounding).moving);
-            let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
-            (place, of, fx, FxFrame { count, ..frame })
-        }))
-    });
+    // a song on a deck is ready before you hear it
+    let sounds = |play: &Play| state.sounding_plays().any(|other| other.play == play.play);
+    let waits = (state.active_plays()).filter(move |play| play.song.is_some() && !sounds(play));
+    let plays = state.sounding_plays().chain(waits.copied());
+    let next = plays
+        .filter(|play| play.state.plays())
+        .filter_map(move |play| {
+            let moment = Moment::of(state, &play, None)?;
+            let slot = play.play.slot();
+            let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.parts_of(&play));
+            Some(next.map(move |(place, sounding, fx)| {
+                let frame = frame_of(desk, &sounding);
+                let count = fx.count(moment.sounding(&play, sounding).moving);
+                let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
+                (place, of, fx, FxFrame { count, ..frame })
+            }))
+        });
     next.flatten()
 }
 

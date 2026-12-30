@@ -1069,6 +1069,58 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     wakes.run();
 }
 
+/// The take of a song on a deck has a script. In the first frame in which the song is the master song, the
+/// output has the first picture of this script.
+#[test]
+fn a_script_in_the_take_of_the_next_master_song_has_its_picture_in_the_first_frame() {
+    let (mut engine, mut sender, wakes) = movers();
+    draw_tells(&mut engine, None);
+    // a press can start more scripts than the engine loads
+    let last = FX_SCRIPTS as u8 + 2;
+    for stack in 2..=last {
+        let desk = (&mut engine, &mut sender, &wakes);
+        put_chase(desk, stack.into(), stack..=stack);
+        put_fx(&mut sender, (stack.into(), 1), script("test.js"));
+    }
+    play_drop(&mut sender, By::TakeFrom(2), last.into());
+    let another = [8; 32];
+    sender.open_song(another, no_phases()).unwrap();
+    sender.perform_song(true).unwrap();
+    let songs = [another, SONG].map(|song| Some((song, SongMaps::default())));
+    sender.deck_songs(songs).unwrap();
+    let mut decks = engine.follows().unwrap();
+    // the 2 songs run, and the script starts at beat 2
+    let from = i64::try_from(wakes.wake().unwrap().as_nanos()).unwrap();
+    let on = |number, song| SongOnDeck {
+        song: Some(song),
+        deck: Some(Followed {
+            number,
+            plays: true,
+            pitch: 1_000_000,
+            course: Course::run(0, from, 1_000_000),
+        }),
+        level: u8::MAX,
+    };
+    let sides = [on(1, another), on(2, SONG)];
+    let mut hear = |master| {
+        let follow = Follow {
+            open: sides[0],
+            linked: true,
+            sides,
+            master: Some(master),
+        };
+        let report = None;
+        decks.push(Heard { follow, report }).unwrap();
+    };
+    hear(Side::Left);
+    let place = wakes.now() + 4 * BEAT;
+    assert_eq!(told_at(&mut engine, &wakes, place), [0; 3]);
+    hear(Side::Right);
+    wakes.wake().unwrap();
+    assert_ne!(told(&mut engine), [0; 3], "the first picture");
+    wakes.run();
+}
+
 /// The script needs more time for its first picture than the engine has for its frames. Each frame
 /// comes, and the FX is dark in it. Then the script goes on with the newest frame, and the FX tells
 /// how many it missed.
@@ -2838,8 +2890,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
 }
 
 /// TAKE-SAYS-OFF: Stop of a cue stack is Stop of its play in Execute, also while it waits for its start
-/// and while it is kept. It changes nothing in the cue stack of a phase, of a cue of the song, or of a
-/// take of the song on the other deck.
+/// and while it is kept. It changes nothing in the cue stack of a phase or of a cue of the song.
 #[test]
 fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
     for (other_end, when) in [
@@ -2879,12 +2930,8 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
         assert_eq!(by_stack.1, by_play.1, "{case}");
     }
 
-    for (by, on_deck) in [
-        (By::Phase, false),
-        (By::Cue, false),
-        (By::TakeFrom(2), true),
-    ] {
-        let case = format!("{by:?}, on the other deck: {on_deck}");
+    for by in [By::Phase, By::Cue] {
+        let case = format!("{by:?}");
         let stop = sends(Command::StopStack { stack: BLUE });
         let [alone, stopped] = [vec![], vec![(2_000, stop)]].map(|does| {
             let (mut engine, mut sender, wakes) = movers();
@@ -2892,40 +2939,7 @@ fn stop_of_a_cue_stack_is_stop_of_its_play_and_leaves_the_rest_of_the_songs() {
             record_levels(&mut sender);
             play_drop(&mut sender, by, BLUE);
             let begun = wakes.wake().unwrap();
-            if on_deck {
-                let another = [8; 32];
-                sender.open_song(another, no_phases()).unwrap();
-                sender.perform_song(true).unwrap();
-                let side = Some((SONG, SongMaps::default()));
-                sender.deck_songs([None, side]).unwrap();
-                let from = i64::try_from(begun.as_nanos()).unwrap();
-                let deck = Followed {
-                    number: 2,
-                    plays: true,
-                    pitch: 0,
-                    course: Course::run(0, from, 1_000_000),
-                };
-                let song = SongOnDeck {
-                    song: Some(SONG),
-                    deck: Some(deck),
-                    level: u8::MAX,
-                };
-                let open = SongOnDeck {
-                    song: Some(another),
-                    ..SongOnDeck::NONE
-                };
-                let follow = Follow {
-                    open,
-                    linked: true,
-                    sides: [SongOnDeck::NONE, song],
-                    master: Some(Side::Right),
-                };
-                let report = None;
-                let heard = Heard { follow, report };
-                engine.follows().unwrap().push(heard).unwrap();
-            } else {
-                play_from(&mut sender, &wakes, begun);
-            }
+            play_from(&mut sender, &wakes, begun);
             sender.take_done();
             let light = busk((&mut engine, &mut sender, &wakes), begun, &does);
             assert!(sender.take_done().is_empty(), "{case}: Stop is no action");

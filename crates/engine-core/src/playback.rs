@@ -1059,27 +1059,32 @@ impl Plays {
 
     /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the shows
     /// of the songs, then by priority level, then by start order. So a play that fades blends
-    /// with what the plays below it offer. `ran` says from when on the show of a song gives light, and
-    /// the later one is above: `None` for a show that gives none. Each step looks at all plays, so a frame
-    /// asks [`Self::sort`] one time.
+    /// with what the plays below it offer. `lit` says whether a song plays its take, and from when on its
+    /// show gives light: `None` for a show that gives none. The show with the take is above the other one,
+    /// and without a take the later one. Each step looks at all plays, so a frame asks [`Self::sort`] one
+    /// time.
     pub fn sounding(
         &self,
-        ran: impl Fn(&[u8; 32]) -> Option<Duration>,
+        lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>,
     ) -> impl Iterator<Item = Play> {
         let mut last = None;
         core::iter::from_fn(move || {
             let above = |place: &PlayPlace| last.is_none_or(|last| *place > last);
-            let places = self.iter().filter_map(|play| play.place(&ran));
+            let places = self.iter().filter_map(|play| play.place(&lit));
             last = Some(places.filter(above).min()?);
             self.at(last?.slot())
         })
     }
 
     /// The places of the plays of [`Self::sounding`], in their order, into `places`, which has room for each play.
-    pub fn sort(&self, ran: impl Fn(&[u8; 32]) -> Option<Duration>, places: &mut Vec<PlayPlace>) {
+    pub fn sort(
+        &self,
+        lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>,
+        places: &mut Vec<PlayPlace>,
+    ) {
         places.clear();
         let room = places.capacity();
-        places.extend((self.iter().filter_map(|play| play.place(&ran))).take(room));
+        places.extend((self.iter().filter_map(|play| play.place(&lit))).take(room));
         places.sort_unstable();
     }
 }
@@ -1088,7 +1093,8 @@ impl Plays {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayPlace {
     is_stack: bool,
-    ran: Option<Duration>,
+    /// Of the show of a song.
+    lit: Option<(bool, Duration)>,
     priority: PriorityLevel,
     order: u64,
     slot: usize,
@@ -1102,11 +1108,11 @@ impl PlayPlace {
 
 impl Play {
     /// Its place among the plays that the Mixer hears: `None` for a play that it does not hear.
-    fn place(&self, ran: impl Fn(&[u8; 32]) -> Option<Duration>) -> Option<PlayPlace> {
-        let from = self.song.map(|song| ran(&song));
-        (self.state.sounds() && from != Some(None)).then_some(PlayPlace {
+    fn place(&self, lit: impl Fn(&[u8; 32]) -> Option<(bool, Duration)>) -> Option<PlayPlace> {
+        let song = self.song.map(|song| lit(&song));
+        (self.state.sounds() && song != Some(None)).then_some(PlayPlace {
             is_stack: self.song.is_none(),
-            ran: from.flatten(),
+            lit: song.flatten(),
             priority: self.priority,
             order: self.order,
             slot: self.play.slot(),

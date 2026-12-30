@@ -2,8 +2,8 @@
 //! The time stands still until the test lets a frame through.
 
 use beat_input::{Replay, SideSongs, VirtualDj};
-use cue_stacks::SongMaps;
-use engine::Engine;
+use cue_stacks::{Deed, Pass, SongMaps};
+use engine::{Engine, Sender, Wakes};
 use engine_core::{
     ChannelNumbers, Color, Command, OtherEnd, PhaseCell, Pixels, Press, SongScope, Target, Text,
     Universes,
@@ -18,6 +18,13 @@ const A: [u8; 32] = [1; 32];
 const B: [u8; 32] = [2; 32];
 /// A song with no Song link.
 const C: [u8; 32] = [3; 32];
+/// The cue stacks of the takes of A and B.
+const TAKE_A: u16 = 3;
+const TAKE_B: u16 = 4;
+const MASTER_1_ON: Does = Says(1, "masterdeck", "\"on\"");
+const MASTER_1_OFF: Does = Says(1, "masterdeck", "\"off\"");
+const MASTER_2_ON: Does = Says(2, "masterdeck", "\"on\"");
+const MASTER_2_OFF: Does = Says(2, "masterdeck", "\"off\"");
 /// No track is on the deck.
 const NONE: [u8; 32] = [0; 32];
 
@@ -33,6 +40,8 @@ const GREEN_LASER: u16 = 18;
 enum Does {
     /// The deck has this song, and it plays or stands. Deck 1 is the master deck.
     Deck(u8, [u8; 32], bool),
+    /// VirtualDJ says 1 thing about the deck: a trigger and its value.
+    Says(u8, &'static str, &'static str),
     Crossfader(f64),
     LinkLost,
     Open([u8; 32]),
@@ -40,8 +49,10 @@ enum Does {
     OpenFirst([u8; 32]),
     Perform(bool),
     Blackout(bool),
+    /// Off on the cue stack with this number.
+    Off(u16),
 }
-use Does::{Blackout, Crossfader, Deck, LinkLost, Open, OpenFirst, Perform};
+use Does::{Blackout, Crossfader, Deck, LinkLost, Off, Open, OpenFirst, Perform, Says};
 
 fn path(song: [u8; 32]) -> String {
     format!("/{}.mp3", song[0])
@@ -69,6 +80,169 @@ fn deck(number: u8, song: [u8; 32], plays: bool) -> String {
     ]
     .map(|(trigger, value)| said(&format!("deck {number} {trigger}"), value))
     .concat()
+}
+
+fn text(of: &str) -> Text {
+    Text::new(of).unwrap()
+}
+
+/// The engine with the show of the songs A and B, and a VirtualDJ. PERFORM is off, the song C is open and
+/// no deck has a song.
+struct Desk {
+    engine: Engine,
+    sender: Sender,
+    wakes: Wakes,
+    virtualdj: VirtualDj,
+    replay: Replay,
+    /// The songs of the sides that VirtualDJ told and the desk did not take yet.
+    sides: Arc<Mutex<Option<SideSongs>>>,
+    at: Duration,
+}
+
+impl Desk {
+    fn new(other_end: OtherEnd) -> Self {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_virtual(Universes::ONE, Box::new(outputs::open)).unwrap();
+        let virtualdj = VirtualDj::default();
+        let sides = Arc::new(Mutex::new(None::<SideSongs>));
+        let told = Arc::clone(&sides);
+        virtualdj.tell_sides(move |songs| *told.lock().unwrap() = Some(songs));
+        virtualdj.lead(engine.follows().unwrap());
+        virtualdj.songs([A, B, C].map(|song| (path(song).into(), Some(song))));
+        let replay = Replay::of(&virtualdj);
+        for (name, pixels, address) in [("Strip", 2, 1), ("Take A", 1, 31), ("Take B", 1, 41)] {
+            let strip = Command::PatchStrip {
+                name: text(name),
+                pixels: Pixels::try_from(pixels).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: 1,
+                    address,
+                },
+            };
+            sender.send(strip).unwrap();
+        }
+        let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
+        let gig_bar = Command::Patch {
+            name: text("GigBAR"),
+            maker: text("Chauvet"),
+            model: text("GigBAR 2"),
+            mode: text("11-channel"),
+            at: ChannelNumbers {
+                universe: 1,
+                address: 11,
+            },
+        };
+        sender.begin(gig_bar, &library).unwrap();
+        for (song, number) in [(A, 1), (B, 2)] {
+            sender.open_song(song, SongMaps::default()).unwrap();
+            if song == A {
+                let target = Target::Fixture { fixture: 4 };
+                let set = |(address, value)| Command::SetChannel {
+                    channel: ChannelNumbers {
+                        universe: 1,
+                        address,
+                    },
+                    value,
+                };
+                for command in [
+                    Command::SetColour {
+                        target: target.clone(),
+                        red: u16::MAX,
+                        green: u16::MAX,
+                        blue: u16::MAX,
+                    },
+                    Command::SetIntensity {
+                        target,
+                        intensity: u16::MAX,
+                    },
+                    set(STROBE),
+                    set(RED_LASER),
+                ] {
+                    sender.send(command).unwrap();
+                }
+            }
+            record_red(&mut sender, Target::Light { light: number });
+            let whole = Command::PutPhaseStack {
+                cell: PhaseCell::Song {
+                    of: SongScope::Whole,
+                    hit: false,
+                },
+                stack: u16::try_from(number).unwrap(),
+                alone: false,
+            };
+            sender.send(whole).unwrap();
+        }
+        sender.send(Command::SetOtherEnd { other_end }).unwrap();
+        sender.open_song(C, SongMaps::default()).unwrap();
+        virtualdj.open(Some(C));
+        Self {
+            engine,
+            sender,
+            wakes,
+            virtualdj,
+            replay,
+            sides,
+            at: Duration::from_millis(100),
+        }
+    }
+
+    fn does(&mut self, act: Does) {
+        let bytes = match act {
+            Deck(number, song, plays) => deck(number, song, plays),
+            Says(number, trigger, value) => said(&format!("deck {number} {trigger}"), value),
+            Crossfader(place) => said("crossfader", &format!("{place:?}")),
+            LinkLost => String::new(),
+            Open(song) | OpenFirst(song) => {
+                self.sender.open_song(song, SongMaps::default()).unwrap();
+                if matches!(act, Open(_)) {
+                    self.virtualdj.open(Some(song));
+                }
+                return;
+            }
+            Blackout(on) => {
+                let press = Press::Flash;
+                return self.send(Command::Blackout { on, press });
+            }
+            Perform(on) => return self.sender.perform_song(on).unwrap(),
+            Off(stack) => return self.send(Command::StopStack { stack }),
+        };
+        let now = i64::try_from(self.at.as_nanos()).unwrap();
+        self.replay.give(now, bytes.as_bytes());
+        self.replay.arrive(now, &mut Vec::new());
+    }
+
+    fn send(&mut self, command: Command) {
+        self.sender.send(command).unwrap();
+    }
+
+    /// The desk takes the songs of the sides, and `count` frames come.
+    fn frames(&mut self, count: usize) {
+        let told = self.sides.lock().unwrap().take();
+        if let Some(songs) = told {
+            let songs = songs.map(|song| song.map(|song| (song, SongMaps::default())));
+            self.sender.deck_songs(songs).unwrap();
+        }
+        for _ in 0..count {
+            self.engine.latest(); // asks for the picture of the next frame
+            self.wakes.wake_at(self.at).unwrap();
+            self.at += Duration::from_millis(25);
+            self.wakes.set_time(self.at);
+        }
+    }
+}
+
+/// Records a cue stack in which `target` is red.
+fn record_red(sender: &mut Sender, target: Target) {
+    let red = Command::SetColour {
+        target,
+        red: u16::MAX,
+        green: 0,
+        blue: 0,
+    };
+    for command in [red, Command::Record, Command::ReleaseAll] {
+        sender.send(command).unwrap();
+    }
 }
 
 /// Each case starts with PERFORM off, the song C open and no deck. Each step has the DMX values of
@@ -140,7 +314,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
             ],
         ),
         (
-            "a show at the level 0 is no light, so the open song holds its cue",
+            "a show at the level 0 is no light, and the open song has none beside the master song",
             OtherEnd::Reveal,
             &[
                 (&[Open(A)], [0, 0]),
@@ -148,13 +322,13 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 (&[Crossfader(0.0)], [255, 0]),
                 (&[Deck(1, A, false)], [255, 0]),
                 (&[Crossfader(0.5)], [0, 255]),
-                (&[Crossfader(0.0), Deck(1, NONE, false)], [255, 0]),
-                (&[Deck(1, C, true)], [255, 0]),
+                (&[Crossfader(0.0), Deck(1, NONE, false)], [0, 0]),
+                (&[Deck(1, C, true)], [0, 0]),
                 (&[Crossfader(1.0)], [0, 255]),
             ],
         ),
         (
-            "the open song has the level of its deck, also when the side of this deck has another song",
+            "the side of the master deck has only the song of this deck, also beside the open song",
             OtherEnd::Reveal,
             &[
                 (
@@ -165,11 +339,11 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                         Deck(3, B, true),
                         Perform(true),
                     ],
-                    [0, 255],
+                    [0, 0],
                 ),
-                (&[Crossfader(1.0)], [0, 0]),
-                (&[Crossfader(0.75)], [0, 128]),
-                (&[Crossfader(0.5), Deck(2, A, true)], [255, 0]),
+                (&[Deck(2, A, true)], [255, 0]),
+                (&[MASTER_1_OFF, Says(3, "masterdeck", "\"on\"")], [255, 255]),
+                (&[Crossfader(0.75)], [255, 128]),
             ],
         ),
         (
@@ -183,147 +357,22 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
             ],
         ),
     ];
-    let library = [fixture_library::parse("Chauvet-GigBAR-2.qxf", GIG_BAR).unwrap()];
-    let text = |of| Text::new(of).unwrap();
     for (case, other_end, steps) in cases {
-        let (mut engine, mut sender, wakes) =
-            Engine::start_virtual(Universes::ONE, Box::new(outputs::open)).unwrap();
-        let virtualdj = VirtualDj::default();
-        let sides = Arc::new(Mutex::new(None::<SideSongs>));
-        let told = Arc::clone(&sides);
-        virtualdj.tell_sides(move |songs| *told.lock().unwrap() = Some(songs));
-        virtualdj.lead(engine.follows().unwrap());
-        virtualdj.songs([A, B, C].map(|song| (path(song).into(), Some(song))));
-        let mut replay = Replay::of(&virtualdj);
-        let mut at = Duration::from_millis(100);
-
-        sender
-            .send(Command::PatchStrip {
-                name: Text::new("Strip").unwrap(),
-                pixels: Pixels::try_from(2).unwrap(),
-                color: Color::Rgb,
-                at: ChannelNumbers {
-                    universe: 1,
-                    address: 1,
-                },
-            })
-            .unwrap();
-        let gig_bar = Command::Patch {
-            name: text("GigBAR"),
-            maker: text("Chauvet"),
-            model: text("GigBAR 2"),
-            mode: text("11-channel"),
-            at: ChannelNumbers {
-                universe: 1,
-                address: 11,
-            },
-        };
-        sender.begin(gig_bar, &library).unwrap();
-        for (song, number) in [(A, 1), (B, 2)] {
-            sender.open_song(song, SongMaps::default()).unwrap();
-            if song == A {
-                let target = Target::Fixture { fixture: 2 };
-                let set = |(address, value)| Command::SetChannel {
-                    channel: ChannelNumbers {
-                        universe: 1,
-                        address,
-                    },
-                    value,
-                };
-                for command in [
-                    Command::SetColour {
-                        target: target.clone(),
-                        red: u16::MAX,
-                        green: u16::MAX,
-                        blue: u16::MAX,
-                    },
-                    Command::SetIntensity {
-                        target,
-                        intensity: u16::MAX,
-                    },
-                    set(STROBE),
-                    set(RED_LASER),
-                ] {
-                    sender.send(command).unwrap();
-                }
-            }
-            for command in [
-                Command::SetColour {
-                    target: Target::Light {
-                        light: number.into(),
-                    },
-                    red: u16::MAX,
-                    green: 0,
-                    blue: 0,
-                },
-                Command::Record,
-                Command::ReleaseAll,
-                Command::PutPhaseStack {
-                    cell: PhaseCell::Song {
-                        of: SongScope::Whole,
-                        hit: false,
-                    },
-                    stack: number,
-                    alone: false,
-                },
-            ] {
-                sender.send(command).unwrap();
-            }
-        }
-        sender.send(Command::SetOtherEnd { other_end }).unwrap();
-        sender.open_song(C, SongMaps::default()).unwrap();
-        virtualdj.open(Some(C));
-
+        let mut desk = Desk::new(other_end);
         let (mut decks, mut open, mut performs) = ([NONE; 3], C, false);
         for (does, lit) in std::iter::once(&(&[][..], [0, 0])).chain(steps) {
             for &act in *does {
-                let bytes = match act {
-                    Deck(number, song, plays) => {
-                        decks[usize::from(number) - 1] = song;
-                        deck(number, song, plays)
-                    }
-                    Crossfader(place) => said("crossfader", &format!("{place:?}")),
-                    LinkLost => String::new(),
-                    Open(song) | OpenFirst(song) => {
-                        sender.open_song(song, SongMaps::default()).unwrap();
-                        if matches!(act, Open(_)) {
-                            virtualdj.open(Some(song));
-                        }
-                        open = song;
-                        continue;
-                    }
-                    Blackout(on) => {
-                        sender
-                            .send(Command::Blackout {
-                                on,
-                                press: Press::Flash,
-                            })
-                            .unwrap();
-                        continue;
-                    }
-                    Perform(on) => {
-                        sender.perform_song(on).unwrap();
-                        performs = on;
-                        continue;
-                    }
-                };
-                let now = i64::try_from(at.as_nanos()).unwrap();
-                replay.give(now, bytes.as_bytes());
-                replay.arrive(now, &mut Vec::new());
-            }
-            let told = sides.lock().unwrap().take();
-            if let Some(songs) = told {
-                let songs = songs.map(|song| song.map(|song| (song, SongMaps::default())));
-                sender.deck_songs(songs).unwrap();
+                match act {
+                    Deck(number, song, _) => decks[usize::from(number) - 1] = song,
+                    Open(song) | OpenFirst(song) => open = song,
+                    Perform(on) => performs = on,
+                    Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) => {}
+                }
+                desk.does(act);
             }
             // a song starts to run in the first frame, and gives light in the next one
-            for _ in 0..2 {
-                engine.latest(); // asks for the picture of the next frame
-                wakes.wake_at(at).unwrap();
-                at += Duration::from_millis(25);
-                wakes.set_time(at);
-            }
-            let picture = engine.latest();
+            desk.frames(2);
+            let picture = desk.engine.latest();
             assert_eq!(
                 [picture.sent(1, 1), picture.sent(1, 4)],
                 *lit,
@@ -348,6 +397,94 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 "{case}: the show of a song is no cue stack, after {does:?}"
             );
         }
-        wakes.run();
+        desk.wakes.run();
+    }
+}
+
+/// A song with a take has its cue stack for the whole song, and its take has a cue stack that it turns on at
+/// its start. The song C is open and has nothing. Each step has the DMX values of the cues of A and B, and
+/// then of their takes, in the next frame.
+#[test]
+fn only_the_master_song_plays_its_take() {
+    type Step<'a> = (&'a [Does], [[u8; 2]; 2]);
+    let mix = [
+        Crossfader(0.7),
+        Deck(1, A, true),
+        Deck(2, B, true),
+        Perform(true),
+    ];
+    let cases: [(&str, &[Step<'_>]); 5] = [
+        (
+            "another master deck",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[MASTER_1_OFF, MASTER_2_ON], [[153, 255], [0, 255]]),
+                (&[Crossfader(0.2)], [[255, 102], [0, 255]]),
+            ],
+        ),
+        (
+            "the master song keeps its light while no deck plays",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (
+                    &[Says(2, "volume", "0.0"), Says(1, "play", "\"off\"")],
+                    [[153, 0], [255, 0]],
+                ),
+                (&[Says(1, "volume", "0.0")], [[0, 0], [255, 0]]),
+                (&[Says(2, "volume", "0.5")], [[0, 128], [0, 255]]),
+            ],
+        ),
+        (
+            "Off on a cue stack of the take",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Off(TAKE_A)], [[153, 255], [0, 0]]),
+                (&[MASTER_1_OFF, MASTER_2_ON], [[153, 255], [0, 255]]),
+                (&[MASTER_2_OFF, MASTER_1_ON], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "another song opens",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Open(B)], [[153, 255], [255, 0]]),
+                (&[Open(A)], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "PERFORM goes off",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Perform(false)], [[0, 0], [0, 0]]),
+            ],
+        ),
+    ];
+    for (case, steps) in cases {
+        let mut desk = Desk::new(OtherEnd::Reveal);
+        for (song, take, stack, fixture) in [(A, 1, TAKE_A, 2), (B, 2, TAKE_B, 3)] {
+            record_red(&mut desk.sender, Target::Fixture { fixture });
+            let mut pass = Pass::starting(Duration::ZERO, []);
+            let (full, holds) = (None, None);
+            let on = Deed::On { stack, full, holds };
+            pass.press(Duration::ZERO, on, |_| text("stack"));
+            let take = desk.sender.base().prepare_take(song, take, &pass, true);
+            desk.sender.admit(take).unwrap();
+        }
+        // the songs run and give light before the first step ends
+        let mut frames = 2;
+        for (does, lit) in steps {
+            for &act in *does {
+                desk.does(act);
+            }
+            desk.frames(frames);
+            frames = 1;
+            let picture = desk.engine.latest();
+            assert_eq!(
+                [[1, 4], [31, 41]].map(|channels| channels.map(|at| picture.sent(1, at))),
+                *lit,
+                "{case}: after {does:?}"
+            );
+        }
+        desk.wakes.run();
     }
 }

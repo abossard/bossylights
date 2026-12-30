@@ -41,7 +41,7 @@ use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
     PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid, Since,
-    SongCueEdit, SongLevel, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
+    SongCueEdit, SongLevel, SongParts, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 
 /// What the show file has for the phases with one label: the cue stacks that run through the
@@ -1193,17 +1193,23 @@ impl ShowOfSong {
         }
     }
 
-    /// Each part that sounds at the Playhead `at`, while the hand has what `hands` say.
+    /// Each one of `parts` that sounds at the Playhead `at`.
     pub(crate) fn sounding<'a>(
         &'a self,
         at: Duration,
-        hands: &'a Hands,
+        parts: SongParts<'a>,
     ) -> impl Iterator<Item = Sounding<'a>> {
-        (self.parts.iter()).filter_map(move |part| self.sounds(part, at, hands))
+        (self.parts.iter()).filter_map(move |part| self.sounds(part, at, parts))
     }
 
-    /// What sounds of `part` at the Playhead `at`.
-    fn sounds<'a>(&self, part: &'a Part, at: Duration, hands: &Hands) -> Option<Sounding<'a>> {
+    /// What sounds of `part` at the Playhead `at`, when it is one of `parts`.
+    fn sounds<'a>(
+        &self,
+        part: &'a Part,
+        at: Duration,
+        parts: SongParts<'_>,
+    ) -> Option<Sounding<'a>> {
+        let hands = parts.hands_on(part.at.level)?;
         part.sounding(at, self.beat, (hands, self.lost_a_part(part, at, hands)))
     }
 
@@ -1226,9 +1232,9 @@ impl ShowOfSong {
     }
 
     /// How long the Playhead has from `at` to the next beat of a part that sounds
-    /// ([`Sounding::beat`]), while the hand has what `hands` say.
-    pub(crate) fn until_beat(&self, at: Duration, hands: &Hands) -> Option<Duration> {
-        self.sounding(at, hands)
+    /// ([`Sounding::beat`]) and that is one of `parts`.
+    pub(crate) fn until_beat(&self, at: Duration, parts: SongParts<'_>) -> Option<Duration> {
+        self.sounding(at, parts)
             .filter_map(|part| part.beat)
             .map(|beat| {
                 // a cast cuts the decimals
@@ -1353,17 +1359,17 @@ impl ShowOfSong {
         })
     }
 
-    /// Each part with an FX that starts after the Playhead `at`, as it sounds at its start while the
-    /// hand has what `hands` say, with the number of all parts that start before it from now on.
+    /// Each one of `parts` with an FX that starts after the Playhead `at`, as it sounds at its start, with
+    /// the number of all parts that start before it from now on.
     pub(crate) fn coming<'a>(
         &'a self,
         at: Duration,
-        hands: &'a Hands,
+        parts: SongParts<'a>,
     ) -> impl Iterator<Item = (usize, Sounding<'a>)> {
         let started = self.starts.partition_point(|start| *start <= at);
         let later = (self.parts.iter()).filter(move |part| at < part.start && part.plan.has_fx());
         later.filter_map(move |part| {
-            let sounding = self.sounds(part, part.start, hands)?;
+            let sounding = self.sounds(part, part.start, parts)?;
             let before = self.starts.partition_point(|start| *start < part.start);
             Some((before - started, sounding))
         })
@@ -1381,11 +1387,9 @@ impl ShowOfSong {
 
     /// The parts of a take in 1 of its 2 levels, at most ([`Plan::take_parts`]).
     pub(crate) fn take_parts(&self) -> usize {
-        let of_take = [SongLevel::Take, SongLevel::TakeValues];
-        let parts = self.parts.iter().map(|part| part.at);
-        let places = parts.filter(|at| of_take.contains(&at.level));
+        let places = (self.parts.iter()).filter(|part| part.at.level.of_take().is_some());
         places
-            .map(|at| usize::from(at.place) + 1)
+            .map(|part| usize::from(part.at.place) + 1)
             .max()
             .unwrap_or(0)
     }
