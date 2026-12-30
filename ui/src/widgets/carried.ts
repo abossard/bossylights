@@ -3,12 +3,10 @@ import { createSignal } from "solid-js";
 import type { GridCell } from "../engine-api";
 import type { ExecuteControl } from "../picture";
 
-/** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the cell under it. */
+/** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the free cell under it. */
 export interface Carried {
   name: string;
   stack?: number | undefined;
-  columns?: number;
-  rows?: number;
   x: number;
   y: number;
   to: GridCell | undefined;

@@ -1,11 +1,11 @@
 import { createMemo, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createDrag } from "../fabric/drag";
 import { useInside } from "../fabric/store";
-import { type Cell, createShow, isAt, type Stack } from "../fabric/today-show";
+import { type Cell, createShow, isAt, type Page as PageOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { GridCell } from "../engine-api";
-import { Button, Fader, Field, Picker } from "../kit/index";
-import { cellUnder, createCarried } from "./carried";
+import { Button, Fader, InPlace, Picker } from "../kit/index";
+import { createCarried } from "./carried";
 import { fillPage } from "./show-actions";
 import { StackPicture } from "./StackPicture";
 import { Steps } from "./Steps";
@@ -36,60 +36,86 @@ function useSays() {
   };
 }
 
-/** A drag that moves a cell of the page. */
+/** A drag that moves a cell of the page, or that changes its size at its corner. The others make room while he drags. */
 function useLift() {
   const { part, guarded } = useInside();
   const show = part(createShow);
-  const { setCarried } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
-  return (event: PointerEvent, of: Cell) => {
-    const from = cellUnder(event);
-    const [column, row] = of.cell;
-    /** The first cell of the button, when the mouse keeps its place on it. */
-    const to = (now: PointerEvent): GridCell | undefined => { const under = cellUnder(now); return from && under && [Math.max(1, column + under[0] - from[0]), Math.max(1, row + under[1] - from[1])]; };
-    let last = event;
-    const end = () => setCarried(undefined);
+  return (event: PointerEvent & { currentTarget: HTMLElement }, { id, cell, columns, rows }: Cell, how: "move" | "size") => {
+    const grid = event.currentTarget.closest(".s-grid")!.getBoundingClientRect();
+    const { columns: across, rows: down } = show.page()!;
+    /** The cell of the grid under the mouse. The buttons move, so the element under the mouse does not say it. */
+    const under = ({ clientX, clientY }: PointerEvent): GridCell => [Math.max(1, Math.min(across, Math.ceil(((clientX - grid.left) / grid.width) * across))), Math.max(1, Math.min(down, Math.ceil(((clientY - grid.top) / grid.height) * down)))];
+    const [from, [column, row]] = [under(event), cell];
     drag.start(event, {
-      onMove: (now) => { last = now; setCarried({ name: show.nameOf(of), stack: of.stack, columns: of.columns, rows: of.rows, x: now.clientX, y: now.clientY, to: to(now) }); },
-      onDrop: () => { end(); const at = to(last); if (at && !isAt(at, of.cell)) void show.move(of, at); },
-      onCancel: end,
+      takesRight: true,
+      onMove: (now) => {
+        const [x, y] = under(now);
+        show.tryPlace(how === "size" ? { id, cell, columns: Math.max(1, x - column + 1), rows: Math.max(1, y - row + 1) } : { id, columns, rows, cell: [Math.max(1, column + x - from[0]), Math.max(1, row + y - from[1])] });
+      },
+      onDrop: () => void show.settle(),
+      onCancel: show.giveUp,
     });
   };
+}
+/** The corner of a button, a fader or a control. A drag at it changes the size. */
+function Corner(props: { of: Cell }) {
+  const { part } = useInside();
+  const show = part(createShow);
+  const lift = useLift();
+  const down = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (event.button !== 0 || show.moving()) return;
+    event.stopPropagation();
+    show.choose({ cell: props.of.id });
+    lift(event, props.of, "size");
+  };
+  return <i class="s-corner" title="Drag to change the size" onPointerDown={down} />;
 }
 
 /** A button or a fader of a cue stack. A press plays it at once, and a right press only selects it. While he edits the page, no press plays, and a drag moves it. */
 function StackCell(props: { of: Cell; stack: Stack }) {
-  const { part, guarded } = useInside();
+  const { part, guarded, say } = useInside();
   const show = part(createShow);
   const says = useSays();
   const lift = useLift();
   const id = () => props.of.id;
+  const spot = () => show.spotOf(props.of);
   const runs = () => show.runsOf(props.stack.id);
   const isFader = () => props.of.playback === "Fader";
-  const release = () => show.release(id());
+  const release = () => { isDown = false; show.release(id()); };
   onCleanup(release);
   const down = guarded((event: PointerEvent & { currentTarget: HTMLElement }) => {
     const moved = show.moving();
     if (moved !== undefined && event.button === 0) return void show.move(moved, props.of.cell);
     if (event.button === 2 || show.isEditing()) {
       show.choose({ cell: id() });
-      return lift(event, props.of);
+      return lift(event, props.of, "move");
     }
     if (event.button !== 0 || isFader()) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    isDown = true;
     show.press(props.of);
   });
+  let isDown = false;
+  /** He tries to move the button as in Edit page. */
+  const move = ({ clientX, clientY, currentTarget }: PointerEvent & { currentTarget: HTMLElement }) => {
+    const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+    if (!isDown || (clientX >= left && clientX <= right && clientY >= top && clientY <= bottom)) return;
+    isDown = false;
+    say("To move a button, press Edit page, or drag it with the right mouse button");
+  };
   // The keys: Enter goes down and comes up as the mouse does.
   const key = (event: KeyboardEvent) => { if (event.key === "Enter" && !event.repeat && !show.isEditing() && !isFader()) show.press(props.of); };
   return (
-    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(props.of.cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() ? "" : undefined} data-waits={runs()?.waits ? "" : undefined} data-tall={isFader() && props.of.rows > props.of.columns ? "" : undefined}
-      style={placeOf(props.of.cell, props.of.columns, props.of.rows)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
+    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() ? "" : undefined} data-waits={runs()?.waits ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
+      style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} />
-      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label"><b>{props.stack.name}</b><small>{show.moving()?.id === id() ? "Press another cell" : says(props.stack, props.of)}</small></span></Show>}>
-        <div class="s-fader" inert={show.isEditing()}><Fader across={props.of.rows <= props.of.columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
+      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label"><b>{props.stack.name}</b><small>{show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
+        <div class="s-fader" inert={show.isEditing()}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
       <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={(name) => { show.setNaming(undefined); void show.rename(props.stack.id, name); }} onEnd={() => show.setNaming(undefined)} /></Show>
+      <Corner of={props.of} />
     </div>
   );
 }
@@ -104,23 +130,25 @@ function ControlCell(props: { of: Cell }) {
   const deed = () => { const now = control(); return typeof now === "object" && "Do" in now ? now.Do : undefined; };
   const master = () => { const now = control(); return typeof now === "object" && "GroupMaster" in now ? now.GroupMaster.group : undefined; };
   const speedOf = () => { const now = control(); return typeof now === "object" && "Speed" in now ? show.stackOf(now.Speed.stack) : undefined; };
-  const select = (event: PointerEvent) => {
+  const spot = () => show.spotOf(props.of);
+  const select = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     const moved = show.moving();
     if (moved !== undefined && event.button === 0) return void show.move(moved, props.of.cell);
     if (event.button !== 2 && !show.isEditing()) return;
     show.choose({ cell: props.of.id });
-    lift(event, props.of);
+    lift(event, props.of, "move");
   };
   return (
-    <div class="s-cell" role="group" aria-label="Control" data-cell={keyOf(props.of.cell)} data-kind="control" data-chosen={isChosen() ? "" : undefined} style={placeOf(props.of.cell, props.of.columns, props.of.rows)} onPointerDown={select}>
+    <div class="s-cell" role="group" aria-label="Control" data-cell={keyOf(spot().cell)} data-kind="control" data-chosen={isChosen() ? "" : undefined} style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={select}>
       <div class="s-control" inert={show.isEditing()}>
         <Switch fallback={<span class="s-label"><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={`${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
           <Match when={deed()}>{(does) => <Button label={show.nameOf(props.of)} sub={typeof does() === "object" ? "Select" : undefined} onPress={() => void show.run(does())} />}</Match>
-          <Match when={master()}>{(group) => <Fader across={props.of.rows <= props.of.columns} label={group()} most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>
+          <Match when={master()}>{(group) => <Fader across={spot().rows <= spot().columns} label={group()} most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>
           <Match when={speedOf()}>{(stack) => <Picker kind="segments" label={`Speed of ${stack().name}`} options={["Half", "Normal", "Double"].map((name) => ({ name }))} picked={stack().speed} onPick={(speed) => void show.set(stack(), { speed: speed as Stack["speed"] })} />}</Match>
         </Switch>
       </div>
+      <Corner of={props.of} />
     </div>
   );
 }
@@ -144,6 +172,17 @@ function FreeCell(props: { cell: GridCell }) {
   );
 }
 
+/** The tab of a page. A double press opens its name. */
+function Tab(props: { of: PageOf; at: number }) {
+  const { namingPage, number, renamePage, setNamingPage, showPage } = useInside().part(createShow);
+  const end = () => { if (namingPage() === props.of.id) setNamingPage(undefined); };
+  return (
+    <Show when={namingPage() === props.of.id} fallback={
+      <button type="button" role="tab" aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}>{props.of.name}</button>
+    }><InPlace open label="Name of the page" value={props.of.name} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
+  );
+}
+
 /** The page of buttons, faders and controls. */
 export function Page() {
   const desk = useInside();
@@ -154,24 +193,25 @@ export function Page() {
   const size = () => ({ columns: page()?.columns ?? 8, rows: page()?.rows ?? 8 });
   // For the drawing only: where nothing is drawn, there is a free cell. The engine says whether something can go there.
   const free = createMemo<readonly GridCell[]>((was) => {
-    const taken = new Set([...show.here().flatMap(({ cell: [column, row], columns, rows }) => { return Array.from({ length: columns * rows }, (_, at) => keyOf([column + (at % columns), row + Math.floor(at / columns)])); })]);
+    const taken = new Set([...show.here().map(show.spotOf).flatMap(({ cell: [column, row], columns, rows }) => { return Array.from({ length: columns * rows }, (_, at) => keyOf([column + (at % columns), row + Math.floor(at / columns)])); })]);
     const known = new Map(was.map((cell) => [keyOf(cell), cell]));
     const { columns, rows } = size();
     return Array.from({ length: columns * rows }, (_, at): GridCell => [1 + (at % columns), 1 + Math.floor(at / columns)]).filter((cell) => !taken.has(keyOf(cell))).map((cell) => known.get(keyOf(cell)) ?? cell);
   }, []);
-  const byName = (name: string) => show.pages().findIndex((each) => each.name === name) + 1;
   return (
     <View name={isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A press selects and does not play. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
-          <Picker kind="tabs" label="Page" options={show.pages().map(({ name }) => ({ name }))} picked={page()?.name ?? ""} after={{ label: "Add page", onPress: () => void show.addPage() }} onPick={(name) => show.showPage(byName(name))} />
+          <div class="s-tabs">
+            <div role="tablist" aria-label="Page"><For each={show.pages().map(({ id }) => id)}>{(_, at) => <Show when={show.pages()[at()]}>{(now) => <Tab of={now()} at={at() + 1} />}</Show>}</For></div>
+            <Button local label="Add page" glyph="+" onPress={() => void show.addPage()} />
+          </div>
           <Show when={isEditing() && page()}>
             {(now) => (
               <div class="s-page-set">
-                <Field kind="text" label="Name" value={now().name} onText={(name) => void show.renamePage(name)} />
                 <Steps label="Columns" value={now().columns} onStep={(columns) => void show.setPageSize(columns, now().rows)} />
                 <Steps label="Rows" value={now().rows} onStep={(rows) => void show.setPageSize(now().columns, rows)} />
-                <Button local label="Remove page" onPress={() => void show.removePage()} />
+                <Button local label="Remove page" off={show.pages().length < 2 ? "It is the only page" : undefined} onPress={() => void show.removePage()} />
               </div>
             )}
           </Show>
@@ -182,7 +222,7 @@ export function Page() {
           <Show when={page() && show.here().length === 0 && !carried() && !show.free()}>
             <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag a thing from the Library to a cell.</p></div>
           </Show>
-          <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to(), carried()?.columns, carried()?.rows)} />}</Show>
+          <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())} />}</Show>
         </div>
         <Show when={carried()}>{(now) => <div class="s-carried" style={{ left: `${now().x}px`, top: `${now().y}px` }}><Show when={now().stack}>{(stack) => <StackPicture stack={stack()} />}</Show><b>{now().name}</b></div>}</Show>
       </div>

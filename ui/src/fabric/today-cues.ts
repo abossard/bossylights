@@ -2,13 +2,13 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
-import type { Command, HeldLight, Rgb } from "../engine-api";
+import type { Command, HeldLight } from "../engine-api";
 import { commandError } from "../refusals";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
 import { freeName, type PercentColour, type Ref } from "./things";
 import { memberOf, until } from "./today";
-import { createShow } from "./today-show";
+import { createShow, cssOf } from "./today-show";
 import { takerOf } from "./today-values";
 
 type CueRecord = Extract<ShowThings["things"][number]["is"], { Cue: unknown }>["Cue"];
@@ -150,7 +150,6 @@ export interface HeldRow {
   colour: string | undefined;
 }
 const WIDE = 65535;
-const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / WIDE).join("% ")}%)`;
 
 /** What the programmer has values for. The last change is at the top. */
 export function createProgrammerRows(engine: Engine, desk: Fabric) {

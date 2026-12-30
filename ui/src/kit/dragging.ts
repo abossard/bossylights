@@ -20,6 +20,8 @@ export interface DragEnds {
   onCancel?: () => void;
   /** Escape while nothing is dragged. */
   onEscape?: (e: KeyboardEvent) => void;
+  /** The right mouse button also drags. */
+  takesRight?: boolean;
 }
 
 /** Keeps the pointer on the element it went down on, so a drag goes on outside it. */
@@ -60,7 +62,7 @@ export function dragHandlers(ends: () => DragEnds) {
 
   return {
     onPointerDown: (e: PointerEvent) => {
-      if (e.button > 0) return;
+      if (e.button > 0 && !(e.button === 2 && ends().takesRight)) return;
       if (e.currentTarget instanceof Element) capture(e.currentTarget, e.pointerId);
       x0 = e.clientX;
       y0 = e.clientY;

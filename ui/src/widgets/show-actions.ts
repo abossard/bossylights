@@ -46,11 +46,12 @@ async function addNew(desk: Fabric) {
   if (cue) return copy(cue);
   show.setNaming(await show.addStack("", show.free()));
 }
-/** The name of the selected cue is open, else the one of the cue stack: on its button, or in the widget Cue stack. */
+/** The name of the selected cue is open, else the one of the cue stack, on its button or in the widget Cue stack, else the one of the page. */
 function rename(desk: Fabric) {
-  const [{ cell, setNaming }, cues] = [of(desk), cuesOf(desk)];
+  const [{ cell, page, setNaming, setNamingPage, stack }, cues] = [of(desk), cuesOf(desk)];
   const [cue] = cues.picked();
   const button = cell();
+  if (!cue && !stack()) return setNamingPage(page()?.id);
   if (!cue && button && desk.isOpen("page")) return setNaming(button.id);
   desk.goTo("cues");
   cues.setNaming(cue?.id ?? "stack");
@@ -68,11 +69,13 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "New cue", key: "N", wide: 1.3, on: "own", called: (desk) => (of(desk).stack() ? "New cue" : "New cue stack"), off: () => undefined, does: (desk) => void addNew(desk) },
   {
     line: "show", name: "Rename", key: "W", on: "own",
-    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).stack() ? undefined : NONE), does: rename,
-    sub: (desk) => { const [cue, ...more] = cuesOf(desk).picked(); return cue && more.length === 0 ? nameOfCue(cue) : undefined; },
+    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).cell()?.control !== undefined ? "The name of a control does not change" : of(desk).stack() || desk.isOpen("page") ? undefined : NONE), does: rename,
+    sub: (desk) => { const [cue, ...more] = cuesOf(desk).picked(); return cue ? (more.length === 0 ? nameOfCue(cue) : undefined) : of(desk).stack() ? undefined : of(desk).page()?.name; },
   },
   ...ORDER_ACTIONS,
   { line: "show", name: "Move", key: "M", wide: 0.8, on: "own", off: (desk) => (of(desk).cell() ? undefined : NONE), does: (desk) => { const { cell, moving, setMoving } = of(desk); setMoving(moving() ? undefined : cell()); }, isOn: (desk) => of(desk).moving() !== undefined },
+  { line: "show", name: "Next page", key: "Page Down", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() + 1); } },
+  { line: "show", name: "Previous page", key: "Page Up", keyOnly: true, on: "own", off: () => undefined, does: (desk) => { const { number, showPage } = of(desk); showPage(number() - 1); } },
   { line: "show", name: "Fill the page", key: "⌘F", wide: 1.1, on: "own", off: (desk) => (of(desk).isFull() ? "The page is full" : undefined), does: fillPage },
   {
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",

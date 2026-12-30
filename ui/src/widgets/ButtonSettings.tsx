@@ -1,9 +1,9 @@
-import { createMemo, createSignal, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { useFabric } from "../fabric/store";
-import { createShow } from "../fabric/today-show";
+import { createShow, cssOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ChaseOrder, HeldPress, StackTiming } from "../engine-api";
-import { Fader, Field, named, Picker } from "../kit/index";
+import { Button, Fader, Field, named, Picker } from "../kit/index";
 import { Steps } from "./Steps";
 
 const HELD: Record<HeldPress, string> = { AtOnce: "No fade", FadeTimes: "Fade times" };
@@ -12,12 +12,31 @@ const ORDER: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", P
 const NO_SOLO = "None";
 const PARTS = ["Button", "Cue stack", "Priority"] as const;
 
+/** The colour of the buttons of a cue stack on the controller: the one of its light, or a colour palette. */
+function Colour(props: { of: Stack }) {
+  const { set, tints } = useFabric().part(createShow);
+  const [isOpen, setOpen] = createSignal(false);
+  const isNow = ({ red, green, blue }: ReturnType<typeof tints>[number]["colour"]) => { const now = props.of.colour; return now !== undefined && now.red === red && now.green === green && now.blue === blue; };
+  return (
+    <div class="s-tints" role="group" aria-label="Colour">
+      <span>Colour</span>
+      <div>
+        <Button local label="From the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
+        <Button local label="Other" filled={props.of.colour !== undefined} off={tints().length === 0 ? "The show has no colour palettes" : undefined} onPress={() => setOpen(!isOpen())} />
+        <Show when={isOpen()}><For each={tints()}>{({ name, colour }) => <button type="button" title={name} aria-label={name} aria-pressed={isNow(colour)} style={{ background: cssOf(colour) }} onClick={() => void set(props.of, { colour })} />}</For></Show>
+      </div>
+    </div>
+  );
+}
+
 /** How the selected button and its cue stack work. */
 export function ButtonSettings() {
   const { part } = useFabric();
   const { cell, levelOf, nameOf, placesOf, runsOf, set, setButton, setLevel, stack, stacks } = part(createShow);
   /** The part that shows where the widget has no room for all of them. */
-  const [shown, setShown] = createSignal<string>(PARTS[0]);
+  const [asked, setShown] = createSignal<string>(PARTS[0]);
+  const parts = () => PARTS.filter((name) => (name === "Button" ? cell() : stack()) !== undefined);
+  const shown = () => parts().find((name) => name === asked()) ?? parts()[0];
   const Choice = <T extends string>(props: { label: string; options: readonly T[]; says?: Record<T, string>; picked: T; to: (value: T) => unknown }) => {
     const nameOf = (value: T) => props.says?.[value] ?? value;
     return <Picker kind="list" label={props.label} options={named(props.options.map(nameOf))} picked={nameOf(props.picked)} onPick={(name) => { const value = props.options.find((each) => nameOf(each) === name); if (value !== undefined) void props.to(value); }} />;
@@ -30,7 +49,7 @@ export function ButtonSettings() {
     <View name="Button settings" reading={cell() ? nameOf(cell()!) : (stack()?.name ?? "")}>
       <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button of the page to change what a press on it does.</p>}>
         <div class="s-set">
-          <div class="s-parts"><Picker kind="segments" label="Settings" options={named(PARTS)} picked={shown()} onPick={setShown} /></div>
+          <div class="s-parts"><Picker kind="segments" label="Settings" options={named(parts())} picked={shown() ?? ""} onPick={setShown} /></div>
           <Show when={cell()}>
             {(button) => (
               <Part name="Button" title={button().control === undefined ? "Button" : "Control"}>
@@ -39,8 +58,11 @@ export function ButtonSettings() {
                   <Show when={button().playback === "Button" && button().press !== "Toggle"}><Choice label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
                   <Show when={button().playback === "Button"}><Choice label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => setButton(button(), { start })} /></Show>
                 </Show>
-                <Steps label="Columns" value={button().columns} onStep={(columns) => void setButton(button(), { columns })} />
-                <Steps label="Rows" value={button().rows} onStep={(rows) => void setButton(button(), { rows })} />
+                <Show when={button().playback === "Button" && stack()}>{(of) => <Colour of={of()} />}</Show>
+                <div class="s-size">
+                  <Steps label="Width" less="Narrower" more="Wider" value={button().columns} onStep={(columns) => void setButton(button(), { columns })} />
+                  <Steps label="Height" less="Lower" more="Higher" value={button().rows} onStep={(rows) => void setButton(button(), { rows })} />
+                </div>
               </Part>
             )}
           </Show>

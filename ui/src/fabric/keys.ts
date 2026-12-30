@@ -16,7 +16,7 @@ const ENTER = "⏎";
 
 /** The box of the number field on the line of actions. */
 const DIGITS = "[data-digits]";
-const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home" };
+const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home", PageUp: "Page Up", PageDown: "Page Down" };
 /** The name of a pressed key, for example "⌘B" or "M". Shift is in it only with Command and a letter. */
 const nameOf = ({ key, metaKey, shiftKey }: KeyboardEvent): string => `${metaKey && shiftKey && /^[a-z]$/i.test(key) ? "⇧" : ""}${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
@@ -187,6 +187,8 @@ export function createKeys(desk: {
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
     if (key === ENTER) return enter(frame.at());
     if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    // A slider takes them itself.
+    if (key.startsWith("Page ") && frame.at()?.matches('[role="slider"]')) return false;
     return /^\d$/.test(key) ? digit() : command(key, shift);
   };
   /** The slider that he used with the mouse. It hears the wheel until the next key. */

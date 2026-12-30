@@ -2,7 +2,7 @@
 import { batch, createComputed, createMemo, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits } from "../engine";
-import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Speed, StackTiming, When } from "../engine-api";
+import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Rgb, Speed, StackTiming, When } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
 import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, keptPage } from "../picture";
@@ -35,6 +35,8 @@ export interface Stack {
   fadeOut: number;
   priority: PriorityLevel;
   solo: string;
+  /** The colour that he selected for it, for example on the controller. Undefined: the first colour of its light. */
+  colour: Rgb | undefined;
 }
 export interface Page {
   id: number;
@@ -54,7 +56,7 @@ export type Chosen = { cell: number; played?: boolean } | { stack: number } | { 
 export type ButtonSetting = { press: Press | "Fader" } | { held: HeldPress } | { start: When } | { columns: number } | { rows: number };
 /** 1 setting of a cue stack that gets another value. */
 export type Setting =
-  | { timing: StackTiming } | { order: ChaseOrder } | { speed: Speed } | { unit: Stack["unit"] } | { fadeOut: number } | { priority: PriorityLevel } | { solo: string };
+  | { timing: StackTiming } | { order: ChaseOrder } | { speed: Speed } | { unit: Stack["unit"] } | { fadeOut: number } | { priority: PriorityLevel } | { solo: string } | { colour: Rgb | null };
 
 /** A control that he can put on a cell of the page. */
 export interface Offered {
@@ -70,6 +72,9 @@ export const isAt = (a: GridCell, b: GridCell) => a[0] === b[0] && a[1] === b[1]
 const FULL = "There is not enough space on the page";
 const refOf = (kind: "Cell" | "Page", id: number) => ({ kind, id });
 
+const WIDE = 65535;
+export const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / WIDE).join("% ")}%)`;
+
 /** The command of a setting. */
 function commandOf({ id: stack }: Stack, to: Setting): Command {
   if ("timing" in to) return { SetTiming: { stack, timing: to.timing } };
@@ -78,6 +83,7 @@ function commandOf({ id: stack }: Stack, to: Setting): Command {
   if ("unit" in to) return { SetTimeUnit: { stack, unit: to.unit } };
   if ("fadeOut" in to) return { SetFadeOut: { stack, seconds: to.fadeOut } };
   if ("priority" in to) return { SetPriorityLevel: { stack, priority: to.priority } };
+  if ("colour" in to) return { SetStackColour: { stack, colour: to.colour } };
   return { SetSoloGroup: { stack, group: to.solo } };
 }
 
@@ -120,7 +126,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   };
 
   const cues = createMemo(() => picture()?.cues ?? []);
-  const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
+  const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups, now.colours] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
   const [stored, setStored] = createStore<{ stacks: Stack[]; cells: Cell[] }>({ stacks: [], cells: [] });
   // Each cue stack and each cell stays the same object, so a drag or a picture on it goes on while another one changes.
   const buttons = createMemo(() => picture()?.buttons ?? []);
@@ -130,12 +136,13 @@ export function createShow(engine: Engine, desk: Fabric) {
     ...controls().map((control): Cell => ({ ...control, stack: undefined, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" })),
   ], { key: "id" })));
   createComputed(() => {
-    const [timings, orders, speeds, units, fades, priorities, solos] = settings() ?? [[], [], [], [], [], [], []];
+    const [timings, orders, speeds, units, fades, priorities, solos, colours] = settings() ?? [[], [], [], [], [], [], [], []];
     const of = <T extends { stack: number }>(list: readonly T[], id: number) => list.find(({ stack }) => stack === id);
     setStored("stacks", reconcile(stacksOf(cues()).map(({ stack: id, name }): Stack => ({
       id, name, cues: cues().filter(({ stack }) => stack === id).length,
       timing: of(timings, id)?.timing ?? "Chase", order: of(orders, id)?.order ?? "Loop", speed: of(speeds, id)?.speed ?? "Normal", unit: of(units, id)?.unit ?? "Seconds",
       fadeOut: of(fades, id)?.seconds ?? 0, priority: of(priorities, id)?.priority ?? "Normal", solo: of(solos, id)?.group ?? "",
+      colour: colours.find((each) => each.stack === id && each.set)?.colour,
     })), { key: "id" }));
   });
   const stacks = () => stored.stacks;
@@ -182,13 +189,21 @@ export function createShow(engine: Engine, desk: Fabric) {
   const chooseCell = ({ id, page: at }: Cell) => { setChosen({ cell: id }); const to = pages()[at - 1]; if (to && at !== number()) setKept({ id: to.id }); };
   /** The edits for the cells that are at another place in `spots`. */
   const moved = (spots: readonly Spot[]): ShowEdits => spots.flatMap(({ id, cell: at, columns, rows }) => { const was = cellOf(id); return was && isAt(was.cell, at) && was.columns === columns && was.rows === rows ? [] : [{ Set: { of: refOf("Cell", id), to: { cell: at, columns, rows } } }]; });
-  /** Puts a cell of the page to its new place, and the others make room. */
-  const place = async (spot: Spot) => {
+  /** Where the cells of the page go while he moves the cell `id` or changes its size. */
+  const [trial, setTrial] = createSignal<{ id: number; spots: readonly Spot[] }>();
+  /** Shows a cell of the page at another place or in another size, and the others make room. */
+  const tryPlace = (spot: Spot) => {
     const spots = placed(spot, here(), page() ?? { columns: 0, rows: 0 });
-    if (!spots) return desk.say(FULL);
-    const edits = moved(spots);
-    if (edits.length > 0) await change(edits);
+    desk.say(spots ? undefined : FULL);
+    if (spots) setTrial({ id: spot.id, spots });
   };
+  /** The cells stay where they are now. */
+  const settle = async () => {
+    const edits = moved(trial()?.spots ?? []);
+    if (edits.length > 0) await change(edits);
+    setTrial(undefined);
+  };
+  const place = (spot: Spot) => { tryPlace(spot); return settle(); };
   /** The first free place on the page, from the cell `from` on. */
   const freePlace = (need: Size, from?: GridCell) => { const now = page(); return now && nextFree(here(), now, need, from); };
   /** Makes a new cell with the edits for a place, on the cell `at` or on the next free one, and selects it. */
@@ -209,14 +224,20 @@ export function createShow(engine: Engine, desk: Fabric) {
   const [moving, setMoving] = createSignal<Cell>();
   /** The cell on which the name of its cue stack is open. */
   const [naming, setNaming] = createSignal<number>();
+  /** The page whose name is open on its tab. */
+  const [namingPage, setNamingPage] = createSignal<number>();
 
   return {
     stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
-    cells, placesOf, here, nameOf, pages, page, number, running, runsOf, chosen, stack, cell, free,
-    isEditing, setEditing, moving, setMoving, naming, setNaming,
+    cells, placesOf, here, tryPlace, settle, giveUp: () => { setTrial(undefined); },
+    /** The place of a cell now, also while he drags. */
+    spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
+    isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
+    nameOf, pages, page, number, running, runsOf, chosen, stack, cell, free,
+    isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
-    addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) batch(() => { setChosen(undefined); setKept({ id }); }); },
-    renamePage: (name: string) => send({ SetPageName: { page: number(), name } }),
+    addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) batch(() => { setChosen(undefined); setKept({ id }); setNamingPage(id); }); },
+    renamePage: (at: number, name: string) => send({ SetPageName: { page: at, name } }),
     removePage: () => send({ RemovePage: { page: number() } }),
     /** The buttons outside of the new size go to the nearest free cells. */
     setPageSize: async (columns: number, rows: number) => {
@@ -224,7 +245,8 @@ export function createShow(engine: Engine, desk: Fabric) {
       if (!now) return;
       const spots = regridded(here(), { columns, rows });
       if (!spots) return desk.say(`The buttons need more than ${columns} x ${rows} cells`);
-      await change([{ Set: { of: refOf("Page", now.id), to: { columns, rows } } }, ...moved(spots)]);
+      const others = moved(spots);
+      if ((await change([{ Set: { of: refOf("Page", now.id), to: { columns, rows } } }, ...others])) && others.length > 0) desk.say(others.length === 1 ? "1 button is in another place now" : `${others.length} buttons are in another place now`);
     },
 
     choose: setChosen,
@@ -261,6 +283,8 @@ export function createShow(engine: Engine, desk: Fabric) {
       const fields = "press" in to ? (to.press === "Fader" ? { playback: "Fader" } : { playback: "Button", press: to.press }) : to;
       await change([{ Set: { of: refOf("Cell", of.id), to: fields } }]);
     },
+    /** The colours that he can select for a button: those of the colour palettes. */
+    tints: createMemo(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: light ?? colour }))),
     rename: (id: number, name: string) => send({ SetName: { stack: id, name } }),
     /** What can go on the page beside the buttons: the tap of the tempo, a master for each group, and the speed of the selected cue stack. */
     offered: createMemo<readonly Offered[]>(() => { const now = stack(); return [

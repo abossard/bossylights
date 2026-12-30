@@ -195,8 +195,43 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await actionOf(page, "Remove").click();
   await expect(row("Front")).toHaveCount(0);
 
+  // A drag with the right mouse button moves a button and plays nothing. Cue stack 1 is on 4 3, and Cue stack 2 has its Flash button on 1 1 and its fader on 2 1.
+  const rightDrag = async (from: { x: number; y: number }, to: { x: number; y: number }) => { await page.mouse.move(from.x, from.y); await page.mouse.down({ button: "right" }); await page.mouse.move(to.x, to.y, { steps: 4 }); };
+  await rightDrag(await middleOf(button("Cue stack 1")), await middleOf(cell(6, 5)));
+  await expect(buttonAt("Cue stack 1", "6 5"), "it is there while he drags").toContainText("Moving");
+  await afterEngine(() => buttonsOf(1), "nothing changes before the end of the drag").toEqual(["4 3 Hybrid"]);
+  await page.mouse.up({ button: "right" });
+  await afterEngine(() => buttonsOf(1), "a drag with the right mouse button").toEqual(["6 5 Hybrid"]);
+  await expectOutput(REST, "the drag plays nothing");
+  // A drag at the corner changes the size, and the button in its way makes room. 1 Undo takes both back.
+  const sizes = async () => (await query(ENGINE)).buttons.filter(({ page: on }) => on === 1).map(({ stack, cell: at, columns, rows }) => [stack, at, columns, rows].join(" ")).sort();
+  const before = await sizes();
+  const box = (await buttonAt("Cue stack 2", "1 1").boundingBox())!;
+  await drag(page, { x: Math.round(box.x + box.width - 5), y: Math.round(box.y + box.height - 5) }, await middleOf(cell(2, 2)));
+  await afterEngine(sizes, "2 columns and 2 rows, and the fader makes room").toEqual(["1 6,5 1 1", "2 1,1 2 2", "2 3,1 1 1"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await afterEngine(sizes, "Undo").toEqual(before);
+
+  // The colour of a button: a colour palette, or the one of its light.
+  expect(await send(ENGINE, { SetColourPalette: { name: "Lime", red: 32768, green: 65535, blue: 0 } })).toBe("Accepted");
+  await button("Cue stack 1").click({ button: "right" });
+  const colourOf = async () => { const its = (await query(ENGINE)).colours?.find(({ stack }) => stack === 1); return its?.set ? its.colour : undefined; };
+  const tints = settings!.getByRole("group", { name: "Colour", exact: true });
+  await tints.getByRole("button", { name: "Other", exact: true }).click();
+  await tints.getByRole("button", { name: "Lime", exact: true }).click();
+  await afterEngine(colourOf, "the colour Lime").toEqual({ red: 32768, green: 65535, blue: 0 });
+  await tints.getByRole("button", { name: "From the cue", exact: true }).click();
+  await afterEngine(colourOf, "the colour of the cue").toBeUndefined();
+
   // The key N makes a cue stack on the next free cell of a new page. Remove page takes only its buttons.
   await board!.getByRole("button", { name: "Add page", exact: true }).click();
+  await expect(board!.getByRole("textbox", { name: "Name of the page", exact: true })).toBeFocused();
+  await page.keyboard.type("Drops");
+  await page.keyboard.press("Enter");
+  await expect(board!.getByRole("tab", { name: "Drops", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("PageUp");
+  await expect(board!.getByRole("tab").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("PageDown");
   await expect(cell(1, 1)).toBeVisible();
   await page.keyboard.press("n");
   await page.keyboard.type("Drop");

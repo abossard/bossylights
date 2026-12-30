@@ -17,6 +17,8 @@ export interface Drag {
   onPress?: () => void;
   onDrop: () => void;
   onCancel: () => void;
+  /** The right mouse button also drags. */
+  takesRight?: true;
 }
 
 export function createDrag(guarded: Guard) {
@@ -27,7 +29,7 @@ export function createDrag(guarded: Guard) {
     setDrag(undefined);
     now?.[how]?.();
   };
-  const mouse = dragHandlers(() => ({ onMove: () => drag()?.onMove(last), onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
+  const mouse = dragHandlers(() => ({ takesRight: drag()?.takesRight === true, onMove: () => drag()?.onMove(last), onPress: () => end("onPress"), onDrop: () => end("onDrop"), onCancel: () => end("onCancel") }));
   createEffect(() => {
     if (!drag()) return;
     listen("pointermove", guarded((event) => {
@@ -40,7 +42,7 @@ export function createDrag(guarded: Guard) {
   return {
     /** The mouse goes down. */
     start: (event: PointerEvent, next: Drag) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 && !(event.button === 2 && next.takesRight)) return;
       setDrag(() => next);
       mouse.onPointerDown(event);
     },
