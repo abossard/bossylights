@@ -19,7 +19,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **Lines of code are no gate (30 December 2026):** "what matters is that it's simple, easy and very good to maintain". A step is judged by its design and by the rules that we agreed on. The words are at the end of `OWNER.md`.
 
-- **Several agents at the same time (30 December 2026):** "Why don't you swarm implement all open changes with rubber duck and small test directly on main and then verify end to end?" Agents build independent changes in parallel, each with a small test, and commit directly on `main`. Another agent reviews each commit. The full verification comes when all changes are on `main`. The rules for the agents: `harness/out/b4/SWARM.md`.
+- **Several agents at the same time (30 December 2026):** "Why don't you swarm implement all open changes with rubber duck and small test directly on main and then verify end to end?" Agents build independent changes in parallel, each with a small test, and commit directly on `main`. Another agent reviews each commit. The full verification comes when all changes are on `main`. Later he said: "Archive the existing harness and then seam ultracode and then use the tests and free unbiased agents to verify and make it super goos". The old process skills are in `plan/archive/skills`. The 5 layouts Show, I/O, Stage, Song and FX are built at the same time with the requests of the engine of today (`harness/out/b4/SWARM-LAYOUTS.md`). When all of it is on `main`: all tests, then fresh agents who use the desk (`design/round4/verify.js`), then the repairs. The rules for the agents: `harness/out/b4/SWARM.md`.
 
 ## State
 
