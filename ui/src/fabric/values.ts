@@ -5,7 +5,7 @@ import type { Engine } from "../engine";
 import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import type { Control, PercentColour, Ref, What } from "./things";
-import { createOrders, type Aim, type Aimed } from "./today-values";
+import { createOrders, NEAR, type Aim, type Aimed } from "./today-values";
 import { createUses } from "./uses";
 import type { Topics } from "./watch";
 
@@ -147,6 +147,12 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     setPart: (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at)),
     /** Pan or tilt in degrees. */
     axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
+    /** Whether the fixtures have different values of pan or of tilt. Heads that look apart to the sides can have 1 tilt. */
+    mixedAxis: (position: Control, axis: Axis) => {
+      if (numberIn(axis) !== undefined || !shown(position).mixed) return false;
+      const held = orders.heldAxis(targets(), axis);
+      return held.length < position.has || Math.max(...held) - Math.min(...held) >= NEAR;
+    },
     setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }]))),
     /** The mouse goes down on the pad. */
     startTurn: (position: Control) => {
@@ -161,8 +167,8 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, (await from).map(([place, { pan, tilt }]) => [place, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }])));
     },
     /** How far the fixtures look apart from side to side, in percent of their travel. */
-    fan: () => { const pans = orders.heldPans(targets()); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
-    /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show. */
+    fan: () => { const pans = orders.heldAxis(targets(), "pan"); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
+    /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show or of the group. */
     setFan: (wide: number) => change("fan", wide, async (to) => {
       const aims = await orders.aims(to);
       const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);

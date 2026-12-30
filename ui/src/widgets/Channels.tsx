@@ -57,7 +57,7 @@ function Colour(props: { of: Control }) {
 const AXES = [["Pan", "pan"], ["Tilt", "tilt"]] as const;
 /** The pad, Fan, and pan and tilt in degrees. */
 function Position(props: { of: Control }) {
-  const { shown, takeOut, axis, setAxis, fan, setFan } = useFabric().values;
+  const { shown, takeOut, axis, mixedAxis, setAxis, fan, setFan } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const release = () => takeOut(props.of);
   return (
@@ -65,7 +65,7 @@ function Position(props: { of: Control }) {
       <Pad of={props.of} />
       <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} onRelease={release} /></Show>
       <For each={AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0)}>
-        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={now().mixed ? "mixed" : `${axis(props.of, key)}°`} held={now().held} title={titleOf(props.of)} onRelease={release} />}
+        {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={mixedAxis(props.of, key) ? "mixed" : `${axis(props.of, key)}°`} held={now().held} title={titleOf(props.of)} onRelease={release} />}
       </For>
     </>
   );

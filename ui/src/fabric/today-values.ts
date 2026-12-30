@@ -22,7 +22,7 @@ export const takerOf = ({ kind, id, parts }: Taker, { picture: { patch }, nameOf
   if (kind === "Fixture") return { Fixture: { fixture: id } };
   return id === ALL.id ? { Members: { members: (inAll?.() ?? patch.map(({ fixture }) => fixture)).map(memberOf) } } : { Group: { group: nameOf({ kind, id }) } };
 };
-/** The patched fixtures of these targets, each 1 time, with the selected pixels of a panel. */
+/** The patched fixtures of these targets, each 1 time, with the selected pixels of a panel: in the order of the show, or of the group when it is the only target. */
 function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf, inAll }: Now) {
   const ids = new Set(to.flatMap(({ kind, id }) => {
     if (kind === "Fixture") return [id];
@@ -30,7 +30,10 @@ function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf, i
     const group = groups.find(({ name }) => name === nameOf({ kind, id }));
     return group ? fixturesOf(group, patch) : [];
   }));
-  return patch.filter(({ fixture }) => ids.has(fixture)).map((patched): Patched => ({ ...patched, parts: to.find(({ kind, id }) => kind === "Fixture" && id === patched.fixture)?.parts }));
+  const places = new Map([...ids].map((id, at) => [id, at]));
+  const own = patch.filter(({ fixture }) => ids.has(fixture));
+  if (to.length === 1) own.sort((one, other) => places.get(one.fixture)! - places.get(other.fixture)!);
+  return own.map((patched): Patched => ({ ...patched, parts: to.find(({ kind, id }) => kind === "Fixture" && id === patched.fixture)?.parts }));
 }
 /** A patched fixture. `parts`: only these pixels of it. */
 type Patched = Picture["patch"][number] & { parts?: readonly number[] | undefined };
@@ -103,6 +106,10 @@ const movedBy = (own: Control | undefined) => own?.ranges.find(({ channel }) => 
 /** 1 axis or both of where a fixture looks, as parts of its travel from 0 to 1. */
 export type Aim = { pan: number; tilt: number };
 export type Aimed = readonly [Place, Aim];
+/** The travel in degrees of the 2 positions of `Spread`. */
+const SPREAD_TRAVEL: Aim = { pan: 540, tilt: 270 };
+/** Aims that are this near to a line are on it: the engine rounds each one. */
+export const NEAR = 0.0001;
 
 /** What the hand did with the values of the selected fixtures and groups, as commands. */
 export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["nameOf"], inAll?: Now["inAll"]) {
@@ -112,6 +119,21 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
   const typesOf = async (to: readonly Taker[], of: Of, from: Now, part?: number) => {
     const types = [...grouped(patchedOf(to, from), ({ maker, model, mode }) => JSON.stringify([maker, model, mode])).values()];
     return Promise.all(types.map(async (fixtures) => ({ fixtures, own: (await controlsOf(fixtures[0]!.fixture)).find((control) => isSame(control.of, of) && control.part === part) })));
+  };
+
+  /** The spread of a group whose fixtures look along a line in its order. Undefined: they do not, or 2 types have different travels. */
+  const lineOf = async (to: readonly Taker[], aims: readonly Aimed[], from: Now): Promise<Command | undefined> => {
+    const [group, ...more] = to;
+    const [first, last] = [aims[0]?.[1], aims.at(-1)?.[1]];
+    if (group?.kind !== "Group" || group.id === ALL.id || more.length > 0 || !first || !last || aims.length !== patchedOf(to, from).length) return undefined;
+    const isLine = (axis: keyof Aim) => aims.every(([, aim], at) => Math.abs(aim[axis] - first[axis] - ((last[axis] - first[axis]) * at) / Math.max(1, aims.length - 1)) < NEAR);
+    if (isSame(first, last) || !isLine("pan") || !isLine("tilt")) return undefined;
+    const [travel, ...others] = (await typesOf(to, "Position", from)).map(({ own }) => own?.travel);
+    if (!travel || others.some((other) => !isSame(other, travel))) return undefined;
+    const ends = [first, last].map(({ pan, tilt }) => ({ pan: (pan * travel.pan) / SPREAD_TRAVEL.pan, tilt: (tilt * travel.tilt) / SPREAD_TRAVEL.tilt }));
+    if (ends.some(({ pan, tilt }) => pan > 1 || tilt > 1)) return undefined;
+    const [start, end] = ends.map(({ pan, tilt }): Value => ({ Position: { pan: wide(pan, 1), tilt: wide(tilt, 1) } }));
+    return { Spread: { group: nameOf(group as Ref<"Group">), from: start!, to: end! } };
   };
 
   /** Sets a value as `choices` has it. */
@@ -174,10 +196,12 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       const ofGroup = (name: string) => from.picture.programmer.groups.find(({ group }) => group === name)?.held.colour;
       return eachOf(to, from, [...lights.map((light) => [{ Light: { light } }, next(colours.get(light))] as const), ...emptyOf(to, from).map((place) => [place, next(ofGroup(place.Group.group))] as const)]);
     },
-    /** Sets where each fixture looks. */
+    /** Sets where each fixture looks. A group whose fixtures look along a line gets the 2 ends, so a cue has them for the fixtures of the group at each time. */
     aim: async (to: readonly Taker[], aims: readonly Aimed[]): Promise<Command[]> => {
       const from = now();
-      return from ? eachOf(to, from, aims.map(([place, { pan, tilt }]) => [place, { Position: { pan: wide(pan, 1), tilt: wide(tilt, 1) } satisfies Position }])) : [];
+      if (!from) return [];
+      const line = await lineOf(to, aims, from);
+      return line ? [line] : eachOf(to, from, aims.map(([place, { pan, tilt }]) => [place, { Position: { pan: wide(pan, 1), tilt: wide(tilt, 1) } satisfies Position }]));
     },
     /** Where each fixture with pan or tilt looks now. A group with no fixture and no position is in the middle. */
     aims: async (to: readonly Taker[]): Promise<readonly Aimed[]> => {
@@ -197,10 +221,10 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       });
       return [...moving.filter((each) => each !== undefined), ...groups];
     },
-    /** The pan of each fixture with a position in the programmer, as a part of its travel. */
-    heldPans: (to: readonly Taker[]): number[] => {
+    /** The pan or tilt of each fixture with a position in the programmer, as a part of its travel. */
+    heldAxis: (to: readonly Taker[], axis: keyof Aim): number[] => {
       const picture = engine.picture();
-      return picture ? patchedOf(to, { picture, nameOf }).flatMap((patched) => heldIn(picture, patched).flatMap(({ position }) => (position ? [position.pan / MOST] : [])).slice(0, 1)) : [];
+      return picture ? patchedOf(to, { picture, nameOf }).flatMap((patched) => heldIn(picture, patched).flatMap(({ position }) => (position ? [position[axis] / MOST] : [])).slice(0, 1)) : [];
     },
     /** The part of the colour that the programmer has for these fixtures, in percent. Undefined: they differ. `has`: how many of them have a colour. */
     heldPart: (to: readonly Taker[], part: keyof PercentColour, has: number): number | undefined => {
