@@ -218,6 +218,8 @@ export default {
       question: "Is a control off because the engine is gone?",
       owner: "ui/src/main.tsx#deskOf",
       instead: "Give no reason: each control of the kit asks the desk (inDesk). A control that needs no engine is `local`.",
+      // The new window has a page of its own until it replaces main.tsx.
+      allowed: ["ui/src/fabric/Desk.tsx#deskOf"],
       shapes: [{ language: "ts", files: VIEWS, any: ["$READY ? undefined : ENGINE_GONE", "$GONE ? ENGINE_GONE : $OTHER"] }],
     },
     {

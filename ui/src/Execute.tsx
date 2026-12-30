@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import { JOIN_HIDES, LIMITS, VALUES } from "./engine-api";
 import type { Button as Placed, ChaseOrder, Command, Cue as StoredCue, GridCell, HeldPress, Play, PlayId, Property, Reading as Clock, Reply, Speed, StackTiming } from "./engine-api";
-import { inputTarget, masterLevel, masterPercent, playOf, stackLevel } from "./PlaybackControls";
+import { inputTarget, playOf, stackLevel } from "./PlaybackControls";
 import { commandError, WORDS } from "./refusals";
 import { giveStack, type PhaseTool } from "./Phases";
 import type { TakeEdit } from "./take";
@@ -11,7 +11,7 @@ import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, use
 import { createLiveReply } from "./fixture-controls";
 import { fixturesOf } from "./selection";
 import { timeText } from "./incidents";
-import { fxFaultText, fxLoadLine, loadPart, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type StackColour } from "./picture";
+import { fxFaultText, fxLoadLine, loadPart, masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type ExecutePage, type KeptPage, type StackColour } from "./picture";
 import { Steps } from "./Arrange";
 import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";

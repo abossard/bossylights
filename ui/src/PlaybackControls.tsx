@@ -4,7 +4,7 @@ import type { Engine } from "./engine";
 import type { Command, MappingAction, Play, Press, Reply } from "./engine-api";
 import { learnText, masterName } from "./mapping";
 import { Button, Confirm, Fader, named, offWith, Picker, Row, Stack, View } from "./kit/index";
-import type { Picture } from "./picture";
+import { masterLevel, masterPercent, type Picture } from "./picture";
 import { commandError } from "./refusals";
 
 export interface ConnectedControl {
@@ -15,12 +15,6 @@ export interface ConnectedControl {
 
 /** Blackout is on, latched or held. A lost connection says it is off: the last picture can still hold it on. */
 export const blackoutOn = (engine: Engine): boolean => engine.ready() && engine.picture()?.state.blackout === true;
-
-/** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
-export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
-
-/** The percent that a master fader shows for the byte that the engine reports. */
-export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The play of the cue stack `stack` while it runs. The engine gives only the plays that run (A 40), and a cue stack has one at most. */
 export const playOf = (engine: Engine, stack: number): Play | undefined => engine.picture()?.state.plays.find((play) => play.stack === stack);

@@ -78,7 +78,7 @@ export const UI_FILES = {
   "OpenSong.tsx": "view",
   "Phases.tsx": "view",
   "Sound.tsx": "view",
-  "refusals.ts": "view", // the words for each refusal of the engine
+  "refusals.ts": "engine", // the words for each refusal of the engine
   "transport.ts": "view", // Play and Pause of this page, and whether it has the sound
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "Patch.tsx": "view",
@@ -112,8 +112,16 @@ export const UI_FILES = {
   "enginePicture.ts": "calc", // where each part of the picture of the view Engine stands, and what a fault marks
   "EngineView.tsx": "view",
   "EngineTimeline.tsx": "view",
-  "stay.ts": "view", // what the desk keeps in the window for its next load after a fault
+  "stay.ts": "engine", // what the desk keeps in the window for its next load after a fault
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)
+  "desk.tsx": "table", // the page of the new window: it gives the 3 tables to the fabric
+  "fabric/": "fabric", // the grid, the store, the selection, the held thing, the keys and the line of actions
+  "fabric/things.ts": "data", // the things of the show, the edits and the answers
+  "fabric/grid.ts": "calc", // where each widget of a layout is
+  "widgets/": "widget", // 1 file for each widget. It does not know another widget
+  "widgets/index.ts": "table",
+  "widgets/actions.ts": "table",
+  "widgets/layouts.ts": "table",
   "connection.test.mjs": "test",
   "kit.test.mjs": "test",
   "picture.test.mjs": "test",
@@ -125,6 +133,9 @@ export const UI_LAYERS = {
   calc: ["data"],
   engine: ["engine", "calc", "data"], // engine.ts opens the port of socket-port.ts
   view: ["engine", "calc", "data", "view", "kit"],
+  fabric: ["data", "calc", "engine", "kit", "fabric"],
+  widget: ["fabric", "kit", "data"],
+  table: ["data", "calc", "engine", "kit", "fabric", "widget", "table"],
   kit: ["kit"], // views with no engine: the only thing they know of a control is its machine
   test: ["data", "calc", "kit"], // node tests of calculations. No engine, no view
 };

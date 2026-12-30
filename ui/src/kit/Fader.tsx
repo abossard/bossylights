@@ -27,6 +27,8 @@ export interface FaderProps extends Pressable {
   sub?: string;
   /** Every line that it shows under its name in any of its states. It keeps the room of the longest one, so nothing beside it or below it moves. */
   holds?: readonly string[];
+  /** It fills its place: the full place is the track, from 0 at the left to `most` at the right. Its name and its value lie on it. */
+  across?: boolean;
   /** Its value and its name are beside a short track, for a line of buttons. */
   beside?: boolean;
   onChange: (value: number) => void;
@@ -50,7 +52,7 @@ export function Fader(given: FaderProps) {
   let state: FaderState = fader.start;
   // The drag in progress, the screen's own state: which pointer, where it went down, the value then.
   let pointer: number | undefined;
-  let y0 = 0;
+  let from = 0;
   let start = 0;
   // The wheel's px not yet spent, and when it last turned.
   let rest = 0;
@@ -73,19 +75,23 @@ export function Fader(given: FaderProps) {
     if (props.off !== undefined && state === "dragging") end("cancel");
   });
 
+  /** Where the pointer is on the way of the thumb, in px: a smaller number is a higher value. */
+  const along = (e: PointerEvent) => (props.across ? -e.clientX : e.clientY);
+
   const down = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     if (e.button > 0 || props.off !== undefined || state === "dragging") return;
     capture(e.currentTarget, e.pointerId);
     state = step(fader, state, "down").to;
     pointer = e.pointerId;
-    y0 = e.clientY;
+    from = along(e);
     start = value();
     setDragging(start);
   };
   const move = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     if (e.pointerId !== pointer) return;
     state = step(fader, state, "move").to;
-    const next = dragged(start, e.clientY - y0, e.currentTarget.clientHeight - THUMB, props.most);
+    const travel = props.across ? e.currentTarget.clientWidth : e.currentTarget.clientHeight - THUMB;
+    const next = dragged(start, along(e) - from, travel, props.most);
     if (next === dragging()) return;
     setDragging(next);
     props.onChange(next);
@@ -139,7 +145,7 @@ export function Fader(given: FaderProps) {
   const long = () => ((props.says?.length ?? 0) > 4 ? "" : undefined);
 
   return (
-    <div class="k-fader" data-beside={props.beside ? "" : undefined} classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
+    <div class="k-fader" data-across={props.across ? "" : undefined} data-beside={props.beside ? "" : undefined} classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
       <Show
         when={props.onRelease}
         fallback={
@@ -167,7 +173,7 @@ export function Fader(given: FaderProps) {
         // Off, it keeps the focus: the keyboard hears why.
         tabindex={0}
         aria-label={props.label}
-        aria-orientation="vertical"
+        aria-orientation={props.across ? "horizontal" : "vertical"}
         data-learn={props.learn}
         {...offSays(props.off, reason)}
         aria-valuemin={0}

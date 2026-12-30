@@ -1,11 +1,11 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type Accessor, type JSX } from "solid-js";
 import type { Engine } from "./engine";
-import { BlackoutButton, commandFeedback, masterLevel, masterPercent, MasterFader } from "./PlaybackControls";
+import { BlackoutButton, commandFeedback, MasterFader } from "./PlaybackControls";
 import { ReleaseButton, releaseOff } from "./Programmer";
 import type { ProgrammerState } from "./selection";
 import { isDesk } from "./layouts";
 import { learnText } from "./mapping";
-import { holdsValue, unreadOf } from "./picture";
+import { holdsValue, masterLevel, masterPercent, unreadOf } from "./picture";
 import { Button, keepInStrip, LayoutButton, Note } from "./kit/index";
 
 /**

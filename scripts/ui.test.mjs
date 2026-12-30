@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import postcss from "postcss";
 import { compare, countsOf, uiFaults } from "./ui.mjs";
 
-const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part"];
+const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part", "window-px", "window-colour", "window-text"];
 const NONE = Object.fromEntries(RULES.map((rule) => [rule, 0]));
 const NO_VIEWS = { "layouts.ts": "export const VIEWS = [];" };
 
@@ -52,6 +52,19 @@ const cases = [
   ["a view of the desk with its View", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = <View name="Here" />;' }, null],
   ["a view of the desk with its View on more lines", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = (\n  <View\n    canvas\n    name="Here"\n  />\n);' }, null],
   ["a view of the desk with the View under another name", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'import { View as Frame } from "./kit/index";\nconst a = <Frame name="Here" />;' }, null],
+  ["a widget with a size in pixels", { "widgets/x.css": ".a { width: 4px; }" }, "window-px"],
+  ["a widget with a size in pixels in its code", { "widgets/X.tsx": "const a = `${1}px 40px`;" }, "window-px"],
+  ["a widget with a line, cells and units of its container", { "widgets/x.css": ".a { display: grid; border: 3px solid var(--line); padding: 0.5rem 4cqw; }" }, null],
+  ["a widget with its own colour", { "widgets/x.css": ".a { background: color-mix(in srgb, var(--ok) 60%, #fff); }" }, "window-colour"],
+  ["a widget with its own colour in a token", { "widgets/x.css": ".a { --tint: rgb(1 2 3); }" }, "window-colour"],
+  ["a token of the new window", { "fabric/fabric.css": ".f-desk { --well: #151310; --text-xs: 0.6875rem; }" }, null],
+  ["the fabric with a colour that is no token", { "fabric/fabric.css": ".a { color: #fff; }" }, "window-colour"],
+  ["a widget with its own text size", { "widgets/x.css": ".a { font: 800 1.1rem / 1 var(--font-display); }" }, "window-text"],
+  ["a text that grows with its cell", { "widgets/x.css": ".a { font-size: clamp(var(--display-sm), 20cqw, var(--display-lg)); }" }, null],
+  ["a widget that reacts to the window", { "widgets/x.css": ".a { height: 40vh; }" }, "window-reaction"],
+  ["the fabric reacts to the window in its own file", { "fabric/fabric.css": ".a { height: clamp(7.5rem, 14.6vh, 9.4rem); }" }, null],
+  ["a widget with a raw button", { "widgets/X.tsx": "const a = <button />;" }, "raw-element"],
+  ["a widget with a heading, a class and a style", { "widgets/X.tsx": 'const a = <h2 class="a" style={{}} />;' }, null],
   ["a view of the desk that another part names", { "layouts.ts": 'export const VIEWS = ["Here"];', "X.tsx": 'const a = <Cover name="Here" />;' }, "view-part"],
 ];
 for (const [what, sources, rule] of cases) {

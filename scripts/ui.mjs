@@ -10,10 +10,12 @@ const KIT_SELECTOR_ALLOWED = ["cell.css", "timeline.css"];
 /** What a view file may set. */
 const PAINT = /^(color|background(-.+)?|border(-.+)?|outline(-.+)?|opacity|box-shadow|text-decoration(-.+)?|text-transform|letter-spacing|font-weight|cursor|transition(-.+)?|fill|stroke(-.+)?)$/;
 const RAW = new Set(["button", "input", "select", "textarea", "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "table"]);
+/** What only the kit draws in the new window. */
+const CONTROL = new Set(["button", "input", "select", "textarea"]);
 const LEAST_TEXT = 13;
 const TARGET = 44;
 
-export const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part"];
+export const RULES = ["view-property", "view-container", "window-reaction", "kit-selector", "canvas-px", "canvas-font-size", "small-text", "low-target", "kit-import", "raw-element", "tsx-class", "tsx-style", "view-part", "window-px", "window-colour", "window-text"];
 
 /** The last element that `selector` names: what comes after the last combinator that is not in brackets. */
 function subjectOf(selector) {
@@ -33,6 +35,31 @@ const setsPressPlace = (selector) => /\.k-(btn|pick-opt)(?![\w-])|(^|[(,\s])butt
 function isLow(value) {
   const length = value.match(/^(\d*\.?\d+)(px)?$/);
   return length ? Number(length[1]) < TARGET : !/var\(--(target|fit)\)/.test(value) || /\b(min|clamp)\(/.test(value);
+}
+
+/** The new window: its fabric and its widgets. Their sizes are cells, tokens, rem, % and units of the container. */
+const inWindow = (file) => /^(fabric|widgets)\//.test(file);
+/** The one file of the new window that gives the tokens a value and that reacts to the window. */
+const TOKENS = "fabric/fabric.css";
+const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(|\b(white|black|red|green|blue|yellow|orange|gr[ae]y)\b/i;
+/** Whether `text` has a size in pixels that is no line and no edge. */
+const hasPixels = (text) => [...text.matchAll(/(?<![\w.-])(\d*\.?\d+)px/g)].some(([, n]) => Number(n) > 3);
+
+/** The faults of one CSS file of the new window, as [rule, line]. */
+function windowFaults(file, text) {
+  const faults = [];
+  const at = (rule, node) => faults.push([rule, node.source.start.line]);
+  const root = postcss.parse(text);
+  root.walkAtRules("media", (rule) => void (file === TOKENS || at("window-reaction", rule)));
+  root.walkDecls((decl) => {
+    const { prop, value } = decl;
+    const token = file === TOKENS && prop.startsWith("--");
+    if (hasPixels(value)) at("window-px", decl);
+    if (!token && COLOUR.test(value)) at("window-colour", decl);
+    if (/^font(-size)?$/.test(prop) && /\d(px|r?em|pt|%)/.test(value.split("/")[0])) at("window-text", decl);
+    if (file !== TOKENS && /\d(d|s|l)?v[wh]\b/.test(value)) at("window-reaction", decl);
+  });
+  return faults;
 }
 
 const cssKind = (file) => (file.startsWith("kit/") ? "kit" : CANVAS.includes(basename(file)) ? "canvas" : "view");
@@ -91,6 +118,22 @@ function tsxFaults(text, canvasClasses) {
   return faults;
 }
 
+/** The faults of one TSX file of the new window. A widget draws its controls with the kit. */
+function windowTsxFaults(file, text) {
+  const faults = [];
+  walk(parseTsx(text, { sourceType: "module", plugins: ["typescript", "jsx"] }).program, (node) => {
+    if (file.startsWith("widgets/") && node.type === "JSXOpeningElement" && CONTROL.has(node.name.name)) faults.push(["raw-element", node.loc.start.line]);
+    if ((node.type === "StringLiteral" && hasPixels(node.value)) || (node.type === "TemplateElement" && hasPixels(node.value.raw))) faults.push(["window-px", node.loc.start.line]);
+  });
+  return faults;
+}
+
+const faultsOf = (file, text, canvasClasses) => {
+  if (file.endsWith(".css")) return inWindow(file) ? windowFaults(file, text) : cssFaults(file, text);
+  if (!file.endsWith(".tsx") || file.startsWith("kit/") || file === "desk.tsx") return [];
+  return inWindow(file) ? windowTsxFaults(file, text) : tsxFaults(text, canvasClasses);
+};
+
 /** The names that the `View` of the kit gets in one TSX file. The file may import `View` under another name. */
 function viewsIn(text) {
   const part = text.match(/import \{[^}]*\bView as (\w+)[^}]*\} from "\.\/kit\/index/)?.[1] ?? "View";
@@ -111,10 +154,7 @@ function viewFaults(sources) {
 export function uiFaults(sources) {
   const files = Object.keys(sources);
   const canvasClasses = new Set(files.filter((file) => file.endsWith(".css") && cssKind(file) === "canvas").flatMap((file) => [...sources[file].matchAll(/\.([a-z][\w-]*)/gi)].map((match) => match[1])));
-  const found = files.flatMap((file) => {
-    const faults = file.endsWith(".css") ? cssFaults(file, sources[file]) : file.endsWith(".tsx") && !file.startsWith("kit/") ? tsxFaults(sources[file], canvasClasses) : [];
-    return faults.map(([rule, line]) => ({ rule, file, line }));
-  });
+  const found = files.flatMap((file) => faultsOf(file, sources[file], canvasClasses).map(([rule, line]) => ({ rule, file, line })));
   return [...found, ...viewFaults(sources)];
 }
 

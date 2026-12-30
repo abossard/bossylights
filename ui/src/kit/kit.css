@@ -279,6 +279,12 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-fader[data-beside] { flex-direction: row; gap: var(--sp-2); }
 .k-fader[data-beside] .k-fader-track { height: 60px; }
 .k-fader[data-beside] .k-status-label { text-align: end; }
+/* across: the full place is the track. The name and the value lie on it and take no press */
+.k-fader[data-across] { position: relative; width: 100%; height: 100%; flex-direction: row-reverse; justify-content: space-between; }
+.k-fader[data-across] > .k-fader-track { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; isolation: isolate; background: var(--bg); border: 0; cursor: ew-resize; }
+.k-fader[data-across] > :not(.k-fader-track) { z-index: 1; pointer-events: none; }
+.k-fader[data-across] .k-fader-fill { z-index: -1; inset: 0 auto 0 0; width: calc(100% * var(--at)); height: auto; }
+.k-fader[data-across] .k-fader-thumb { display: none; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 /* a hand holds it: pink, as the crosshair of XY */
 .k-fader.is-held .k-fader-thumb { background: var(--layer-manual); }

@@ -11,5 +11,8 @@
   "raw-element": 29,
   "tsx-class": 5,
   "tsx-style": 7,
-  "view-part": 0
+  "view-part": 0,
+  "window-px": 0,
+  "window-colour": 0,
+  "window-text": 0
 }

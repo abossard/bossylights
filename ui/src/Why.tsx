@@ -7,8 +7,7 @@ import { LEVEL_TEXT } from "./Phases";
 import { deckText } from "./Running";
 import { Facts, List, ListRow, Note, Stack, View } from "./kit/index";
 import { masterName } from "./mapping";
-import { masterPercent } from "./PlaybackControls";
-import { fixtureAt, flat, type Picture } from "./picture";
+import { fixtureAt, flat, masterPercent, type Picture } from "./picture";
 import { songLength } from "./song-time";
 
 type Answer = Extract<Reply, { Why: unknown }>["Why"];

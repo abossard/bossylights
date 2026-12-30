@@ -3,6 +3,8 @@ import { LIMITS, VALUES } from "./engine-api.ts";
 import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
+/** What a client stored in the show for its own use. */
+type Screen = Extract<Reply, { Picture: unknown }>["Picture"]["screens"][number];
 type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
@@ -178,6 +180,8 @@ export interface Picture {
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
   layouts: StoredLayout[];
+  /** The screens that clients stored, in the order of their ids. The text of a screen has a meaning only for the client that stored it. */
+  screens?: Screen[];
   /** The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM). */
   room: RoomPicture;
   /** What the operator gave the controls of the MIDI controllers with Learn (Q37). */
@@ -988,8 +992,9 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   const lights = readLights(picture, reply.Changed.lights, false);
   const made = readRecorded(picture, reply.Changed.recorded, false);
   const outputs = readOutputs(picture, reply.Changed, false);
+  const screens = screensAfter(picture.screens, reply.Changed.screens);
   const record_live = rig.parts.record_live === picture.record_live ? picture.record_live : recordedAfter(picture.record_live, rig.parts.record_live);
-  return { ...outputs.parts, library, ...read.parts, ...rig.parts, record_live, lights: lights.lights, recorded: made.recorded, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
+  return { ...outputs.parts, library, ...read.parts, ...rig.parts, ...(screens && { screens }), record_live, lights: lights.lights, recorded: made.recorded, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
 }
 
 /** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
@@ -999,7 +1004,8 @@ function restated(picture: Picture, body: Extract<Reply, { Picture: unknown }>["
   const rig = delta(RIG, picture, body, true);
   const lights = readLights(picture, body.lights, true);
   const made = readRecorded(picture, body.recorded, true);
-  return { ...body, ...outputs.parts, ...read.parts, ...rig.parts, lights: lights.lights, recorded: made.recorded, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
+  const screens = isScreens(body.screens) ? body.screens : picture.screens;
+  return { ...body, ...outputs.parts, ...read.parts, ...rig.parts, ...(screens && { screens }), lights: lights.lights, recorded: made.recorded, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...made.unread, ...outputs.unread] };
 }
 
 /**
@@ -1022,6 +1028,15 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
   if (!isLights(lights)) return { lights: picture.lights, unread: ["lights"] };
   if (whole) return { lights, unread: [] };
   return { lights: hold(picture.lights, lights), unread: lights.length === 0 && picture.unread.includes("lights") ? ["lights"] : [] };
+}
+
+const isScreens = (screens: unknown): screens is Screen[] => Array.isArray(screens) && screens.every((screen) => isObject(screen) && Number.isSafeInteger(screen.id) && isText(screen.name) && isText(screen.data));
+
+/** The screens after a `Changed` reply: it has only those that changed. A bad part keeps the screens before. */
+function screensAfter(screens: Screen[] | undefined, changed: unknown): Screen[] | undefined {
+  if (!isObject(changed) || !isScreens(changed.put) || !Array.isArray(changed.gone)) return screens;
+  const { put, gone } = changed;
+  return [...(screens ?? []).filter(({ id }) => !gone.includes(id) && !put.some((each) => each.id === id)), ...put].sort((a, b) => a.id - b.id);
 }
 
 /** The recorded cue stack after a reply. A `Changed` reply with no key `recorded` has no new value, because null says that there is none. A bad one keeps the one before and is unread. */
@@ -1267,7 +1282,7 @@ export function outputName(setUp: ProjectOutput | null | undefined): string {
   return adapterName(kind.DmxUsbPro.adapter);
 }
 
-const universesOf = (output: ProjectOutput): number[] => ("Kind" in output ? output.Kind : output.Attached).universes;
+export const universesOf = (output: ProjectOutput): number[] => ("Kind" in output ? output.Kind : output.Attached).universes;
 
 /** The universes that an output sends: "universe 1", "universes 1, 3 to 5", "no universe". */
 export function outputUniverses(setUp: ProjectOutput): string {
@@ -1280,6 +1295,12 @@ export function outputUniverses(setUp: ProjectOutput): string {
   const names = runs.map(([first, last]) => (first === last ? `${first}` : `${first} to ${last}`)).join(", ");
   return names === "" ? "no universe" : `universe${universesOf(setUp).length === 1 ? "" : "s"} ${names}`;
 }
+
+/** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
+export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
+
+/** The percent that a master fader shows for the byte that the engine reports. */
+export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
 /** The name of a DMX USB Pro adapter in the UI: "DMX USB Pro" for adapter 1, "DMX USB Pro 2" for adapter 2. */
 export function adapterName(adapter: number): string {

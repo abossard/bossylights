@@ -36,6 +36,10 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **Keep a screen:** a client stores a screen (an id, a name and a text that the engine never reads). It is equal after Undo, after a save and after a new start, and no byte of an output changes. Test: `a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restart` in `crates/engine-server/tests/show.rs`. It fails when a quiet change makes a step of Undo, and when Undo gives back a screen that the step did not change.
   - A save never fails because of the screens: they do not count in the 64 MB of the file. The largest case is 50 removals and 50 times Undo, a file of 40 MB. It opens again with all screens.
 
+- **The new window, slices 1 and 2** (`/desk.html`): the dock has Blackout, the Grand Master and Release, and they also work with a stored dock that cannot be read and after a fault in another widget. On the DMX map he drags a fixture to another address, and the light follows. Used channels say why, Undo brings it back. Tests: `e2e/workflows/window.spec.ts` and `patch.spec.ts`, 5 times in a row. 3 planted faults make them fail. Pictures at 3 sizes: `harness/out/b4/desk`.
+  - Open there: "State of the rig" says OK while a universe with fixtures has no output. The mockup shows it in orange. It needs the list of faults from the engine (Devices, Acts).
+  - No test yet: Shift and Command in the selection, a drag of several fixtures, Command Z and Command Backspace (slice 6, the keys).
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -119,6 +123,7 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 
 | Decision | What proves it wrong |
 |---|---|
+| The Grand Master follows the mouse wheel only after he used it, as each fader of the kit | A scroll over the dock changes the light by mistake |
 | In a preview that runs, a new Hold, order or Time unit keeps the time since the press, so the preview can jump to another cue | He edits a chase, looks at its preview, and the jump disturbs him |
 | Blackout, the Grand Master and Release cannot be removed from the dock. In the mockup only Blackout stays | He wants to take the Grand Master out of the dock |
 | Command B is Blackout, and Space is Go or Play, as in the mockup. Today Space is Blackout. Tell the owner before the new window replaces the old one | His hand presses Space for Blackout in a show |
