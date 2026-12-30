@@ -4,7 +4,7 @@ import type { Engine } from "../engine";
 import { read, settled, write, type Layout, type Least, type Placed, type Role, type Stored } from "./grid";
 import type { Tables } from "./tables";
 import type { Answer, Things } from "./things";
-import { putScreen, removeScreen, screenShows, undoScreen } from "./today";
+import { putScreen, removeScreen, screenGoes, screenShows } from "./today";
 
 /** What a layout is found by: its name when it comes with the desk, or else the id of its screen. */
 type Key = string | number;
@@ -24,8 +24,9 @@ const isLayout = (stored: Stored | undefined): stored is Layout => stored !== un
 /**
  * A change shows at once, and goes to the engine after the change before it. So the first change gets the id of the new screen, and the later ones use it.
  * When the engine refuses a change, the stored layout shows again.
+ * `first` is the key, as a text, of the layout that shows at the start: a stored one comes with the picture.
  */
-export function createLayouts(engine: Engine, desk: { tables: Tables; screens: Accessor<readonly Things["Screen"][]>; say: (text: string) => void }) {
+export function createLayouts(engine: Engine, desk: { tables: Tables; screens: Accessor<readonly Things["Screen"][]>; say: (text: string) => void; first?: string | undefined }) {
   const { tables, screens } = desk;
   const least: Least = (widget) => tables.widgets[widget]?.least ?? LEAST;
   const stays: readonly Placed[] = tables.dock.widgets.filter(({ widget }) => tables.widgets[widget]?.stays);
@@ -40,7 +41,11 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
   }));
   const shown = (key: Key, stored: Stored | undefined, own: Layout | undefined): Layout | undefined => {
     const now = lastOf(key)?.stored ?? stored;
-    return isLayout(now) ? settled(now, now.dock ? stays : [], least) : own;
+    if (!isLayout(now)) return own;
+    if (!now.dock) return settled(now, [], least);
+    const found = settled(now, stays, least);
+    // A widget that takes the room of one that stays gives the dock that comes with the desk: else he could not repair it.
+    return stays.every(({ widget }) => found.widgets.some((each) => each.widget === widget)) ? found : own;
   };
   /** A layout that comes with the desk, or the one that is stored in its place. */
   const ofDesk = (name: string, own: Layout): LayoutRow => {
@@ -56,9 +61,9 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     }),
   ]);
   const dock = createMemo(() => ofDesk(DOCK, tables.dock));
-  const [chosen, setChosen] = createSignal<Key>(tables.layouts[0].of, { equals: false });
+  const [chosen, setChosen] = createSignal<Key>(desk.first ?? tables.layouts[0].of, { equals: false });
   /** The layout that shows. When it goes, the first one shows. */
-  const now = createMemo(() => list().find(({ key }) => key === chosen()) ?? list()[0]!);
+  const now = createMemo(() => list().find(({ key }) => String(key) === String(chosen())) ?? list()[0]!);
   const rowOf = (key: Key) => (key === DOCK ? dock() : list().find((each) => each.key === key));
 
   let last: Promise<unknown> = Promise.resolve();
@@ -129,12 +134,20 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     reset: async ({ key, role, screen }: LayoutRow) => {
       if (role && screen) await change(key, role);
     },
-    /** Takes back the last change, when the picture has each change before it. */
-    undo: () => {
+    /** What is stored for a layout, with the changes that wait. Nothing for a layout that is as it comes with the desk. */
+    stored: (key: Key): Stored | undefined => lastOf(key)?.stored ?? known().find(({ screen }) => screen.id === rowOf(key)?.screen?.id)?.stored,
+    /** Stores what `stored` gave before a change. It is no step of Undo when it was stored before. */
+    putBack: (key: Key, stored: Stored | undefined): Promise<Answer> => {
+      if (stored) return change(key, stored, true);
       const before = shows;
       return inTurn(async () => {
+        // Only a picture has the id of the screen that goes.
         await before;
-        return undoScreen(engine);
+        const id = rowOf(key)?.screen?.id;
+        if (id === undefined) return {};
+        const answer = await removeScreen(engine, id);
+        if (answer.why === undefined) await screenGoes(engine, id);
+        return answer;
       });
     },
   };

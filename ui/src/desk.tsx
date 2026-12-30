@@ -20,10 +20,8 @@ function Connected(props: { stay: Stay }) {
   const lost = createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);
   const show = createMemo(() => engine.picture()?.show_id ?? 0);
   createEffect(() => { document.title = engine.picture()?.show_name ? `${engine.picture()?.show_name} - Bossylights` : "Bossylights"; });
-  const drawn = createMemo(() => engine.picture() !== undefined);
-  createEffect(() => drawn() && props.stay.keep({ show_id: show(), layout: "Show", page: 1 }));
   // A new show starts with a new fabric: the numbers of its fixtures can be those of the show before it.
-  const desk = createMemo(on(show, (id) => <Desk engine={engine.forShow(id)} tables={TABLES} lost={lost()} />));
+  const desk = createMemo(on(show, (id) => <Desk engine={engine.forShow(id)} tables={TABLES} lost={lost()} first={props.stay.place(id)?.layout} onLayout={(layout) => props.stay.keep({ show_id: id, layout, page: 1 })} />));
   return <>{desk()}</>;
 }
 

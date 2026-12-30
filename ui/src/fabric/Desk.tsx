@@ -1,4 +1,4 @@
-import { createMemo, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Engine } from "../engine";
 import { Button, DeskContext, type Desk as Asked } from "../kit/index";
@@ -18,10 +18,12 @@ import "./fabric.css";
 /** What each control of the kit asks. */
 const deskOf = (engine: Engine): Asked => ({ off: () => (engine.ready() ? undefined : ENGINE_GONE), unread: () => undefined });
 
-/** The new window for 1 show: the line at the top, the layout and the dock. A red line is around it while Blackout is on. `lost`: no engine answers. */
-export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): JSX.Element {
+/** The new window for 1 show: the line at the top, the layout and the dock. A red line is around it while Blackout is on. `lost`: no engine answers. `first`: the key of the layout that shows at the start, and `onLayout` hears each one that shows. */
+export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; first?: string | undefined; onLayout: (key: string) => void }): JSX.Element {
   const { engine } = props;
-  const fabric = createFabric(engine, props.tables);
+  const fabric = createFabric(engine, props.tables, props.first);
+  const isDrawn = createMemo(() => engine.picture() !== undefined);
+  createEffect(() => isDrawn() && props.onLayout(String(fabric.layouts.now().key)));
   const live = fabric.live();
   const { edit } = fabric;
   const isMenu = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === undefined; };

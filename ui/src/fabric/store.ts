@@ -164,8 +164,8 @@ function createOutputLight(engine: Engine) {
   return { drawnFrame, light: (): Light => { use(); return { bodies, lights: now, drew }; } };
 }
 
-/** The fabric for 1 show. */
-export function createFabric(engine: Engine, tables: Tables) {
+/** The fabric for 1 show. `first`: the key of the layout that shows at the start. */
+export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const { live, act: sendAct } = createLive(engine);
   const things = createThings(engine);
   const lists: { [K in Kind]: Accessor<readonly Things[K][]> } = { Fixture: createList(things.Fixture), Group: createList(things.Group), Output: createList(things.Output), Screen: createList(things.Screen) };
@@ -356,7 +356,7 @@ export function createFabric(engine: Engine, tables: Tables) {
   });
   const add: Fabric["add"] = guarded(() => (adding.off() === undefined ? adding.add() : say(adding.off)));
 
-  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text) });
+  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), first });
   const edit = createEdit({ tables, layouts, say: (text) => say(() => text), guarded, failed });
   // What he holds belongs to the layout where he took it, and Edit layout to the one that he edits.
   createEffect(on(createMemo(() => layouts.now().key), () => { hand.end(); edit.leave(); }, { defer: true }));

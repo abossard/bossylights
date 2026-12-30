@@ -215,7 +215,7 @@ const screenAnswer = (reply: Reply | undefined): Answer => ({ why: commandError(
 export const putScreen = async (engine: Engine, { id, name, data }: { id: number | null; name: string; data: string }, quiet = false) => screenAnswer(await engine.putScreen({ screen: id, name, data, quiet }));
 export const removeScreen = async (engine: Engine, id: number) => screenAnswer(await engine.removeScreen(id));
 /** After the reply for a removed screen: waits for the picture without it. */
-export const screenGoes = (engine: Engine, id: number) => until(() => !engine.ready() || !engine.picture()?.screens.some((screen) => screen.id === id));
+export const screenGoes = (engine: Engine, id: number) => until(() => !engine.ready() || !engine.picture()?.screens?.some((screen) => screen.id === id));
 /** After the reply for a screen: waits for the picture that has this text. Another client can have changed it at once, so other screens after the reply also end the wait. */
 export function screenShows(engine: Engine, id: number, data: string) {
   const screens = () => engine.picture()?.screens;

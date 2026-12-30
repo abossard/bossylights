@@ -37,10 +37,10 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
   const { least } = layouts;
   const [mode, setMode] = createSignal<Mode>({ is: "show" });
   const editing = createMemo(() => mode().is === "edit" || mode().is === "add");
-  /** The changes since the mode is on: Undo of the mode takes back only these. */
-  const [steps, setSteps] = createSignal(0);
+  /** What was stored before each change since the mode is on. Undo of the mode puts back only this, because the last change of the show can be of another client. */
+  const [steps, setSteps] = createSignal<readonly { key: LayoutRow["key"]; stored: ReturnType<Layouts["stored"]> }[]>([]);
   const start = () => {
-    setSteps(0);
+    setSteps([]);
     setMode({ is: "edit" });
   };
 
@@ -58,8 +58,9 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     const row = rowOf(where);
     if (stop) desk.say(wordsOf(stop));
     if (write(layout) === write(row.layout)) return;
-    if (!quiet) setSteps((count) => count + 1);
-    layouts.change(row.key, layout, quiet).then(({ why }) => why !== undefined && !quiet && setSteps((count) => Math.max(0, count - 1)), desk.failed);
+    const step = { key: row.key, stored: layouts.stored(row.key) };
+    if (!quiet) setSteps((before) => [...before, step]);
+    layouts.change(row.key, layout, quiet).then(({ why }) => why !== undefined && setSteps((before) => before.filter((each) => each !== step)), desk.failed);
   };
 
   const mouse = createDrag(desk.guarded);
@@ -89,12 +90,13 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     layouts.show(key);
   };
   const undo = () => {
-    if (steps() === 0) return desk.say(WORDS.NothingToUndo);
-    setSteps((count) => count - 1);
-    layouts.undo().catch(desk.failed);
+    const last = steps().at(-1);
+    if (!last) return desk.say(WORDS.NothingToUndo);
+    setSteps((before) => before.slice(0, -1));
+    layouts.putBack(last.key, last.stored).catch(desk.failed);
   };
   return {
-    mode, editing, steps, start, end, layoutOf, nameOf,
+    mode, editing, canUndo: () => steps().length > 0, start, end, layoutOf, nameOf,
     grid: (where: Where, element: Element) => { grids[where] = element; },
     /** The widget that stops the drag, with the reason. */
     stopIn: (where: Where) => { const stop = triedIn(where)?.stop; return stop && { at: stop.at, words: wordsOf(stop) }; },
