@@ -457,7 +457,7 @@ where
         Ok(snapshot) => snapshot,
         Err(_) => return Err(failed_engine(engine, sender)),
     };
-    let picture = Picture::of(snapshot.clone(), &first, &shelf, &found, None);
+    let picture = Picture::of(Box::new(snapshot.clone()), &first, &shelf, &found, None);
     let through = Arc::clone(&first.through);
     let grabs = sender.grabs_revision();
     let front = Front {
@@ -757,7 +757,7 @@ struct Api {
 /// taken.
 struct Picture {
     show_id: u32,
-    snapshot: Snapshot,
+    snapshot: Box<Snapshot>,
     finds: Finds,
     /// The load of the Playhead, as its snapshot summarises it once for each picture.
     playhead: Option<Summary>,
@@ -830,7 +830,7 @@ struct Picture {
 impl Picture {
     /// `last` is the picture before this one: what did not change since is not made again.
     fn of(
-        snapshot: Snapshot,
+        snapshot: Box<Snapshot>,
         moment: &Moment,
         shelf: &watch::Receiver<Arc<Shelf>>,
         found: &found::Found,
@@ -1356,7 +1356,7 @@ impl Front {
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
         self.found.sources.follow(&moment.show);
         Some(Picture::of(
-            snapshot.clone(),
+            Box::new(snapshot.clone()),
             moment,
             &self.shelf,
             &self.found,
@@ -3180,7 +3180,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         playhead_error: load.playhead_error,
-        fx: load.fx,
+        fx: Box::new(load.fx),
         fx_places: load.fx_places,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
@@ -3520,9 +3520,7 @@ async fn begin(
                 let mut stopped = api.life.subscribe();
                 // Keep the opener through the handoff. A busy blocking pool cannot
                 // put another job between publication and delivery of the device.
-                // On the heap: an opening has about 100 KB, and the runtime moves the job some times on
-                // the stack of its thread.
-                let worker = tokio::task::spawn_blocking(Box::new(move || {
+                let worker = tokio::task::spawn_blocking(move || {
                     let opened = opening.open();
                     let publish =
                         opener.changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
@@ -3537,7 +3535,7 @@ async fn begin(
                         return Ok(Reply::Stopping);
                     }
                     Ok(Reply::Accepted)
-                }));
+                });
                 let api = Arc::clone(api);
                 // T13 answers the writer while the opener still owns and drains
                 // the old device. The worker finishes cleanup when the driver returns.
@@ -4357,8 +4355,8 @@ fn picture(
     files: &show::Files,
 ) -> Option<String> {
     json(&Reply::Picture {
-        state: now.snapshot.performance(),
-        project: now.project.with_kinds(|kind| now.adapters.by_number(kind)),
+        state: Box::new(now.snapshot.performance()),
+        project: Box::new(now.project.with_kinds(|kind| now.adapters.by_number(kind))),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
@@ -4418,7 +4416,7 @@ fn picture(
         lights: &now.held.iter().collect::<Vec<_>>(),
         held_channels: &held_channels(&now.snapshot),
         record_option: now.snapshot.performance().record_option,
-        load: now.load(made),
+        load: Box::new(now.load(made)),
     })
 }
 
@@ -4581,8 +4579,8 @@ fn changed(
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
-        state: now.snapshot.performance(),
-        project: now.project.with_kinds(|kind| now.adapters.by_number(kind)),
+        state: Box::new(now.snapshot.performance()),
+        project: Box::new(now.project.with_kinds(|kind| now.adapters.by_number(kind))),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
@@ -4673,9 +4671,9 @@ fn held_channels(snapshot: &Snapshot) -> Vec<HeldChannels> {
 }
 
 /// The load that `now` reports, when it differs from the load of `last`.
-fn load_changed(last: &Picture, now: &Picture) -> Option<Load> {
+fn load_changed(last: &Picture, now: &Picture) -> Option<Box<Load>> {
     let load = now.load(now.finds.load);
-    (last.load(last.finds.load) != load).then_some(load)
+    (last.load(last.finds.load) != load).then(|| Box::new(load))
 }
 
 /// The lights whose holds differ between `last` and `now`, both in light order: a light

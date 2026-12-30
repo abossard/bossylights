@@ -531,8 +531,9 @@ pub enum Reply<'a> {
     /// The state, the project, the held levels of every universe and the held parts of
     /// every light.
     Picture {
-        state: State,
-        project: Project,
+        /// On the heap, because it has 86 KB and each reply moves through many tasks.
+        state: Box<State>,
+        project: Box<Project>,
         library: Library,
         /// The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in
         /// the order of the USB serial numbers of all adapters that are found or in the show.
@@ -680,7 +681,7 @@ pub enum Reply<'a> {
         record_option: RecordOption,
         /// The work of the running parts of the engine.
         #[cfg_attr(feature = "ts", ts(inline))]
-        load: Load,
+        load: Box<Load>,
     },
     /// A new frame: the state, its bytes, and the channels and the lights whose held
     /// values changed since the last message.
@@ -689,8 +690,8 @@ pub enum Reply<'a> {
         /// gives it back.
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         at: u64,
-        state: State,
-        project: Project,
+        state: Box<State>,
+        project: Box<Project>,
         library: Library,
         /// The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in
         /// the order of the USB serial numbers of all adapters that are found or in the show.
@@ -862,7 +863,7 @@ pub enum Reply<'a> {
         /// The work of the running parts of the engine when it changed since the last
         /// message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
-        load: Option<Load>,
+        load: Option<Box<Load>>,
     },
     /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
     /// is not read.
@@ -924,7 +925,7 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         playhead_error: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(as = "Vec<Option<Summary>>", inline))]
-        fx: [Option<Summary>; FxPlaces::MOST],
+        fx: Box<[Option<Summary>; FxPlaces::MOST]>,
         #[cfg_attr(feature = "ts", ts(inline))]
         fx_places: FxLoad,
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -1030,6 +1031,10 @@ pub enum Reply<'a> {
     /// files that it could read.
     AddFolderFailed { with: Option<i32> },
 }
+
+/// A reply goes through many tasks, and a build with no optimization keeps each of its moves on the stack: a
+/// large part of it is on the heap.
+const _: () = assert!(size_of::<Reply<'_>>() <= 4 * 1024);
 
 /// An FX script that the engine can load: its file, the name that the script gives, how many
 /// colours it takes, and its settings.
