@@ -797,6 +797,8 @@ struct Picture {
     /// What Undo and Redo do next.
     steps: Steps,
     undo: UndoLoad,
+    /// The time of each search of the network.
+    network_search: Option<Summary>,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
     /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
@@ -934,6 +936,7 @@ impl Picture {
             patch: Arc::clone(&moment.patch),
             steps: moment.steps.clone(),
             undo: moment.undo,
+            network_search: *found.search_load.borrow(),
             recorded: moment.recorded,
             waits_for_cue: moment.waits_for_cue,
             things: Arc::clone(moment.show.things()),
@@ -1172,6 +1175,7 @@ impl Picture {
             song_data: self.finds.facts.load,
             link: self.link,
             undo: self.undo,
+            network_search: self.network_search,
         }
     }
 }

@@ -1524,7 +1524,11 @@ refused: number, }, undo: { steps: number,
 /**
  * Their memory in bytes. The things that the show has too do not count.
  */
-bytes: number, }, }, } } | { "Changed": { 
+bytes: number, }, 
+/**
+ * The time of each search for devices on the network.
+ */
+network_search: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, }, } } | { "Changed": { 
 /**
  * The engine time at which the engine sent it, in ns since the engine started: `Drew`
  * gives it back.
@@ -2755,7 +2759,11 @@ refused: number, }, undo: { steps: number,
 /**
  * Their memory in bytes. The things that the show has too do not count.
  */
-bytes: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Types": { types: Array<{ maker: string, model: string, 
+bytes: number, }, 
+/**
+ * The time of each search for devices on the network.
+ */
+network_search: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Types": { types: Array<{ maker: string, model: string, 
 /**
  * The name of its kind in the definition.
  */

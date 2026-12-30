@@ -49,6 +49,9 @@ pub struct Load {
     pub link: LinkLoad,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub undo: UndoLoad,
+    /// The time of each search for devices on the network.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub network_search: Option<Summary>,
 }
 
 /// The steps that Undo and Redo keep since the show opened.

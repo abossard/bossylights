@@ -23,13 +23,13 @@ use crate::record_live::View;
 use crate::song_facts::SongFacts;
 use engine::Hand;
 use engine_core::Serial;
-use measure::Summary;
+use measure::{Summary, Times};
 use outputs::network;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// How often the engine looks for adapters: one that the operator plugs in shows in
@@ -45,6 +45,8 @@ pub(crate) struct Found {
     pub adapters: watch::Receiver<Arc<[Serial]>>,
     /// The devices on the network. None until the first replies.
     pub network: watch::Receiver<Network>,
+    /// The time of each search of the network.
+    pub search_load: watch::Receiver<Option<Summary>>,
     /// The address of each output, for the next search.
     pub used: watch::Sender<Vec<SocketAddrV4>>,
     /// The summary of the time of each audio hash that the engine made. A request makes it,
@@ -90,6 +92,7 @@ pub(crate) fn start(
     searches: mpsc::Receiver<()>,
 ) -> Found {
     let (used, addresses) = watch::channel(Vec::new());
+    let (network, search_load) = network(searches, addresses);
     Found {
         load: hashes.load(),
         deck_songs: deck_songs::watch(sources.virtualdj.clone(), asked.songs.clone(), hashes),
@@ -99,7 +102,8 @@ pub(crate) fn start(
         adapters: look("adapters", LOOK_EVERY, Arc::from([]), || {
             outputs::dmx_usb_pro::found().into()
         }),
-        network: network(searches, addresses),
+        network,
+        search_load,
         used,
     }
 }
@@ -126,19 +130,24 @@ impl Network {
 fn network(
     searches: mpsc::Receiver<()>,
     used: watch::Receiver<Vec<SocketAddrV4>>,
-) -> watch::Receiver<Network> {
+) -> (watch::Receiver<Network>, watch::Receiver<Option<Summary>>) {
     let (tell, found) = watch::channel(Network::default());
+    let (tell_load, load) = watch::channel(None);
     let _ = thread::Builder::new()
         .name("network".into())
         .spawn(move || {
             let mut search = network::Search::default();
+            let mut times = Times::ZERO;
             while !tell.is_closed() {
                 let asked = used.borrow().clone();
+                let began = Instant::now();
                 let next = Network {
                     devices: search.look(&asked).into(),
                     asked: asked.into(),
                     searching: false,
                 };
+                times.count(began.elapsed());
+                tell_load.send_replace(times.summary());
                 tell.send_if_modified(|was| {
                     let changed = *was != next;
                     *was = next;
@@ -154,7 +163,7 @@ fn network(
                 }
             }
         });
-    found
+    (found, load)
 }
 
 /// What `now` gives, again after each `every`, from `none` until the first look.
