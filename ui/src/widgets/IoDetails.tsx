@@ -3,7 +3,7 @@ import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universeOf } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
 import { useFabric } from "../fabric/store";
-import { addressRefused, firstRefused, shortAddress, slides, type Control, type MappingNow, type NetworkNow, type OutputNow } from "../fabric/today-io";
+import { addressRefused, firstRefused, slides, type Control, type FoundNow, type MappingNow, type NetworkNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
@@ -59,13 +59,13 @@ function Nothing() {
 }
 
 /** The devices that answer, as buttons: a press takes the address of 1. */
-function FoundAddresses(props: { onPick: (address: string) => void }) {
+function FoundAddresses(props: { onPick: (device: FoundNow) => void }) {
   const { io } = useFabric();
   return (
     <Show when={io.found().length > 0}>
       <div class="w-groups" role="group" aria-label="Devices found on the network">
         <span class="k-field-label">Found on the network</span>
-        <For each={io.found()}>{({ address, name }) => <Button label={[...(name === "" ? [] : [name]), "DDP", shortAddress(address)].join(", ")} onPress={() => props.onPick(address)} />}</For>
+        <For each={io.found()}>{(device) => <Button label={[...(device.name === "" ? [] : [device.name]), device.to.type, device.to.address].join(", ")} onPress={() => props.onPick(device)} />}</For>
       </div>
     </Show>
   );
@@ -79,7 +79,7 @@ function NewOutput() {
     <>
       <h3>New network output</h3>
       <div ref={(element) => { field = element; }}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
-      <FoundAddresses onPick={(address) => void io.add([address])} />
+      <FoundAddresses onPick={({ key }) => void io.add([key])} />
     </>
   );
 }
@@ -111,7 +111,7 @@ function Output(props: { key: string; of: OutputNow }) {
         {(network) => (
           <>
             <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
-            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={(address) => void io.change(now().key, { type: "DDP", address })} /></Show>
+            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={({ to }) => void io.change(now().key, to)} /></Show>
             <Picker kind="segments" label="Type" options={named(TYPES)} picked={network().type} onPick={(word) => { const type = TYPES.find((each) => each === word); if (type && type !== network().type) void io.change(now().key, { type }); }} />
             <Show when={network().type === "DDP"} fallback={<Field kind="text" saves="enter or leave" label="First Art-Net universe" value={String(network().first)} refuse={firstRefused} onText={(first) => io.change(now().key, { first: Number(first) })} />}>
               <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
@@ -127,7 +127,7 @@ function Output(props: { key: string; of: OutputNow }) {
           <tbody><Index each={runs()}>{(run, at) => <tr><td>{run().universe}</td><td>{isArtNet() ? now().network!.first + at : `${run().from + 1} to ${run().from + run().count}`}</td></tr>}</Index></tbody>
         </table>
         <Show when={now().network && runs().some(({ count }) => count < UNIVERSE)}><p>The output does not send the free channels at the end of a universe, so there is no gap between the pixels.</p></Show>
-        <Index each={runs().slice(0, 6)}>{(run) => <div class="w-values"><b>Values that go out in universe {run().universe}</b><Bars label={`Values that go out in universe ${run().universe}`} levels={sent()!.bytes.slice(run().from, run().from + run().count)} /></div>}</Index>
+        <Index each={runs().slice(0, 6)}>{(run) => <div class="w-values"><b>DMX values sent in universe {run().universe}</b><Bars label={`DMX values sent in universe ${run().universe}`} levels={sent()!.bytes.slice(run().from, run().from + run().count)} /></div>}</Index>
       </Show>
     </>
   );
@@ -310,7 +310,7 @@ function ControllerDetails() {
       <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.setController({ name })} /></div>
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
-      <Show when={!io.isPlugged()}><p><b>Not connected.</b> The mappings stay, and work again when it comes back.</p></Show>
+      <Show when={!io.isPlugged()}><p><b>Not connected.</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a control on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
       <Show when={hasShift()}><Picker kind="segments" label="Function with" options={named(["No Shift", "Shift"])} picked={io.shift() ? "Shift" : "No Shift"} onPick={(name) => io.setShift(name === "Shift")} /></Show>
       <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />

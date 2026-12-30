@@ -121,7 +121,7 @@ real.describe("with the clock of the computer", () => {
     await expect.poll(counter.inLastSecond).toBeGreaterThan(20);
     await expect.poll(difference).toBeLessThanOrEqual(3);
     await expect(row("DMX USB Pro"), "an output with no device sends nothing, whatever its rate is").toContainText("0 frames");
-    await expect(partOf(map, "Light calculation")).toHaveAttribute("aria-label", "Light calculation: Too much work is too slow");
+    await expect(partOf(map, "DMX calculation")).toHaveAttribute("aria-label", "DMX calculation: Too much work is too slow");
     await rigOf(map).click();
     await expect(doctorOf(map).getByRole("listitem").filter({ hasText: "Too much work is too slow" })).toContainText("missed");
     counter.close();

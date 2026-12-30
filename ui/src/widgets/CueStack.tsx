@@ -18,7 +18,7 @@ export const nameOfCue = ({ name, number }: Cue) => name || `Cue ${number}`;
 function CuePicture(props: { stack: number; cue: number }) {
   const bodies = useInside().part(createBodies);
   const lights = useLightOf(() => ({ Cue: { stack: props.stack, cue: props.cue } }));
-  return <span class="c-picture" aria-hidden="true"><RigPicture label={`Light of cue ${props.cue}`} bodies={bodies()} lights={lights()} /></span>;
+  return <span class="c-picture" aria-hidden="true"><RigPicture label={`Preview of cue ${props.cue}`} bodies={bodies()} lights={lights()} /></span>;
 }
 
 /** The cues of 1 cue stack as a table. A press selects a cue and shows its light in the Rig, a double press on its name opens it, and a drag changes the order. */
@@ -73,7 +73,7 @@ export function CueStack() {
         <td>
           <div class="c-next">
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
-            <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue comes after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
+            <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue starts after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
               <span class="c-after">{left() === undefined ? "after" : "in"}</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={left()?.toString()} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
             </Show>
           </div>

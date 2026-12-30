@@ -937,7 +937,7 @@ test.describe(() => {
     await expect(lines).toHaveCount(0);
     await expect(list, "Release does not close the list").toHaveCount(1);
     await expect(confirm).toHaveAttribute("aria-disabled", "true");
-    await expect(confirm).toHaveAccessibleDescription("The programmer holds no value");
+    await expect(confirm).toHaveAccessibleDescription("The Programmer has no values");
 
     // The operator selects Cue 1 for a value that no cue controls. Go makes Cue 2 the active cue: Confirm waits for a new choice.
     await hold(page, "Mover", "Intensity", 100);

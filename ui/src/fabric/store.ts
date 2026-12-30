@@ -248,7 +248,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     else if (fixtures.length > 0) {
       const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
       const [first, last] = [made[0], made.at(-1)];
-      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy has" : "The copies have"} the light of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`;
+      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy has" : "The copies have"} the values of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`;
       if (first && last) say(() => `${namesOf(made.map(({ name }) => name))}: ${first === last ? first.at : `${first.at} to ${last.at}`}${light}`);
     }
     if (fixtures.length > 0) batch(() => {

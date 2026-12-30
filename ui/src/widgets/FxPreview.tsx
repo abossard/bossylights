@@ -155,7 +155,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><p>Add fixtures in the layout Patch. The FX shows here on their lights.</p></Show>
+          <Show when={shape().ids.length === 0}><p>Add fixtures in the layout Patch. The preview then shows the FX on them.</p></Show>
         </div>
       </div>
     </View>

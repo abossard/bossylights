@@ -138,7 +138,7 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
   const put = async (held: Held) => {
     const asked = step("put");
     const [target] = takes(held);
-    if (asked.is === "empty" && target) desk.say(`A ${WORD_OF[target.place.takes]} goes on the ${target.place.name}`);
+    if (asked.is === "empty" && target) desk.say(`Put a ${WORD_OF[target.place.takes]} on the ${target.place.name}`);
     if (asked.is !== "asked") return;
     const room = await land(asked.over.place, () => ({ items: asked.items, spot: asked.over.spot }));
     // He can have taken another thing before the answer.

@@ -68,7 +68,7 @@ export function Controller() {
       tools={<Show when={all().length > 1}><Picker kind="list" label="Controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>
       <Show when={io.controls().length > 0} fallback={<p class="w-none w-inset">{none()}</p>}>
         <div class="w-controller" data-gone={io.isPlugged() ? undefined : ""}>
-          <Show when={!io.isPlugged()}><p><b>Not connected</b> The mappings stay, and work again when it comes back.</p></Show>
+          <Show when={!io.isPlugged()}><p><b>Not connected</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
           <Show when={drawn()} fallback={
             <div class="w-by-kind" role="listbox" aria-label="Controls of the controller">
               <For each={groups()}>{({ name, list }) => <div role="group" aria-label={name}><h4>{name}</h4><div><For each={list}>{(control) => <Cell of={control} />}</For></div></div>}</For>

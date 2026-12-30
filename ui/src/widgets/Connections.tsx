@@ -3,7 +3,6 @@ import { UNIVERSE } from "../fabric/channels";
 import { listen } from "../fabric/drag";
 import { baseOf } from "../fabric/things";
 import { useFabric } from "../fabric/store";
-import { shortAddress } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { Button, offWith } from "../kit/index";
 
@@ -159,7 +158,7 @@ export function Connections() {
 function Found() {
   const { io } = useFabric();
   const [marked, setMarked] = createSignal<readonly string[]>([]);
-  const mine = createMemo(() => io.found().filter(({ address }) => marked().includes(address)).map(({ address }) => address));
+  const mine = createMemo(() => io.found().map(({ key }) => key).filter((key) => marked().includes(key)));
   const add = (addresses: readonly string[]) => { setMarked([]); void io.add(addresses); };
   return (
     <section class="w-found" aria-label="Found on the network">
@@ -169,13 +168,13 @@ function Found() {
         <Button label="Search again" {...offWith(io.isSearching() ? "Searching" : undefined)} onPress={() => void io.search()} />
       </header>
       <For each={io.found()} fallback={<p class="w-none">No other device answers</p>}>
-        {({ address, name, leds }) => (
+        {({ key, to: { type, address }, name, leds }) => (
           <div>
             <label>
-              <input type="checkbox" checked={marked().includes(address)} aria-label={`Select ${shortAddress(address)}`} onChange={({ currentTarget }) => setMarked((was) => (currentTarget.checked ? [...was, address] : was.filter((each) => each !== address)))} />
-              <span><b>{name || "LED controller"}</b><small>{["DDP", shortAddress(address), ...(leds === null ? [] : [`${leds} LEDs`])].join(" · ")}</small></span>
+              <input type="checkbox" checked={marked().includes(key)} aria-label={`Select ${address}`} onChange={({ currentTarget }) => setMarked((was) => (currentTarget.checked ? [...was, key] : was.filter((each) => each !== key)))} />
+              <span><b>{name || (type === "DDP" ? "LED controller" : "Art-Net node")}</b><small>{[type, address, ...(leds === null ? [] : [`${leds} LEDs`])].join(" · ")}</small></span>
             </label>
-            <Button label="Add" says={`Add ${shortAddress(address)}`} onPress={() => add([address])} />
+            <Button label="Add" says={`Add ${address}`} onPress={() => add([key])} />
           </div>
         )}
       </For>

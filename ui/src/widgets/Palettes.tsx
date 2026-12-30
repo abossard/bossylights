@@ -34,7 +34,7 @@ export function Palettes() {
           {picture()}
           <InPlace label={`Name of ${name}`} value={name} open={isNaming()} onText={(to) => void palettes.rename(kind, name, to)} onDone={() => { if (isNaming()) setNaming(undefined); }} />
           <Show when={isEditing()}>
-            <button type="button" aria-label={`Replace ${name}`} title="It gets the values of the selected fixtures" aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.store(kind, name))}>Replace</button>
+            <button type="button" aria-label={`Replace ${name}`} title="Store the values of the selected fixtures in this palette" aria-disabled={off(kind) !== undefined ? "true" : undefined} onClick={() => unlessOff(kind, () => void palettes.store(kind, name))}>Replace</button>
             <button type="button" aria-label={`Remove ${name}`} onClick={() => void palettes.remove(kind, name)}>×</button>
           </Show>
         </span>

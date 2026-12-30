@@ -20,7 +20,7 @@ export function SessionLog() {
       <Show when={engine.log()?.refused}><p class="e-line" data-lamp="danger">The disk refused the file, so the session log stopped.</p></Show>
       <table class="f-table" aria-label="Session log">
         <colgroup><col style={{ width: "5.5rem" }} /><col /><col style={{ width: "9rem" }} /></colgroup>
-        <thead><tr><th>Time</th><th>What happened</th><th>Time to the light</th></tr></thead>
+        <thead><tr><th>Time</th><th>What happened</th><th>Time to the DMX output</th></tr></thead>
         <tbody>
           <For each={[...rows().keys()]} fallback={<tr role="presentation"><td role="presentation" colspan="3">Nothing happened yet</td></tr>}>
             {(key) => (

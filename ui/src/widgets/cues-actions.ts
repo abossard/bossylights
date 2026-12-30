@@ -5,7 +5,7 @@ import { createCues, type Cue } from "../fabric/today-cues";
 
 const of = (desk: Fabric) => desk.part(createCues);
 type Cues = ReturnType<typeof of>;
-const EMPTY = "The programmer holds no value";
+const EMPTY = "The Programmer has no values";
 const NO_STACK = "Select a cue stack first";
 /** An action on the open cue stack. */
 const onStack = (off: (cues: Cues) => string | undefined, does: (cues: Cues) => unknown) => ({
@@ -52,5 +52,5 @@ export const PLAY_ACTIONS: readonly ActionRow[] = [
 export const ORDER_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Move up", key: "⌥↑", wide: 0.8, ...move(-1) },
   { line: "show", name: "Move down", key: "⌥↓", wide: 1.05, ...move(1) },
-  { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the light of the output"), does: (desk) => of(desk).endPreview() },
+  { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the DMX output"), does: (desk) => of(desk).endPreview() },
 ];

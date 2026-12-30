@@ -110,7 +110,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   await afterEngine(async () => (await level()) > 0, "the drag gives light").toBe(true);
   await expect(undo).toContainText("Undo live");
   await expect(undo).toContainText("Set Intensity");
-  await expect(undo).toHaveAttribute("title", /This changes the light now$/);
+  await expect(undo).toHaveAttribute("title", /This changes the DMX output now$/);
   // The dock has 5 of its 48 columns for the widget. A window of 1024 gives it the width of 4 columns at 1280, its least size.
   for (const size of [{ width: 1024, height: 800 }, ...WINDOWS]) {
     await page.setViewportSize(size);

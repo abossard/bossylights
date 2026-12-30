@@ -6,15 +6,15 @@ export type MapPart = (typeof MAP_PARTS)[number];
 
 export const ABOUT: Record<MapPart, { name: string; does: string }> = {
   widgets: { name: "Widgets", does: "Each widget shows one kind of thing, for example the DMX map or the Rig." },
-  fabric: { name: "Window", does: "It puts the widgets on the grid. It knows what you selected and what each key does." },
+  fabric: { name: "Window", does: "It shows the widgets on the grid, keeps your selection and reads the keys." },
   controls: { name: "Controller, inputs", does: "The MIDI controller sends the same commands as the window. VirtualDJ and the Audio input give the beat." },
-  desk: { name: "Entrance of the engine", does: "All commands come in here. When the engine refuses a command, it says why." },
+  desk: { name: "Entrance of the engine", does: "It reads all commands. When the engine refuses a command, it says why." },
   show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it stores each change in the show file." },
   values: { name: "Values", does: "The Programmer keeps the values that you set until you record or release them." },
   preview: { name: "Preview", does: "It calculates the values for the previews. It runs beside the output loop and does not stop it." },
-  light: { name: "Light calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo." },
-  output: { name: "Output loop", does: "It calculates each engine frame and gives it to the outputs. A window that fails does not stop it." },
-  devices: { name: "Devices", does: "Each output sends DMX to its device, and the device gives it to the fixtures." },
+  light: { name: "DMX calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo." },
+  output: { name: "Output loop", does: "It calculates each engine frame and sends it to the outputs. A window that fails does not stop it." },
+  devices: { name: "Devices", does: "Each output sends DMX to its device, and the device sends it to the fixtures." },
 };
 
 /** Where the engine measures each kind of its parts. */
@@ -46,8 +46,8 @@ export const WAYS = {
   "values>output": { points: [[80, 18], [82, 18], [82, 78], [80, 78]], word: "values", at: [82, 35.5] },
   "values>preview": { points: [[73, 30], [73, 35.5], [50, 35.5], [50, 40.5]], word: "values", at: [61.5, 35.5] },
   "desk>output": { points: [[34.5, 83], [43, 83]], word: "Go, Stop, faders", at: [38.7, 83] },
-  "output>light": { points: [[73, 72], [73, 62.5]], word: "asks for the light", at: [73, 67.4] },
-  "preview>light": { points: [[57, 51.5], [66, 51.5]], word: "asks for the light", at: [61.5, 51.5] },
+  "output>light": { points: [[73, 72], [73, 62.5]], word: "asks for the values", at: [73, 67.4] },
+  "preview>light": { points: [[57, 51.5], [66, 51.5]], word: "asks for the values", at: [61.5, 51.5] },
   "preview>desk": { points: [[43, 51.5], [34.5, 51.5]], word: "pictures", at: [38.7, 51.5] },
   "output>devices": { points: [[80, 87], [87.5, 87]], word: "DMX", at: [83.8, 87] },
   stage: { points: [[93.4, 48], [93.4, 37]] },

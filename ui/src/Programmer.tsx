@@ -30,7 +30,7 @@ export const wordOf = (degrees: number, of: number): number => Math.round((degre
 export const cssOf = ({ red, green, blue }: Rgb): string => `rgb(${[red, green, blue].map((word) => Math.round(word / 257)).join(" ")})`;
 
 /** Why Record, Update and Release are off. */
-const HOLDS_NOTHING = "The programmer holds no value";
+const HOLDS_NOTHING = "The Programmer has no values";
 
 /** Why Store group is off, and why Move fixture is off, with a selected fixture. */
 const UNNAMED_GROUP = "Type a group name";

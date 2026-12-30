@@ -38,7 +38,7 @@ export function Doctor() {
       <Show when={faults().length > 0} fallback={<p class="e-well" data-lamp={rig().lamp}><b>{rig().says}</b> {rig().lamp === "ok" ? "Each output in use works." : rig().lamp === "danger" ? "The window has no connection to the engine." : "No output is in use."}</p>}>
         <Faults of={faults()} onPress={edit.close} />
       </Show>
-      <Show when={last()?.total}>{(total) => <p class="e-line">The last press was at the light after <b>{total().toFixed(1)} ms</b>.</p>}</Show>
+      <Show when={last()?.total}>{(total) => <p class="e-line">The last press was in the DMX output after <b>{total().toFixed(1)} ms</b>.</p>}</Show>
     </View>
   );
 }

@@ -213,7 +213,7 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
   }))).toEqual([]);
   await expectAt(27, "after Escape");
   expect(await commandsFor(async () => drag(page, await spotOf(page, 1, 27), await middleOf(widgetOf(page, "Blackout"))))).toEqual([]);
-  await expect(lineOf(page)).toContainText("A fixture goes on the DMX map");
+  await expect(lineOf(page)).toContainText("Put a fixture on the DMX map");
   await expect(ghostOf(page)).toHaveCount(0);
   await expectAt(27, "after the drop on the dock");
 
@@ -923,7 +923,7 @@ test.describe(() => {
     };
     await copy("1/101");
     await afterEngine(rig, "2 copies").toEqual([...washes, "Wash 4, 1/101", "Wash 5, 1/107"]);
-    await expect(line).toContainText("The copies have the light of their fixtures in 1 cue");
+    await expect(line).toContainText("The copies have the values of their fixtures in 1 cue");
     for (const [name, number] of [["Wash 4", "4"], ["Wash 5", "5"]] as const) await expect(rowOf(name).getByRole("cell").first(), "the number of a copy").toHaveText(number);
     for (const name of ["Wash 4", "Wash 5"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
     expect(await groups()).toEqual({ Wash: [1, 2, 3, 4, 5], Front: [] });

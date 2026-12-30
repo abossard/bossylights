@@ -136,7 +136,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
     give: (control: Control, action: MappingAction | undefined) => {
       if (action === undefined) return desk.say("Only the page can have this control");
       const isLevel = typeof action === "object" && "Level" in action;
-      if (control.kind !== "Any" && isLevel !== slides(control)) return desk.say(isLevel ? "It goes on a fader" : "It goes on a pad or a button");
+      if (control.kind !== "Any" && isLevel !== slides(control)) return desk.say(isLevel ? "Put it on a fader" : "Put it on a pad or a button");
       void hear(now.map(control.name, shift(), action));
     },
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
