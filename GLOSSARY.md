@@ -178,7 +178,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Give another cue stack | The button of the tool line of the Timeline for an action whose cue stack is not in the show. Press it, then press a cue stack in Execute: all actions of this row are for that cue stack from then on. The press starts nothing. | none |
 | Gives | The list of an FX with a Script for what its picture gives the lights: Colour or Brightness. | none |
 | Gives its data to | In the view Engine, the line of a picked part that names the parts that get its data. | none |
-| Go | Start the next cue of a cue stack with cue timing. | Next cue |
+| Go | Start the next cue of a cue stack with cue timing. The key is Space in the new window: with no selected cue stack, it works on the one that you started last. | Next cue |
 | Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
 | Graph | In the view Engine, the picture of the parts and of the lines between them, in the columns Comes in, Reads, Plays, Frame, Goes out and Lights. | none |
@@ -414,6 +414,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | State of the rig | The widget in the dock with the lamp Rig: green while each output works, red with the name of an output that has a fault, and orange while the show has no output. | none |
 | Stem | One of the 5 parts of the sound of a song: Kick, Bass, Instruments, Vocal and Hihat. Each has its colour, and the legend of the row Waveform names them. The waveform shows in each bar how much of the sound each stem has. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. A cue stack that waits does not start. | none |
+| Stop all | The button in the dock that stops each cue stack with its Fade out, and ends each test of an output. The key is Command and period. | Stop All Functions |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
 | Strip | In Edit room, the fields for the real form of the selected LED strips and pixel panels. They change only the 3D picture and not the light. | none |
 | Take | What you did with the desk while a song ran, as a list of actions. The Timeline shows one row for each thing that you triggered. A take plays with its song, above the cue stacks of the phases and the cues, and below the cue stacks that you start in Execute. A value or a palette of the programmer that the take has is above the cue stacks of the take. You select, move and delete actions on the Timeline. When you move or press a thing that the take has, you have it up to the next action of the take on it. A cue stack that you turn off stays off up to its next On. Play and a jump give all of it back to the take. | none |

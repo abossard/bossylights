@@ -10,6 +10,8 @@ import { GrandMaster } from "./GrandMaster";
 import { Release } from "./Release";
 import { Rig } from "./Rig";
 import { RigState } from "./RigState";
+import { StopAll } from "./StopAll";
+import { Tap } from "./Tap";
 import { Undo } from "./Undo";
 import "./widgets.css";
 
@@ -21,8 +23,10 @@ export const WIDGETS: Record<string, WidgetRow> = {
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },
+  tap: { name: "Tap tempo", view: Tap, least: [3, 1], dock: true },
   undo: { name: "Undo and Redo", view: Undo, least: [4, 1], dock: true },
   state: { name: "State of the rig", view: RigState, least: [3, 1], dock: true },
+  stop: { name: "Stop all", view: StopAll, least: [3, 1], dock: true },
   release: { name: "Release", view: Release, least: [2, 1], dock: true, stays: true },
   master: { name: "Grand Master", view: GrandMaster, least: [3, 1], dock: true, stays: true },
 };

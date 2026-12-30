@@ -80,7 +80,7 @@ export type Deed = { [K in keyof Deeds]: { [Name in K]: Deeds[K] } }[keyof Deeds
 export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
 
 /** What the operator does now. It is no change of the show, but for Undo. */
-export type Act = "Blackout" | "Grand Master" | "Release" | "Undo";
+export type Act = "Blackout" | "Go" | "Grand Master" | "Release" | "Stop all" | "Tap" | "Undo";
 
 /** What the desk does now. Each part is on its own: a widget that reads one draws only when this part changes. */
 export interface Live {
@@ -89,6 +89,16 @@ export interface Live {
   readonly master: number;
   /** The programmer holds a value. */
   readonly holds: boolean;
+  /** The cue stack that Go works on: the one that he started last, of those with cue timing. */
+  readonly stack: number | undefined;
+  /** A cue stack plays, or an output sends a test. */
+  readonly runs: boolean;
+  /** The tempo in beats per minute. */
+  readonly tempo: number;
+  /** The beat of the bar, from 0 to 3. */
+  readonly beat: number;
+  /** The input that gives the tempo. Undefined while Tap sets it. */
+  readonly tempoFrom: string | undefined;
   /** There is a change that Undo takes back. */
   readonly undo: boolean;
   /** How many universes the desk has. */

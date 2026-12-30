@@ -180,13 +180,15 @@ const NAME_OF: Record<string, string> = {
   actions: "Actions",
   blackout: "Blackout",
   layouts: "Layouts",
+  tap: "Tap tempo",
   undo: "Undo and Redo",
   state: "State of the rig",
+  stop: "Stop all",
   release: "Release",
   master: "Grand Master",
 };
 /** The widgets of the dock with the widget Layouts. */
-const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
+const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Tap tempo", "Undo and Redo", "State of the rig", "Stop all", "Release", "Grand Master"];
 
 /** The layout Patch that comes with the desk, and the dock that comes with it. */
 const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "library", at: [0, 0, 4, 16] }, { widget: "map", at: [4, 0, 16, 16] }, { widget: "details", at: [20, 0, 4, 16] }] };
@@ -198,8 +200,10 @@ const OWN_DOCK: Kept = {
     { widget: "actions", at: [0, 0, 48, 1] },
     { widget: "blackout", at: [0, 1, 4, 1] },
     { widget: "layouts", at: [4, 1, 18, 1] },
+    { widget: "tap", at: [22, 1, 3, 1] },
     { widget: "undo", at: [25, 1, 5, 1] },
     { widget: "state", at: [32, 1, 5, 1] },
+    { widget: "stop", at: [37, 1, 3, 1] },
     { widget: "release", at: [40, 1, 3, 1] },
     { widget: "master", at: [43, 1, 5, 1] },
   ],
@@ -462,7 +466,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectUnchanged("a change that the engine refused");
   expect(await send(ENGINE, { LockExecute: { on: false } })).toBe("Accepted");
 
-  // 6. The dock. Blackout goes to column 22, and Undo and Redo makes room: its next free place is 1 column to the right.
+  // 6. The dock. Blackout goes to column 22, and 2 widgets make room: the next free place of Undo and Redo is 1 column to the right, and the one of Tap tempo is where Blackout was.
   for (const name of ["Blackout", "Grand Master", "Release"]) await expect(page.getByRole("button", { name: `Remove ${name}`, exact: true }), `${name} stays in the dock`).toHaveCount(0);
   await pressIn(gridOf("Dock"), "Remove State of the rig");
   await expect(widgetOf(page, "State of the rig")).toHaveCount(0);
@@ -470,7 +474,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await undo.click();
   await expectUnchanged("Undo in the dock");
   await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
-  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 5, 1] } : each)) };
+  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 5, 1] } : each.widget === "tap" ? { ...each, at: [1, 1, 3, 1] } : each)) };
   await expectStep("Dock", dock, "Blackout at another place in the dock");
 
   // 7. Done: Blackout works at its new place, and the actions work.
@@ -535,6 +539,8 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
       { widget: "state", at: [16, 1, 3, 1] },
       { widget: "release", at: [19, 1, 2, 1] },
       { widget: "master", at: [21, 1, 3, 1] },
+      { widget: "tap", at: [24, 1, 3, 1] },
+      { widget: "stop", at: [27, 1, 3, 1] },
     ],
   };
   await putKept("Dock", least);
@@ -785,4 +791,103 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   await layoutButton("Attic").click();
   await expectLayout("Attic", all, "the next start of the window");
   await dragMover("the Mover at 1/101 at the end");
+});
+
+/** What Space and Stop all say at a press while no cue stack plays. */
+const NO_STACK = { space: "Start a cue stack with cue timing first", stop: "No cue stack plays" };
+/** The Mover at 50%: 32768 of 65535 is the byte 128. */
+const [CUE_1, CUE_2]: [Lit, Lit] = [FULL, HALF];
+/** The Hold of each cue of the chase, in beats. */
+const FOUR_BEATS = 4;
+
+// The keys and the widgets of the dock that play. Space is Go, T is Tap and Command and period is Stop all, as in the mockup.
+test("play from the dock of the new window: Space goes to the next cue of the cue stack that he started last, in a text field it types a space, Tap changes the time of a chase in beats, and Stop all ends each cue stack and each test", async ({ page, engine: ENGINE, network, clock }) => {
+  const device = await network.plug("Strip");
+  const accepted = async (command: Parameters<typeof send>[1]) => expect(await send(ENGINE, command)).toBe("Accepted");
+  await accepted({ SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } });
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  const moverTo = async (intensity: number) => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity } })).toHaveProperty("Grabbed");
+  const stacksOf = async () => (await query(ENGINE)).cues.map(({ stack }) => stack);
+  /** Records a cue stack with the Mover at 100% and at 50%. Its cues have no Fade in. */
+  const recordStack = async () => {
+    const before = await stacksOf();
+    await moverTo(65535);
+    await send(ENGINE, "Record");
+    const stack = (await stacksOf()).find((each) => !before.includes(each))!;
+    await moverTo(32768);
+    await accepted({ RecordCue: { stack } });
+    for (const cue of [1, 2]) await accepted({ SetFadeIn: { stack, cue, seconds: 0 } });
+    return stack;
+  };
+
+  const steps = await recordStack();
+  await accepted({ SetTiming: { stack: steps, timing: "Cue" } });
+  const chase = await recordStack();
+  await accepted({ SetTiming: { stack: chase, timing: "Chase" } });
+  await accepted({ SetTimeUnit: { stack: chase, unit: "Beats" } });
+  for (const cue of [1, 2]) await accepted({ SetHold: { stack: chase, cue, seconds: FOUR_BEATS } });
+  await send(ENGINE, { Release: { target: null, fade: 0 } });
+  for (const stack of [steps, chase]) await send(ENGINE, { StopStack: { stack } });
+  await expectOutput(REST, "nothing plays");
+  await openDesk(page, ENGINE);
+
+  const stopAll = widgetOf(page, "Stop all").getByRole("button", { name: "Stop all", exact: true });
+  const tap = widgetOf(page, "Tap tempo").getByRole("button", { name: "Tap", exact: true });
+  const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+  const start = async (stack: number) => { expect(await send(ENGINE, { StartStack: { stack } })).toHaveProperty("Started"); await expect(stopAll).not.toHaveAttribute("aria-disabled", "true"); };
+
+  // 1. With no cue stack, Space and Stop all say why they do nothing.
+  await expect(stopAll).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Space");
+  await expect(lineOf(page)).toContainText(NO_STACK.space);
+  await page.keyboard.press("Meta+.");
+  await expect(lineOf(page)).toContainText(NO_STACK.stop);
+  await expectOutput(REST, "no cue stack plays");
+
+  // 2. Space is Go, also while a button has the frame. After the last cue comes cue 1.
+  await start(steps);
+  await expectOutput(CUE_1, "cue 1");
+  await page.keyboard.press("Space");
+  await expectOutput(CUE_2, "Space: cue 2");
+  await blackout.focus();
+  await page.keyboard.press("Space");
+  await expectOutput(CUE_1, "Space while Blackout has the frame: cue 1 again");
+  await expect(blackout).toHaveAttribute("aria-pressed", "false");
+
+  // 3. In a text field, Space types a space.
+  const search = widgetOf(page, "Fixture library").locator("[data-goal=search] input");
+  await search.click();
+  await page.keyboard.type("a b");
+  await expect(search).toHaveValue("a b");
+  await expectOutput(CUE_1, "a space in the search");
+  await search.fill("");
+  await page.keyboard.press("Escape");
+
+  // 4. Stop all, with its key.
+  await page.keyboard.press("Meta+.");
+  await expectOutput(REST, "Stop all");
+
+  // 5. Tap. After the same time from its start, the chase is in cue 2 at the tempo of now, and still in cue 1 at the slower tempo.
+  const later = async () => { await start(chase); await expectOutput(CUE_1, "the chase starts with cue 1"); await clock.advance(3000); };
+  const tempo = async () => (await query(ENGINE)).state.clock.bpm;
+  await later();
+  await expectOutput(CUE_2, "the chase at the first tempo");
+  const before = await tempo();
+  await expect(tap).toContainText(String(Math.round(before)));
+  for (const press of [() => tap.click(), () => page.keyboard.press("t"), () => tap.click(), () => page.keyboard.press("t")]) {
+    await press();
+    await clock.advance(1500);
+  }
+  await expect.poll(tempo, "the taps are slower than the first tempo").toBeLessThan(before / 2);
+  await expect(tap).toContainText(String(Math.round(await tempo())));
+  await later();
+  await expectOutput(CUE_1, "the chase at the slower tempo");
+
+  // 6. Stop all ends 2 cue stacks and a test at 1 press.
+  await start(steps);
+  await accepted({ TestChannels: { output: OUTPUT, channels: [[1, 1]], value: 200 } });
+  await stopAll.click();
+  await expectOutput(REST, "Stop all ends both cue stacks and the test");
+  await expect(stopAll).toHaveAttribute("aria-disabled", "true");
+  expect((await query(ENGINE)).state.plays).toEqual([]);
 });

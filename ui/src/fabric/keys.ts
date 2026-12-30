@@ -10,20 +10,20 @@ import type { ActionRow, Goal, Subject, Tables } from "./tables";
 import type { Act } from "./things";
 
 /** The key of each act, as the desk shows it. It works in each layout, also when no widget for it is there. */
-export const KEYS = { Blackout: "⌘B", Release: "⌘⌫", Undo: "⌘Z" } as const satisfies Partial<Record<Act, string>>;
+export const KEYS = { Blackout: "⌘B", Go: "Space", Release: "⌘⌫", "Stop all": "⌘.", Tap: "T", Undo: "⌘Z" } as const satisfies Partial<Record<Act, string>>;
 const ACT_OF: ReadonlyMap<string, Act> = new Map(Object.entries(KEYS).map(([act, key]) => [key, act as Act]));
 const ENTER = "⏎";
 
 /** The box of the number field on the line of actions. */
 const DIGITS = "[data-digits]";
-const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER };
+const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space" };
 /** The name of a pressed key, for example "⌘B" or "M". */
 const nameOf = ({ key, metaKey }: KeyboardEvent): string => `${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
-const IN_TEXT = /^⌘[1-9BKO]$/;
-const IN_DIGITS = /^(⌘[1-9BKO⌫]|[A-Z])$/;
+const IN_TEXT = /^⌘[1-9BKO.]$/;
+const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
 
 /**
  * | Key                | What it does                                                                                                   |
@@ -33,6 +33,7 @@ const IN_DIGITS = /^(⌘[1-9BKO⌫]|[A-Z])$/;
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
+ * | Space              | Go, also while a button has the frame. In a text it types a space                                              |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
@@ -144,8 +145,9 @@ export function createKeys(desk: {
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
     const [act, row] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
-    if (act) desk.act(act);
-    else if (row) run(row);
+    // An action Go on the line knows the selected cue stack, so it comes first.
+    if (row) run(row);
+    else if (act) desk.act(act);
     return act !== undefined || row !== undefined;
   };
 

@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine, SaveRequest } from "../engine";
 import { createStore } from "solid-js/store";
-import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
+import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Play, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
@@ -11,18 +11,30 @@ import { changed } from "./panel";
 import { baseOf } from "./things";
 import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
+/** The cue stack that Go works on. An action Go on the line works on the selected cue stack and comes before it. A play with chase timing has no rows. */
+const stackOf = (state: Picture["state"] | undefined) =>
+  state?.plays.filter(({ rows }) => rows.length > 0).reduce<Play | undefined>((last, play) => (last && last.start > play.start ? last : play), undefined)?.stack;
+/** The numbers of the outputs that send a test. */
+const testsOf = ({ outputs }: Picture["state"]) => outputs.flatMap((output, at) => (output?.testing ? [at + 1] : []));
+
 /** The commands of each act. `level` is in percent. */
-const ACTS: Record<Act, (level: number) => Command[]> = {
+const ACTS: Record<Act, (level: number, state: Picture["state"] | undefined) => Command[]> = {
   // Each press with Toggle changes Blackout, and its end does nothing.
   Blackout: () => [{ Blackout: { on: true, press: "Toggle" } }, { Blackout: { on: false, press: "Toggle" } }],
   "Grand Master": (level) => [{ SetMaster: { level: masterLevel(level) } }],
+  Go: (_, state) => { const stack = stackOf(state); return stack === undefined ? [] : [{ Go: { stack } }]; },
   Release: () => [{ Release: { target: null, fade: 0 } }],
+  "Stop all": (_, state) => (state ? [...state.plays.map(({ play }): Command => ({ StopPlay: { play } })), ...testsOf(state).map((output): Command => ({ EndTest: { output } }))] : []),
+  Tap: () => ["TapTempo"],
   Undo: () => ["Undo"],
 };
 
 /** Why an act does nothing now. */
 const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
+  Go: (live) => (live.stack === undefined ? "Start a cue stack with cue timing first" : undefined),
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
+  "Stop all": (live) => (live.runs ? undefined : "No cue stack plays"),
+  Tap: (live) => (live.tempoFrom === undefined ? undefined : `The tempo comes from ${live.tempoFrom}`),
   Undo: (live) => (live.undo ? undefined : WORDS.NothingToUndo),
 };
 
@@ -239,6 +251,13 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const blackout = createMemo(() => engine.ready() && picture()?.state.blackout === true);
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
   const holds = createMemo(() => holdsValue(picture()));
+  const stack = createMemo(() => stackOf(picture()?.state));
+  const runs = createMemo(() => { const state = picture()?.state; return state !== undefined && (state.plays.length > 0 || testsOf(state).length > 0); });
+  const clock = () => picture()?.state.clock;
+  const tempo = createMemo(() => Math.round(clock()?.bpm ?? 0));
+  // The beat can be below 0.
+  const beat = createMemo(() => ((Math.floor(clock()?.beat ?? 0) % 4) + 4) % 4);
+  const tempoFrom = createMemo(() => { const from = clock()?.selected; return from === "Number" ? undefined : from; });
   const undo = createMemo(() => picture()?.undo === true);
   const universes = createMemo(() => picture()?.universes.length ?? 0);
   const rig = createMemo(() => rigOf(picture(), engine.ready()), undefined, { equals: (was, now) => was.says === now.says });
@@ -246,13 +265,18 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     get blackout() { return blackout(); },
     get master() { return master(); },
     get holds() { return holds(); },
+    get stack() { return stack(); },
+    get runs() { return runs(); },
+    get tempo() { return tempo(); },
+    get beat() { return beat(); },
+    get tempoFrom() { return tempoFrom(); },
     get undo() { return undo(); },
     get universes() { return universes(); },
     get rig() { return rig(); },
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
-    const replies = await Promise.all(ACTS[act](percent).map((command) => engine.command(command)));
+    const replies = await Promise.all(ACTS[act](percent, untrack(picture)?.state).map((command) => engine.command(command)));
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);
   };
   return {
