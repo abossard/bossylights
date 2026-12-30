@@ -1055,6 +1055,16 @@ pub enum Command {
     /// programmer: answered `Grabbed` with its grab, the latest start. It holds until a release or
     /// a new grab. A colour is complete: each control that is a part of the colour is let go.
     SetProperty { target: Target, value: Value },
+    /// Grab a property of each light of the group `group` in the programmer: `from` at its first fixture, `to` at
+    /// its last one, and the values between them for the others. A cue keeps the 2 ends, so a fixture that
+    /// comes into the group or leaves it changes the values of the others. A position is the one of a head with 540
+    /// and 270 degrees.
+    Spread {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+        from: Value,
+        to: Value,
+    },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
     /// what plays underneath, else the definition's default. The plays stay. Each fade
     /// channel goes from its value at the output to the value below in `fade` seconds, the
@@ -1903,6 +1913,7 @@ impl Command {
             | Self::ApplyPalette { .. }
             | Self::ApplyPositionPalette { .. }
             | Self::EditCue { .. }
+            | Self::Spread { .. }
             | Self::SetChannels { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }

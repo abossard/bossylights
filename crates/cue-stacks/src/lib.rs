@@ -245,11 +245,19 @@ impl Show {
                 continue;
             }
             let same = was.filter(|was| {
-                (was.things.cue(id)).is_some_and(|was| was.values.rows == cue.values.rows)
+                (was.things.cue(id))
+                    .is_some_and(|was| was.values.rows == cue.values.rows && was.light == cue.light)
             });
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
-                None => Arc::new(rig::lower(&cue.values, patch).cue(patch)?),
+                None => {
+                    let rows = rig::lower(&cue.values, patch).cue(patch)?;
+                    Arc::new(if cue.light.is_empty() {
+                        rows
+                    } else {
+                        patch.updated(&cue.light, &rows)?
+                    })
+                }
             };
             lights.insert(id, light);
         }

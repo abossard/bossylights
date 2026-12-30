@@ -593,6 +593,39 @@ fn planned_now(of: &Choice, held: &[Option<HeldLight>]) -> ChoiceNow {
     }
 }
 
+/// The row that gives the group `group` the values from `from` to `to`. `None` for a choice, which has no
+/// value between.
+pub fn spread(
+    group: &str,
+    [from, to]: [engine_core::Value; 2],
+    patch: &Patch,
+) -> Option<show::Row> {
+    let what = |value: engine_core::Value| match value {
+        engine_core::Value::Intensity(word) => amount(Of::Intensity, word, 100),
+        engine_core::Value::Colour(rgb) => colour(rgb),
+        engine_core::Value::Position(at) => Some(angles(at, crate::GroupValue::TRAVEL)),
+        engine_core::Value::Control(engine_core::ControlValue {
+            control,
+            setting: Setting::Amount(word),
+        }) => {
+            let mut lines = patch.controls().lines().iter();
+            let line = lines.find(|line| line.control == control);
+            amount(
+                Of::Control(control),
+                word,
+                line.map_or(100, |line| line.most),
+            )
+        }
+        engine_core::Value::Gobo(_) | engine_core::Value::Control(_) => None,
+    };
+    let id = patch.groups().iter().find(|of| of.name == group)?.id;
+    Some(show::Row {
+        on: [Ref::new(Kind::Group, id)].into(),
+        what: what(from)?,
+        to: Some(what(to)?),
+    })
+}
+
 fn amount(of: Of, word: u16, most: u16) -> Option<What> {
     Real::of(word, most).map(|at| What::Amount { of, at })
 }

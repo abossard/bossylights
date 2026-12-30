@@ -137,6 +137,11 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
     spread: async (to: readonly Taker[], control: Control, what: (part: number) => What): Promise<Command[]> => {
       const from = now();
       const row = from ? patchedOf(to, from) : [];
+      const [group, ...more] = to;
+      const ends = [valueOn(what(0), control.most, undefined), valueOn(what(1), control.most, undefined)] as const;
+      // The engine keeps the 2 ends for a group, so a cue has them for the fixtures of the group at each time.
+      if (from && row.length > 1 && more.length === 0 && group?.kind === "Group" && group.id !== ALL.id && control.part === undefined && movedBy(control) === undefined && ends[0] && ends[1])
+        return [{ Spread: { group: nameOf(group as Ref<"Group">), from: ends[0], to: ends[1] } }];
       const each = await Promise.all(row.map(({ fixture }, at) => set([{ kind: "Fixture", id: fixture }], control, what(row.length > 1 ? at / (row.length - 1) : 0))));
       const planned = from ? to.filter((ref) => emptyOf([ref], from).length > 0) : [];
       return [...each.flat(), ...(planned.length > 0 ? await set(planned, control, what(0)) : [])];

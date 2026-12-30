@@ -5,9 +5,9 @@ use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{LightNumber, Refusal};
+use engine_core::{Cue, LightNumber, Property, Refusal};
 use rig::{Patch, Places};
-use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Values, Which};
+use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
@@ -57,21 +57,79 @@ impl Show {
         own
     }
 
-    /// This show with the FX `fx` in the programmer, and no other.
+    /// This show with `values` as the rows and the FX of the programmer.
     #[must_use]
-    pub fn with_fx_in_programmer(&self, fx: Vec<FxRow>) -> Self {
-        let mut own = self.things().hand().cloned().unwrap_or_default();
-        own.fx = fx;
+    pub fn with_programmer(&self, values: Values) -> Self {
         Self {
-            things: Arc::new(self.things().with_hand(own)),
+            things: Arc::new(self.things().with_hand(values)),
             ..self.clone()
         }
     }
 
-    /// This show with no FX in the programmer.
+    /// This show with no row and no FX in the programmer.
     #[must_use]
-    pub fn without_programmer_fx(&self) -> Self {
-        self.with_fx_in_programmer(Vec::new())
+    pub fn without_programmer(&self) -> Self {
+        self.with_programmer(Values::default())
+    }
+
+    /// The rows and the FX of the programmer after `row`, and the light that `row` gives.
+    pub fn with_row(&self, row: Row, patch: &Patch) -> Result<(Values, Cue), Refusal> {
+        let new = Values {
+            rows: [row].into(),
+            fx: Vec::new(),
+        };
+        let light = rig::lower(&new, patch).cue(patch)?;
+        let mut own = self.things().hand().cloned().unwrap_or_default();
+        let places = Places::of(patch);
+        let stored = |id| Some(self.things().fx(id)?.fx.clone());
+        own.put(
+            new,
+            &|of| places.inside(of),
+            patch.controls().parts(),
+            &stored,
+        );
+        Ok((own, light))
+    }
+
+    /// The light and the rows of the cue `below` with `light` and `rows` on top. A row of the cue with a new
+    /// value on 1 of its places gives its values to each fixture, because it is no spread any more.
+    pub fn over(
+        &self,
+        below: Option<&show::Cue>,
+        (light, rows): (&Cue, Vec<Row>),
+        patch: &Patch,
+    ) -> Result<(Cue, Vec<Row>), Refusal> {
+        let Some(below) = below else {
+            return Ok((light.clone(), rows));
+        };
+        let alone = |rows: Vec<Row>| {
+            rig::lower(
+                &Values {
+                    rows,
+                    fx: Vec::new(),
+                },
+                patch,
+            )
+        };
+        let new = patch.updated(light, &alone(rows.clone()).cue(patch)?)?;
+        let given = patch.cue_values(&new)?;
+        let is_new = |row: &Row| -> Result<bool, Refusal> {
+            let is = alone([row.clone()].into()).cue(patch)?;
+            let own = patch.cue_values(&is)?;
+            Ok(own.iter().any(|(light, own)| {
+                let new = given.get(light);
+                (Property::ALL.into_iter())
+                    .any(|of| own.has(of) && new.is_some_and(|new| new.has(of)))
+            }))
+        };
+        let (mut stay, mut single) = (Vec::new(), Vec::new());
+        for row in &below.values.rows {
+            let of = if is_new(row)? { &mut single } else { &mut stay };
+            of.push(row.clone());
+        }
+        let own = patch.updated(&below.light, &alone(single).cue(patch)?)?;
+        stay.extend(rows);
+        Ok((patch.updated(&own, light)?, stay))
     }
 
     /// The edit that `edit` stands for, when it gives values or takes FX out. `held` has the values after the

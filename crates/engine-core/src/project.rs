@@ -543,6 +543,7 @@ impl Project {
                     | Command::RecordCue { .. }
                     | Command::RecordAndGo { .. }
                     | Command::EditCue { .. }
+                    | Command::Spread { .. }
                     | Command::RemoveCue { .. }
                     | Command::MoveCue { .. }
                     | Command::UpdateCue { .. }

@@ -319,11 +319,7 @@ impl Record {
             (&mut merged, of.map(|record| &**record))
         {
             cue.values = merge_values(how, [&a.values, &b.values, &c.values, &d.values]);
-            cue.light = if cue.values.rows.is_empty() {
-                merge_light(how, [&a.light, &b.light, &c.light, &d.light])
-            } else {
-                Arc::default()
-            };
+            cue.light = merge_light(how, [&a.light, &b.light, &c.light, &d.light]);
         }
         Arc::new(merged)
     }

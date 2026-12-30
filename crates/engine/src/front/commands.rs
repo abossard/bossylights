@@ -249,7 +249,10 @@ impl Seen<'_> {
         let mut fx = light.fx().to_vec();
         change(&mut fx).ok_or(Refusal::Stale)?;
         let light = engine_core::Cue::clone(light).with_fx(fx);
-        set(of, Fields::one("light", light)?)
+        set(
+            of,
+            Fields::one("light", light)?.and("values", record.values.clone())?,
+        )
     }
 }
 

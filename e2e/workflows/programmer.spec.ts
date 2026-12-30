@@ -579,6 +579,8 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await page.keyboard.type("Front");
   await page.keyboard.press("Enter");
   await expect(cardIn(selection, "Groups", "Front")).toHaveAttribute("aria-selected", "true");
+  await type("20 to 80");
+  await expect.poll(async () => { const { "1/6": mover, "1/27": wash } = await lit(); return [mover, wash].map(Number).sort((a, b) => a - b); }, "the engine spreads the values over the group").toEqual([51, 128]);
   await toFull();
   await dragToRed(page, wheel);
   const front = { ...REST, ...MOVER_FULL, "1/8": 18, "1/16": 255, "1/27": 255, "1/81": 255 };

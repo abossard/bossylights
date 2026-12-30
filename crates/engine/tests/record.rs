@@ -175,3 +175,86 @@ fn edit_cue_and_record_into_it_change_nothing() {
     assert_eq!(cue(&sender), before);
     assert_eq!(frame(), shown, "the light stays");
 }
+
+/// A spread over a group stays a spread in the cue: a fixture that leaves the group changes the values of the others.
+/// Edit cue, and Record with another value on top, keep it. A newer value on 1 light ends it, and the light stays.
+#[test]
+fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
+    for (newer, ends) in [
+        (None, false),
+        (Some((4, Value::Intensity(0x4000))), false),
+        (Some((2, Value::Intensity(0x4000))), true),
+    ] {
+        let case = format!("newer: {newer:?}");
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let text = |name| Text::new(name).unwrap();
+        let of = |lights: &[u32]| {
+            let lights: Vec<_> = lights
+                .iter()
+                .map(|&light| Member::Light { light })
+                .collect();
+            Command::SetGroup {
+                name: text("Row"),
+                members: Members::new(&lights),
+            }
+        };
+        let strip = Command::PatchStrip {
+            name: text("strip"),
+            pixels: Pixels::try_from(4).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        };
+        let white = Rgb {
+            red: u16::MAX,
+            green: u16::MAX,
+            blue: u16::MAX,
+        };
+        let colour = Command::SetProperty {
+            target: Target::Fixture { fixture: 1 },
+            value: Value::Colour(white),
+        };
+        let spread = Command::Spread {
+            group: text("Row"),
+            from: Value::Intensity(0),
+            to: Value::Intensity(u16::MAX),
+        };
+        for command in [strip, of(&[1, 2, 3]), colour, spread] {
+            sender.send(command).unwrap();
+        }
+        let mut at = wakes.wake().unwrap();
+        let mut reds = || {
+            engine.latest();
+            at += Duration::from_millis(20);
+            wakes.wake_at(at).unwrap();
+            let frame = engine.latest();
+            [1, 4, 7].map(|address| frame.sent(1, address))
+        };
+        let row = [0, 128, 255];
+        assert_eq!(reds(), row, "{case}: the programmer");
+        sender.send(Command::Record).unwrap();
+        assert_eq!(reds(), row, "{case}: the cue");
+        let record = |cue| Command::RecordAndGo { stack: 1, cue };
+        sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
+        sender.send(record(Some(1))).unwrap();
+        assert_eq!(reds(), row, "{case}: Edit cue");
+        let mut shown = row;
+        if let Some((light, value)) = newer {
+            let target = Target::Light { light };
+            sender.send(Command::SetProperty { target, value }).unwrap();
+            sender.send(record(None)).unwrap();
+            if ends {
+                shown[1] = 64;
+            }
+            assert_eq!(reds(), shown, "{case}: the next cue");
+        }
+        // light 3 is the last one of 2 now, or it keeps its own value
+        sender.send(of(&[2, 3])).unwrap();
+        let after = if ends { shown } else { [shown[0], 0, 255] };
+        assert_eq!(reds()[1..], after[1..], "{case}: light 1 left the group");
+    }
+}
