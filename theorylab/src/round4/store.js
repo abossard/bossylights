@@ -10,6 +10,7 @@ import { DOCK, LAYOUTS } from "./layouts.js";
 import { ROOM, spotOf } from "./room.js";
 import { exampleOf } from "./songs.js";
 import { arrange, newFx, newLayer } from "./fxrun.js";
+import { byMessage, partner, profileOf, proposed, realControls, withInputs } from "./profiles.js";
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
 /** The page "Start from scratch": the same mockup with nothing in it. */
@@ -17,11 +18,13 @@ export const BARE = globalThis.document?.documentElement.dataset.start === "empt
 /** The devices that answer in the network of the mockup. `leds`: how many the controller has. */
 export const NETWORK = [{ name: "WLED wall", kind: "DDP", address: "192.168.1.50", leds: 320 }, { name: "WLED bar", kind: "DDP", address: "192.168.1.51", leds: 144 }, { name: "WLED", kind: "DDP", address: "192.168.1.52", leds: 60 }, { name: "WLED", kind: "DDP", address: "192.168.1.53", leds: 300 }, { name: "Stage node", kind: "Art-Net", address: "192.168.1.60" }].filter((x, i) => !BARE || i < 3);
 const STANDARD = [["Red", 0, 1], ["Orange", 0.06, 1], ["Amber", 0.1, 0.9], ["Warm white", 0.1, 0.28], ["White", 0, 0], ["Cyan", 0.5, 1], ["Blue", 0.64, 1], ["Violet", 0.75, 0.9], ["Magenta", 0.87, 0.95], ["Green", 0.35, 1]].map(([name, h, sat], i) => ({ id: `c${i}`, kind: "Colour", name, rgb: hsv(h, sat) }));
+/** The MIDI controllers that he can plug in and out in the mockup. The first 3 are there at the start. */
+export const PORTS = ["APC mini mk2 Control", "LPMiniMK3 MIDI", "USB MIDI Device", "APC mini mk2 Control 2", "LPMiniMK3 MIDI 2", "nanoKONTROL2 SLIDER/KNOB"];
 /** The show that he accepted. It never changes, so the store keeps it as 1 value. */
 class Accepted { constructor(x) { Object.assign(this, x); } }
-const whole = ({ base, ...x }) => ({ ...copy(x), base });
-const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
-  name: "New show", guide: { seen: false, done: [] }, next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, learn: {},
+const whole = ({ base, ...x }) => ({ ...withInputs(copy(x)), base: base.inputs ? base : new Accepted(withInputs(base)) });
+const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], inputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
+  name: "New show", guide: { seen: false, done: [] }, next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, inputs: [], learn: {},
   outputs: [{ id: "usb", kind: "DMX USB Pro", name: "DMX USB Pro", address: "EN507978", unis: [] }],
   pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} },
 });
@@ -29,11 +32,13 @@ export const [show, setShow] = createStore(empty()); ownTypes(() => show.types);
 export const [s, set] = createStore({
   layout: LAYOUTS[2].name, layouts: copy(LAYOUTS), dock: copy(DOCK), used: "map", editing: false, trying: null, typing: null, wrong: null, menu: null, menuAt: 0, map: "Map", zoom: "M", filter: "", sort: "at", down: false,
   sel: [], grp: [], from: null, into: null, focus: "none", type: null, mode: null, modes: {}, qty: 1, no: null, draft: newPanel(), text: "", kind: "All", recent: [], spot: null, hover: null, reveal: null,
-  held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, cell: null, fresh: null, cueSel: [], page: 0,
+  held: null, trial: null, sheet: null, wire: false, lift: null, usel: [], io: "none", out: null, input: null, desk: null, cell: null, fresh: null, cueSel: [], page: 0,
   hand: {}, edit: null, px: [], only: "All", last: "d", lately: [], record: null, name: null, store: null, inCue: false, naming: null, find: [], high: false, arrange: false, story: [],
   // The FX that he builds in the layout for FX, and the layer that he changes.
   fx: newFx("audiofire"), fxLayer: null, fxAdd: false, favourites: ["audiofire", "audiodigitalrain", "audioplasma", "Colour/Rainbow", "Intensity/Wave", "audioequalizer2d"], ownScripts: [], arranging: false, scripts: false,
-  gobos: false, searching: false, near: NETWORK.map((x) => x.address), log: [], pos: {}, arrived: {}, control: null, leds: false, quiet: false,
+  gobos: false, searching: false, log: [], pos: {}, arrived: {}, control: null, leds: {}, quiet: {},
+  // The controllers: what is plugged in, the message that a new one is there, and the page of each controller that keeps its own.
+  ports: PORTS.slice(0, 3), offer: null, own: {}, loaded: [],
   play: {}, played: false, waiting: {}, masters: {}, loose: null, picked: null, picks: [], forWhom: "all", paged: false, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
 });
 
@@ -42,7 +47,7 @@ const heard = {}; export const hear = (what, run) => { (heard[what] ??= []).push
 /** The starter guide of this show: `seen` after Skip or after the first thing in the show, and the ways that he finished. It is no step of Undo. */
 export const guide = (part) => { frozen = null; setShow("guide", part); };
 /** Is there nothing in this show yet? */
-export const isFresh = () => !["fixtures", "groups", "stacks", "fx", "types"].some((k) => show[k].length) && !Object.keys(show.learn).length && !show.outputs.some((o) => o.unis.length);
+export const isFresh = () => !["fixtures", "groups", "stacks", "fx", "types", "inputs"].some((k) => show[k].length) && !Object.keys(show.learn).length && !show.outputs.some((o) => o.unis.length);
 /** The session log: what he and the desk did, the newest first. */
 const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slice(0, 300));
 
@@ -50,7 +55,7 @@ const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slic
 const past = [], next = [], flat = JSON.stringify; let gesture = 0, order = 1, frozen = null; const [steps, setSteps] = createSignal(0);
 const VALUES = ["hand", "edit", "fx", "masters", "master"], DESK = ["layouts", "dock"];
 /** What is selected, and where he works. */
-const WORK = ["layout", "used", "sel", "grp", "from", "focus", "px", "last", "type", "mode", "qty", "no", "into", "spot", "page", "cell", "loose", "cueSel", "picked", "picks", "io", "out", "input", "control", "usel", "fxLayer"], pickOf = (keys) => Object.fromEntries(keys.map((k) => [k, unwrap(s)[k]]));
+const WORK = ["layout", "used", "sel", "grp", "from", "focus", "px", "last", "type", "mode", "qty", "no", "into", "spot", "page", "cell", "loose", "cueSel", "picked", "picks", "io", "out", "input", "desk", "own", "control", "usel", "fxLayer"], pickOf = (keys) => Object.fromEntries(keys.map((k) => [k, unwrap(s)[k]]));
 /** Another file has a selection of its own: `get()` gives it, and `put(it)` shows it again. */
 const outside = []; export const selects = (get, put) => outside.push([get, put]);
 /** What he also changes with no step: what plays, the tempo that he taps, and the faders of the controller. It goes back only while it is as the step left it. Redo goes to the layout in which the step ended. */
@@ -112,7 +117,7 @@ export const undo = () => travel(past, next, "Undo");
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
-  batch(() => { change(what, (d) => { Object.assign(d, { ...empty(), next: d.next }); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", ...showIo("none"), cell: null, menu: null, page: 0, find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); tell("new", kind); });
+  batch(() => { change(what, (d) => { Object.assign(d, { ...empty(), next: d.next }); }); fillHand({}); set({ sel: [], grp: [], into: null, waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: {}, leds: {}, own: {}, desk: null, edit: null, px: [], held: null, sheet: null, focus: "none", ...showIo("none"), cell: null, menu: null, page: 0, find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); tell("new", kind); });
   if (kind === "garage") garage(what);
   set("say", "Press Undo to go back to the previous show");
 }
@@ -198,7 +203,7 @@ export const deaf = createRoot(() => createMemo(() => deafIn(show)));
 const mutesIn = (d) => { const none = new Set(deafIn(d)); return new Map(none.size ? d.fixtures.filter((f) => usedBy(f).some((u) => none.has(u))).map((f) => [f.id, f.panel ? new Set(pixelsAt(f).filter(([, at]) => none.has(uni(at))).map(([px]) => px)) : true]) : []); };
 export const mutes = createRoot(() => createMemo(() => mutesIn(show)));
 export const isDeaf = (f) => usedBy(f).some((u) => deaf().includes(u));
-/** What is wrong with the rig, the worst first: { lamp, name, why, place: the text of the button, show: it opens the place }. Severe things only: each one keeps fixtures dark or wrong. */
+/** What is wrong with the rig, the worst first: { lamp, name, why, place: the text of the button, show: it opens the place }. Severe things only: each one keeps fixtures dark or wrong, or a controller without a hand. */
 export function faults() {
   const out = [], lit = show.fixtures.length || running().length, closed = Object.entries(s.masters).filter(([id, v]) => v < 10 && isGroup(id)), used = show.outputs.filter((o) => o.unis.length), dumb = used.filter((o) => !ready(o)), alone = deaf().filter((u) => !dumb.some((o) => o.unis.includes(u))), moved = show.fixtures.filter(wasOf);
   if (s.blackout) out.push({ lamp: "warn", name: "Blackout is on", why: "All light is off. Cue stacks go on in the dark.", place: "End Blackout", show: () => set("blackout", false) });
@@ -207,6 +212,7 @@ export function faults() {
   for (const o of dumb) out.push({ lamp: "warn", name: `${o.name} needs an address`, why: `Without an IP address, the desk cannot send ${universes(o.unis)}.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
   if (alone.length) out.push({ lamp: "warn", name: `${universes(alone, "U")}: no output`, why: ((list) => `${nameOf(list)} ${list.length > 1 ? "get" : "gets"} no DMX.`)(show.fixtures.filter((f) => usedBy(f).some((u) => alone.includes(u)))), place: `Show ${universes(alone)}`, show: () => look("connections", showIo("universe", alone)) });
   for (const o of used) if (!answers(o)) out.push({ lamp: "sent", name: `${o.name}: no answer`, why: `The desk sends ${o.kind} to ${o.address}, but no device answers there. Check the power, the cable and the address.`, place: "Show the output", show: () => look("connections", showIo("output", o.id)) });
+  for (const i of show.inputs) if (!plugged(i)) out.push({ lamp: "sent", name: `${i.name} is not connected`, why: "Its mappings stay, and work again when it comes back. Check the USB cable.", place: "Show the controller", show: () => look("inputs", showIo("input", i.id)) });
   if (moved.length && used.length) out.push({ lamp: "warn", name: `Set the ${moved.every((f) => wasOf(f).at !== f.at) ? "address" : "mode"} on ${moved.length} ${moved.length > 1 ? "fixtures" : "fixture"}`, why: `${nameOf(moved)}: the desk has a new address, type or mode. Set it on the fixture itself. Then accept the change.`, place: moved.length > 1 ? "Show the fixtures" : "Show the fixture", show: () => { look("map"); select(moved.map((f) => f.id)); } });
   return out;
 }
@@ -413,7 +419,7 @@ export const rename = (ids, text) => { const base = text.replace(/\s*\d+$/, ""),
 
 // ---- inputs and outputs
 /** 1 thing is selected in the inputs and outputs: an output, an input, or universes. */
-export const showIo = (io, v) => ({ io, out: io === "output" ? v : null, input: io === "input" ? v : null, usel: io === "universe" ? v : [], wire: false });
+export const showIo = (io, v) => ({ io, out: io === "output" ? v : null, input: io === "input" ? v : null, usel: io === "universe" ? v : [], wire: false, ...(io === "input" && inputOf(v) ? { desk: v } : {}) });
 /** What the output sends no more when these universes go to it. The DMX USB Pro has 1 universe. */
 export const replaced = (id, unis = s.usel) => { const o = show.outputs.find((x) => x.id === id); return inNet(o) ? [] : o.unis.filter((u) => u !== unis[0]); };
 export function connect(id, list = s.usel) {
@@ -423,19 +429,21 @@ export function connect(id, list = s.usel) {
   const quiet = [...new Set([...gone, ...unis])].filter((u) => !outputsOf(u).length); if (rest.length) set("say", `${o.name} sends 1 universe. ${universes(rest, "U")} ${rest.length > 1 ? "need" : "needs"} a different output`); else if (quiet.length) set("say", `${universes(quiet, "U")}: no output`);
 }
 export const disconnect = (unis, id) => change(`Disconnect ${universes(unis)}`, (d) => { for (const o of d.outputs) if (!id || o.id === id) o.unis = o.unis.filter((u) => !unis.includes(u)); });
+/** This name, or with a number when the list has it. */
+const spare = (base, list) => { let n = 1, name = base; while (list.some((x) => x.name === name)) name = `${base} ${++n}`; return name; };
 /** A new output, or 1 for each of the devices that he adds. */
 export function addOutput(found) {
-  const ids = []; change("Add network output", (d) => { for (const { leds, ...x } of found ?? [{}]) { const id = `net${d.next++}`, taken = (n) => d.outputs.some((o) => o.name === n), base = x.name ?? "LED controller"; let n = 1, name = base; while (taken(name)) name = `${base} ${++n}`; ids.push(id); d.outputs.push({ id, kind: "DDP", address: "", unis: [], ...x, name }); } });
+  const ids = []; change("Add network output", (d) => { for (const { leds, ...x } of found ?? [{}]) { const id = `net${d.next++}`; ids.push(id); d.outputs.push({ id, kind: "DDP", address: "", unis: [], ...x, name: spare(x.name ?? "LED controller", d.outputs) }); } });
   if (found?.length > 1) set("say", `Added ${ids.map((id) => show.outputs.find((o) => o.id === id).name).join(", ")}`); look("device", { ...showIo("output", ids[0]), naming: found ? null : "address", reveal: [`[data-out="${ids.at(-1)}"]`] });
 }
 export const editOutput = (id, part) => change("Change output", (d) => Object.assign(d.outputs.find((o) => o.id === id), part));
 export const removeOutput = (id) => batch(() => { change("Remove output", (d) => { d.outputs = d.outputs.filter((o) => o.id !== id); }); set(showIo("none")); });
 export const device = (o) => NETWORK.find((x) => x.address === o.address && x.kind === o.kind);
 export const answers = (o) => !inNet(o) || !!device(o);
-/** The devices that the last search found and that no output uses. */
-export const free = () => NETWORK.filter((x) => s.near.includes(x.address) && !show.outputs.some((o) => o.address === x.address));
-/** Searches the network again. The mockup waits as a real search does. */
-export function search() { set({ searching: true, near: [] }); setTimeout(() => { set({ searching: false, near: NETWORK.map((x) => x.address) }); }, 1500); }
+/** The devices in the network that no output uses. While he searches, there are none. */
+export const free = () => NETWORK.filter((x) => s.searching !== "network" && !show.outputs.some((o) => o.address === x.address));
+/** Searches again, in the "network" or for "midi". The mockup waits as a real search does. */
+export function search(where) { set("searching", where); setTimeout(() => set("searching", false), 1500); }
 /** Which channels an output sends for each universe. DDP has no gaps: a universe goes out up to its last channel in use, so the pixels follow each other. */
 export function sends(o) { let from = 1; return o.unis.map((u) => { const used = Math.max(0, ...show.fixtures.flatMap((f) => span(f, f.at).filter(([a]) => uni(a) === u).map(([a, n]) => (a % 512) + n))), n = o.kind === "DDP" ? used || 512 : 512, row = { u, n, from }; from += n; return row; }); }
 export const addressOk = (t) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? t.split(".").every((x) => Number(x) < 256) : /^[a-z][\w-]*(\.[\w-]+)*$/i.test(t));
@@ -444,63 +452,96 @@ export const addressOk = (t) => (/^\d{1,3}(\.\d{1,3}){3}$/.test(t) ? t.split("."
 export function sendTo(u, id) { set("usel", [u]); if (id) connect(id); else if (outputsOf(u).length) disconnect([u]); }
 
 /** What hides the show or stops a control, in words. It shows in each layout, and 1 press ends all of it. */
-export const tests = () => { const lamps = s.find.map(fixture).filter(Boolean); return [(s.quiet || s.leds) && "Test on APC mini mk2", lamps.length && `Find on ${nameOf(lamps)}`].filter(Boolean); };
-export const endTests = () => set({ quiet: false, leds: false, find: [] });
+export const tests = () => { const lamps = s.find.map(fixture).filter(Boolean), tried = show.inputs.filter((i) => s.quiet[i.id] || s.leds[i.id]); return [tried.length && `Test on ${tried.map((i) => i.name).join(", ")}`, lamps.length && `Find on ${nameOf(lamps)}`].filter(Boolean); };
+export const endTests = () => set({ quiet: {}, leds: {}, find: [] });
 
-// ---- the controller: each control sends a message, and does 1 thing. He sets it with nothing in the show
+// ---- the controllers: found when they are plugged in, and in use after he adds them. A controller that is not connected keeps its mappings
+export const inputOf = (id) => show.inputs.find((i) => i.id === id), plugged = (i) => s.ports.includes(i.port);
+/** The controller that the drawing shows: the last one that he selected. */
+export const controllerNow = () => inputOf(s.desk) ?? show.inputs[0];
+/** The controllers that are plugged in and that the show does not use, in the form of the devices in the network. */
+export const foundMidi = () => (s.searching === "midi" ? [] : s.ports.filter((port) => !show.inputs.some((i) => i.port === port)).map(foundAt));
+const foundAt = (port) => { const p = proposed(port); return { name: p.grows ? port : p.name, kind: p.grows ? "No profile fits" : "MIDI", address: port }; };
+export function addInputs(found) {
+  const ids = []; change(found.length > 1 ? "Add controllers" : `Add ${found[0].name}`, (d) => { for (const { name, address: port } of found) { const id = `in${d.next++}`; ids.push(id); d.inputs.push({ id, name: spare(name, d.inputs), port, profile: proposed(port).id }); } });
+  set("offer", null); look("inputs", { ...showIo("input", ids[0]), say: `${found.length > 1 ? "Added" : "In use:"} ${ids.map((id) => inputOf(id).name).join(", ")}` });
+}
+/** Plugs a controller in or out. The desk says it in the place where he is, and 1 press adds a new one. */
+export function plug(port) {
+  const i = show.inputs.find((x) => x.port === port), out = s.ports.includes(port), x = foundAt(port); set("ports", out ? s.ports.filter((p) => p !== port) : [...s.ports, port]);
+  const say = i ? `${i.name} is ${out ? "not connected" : "connected again"}` : out ? "" : `${x.name} found`; set({ say, offer: say && !i ? { say, name: "Add", run: () => addInputs([x]) } : null }); if (say) note(say);
+}
+export const editInput = (id, part) => change("Change controller", (d) => Object.assign(d.inputs.find((i) => i.id === id), part));
+/** Another profile: a mapping stays when the new profile has the same control, and the line says how many have no control now. */
+export function setProfile(id, to) {
+  const i = inputOf(id), from = profileOf(i.profile), p = profileOf(to), had = controlsIn(id).filter((c) => show.learn[c.key]), kept = had.map((c) => [c.key, partner(c, from, p)]).filter(([key, x]) => x && jobs(x).includes(show.learn[key].job)), lost = had.length - kept.length;
+  if (from.id !== p.id) change(`Profile ${p.name}`, (d) => { const jobs = kept.map(([key, x]) => [`${id}/${x.id}`, d.learn[key]]), x = d.inputs.find((y) => y.id === id); for (const c of had) delete d.learn[c.key]; Object.assign(d.learn, Object.fromEntries(jobs)); x.profile = to; if (!p.grows && [i.port, from.name].includes(i.name.replace(/ \d+$/, ""))) x.name = spare(p.name, d.inputs.filter((y) => y !== x)); });
+  set({ control: null, say: had.length ? `Kept ${kept.length} of ${had.length} mappings${lost ? `. ${p.name} does not have the other ${lost > 1 ? "controls" : "control"}` : ""}` : "" });
+}
+export const removeInput = (id) => batch(() => { change(`Remove ${inputOf(id).name}`, (d) => { d.inputs = d.inputs.filter((i) => i.id !== id); for (const key of Object.keys(d.learn)) if (key.startsWith(`${id}/`)) delete d.learn[key]; }); set({ ...showIo("none"), control: null }); });
+/** A control of a controller in use. `key` is its name in the show: the controller and the control. It stays the same object, so its button on the screen stays too. */
+const bound = new Map(), bind = (i, c) => { const id = `${i.id}/${c.id}`, at = `${i.profile} ${id}`; if (!bound.has(at)) bound.set(at, { ...c, key: id, input: i.id }); return bound.get(at); };
+const allControls = createRoot(() => createMemo(() => { const known = [...new Set([...Object.keys(show.learn), ...Object.keys(s.arrived).filter((k) => s.arrived[k])])]; return new Map(show.inputs.map((i) => { const p = profileOf(i.profile); return [i.id, (p.grows ? known.filter((k) => k.startsWith(`${i.id}/`)).map((k) => byMessage(k.slice(i.id.length + 1))) : p.controls).map((c) => bind(i, c))]; })); }));
+export const controlsIn = (id) => allControls().get(id) ?? [], controlAt = (key) => key && controlsIn(key.split("/")[0]).find((c) => c.key === key);
+/** The next control of the real device that the desk does not know yet, for a profile whose list grows. */
+export const unknownControl = (i, sliding) => { const c = realControls(i.port).find((x) => slides(x) === sliding && !controlsIn(i.id).some((y) => y.sends === x.sends)); return c && bind(i, byMessage(c.sends)); };
+/** The page of a controller: the open page, or its own one. */
+export const pageOf = (id) => (show.pages[s.own[id]] ? s.own[id] : s.page);
+/** Another page from a controller: its own page, or the open page. */
+const turn = (c, to) => { if (!show.pages[to]) return; if (show.pages[s.own[c.input]]) set("own", c.input, to); else choose(null, to); };
 const BUTTON = {
   Blackout: () => set("blackout", !s.blackout), "Stop all": () => stopAll(), Go: () => { const x = stackNow(); if (x) go(x.id, plays(x.id) ? plays(x.id).cue + 1 : 0); }, Tap: () => tap(),
   Play: () => tell("play"), "Record live": () => tell("record"), PERFORM: () => tell("perform"), Release: () => release(),
-  "Next page": () => show.pages[s.page + 1] && choose(null, s.page + 1), "Previous page": () => s.page && choose(null, s.page - 1),
+  "Next page": (c) => turn(c, pageOf(c.input) + 1), "Previous page": (c) => turn(c, pageOf(c.input) - 1),
 };
 /** The functions of a control that need a cue stack or a group: { job, stack } and { job, of }. */
 export const STACK = "Cue stack", GROUP = "Group";
 const OPEN = "Cell of the current page", LEVEL = "Fader of the current page";
 /** The functions that he can put on a control, with what each one does. */
 export const FUNCTIONS = { Blackout: "All light off", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", Go: "Next cue of the selected cue stack", Tap: "Tempo", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The show of the song follows the deck", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", "Grand Master": "Intensity of all, on a fader" };
-/** What a control of this kind can do. */
-export const jobs = (kind) => (kind === "fader" ? [LEVEL, "Grand Master", STACK, GROUP, "None"] : [...(kind === "pad" ? [OPEN] : []), FIXED, STACK, GROUP, ...Object.keys(BUTTON), ...s.layouts.map((l) => `Layout ${l.name}`), "None"]);
-const CONTROL = { pad: ["Pad", (n) => `Note ${(7 - Math.floor(n / 8)) * 8 + (n % 8)}`], right: ["Right button", (n) => `Note ${112 + n}`], below: ["Bottom button", (n) => `Note ${100 + n}`], shift: ["Shift", () => "Note 122"], fader: ["Fader", (n) => `CC ${48 + n}`] };
-export const control = (kind, n) => ({ id: `${kind} ${n}`, kind, n, name: kind === "shift" ? "Shift" : `${CONTROL[kind][0]} ${n + 1}`, sends: CONTROL[kind][1](n) });
-export const CONTROLS = [["pad", 64], ["right", 8], ["below", 8], ["shift", 1], ["fader", 9]].flatMap(([kind, n]) => Array.from({ length: n }, (_, i) => control(kind, i)));
-export const jobOf = (c) => show.learn[c.id] ?? { job: c.kind === "pad" ? OPEN : c.kind !== "fader" ? "None" : c.n === 8 ? "Grand Master" : LEVEL };
-export const learn = (c, part) => change(`${c.name}: ${part?.job ?? "default function"}`, (d) => { if (part) d.learn[c.id] = part; else delete d.learn[c.id]; });
+export const slides = (c) => c.kind === "fader" || c.kind === "knob";
+/** What this control can do. Only a drawing says which column of the page a fader has. */
+export const jobs = (c) => (slides(c) ? [...(c.at ? [LEVEL] : []), "Grand Master", STACK, GROUP, "None"] : [...(c.kind === "pad" ? [OPEN] : []), FIXED, STACK, GROUP, ...Object.keys(BUTTON), ...show.pages.map((_, i) => `Page ${i + 1}`), ...s.layouts.map((l) => `Layout ${l.name}`), "None"]);
+export const jobOf = (c) => show.learn[c.key] ?? { job: c.start ?? (c.kind === "pad" ? OPEN : c.kind === "fader" && c.at ? LEVEL : "None") };
+export const learn = (c, part) => change(`${c.name}: ${part?.job ?? "default function"}`, (d) => { if (part) d.learn[c.key] = part; else delete d.learn[c.key]; });
 /** A place on a page in words: row 1, button 3. With several pages, the page comes first. */
 export const cellName = (n, page = s.page) => { const [columns] = pages.sizeOf(show.pages[page] ?? {}), at = `row ${Math.floor(n / columns) + 1}, button ${(n % columns) + 1}`; return show.pages.length > 1 ? `page ${page + 1}, ${at}` : at; };
 export const cellText = (j) => { const [columns] = pages.sizeOf(show.pages[j.page] ?? {}); return `${j.page + 1}, ${Math.floor(j.cell / columns) + 1}, ${(j.cell % columns) + 1}`; };
 /** The place in a text such as "1, 2, 4": page, row and button. Null when there is no such place. */
 export const readCell = (text) => { const [p, r, b] = text.split(/[^\d]+/).filter(Boolean).map(Number), page = show.pages[p - 1], [columns, rows] = page ? pages.sizeOf(page) : []; return page && r >= 1 && r <= rows && b >= 1 && b <= columns ? { page: p - 1, cell: (r - 1) * columns + b - 1 } : null; };
-/** The number of the cell of the current page at the place of a pad, or undefined when the page is smaller. The controller has 8 x 8 pads. */
-const padSpot = (c) => { const [columns, rows] = pages.sizeOf(show.pages[s.page]), x = c.n % 8, y = Math.floor(c.n / 8), n = y * columns + x; return x < columns && y < rows ? cellAt(n) ?? n : undefined; };
-export const cellOfPad = (c, j = jobOf(c)) => (j.job === STACK ? cellOf(j.stack) ?? { stack: j.stack } : j.job === GROUP ? { control: "group", of: j.of } : j.job === FIXED ? show.pages[j.page]?.cells[cellAt(j.cell, j.page)] : j.job === OPEN ? show.pages[s.page].cells[padSpot(c)] : undefined);
+/** The number of the cell at the place of a pad, on the page of its controller, or undefined when the page is smaller. A drawing has 8 x 8 pads. */
+const padSpot = (c) => { const page = pageOf(c.input), [columns, rows] = pages.sizeOf(show.pages[page]), x = c.n % 8, y = Math.floor(c.n / 8), n = y * columns + x; return x < columns && y < rows ? cellAt(n, page) ?? n : undefined; };
+export const cellOfPad = (c, j = jobOf(c)) => (j.job === STACK ? cellOf(j.stack) ?? { stack: j.stack } : j.job === GROUP ? { control: "group", of: j.of } : j.job === FIXED ? show.pages[j.page]?.cells[cellAt(j.cell, j.page)] : j.job === OPEN ? show.pages[pageOf(c.input)].cells[padSpot(c)] : undefined);
 /** What a fader of the controller moves, as the cell of a page. */
-const faderCell = (c, j = jobOf(c)) => { if (j.job === STACK) return stackOf(j.stack) && { stack: j.stack }; if (j.job === GROUP) return isGroup(j.of) ? { control: "master", of: j.of } : undefined; if (j.job !== LEVEL) return; const p = show.pages[s.page]; return Object.keys(p.cells).map(Number).sort((a, b) => a - b).filter((n) => { const [x, , w] = pages.rectOf(p, n); return c.n >= x && c.n < x + w; }).map((n) => p.cells[n]).find((x) => ["fader", "master"].includes(pages.kindOf(x))); };
+const faderCell = (c, j = jobOf(c)) => { if (j.job === STACK) return stackOf(j.stack) && { stack: j.stack }; if (j.job === GROUP) return isGroup(j.of) ? { control: "master", of: j.of } : undefined; if (j.job !== LEVEL) return; const p = show.pages[pageOf(c.input)]; return Object.keys(p.cells).map(Number).sort((a, b) => a - b).filter((n) => { const [x, , w] = pages.rectOf(p, n); return c.n >= x && c.n < x + w; }).map((n) => p.cells[n]).find((x) => ["fader", "master"].includes(pages.kindOf(x))); };
 /** What is on a cell of a page, in words. */
 export const nameOfCell = (c) => { const x = stackOf(c.stack)?.name, g = c.of && (c.of === "all" ? "All" : thing(c.of)?.name); return { master: `Group master ${g}`, position: `XY pad ${g}`, tempo: "Tap tempo", go: `Go and Back ${x ?? ""}`, speed: `Speed ${x ?? ""}`, group: `Group ${g}` }[c.control]?.trim() ?? x ?? "Fader"; };
 /** What a fader of the page moves: the level of its cue stack, or its group master. */
 const slideCell = (c, v) => (c.control === "master" ? setMaster(c.of, v) : c.stack && setLevel(c.stack, v));
 /** The name of what a control works on, short, to stand on it. "" for nothing. */
 export function nameOnControl(c) {
-  const j = jobOf(c); if (c.kind === "fader" && j.job !== "Grand Master") { const x = faderCell(c); return x ? stackOf(x.stack)?.name ?? thing(x.of)?.name ?? "" : ""; }
-  if (j.job === STACK) return stackOf(j.stack)?.name ?? ""; if (j.job === GROUP) return thing(j.of)?.name ?? ""; if (j.job === OPEN || j.job === FIXED) { const x = cellOfPad(c, j); return x ? nameOfCell(x) : ""; } return j.job === "None" ? "" : j.job.replace(/^Layout /, "");
+  const j = jobOf(c); if (slides(c) && j.job !== "Grand Master") { const x = faderCell(c); return x ? stackOf(x.stack)?.name ?? thing(x.of)?.name ?? "" : ""; }
+  if (j.job === STACK) return stackOf(j.stack)?.name ?? ""; if (j.job === GROUP) return thing(j.of)?.name ?? ""; if (j.job === OPEN || j.job === FIXED) { const x = cellOfPad(c, j); return x ? nameOfCell(x) : ""; } return doesNow(c).startsWith(NOTHING) ? "" : j.job.replace(/^Layout /, "");
 }
 /** What a control does now, in words. NOTHING is the start of each text for a control that does nothing. */
 export const NOTHING = "No function";
+/** The number of the page that a function opens, from 0, or undefined. */
+const numberOf = (job) => job.startsWith("Page ") ? Number(job.slice(5)) - 1 : undefined;
 export function doesNow(c) {
   const j = jobOf(c), gone = j.job === STACK ? !stackOf(j.stack) : j.job === GROUP && !isGroup(j.of); if (gone) return `${NOTHING}, the ${j.job.toLowerCase()} is not in the show`;
-  if (c.kind === "fader" && j.job !== "None" && j.job !== "Grand Master") { const x = faderCell(c); return x ? (x.control ? nameOfCell(x) : `Level of ${stackOf(x.stack)?.name ?? "no cue stack"}`) : `${NOTHING}, the page has no fader in column ${c.n + 1}`; }
+  if (slides(c) && j.job !== "None" && j.job !== "Grand Master") { const x = faderCell(c); return x ? (x.control ? nameOfCell(x) : `Level of ${stackOf(x.stack)?.name ?? "no cue stack"}`) : `${NOTHING}, the page has no fader in column ${c.n + 1}`; }
   if (j.job === STACK) return stackOf(j.stack).name; if (j.job === GROUP) return `Group ${thing(j.of).name}`;
-  if (j.job === "None") return NOTHING; if (![OPEN, FIXED].includes(j.job)) return j.job;
-  const x = cellOfPad(c, j), n = padSpot(c); if (j.job === OPEN && n === undefined) return `${NOTHING}, the page is smaller`; const where = j.job === FIXED ? cellName(j.cell, j.page) : cellName(n); return x ? `${nameOfCell(x)}, ${where}` : `${NOTHING}, ${where} is free`;
+  if (j.job === "None") return NOTHING; if (numberOf(j.job) >= show.pages.length) return `${NOTHING}, the show has no ${j.job.toLowerCase()}`; if (![OPEN, FIXED].includes(j.job)) return j.job;
+  const x = cellOfPad(c, j), n = padSpot(c); if (j.job === OPEN && n === undefined) return `${NOTHING}, the page is smaller`; const where = j.job === FIXED ? cellName(j.cell, j.page) : cellName(n, pageOf(c.input)); return x ? `${nameOfCell(x)}, ${where}` : `${NOTHING}, ${where} is free`;
 }
-/** A message of the controller comes in: it shows, and it does its work. */
+/** A message of a controller comes in: it shows, and it does its work. Nothing comes from a controller that is not connected. */
 export function message(c, value) {
-  const j = jobOf(c), line = { c, value }, came = () => { set({ control: c.id, log: s.log[0]?.c.id === c.id ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.id, value); set("arrived", c.id, true); };
+  if (!plugged(inputOf(c.input))) return; const j = jobOf(c), quiet = s.quiet[c.input], line = { c, value }, came = () => { set({ control: c.key, log: s.log[0]?.c.key === c.key ? [line, ...s.log.slice(1)] : [line, ...s.log].slice(0, 40) }); set("pos", c.key, value); set("arrived", c.key, true); };
   // The level is a step of Undo, so it comes before all else that changes.
-  if (c.kind === "fader" && !s.quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
-  came(); if (s.quiet) return;
+  if (slides(c) && !quiet) { const v = Math.round((value / 127) * 100), x = faderCell(c); if (j.job === "Grand Master") setGrand(v); else if (x) slideCell(x, v); return came(); }
+  came(); if (quiet) return;
   if (!value) return; const x = cellOfPad(c, j), n = padSpot(c);
-  if (j.job === OPEN) { if (n !== undefined && (x || s.record || s.lift !== null)) pressCell(n); } else if (j.job === FIXED) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else BUTTON[j.job]?.();
+  if (j.job === OPEN && pageOf(c.input) === s.page) { if (n !== undefined && (x || s.record || s.lift !== null)) pressCell(n); } else if (j.job === FIXED || j.job === OPEN) { if (x?.stack) pressButton(x); } else if (j.job === STACK) { if (stackOf(j.stack)) pressButton(x.press === "Fader" ? { stack: j.stack } : x); } else if (j.job === GROUP) { if (isGroup(j.of)) pickGroup(j.of); } else if (j.job.startsWith("Layout ")) goTo(j.job.slice(7)); else if (numberOf(j.job) !== undefined) turn(c, numberOf(j.job)); else BUTTON[j.job]?.(c);
 }
 
 // ---- tempo: the beat of a tap or of an input
@@ -671,12 +712,11 @@ const nameLayer = (x) => newFx(x.script).shape;
 export const setLive = (on) => together(on ? "FX on the stage" : "FX off", () => { remember(""); if (on) giveScript(s.fx); else giveScript(null); });
 /** The FX of the show, by its number. */
 export const storedFx = (id) => show.fx.find((x) => x.id === id);
-const freeFx = (base) => { let n = 1, name = base; while (show.fx.some((x) => x.name === name)) name = `${base} ${++n}`; return name; };
 const plainFx = ({ shape, layers, drives, way }) => copy({ shape, layers: unwrap(layers), drives, way });
 /** Each place of the show with this stored FX gets its new values. */
 const refresh = (d, id, def) => { for (const x of d.stacks) for (const c of x.cues) for (const part of Object.values(c.values)) if (part["!Script"]?.of === id) Object.assign(part["!Script"], copy(def)); };
 export function storeFx(old) {
-  const name = old ? old.name : freeFx(s.fx.shape), id = old?.id ?? `f${show.next}`; change(old ? `Replace ${name}` : `Store ${name}`, (d) => { const def = { ...plainFx(s.fx), shape: name, of: id }; if (!old) { d.next++; d.fx.push({ id, name, def }); } else { d.fx.find((x) => x.id === id).def = def; refresh(d, id, def); } });
+  const name = old ? old.name : spare(s.fx.shape, show.fx), id = old?.id ?? `f${show.next}`; change(old ? `Replace ${name}` : `Store ${name}`, (d) => { const def = { ...plainFx(s.fx), shape: name, of: id }; if (!old) { d.next++; d.fx.push({ id, name, def }); } else { d.fx.find((x) => x.id === id).def = def; refresh(d, id, def); } });
   const live = fxLive(); set("fx", (x) => ({ ...x, shape: name, of: id })); if (live) giveScript(s.fx); set({ naming: old ? null : `fx ${id}`, say: old ? `${name} has new values, also in each cue that uses it` : `${name} is stored. It is in the Library now` });
 }
 export const openFx = (def, of) => { together("Open an FX", () => { const live = fxLive(); remember(""); const next = copy(unwrap(def)); set("fx", reconcile({ ...next, layers: next.layers.map((x) => ({ ...newLayer(x.script), ...x })), of }, { key: null })); set({ fxLayer: next.layers.at(-1)?.id ?? null, fxAdd: false }); if (live) giveScript(s.fx); }); };
@@ -963,7 +1003,7 @@ function garage(what) {
   const find = (maker, name) => TYPES.find((t) => t.maker === maker && t.name.includes(name));
   const rig = [["Varytec", "Hero Spot Wash 140", "Mover"], ["Stairville", "Beam Ball 100", "Ball"], ["Cameo", "Thunderwash 600 UV", "UV wash"], ["Eurolite", "LED IP PIX Strobe Frost", "Strobe"], ["Stairville", "Hz-200", "Haze"]].map(([m, n, name]) => { const t = find(m, n); return { name, type: t.key, mode: t.modes.at(-1).name }; });
   const placed = pack(rig, [], 0), wall = pack([{ name: "LED Matrix", panel: newPanel() }], placed, 512);
-  change(what, (d) => { d.name = "Garage"; for (const f of [...placed, ...wall]) { const id = d.next++; d.fixtures.push({ ...f, id, no: d.fixtures.length + 1 }); } d.outputs[0].unis = [1]; d.outputs.push({ id: "net", kind: "DDP", name: "LED controller", address: "192.168.1.50", unis: [2, 3, 4] });
+  change(what, (d) => { d.name = "Garage"; d.inputs.push({ id: `in${d.next++}`, name: proposed(PORTS[0]).name, port: PORTS[0], profile: proposed(PORTS[0]).id }); for (const f of [...placed, ...wall]) { const id = d.next++; d.fixtures.push({ ...f, id, no: d.fixtures.length + 1 }); } d.outputs[0].unis = [1]; d.outputs.push({ id: "net", kind: "DDP", name: "LED controller", address: "192.168.1.50", unis: [2, 3, 4] });
     // The real garage, from visualizer/scene.json: where each fixture is, in m.
     d.room = { width: 5, depth: 6, height: 2.6, trusses: [{ y: 2.5, z: -1.5 }] }; for (const [name, at, wide] of [["Mover", [-0.94, 2.5, -1.5]], ["Ball", [0.98, 2.5, -1.5]], ["UV wash", [-2.5, 1.96, -1.1]], ["Strobe", [2.5, 1.96, -1.1]], ["Haze", [-1.85, 0, 1.8]], ["LED Matrix", [0, 0, 2.4], [4.6, 0.4]]]) Object.assign(d.fixtures.find((f) => f.name === name), { spot: spotOf(d.room, at), ...(wide ? { wide } : {}) }); });
   fillPage(what); change(what, (d) => { d.songs = exampleOf(d.stacks); });

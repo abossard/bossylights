@@ -20,8 +20,8 @@ export const View = (p) => { const reading = children(() => p.reading); return (
 
 /** Makes an element a thing for the keys, see keys.js. `now`: it is selected. `pick(e)`: an arrow came to it. `press(e)`: Enter on it, when that is not the Enter of the actions. */
 export const item = (now, pick, press) => ({ tabindex: -1, "data-item": now ? "now" : "", "on:frame": (e) => pick?.(e.detail), "on:press": (e) => { if (press) { e.preventDefault(); press(e.detail); } } });
-/** Scrolls only this box until the element is in view. scrollIntoView also moves each box around it, for example the list of all widgets. */
-export function bring(box, el) { if (!box || !el) return; const a = box.getBoundingClientRect(), b = el.getBoundingClientRect(), way = (from, to, low, high) => (low < from ? low - from : high > to ? Math.min(high - to, low - from) : 0); box.scrollTop += way(a.top, a.bottom, b.top, b.bottom); box.scrollLeft += way(a.left, a.right, b.left, b.right); }
+/** Scrolls only this box until the element is in view, below a heading that stays at the top (scroll-padding-top). scrollIntoView also moves each box around it, for example the list of all widgets. */
+export function bring(box, el) { if (!box || !el) return; const a = box.getBoundingClientRect(), b = el.getBoundingClientRect(), head = parseFloat(getComputedStyle(box).scrollPaddingTop) || 0, way = (from, to, low, high) => (low < from ? low - from : high > to ? Math.min(high - to, low - from) : 0); box.scrollTop += way(a.top + head, a.bottom, b.top, b.bottom); box.scrollLeft += way(a.left, a.right, b.left, b.right); }
 /** A name that gets shorter in front of its number: Intimidator Sp… 7. So he knows which one it is. */
 export const Name = (p) => { const cut = () => p.of.match(/^(.*\S)(\s+\d+)$/) ?? [p.of, p.of, ""]; return <span class="b-name-cut" title={p.of}><span>{cut()[1]}</span><span>{cut()[2]}</span></span>; };
 

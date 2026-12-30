@@ -13,9 +13,9 @@ const around = (e) => e.parentElement?.closest("[data-item]"), last = new Map();
 const zones = () => [...document.querySelectorAll(ZONES)].filter((z) => things(z).length).sort((a, b) => { const rank = (z) => (z.matches(".b-menu") ? 0 : z.matches(".t-bar") ? 1 : z.closest("footer") ? 3 : 2); return rank(a) - rank(b) || box(a).left - box(b).left || box(a).top - box(b).top; });
 /** Where he is in a widget: the selected thing, else the one that had the frame last, else the first one. */
 const at = (zone) => { const all = things(zone); return all.find((e) => e.dataset.item === "now") ?? all.find((e) => e === last.get(zone)) ?? all.find((e) => e.dataset.item !== undefined) ?? all.find((e) => e.closest(".b-body")) ?? all[0]; };
-/** Gives the frame to a thing, and brings it into view. A box that stops only at the start of a line goes to the line of the thing. `e`: the arrow that brought him there, so a thing that the arrows select is selected. */
+/** Gives the frame to a thing, and brings it into view. A box that stops only at the start of a line would move it away again, so it does that only for the mouse. `e`: the arrow that brought him there, so a thing that the arrows select is selected. */
 export function frame(el, e) {
-  if (!el) return; el.focus({ preventScroll: true }); last.set(el.closest(ZONES), el); for (let b = el.parentElement; b && b !== document.body; b = b.parentElement) { const css = getComputedStyle(b); if (b.scrollHeight <= b.clientHeight + 1 || !/auto|scroll/.test(css.overflowY)) continue; const [p, q] = [box(b), box(el)]; if (css.scrollSnapType !== "none" && q.bottom > p.bottom) b.scrollTop += q.top - p.top; else bring(b, el); }
+  if (!el) return; el.focus({ preventScroll: true }); last.set(el.closest(ZONES), el); for (let b = el.parentElement; b && b !== document.body; b = b.parentElement) { const css = getComputedStyle(b); if (b.scrollHeight <= b.clientHeight + 1 || !/auto|scroll/.test(css.overflowY)) continue; if (css.scrollSnapType !== "none") { b.style.scrollSnapType = "none"; b.addEventListener("wheel", () => { b.style.scrollSnapType = ""; }, { once: true }); } bring(b, el); }
   if (e) el.dispatchEvent(new CustomEvent("frame", { detail: e }));
 }
 /** The nearest thing in this direction. */
