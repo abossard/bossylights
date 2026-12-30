@@ -37,7 +37,7 @@ const MOVER_RED: Lit = { ...MOVER_FULL, "1/8": 18, "1/16": 255 };
 const UV_FULL_MOVER_HALF: Lit = { ...REST, "1/27": 255, "1/6": 128, "1/14": 128 };
 
 /** The refusals of a size or a move in Execute (A 33). */
-const COVERS = "The button covers another control.";
+const COVERS = "Another button is on this cell. Use a free cell.";
 const PAST_EDGE = "The button goes past the edge of the page.";
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
@@ -257,7 +257,7 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // When the desk opens a show file, Page 1 shows.
 // (A 33) The options of a cue stack have the fields "Columns" and "Rows" for the size of its button, as the size of an item in the Execute window of MagicQ.
 // A new button has 1 column and 1 row. The button fills its cell and the cells to its right and below it, and a press on each of these cells hits it.
-// A filled cell is not free for Record or Move. The desk refuses a size or a move that covers another control, with "The button covers another control.",
+// A filled cell is not free for Record or Move. The desk refuses a size or a move that covers another control, with "Another button is on this cell. Use a free cell.",
 // and one that goes past column 8 or row 8, with "The button goes past the edge of the page." After a refusal the button keeps its cell and its size,
 // and the fields show its size. A move that the desk refuses also ends Move.
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.

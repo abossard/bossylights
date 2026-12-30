@@ -1,6 +1,8 @@
 // The button or the control that the operator drags over the page, and the cell under the mouse.
 import { createSignal } from "solid-js";
+import type { Engine } from "../engine";
 import type { GridCell } from "../engine-api";
+import type { Fabric } from "../fabric/store";
 import type { ExecuteControl } from "../picture";
 
 /** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the free cell under it. */
@@ -16,6 +18,8 @@ export interface Carried {
 export type Dropped = { stack: number } | { control: ExecuteControl["control"] };
 /** Another place where a thing of the Library can go, for example a phase of a song. It hears where the mouse is, and then that the drag ends. When the mouse is over it, it gives what a drop does there. */
 export interface Taker {
+  /** Its places, as in "Put Red on a phase". */
+  places: readonly string[];
   over: (event: PointerEvent) => void;
   end: () => ((what: Dropped) => void) | undefined;
   /** It also takes controls. */
@@ -24,7 +28,9 @@ export interface Taker {
   isOpen: () => boolean;
 }
 
-export function createCarried() {
+const oneOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
+
+export function createCarried(_engine: Engine, desk: Pick<Fabric, "say">) {
   const [carried, setCarried] = createSignal<Carried>();
   const takers = new Set<Taker>();
   /** The thing goes with the mouse, and each place that can take it hears where it is. */
@@ -34,7 +40,16 @@ export function createCarried() {
   };
   /** The drag ends. It gives what a drop does at the place under the mouse, when a place takes the thing. */
   const land = () => { setCarried(undefined); return [...takers].map((taker) => taker.end()).find((take) => take); };
-  return { carried, setCarried, takers, carry, land, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
+  /** The same, and at a wrong place the desk says where the thing goes. `isControl`: as in `carry`. `onPage`: it also goes on a cell of the page. */
+  const drop = ({ isControl = false, onPage = false } = {}) => {
+    const now = carried();
+    const take = land();
+    if (take || !now || now.to) return take;
+    const places = [...(onPage && document.querySelector("[data-cell]") ? ["a cell of the page"] : []), ...[...takers].filter((taker) => taker.isOpen() && (!isControl || taker.controls)).flatMap((taker) => taker.places)];
+    desk.say(places.length > 0 ? `Put ${now.name} on ${oneOf.format(places)}` : `This layout has no place for ${now.name}`);
+    return undefined;
+  };
+  return { carried, takers, carry, land, drop, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */

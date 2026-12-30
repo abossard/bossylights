@@ -167,7 +167,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
 
   // The cue stack that he drags to a phase or into the song, from the Library or from another phase.
   const [held, setHeld] = createSignal<Held>();
-  const { carried, setCarried, takers } = desk.part(createCarried);
+  const { carried, carry, drop, land, takers } = desk.part(createCarried);
   /** Where the drag is. A place where a cue stack can go has `data-drop-row` with the row of Phases, or `data-drop-time`: then `timeAt` gives the time. */
   const over = ({ clientX: x, clientY: y }: PointerEvent) => {
     const under = document.elementsFromPoint(x, y).map((each) => each.closest<HTMLElement>("[data-drop-row], [data-drop-time]")).find((each) => each);
@@ -181,18 +181,17 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     return now && ((what: Dropped) => { if ("stack" in what) dropAt(now, what.stack); });
   };
   const dropAt = (now: NonNullable<ReturnType<typeof held>>, stack: number) => { void (now.row !== undefined ? addToRow(now.row, [stack]) : addCues([stack], now.at)); };
-  const taker = { over, end, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };
+  const taker = { places: ["a phase", "the Timeline"], over, end, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
   const drag = createDrag((handle) => handle);
   /** A drag of a cue stack of a phase starts here. */
   const hold = (event: PointerEvent, stack: number, press: () => void) => {
-    const stop = (isDrop: boolean) => { setCarried(undefined); const take = end(); if (isDrop) take?.({ stack }); };
     drag.start(event, {
       onPress: press,
-      onMove: (now) => { setCarried({ name: desk.part(createShow).stackOf(stack)?.name ?? "", stack, x: now.clientX, y: now.clientY, to: undefined }); over(now); },
-      onDrop: () => stop(true),
-      onCancel: () => stop(false),
+      onMove: (now) => carry(now, { name: desk.part(createShow).stackOf(stack)?.name ?? "", stack }),
+      onDrop: () => drop()?.({ stack }),
+      onCancel: () => { land(); },
     });
   };
   /** The time at a place of the window. The Timeline that shows gives it. */

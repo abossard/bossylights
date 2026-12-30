@@ -52,7 +52,7 @@ export const WORDS = {
     const user = cues.find((each) => each.stack === stack);
     return used && user && `${user.name} refers to ${used.name}.`;
   },
-  CellTaken: "The button covers another control.",
+  CellTaken: "Another button is on this cell. Use a free cell.",
   OutsideGrid: "The button goes past the edge of the page.",
   ControlInLastColumn: "A control is in the last column. Move it first.",
   ControlInLastRow: "A control is in the last row. Move it first.",

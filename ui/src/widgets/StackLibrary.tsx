@@ -17,7 +17,7 @@ export function StackLibrary() {
   const { all, guarded, part } = useInside();
   const { add, cell, chosen, choose, runsOf, stackFor } = part(createShow);
   const library = part(createLibrary);
-  const { carry, land } = part(createCarried);
+  const { carry, drop, land } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const [text, setText] = createSignal("");
@@ -39,7 +39,7 @@ export function StackLibrary() {
     drag.start(event, {
       onMove: (now) => { last = now; carry(now, { name, stack, to: cellUnder(now) }, "control" in what); },
       onDrop: () => {
-        const [to, take] = [cellUnder(last), land()];
+        const [to, take] = [cellUnder(last), drop({ isControl: "control" in what, onPage: true })];
         if (take && "control" in what) take(what);
         else if (take) void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
         else if (to) void add(what, to);

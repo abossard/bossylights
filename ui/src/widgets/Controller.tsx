@@ -15,6 +15,7 @@ export function Controller() {
   const [over, setOver] = createSignal<Control>();
   const { takers } = part(createCarried);
   const taker: Taker = {
+    places: ["a control of the controller"],
     over: ({ clientX, clientY }) => {
       const name = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-control]")?.dataset.control;
       setOver(io.controls().find((each) => each.name === name && each.kind !== "Shift"));
