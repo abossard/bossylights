@@ -640,6 +640,12 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             Unopened::Taken { fixture: 1 },
         ),
         (
+            "the number that the operator sees of another",
+            r#""fixture":2"#,
+            r#""fixture":2,"number":1"#,
+            Unopened::Taken { fixture: 2 },
+        ),
+        (
             "a light of another",
             r#""first":2"#,
             r#""first":1"#,
@@ -1084,6 +1090,7 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
             &shown.show,
             &shown.group_masters,
             &shown.songs,
+            &shown.waiting,
         )
         .unwrap()
     };
@@ -1748,7 +1755,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     };
     let patch = empty();
     let levels = [u8::MAX; engine_core::GROUP_MASTERS];
-    let file = show_file::write_with_masters(&patch, &Show::new(), &levels, &[song]).unwrap();
+    let file = show_file::write_with_masters(&patch, &Show::new(), &levels, &[song], &Default::default()).unwrap();
     let mut show: serde_json::Value = serde_json::from_str(&file).unwrap();
     let row = show["songs"][0].as_object().unwrap();
     assert!(!row.contains_key("grids"));

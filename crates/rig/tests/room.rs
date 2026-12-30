@@ -18,6 +18,7 @@ fn patch(of: &[(&str, &str)]) -> Patch {
     let placed = (of.iter().zip(1..))
         .map(|(&(file, name), number)| Placed {
             fixture: NonZeroU16::new(number).unwrap(),
+            user_number: NonZeroU16::new(number).unwrap().into(),
             name: format!("Fixture {number}"),
             maker: "Test".into(),
             model: "Test".into(),
@@ -31,7 +32,7 @@ fn patch(of: &[(&str, &str)]) -> Patch {
             options: FixtureOptions::default(),
         })
         .collect();
-    Patch::new(Universes::new(16).unwrap(), Lights::MOST)
+    Patch::new(Universes::new(32).unwrap(), Lights::MOST)
         .restore(placed)
         .unwrap_or_else(|(_, why)| panic!("the fixtures do not fit: {why:?}"))
 }
@@ -372,7 +373,9 @@ fn the_fixtures_stay_inside_when_the_room_has_another_size() {
             at(venue, fixture, place, &patch)
         });
     let side = |side, to| RoomEdit::Side { side, to };
-    let cases: [(RoomEdit, [i32; 4], i32, Truss, [Point; 5]); 5] = [
+    // (the edit, the sides, the height, the truss and the places after it)
+    type Case = (RoomEdit, [i32; 4], i32, Truss, [Point; 5]);
+    let cases: [Case; 5] = [
         (
             RoomEdit::Width(4000),
             [-2000, 2000, -3000, 3000],
@@ -443,5 +446,180 @@ fn the_fixtures_stay_inside_when_the_room_has_another_size() {
         assert_eq!(next.trusses(), [truss], "{edit:?}");
         let places: Vec<_> = next.places().map(|(_, place)| place.at).collect();
         assert_eq!(places, after, "{edit:?}");
+    }
+}
+
+const HAZER: (&str, &str) = ("Stairville-Hz-200-DMX.qxf", "Default");
+
+/// A room of 8 x 6 x 4 m: heads on the trusses, lamps in rows on the floor from the back, the panel
+/// in the middle of the back wall, and the hazer at the front. The panel is 1 m x 125 mm.
+#[test]
+fn place_all_puts_each_kind_of_fixture_where_it_belongs() {
+    let (bar, back) = (truss(1, 3400, -1000), truss(2, 3400, 500));
+    let hangs = |x, truss: Truss| ([x, truss.height, truss.z], [0, 0, 1800]);
+    let lamp = |x, z| ([x, 0, z], [300, 0, 0]);
+    // (the case, the trusses, the fixtures, those that have a place, the place of each other one)
+    type Case = (
+        &'static str,
+        Vec<Truss>,
+        Vec<(&'static str, &'static str)>,
+        Vec<(u16, Point)>,
+        Vec<(Point, Point)>,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "one of each",
+            vec![bar],
+            vec![MOVER, MOVER, PAR, PANEL, HAZER],
+            vec![],
+            vec![
+                hangs(-1400, bar),
+                hangs(1400, bar),
+                lamp(0, -2500),
+                // 55% of 4 m is the middle of the panel
+                ([0, 2138, -3000], [0, 0, 0]),
+                ([-3600, 0, 1650], [0, 0, 0]),
+            ],
+        ),
+        (
+            "no truss: the heads are in the first rows of the floor",
+            vec![],
+            vec![MOVER, MOVER, PAR],
+            vec![],
+            vec![
+                ([-1400, 0, -2500], [0, 0, 0]),
+                ([1400, 0, -2500], [0, 0, 0]),
+                lamp(0, -2500),
+            ],
+        ),
+        (
+            "a head is there already",
+            vec![bar],
+            vec![MOVER, MOVER],
+            vec![(1, [0, 3400, -1000])],
+            vec![hangs(250, bar)],
+        ),
+        (
+            // 17 heads fit on the first truss, 400 mm apart
+            "2 trusses",
+            vec![bar, back],
+            vec![MOVER; 18],
+            vec![],
+            (0..17)
+                .map(|at| hangs(-3200 + at * 400, bar))
+                .chain([hangs(0, back)])
+                .collect(),
+        ),
+    ];
+    for (case, trusses, fixtures, start, after) in cases {
+        let patch = patch(&fixtures);
+        let venue = (start.iter()).fold(room(trusses, &patch), |venue, &(fixture, place)| {
+            at(venue, fixture, place, &patch)
+        });
+        let new: Vec<u16> = (1..=u16::try_from(fixtures.len()).unwrap())
+            .filter(|fixture| start.iter().all(|(placed, _)| placed != fixture))
+            .collect();
+        let venue = (venue.placed(&members(&new), PlaceAct::ByKind, &patch)).unwrap();
+        let places: BTreeMap<_, _> = venue.places().collect();
+        let is: Vec<_> = (new.iter())
+            .map(|fixture| (places[fixture].at, places[fixture].turn))
+            .collect();
+        assert_eq!(is, after, "{case}");
+    }
+}
+
+/// The fixtures 1 to 4 are lamps, and 5, 6 and 7 are panels of 1 m.
+#[test]
+fn space_evenly_gives_the_same_distance_and_panels_are_spaced_from_edge_to_edge() {
+    let patch = patch(&[PAR, PAR, PAR, PAR, PANEL, PANEL, PANEL]);
+    let floor = |x, z| [x, 0, z];
+    let wall = |x| [x, 1000, -3000];
+    // (the case, the places at the start, the fixtures, over the full surface, the places after it)
+    type Case<'a> = (
+        &'a str,
+        &'a [(u16, Point)],
+        &'a [u16],
+        bool,
+        Result<&'a [Point], Refusal>,
+    );
+    let cases: &[Case] = &[
+        (
+            "from the first to the last, each at its depth",
+            &[
+                (1, floor(2000, 100)),
+                (2, floor(-1000, 0)),
+                (3, floor(-900, 300)),
+            ],
+            &[1, 2, 3],
+            false,
+            Ok(&[floor(2000, 100), floor(-1000, 0), floor(500, 300)]),
+        ),
+        (
+            "on the left wall, along Z",
+            &[
+                (1, [-4000, 1000, 0]),
+                (2, [-4000, 1500, 100]),
+                (3, [-4000, 1000, 2000]),
+            ],
+            &[1, 2, 3],
+            false,
+            Ok(&[[-4000, 1000, 0], [-4000, 1500, 1000], [-4000, 1000, 2000]]),
+        ),
+        (
+            // 84% of 8 m
+            "all on the floor, also the one that is not selected",
+            &[
+                (1, floor(0, 0)),
+                (2, floor(500, 0)),
+                (3, floor(1000, 0)),
+                (4, wall(0)),
+            ],
+            &[1],
+            true,
+            Ok(&[floor(-3360, 0), floor(0, 0), floor(3360, 0), wall(0)]),
+        ),
+        (
+            // from -2500 to 2500, so 2 m are free for 2 gaps
+            "panels",
+            &[(5, wall(-2000)), (6, wall(-900)), (7, wall(2000))],
+            &[5, 6, 7],
+            false,
+            Ok(&[wall(-2000), wall(0), wall(2000)]),
+        ),
+        (
+            // 96% of 8 m are from -3840 to 3840
+            "2 panels over the wall",
+            &[(5, wall(0)), (6, wall(1500))],
+            &[5],
+            true,
+            Ok(&[wall(-3340), wall(3340)]),
+        ),
+        (
+            "2 lamps have only 1 distance",
+            &[(1, floor(0, 0)), (2, floor(500, 0))],
+            &[1, 2],
+            false,
+            Err(Refusal::NothingToSpace),
+        ),
+        (
+            "2 surfaces",
+            &[(1, floor(0, 0)), (2, floor(500, 0)), (3, wall(0))],
+            &[1, 2, 3],
+            false,
+            Err(Refusal::NothingToSpace),
+        ),
+    ];
+    for (case, start, fixtures, full, after) in cases {
+        let venue = (start.iter()).fold(room(vec![], &patch), |venue, &(fixture, place)| {
+            at(venue, fixture, place, &patch)
+        });
+        let act = PlaceAct::SpaceEvenly { full: *full };
+        let is = (venue.placed(&members(fixtures), act, &patch)).map(|venue| {
+            venue
+                .places()
+                .map(|(_, place)| place.at)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(is, after.map(<[Point]>::to_vec), "{case}");
     }
 }

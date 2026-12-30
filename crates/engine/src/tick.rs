@@ -162,6 +162,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Test { .. }
         | EngineCommand::Fields
         | EngineCommand::Doctor(_)
+        | EngineCommand::Shine { .. }
         | EngineCommand::Rules { .. }
         | EngineCommand::Settle { .. }
         | EngineCommand::Tap
@@ -259,6 +260,10 @@ impl Ticker {
     fn update(&mut self, command: EngineCommand) {
         if let EngineCommand::Doctor(change) = command {
             self.room.doctor.apply(change);
+            return;
+        }
+        if let EngineCommand::Shine { bright, change } = command {
+            self.room.shines.apply(bright, change);
             return;
         }
         if let EngineCommand::Attach { output, rate } = command {
@@ -1740,6 +1745,7 @@ impl Ticker {
                     out,
                     held,
                     doctor,
+                    shines,
                     plays,
                     ..
                 },
@@ -1767,7 +1773,7 @@ impl Ticker {
         light(
             plans,
             live,
-            doctor.over(held),
+            shines.over(doctor.over(held), live.state.now),
             (&mut *lanes, &mut measure),
             out,
         );

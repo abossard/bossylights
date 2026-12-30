@@ -1,3 +1,4 @@
+use crate::Values;
 use alloc::sync::Arc;
 use engine_core::{Cue as Light, CueOwn, Real, Text};
 use serde::{Deserialize, Serialize};
@@ -28,17 +29,22 @@ pub struct Cue {
     pub fade_in: Real,
     #[serde(default = "Light::first_hold")]
     pub hold: Real,
-    /// With Go it keeps its Hold for later. A new cue takes this from the last cue of its cue stack.
+    /// With Go it keeps its Hold for later. A new cue takes this from the last cue of its cue stack, and the first one
+    /// waits for Go.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(inline))]
     pub next: Next,
     /// The cue stack that it plays in place of values of its own.
     #[serde(default)]
     pub refers: Option<u16>,
-    /// Its values. The fields above have the rest of the old form of a cue, which is that of a new cue
-    /// here.
+    /// Its values in the old form, by light. The fields above have the rest of this form, which is that of a
+    /// new cue here. It is empty when the cue has `values`.
     #[serde(default)]
     pub light: Arc<Light>,
+    /// Its values, by fixture and by group.
+    #[serde(default, skip_serializing_if = "Values::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<Values>", optional))]
+    pub values: Values,
 }
 
 impl Cue {
@@ -58,12 +64,8 @@ impl Cue {
             next: Next::default(),
             refers,
             light: Arc::new(light),
+            values: Values::default(),
         }
-    }
-
-    /// The old form of the cue, for a plan and for the picture.
-    pub fn saved(&self) -> Light {
-        Light::clone(&self.light).with_own(self.own())
     }
 
     /// What it has beside its values.
@@ -74,6 +76,16 @@ impl Cue {
     /// Whether no value and no field of the light gets lost in [`Self::saved`] or in a play.
     pub(crate) fn fits(&self) -> bool {
         self.light.own() == Light::default().own()
-            && (self.refers.is_none() || self.light.is_empty())
+            && (self.light.is_empty() || self.values.is_empty())
+            && (self.refers.is_none() || self.light.is_empty() && self.values.is_empty())
+    }
+
+    /// Keeps 1 form of its values: the one that is other than in `was`.
+    pub(crate) fn follow(&mut self, was: &Self) {
+        if self.values != was.values && !self.values.is_empty() {
+            self.light = Arc::default();
+        } else if self.light != was.light {
+            self.values = Values::default();
+        }
     }
 }

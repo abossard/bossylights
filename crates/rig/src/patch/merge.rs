@@ -1,23 +1,27 @@
 //! What a step of Undo has of the patch, the patch without a step, and 2 steps as 1 ([`How`]).
 
-use super::{Entry, Group, NamedColour, NamedPositions, Patch};
+use super::{Entry, Group, NamedColour, NamedPositions, Patch, Placed, PositionHeads};
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::{size_of, size_of_val};
 use core::ops::Range;
-use engine_core::{Changed, GridCell, Member, Property, Refusal};
+use engine_core::{
+    Changed, Controls, Grid, GridCell, LightNumber, Member, Position, Property, Refusal, Rgb,
+};
 use show::{Act, Did, How, Part, trim_list};
 
 impl Entry {
     fn merge(how: How, of: [&Arc<Self>; 4]) -> Arc<Self> {
         let name = how.one(of.map(|entry| &entry.name));
+        let user_number = how.one(of.map(|entry| &entry.user_number));
         // The type, the options and the address belong together: the channels are made of them.
         let rest = of.map(|entry| {
             let name = name.clone();
             Self {
                 name,
+                user_number,
                 ..(**entry).clone()
             }
         });
@@ -105,6 +109,50 @@ impl Patch {
             String::clone,
         );
         (was != now).then_some(versions)
+    }
+
+    /// A version of a step from the show file: this patch, with nothing in it, gives the universes and the
+    /// controls. It has only what the step changed, so a member of a group can have no fixture here, and 2
+    /// fixtures can have the same channel.
+    pub fn version<'a>(
+        &self,
+        placed: impl IntoIterator<Item = Placed>,
+        groups: impl IntoIterator<Item = (&'a str, &'a [Member], Option<Grid<'a>>)>,
+        group_masters: Vec<String>,
+        palettes: impl IntoIterator<Item = (&'a str, Rgb, Controls)>,
+        positions: impl IntoIterator<Item = PositionHeads<'a>>,
+    ) -> Result<Self, Refusal> {
+        let fixtures = placed.into_iter();
+        let groups = groups.into_iter().map(|(name, members, grid)| {
+            let group = Group::list(name.into(), members.to_vec());
+            grid.map_or(Ok(group.clone()), |grid| group.arranged(grid))
+        });
+        let palettes = palettes.into_iter().map(|(name, colour, parts)| NamedColour {
+            name: name.into(),
+            colour,
+            parts,
+        });
+        let positions = positions.into_iter().map(|(name, heads, other)| {
+            let head = |(light, at): (u32, Position)| {
+                let light = LightNumber::new(light.checked_sub(1)?, self.lights)?;
+                Some((light, at))
+            };
+            NamedPositions {
+                name: name.into(),
+                heads: heads.into_iter().filter_map(head).collect(),
+                other,
+            }
+        });
+        Ok(Self {
+            fixtures: fixtures
+                .map(|new| self.placed(&[], new).map(Arc::new))
+                .collect::<Result<_, _>>()?,
+            groups: groups.collect::<Result<_, _>>()?,
+            group_masters,
+            palettes: palettes.collect(),
+            position_palettes: positions.collect(),
+            ..self.bare()
+        })
     }
 
     /// The memory of a version of a step. A fixture that is in the patch too counts only its place.

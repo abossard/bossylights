@@ -150,6 +150,7 @@ mod engine_src {
     pub mod grown;
     pub mod lane;
     pub mod life;
+    pub mod lit;
     pub mod output_wait;
     pub mod publication;
     pub mod readings;

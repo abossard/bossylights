@@ -14,7 +14,7 @@ use engine_core::{
 };
 use rig::Patch;
 use rig::choices::Choices;
-use show::{Add, Deed, Edit, Fields, Fill, Id, Is, Kind, New, Of, Ref, Source, What};
+use show::{Add, Deed, Edit, Fields, Fill, Id, Is, Kind, New, Next, Of, Ref, Source, What};
 
 use crate::Show;
 
@@ -479,7 +479,8 @@ impl Show {
             let name = free.find(|name| !names.contains(name)).unwrap_or_default();
             let mut stack = Fields::one("name", Text::cut(&name))?;
             names.push(name);
-            if cues.len() > 1 {
+            let is_chase = cues.len() > 1;
+            if is_chase {
                 stack = (stack.and("unit", TimeUnit::Beats)?).and("order", ChaseOrder::Loop)?;
             }
             edits.push(Edit::Put {
@@ -489,7 +490,11 @@ impl Show {
             let id = Id::New { new };
             for (at, (name, cue)) in cues.into_iter().enumerate() {
                 let light = Arc::new(cue);
-                let cue = Fields::one("stack", id)?.and("light", light)?;
+                let mut cue = Fields::one("stack", id)?.and("light", light)?;
+                if is_chase {
+                    // 2 beats for each cue
+                    cue = (cue.and("fade_in", 0.5)?.and("hold", 1.5)?).and("next", Next::Hold)?;
+                }
                 edits.push(Edit::Put {
                     new: new - 1 - u32::try_from(at).unwrap_or(0),
                     is: New::Cue(cue.and("name", Text::cut(&name))?),

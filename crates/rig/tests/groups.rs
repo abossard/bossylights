@@ -217,6 +217,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
                 at,
                 quantity: two,
                 into: None,
+                number: None,
             },
             Ok(&["patched 5", "fields"]),
             &["Wash: F5 F6"],

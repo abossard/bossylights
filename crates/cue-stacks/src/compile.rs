@@ -4,7 +4,7 @@
 //! stack offers the words of the cue that shows, with the words of the cue before it to
 //! fade from, and each word goes to the Mixer.
 
-use crate::fx::{LeafFx, place_after};
+use crate::fx::{FxDoes, LeafFx, RowFx, place_after};
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
@@ -95,6 +95,8 @@ pub(crate) struct Leaf {
     channels: Box<[CueChannels]>,
     /// The FX of the cue. The colours of an FX are in the words.
     fx: Box<[LeafFx]>,
+    /// The rows of FX of the cue: with one of them, `fx` has their layers.
+    rows: Box<[RowFx]>,
     times: Times,
     pub words: Words,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
@@ -112,18 +114,26 @@ impl Leaf {
     /// which has the Speed `speed`.
     fn new(
         cue: &Cue,
+        rows: Box<[RowFx]>,
         (number, at): (Option<u16>, usize),
         times: Times,
         speed: Speed,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
+        let (fx, words) = if rows.is_empty() {
+            let fx = LeafFx::bind(cue, (number, at), speed, patch)?;
+            (fx, patch.bind_cue(cue)?)
+        } else {
+            LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
+        };
         Ok(Self {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
             channels: cue.channels().into(),
-            fx: LeafFx::bind(cue, (number, at), speed, patch)?,
+            fx,
+            rows,
             times,
-            words: patch.bind_cue(cue)?,
+            words,
             direct: patch.bind_channels(cue)?.into(),
         })
     }
@@ -207,7 +217,7 @@ impl Leaf {
     }
 
     /// What the cue does to the channel `at`, counted from 0 over the space, on `patch`.
-    fn gives(&self, patch: &Patch, at: u32) -> Gives<'_> {
+    fn gives(&self, patch: &Patch, at: u32) -> Gives {
         let targets = patch.targets();
         let owner = targets.owner(at);
         let direct = self.direct_at(at).map(|word| (Field::Byte(at), word));
@@ -222,52 +232,69 @@ impl Leaf {
             [field].into_iter().chain(intensity).collect()
         });
         let given = |cue: Cue| patch.given(&cue, at).is_some();
+        if !self.rows.is_empty() {
+            let gives = |each: &&LeafFx| {
+                each.moves(&fields, targets) || (direct.is_none() && each.joins(&fields, targets))
+            };
+            return Gives {
+                word,
+                own: word.is_some() && given(self.cue(&[])),
+                fx: self.fx.iter().filter(gives).map(LeafFx::does).collect(),
+            };
+        }
         let mut own = word.is_some() && (self.fx.is_empty() || given(self.cue(&[])));
         // the lowest FX whose values are there where nothing is below it
         let mut lowest = None;
-        let mut fx: Vec<&LeafFx> = Vec::new();
-        for each in &self.fx {
-            if each.moves(&fields, targets) {
-                fx.push(each);
+        let mut fx: Vec<(&LeafFx, &CueFx)> = Vec::new();
+        for (leaf, each) in self.fx.iter().filter_map(|fx| Some((fx, fx.own.old()?))) {
+            if leaf.moves(&fields, targets) {
+                fx.push((leaf, each));
                 continue;
             }
             if direct.is_some() {
                 continue;
             }
-            let gives = given(Cue::default().with_fx([each.fx]));
-            let hides = if each.fx.covers() {
+            let gives = given(Cue::default().with_fx([*each]));
+            let hides = if each.covers() {
                 gives
             } else {
-                each.fx.hides_brightness()
-                    && each.joins(fields.get(..1).unwrap_or_default(), targets)
+                each.hides_brightness() && leaf.joins(fields.get(..1).unwrap_or_default(), targets)
             };
             if hides {
                 own = false;
-                fx.retain(|below| below.fx.values().is_none());
-                fx.push(each);
-            } else if each.joins(&fields, targets) {
-                fx.push(each);
+                fx.retain(|(_, below)| below.values().is_none());
+                fx.push((leaf, each));
+            } else if leaf.joins(&fields, targets) {
+                fx.push((leaf, each));
             } else if gives {
-                lowest = lowest.or(Some(each));
+                lowest = lowest.or(Some((leaf, each)));
             }
         }
-        if word.is_some() && !own && fx.iter().all(|each| each.fx.values().is_none()) {
+        if word.is_some() && !own && fx.iter().all(|(_, each)| each.values().is_none()) {
             fx.extend(lowest);
-            fx.sort_by_key(|each| each.item.at);
+            fx.sort_by_key(|(leaf, _)| leaf.item.at);
         }
         Gives {
             word,
             own,
-            fx: fx
-                .into_iter()
-                .map(|each| (each.item.at, &each.fx))
-                .collect(),
+            fx: fx.into_iter().map(|(leaf, _)| leaf.does()).collect(),
         }
     }
 
     fn matches(&self, patch: &Patch) -> bool {
-        let fx: Vec<CueFx> = self.fx.iter().map(|fx| fx.fx).collect();
+        let fx: Vec<CueFx> = self
+            .fx
+            .iter()
+            .filter_map(|fx| fx.own.old().copied())
+            .collect();
         let cue = self.cue(&fx);
+        if let Some(first) = self.fx.first().filter(|_| !self.rows.is_empty()) {
+            let FxItem { stack, cue: at, .. } = first.item;
+            let bound = LeafFx::bind_rows((&cue, &self.rows), (stack, at), first.speed, patch);
+            return bound.is_ok_and(|(fx, words)| *fx == *self.fx && words == self.words)
+                && (patch.bind_channels(&cue))
+                    .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref());
+        }
         patch.bind_cue(&cue).is_ok_and(|words| words == self.words)
             && (patch.bind_channels(&cue))
                 .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
@@ -277,14 +304,14 @@ impl Leaf {
 
 /// What a cue does to 1 channel.
 #[derive(Clone, Debug, Default)]
-pub struct Gives<'a> {
+pub struct Gives {
     /// The field that it gives a word, and this word: a channel value, or a value of a light with those
     /// of the FX of the cue. `None` when it gives the channel no value.
     pub word: Option<(Field, u16)>,
     /// Whether a value of the cue itself is there: no FX of the cue covers it.
     pub own: bool,
     /// The FX of the cue that change the channel, each with its place in the cue, from the lowest layer.
-    pub fx: Vec<(usize, &'a CueFx)>,
+    pub fx: Vec<(usize, FxDoes)>,
 }
 
 /// One turn of a cue stack with chase timing: the index of its cue, and the time from the
@@ -302,7 +329,8 @@ const RANDOM_CUES: usize = 16;
 /// (A 132), its timing (A 54) and its Time unit (CHASE-BEATS).
 #[derive(PartialEq)]
 pub(crate) struct StackSource<'a> {
-    pub(crate) cues: Vec<(u32, &'a show::Cue)>,
+    /// Each cue with its id and the old form of its values.
+    pub(crate) cues: Vec<(u32, &'a show::Cue, &'a Cue)>,
     pub(crate) order: ChaseOrder,
     pub(crate) speed: Speed,
     pub(crate) timing: StackTiming,
@@ -474,10 +502,10 @@ impl Stack {
             unit,
         } = stacks(number)?;
         path.push(number);
-        let ids = cues.iter().map(|(id, _)| *id).collect();
+        let ids = cues.iter().map(|(id, ..)| *id).collect();
         let items = Self::items(
             cues.iter()
-                .map(|(_, cue)| (&*cue.light, cue.own(), cue.next)),
+                .map(|(_, cue, light)| (*light, cue.own(), cue.next)),
             (Some(number), speed),
             stacks,
             patch,
@@ -508,7 +536,14 @@ impl Stack {
             let (.., refers_to) = own;
             let times = Times::of(own, next).at(speed);
             let item = match refers_to {
-                None => Item::Own(Leaf::new(cue.borrow(), (number, at), times, speed, patch)?),
+                None => Item::Own(Leaf::new(
+                    cue.borrow(),
+                    Box::default(),
+                    (number, at),
+                    times,
+                    speed,
+                    patch,
+                )?),
                 Some(to) if path.contains(&to) => return Err(Refusal::StackCycle),
                 Some(to) => {
                     if !shared.contains_key(&to) {
@@ -2020,7 +2055,7 @@ impl Plan {
         &self,
         (active, since): (ActiveCues, Since),
         (patch, at): (&Patch, u32),
-    ) -> Option<Gives<'_>> {
+    ) -> Option<Gives> {
         let PlanKind::Cues(cues) = &self.kind else {
             return None;
         };

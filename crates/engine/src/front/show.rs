@@ -271,6 +271,8 @@ pub struct Replacement {
     not_open: Vec<(OutputNumber, OutputKind)>,
     patch: Patch,
     show: Show,
+    /// The changes of the show that wait for the operator.
+    pub waiting: Waiting,
     commands: Vec<(EngineCommand, Brings)>,
     transfers: Vec<Transfer>,
 }
@@ -439,6 +441,7 @@ impl ShowBase {
             not_open,
             patch,
             show,
+            waiting: Waiting::new(),
             commands,
             transfers,
         })
@@ -540,6 +543,8 @@ impl Sender {
         let doctor = self.doctor.end();
         next.commands
             .extend(doctor.map(|end| (end, Brings::Nothing)));
+        let dark = self.dark().into_iter();
+        next.commands.extend(dark.map(|end| (end, Brings::Nothing)));
         let before = std::mem::replace(&mut self.lanes, next.base.lanes);
         self.push_all(next.commands, &[]).inspect_err(|_| {
             self.lanes = before;
@@ -555,11 +560,12 @@ impl Sender {
         if doctor.is_some() {
             self.doctor_ended();
         }
+        self.lit = Lit::default();
         self.released_all();
         self.commands.give_back(self.presses.len());
         self.presses.clear();
         self.steps.clear();
-        self.waiting = Arc::default();
+        self.waiting = Arc::new(next.waiting);
         self.recorded = None;
         self.project = next.project;
         self.not_open = next.not_open;

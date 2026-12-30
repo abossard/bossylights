@@ -577,20 +577,31 @@ pub async fn saved_cue(socket: &mut Socket, colour: [u8; 3]) {
 }
 
 /// Holds the next edit of the group `name` at its edit turn, with the gate and the front.
-/// While it holds them, the receiver gives the number of turns that wait behind it. The
+/// While it holds them, the receiver gives the turns that wait behind it. The
 /// sender lets it go. The group names are unique in the tests of this process.
-pub fn held_edit_turn(name: &str) -> (watch::Receiver<Option<usize>>, oneshot::Sender<()>) {
+pub fn held_edit_turn(
+    name: &str,
+) -> (
+    watch::Receiver<Option<engine_server::TurnsWaiting>>,
+    oneshot::Sender<()>,
+) {
     let (waiting, behind) = watch::channel(None);
     let (release, released) = oneshot::channel();
     engine_server::hold_edit_turn(name, waiting, released);
     (behind, release)
 }
 
-/// Waits until the held edit turn holds the front and `turns` turns wait behind it.
-pub async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
-    held.wait_for(|waiting| *waiting >= Some(turns))
-        .await
-        .unwrap();
+/// Waits until the held edit turn holds the front, and this many `presses` and `edits` wait behind it.
+pub async fn behind(
+    held: &mut watch::Receiver<Option<engine_server::TurnsWaiting>>,
+    presses: usize,
+    edits: usize,
+) {
+    held.wait_for(|waiting| {
+        waiting.is_some_and(|waiting| waiting.presses >= presses && waiting.edits >= edits)
+    })
+    .await
+    .unwrap();
 }
 
 /// Sends each of `edits` from its own connection, in this order, and gives the connections back once
@@ -611,7 +622,7 @@ pub async fn on_one_base<const N: usize>(
     let (mut held, release) = held_edit_turn(&first);
     let mut holder = connect(address).await;
     send(&mut holder, &nothing(&first)).await;
-    behind(&mut held, 0).await;
+    behind(&mut held, 0, 0).await;
     let mut sockets = Vec::new();
     for edit in edits {
         let mut socket = connect(address).await;
@@ -621,11 +632,11 @@ pub async fn on_one_base<const N: usize>(
         };
         send(&mut socket, &request).await;
         sockets.push(socket);
-        behind(&mut held, sockets.len()).await;
+        behind(&mut held, 0, sockets.len()).await;
     }
     let mut end = connect(address).await;
     send(&mut end, &nothing(&last)).await;
-    behind(&mut held, N + 1).await;
+    behind(&mut held, 0, N + 1).await;
     release.send(()).unwrap();
     // the turns come in order: the last one has its base after each of the edits
     while !engine_server::handed_to_the_pool(&last) {

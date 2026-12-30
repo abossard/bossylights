@@ -185,15 +185,15 @@ async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
     let (mut held, release_holder) = held_edit_turn("turn holder");
     let (mut b_held, release_b) = held_edit_turn("turn b");
     send(holder, &json!({"Send": {"command": group("turn holder")}})).await;
-    behind(&mut held, 0).await;
+    behind(&mut held, 0, 0).await;
     send(first, &json!({"Send": {"command": group("turn a")}})).await;
     send(second, &json!({"Send": {"command": group("turn b")}})).await;
-    behind(&mut held, 2).await;
+    behind(&mut held, 0, 2).await;
     send(presser, &json!({"Send": {"command": press(77)}})).await;
-    behind(&mut held, 3).await;
+    behind(&mut held, 1, 2).await;
 
     release_holder.send(()).unwrap();
-    behind(&mut b_held, 0).await;
+    behind(&mut b_held, 0, 0).await;
     // b holds its turn now: the press went before it
     assert_eq!(answer(presser).await, "Accepted");
     assert_eq!(next_picture(presser, &wakes).await["frame"][0][4], 77);

@@ -568,3 +568,85 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
 }
+
+/// Waits until the adapter has the bytes `wanted` in universe 1, each run from its first address, for at most
+/// 40 frames.
+async fn shows(wire: &Wire, wanted: &[(usize, &[u8])]) {
+    let now = || -> Vec<(usize, Vec<u8>)> {
+        let heard = wire.heard.lock().unwrap();
+        let last = heard.last().unwrap_or(&[0; 512]);
+        let run = |(at, run): &(usize, &[u8])| (*at, last[at - 1..at - 1 + run.len()].to_vec());
+        wanted.iter().map(run).collect()
+    };
+    let same = || now().iter().zip(wanted).all(|((_, is), (_, wanted))| is == wanted);
+    for _ in 0..40 {
+        if same() {
+            return;
+        }
+        advance(wire.address, FRAME_TIME).await;
+    }
+    panic!("{:?} and not {wanted:?}", now());
+}
+
+/// The cue stack 2, whose only cue has values for all fixtures and for the Mover. It plays while its values,
+/// the patch and the type of the Mover change. Each byte is by hand from the fixture files.
+#[tokio::test]
+async fn a_cue_with_values_for_a_group_follows_the_patch() {
+    let (mut socket, wire) = garage().await;
+    let s = &mut socket;
+    let colour = |red: u8, green: u8, blue: u8| json!({"Colour": {"red": red, "green": green, "blue": blue}});
+    let row = |on: Value, what: Value| json!({"on": [on], "what": what});
+    let mut rows = vec![
+        row(all(), json!({"Amount": {"of": "Intensity", "at": 100}})),
+        row(all(), colour(100, 0, 0)),
+        row(
+            fixture(1),
+            json!({"Position": {"Angles": {"pan": 270, "tilt": 95}}}),
+        ),
+    ];
+    let change = |edits: Value| json!({"Change": {"edits": edits}});
+    let stack = json!({"Put": {"new": 1, "is": {"Stack": {"name": "Rows"}}}});
+    let cue = json!({"stack": {"New": 1}, "values": {"rows": rows}});
+    send(s, &change(json!([stack, {"Put": {"new": 2, "is": {"Cue": cue}}}]))).await;
+    let made = answer(s).await;
+    let made = made["Made"]["made"].as_array().unwrap_or_else(|| panic!("{made}"));
+    let id = |kind: &str| made.iter().find(|of| of["kind"] == kind).unwrap()["id"].clone();
+    let (stack, cue) = (id("Stack"), id("Cue"));
+    done(s, json!({"Go": {"stack": stack}})).await;
+
+    // pan 270 of 540, tilt 95 of 190, the dimmers, the red slot of the wheel and the wash
+    let mover: [(usize, &[u8]); 5] =
+        [(1, &[128, 0, 128, 0]), (6, &[255]), (8, &[18]), (14, &[255]), (16, &[255, 0, 0, 0])];
+    let with_strobe = |strobe: &'static [u8]| [&mover[..], &[(81, strobe)]].concat();
+    shows(&wire, &with_strobe(&[255, 0, 0, 0, 0])).await;
+
+    // the cue plays and gets another value. A value of a fixture has priority over that of all
+    let set = |rows: &[Value]| {
+        change(json!([{"Set": {
+            "of": {"kind": "Cue", "id": cue}, "to": {"values": {"rows": rows}},
+        }}]))
+    };
+    rows.insert(0, row(fixture(5), colour(100, 100, 100)));
+    send(s, &set(&rows)).await;
+    assert_eq!(answer(s).await, json!({"Made": {"made": []}}));
+    shows(&wire, &with_strobe(&[0, 0, 0, 255, 255])).await;
+
+    // the fixture goes with its value, and Undo brings both back
+    done(s, json!({"Unpatch": {"fixtures": [5]}})).await;
+    shows(&wire, &with_strobe(&[0; 5])).await;
+    done(s, json!("Undo")).await;
+    shows(&wire, &with_strobe(&[0, 0, 0, 255, 255])).await;
+
+    // another type: pan 270 of 630, tilt 95 of 270, the red slot, the open shutter and the dimmer
+    done(
+        s,
+        json!({"ChangeType": {
+            "fixtures": [1], "maker": "American DJ", "model": "Focus Spot 4Z", "mode": "16 Channel",
+        }}),
+    )
+    .await;
+    shows(&wire, &[(1, &[109, 90, 11]), (6, &[47, 255])]).await;
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}

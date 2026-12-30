@@ -33,6 +33,17 @@ fn show_file(name: &str) -> PathBuf {
     path
 }
 
+/// The file of a show from before the trusses that nobody gave a room: the size of its room follows
+/// the patch.
+fn old_show_file(name: &str) -> PathBuf {
+    let path = show_file(name);
+    let show = json!({
+        "version": 2, "patch": [], "groups": [], "rules": {"other_end": "Reveal"}, "modes": {},
+    });
+    std::fs::write(&path, show.to_string()).unwrap();
+    path
+}
+
 fn saving(path: &Path) -> PathBuf {
     engine_server::show::saving(path)
 }
@@ -312,7 +323,7 @@ fn place_x(fixtures: &[u16], mm: i32) -> Value {
 /// The place of a lamp on the floor: its number, its X and Z in mm, and whether it is its own
 /// place. A lamp starts with its light 30 degrees from the vertical.
 fn lamp((fixture, x, z, own): (u16, i32, i32, bool)) -> Value {
-    json!({"fixture": fixture, "at": [x, 0, z], "turn": [300, 0, 0], "own": own, "on": "Floor"})
+    json!({"fixture": fixture, "at": [x, 0, z], "turn": [300, 0, 0], "own": own, "on": "Floor", "sort": "Lamp"})
 }
 
 /// Each event of the table of a place (VISUALIZER-ROOM): a fixture has its start place in the row
@@ -320,7 +331,7 @@ fn lamp((fixture, x, z, own): (u16, i32, i32, bool)) -> Value {
 /// change of the patch and a restart, and goes with the fixture.
 #[tokio::test]
 async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_a_start_place() {
-    let file = show_file("places");
+    let file = old_show_file("places");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     patch_once_read(&mut socket, par("PAR 1", 1)).await;
@@ -342,6 +353,11 @@ async fn a_fixture_keeps_its_own_place_and_a_new_fixture_at_the_old_address_has_
     assert!(sides[2] < 0 && 0 < sides[3], "{sides:?}");
     assert_eq!(now["room"]["haze"], 0);
     assert_eq!(now["room"]["things"], json!([]));
+    assert_eq!(
+        now["room"]["trusses"],
+        json!([]),
+        "an old show has no truss"
+    );
 
     let place = |fixtures: &[u16], mm| Some(place_x(fixtures, mm));
     let undo = || Some(json!("Undo"));
@@ -469,6 +485,10 @@ async fn a_place_of_the_programmer_goes_to_each_selected_fixture_as_one_step_of_
         command(&mut socket, par(&format!("PAR at {address}"), address)).await;
     }
     let start = picture(&mut socket).await["room"].take();
+    // A new show has the room of the mockup: a truss 3.4 m high, 2 m from the back wall.
+    let size = json!({"sides": [-4000, 4000, -3000, 3000], "height": 4000});
+    let truss = json!([{"truss": 1, "height": 3400, "z": -1000}]);
+    assert_eq!((&start["size"], &start["trusses"]), (&size, &truss));
     let act = json!({"Program": {"act": {"Place": {"To": {"axis": "X", "mm": 2000}}}}});
     let refused = answer_to(&mut socket, &act).await;
     assert!(refused.get("Refused").is_some(), "no selection: {refused}");
@@ -685,7 +705,7 @@ async fn each_act_on_the_places_of_many_fixtures_is_one_step_and_a_refused_one_c
         let wanted: Vec<_> = (all.iter().zip(places))
             .map(|(fixture, (at, turn, own))| {
                 let on = (at[1] <= 0).then_some("Floor");
-                json!({"fixture": fixture, "at": at, "turn": turn, "own": own, "on": on})
+                json!({"fixture": fixture, "at": at, "turn": turn, "own": own, "on": on, "sort": "Lamp"})
             })
             .collect();
         assert_eq!(got, wanted, "{event}");
@@ -793,9 +813,16 @@ async fn a_length_goes_to_each_selected_strip_as_one_step_and_a_restart_gives_th
         );
         let now = picture(&mut socket).await;
         assert_eq!(shown(&now), forms(lengths), "{event}");
-        for part in ["places", "size", "things"] {
+        for part in ["size", "things"] {
             assert_eq!(now["room"][part], before["room"][part], "{event}: {part}");
         }
+        // A bar that gets a form is a panel from then on, and it stays at its place.
+        let places = |picture: &Value| -> Vec<_> {
+            let places = picture["room"]["places"].as_array().expect("the places");
+            let place = |each: &Value| (each["at"].clone(), each["turn"].clone());
+            places.iter().map(place).collect()
+        };
+        assert_eq!(places(&now), places(&before), "{event}: no fixture moves");
         last = lengths;
     }
     let saved = picture(&mut socket).await["room"].take();
@@ -900,9 +927,8 @@ async fn each_act_on_the_form_of_a_strip_changes_one_setting_and_the_order_of_it
         json!({"SegmentLength": 1}),
         json!({"Length": 0}),
         json!({"Segments": 0}),
-        json!({"Segments": 16_385}),
         json!({"Rows": 0}),
-        json!({"Rows": 16_384}),
+        json!({"Rows": 65_535}),
         json!({"Width": 0}),
         json!({"Width": 100_001}),
         json!({"RowSpacing": -1}),
@@ -1215,7 +1241,7 @@ async fn as_group_gives_a_fixture_the_cell_of_its_first_member_and_needs_a_selec
 /// changes 1 setting, moves no fixture and is 1 step of Undo, and a refused one changes nothing.
 #[tokio::test]
 async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_room() {
-    let file = show_file("room-edits");
+    let file = old_show_file("room-edits");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     patch_once_read(&mut socket, par("PAR 1", 1)).await;
@@ -1830,7 +1856,7 @@ async fn a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restar
 /// so each start place of a large rig is inside the limits of a side of the room (VISUALIZER-ROOM).
 #[tokio::test]
 async fn each_start_place_of_300_fixtures_is_inside_the_room() {
-    let file = show_file("start-places");
+    let file = old_show_file("start-places");
     let (mut running, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
     for n in 0..300 {
@@ -1937,10 +1963,8 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
     let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
-    let _empty =
-        format!(r#"{{"patch":[],"groups":[],"looks":[],{rules},"modes":{{}},"outputs":[]}}"#);
     let past = format!(
-        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
+        r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":64000,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
     );
     // The cue stack Violet with the cue Drop. `change` makes 1 fault in it.
     let with_things = |change: fn(&mut Value)| {
@@ -1989,7 +2013,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
         (
             "past_the_universes",
             past,
-            json!({"Refused": {"reason": {"NoSuchUniverse": {"universes": 8}}}}),
+            json!({"Refused": {"reason": {"NoSuchUniverse": {"universes": 63_999}}}}),
         ),
         (
             "a_cue_stack_with_a_wrong_value",

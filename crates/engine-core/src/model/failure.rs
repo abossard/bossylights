@@ -88,6 +88,8 @@ pub enum Refusal {
     PastTheEnd { channels: u16 },
     /// The fixture would be on a channel of fixture `fixture`: no two fixtures share one.
     Overlaps { fixture: u16 },
+    /// Fixture `fixture` has this number: no 2 fixtures have the same one.
+    NumberInUse { fixture: u16 },
     /// The fixture's lights do not fit in the lights the engine has left.
     NoLightsLeft,
     /// No fixture is patched with that number.
@@ -224,6 +226,8 @@ pub enum Refusal {
     TooMuchHaze { most: u8 },
     /// The room has at most `most` walls and booths ([`crate::room::Room::THINGS`]).
     TooManyThings { most: u16 },
+    /// The fixtures are not on 1 surface, or they are not enough to have a distance.
+    NothingToSpace,
     /// The room has no truss of that number.
     NoSuchTruss,
     /// The room has no wall or booth of that number.

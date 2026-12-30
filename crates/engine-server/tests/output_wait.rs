@@ -833,14 +833,14 @@ async fn load_counts_a_press_from_its_arrival() {
         if let Some(holder) = holder {
             let (mut held, release) = held_edit_turn(case);
             send(holder, &edit).await;
-            behind(&mut held, 0).await;
+            behind(&mut held, 0, 0).await;
             turn = Some((held, release));
         }
         let (signal, heard) = mpsc::channel();
         engine_server::signal_arrival(client, signal);
         send(&mut desk.socket, &press).await;
         if let (Behind::Front, Some((held, _))) = (waits, &mut turn) {
-            behind(held, 1).await;
+            behind(held, 1, 0).await;
         }
         // The engine signals after it gave the time to the bytes of the press. The wait
         // blocks the thread of the API, so only another thread can take the time.

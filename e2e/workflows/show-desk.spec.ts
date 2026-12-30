@@ -135,7 +135,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await setPress("Fader");
   await afterEngine(() => buttonsOf(2), "Fader on the first button").toEqual(["2 1 Fader", "4 3 Flash"]);
 
-  // Flash plays only while he holds the button. Over the fader it gives the full level, and then the light has the level of the fader again.
+  // Flash plays only while he holds the button. Over the fader it gives the full level, and then the cue stack stops.
   const fader = board!.getByRole("slider", { name: "Cue stack 2", exact: true });
   const holdFlash = async (after: Lit, why: string) => {
     const at = await middleOf(buttonAt("Cue stack 2", "4 3"));
@@ -150,7 +150,8 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expectOutput(UV_FULL, "the fader at 100%");
   for (let step = 0; step < 5; step += 1) await fader.press("PageDown");
   await expectOutput(UV_HALF, "the fader at 50%");
-  await holdFlash(UV_HALF, "with the fader at 50%");
+  await holdFlash(REST, "with the fader at 50%");
+  await fader.press("End");
   await fader.press("Home");
   await expectOutput(REST, "the fader at 0%");
 

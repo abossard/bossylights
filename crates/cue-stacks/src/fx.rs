@@ -2,13 +2,17 @@
 //! its cue stack gives it. `engine_core::FxPlaces` counts its beats and has its part.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
+use alloc::string::ToString;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use engine_core::{
-    Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since,
-    Speed, TimeUnit,
+    Cue, CueFx, Field, FxItem, FxJoin, FxKind, FxMove, FxNow, FxScript, FxShape, LightNumber,
+    Offers, Real, Refusal, Since, Speed, Text, TimeUnit,
 };
 use fx_move::{Move, Shape};
-use rig::{Axis, Patch, Swing, Targets};
+use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
+use show::{Draws, Follows, Fx, FxRow, Layer, Ref, Stored, Which};
 
 use crate::layers::Layers;
 
@@ -21,17 +25,124 @@ const CYCLE: f64 = 4.0;
 #[derive(Debug, PartialEq, Eq)]
 pub struct LeafFx {
     pub item: FxItem,
-    pub(crate) fx: CueFx,
+    pub(crate) own: Own,
     /// The Speed of its cue stack.
-    speed: Speed,
+    pub(crate) speed: Speed,
     /// What it changes on the lights of its group.
     bound: Bound,
+}
+
+/// What an FX is in its cue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Own {
+    /// An FX of the old form of a cue.
+    Old(CueFx),
+    /// A layer of a row of FX, by the key of the row.
+    Layer(u32, Arc<Layer>),
+}
+
+impl Own {
+    /// Whether `other` is this FX, also with other settings.
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Layer(row, own), Self::Layer(of, other)) => (row, own.key) == (of, other.key),
+            _ => self == other,
+        }
+    }
+
+    pub(crate) const fn old(&self) -> Option<&CueFx> {
+        match self {
+            Self::Old(fx) => Some(fx),
+            Self::Layer(..) => None,
+        }
+    }
+}
+
+/// A row of FX with its FX.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowFx {
+    pub key: u32,
+    pub on: Vec<Ref>,
+    pub without: Vec<Ref>,
+    /// `None`: it stops the FX below it.
+    pub fx: Option<Arc<Fx>>,
+}
+
+impl RowFx {
+    fn on(&self) -> FxOn<'_> {
+        FxOn {
+            on: &self.on,
+            without: &self.without,
+            fx: self.fx.as_deref(),
+        }
+    }
+
+    /// The rows `rows`, where `stored` has the FX of the show. A row with an FX that is gone is not there.
+    pub fn all(rows: &[FxRow], stored: Stored) -> Box<[Self]> {
+        let row = |row: &FxRow| {
+            let fx = match &row.fx {
+                Which::Own(fx) => Some(Arc::new(fx.clone())),
+                Which::Stored(id) => Some(Arc::new(stored(*id)?)),
+                Which::Off => None,
+            };
+            Some(Self {
+                key: row.key,
+                on: row.on.clone(),
+                without: row.without.clone(),
+                fx,
+            })
+        };
+        rows.iter().filter_map(row).collect()
+    }
+}
+
+/// The FX of the programmer, with the words of what is under their pictures.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProgrammerFx {
+    pub words: Words,
+    pub(crate) fx: Box<[LeafFx]>,
+}
+
+impl ProgrammerFx {
+    /// The FX `rows` beside the other values of the programmer. `lit` says which lights have an intensity
+    /// there.
+    pub fn of(rows: &[RowFx], patch: &Patch, lit: impl Fn(LightNumber) -> bool) -> Self {
+        let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
+        let lights = FxLights::of(patch, &on, BTreeSet::new(), lit);
+        let words = patch.under(&lights);
+        let fx = LeafFx::of_rows(rows, lights, (None, 0), Speed::Normal);
+        Self { words, fx }
+    }
+
+    /// How many FX it has: each needs a place, and each one with a script a thread.
+    pub fn count(&self) -> usize {
+        self.fx.len()
+    }
+
+    /// The FX `item` of this as `next` has it. `None` for one that is gone.
+    pub fn after(&self, item: FxItem, next: &Self) -> Option<FxItem> {
+        let at = place_after(&self.fx, &next.fx, item.at)?;
+        Some(FxItem { at, ..item })
+    }
+}
+
+/// What an FX does, for the operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FxDoes {
+    Colour,
+    Move(FxShape),
+    Script(FxJoin),
 }
 
 /// The picture that a script draws for an FX (SCRIPT-FX).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FxDrawing {
-    pub script: FxScript,
+    /// The name of its file.
+    pub file: Text,
+    /// Its settings.
+    pub layer: Arc<Layer>,
+    /// The Speed of its cue stack.
+    pub speed: Speed,
     /// The size of the picture in cells.
     pub columns: u16,
     pub rows: u16,
@@ -46,13 +157,22 @@ impl FxDrawing {
     /// do not change it.
     pub fn draws_as(&self, other: &Self) -> bool {
         let Self {
-            script,
+            file: _,
+            layer,
+            speed,
             columns,
             rows,
             seed,
             layers: _,
         } = self;
-        (script, columns, rows, seed) == (&other.script, &other.columns, &other.rows, &other.seed)
+        (layer, speed, columns, rows, seed)
+            == (
+                &other.layer,
+                &other.speed,
+                &other.columns,
+                &other.rows,
+                &other.seed,
+            )
     }
 }
 
@@ -69,19 +189,26 @@ enum Bound {
     /// Nothing: the values of a colour are in the words of its cue.
     Still,
     /// The movement, the number of heads of the group, and each field that moves one.
-    Heads(FxMove, u16, Box<[Swing]>),
+    Heads(FxMove, u16, Arc<Box<[Swing]>>),
+    /// 1 colour, which joins the layers of its FX.
+    Colour(Arc<Layers>),
     /// The picture, which joins the layers of its cue.
     Script(Arc<FxDrawing>),
 }
 
 impl Bound {
     /// What `fx` changes, which is `item` of the plan in a cue with `layers`.
-    fn of(layers: &Arc<Layers>, item: FxItem, fx: &CueFx, patch: &Patch) -> Result<Self, Refusal> {
+    fn of(
+        layers: &Arc<Layers>,
+        item: FxItem,
+        (fx, speed): (&CueFx, Speed),
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
         Ok(match &fx.kind {
             FxKind::Colour(_) => Self::Still,
             FxKind::Move(path) => {
                 let (count, swings) = patch.bind_move(fx.group)?;
-                Self::Heads(*path, count, swings)
+                Self::Heads(*path, count, Arc::new(swings))
             }
             FxKind::Script(script) => {
                 if script.colours().iter().any(|each| each.rgb().is_none()) {
@@ -89,7 +216,9 @@ impl Bound {
                 }
                 let (columns, rows) = layers.size(item.at).ok_or(Refusal::NotACommand)?;
                 Self::Script(Arc::new(FxDrawing {
-                    script: *script,
+                    file: script.file,
+                    layer: Arc::new(layer_of(script)),
+                    speed,
                     columns,
                     rows,
                     seed: u32::try_from(item.cue * SEEDS + item.at).unwrap_or_default(),
@@ -117,12 +246,98 @@ impl LeafFx {
             };
             Ok(Self {
                 item,
-                fx: *fx,
+                own: Own::Old(*fx),
                 speed,
-                bound: Bound::of(&layers, item, fx, patch)?,
+                bound: Bound::of(&layers, item, (fx, speed), patch)?,
             })
         });
         bound.collect()
+    }
+
+    /// The FX `rows` of `cue`, and its words with what is under their pictures. `of` and `speed` are those
+    /// of the cue.
+    pub(crate) fn bind_rows(
+        (cue, rows): (&Cue, &[RowFx]),
+        of: (Option<u16>, usize),
+        speed: Speed,
+        patch: &Patch,
+    ) -> Result<(Box<[Self]>, Words), Refusal> {
+        let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
+        let (lights, words) = patch.bind_fx(cue, &on)?;
+        Ok((Self::of_rows(rows, lights, of, speed), words))
+    }
+
+    /// Its place in the cue, and what it does.
+    pub(crate) fn does(&self) -> (usize, FxDoes) {
+        let does = match (&self.own, &self.bound) {
+            (_, Bound::Heads(path, ..)) => FxDoes::Move(path.shape),
+            (Own::Layer(_, layer), Bound::Script(_)) => FxDoes::Script(layer.join),
+            (
+                Own::Old(CueFx {
+                    kind: FxKind::Script(script),
+                    ..
+                }),
+                _,
+            ) => FxDoes::Script(script.join),
+            _ => FxDoes::Colour,
+        };
+        (self.item.at, does)
+    }
+
+    /// The FX `rows` on `lights`: 1 for each layer, in their order.
+    fn of_rows(
+        rows: &[RowFx],
+        lights: FxLights,
+        (stack, cue): (Option<u16>, usize),
+        speed: Speed,
+    ) -> Box<[Self]> {
+        let all = rows
+            .iter()
+            .filter_map(|row| Some((row.key, &**row.fx.as_ref()?)));
+        let all: Vec<(u32, &Fx)> = all.collect();
+        let paints: Vec<_> = lights.paints.into_iter().flatten().collect();
+        let mut moving = Vec::new();
+        let cells = all.iter().zip(paints).map(|((_, fx), paint)| {
+            moving.push((paint.swings, paint.heads));
+            (*fx, paint.cells)
+        });
+        let layers = Arc::new(Layers::of(cells, lights.lights));
+        let each = all
+            .iter()
+            .zip(moving)
+            .flat_map(|((key, fx), (swings, heads))| {
+                let swings = Arc::new(swings);
+                fx.layers
+                    .iter()
+                    .map(move |layer| (*key, layer, Arc::clone(&swings), heads))
+            });
+        each.enumerate()
+            .map(|(at, (key, layer, swings, heads))| {
+                let bound = match &layer.draws {
+                    Draws::Move(path) if layer.on => Bound::Heads(*path, heads, swings),
+                    Draws::Script(file) if layer.on => {
+                        let (columns, rows) = layers.size(at).unwrap_or_default();
+                        Bound::Script(Arc::new(FxDrawing {
+                            file: Text::cut(file),
+                            layer: Arc::new(layer.clone()),
+                            speed,
+                            columns,
+                            rows,
+                            seed: key.wrapping_mul(31).wrapping_add(layer.key),
+                            layers: Arc::clone(&layers),
+                        }))
+                    }
+                    Draws::Colour => Bound::Colour(Arc::clone(&layers)),
+                    Draws::Move(_) | Draws::Script(_) => Bound::Still,
+                };
+                Self {
+                    item: FxItem { stack, cue, at },
+                    own: Own::Layer(key, Arc::new(layer.clone())),
+                    speed,
+                    bound,
+                }
+            })
+            .collect()
     }
 
     /// Whether `all`, the FX of `cue`, still do the same to the same lights on `patch`.
@@ -137,6 +352,15 @@ impl LeafFx {
     pub fn drawing(&self) -> Option<&Arc<FxDrawing>> {
         match &self.bound {
             Bound::Script(drawing) => Some(drawing),
+            Bound::Still | Bound::Colour(_) | Bound::Heads(..) => None,
+        }
+    }
+
+    /// The layers that it joins. `None` for a movement, and for 1 colour in the old form of a cue.
+    pub(crate) fn layers(&self) -> Option<&Layers> {
+        match &self.bound {
+            Bound::Script(drawing) => Some(&drawing.layers),
+            Bound::Colour(layers) => Some(layers),
             Bound::Still | Bound::Heads(..) => None,
         }
     }
@@ -153,8 +377,8 @@ impl LeafFx {
 
     /// Whether its picture is a layer that one of `fields` shows. A layer that another one hides is none.
     pub(crate) fn joins(&self, fields: &[Field], targets: Targets<'_>) -> bool {
-        self.drawing()
-            .is_some_and(|drawing| drawing.layers.shows(self.item.at, fields, targets))
+        self.layers()
+            .is_some_and(|layers| layers.shows(self.item.at, fields, targets))
     }
 
     /// What it counts when it starts now, `moving` after the start of its play.
@@ -169,7 +393,20 @@ impl LeafFx {
             Speed::Normal => 1.0,
             Speed::Double => 2.0,
         };
-        f64::from(self.fx.speed.get()) / 100.0 * stack
+        let own = match &self.own {
+            Own::Old(fx) => f64::from(fx.speed.get()) / 100.0,
+            Own::Layer(_, layer) if layer.back => -layer.speed.units(),
+            Own::Layer(_, layer) => layer.speed.units(),
+        };
+        own * stack
+    }
+
+    /// The part of its size that it has, from 0 to 1.
+    fn size(&self) -> f64 {
+        match &self.own {
+            Own::Old(fx) => f64::from(fx.size.get()) / 100.0,
+            Own::Layer(_, layer) => layer.level.units() / 100.0,
+        }
     }
 
     /// Adds its movement, as it is `now`, to the values below it in `offers`, for the play with the
@@ -185,14 +422,14 @@ impl LeafFx {
     ) {
         let part = now.part * stays;
         match &self.bound {
-            Bound::Still | Bound::Script(_) => {}
+            Bound::Still | Bound::Colour(_) | Bound::Script(_) => {}
             Bound::Heads(path, count, swings) => {
                 let level = f64::from(level) / f64::from(u8::MAX);
-                let size = f64::from(self.fx.size.get()) / 100.0 * part * level;
+                let size = self.size() * part * level;
                 let path = path_of(path);
                 // the fields of a head come one after the other
                 let mut last = None;
-                for swing in swings {
+                for swing in swings.iter() {
                     let by = match last {
                         Some((head, by)) if head == swing.head => by,
                         _ => path.offset(now.count / CYCLE, swing.head, *count),
@@ -217,7 +454,7 @@ impl LeafFx {
 /// FX that moved is at the place of its equal, and an FX that only got other settings keeps its
 /// place. `None` for an FX that is gone. Allocates nothing.
 pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<usize> {
-    let same = |(now, next): &(&LeafFx, &LeafFx)| now.fx == next.fx;
+    let same = |(now, next): &(&LeafFx, &LeafFx)| now.own.is(&next.own);
     let start = now.iter().zip(next).take_while(same).count();
     let rest = |all: &'_ [LeafFx]| all.len() - start;
     let end = (now.iter().rev().zip(next.iter().rev()))
@@ -229,14 +466,34 @@ pub(crate) fn place_after(now: &[LeafFx], next: &[LeafFx], at: usize) -> Option<
     } else if at + end >= now.len() {
         (next.len() + at).checked_sub(now.len())
     } else {
-        let fx = &now.get(at)?.fx;
+        let own = &now.get(at)?.own;
         let changed = |all: &'_ [LeafFx]| start..all.len() - end;
-        let equal = |all: &'_ [LeafFx], place: &usize| all.get(*place).is_some_and(|e| e.fx == *fx);
+        let equal =
+            |all: &'_ [LeafFx], place: &usize| all.get(*place).is_some_and(|e| e.own.is(own));
         // the first one of 2 equal FX stays the first one
         let before = (start..at).filter(|place| equal(now, place)).count();
         let mut places = changed(next).filter(|place| equal(next, place));
         let moved = places.nth(before);
-        moved.or_else(|| (now.len() == next.len()).then_some(at))
+        // a layer that is gone is gone, and only an FX of the old form can have other settings here
+        let has_other_settings = own.old().is_some() && now.len() == next.len();
+        moved.or_else(|| has_other_settings.then_some(at))
+    }
+}
+
+/// The settings of `script` as those of a layer. Its colours, its level and its join are for the lights, and
+/// the FX has them.
+fn layer_of(script: &FxScript) -> Layer {
+    let text = |(name, value): (&str, &str)| (name.to_string(), value.to_string());
+    Layer {
+        draws: Draws::Script(script.file.as_str().to_string()),
+        settings: script.settings.iter().map(text).collect(),
+        colours: script.colours().to_vec(),
+        speed: Real::default(),
+        follows: Follows::Steps,
+        turn: script.turn,
+        mirror: script.mirror,
+        on_beat: script.on_beat,
+        ..Layer::default()
     }
 }
 

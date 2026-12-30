@@ -31,9 +31,6 @@ pub enum Follows {
     Tempo,
     /// The tempo changes nothing.
     Seconds,
-    /// Only the steps go with the tempo and the speed. The time of the script is the time of the engine:
-    /// an FX of a show from before the layers.
-    Steps,
 }
 
 /// The frame of the desk.
@@ -68,19 +65,18 @@ impl Pace {
         let (before, own) = self.last.unwrap_or((desk.seconds, desk.seconds));
         let passed = (desk.seconds - before).max(0.0);
         let tempo = desk.bpm / TEMPO;
-        let (time, steps) = match follows {
-            Follows::Tempo => (speed * tempo, speed * tempo),
-            Follows::Seconds => (speed, speed),
-            Follows::Steps => (1.0, speed * tempo),
+        let rate = match follows {
+            Follows::Tempo => speed * tempo,
+            Follows::Seconds => speed,
         };
-        let own = own + passed * time;
+        let own = own + passed * rate;
         self.last = Some((desk.seconds, own));
-        self.count += passed * steps * TEMPO / 60.0;
+        self.count += passed * rate * TEMPO / 60.0;
         Own {
             seconds: own,
             count: self.count,
             beat: match follows {
-                Follows::Tempo | Follows::Steps => desk.beat * speed,
+                Follows::Tempo => desk.beat * speed,
                 Follows::Seconds => self.count,
             },
         }

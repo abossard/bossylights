@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LitNow, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 /** What a client stored in the show for its own use. */
@@ -159,6 +159,7 @@ export interface Picture {
   locked: boolean;
   /** Whether Undo has a change to take back (UNDO). */
   steps: Steps;
+  lit: LitNow;
   /** The cue stack that the last Record made, until the programmer holds a value again (RECORD-RESULT). */
   recorded: number | null;
   /** The priority level of each saved cue stack. */
@@ -397,6 +398,7 @@ const EXECUTE = {
   pages: isPages,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
   steps: isSteps,
+  lit: (lit) => typeof lit === "object" && lit !== null && "find" in lit && "highlight" in lit && [lit.find, lit.highlight].every((each) => Array.isArray(each) && each.every(number16)),
   priorities: isPriorities,
   fade_outs: isFadeOuts,
   solo_groups: isSoloGroups,
@@ -967,6 +969,7 @@ const blank = (library: Library): Picture => ({
   pages: [[8, 8, 1]],
   locked: false,
   steps: { undo: null, redo: null, live: false },
+  lit: { find: [], highlight: [] },
   recorded: null,
   priorities: [],
   fade_outs: [],
@@ -1272,8 +1275,12 @@ export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
   if (channels.length === 0) return universes;
   const next = universes.map((levels) => [...levels]);
   for (const { universe, address, value } of channels) {
-    const levels = next[universe - 1];
-    if (levels !== undefined && address >= 1 && address <= levels.length) levels[address - 1] = value;
+    if (universe < 1 || address < 1 || address > 512) continue;
+    // a universe that nothing used before has an empty list, or none
+    while (next.length < universe) next.push([]);
+    const levels = next[universe - 1]!;
+    while (levels.length < 512) levels.push(0);
+    levels[address - 1] = value;
   }
   return next;
 }

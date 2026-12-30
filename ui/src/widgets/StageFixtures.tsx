@@ -14,9 +14,9 @@ const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixture
 export function StageFixtures() {
   const { all, groups, hold, light, offer, part, reach, say, select, selected } = useFabric();
   const stage = part(createStage);
-  const { bodies, lights } = light();
+  const { lights } = light();
   /** The fixtures of All: a hazer gives no light. */
-  const everyLight = createMemo(() => { const hazers = new Set(bodies().filter(({ form }) => form === "Hazer").map(({ fixture }) => fixture)); return all("Fixture").flatMap(({ id }) => (hazers.has(id) ? [] : [id])); });
+  const everyLight = createMemo(() => all("Fixture").flatMap(({ id }) => (stage.placeOf(id)?.sort === "Hazer" ? [] : [id])));
   const [text, setText] = createSignal("");
   let list: HTMLDivElement | undefined;
   const found = createMemo(() => { const typed = text().trim().toLowerCase(); return all("Fixture").filter(({ id, name }) => name.toLowerCase().includes(typed) || String(id) === typed); });

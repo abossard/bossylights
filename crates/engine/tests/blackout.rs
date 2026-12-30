@@ -513,3 +513,47 @@ fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press(
         assert_eq!(health.press_missing, 0);
     }
 }
+
+/// Find blinks and Highlight does not, both over the held channels, and Blackout and the Grand Master win over
+/// them. By hand: white at full is 255 on each channel. 5 % of 65 535 is 3 276, and its high byte is 12. A round is 500 ms, bright for 300 ms.
+#[test]
+fn find_blinks_and_highlight_stays_below_blackout_and_stop_all_ends_both() {
+    use std::collections::BTreeSet;
+
+    let fixtures = |ids: &[u16]| engine_core::Fixtures::new(ids);
+    let find = |ids: &[u16]| Command::Find {
+        fixtures: fixtures(ids),
+    };
+    let highlight = |ids: &[u16]| Command::Highlight {
+        fixtures: fixtures(ids),
+    };
+    let blackout = |on| Command::Blackout { on, press: Hybrid };
+    let master = |level| Command::SetMaster { level };
+    let (mut desk, mut sender) = lit_strip();
+    let refused = sender.send(find(&[1, 9]));
+    assert!(refused.is_err(), "fixture 9 is not in the show");
+    let cases: [(&str, &[Command], &[u8]); 7] = [
+        ("Find", &[find(&[1])], &[12, 255]),
+        ("Highlight wins over Find", &[highlight(&[1])], &[255]),
+        ("Find goes on", &[highlight(&[])], &[12, 255]),
+        ("Blackout", &[blackout(true)], &[0]),
+        ("after Blackout", &[blackout(false), find(&[])], &[200]),
+        ("the Grand Master", &[highlight(&[1]), master(51)], &[51]),
+        (
+            "Stop all",
+            &[find(&[1]), master(255), Command::StopAll],
+            &[200],
+        ),
+    ];
+    for (case, commands, shown) in cases {
+        for command in commands {
+            sender.send(command.clone()).unwrap();
+        }
+        let frames: Vec<u8> = (0..60)
+            .map(|_| desk.step(&sender).dmx.first::<9>()[0])
+            .collect();
+        let seen: BTreeSet<u8> = frames.iter().skip(1).copied().collect();
+        assert_eq!(seen, shown.iter().copied().collect(), "{case}");
+    }
+    assert!(sender.lit().is_empty());
+}

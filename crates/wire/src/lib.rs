@@ -197,6 +197,14 @@ pub struct Steps {
     pub live: bool,
 }
 
+/// The fixtures that `Find` and `Highlight` light over each cue stack, by their ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LitNow {
+    pub find: Vec<u16>,
+    pub highlight: Vec<u16>,
+}
+
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -541,6 +549,16 @@ pub struct ShowCopies {
     pub failed: bool,
 }
 
+/// The levels of a universe. The list is empty for a universe that nothing uses.
+#[derive(Clone, Copy, Debug)]
+pub struct Row<'a>(pub Option<&'a Levels>);
+
+impl Serialize for Row<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.into_iter().flat_map(|levels| &levels.0))
+    }
+}
+
 /// What the engine sends back.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -659,6 +677,8 @@ pub enum Reply<'a> {
         locked: bool,
         /// What `Undo` and `Redo` do next.
         steps: Steps,
+        /// The fixtures of Find and Highlight.
+        lit: LitNow,
         /// The cue stack that the last Record made, `null` when there is none, once the programmer
         /// holds a value again and once the show does not have it (RECORD-RESULT).
         recorded: Option<u16>,
@@ -748,9 +768,12 @@ pub enum Reply<'a> {
         /// The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
-        universes: Vec<&'a Levels>,
+        /// The levels that the raw channels hold, universe by universe.
+        #[cfg_attr(feature = "ts", ts(type = "Array<Array<number>>"))]
+        universes: Vec<Row<'a>>,
         /// The bytes of the last frame, every universe: what the outputs send.
-        frame: Vec<&'a Levels>,
+        #[cfg_attr(feature = "ts", ts(type = "Array<Array<number>>"))]
+        frame: Vec<Row<'a>>,
         /// Every light that holds a part, by number.
         lights: &'a [HeldLight],
         /// Every channel that the programmer holds in Channels, as runs of held channels
@@ -831,6 +854,8 @@ pub enum Reply<'a> {
         locked: Option<bool>,
         /// What `Undo` and `Redo` do next when it changed since the last message, else `None`.
         steps: Option<Steps>,
+        /// The fixtures of Find and Highlight when they changed since the last message, else `None`.
+        lit: Option<LitNow>,
         /// The cue stack that the last Record made, or `null`, when it changed since the last
         /// message. No key when it did not.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -936,7 +961,8 @@ pub enum Reply<'a> {
         channels: &'a [ChannelLevel],
         /// The bytes of this frame, every universe: the whole frame each time, never a
         /// change (DP5.1).
-        frame: Vec<&'a Levels>,
+        #[cfg_attr(feature = "ts", ts(type = "Array<Array<number>>"))]
+        frame: Vec<Row<'a>>,
         /// Every light whose held parts changed, as it holds them now: a part let go is
         /// `None`.
         lights: &'a [HeldLight],

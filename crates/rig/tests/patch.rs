@@ -3,6 +3,7 @@
 mod common;
 
 use common::{fixture, these};
+use core::num::NonZeroU32;
 use engine_core::{
     ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, Target, Text, Universes, Value,
 };
@@ -555,6 +556,63 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             Ok((None, _)) | Err(_) => project,
         };
         assert_eq!(row(&project), after, "{command:?} after {before:?}");
+    }
+}
+
+/// The numbers that the operator sees: new fixtures come after the highest one, a copy gets the next free
+/// one after its source, and no 2 fixtures have the same one.
+#[test]
+fn no_2_fixtures_have_1_number() {
+    let library = library();
+    let empty = Patch::new(Universes::ONE, Lights::new(64).unwrap());
+    let pars = |address, number| PatchCommand::PatchMany {
+        name: text("P"),
+        maker: text("Generic"),
+        model: text("Generic RGB"),
+        mode: text("RGB"),
+        at: at(1, address),
+        quantity: 2.try_into().unwrap(),
+        into: None,
+        number: NonZeroU32::new(number),
+    };
+    let numbers = |fixtures: &[u16], first| PatchCommand::SetNumbers {
+        fixtures: these(fixtures),
+        first: NonZeroU32::new(first).unwrap(),
+    };
+    let copy = |fixtures: &[u16]| PatchCommand::CopyFixtures {
+        fixtures: these(fixtures),
+        at: at(1, 200),
+        quantity: 2.try_into().unwrap(),
+    };
+    let retype = PatchCommand::ChangeType {
+        fixtures: these(&[1]),
+        maker: text("Generic"),
+        model: text("Generic RGBW"),
+        mode: text("RGBW"),
+    };
+    // The fixture 1 is after the fixture 2 on the channels.
+    let before = [par("A", 1, 50), par("B", 1, 1), numbers(&[1, 2], 101)];
+    let cases = [
+        (pars(100, 0), Ok(vec![102, 101, 103, 104])),
+        (pars(100, 7), Ok(vec![102, 101, 7, 8])),
+        (pars(100, 100), Err(Refusal::NumberInUse { fixture: 2 })),
+        (pars(100, u32::MAX), Err(Refusal::NotACommand)),
+        (numbers(&[1], 1), Ok(vec![1, 101])),
+        (numbers(&[1, 2], 102), Ok(vec![103, 102])),
+        (numbers(&[2], 102), Err(Refusal::NumberInUse { fixture: 1 })),
+        (numbers(&[3], 5), Err(Refusal::NotPatched)),
+        (copy(&[2]), Ok(vec![102, 101, 103, 104])),
+        (retype, Ok(vec![102, 101])),
+    ];
+    let patch = before.into_iter().fold(empty, |patch, command| {
+        patch.update(command, &library).unwrap().0.unwrap()
+    });
+    for (command, numbers) in cases {
+        let done = patch.update(command.clone(), &library).map(|(new, _)| {
+            let new = new.unwrap();
+            new.fixtures().iter().map(|each| each.number).collect()
+        });
+        assert_eq!(done, numbers, "{command:?}");
     }
 }
 

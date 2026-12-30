@@ -115,6 +115,13 @@ pub enum PlaceAct {
     /// is at `at`. All others go side by side to free places, and panels do not cover each other. A
     /// fixture that comes from another kind of surface turns, so its light goes away from `on`.
     On { on: Surface, at: Option<[i32; 3]> },
+    /// Each fixture goes where its kind belongs: a moving head on a truss, a lamp on the floor, a
+    /// panel on the back wall, a long strip and a hazer on the floor at the front.
+    ByKind,
+    /// The fixtures get the same distance between them along the surface that has all of them, from
+    /// the first to the last one. Panels are spaced from edge to edge. With `full`, all fixtures of
+    /// this sort that are on the surface go over its full length.
+    SpaceEvenly { full: bool },
     /// The fixtures of the selected group get the cells of its grid, and a free cell stays empty.
     AsGroup(#[cfg_attr(feature = "ts", ts(inline))] Apart),
 }
@@ -413,6 +420,9 @@ pub enum StripAct {
     Width(i32),
     /// From one row to the next, in mm. With less than the width, the rows touch.
     RowSpacing(i32),
+    /// All rows together get this height, in mm: the width of a row and the way to the next one
+    /// change by the same part.
+    Height(i32),
     /// Where the first segment is.
     Start(#[cfg_attr(feature = "ts", ts(inline))] StripStart),
     /// Each second row goes back.

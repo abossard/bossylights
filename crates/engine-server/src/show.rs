@@ -6,10 +6,11 @@ use crate::Api;
 use crate::copies::{Copies, holds};
 use crate::library;
 use crate::played;
-use cue_stacks::{Pass, Show};
+use cue_stacks::{Pass, Show, Waiting};
 use engine::{Opened, Opening, Sender, Unsent};
 use engine_core::{GROUP_MASTERS, Refusal, ShowFile, Unopened};
 use rig::Patch;
+use rig::room::Venue;
 use show_file::{Shown, Song};
 use std::fs::File;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
@@ -182,12 +183,16 @@ pub(crate) fn open_with_songs(
                 show,
                 group_masters,
                 songs,
+                waiting,
                 only_saved_data: _,
                 dark_lasers: _,
                 old_format,
             } = shown;
             match start(sender, patch, show, group_masters)? {
-                Ok(()) => (ShowFile::Kept, songs, old_format),
+                Ok(()) => {
+                    sender.wait_for(waiting);
+                    (ShowFile::Kept, songs, old_format)
+                }
                 Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
             }
         }
@@ -195,12 +200,14 @@ pub(crate) fn open_with_songs(
     })
 }
 
+/// A new show, with the room that the operator starts with.
 fn empty_show(empty: Patch) -> Shown {
     Shown {
         patch: empty,
-        show: Show::new(),
+        show: Show::new().with_venue(Venue::of_a_new_show()),
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),
+        waiting: Waiting::new(),
         only_saved_data: None,
         dark_lasers: Vec::new(),
         old_format: false,
@@ -321,6 +328,7 @@ pub struct Kept {
     show_id: u32,
     patch: Arc<Patch>,
     show: Arc<Show>,
+    waiting: Arc<Waiting>,
     group_masters: [u8; GROUP_MASTERS],
     /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
     songs: Arc<[Song]>,
@@ -346,6 +354,7 @@ impl Kept {
             show_id,
             patch: sender.patch(),
             show: sender.show(),
+            waiting: Arc::clone(sender.waiting()),
             group_masters: sender.group_masters(),
             songs,
             recording: None,
@@ -408,7 +417,9 @@ impl Kept {
     }
 
     fn same_edit(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.patch, &other.patch) && Arc::ptr_eq(&self.show, &other.show)
+        Arc::ptr_eq(&self.patch, &other.patch)
+            && Arc::ptr_eq(&self.show, &other.show)
+            && (Arc::ptr_eq(&self.waiting, &other.waiting) || self.waiting == other.waiting)
     }
 
     /// Whether the front's parts are the same: the Song list is not one of them.
@@ -466,6 +477,7 @@ impl Kept {
             &self.show_to_write(),
             &self.group_masters,
             &self.songs,
+            &self.waiting,
         )
     }
 }
@@ -1115,7 +1127,8 @@ impl Switch {
             }
         };
         let show = with_serials(&shown.show);
-        let show = base.prepare(shown.patch, show, shown.group_masters)?;
+        let mut show = base.prepare(shown.patch, show, shown.group_masters)?;
+        show.waiting = shown.waiting;
         if let Some(text) = text {
             write_file(target, &text, true)?;
         }

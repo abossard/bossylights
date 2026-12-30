@@ -1,0 +1,445 @@
+//! Where the FX of some values run: which light is which cell of the picture, and what each channel takes
+//! from it. A light has 1 FX, by the rule of the values: a place in a fixture has priority over the fixture, the
+//! fixture over its groups, and between equal places the later FX counts.
+
+use crate::fields::Shows;
+use crate::patch::{Entry, Swing};
+use crate::places::{Places, Rank};
+use crate::table::coarse;
+use crate::{Cells, FxLayer, LayerField, LayerLight, LayerLights, LightFields, Patch};
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec::Vec;
+use core::num::NonZeroU8;
+use engine_core::{
+    Control, ControlSet, FxWhite, Light, LightNumber, Lights, Member, Property, Rgb, Setting,
+};
+use show::{Draws, Fx, Grid, Kind, Layer, Of, Ref};
+
+/// An FX on its places.
+#[derive(Clone, Copy, Debug)]
+pub struct FxOn<'a> {
+    pub on: &'a [Ref],
+    pub without: &'a [Ref],
+    /// `None`: it stops the FX below it.
+    pub fx: Option<&'a Fx>,
+}
+
+/// The FX of some values on their lights.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct FxLights {
+    /// Each FX in its order: `None` for one with no light.
+    pub paints: Vec<Option<Paint>>,
+    /// The layers of each light. The layers of all FX count on, from 0.
+    pub lights: LayerLights,
+    /// What is under the pictures on each light, in the order of the lights.
+    pub under: Vec<(LightNumber, Light)>,
+}
+
+/// An FX on its lights.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Paint {
+    /// The number of its first layer.
+    pub first: usize,
+    pub cells: Cells,
+    /// The lights that its movements move, and how many lights it has.
+    pub swings: Box<[Swing]>,
+    pub heads: u16,
+}
+
+/// The rows and columns of a picture, and the cell of each light, an index.
+struct Board {
+    columns: u32,
+    rows: u32,
+    cells: Vec<(LightNumber, usize)>,
+}
+
+/// A fixture of an FX, or a part of 1: its lights row by row, and the light of the fixture itself, which
+/// has the cell of the first one.
+struct Tile {
+    /// With the part of each light.
+    lights: Vec<(LightNumber, Ref)>,
+    own: Option<LightNumber>,
+    columns: usize,
+}
+
+/// More lights than this are a wall, as a pixel panel is.
+const WALL: usize = 32;
+/// The file of the shape that a shutter can show.
+const STROBE: &str = "shapestrobe.js";
+/// The control of the configuration for the shutter.
+const SHUTTER: u8 = 25;
+/// The setting of the shape Strobe with its flashes in 1 beat, and the first value of it.
+const FLASHES: (&str, u8) = ("flashes", 4);
+
+impl Tile {
+    fn rows(&self) -> usize {
+        self.lights.len().div_ceil(self.columns.max(1))
+    }
+
+    fn is_wall(&self) -> bool {
+        self.lights.len() > WALL || (self.rows() > 1 && self.columns > 1)
+    }
+}
+
+impl FxLights {
+    /// The FX change no channel of `taken`. `lit` says which lights have an intensity of their own in the
+    /// values.
+    pub fn of(
+        patch: &Patch,
+        all: &[FxOn<'_>],
+        mut taken: BTreeSet<u32>,
+        lit: impl Fn(LightNumber) -> bool,
+    ) -> Self {
+        let places = Places::of(patch);
+        let boards: Vec<Option<Board>> = (all.iter())
+            .map(|place| Some(board(patch, &places, place.on, place.fx?)))
+            .collect();
+        let owners = owners(&places, all);
+        let mut bound = Self::default();
+        let mut under: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
+        let mut first = 0;
+        for (number, (place, board)) in all.iter().zip(&boards).enumerate() {
+            let (Some(fx), Some(board)) = (place.fx, board) else {
+                bound.paints.push(None);
+                continue;
+            };
+            let mut cells = Vec::new();
+            let mut white = false;
+            let mut swings = Vec::new();
+            for (head, &(light, cell)) in (0..).zip(&board.cells) {
+                let Some(fields) = patch.fields(light) else {
+                    continue;
+                };
+                if owners.get(&light.index()) != Some(&number) {
+                    continue;
+                }
+                let own: Vec<LayerField> = (fields.driven(&fx.drives))
+                    .filter(|(at, _)| taken.insert(coarse(*at)))
+                    .map(|(_, field)| field)
+                    .collect();
+                if fx.layers.iter().any(|layer| moves(layer)) {
+                    swings.extend(patch.swings_of(light, head, &mut taken));
+                }
+                if own.is_empty() {
+                    continue;
+                }
+                let flashes = flash(fx, fields);
+                let layers: Vec<FxLayer> = (first..)
+                    .zip(&fx.layers)
+                    .filter(|(_, layer)| layer.on && !moves(layer))
+                    .map(|(fx, layer)| FxLayer {
+                        fx,
+                        cell,
+                        still: flashes.is_some() && is_strobe(layer),
+                    })
+                    .collect();
+                white |= fields.has_white();
+                let place = bound.lights.push(LayerLight {
+                    light: light.index(),
+                    colour: None,
+                    intensity: 0,
+                    white: if fields.has_white() {
+                        fx.white
+                    } else {
+                        FxWhite::Rgb
+                    },
+                    colours: &layers,
+                    intensities: &[],
+                    fields: &own,
+                });
+                cells.push((place, cell));
+                let values = below(fx, fields, &own, flashes, lit(light));
+                under.insert(light.index(), (light, values));
+            }
+            bound.paints.push(Some(Paint {
+                first,
+                cells: Cells {
+                    columns: u16::try_from(board.columns).unwrap_or(u16::MAX),
+                    rows: u16::try_from(board.rows).unwrap_or(u16::MAX),
+                    white,
+                    lights: cells.into(),
+                },
+                swings: swings.into(),
+                heads: u16::try_from(board.cells.len()).unwrap_or(u16::MAX),
+            }));
+            first += fx.layers.len();
+        }
+        bound.under = under.into_values().collect();
+        bound
+    }
+}
+
+const fn moves(layer: &Layer) -> bool {
+    matches!(layer.draws, Draws::Move(_))
+}
+
+fn is_strobe(layer: &Layer) -> bool {
+    matches!(&layer.draws, Draws::Script(file) if file == STROBE)
+}
+
+/// The setting of the shutter for a layer with the shape Strobe, on a light with a shutter: it flashes
+/// faster than the DMX values change. The FX of a picture on the shutter stays as it is.
+fn flash(fx: &Fx, fields: &LightFields) -> Option<(Control, Setting)> {
+    let shutter = Control::new(SHUTTER)?;
+    let strobe = (fx.layers.iter()).find(|layer| layer.on && is_strobe(layer))?;
+    if fx.drives.contains(&Of::Control(shutter)) || !fields.has_shutter(shutter) {
+        return None;
+    }
+    let (name, usual) = FLASHES;
+    let own = strobe.settings.get(name).and_then(|own| own.parse().ok());
+    // 8 flashes in 1 beat, the most of the shape, are the fastest ones of the shutter
+    let amount = match own.unwrap_or(usual) {
+        0 | 1 => 64,
+        2 | 3 => 128,
+        4..8 => 191,
+        8.. => u8::MAX,
+    };
+    let step = NonZeroU8::MIN;
+    Some((shutter, Setting::In { step, amount }))
+}
+
+/// What a light has under the picture of `fx`, which sets `own` on it: black, and each control that the
+/// picture moves at 0 %. An FX that gives light opens a light with no intensity of its own.
+fn below(
+    fx: &Fx,
+    fields: &LightFields,
+    own: &[LayerField],
+    flashes: Option<(Control, Setting)>,
+    is_lit: bool,
+) -> Light {
+    let drives = |of: Of| fx.drives.contains(&of);
+    let mut light = Light::DARK;
+    if own
+        .iter()
+        .any(|field| matches!(field.shows, Shows::Colour(_)))
+    {
+        light.colour = Some(Rgb::BLACK);
+    }
+    let mut gives_light = light.colour.is_some();
+    for drive in &fx.drives {
+        if let Of::Control(control) = *drive
+            && fields.shows(Property::Control(control))
+        {
+            light.controls.set(control, Some(Setting::Amount(0)));
+            gives_light |= fields.is_lit_by_intensity(Property::Control(control))
+                || fields.is_a_colour(control);
+        }
+    }
+    if let Some((shutter, setting)) = flashes {
+        light.controls.set(shutter, Some(setting));
+    }
+    if drives(Of::Intensity) {
+        light.intensity = Some(0);
+    } else if gives_light && !is_lit {
+        light.intensity = Some(u16::MAX);
+    }
+    light
+}
+
+/// `values` with what is `under` a picture in place of its own. A colour is complete: it takes the place of the
+/// controls `parts` too.
+pub(crate) fn with_under(values: Light, under: &Light, parts: ControlSet) -> Light {
+    let mut light = values;
+    if under.colour.is_some() {
+        light = light.with(Property::Colour, under);
+        light.controls = light.controls.without(parts);
+    }
+    if under.intensity.is_some() {
+        light = light.with(Property::Intensity, under);
+    }
+    for control in under.controls.held().iter() {
+        light = light.with(Property::Control(control), under);
+    }
+    light
+}
+
+/// The number of the FX that each light has.
+fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usize> {
+    let mut owners: BTreeMap<u32, (Rank, usize)> = BTreeMap::new();
+    for (number, place) in all.iter().enumerate() {
+        let gone: BTreeSet<u32> = (place.without.iter())
+            .flat_map(|on| lights_of(places, *on))
+            .map(|(light, _)| light.index())
+            .collect();
+        for on in place.on {
+            let rank = places.rank(*on);
+            for (light, _) in lights_of(places, *on) {
+                let light = light.index();
+                let is_lower = |(own, _): &(Rank, usize)| *own <= rank;
+                if !gone.contains(&light) && owners.get(&light).is_none_or(is_lower) {
+                    owners.insert(light, (rank, number));
+                }
+            }
+        }
+    }
+    (owners.into_iter())
+        .map(|(light, (_, number))| (light, number))
+        .collect()
+}
+
+/// Each light of `on`, with its fixture.
+fn lights_of<'a>(places: &Places<'a>, on: Ref) -> Vec<(LightNumber, &'a Entry)> {
+    let fixtures = places.fixtures(on).unwrap_or_default();
+    (fixtures.into_iter())
+        .filter_map(|of| places.fixture(of).ok())
+        .flat_map(|(entry, lights)| {
+            (lights.into_iter()).filter_map(move |at| Some((light_at(entry, at)?, entry)))
+        })
+        .collect()
+}
+
+fn light_at(entry: &Entry, at: usize) -> Option<LightNumber> {
+    let index = entry.first.index().checked_add(u32::try_from(at).ok()?)?;
+    LightNumber::new(index, Lights::MOST)
+}
+
+/// The board of `fx` on `on`: the grid of the FX, the grid that the operator gave a group, or
+/// [`arranged`].
+fn board(patch: &Patch, places: &Places<'_>, on: &[Ref], fx: &Fx) -> Board {
+    let tiles = tiles(patch, places, on);
+    if let Some(grid) = &fx.grid {
+        return own_board(tiles, grid);
+    }
+    let group = match on {
+        [
+            Ref {
+                kind: Kind::Group,
+                id,
+                part: None,
+            },
+        ] => patch.arranged_group(*id),
+        _ => None,
+    };
+    let own = group.and_then(|group| patch.cells(group).ok());
+    let Some((cells, lights)) = own else {
+        return arranged(tiles);
+    };
+    let light = |(light, cell)| Some((LightNumber::new(light, Lights::MOST)?, cell));
+    Board {
+        columns: cells.columns.into(),
+        rows: cells.rows.into(),
+        cells: lights.into_iter().filter_map(light).collect(),
+    }
+}
+
+fn tiles(patch: &Patch, places: &Places<'_>, on: &[Ref]) -> Vec<Tile> {
+    let mut seen = BTreeSet::new();
+    let fixtures = on
+        .iter()
+        .flat_map(|on| places.fixtures(*on).unwrap_or_default());
+    fixtures
+        .filter(|of| seen.insert(*of))
+        .filter_map(|of| {
+            let (entry, lights) = places.fixture(of).ok()?;
+            let parts = places.inside(of);
+            let member = Member::Fixture {
+                fixture: entry.number,
+            };
+            let pixels = patch.pixels(member).ok()?;
+            let named = lights.iter().enumerate().filter_map(|(at, light)| {
+                Some((
+                    light_at(entry, *light)?,
+                    parts.get(at).copied().unwrap_or(of),
+                ))
+            });
+            let mut lights: Vec<_> = named.collect();
+            if of.part.is_some() {
+                return Some(Tile {
+                    lights,
+                    own: None,
+                    columns: 1,
+                });
+            }
+            let own = (pixels.own > 0 && lights.len() > 1).then(|| lights.remove(0).0);
+            Some(Tile {
+                lights,
+                own,
+                columns: pixels.columns as usize,
+            })
+        })
+        .collect()
+}
+
+/// Puts `tiles` on 1 picture. Bars of 1 length stand below each other. A wall gives its size to the picture, and
+/// the others take the cells at their place beside it. All else is 1 line.
+fn arranged(tiles: Vec<Tile>) -> Board {
+    let count = |tile: &Tile| tile.lights.len();
+    let total: usize = tiles.iter().map(count).sum();
+    let wall = (tiles.iter().enumerate())
+        .filter(|(_, tile)| tile.is_wall())
+        .max_by_key(|(at, tile)| (count(tile), usize::MAX - at));
+    let first = tiles.first().map_or(0, |tile| tile.columns);
+    let bars = first > 1 && (tiles.iter()).all(|tile| tile.columns == first && tile.rows() == 1);
+    let (columns, rows) = match wall {
+        Some((_, wall)) => (wall.columns, wall.rows()),
+        None if bars => (first, tiles.len()),
+        None => (total, 1),
+    };
+    let wall = wall.map(|(at, _)| at);
+    let in_walls: usize = tiles.iter().filter(|tile| tile.is_wall()).map(count).sum();
+    let rest = (total - in_walls).max(1);
+    let mut next = 0;
+    let mut cells = Vec::new();
+    for (number, tile) in tiles.iter().enumerate() {
+        let start = cells.len();
+        for (at, (light, _)) in tile.lights.iter().enumerate() {
+            let cell = match wall {
+                Some(own) if own == number => at,
+                Some(_) if tile.is_wall() => {
+                    let (x, y) = (at % tile.columns, at / tile.columns);
+                    let x = (2 * x + 1) * columns / (2 * tile.columns);
+                    (2 * y + 1) * rows / (2 * tile.rows()) * columns + x
+                }
+                Some(_) => {
+                    let x = (2 * next + 1) * columns / (2 * rest);
+                    next += 1;
+                    rows / 2 * columns + x.min(columns.saturating_sub(1))
+                }
+                None => {
+                    next += 1;
+                    next - 1
+                }
+            };
+            cells.push((*light, cell));
+        }
+        let cell = cells.get(start).map_or(0, |(_, cell)| *cell);
+        cells.extend(tile.own.map(|own| (own, cell)));
+    }
+    Board {
+        columns: u32::try_from(columns.max(1)).unwrap_or(u32::MAX),
+        rows: u32::try_from(rows.max(1)).unwrap_or(u32::MAX),
+        cells,
+    }
+}
+
+/// The board that the operator arranged. A light with no cell takes the next free one.
+fn own_board(tiles: Vec<Tile>, grid: &Grid) -> Board {
+    let columns = usize::from(grid.columns).max(1);
+    let own: BTreeMap<Ref, u32> = grid.cells.iter().copied().collect();
+    let mut used: BTreeSet<usize> = own.values().map(|cell| *cell as usize).collect();
+    let mut cells = Vec::new();
+    for tile in &tiles {
+        let start = cells.len();
+        for (light, of) in &tile.lights {
+            let whole = Ref { part: None, ..*of };
+            let alone = (tile.lights.len() == 1).then(|| own.get(&whole)).flatten();
+            let cell = own.get(of).or(alone).map(|cell| *cell as usize);
+            let cell = cell.unwrap_or_else(|| {
+                let free = (0..).find(|cell| !used.contains(cell)).unwrap_or(0);
+                used.insert(free);
+                free
+            });
+            cells.push((*light, cell));
+        }
+        let cell = cells.get(start).map_or(0, |(_, cell)| *cell);
+        cells.extend(tile.own.map(|own| (own, cell)));
+    }
+    let last = cells.iter().map(|(_, cell)| cell / columns + 1).max();
+    let rows = usize::from(grid.rows).max(last.unwrap_or(1)).max(1);
+    Board {
+        columns: u32::try_from(columns).unwrap_or(u32::MAX),
+        rows: u32::try_from(rows).unwrap_or(u32::MAX),
+        cells,
+    }
+}

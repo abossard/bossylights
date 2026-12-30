@@ -54,6 +54,7 @@ mod engine;
 mod front;
 mod fx_lane;
 mod grabs;
+mod lit;
 mod output_wait;
 mod preview;
 pub use output_wait::{OutputReading, OutputWaits};
@@ -98,6 +99,7 @@ pub use doctor_light::DoctorWaits;
 pub use lane::Route;
 use life::{EngineLife, LifeEvent};
 pub use life::{TickFailed, TickStatus};
+pub use lit::Lit;
 use shared::{Shared, SharedPlay};
 pub use snapshot::{ByHand, FxShown, Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]

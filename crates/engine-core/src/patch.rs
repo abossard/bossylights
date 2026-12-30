@@ -10,7 +10,7 @@
 use crate::api::List;
 use crate::{ChannelNumbers, Color, Controls, Property, Rgb, Text, Value};
 use alloc::collections::BTreeSet;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +98,7 @@ pub enum PatchCommand {
         at: ChannelNumbers,
         quantity: NonZeroU16,
         into: Option<Text>,
+        number: Option<NonZeroU32>,
     },
     PatchStrip {
         name: Text,
@@ -111,6 +112,7 @@ pub enum PatchCommand {
         at: ChannelNumbers,
         quantity: NonZeroU16,
         into: Option<Text>,
+        number: Option<NonZeroU32>,
     },
     Move {
         fixtures: Fixtures,
@@ -138,6 +140,10 @@ pub enum PatchCommand {
     Rename {
         fixtures: Fixtures,
         name: Text,
+    },
+    SetNumbers {
+        fixtures: Fixtures,
+        first: NonZeroU32,
     },
     SetOption {
         fixtures: Fixtures,
@@ -663,8 +669,10 @@ impl ChannelRun {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Patched<'a> {
-    /// Its number, from 1. Kept while it is patched.
+    /// Its id, from 1. Kept while it is patched.
     pub fixture: u16,
+    /// The number that the operator sees and sets.
+    pub number: u32,
     pub name: &'a str,
     pub maker: &'a str,
     pub model: &'a str,

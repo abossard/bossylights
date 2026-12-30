@@ -243,6 +243,21 @@ impl Show {
         order.into_iter().collect()
     }
 
+    /// The ids of the cues of each cue stack, Cue 1 first.
+    pub const fn cue_lists(&self) -> &BTreeMap<u16, Vec<u32>> {
+        &self.cues
+    }
+
+    /// A version of a step from the show file: `things`, and `cues` as [`Self::cue_lists`] gave them.
+    pub fn version(things: impl IntoIterator<Item = Thing>, cues: BTreeMap<u16, Vec<u32>>) -> Self {
+        let things = things.into_iter();
+        Self {
+            things: (things.map(|of| (Ref::new(of.is.kind(), of.id), of.is))).collect(),
+            cues,
+            next: BTreeMap::new(),
+        }
+    }
+
     /// The id of the next new thing of each kind whose last thing was removed. For each other kind it comes
     /// after the highest id. So no new thing gets the id of an old one.
     pub fn next_ids(&self) -> BTreeMap<Kind, u32> {
@@ -353,6 +368,24 @@ impl Show {
             }
         }
         Some(next)
+    }
+
+    /// This show with the values of each cue as `change` gives them. A cue with the old form stays as it is.
+    #[must_use]
+    pub fn with_values(&self, change: impl Fn(&Values) -> Values) -> Self {
+        let mut next = self.clone();
+        for is in next.things.values_mut() {
+            if let Record::Cue(cue) = &**is
+                && !cue.values.is_empty()
+            {
+                let values = change(&cue.values);
+                if values != cue.values {
+                    let cue = cue.clone();
+                    *is = Arc::new(Record::Cue(Cue { values, ..cue }));
+                }
+            }
+        }
+        next
     }
 
     /// This show, whose new things get the ids that come next in `live`.

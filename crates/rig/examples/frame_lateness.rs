@@ -92,6 +92,7 @@ fn patch(pars: u16) -> Result<(FieldPlan, Vec<Words>), String> {
         .map(|n| {
             Some(Placed {
                 fixture: NonZeroU16::new(n.checked_add(1)?)?,
+                user_number: NonZeroU16::new(n.checked_add(1)?)?.into(),
                 name: format!("PAR {n}"),
                 maker: fixture.maker.clone(),
                 model: fixture.model.clone(),

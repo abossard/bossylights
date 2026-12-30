@@ -126,6 +126,8 @@ pub enum Act {
     Channels,
     ReleaseChannels,
     ReleaseAll,
+    /// Also Highlight.
+    Find,
     Blackout,
     GrandMaster,
     GroupMaster,
@@ -159,6 +161,7 @@ impl Act {
             | EngineCommand::Settle { .. }
             | EngineCommand::Doctor(_)
             | EngineCommand::Beat(_) => return None,
+            EngineCommand::Shine { .. } => Self::Find,
             EngineCommand::Start { .. }
             | EngineCommand::ShowCues { .. }
             | EngineCommand::CountOnBeat { .. }
@@ -226,6 +229,7 @@ impl Act {
             Self::Channels => "Channels",
             Self::ReleaseChannels => "Release channels",
             Self::ReleaseAll => "Release all",
+            Self::Find => "Find, Highlight",
             Self::Blackout => "Blackout",
             Self::GrandMaster => "Grand Master",
             Self::GroupMaster => "Group master",

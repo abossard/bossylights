@@ -102,7 +102,7 @@ function createLevels(engine: Engine, desk: Fabric) {
     read: (key: string, reported: number) => { const target = targets().get(key); return target ? shownValue(targetStep(target, { picture: frame() }), reported) : reported; },
     set: async (key: string, percent: number, command: Command) => {
       const { sent } = step(key, { send: percent });
-      const why = commandError(await engine.command(command));
+      const why = commandError(await engine.command(command, engine.gesture()));
       step(key, { reply: sent, accepted: why === undefined, frame: frame() });
       desk.say(why);
     },

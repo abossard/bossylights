@@ -5,6 +5,7 @@
 //! old window keeps a layout before each change of it with `KeepLayout`, and these steps are in the same
 //! list.
 
+use super::levels::{self, Levels};
 use super::values::{self, Values};
 use super::waiting::{self, Waiting};
 use super::*;
@@ -36,6 +37,8 @@ enum Is {
     Show(Box<Versions>),
     /// Only values of the Programmer.
     Values(Values),
+    /// Only levels.
+    Levels(Levels),
     /// The layout as the desk showed it.
     Layout(StoredLayout),
 }
@@ -236,6 +239,41 @@ impl Steps {
         });
     }
 
+    /// Keeps `levels` as a step, or as a part of the last step of its client.
+    pub(super) fn keep_levels(
+        &mut self,
+        who: Hand,
+        gesture: Option<u32>,
+        levels: Levels,
+        show: &Show,
+    ) {
+        let step = |levels: Levels| Step {
+            did: levels::did(&levels, show),
+            bytes: size_of::<Step>() + size_of_val(&levels) * levels.len(),
+            is: Is::Levels(levels),
+            protected: false,
+            who,
+            gesture,
+        };
+        let open = self.undo.iter().rposition(|step| step.who == who);
+        if let Some(at) = open
+            && let Some(last) = self.undo.get_mut(at)
+            && last.gesture == gesture
+            && let Is::Levels(first) = &last.is
+            && (gesture.is_some() || first.keys().eq(levels.keys()))
+        {
+            let whole = levels::joined(first, levels);
+            self.redo.clear();
+            if whole.is_empty() {
+                self.undo.remove(at);
+            } else {
+                *last = Arc::new(step(whole));
+            }
+            return;
+        }
+        self.keep(step(levels));
+    }
+
     /// The layout as the desk showed it before a change of it.
     pub(super) fn keep_layout(&mut self, layout: StoredLayout) {
         self.keep(Step {
@@ -324,6 +362,9 @@ impl Steps {
                 ..versions.clone()
             })
         });
+        for list in [&mut self.undo, &mut self.redo] {
+            list.retain(|step| !matches!(&step.is, Is::Levels(of) if levels::is_of_stacks(of)));
+        }
     }
 
     pub(super) fn clear(&mut self) {
@@ -360,7 +401,7 @@ impl Base {
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
             Is::Show(versions) => (self.project.clone(), self.without(versions)?.into()),
-            Is::Layout(_) | Is::Values(_) => (self.project.clone(), Change::Nothing),
+            Is::Layout(_) | Is::Values(_) | Is::Levels(_) => (self.project.clone(), Change::Nothing),
         };
         Ok(Prepared {
             base: self.clone(),
@@ -443,6 +484,7 @@ impl Sender {
         match &step.is {
             Is::Layout(_) => false,
             Is::Values(values) => !self.values_back(values).is_empty(),
+            Is::Levels(levels) => self.levels_change_light(levels),
             Is::Show(versions) => self.changes_light(versions),
         }
     }
@@ -452,8 +494,7 @@ impl Sender {
     fn changes_light(&self, versions: &Versions) -> bool {
         let [before, after] = &versions.show;
         let runs = || self.plays.iter().flatten().filter(|live| live.state.runs());
-        let lit = runs().next().is_some() || !self.grabs.held_runs().is_empty();
-        if lit && (versions.patch.as_ref()).is_some_and(|[was, now]| was.gives_other_light(now)) {
+        if self.gives_light() && (versions.patch.as_ref()).is_some_and(|[was, now]| was.gives_other_light(now)) {
             return true;
         }
         // Record: the values of the Programmer give the same light again
@@ -475,6 +516,12 @@ impl Sender {
                         live.current.plan.uses(stack) && (chase || shows.contains(&Some(cue)))
                     })
             })
+    }
+
+    /// Whether a cue stack runs or the Programmer has a value.
+    pub(super) fn gives_light(&self) -> bool {
+        let mut plays = self.plays.iter().flatten();
+        plays.any(|live| live.state.runs()) || !self.grabs.held_runs().is_empty()
     }
 
     /// How many steps Undo and Redo have, and their memory in bytes.
@@ -642,6 +689,18 @@ impl Sender {
                 self.steps.went(way, &step, None);
                 return Ok(Begun::Layout(*layout));
             }
+            Is::Levels(levels) => {
+                let begun = self.take_levels_back(levels)?;
+                let turned = levels.iter().map(|(of, at)| (of.clone(), turned(*at)));
+                let back = Step {
+                    is: Is::Levels(turned.collect()),
+                    did: step.did.clone(),
+                    gesture: None,
+                    ..*step
+                };
+                self.steps.went(way, &step, Some(back));
+                return Ok(begun);
+            }
             Is::Values(values) => {
                 let back = self.values_back(values);
                 let begun = if back.kept {
@@ -778,16 +837,17 @@ impl Sender {
     /// Each cue stack that runs.
     fn played(&self) -> Vec<Played> {
         let runs = self.plays.iter().flatten().filter(|live| live.state.runs());
-        runs.filter_map(|live| {
-            Some(Played {
-                stack: live.source.stack()?,
-                level: live.level,
-                play: live.play,
-                cues: self.cues_of(live),
-                then: None,
-            })
+        runs.filter_map(|live| self.played_of(live)).collect()
+    }
+
+    pub(super) fn played_of(&self, live: &Live) -> Option<Played> {
+        Some(Played {
+            stack: live.source.stack()?,
+            level: live.level,
+            play: live.play,
+            cues: self.cues_of(live),
+            then: None,
         })
-        .collect()
     }
 
     /// Those of `played` that a change ended or took to another cue.
@@ -807,7 +867,7 @@ impl Sender {
 
     /// The cue stacks that a step ended and that can start again on `show`. One that runs now stays as
     /// it is, and so does one that would stop another one of its solo group.
-    fn to_start(&self, plays: &[Played], show: &Show) -> Vec<Again> {
+    pub(super) fn to_start(&self, plays: &[Played], show: &Show) -> Vec<Again> {
         let ended = plays.iter().filter(|of| of.then.is_none());
         ended
             .filter(|of| self.runs(of.stack).is_none())

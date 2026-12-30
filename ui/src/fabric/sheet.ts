@@ -8,7 +8,7 @@ import type { FixtureType, NewFixtures, Things } from "./things";
 
 /** The titles that other programs use for each column. */
 const TITLES = {
-  Name: "name label", Address: "address start channel", Universe: "universe uni", Maker: "maker manufacturer brand", Type: "type fixture instrument",
+  Number: "number no unit id", Name: "name label", Address: "address start channel", Universe: "universe uni", Maker: "maker manufacturer brand", Type: "type fixture instrument",
   Mode: "mode personality", Channels: "channels ch footprint", Groups: "groups group position",
 } as const;
 export type Field = keyof typeof TITLES;
@@ -68,8 +68,9 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   const at = placeIn(cell("Address"), cell("Universe"));
   if (at === undefined) return { why: cell("Address") === "" ? "There is no address in this row" : `${cell("Address")} is not an address. Type it as 3/100` };
   const name = `${cell("Maker")} ${cell("Type")}`.trim();
+  const number = Number(cell("Number"));
   const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
-    ({ at, fixtures: { kind: "Fixture", name: cell("Name") || model, isNameless: cell("Name") === "", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
+    ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, isNameless: cell("Name") === "", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
   if (isText(cell("Type"), PANEL)) {
     const panel: Panel | undefined = panelIn(cell("Mode"));
     return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "The mode of a pixel panel must have the form 80 x 4 RGBW" };

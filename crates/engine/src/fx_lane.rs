@@ -251,7 +251,7 @@ impl FxLane {
         while let Ok(picture) = self.pictures.pop() {
             if picture.start == self.start {
                 // the work of the script before this one is not the load of this one
-                if (self.script).is_some_and(|(_, file)| file == picture.drawing.script.file) {
+                if (self.script).is_some_and(|(_, file)| file == picture.drawing.file) {
                     *self.took.get_or_insert_default() += picture.took;
                     self.load.took.count(picture.took);
                 }
@@ -319,7 +319,7 @@ impl FxLane {
         drawing: &Arc<FxDrawing>,
         frame: FxFrame,
     ) {
-        let file = drawing.script.file;
+        let file = drawing.file;
         if self.serves.is_none() {
             self.give(of, file);
         }
@@ -536,7 +536,7 @@ impl FxLanes {
             // a thread that works for the file before is not the thread of the FX any more
             let own = |lane: &FxLane| {
                 lane.script.is_some_and(|(of, file)| {
-                    of == next.of && (lane.free || file == next.drawing.script.file)
+                    of == next.of && (lane.free || file == next.drawing.file)
                 })
             };
             // a script that no FX ran has its first picture
@@ -564,7 +564,7 @@ impl FxLanes {
                 continue;
             };
             lane.rank = rank;
-            lane.give(next.of, next.drawing.script.file);
+            lane.give(next.of, next.drawing.file);
             if !lane.free {
                 continue;
             }
@@ -608,7 +608,7 @@ impl Scripts for FxLanes {
         drawing: &Arc<FxDrawing>,
         frame: FxFrame,
     ) {
-        let script = Some((of, drawing.script.file));
+        let script = Some((of, drawing.file));
         let seat = self.seats.get(place).copied();
         let seat = seat.filter(|at| self.lanes.get(*at).is_some_and(|lane| lane.at_place(place)));
         if let Some(lane) = seat.and_then(|at| self.lanes.get_mut(at)) {
@@ -997,7 +997,7 @@ impl RunningFx {
     pub(crate) fn new(ask: &Ask, load: &LoadDraw) -> Self {
         Self {
             start: ask.start,
-            file: ask.drawing.script.file,
+            file: ask.drawing.file,
             script: load(&ask.drawing),
             drawn: None,
             cells: Box::default(),
@@ -1009,7 +1009,7 @@ impl RunningFx {
 
     /// Whether `ask` is for the same start of the same script.
     fn goes_on(&self, ask: &Ask) -> bool {
-        self.start == ask.start && self.file == ask.drawing.script.file
+        self.start == ask.start && self.file == ask.drawing.file
     }
 
     /// Draws the frames of `ask`, or only its last one when the running FX starts. Whether there was

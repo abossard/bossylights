@@ -42,10 +42,8 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await afterEngine(async () => (await placeOf(MOVER)).own, "the drag gives the Mover its place").toBe(true);
   await expect(nameIn("Mover")).toBeVisible();
   expect((await placeOf(BALL)).own, "the Ball has no place yet").toBe(false);
-  await list.getByRole("button", { name: "Place all", exact: true }).click();
-  await afterEngine(async () => (await roomOf()).places.every(({ own }) => own), "Place all").toBe(true);
 
-  // He adds a truss, and hangs the Mover on it. The list shows it there.
+  // He adds a truss. Place all puts each other fixture where its kind belongs: the Ball, which moves, on the truss, and the others on the floor. Then he hangs the Mover on the truss, and the list shows it there.
   await details.getByRole("button", { name: "Clear selection", exact: true }).click();
   await details.getByRole("button", { name: "Add truss", exact: true }).click();
   await fill("Height of Truss 1", "3 m");
@@ -53,6 +51,10 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   const [left, , back] = (await roomOf()).size.sides;
   const truss = { truss: 1, height: 3000, z: back + 500 };
   await afterEngine(async () => (await roomOf()).trusses, "the truss").toEqual([truss]);
+  await list.getByRole("button", { name: "Place all", exact: true }).click();
+  await afterEngine(async () => (await roomOf()).places.filter(({ fixture }) => fixture !== MOVER).map(({ fixture, on, own }) => [fixture, own, on]), "Place all").toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((id) => [id, true, id === BALL ? { Truss: 1 } : "Floor"]));
+  await option("Ball").click();
+  await details.getByRole("button", { name: "Floor", exact: true }).click();
   await option("Mover").click();
   await details.getByRole("button", { name: "Truss 1", exact: true }).click();
   await fill("From the left wall", "1 m");
@@ -85,11 +87,19 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await actionOf(page, "Space evenly").click();
   await afterEngine(async () => (await placeOf(UV)).at[0] - (await placeOf(BALL)).at[0], "the UV wash is in the middle between the Ball and the Strobe").toBe(1500);
 
+  // All lamps on the floor, also the hazer that he did not select, get the same distance over the full floor.
+  await details.getByRole("button", { name: "Space all on the floor", exact: true }).click();
+  await afterEngine(async () => {
+    const across = (await roomOf()).places.filter(({ on, sort }) => on === "Floor" && sort !== "Strip" && sort !== "Panel").map(({ at }) => at[0]).sort((one, other) => one - other);
+    return [across.length, new Set(across.slice(1).map((x, at) => Math.round((x - across[at]!) / 10))).size];
+  }, "the 4 lamps on the floor have 1 distance").toEqual([4, 1]);
+  await page.keyboard.press("Meta+z");
+
   // From above a drag goes over the floor, and the height stays. A drag beside all fixtures selects those in the frame.
   await room.getByRole("radio", { name: "Above", exact: true }).click();
   const [lamp, there] = [await placeOf(UV), await middleOf(nameIn("UV wash"))];
-  await drag(page, { x: there.x, y: there.y - 12 }, { x: there.x + 40, y: there.y - 52 });
-  await afterEngine(async () => { const { at } = await placeOf(UV); return [at[0] > lamp.at[0], at[1] === lamp.at[1], at[2] < lamp.at[2]]; }, "the drag from above moves the UV wash to the right and to the back").toEqual([true, true, true]);
+  await drag(page, { x: there.x, y: there.y - 12 }, { x: there.x + 40, y: there.y + 48 });
+  await afterEngine(async () => { const { at } = await placeOf(UV); return [at[0] > lamp.at[0], at[1] === lamp.at[1], at[2] > lamp.at[2]]; }, "the drag from above moves the UV wash to the right and to the front").toEqual([true, true, true]);
   await expect(nameIn("UV wash")).toBeVisible();
   const box = (await room.getByRole("img", { name: "3D", exact: true }).boundingBox())!;
   await drag(page, { x: box.x + 4, y: box.y + 4 }, { x: box.x + box.width - 4, y: box.y + box.height - 4 });
@@ -136,6 +146,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await page.keyboard.press("Meta+z");
   await afterEngine(async () => placeOf(MOVER), "Undo takes the truss and the Mover back").toEqual(hung);
 
+  // POINT
   // Remove from the stage takes the place away, and the fixture stays in the patch.
   await option("Mover").click();
   await actionOf(page, "Remove from the stage").click();

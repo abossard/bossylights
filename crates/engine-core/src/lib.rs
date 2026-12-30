@@ -53,7 +53,7 @@ mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
 pub use mix::{
     CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry,
-    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, Progress, Ranks, SOURCES, Side,
+    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES, Side,
     SongLevel, SongPart, SongPlace, stops, unkept, wins,
 };
 mod output;
@@ -120,7 +120,7 @@ pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutp
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -904,6 +904,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(type = "string", optional))]
         into: Option<Text>,
+        /// The number of the first one, and each other one has the next number. With none, they get
+        /// the numbers after the highest one. Refused with `NumberInUse`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "number", optional))]
+        number: Option<NonZeroU32>,
     },
     /// Add a generic strip of `pixels` pixels, each red, green, blue (and white for
     /// `Rgbw`), from `at` on: one light per pixel, no definition file. As `Patch` otherwise.
@@ -928,6 +933,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(type = "string", optional))]
         into: Option<Text>,
+        /// The number of the first one, and each other one has the next number. With none, they get
+        /// the numbers after the highest one. Refused with `NumberInUse`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "number", optional))]
+        number: Option<NonZeroU32>,
     },
     /// Give fixtures a new address. The first one, by its address of now, goes to `at`, and the
     /// others keep their distance to it. Refused with `Overlaps` when another fixture is there.
@@ -988,6 +998,14 @@ pub enum Command {
         fixtures: Fixtures,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
+    },
+    /// Give fixtures the numbers from `first` on, in the order of their addresses. Refused with
+    /// `NumberInUse` when another fixture has one of them.
+    SetNumbers {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        first: NonZeroU32,
     },
     /// Change one option of fixtures. The others stay.
     SetOption {
@@ -1645,9 +1663,21 @@ pub enum Command {
     /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
     StopStack { stack: u16 },
     /// Stop each play as `StopPlay` does, also the show of a song, and end the test of each output. PERFORM
-    /// turns off and a song that plays pauses, so its next cue gives no light. The values of the
-    /// programmer stay.
+    /// turns off and a song that plays pauses, so its next cue gives no light. Find ends too. The values of
+    /// the programmer stay.
     StopAll,
+    /// These fixtures blink in white over each cue stack, so that the operator sees where they are. They are
+    /// those of Find from now on, and with none Find ends. The Grand Master and Blackout win over it. It is
+    /// not in the show, and it is no step of Undo.
+    Find {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+    },
+    /// These fixtures are at full in white, as those of [`Command::Find`], and they do not blink.
+    Highlight {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+    },
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
@@ -1738,6 +1768,7 @@ impl Command {
             | Self::ChangePanel { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
+            | Self::SetNumbers { .. }
             | Self::SetOption { .. }
             | Self::SetGroup { .. }
             | Self::AddToGroup { .. }
@@ -1873,6 +1904,8 @@ impl Command {
             | Self::StopPlay { .. }
             | Self::StopStack { .. }
             | Self::StopAll
+            | Self::Find { .. }
+            | Self::Highlight { .. }
             | Self::ReleaseHold { .. }
             | Self::TestChannels { .. }
             | Self::EndTest { .. }
@@ -1918,6 +1951,12 @@ pub enum EngineCommand {
     /// A change of the light of Doctor: channels over the raw holds that no show and no programmer
     /// has (DOCTOR-LIGHT). The tick thread keeps them, and no state here has them.
     Doctor(RawChange),
+    /// A change of the light of Find and Highlight, as that of Doctor. A fixture of Find blinks: `bright` says
+    /// for which part of the time the channels are.
+    Shine {
+        bright: bool,
+        change: RawChange,
+    },
     /// Every raw channel, every direct hold and every play let go; the plans of
     /// the plays go back to be freed.
     ReleaseAll,
@@ -2195,7 +2234,7 @@ impl State {
                     raw.change(change);
                 }
             }
-            EngineCommand::Doctor(_) => {}
+            EngineCommand::Doctor(_) | EngineCommand::Shine { .. } => {}
             EngineCommand::ReleaseAll => {
                 raw.change(RawChange::Clear);
                 grabs.release_all();

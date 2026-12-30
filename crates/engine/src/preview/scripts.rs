@@ -288,7 +288,7 @@ impl Painters {
         };
         let mut painter = Painter {
             asks,
-            file: view.ask.drawing.script.file,
+            file: view.ask.drawing.file,
             still: view.still,
             since: self.now,
             start: view.ask.start,
@@ -436,7 +436,7 @@ impl Scripts for Painting<'_> {
         };
         // another script needs another thread, also while this one does not answer
         for painter in painters.painters.values_mut() {
-            if painter.serves == Some(key) && painter.file != drawing.script.file {
+            if painter.serves == Some(key) && painter.file != drawing.file {
                 painter.serves = None;
             }
         }

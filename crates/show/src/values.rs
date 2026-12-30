@@ -6,7 +6,7 @@ use engine_core::{Control, CueColour, CuePosition, Real, Wheel};
 use serde::{Deserialize, Serialize};
 
 /// What a value sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Of {

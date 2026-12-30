@@ -103,18 +103,21 @@ for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name
   });
 }
 
-// [channels, universes after]
+/** A universe that starts with `values`. */
+const levelsOf = (...values) => [...values, ...Array(512 - values.length).fill(0)];
+// [channels, universes after]. A universe that nothing used before has an empty list, or none.
 const merges = [
-  [[], [[1, 2]]],
-  [[{ universe: 1, address: 2, value: 7 }], [[1, 7]]],
-  [[{ universe: 2, address: 1, value: 7 }], [[1, 2]]], // no such universe here
-  [[{ universe: 1, address: 3, value: 7 }], [[1, 2]]], // no such address here
+  [[], [levelsOf(1, 2), []]],
+  [[{ universe: 1, address: 2, value: 7 }], [levelsOf(1, 7), []]],
+  [[{ universe: 2, address: 1, value: 7 }], [levelsOf(1, 2), levelsOf(7)]],
+  [[{ universe: 4, address: 1, value: 7 }], [levelsOf(1, 2), [], [], levelsOf(7)]],
+  [[{ universe: 1, address: 513, value: 7 }], [levelsOf(1, 2), []]], // no such address
 ];
 for (const [channels, expected] of merges) {
   test(`merge ${JSON.stringify(channels)}`, () => {
-    const before = [[1, 2]];
+    const before = [levelsOf(1, 2), []];
     assert.deepEqual(merge(before, channels), expected);
-    assert.deepEqual(before, [[1, 2]], "the old picture stays as it was");
+    assert.deepEqual(before, [levelsOf(1, 2), []], "the old picture stays as it was");
   });
 }
 

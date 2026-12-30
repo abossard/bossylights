@@ -2,6 +2,7 @@
 import type { Fabric } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 import { createStage, type Stage } from "../fabric/today-stage";
+import { isPanel, sameSurface } from "../stage-text";
 import { STAGE_RECORD } from "./cues-actions";
 
 const chosen = ({ selected }: Fabric) => selected("Fixture").map(({ id }) => id);
@@ -10,7 +11,11 @@ const placed = (desk: Fabric) => chosen(desk).filter(stageOf(desk).isPlaced);
 const waiting = (desk: Fabric) => chosen(desk).filter((id) => !stageOf(desk).isPlaced(id));
 
 /** Why these fixtures get no equal distances. */
-export const spacingOff = (ids: readonly number[], { isPlaced }: Stage) => (ids.filter(isPlaced).length < 3 ? "Select 3 or more fixtures that are on the stage" : undefined);
+export const spacingOff = (ids: readonly number[], { isPlaced, placeOf }: Stage) => {
+  const [first, ...others] = ids.filter(isPlaced).map((id) => placeOf(id)!);
+  const like = first?.on && others.every(({ on, sort }) => sameSurface(on, first.on) && isPanel(sort) === isPanel(first.sort));
+  return like && others.length >= (isPanel(first.sort) ? 1 : 2) ? undefined : "Select 3 or more fixtures, or 2 panels, on 1 truss, wall or floor";
+};
 
 export const STAGE_ACTIONS: readonly ActionRow[] = [
   STAGE_RECORD,

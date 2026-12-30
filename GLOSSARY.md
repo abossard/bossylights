@@ -167,6 +167,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fill the phases | The line at the top of Phases while no phase has a cue stack. This song and All songs put cue stacks of the page on each phase. The name of a cue stack can say its phase, for example Drop. When no name does, the cue stacks go round the phases in the order of the page. | none |
 | Film | The moving picture of a Script in the FX library: what it draws to an example of music. It is not the light of the show. | none |
 | Filter | The field in the heading of the DMX map that finds a part of a name, a type, a group or an address. The list shows only the fixtures that it finds, and the map shows the other ones darker. Escape empties it. | none |
+| Find | The action that makes the selected fixtures blink in white over the show, key F, so that you see where they are. In I/O it works on the fixtures of the selected universe or output. Stop all ends it, and Blackout wins over it. It is not in the show. | Find |
 | Finding | In the view Engine, a fault or a part that is not as usual, for example "DMX USB Pro: not connected". A press on it shows what came first and what came from it. Red reaches a light, orange reaches the show, and white reaches only the desk. A finding stays for 10 minutes after its end. | none |
 | First address | The address of the first of the selected fixtures, in Fixture details. When you type another one, the first fixture goes there and the others follow it with no free channel between them. | none |
 | First value | In the result of a check, the allowed number of the desk that you did not change. | none |
@@ -224,6 +225,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Held | The action of a button that you held: the cue stack was on from the press to the release. The text shows for how long, for example Held 0.50 s. | none |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
+| Highlight | The selected fixtures at full in white over the show, key H. It is as Find, but the fixtures do not blink. | Highlight |
 | Hit | The cue stacks that fire once when a phase starts. Each plays one pass, from Cue 1 to its last cue, and wins over the cue stacks of the phase. | none |
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade, in seconds. With the Time unit Beats it is in beats. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
@@ -324,6 +326,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Not steady | In the view Engine, the beats of the Tempo source are farther from the beats of the tempo than usual. FX and cue stacks with the Time unit Beats can move with them. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Nothing new comes | In the view Engine, an input that sent data sends none for longer than usual, for example VirtualDJ while its deck holds. The tempo goes on. | none |
+| Number (of a fixture) | The number that you give a fixture, and by which you select it, for example "1 to 4, 9" in Selection. It is a field before Add and in Fixture details, where First number sets the numbers of several fixtures one after the other. No 2 fixtures have the same number. | Fixture ID |
 | Number only | The text on Tap while the Tempo source is not Number. A press on Tap then has no effect. Select Number to use Tap. | none |
 | Numbers | The field in the widget Selection that selects fixtures by their numbers, for example 1 to 4, 9. | none |
 | Odd | The button in the widget Selection that keeps the first, the third, the fifth and so on of the selected fixtures. | none |
@@ -510,7 +513,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tours | The button at the top that opens the start view: the ways to start, side by side. Each way is a tour. A tour marks the next control of the desk, says what it does, and goes on when you pressed it. The start view opens by itself only in a new show with nothing in it. | none |
 | Travel | How far the pan and the tilt of a fixture turn. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. With a Script, the list Turn turns its picture clockwise: 0°, 90°, 180° or 270°. | Rotation |
-| Undo | Take back the last change of the show, or of the layout that shows. The button says what the change did, for example "Remove cue Strobe". Undo goes back over all changes since the show opened, and what somebody else changed after a step stays. What the change stopped plays again. The button Undo of Edit layout takes back only what you changed since you pressed Edit layout. | none |
+| Undo | Take back the last change of the show, or of the layout that shows. The button says what the change did, for example "Remove cue Strobe". 1 drag of the Grand Master, of a group master or of the level of a cue stack is 1 change: "Grand Master", "Master of Front", "Level of Strobe". Undo goes back over all changes since the show opened, and what somebody else changed after a step stays. What the change stopped plays again. The button Undo of Edit layout takes back only what you changed since you pressed Edit layout. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Upright | The switch of Edit room for Grid and As group: the rows are one above the other, and row 1 is on top. Off, the rows lie flat. | none |

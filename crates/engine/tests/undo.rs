@@ -366,3 +366,86 @@ fn undo_says_when_it_changes_the_light_and_when_a_later_value_stays() {
     assert!(matches!(sender.begin(Command::Undo, &[]), Ok(Begun::Kept)));
     assert_eq!(light(&mut desk, &mut sender, &[]), GREEN);
 }
+
+/// The Grand Master, a group master and the fader of a cue stack: 1 drag is 1 step, also for a controller
+/// that has no gesture. At 0 the cue stack stops, and Undo starts it again at its cue.
+#[test]
+fn undo_takes_a_level_back() {
+    type Level = fn(u8) -> Command;
+    let group = || text("Front");
+    let cases: [(Level, Part, &str); 3] = [
+        (|level| Command::SetMaster { level }, Part::GrandMaster, ""),
+        (
+            |level| Command::SetGroupMaster {
+                group: text("Front"),
+                level,
+            },
+            Part::GroupMaster,
+            "Front",
+        ),
+        (
+            |level| Command::SetFader { stack: 1, level },
+            Part::Level,
+            "Cue stack 1",
+        ),
+    ];
+    for (to, of, name) in cases {
+        for gestures in [[Some(1), Some(2)], [None, None]] {
+            let (mut desk, mut sender) = desk();
+            // without gestures, the 2 drags are of 2 controllers
+            let hands = [sender.hand(), sender.hand()];
+            let members = engine_core::Members::new(&[engine_core::Member::Light { light: 1 }]);
+            let first = [
+                Command::SetGroup {
+                    name: group(),
+                    members,
+                },
+                Command::AddGroupMaster { group: group() },
+                start(1),
+                Command::Go { stack: 1 },
+            ];
+            assert_eq!(light(&mut desk, &mut sender, &first), GREEN, "{of:?}");
+            let steps = sender.steps_load().0;
+            let drags = [(128..255).rev().collect::<Vec<u8>>(), (0..128).rev().collect()];
+            for ((levels, gesture), hand) in drags.iter().zip(gestures).zip(hands) {
+                for &level in levels {
+                    (sender.begin_part(hand, gesture, to(level), &[])).unwrap();
+                    assert_eq!(light(&mut desk, &mut sender, &[]), [0, level, 0], "{of:?}");
+                }
+            }
+            assert_eq!(sender.steps_load().0, steps + 2, "{of:?}");
+            let did = sender.undoes().cloned().unwrap();
+            assert_eq!((did.of, did.name.as_str()), (of, name));
+            assert!(sender.undo_is_live(), "{of:?}");
+            let mut light = |command| light(&mut desk, &mut sender, &[command]);
+            let undone = [(); 2].map(|()| light(Command::Undo));
+            assert_eq!(undone, [[0, 128, 0], GREEN], "{of:?}");
+            let again = [(); 2].map(|()| light(Command::Redo));
+            assert_eq!(again, [[0, 128, 0], DARK], "{of:?}");
+        }
+    }
+}
+
+/// What somebody stopped after a step stays, and so does a level that another client set later.
+#[test]
+fn undo_of_a_level_keeps_what_came_after_it() {
+    let to = |level| Command::SetFader { stack: 1, level };
+    let stop = Command::StopStack { stack: 1 };
+    let cases = [
+        (vec![(0, to(128)), (1, stop)], DARK),
+        (vec![(0, to(0)), (1, Command::ReleaseAll)], DARK),
+        // the last step is the one of the second client, and its level is not the last one
+        (vec![(0, to(128)), (1, to(10)), (0, to(50))], [50, 0, 0]),
+    ];
+    for (presses, after) in cases {
+        let (mut desk, mut sender) = desk();
+        let hands = [sender.hand(), sender.hand()];
+        light(&mut desk, &mut sender, &[start(1)]);
+        for (hand, command) in presses.clone() {
+            (sender.begin_part(hands[hand], Some(1), command, &[])).unwrap();
+        }
+        assert_eq!(light(&mut desk, &mut sender, &[]), after, "{presses:?}");
+        assert!(!sender.undo_is_live(), "{presses:?}");
+        assert_eq!(light(&mut desk, &mut sender, &[Command::Undo]), after);
+    }
+}

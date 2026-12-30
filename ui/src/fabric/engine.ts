@@ -3,6 +3,7 @@ import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
 import { doesOf, measureName, measureText, reachOf, samePart, timeText, titleOf, wayOf, type Incident, type Part } from "../incidents";
 import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
+import { createLit } from "./lit";
 import type { Fabric } from "./store";
 import { shortAddress, type InputId } from "./today-io";
 import { createEngineNow, type Press } from "./today-engine";
@@ -94,7 +95,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** A test hides the show, so it comes first. */
   const testFaults = createMemo((): Fault[] => {
     const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
-    return tested.length > 0 ? [{ key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : [];
+    const { found, names, toggle } = desk.part(createLit);
+    const finds = found().length > 0 ? [{ key: "find", at: "output", lamp: "warn", name: `Find on ${names()}`, why: "They blink in white over the show.", button: "End Find", press: () => toggle([]), repairs: true } satisfies Fault] : [];
+    return tested.length > 0 ? [...finds, { key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : finds;
   });
   const ownFaults = createMemo((): Fault[] => {
     const live = desk.live();

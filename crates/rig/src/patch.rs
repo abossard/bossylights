@@ -12,6 +12,7 @@
 //! | change type, change panel | another mode of its type, another type of the library, or another size or wiring of a pixel panel: a fixture keeps its number, name, groups and options, a home value goes to the channel of the same name, a pan or tilt limit stays inside the travel, and what a cue or a position palette holds for it goes to its lights by attribute, for a pixel panel by the place of the pixel ([`Patch::cue_from`]). It keeps its address, or goes to the next free place when the room there is too small | not patched, no such fixture, no such mode, no room, no lights left |
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups and its position palettes: an empty palette stays, because a cue refers to a palette by its number | not patched |
 //! | rename | | not patched |
+//! | set numbers | the numbers that the operator sees, one after the other in the order of the addresses | not patched, another fixture has one of them |
 //! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
 //! | set group | makes a group or replaces the one of that name: members in order. A new group is a list: a grid of one row. On a name in use, each member that stays keeps its cell, and each new one takes the first free cell | a member not patched |
 //! | set group grid | a grid of columns by rows, each kept when not given: each member keeps its cell | no such group, no cell or more than [`Grid::MOST`], a member outside |
@@ -44,10 +45,12 @@
 //! An output is no part of the patch: a fixture needs none, and an output can go at any time.
 
 mod merge;
+mod numbers;
 
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
+use crate::pictures::{FxLights, FxOn, with_under};
 use crate::stage::{self, Lamps};
 use crate::table::{Targets, coarse};
 use crate::taken::{self, Kind, Shape, Taken};
@@ -63,7 +66,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU32};
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
@@ -205,9 +208,28 @@ pub struct LayerLight<'a> {
 pub struct FxLayer {
     pub fx: usize,
     pub cell: usize,
+    /// It is the first colour of the layer and not the picture: the shutter of the light flashes.
+    pub still: bool,
 }
 
 impl LayerLights {
+    /// Adds `light` with its steps and fields. Gives its place.
+    pub(crate) fn push(&mut self, light: LayerLight<'_>) -> usize {
+        self.lights.push(LightLayers {
+            light: light.light,
+            colour: light.colour,
+            intensity: light.intensity,
+            white: light.white,
+            colours: light.colours.len(),
+            intensities: light.intensities.len(),
+            fields: light.fields.len(),
+        });
+        self.layers.extend_from_slice(light.colours);
+        self.layers.extend_from_slice(light.intensities);
+        self.fields.extend_from_slice(light.fields);
+        self.lights.len() - 1
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = LayerLight<'_>> {
         let (mut layers, mut fields) = (self.layers.as_slice(), self.fields.as_slice());
         self.lights.iter().map(move |own| LayerLight {
@@ -230,7 +252,7 @@ fn split<'a, T>(list: &mut &'a [T], count: usize) -> &'a [T] {
 }
 
 /// The cells of a script, and each light of its group, an index, with its cell.
-type GroupCells = (Cells, Vec<(u32, usize)>);
+pub(crate) type GroupCells = (Cells, Vec<(u32, usize)>);
 
 /// The layers of the light `light`, an index, while the patch goes from the lowest FX of a cue to the
 /// highest.
@@ -315,7 +337,7 @@ struct NamedPositions {
 pub type PositionHeads<'a> = (&'a str, Vec<(u32, Position)>, Option<Position>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Group {
+pub(crate) struct Group {
     name: String,
     /// In the order they were set.
     members: Vec<Member>,
@@ -330,11 +352,11 @@ type Heads = (LightRun, Option<fixture_library::Layout>);
 
 /// The pixels of a member of a group: `columns` and `rows` of them, the lights of `run` row by row after
 /// the first `own` ones, which are no pixels.
-struct Pixels {
-    columns: u32,
-    rows: u32,
-    run: LightRun,
-    own: u32,
+pub(crate) struct Pixels {
+    pub columns: u32,
+    pub rows: u32,
+    pub run: LightRun,
+    pub own: u32,
 }
 
 impl Group {
@@ -444,6 +466,8 @@ impl Group {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub number: u16,
+    /// The number that the operator sees.
+    user_number: u32,
     name: String,
     pub maker: String,
     pub model: String,
@@ -466,6 +490,7 @@ pub(crate) struct Entry {
 
 /// A fixture that is not in the patch yet.
 struct New<'a> {
+    user_number: u32,
     name: String,
     kind: Kind<'a>,
     options: FixtureOptions,
@@ -509,6 +534,8 @@ pub struct LitFixture<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placed {
     pub fixture: NonZeroU16,
+    /// The number that the operator sees.
+    pub user_number: NonZeroU32,
     pub name: String,
     pub maker: String,
     pub model: String,
@@ -524,7 +551,7 @@ pub struct Placed {
 /// Why a fixture of a show file is not restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unplaced {
-    /// Its number, or one of its lights, is another fixture's.
+    /// Its id, its number, or one of its lights, is another fixture's.
     Taken,
     /// Patched there, it would be refused for this reason.
     Refused(Refusal),
@@ -667,6 +694,7 @@ impl Patch {
                     at,
                     quantity: NonZeroU16::MIN,
                     into: None,
+                    number: None,
                 },
                 library,
             ),
@@ -678,9 +706,11 @@ impl Patch {
                 at,
                 quantity,
                 into,
+                number,
             } => {
                 let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
-                let (patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
+                let (patch, numbers) =
+                    self.add(name.as_str(), kind, at, quantity, number)?;
                 let group = match into {
                     Some(into) => Some(into.as_str().to_string()),
                     None if numbers.len() > 1 => patch.group_of(name.as_str(), &numbers),
@@ -702,7 +732,7 @@ impl Patch {
                 self.free_lights(&lights_in(&self.fixtures), usize::from(pixels.count()))?;
                 let (model, mode) = taken::strip(pixels, color);
                 let kind = Kind::generic(model, &mode);
-                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN)?;
+                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN, None)?;
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchPanel {
@@ -711,13 +741,15 @@ impl Patch {
                 at,
                 quantity,
                 into,
+                number,
             } => {
                 let (model, mode) = self.panel(&panel)?;
                 let kind = Kind {
                     wiring: panel.wiring,
                     ..Kind::generic(model, &mode)
                 };
-                let (mut patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
+                let (mut patch, numbers) =
+                    self.add(name.as_str(), kind, at, quantity, number)?;
                 for &fixture in &numbers {
                     let name = patch.free_group_name(&patch.entry(fixture)?.name);
                     let members = vec![Member::Fixture { fixture }];
@@ -742,12 +774,13 @@ impl Patch {
                 let of = || (0..quantity.get()).flat_map(|_| of.iter().copied());
                 let mut names: BTreeMap<&str, u32> = BTreeMap::new();
                 let mut news = Vec::new();
-                for entry in of() {
+                for (entry, user_number) in of().zip(self.copy_numbers(of())) {
                     let base = base_of(&entry.name);
                     // a name with no number is the first one
                     let number =
                         (names.entry(base)).or_insert_with(|| self.next_name(base, &[]).max(2));
                     news.push(New {
+                        user_number,
                         name: nth_name(base, Some(*number), 0)?,
                         kind: entry.kind(),
                         options: entry.options.clone(),
@@ -815,6 +848,9 @@ impl Patch {
                     patch = patch.with_in_group(&group, &numbers)?;
                 }
                 Ok((Some(patch), vec![]))
+            }
+            PatchCommand::SetNumbers { fixtures, first } => {
+                Ok((Some(self.with_numbers(&fixtures, first)?), vec![]))
             }
             PatchCommand::SetOption { fixtures, option } => {
                 let options = (self.entries(&fixtures)?.into_iter())
@@ -1086,7 +1122,7 @@ impl Patch {
                 .map_err(|refusal| (number, Unplaced::Refused(refusal)))?;
             if fixtures
                 .iter()
-                .any(|e| e.number == number || e.shares_lights(&entry))
+                .any(|e| e.number == number || e.user_number == entry.user_number || e.shares_lights(&entry))
             {
                 return Err((number, Unplaced::Taken));
             }
@@ -1157,10 +1193,13 @@ impl Patch {
         kind: Kind<'_>,
         at: ChannelNumbers,
         quantity: NonZeroU16,
+        number: Option<NonZeroU32>,
     ) -> Result<(Self, Vec<u16>), Refusal> {
+        let user_numbers = self.new_numbers(number, usize::from(quantity.get()))?;
         let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name, &[]));
-        let news = (0..u32::from(quantity.get())).map(|nth| {
+        let news = (0..).zip(user_numbers).map(|(nth, user_number)| {
             Ok(New {
+                user_number,
                 name: nth_name(name, numbered, nth)?,
                 kind,
                 options: FixtureOptions::default(),
@@ -1183,6 +1222,7 @@ impl Patch {
         for (new, (taken, first)) in news.into_iter().zip(line) {
             let placed = new.kind.placed(
                 free_number(&fixtures).ok_or(Refusal::NoLightsLeft)?,
+                new.user_number,
                 new.name,
                 taken.address(),
                 first,
@@ -1332,6 +1372,7 @@ impl Patch {
         .map_err(refusal)?;
         Ok(Entry {
             number: new.fixture.get(),
+            user_number: new.user_number.get(),
             name: new.name,
             maker: new.maker,
             model: new.model,
@@ -1429,6 +1470,7 @@ impl Patch {
             let number = NonZeroU16::new(was.number).ok_or(Refusal::NotPatched)?;
             let new = kind.placed(
                 number,
+                was.user_number,
                 was.name.clone(),
                 taken.address(),
                 first,
@@ -1931,7 +1973,7 @@ impl Patch {
     ) -> Vec<(Value, Vec<LightRun>)> {
         let mut given: Vec<(Value, Vec<LightRun>)> = Vec::new();
         for light in runs.iter().copied().flat_map(ranged) {
-            let index = light.checked_sub(1);
+            let index = light.checked_sub(1).and_then(|at| u32::try_from(at).ok());
             let Some(light) = index.and_then(|index| LightNumber::new(index, self.lights)) else {
                 continue;
             };
@@ -2021,7 +2063,9 @@ impl Patch {
             let lights = heads.iter().map(|run| ranged(*run));
             let lights = match fx.kind {
                 FxKind::Script(script) => (lights.flatten())
-                    .filter(|light| self.takes_layer(&script, *light))
+                    .filter(|light| {
+                        self.takes_layer(&script, u32::try_from(*light).unwrap_or_default())
+                    })
                     .map(|light| light..light + 1)
                     .collect(),
                 FxKind::Colour(_) | FxKind::Move(_) => lights.collect(),
@@ -2061,7 +2105,7 @@ impl Patch {
                 if fx.covers() {
                     let runs = self.runs(Target::Group { group: fx.group })?;
                     for light in runs.into_iter().flat_map(ranged) {
-                        let index = light - 1;
+                        let index = u32::try_from(light - 1).map_err(|_| Refusal::NoSuchLight)?;
                         if let Some(own) = places.get(&index).and_then(|at| lights.get_mut(*at)) {
                             *own = Steps::of(index);
                         }
@@ -2087,7 +2131,11 @@ impl Patch {
                 let Some(own) = lights.get_mut(at).filter(|own| !own.has(number)) else {
                     continue;
                 };
-                let layer = FxLayer { fx: number, cell };
+                let layer = FxLayer {
+                    fx: number,
+                    cell,
+                    still: false,
+                };
                 if fx.covers() {
                     *own = Steps::of(light);
                     own.white = fields.has_white().then_some(script.white);
@@ -2122,6 +2170,7 @@ impl Patch {
         let mut values: BTreeMap<u32, CueValues> = BTreeMap::new();
         for layer in self.layers(cue, fx)? {
             for light in layer.lights.iter().cloned().flatten() {
+                let light = u32::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
                 *below = layer.over(*below, self.controls.parts());
             }
@@ -2184,6 +2233,45 @@ impl Patch {
         )))
     }
 
+    /// The words of what is under the pictures of `lights`.
+    pub fn under(&self, lights: &FxLights) -> Words {
+        Words::new(lights.under.iter().filter_map(|(light, values)| {
+            let words = self.fields(*light)?.words(values).collect();
+            Some((LightRun::new(*light, 1, self.lights)?, words))
+        }))
+    }
+
+    /// The rows of FX `all` over the values of `cue`, and the words of these values with what is under the
+    /// pictures. The channel values of the cue have priority over the FX.
+    pub fn bind_fx(
+        &self,
+        cue: &Cue,
+        all: &[FxOn<'_>],
+    ) -> Result<(FxLights, Words), Refusal> {
+        let direct = self.bind_channels(cue)?.into_iter().map(|(at, _)| at);
+        let mut values: BTreeMap<u32, (LightRun, Light)> = (self.cue_lights(cue)?.into_iter())
+            .map(|(run, values)| (run.first().index(), (run, values)))
+            .collect();
+        let lit = |light: LightNumber| {
+            let own = values.get(&light.index());
+            own.is_some_and(|(_, own)| own.intensity.is_some())
+        };
+        let bound = FxLights::of(self, all, direct.collect(), lit);
+        for (light, under) in &bound.under {
+            let Some(run) = LightRun::new(*light, 1, self.lights) else {
+                continue;
+            };
+            let (_, own) = values.entry(light.index()).or_insert((run, Light::DARK));
+            *own = with_under(*own, under, self.controls.parts());
+        }
+        let words = Words::new(values.into_values().map(|(run, values)| {
+            let fields = self.fields(run.first());
+            let words = fields.map(|own| own.words(&values).collect());
+            (run, words.unwrap_or_default())
+        }));
+        Ok((bound, words))
+    }
+
     /// Bind the lights of `group` for a movement (FX-MOVE): how many heads they are, in the order
     /// of the cells of the group, row by row, and each field that moves one, head by head. A light
     /// with no pan and no tilt is a head too. A field that lights share follows the first of them.
@@ -2196,33 +2284,41 @@ impl Patch {
         let mut bound = BTreeSet::new();
         for (head, &light) in (0..).zip(&lights) {
             let light = LightNumber::new(light, self.lights).ok_or(Refusal::NoSuchLight)?;
-            let Some(fields) = self.fields(light) else {
-                continue;
-            };
-            let (pan, tilt) = self.travel(light);
-            for (field, at, take) in fields.travels() {
+            swings.extend(self.swings_of(light, head, &mut bound));
+        }
+        let heads = u16::try_from(lights.len()).map_err(|_| Refusal::NoLightsLeft)?;
+        Ok((heads, swings.into()))
+    }
+
+    /// Each field of `light` that moves a head: the head `head` of a movement. A field that is in `bound` follows
+    /// another light, and the others come into it.
+    pub(crate) fn swings_of(
+        &self,
+        light: LightNumber,
+        head: u16,
+        bound: &mut BTreeSet<u32>,
+    ) -> Vec<Swing> {
+        let (pan, tilt) = self.travel(light);
+        let travels = self.fields(light).into_iter().flat_map(|own| own.travels());
+        travels
+            .filter_map(|(field, at, take)| {
                 let (axis, degrees) = match take.of {
                     Part::Pan => (Axis::Pan, pan),
                     Part::Tilt => (Axis::Tilt, tilt),
                     Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => {
-                        continue;
+                        return None;
                     }
                 };
-                if degrees == 0 || !bound.insert(coarse(at)) {
-                    continue;
-                }
-                swings.push(Swing {
+                (degrees > 0 && bound.insert(coarse(at))).then(|| Swing {
                     light: light.index(),
                     head,
                     field,
                     axis,
                     ends: (take.laid(0), take.laid(u16::MAX)),
                     degrees,
-                });
-            }
-        }
-        let heads = u16::try_from(lights.len()).map_err(|_| Refusal::NoLightsLeft)?;
-        Ok((heads, swings.into()))
+                })
+            })
+            .collect()
     }
 
     /// Bind the FX of `cue` to its lights as layers (FX-LAYERS): the cells of each FX with a script,
@@ -2262,7 +2358,7 @@ impl Patch {
             all.fields
                 .extend(fields.layered(controls).filter_map(|(at, field)| {
                     let layers = match field.shows {
-                        Shows::Colour(_) => &own.colours,
+                        Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) => &own.colours,
                         Shows::Intensity(_) => &own.intensities,
                     };
                     (!layers.is_empty() && !held(at) && bound.insert(coarse(at))).then_some(field)
@@ -2294,7 +2390,7 @@ impl Patch {
     /// The picture that a script draws for `group` with no light yet, and the cell of each light, an
     /// index, from 0 and row by row. A column of the grid is as wide as its widest member and
     /// a row as high as its highest one. An empty column or row is 1 cell.
-    fn cells(&self, group: &Group) -> Result<GroupCells, Refusal> {
+    pub(crate) fn cells(&self, group: &Group) -> Result<GroupCells, Refusal> {
         let members = (group.members.iter().zip(&group.cells))
             .map(|(member, cell)| Ok((self.pixels(*member)?, *cell)))
             .collect::<Result<Vec<_>, Refusal>>()?;
@@ -2338,7 +2434,7 @@ impl Patch {
     /// The pixels of `member` in a picture. The heads of a fixture are its pixels, row by row, or in 1
     /// row with no layout. Its own light is no pixel: it shares the first one, for the brightness of
     /// its shared dimmer. A light, and a fixture with no heads, is 1 pixel.
-    fn pixels(&self, member: Member) -> Result<Pixels, Refusal> {
+    pub(crate) fn pixels(&self, member: Member) -> Result<Pixels, Refusal> {
         let run = self.member(member)?;
         let heads = match member {
             Member::Fixture { fixture } => self.heads(fixture)?,
@@ -2417,13 +2513,16 @@ impl Patch {
         }
         let mut members = Vec::new();
         for entry in &self.fixtures {
-            let of = |light: &u32| entry.has(*light);
+            let of = |light: &u32| u32::try_from(*light).is_ok_and(|light| entry.has(light));
             let held: Vec<u32> = numbers(&runs).filter(of).collect();
             if held.len() == (entry.lights as usize) {
                 let fixture = entry.number;
                 members.push(Member::Fixture { fixture });
             } else {
-                members.extend((held.into_iter()).map(|light| Member::Light { light }));
+                members.extend((held.into_iter()).filter_map(|light| {
+                    let light = u32::try_from(light).ok()?;
+                    Some(Member::Light { light })
+                }));
             }
         }
         (!members.is_empty()).then(|| Target::Members {
@@ -2768,6 +2867,7 @@ impl Patch {
             .map(|e| (e, e.taken.address()))
             .map(|(e, at)| Patched {
                 fixture: e.number,
+                number: e.user_number,
                 name: &e.name,
                 maker: &e.maker,
                 model: &e.model,
@@ -2835,7 +2935,20 @@ impl Patch {
     /// Each byte of `value` on each light of the fixture `name`, as a cue with these values gives
     /// it: its channel, counted from 0 over the full space, and the byte.
     pub fn bytes_of(&self, name: &str, value: &Light) -> Vec<(u32, u8)> {
-        let entry = self.fixtures.iter().filter(|entry| entry.name == name);
+        self.bytes_where(|entry| entry.name == name, value)
+    }
+
+    /// [`Self::bytes_of`] for the fixture with the id `number`.
+    pub fn bytes_on(&self, number: u16, value: &Light) -> Vec<(u32, u8)> {
+        self.bytes_where(|entry| entry.number == number, value)
+    }
+
+    pub fn has_fixture(&self, number: u16) -> bool {
+        self.entry(number).is_ok()
+    }
+
+    fn bytes_where(&self, is_it: impl Fn(&Entry) -> bool, value: &Light) -> Vec<(u32, u8)> {
+        let entry = self.fixtures.iter().filter(|entry| is_it(entry));
         let words = entry.flat_map(|entry| entry.fields.iter().flat_map(|each| each.offers(value)));
         words
             .flat_map(|(field, word)| {
@@ -3172,7 +3285,7 @@ impl Patch {
     /// Whether a light of `runs` shows `property`.
     pub fn shows(&self, runs: &[LightRun], property: Property) -> bool {
         let lights = runs.iter().copied().flat_map(ranged);
-        (lights.map(|light| light - 1))
+        (lights.filter_map(|light| u32::try_from(light - 1).ok()))
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .any(|fields| fields.shows(property))
     }
@@ -3223,7 +3336,7 @@ impl Patch {
         moved: Option<Part>,
     ) -> impl Iterator<Item = usize> + 'a {
         let lights = runs.iter().copied().flat_map(ranged);
-        let lights = lights.map(|light| light - 1);
+        let lights = lights.filter_map(|light| u32::try_from(light - 1).ok());
         lights
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .flat_map(move |fields| fields.channels_of(property, moved))
@@ -3314,7 +3427,7 @@ impl Patch {
             changed.map(|changed| changed.then_some(0)).collect()
         };
         Words::new(runs.iter().copied().flat_map(ranged).filter_map(|light| {
-            let light = LightNumber::new(light - 1, self.lights)?;
+            let light = LightNumber::new(u32::try_from(light - 1).ok()?, self.lights)?;
             let one = LightRun::new(light, 1, self.lights)?;
             Some((one, marked(self.fields(light)?)))
         }))
@@ -3522,6 +3635,15 @@ impl Patch {
             .chain((2_usize..).map(|number| format!("{name} {number}")))
             .find(|each| !taken(each))
             .unwrap_or_default()
+    }
+
+    /// The group with this number, when the operator gave it rows and columns. A new group is 1 line, which
+    /// says nothing of the lights.
+    pub(crate) fn arranged_group(&self, number: u32) -> Option<&Group> {
+        let at = usize::try_from(number).ok()?.checked_sub(1)?;
+        let group = self.groups.get(at)?;
+        let is_line = group.rows == 1 && usize::from(group.columns) == group.members.len();
+        (!is_line).then_some(group)
     }
 
     fn group(&self, name: &str) -> Result<&Group, Refusal> {
@@ -3892,6 +4014,7 @@ impl Entry {
         let at = self.taken.address();
         (self.kind()).placed(
             number,
+            self.user_number,
             self.name.clone(),
             at,
             self.first,
@@ -4138,7 +4261,7 @@ impl<'a> Parts<'a> {
                     }
                     None => head,
                 };
-                head.checked_add(self.own)?
+                u32::try_from(head).ok()?.checked_add(self.own)?
             }
         };
         (at < self.entry.lights).then_some(at as usize)

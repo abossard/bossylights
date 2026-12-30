@@ -2,7 +2,7 @@
 import { createSignal, type Accessor } from "solid-js";
 import { addressOf } from "./channels";
 import { cellsOf, columnsOf, readRow, type Columns, type Field } from "./sheet";
-import type { Answer, Edit, FixtureType } from "./things";
+import type { Answer, Edit, FixtureType, Things } from "./things";
 
 /** A row that is not in the show. `line` is its place in the table, counted from 1. `why` is there after the first try, and `type` is the name that the library does not have. */
 export interface Row {
@@ -11,21 +11,41 @@ export interface Row {
   why?: string | undefined;
   type?: string | undefined;
 }
+/** What is different from the table for a fixture that is in the show. */
+export interface Note {
+  line: number;
+  name: string;
+  why: string;
+}
 interface Sheet {
   titles: readonly string[];
   columns: Columns;
   rows: readonly Row[];
+  notes: readonly Note[];
   /** The type of the library for a name that it does not have. */
   uses: ReadonlyMap<string, FixtureType>;
 }
 
-export function createImporting(desk: { types: Accessor<readonly FixtureType[]>; change: (edits: readonly Edit[]) => Promise<Answer>; say: (text: string) => void; showDetails: () => void; failed: (error: unknown) => void }) {
+export function createImporting(desk: { types: Accessor<readonly FixtureType[]>; fixtures: Accessor<readonly Things["Fixture"][]>; change: (edits: readonly Edit[]) => Promise<Answer>; say: (text: string) => void; showDetails: () => void; failed: (error: unknown) => void }) {
   const [sheet, setSheet] = createSignal<Sheet>();
   const knows = ({ Type, Address }: Columns) => Type !== undefined && Address !== undefined;
 
   /** Brings each correct row in, in 1 step of Undo. The engine says which channels are not free. */
   const read = async ({ columns, rows, uses }: Sheet) => {
-    const tried = rows.map(({ line, cells }) => ({ line, cells, found: readRow(cells, columns, desk.types(), uses) }));
+    const used = new Set(desk.fixtures().map(({ number }) => number));
+    const notes: Note[] = [];
+    /** Another fixture can have the number of a row. This row then gets the next free one. */
+    const numbered = (line: number, found: ReturnType<typeof readRow>): typeof found => {
+      if ("why" in found || found.fixtures.number === undefined) return found;
+      const { number, ...others } = found.fixtures;
+      if (!used.has(number)) { used.add(number); return found; }
+      notes.push({ line, name: others.name, why: `Another fixture has the number ${number}, so this one got the next free number` });
+      return { ...found, fixtures: others };
+    };
+    // The rows with a number go first, so no row with none takes the number of a later one.
+    const hasNumber = ({ found }: { found: ReturnType<typeof readRow> }) => "why" in found || found.fixtures.number !== undefined;
+    const read = rows.map(({ line, cells }) => ({ line, cells, found: numbered(line, readRow(cells, columns, desk.types(), uses)) }));
+    const tried = [...read.filter(hasNumber), ...read.filter((row) => !hasNumber(row))];
     const edits = tried.flatMap(({ found }): Edit[] => ("why" in found ? [] : [{ Do: { Patch: { fixtures: found.fixtures, at: addressOf(found.at) } } }]));
     const answer = await desk.change(edits);
     const whys = [...(answer.whys ?? [])];
@@ -35,15 +55,16 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
       if ("why" in found) return [{ line, cells, why: found.why, type: found.type }];
       const why = whys.shift();
       return why === undefined ? [] : [{ line, cells, why }];
-    });
-    setSheet((now) => (now && left.length > 0 ? { ...now, rows: left } : undefined));
+    }).sort((a, b) => a.line - b.line);
+    const isIn = ({ line }: Note) => left.every((row) => row.line !== line);
+    setSheet((now) => { const all = [...(now?.notes ?? []), ...notes.filter(isIn)]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
     const [first] = alone;
     desk.say([
       `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
       ...(left.length > 0 ? [`See Details for the other ${left.length}`] : []),
       ...(first ? [`${alone.length === 1 ? `${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
     ].join(". "));
-    if (left.length > 0) desk.showDetails();
+    if (sheet()) desk.showDetails();
   };
   /** Another thing that he knows about the table. */
   const tell = (part: Partial<Sheet>) => setSheet((now) => now && { ...now, ...part });
@@ -56,7 +77,7 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
       const [titles, ...rows] = cellsOf(text);
       if (!titles || rows.length === 0) return desk.say("There are no fixtures in this file");
       const columns = columnsOf(titles);
-      setSheet({ titles, columns, uses: new Map(), rows: rows.map((cells, at) => ({ line: at + 2, cells })) });
+      setSheet({ titles, columns, uses: new Map(), notes: [], rows: rows.map((cells, at) => ({ line: at + 2, cells })) });
       if (knows(columns)) again();
       else {
         desk.showDetails();

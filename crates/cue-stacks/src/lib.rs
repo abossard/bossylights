@@ -31,6 +31,7 @@ mod song_show;
 mod take;
 mod take_edit;
 mod trail;
+mod waits;
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -47,11 +48,11 @@ use engine_core::{
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
-use show::{Cell, Edit, Fields, Id, New, Next, Ref, Stack};
+use show::{Cell, Edit, Fields, Id, Kind, New, Next, Ref, Stack};
 
 use compile::StackSource;
 pub use compile::{Gives, Plan};
-pub use fx::{FxDrawing, FxStart, LeafFx};
+pub use fx::{FxDoes, FxDrawing, FxStart, LeafFx, ProgrammerFx, RowFx};
 pub use layers::{Layers, Picture, Preview};
 pub use line::{Line, Values};
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
@@ -59,6 +60,7 @@ pub use screens::{Screen, Screens, ScreensChanged};
 pub use song_show::{DraftPhase, Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
+pub use waits::{Used, Waiting, Waits};
 
 /// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
 /// values or refers to a cue stack.
@@ -85,6 +87,8 @@ pub struct SongCue {
 pub struct Show {
     /// The cue stacks and their cues, the pages and what is on them.
     things: Arc<show::Show>,
+    /// The old form of the values of each cue that has `values`, on the patch of now, by the id of the cue.
+    lights: BTreeMap<u32, Arc<Cue>>,
     /// The plan of each cue stack.
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
@@ -200,13 +204,37 @@ impl Show {
 
     /// The old form of each cue, for the picture: those of 1 cue stack side by side, Cue 1 first.
     pub fn rows(&self) -> impl Iterator<Item = SavedCue> {
-        self.things.stacks().flat_map(|(stack, of)| {
-            self.things.cues(stack).map(move |(_, cue)| SavedCue {
+        self.things.stacks().flat_map(move |(stack, of)| {
+            self.things.cues(stack).map(move |(id, cue)| SavedCue {
                 stack,
                 name: of.name,
-                cue: cue.saved(),
+                cue: self.light_of(id, cue).clone().with_own(cue.own()),
             })
         })
+    }
+
+    /// The values of the cue `id` in the old form, by light.
+    pub fn light_of<'a>(&'a self, id: u32, cue: &'a show::Cue) -> &'a Cue {
+        self.lights.get(&id).unwrap_or(&cue.light)
+    }
+
+    /// Calculates the values of each light of the cues with `values` on `patch`. A cue with the values that it
+    /// has in `was`, a show on the same patch, keeps its lights.
+    fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
+        let mut lights = BTreeMap::new();
+        for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
+            if cue.values.is_empty() {
+                continue;
+            }
+            let same = was.filter(|was| (was.things.cue(id)).is_some_and(|was| was.values == cue.values));
+            let light = match same.and_then(|was| was.lights.get(&id)) {
+                Some(light) => Arc::clone(light),
+                None => Arc::new(rig::lower(&cue.values, patch).cue(patch)?),
+            };
+            lights.insert(id, light);
+        }
+        self.lights = lights;
+        Ok(())
     }
 
     /// The number of each cue stack.
@@ -289,6 +317,7 @@ impl Show {
         let inputs: BTreeSet<u32> = next.things.inputs().map(|(id, _)| id).collect();
         next.mappings.retain(|each| inputs.contains(&each.input));
         next.follow_pages(&self.things);
+        next.light(Some(self), patch)?;
         // the plan of a hit has the Fade out in each order
         let fades = |stack| self.stack(stack).fade_out != next.stack(stack).fade_out;
         let roots: BTreeSet<u16> = (next.numbers())
@@ -360,9 +389,9 @@ impl Show {
     /// the cue stack that Cue 1 refers to. `None` when there is none.
     fn colour(&self, stack: u16, patch: &Patch) -> Option<Rgb> {
         self.stack(stack).colour.or_else(|| {
-            let (_, cue) = self.things.cues(stack).next()?;
+            let (id, cue) = self.things.cues(stack).next()?;
             // the references make no loop (A 61)
-            colour::lit_colour(&cue.light, patch).or_else(|| self.colour(cue.refers?, patch))
+            colour::lit_colour(self.light_of(id, cue), patch).or_else(|| self.colour(cue.refers?, patch))
         })
     }
 
@@ -753,12 +782,12 @@ impl Show {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
-    /// The show with a new cue stack of `cue`, and its number. Its button is on the cell of `place`, a page
+    /// The show with a new cue stack of `cue`, and its number. `next`: what comes after the cue. Its button is on the cell of `place`, a page
     /// with its id, else on the first free one. With no free cell it is on no page. An empty `name` gives
     /// it a name of its own.
     pub fn with_stack(
         &self,
-        cue: Cue,
+        (cue, next): (Cue, Next),
         name: &Text,
         place: Option<(u32, GridCell)>,
         patch: &Patch,
@@ -771,7 +800,7 @@ impl Show {
             },
             Edit::Put {
                 new: 2,
-                is: New::Cue(Fields::one("stack", of)?.and("light", cue)?),
+                is: New::Cue((Fields::one("stack", of)?.and("light", cue)?).and("next", next)?),
             },
         ];
         if let Some((page, cell)) = place.or_else(|| self.things.free_place(None)) {
@@ -790,8 +819,9 @@ impl Show {
     /// timing (A 54), which is Cue when a cue or more waits for Go, and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
-        let cues: Vec<_> = self.things.cues(stack).collect();
-        let waits = cues.iter().any(|(_, cue)| cue.next == Next::Go);
+        let cues = self.things.cues(stack);
+        let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id, cue)))).collect();
+        let waits = cues.iter().any(|(_, cue, _)| cue.next == Next::Go);
         Ok(StackSource {
             cues,
             timing: if waits {
@@ -827,7 +857,7 @@ impl Show {
             controls.collect()
         };
         let cues = self.numbers().flat_map(|stack| self.things.cues(stack));
-        let cues = (cues.map(|(_, cue)| &*cue.light)).chain(
+        let cues = (cues.map(|(id, cue)| self.light_of(id, cue))).chain(
             self.song_shows
                 .values()
                 .flat_map(|show| show.cues.iter().map(|cue| &cue.cue)),
@@ -918,6 +948,7 @@ impl Show {
     pub fn authored(&self) -> Self {
         Self {
             things: Arc::new(self.things.numbered_on(&show::Show::default())),
+            lights: BTreeMap::new(),
             plans: BTreeMap::new(),
             song_plans: BTreeMap::new(),
             hit_plans: BTreeMap::new(),
@@ -970,6 +1001,7 @@ impl Show {
         };
         all.things.check(&all.things)?;
         Self::check_groups(&all.things, &show::Show::empty(), patch)?;
+        all.light(None, patch)?;
         all.recompile(patch, &all.numbers().collect(), false)?;
         let all = all.with_default_fade_out(default_fade_out);
         (layouts.into_iter()).try_fold(all, |all, row| all.with_layout(row))
@@ -979,6 +1011,7 @@ impl Show {
     /// the definition that would no longer play.
     pub fn rebind(&self, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
+        next.light(None, patch)?;
         next.recompile(patch, &self.numbers().collect(), true)?;
         Ok(next)
     }
@@ -989,13 +1022,16 @@ impl Show {
     /// would no longer play. The channel values and the place of a fixture that `patch` does not
     /// have go too.
     pub fn without_lights(&self, gone: &[LightRun], patch: &Patch) -> Result<Self, Refusal> {
-        let next =
-            self.pruned(patch, |cue| {
-                let cue = (gone.iter()).fold(cue.clone(), |cue, gone| cue.without(*gone));
-                Some(cue.without_channels(|fixture| {
-                    (patch.member(Member::Fixture { fixture })).is_err()
-                }))
-            })?;
+        let is_gone = |fixture| patch.member(Member::Fixture { fixture }).is_err();
+        let kept = self.with_values(|values| {
+            values.without(|on, _| {
+                on.kind == Kind::Fixture && u16::try_from(on.id).map_or(true, is_gone)
+            })
+        });
+        let next = kept.pruned(patch, |cue| {
+            let cue = (gone.iter()).fold(cue.clone(), |cue, gone| cue.without(*gone));
+            Some(cue.without_channels(is_gone))
+        })?;
         Ok(next.with_venue(self.venue.kept_on(patch)))
     }
 
@@ -1011,7 +1047,15 @@ impl Show {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let changed: BTreeSet<u16> = fixtures.numbers().collect();
-        self.pruned(patch, |cue| {
+        let kept = self.with_values(|values| {
+            values.without(|on, of| {
+                let is_changed = |id| changed.contains(&id);
+                matches!(of, Some(show::Of::Raw(_)))
+                    && on.kind == Kind::Fixture
+                    && u16::try_from(on.id).is_ok_and(is_changed)
+            })
+        });
+        kept.pruned(patch, |cue| {
             let cue = patch.cue_from(before, fixtures, cue)?;
             Some(cue.without_channels(|fixture| changed.contains(&fixture)))
         })
@@ -1026,7 +1070,11 @@ impl Show {
         before: &Patch,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        self.pruned(patch, |cue| patch.cue_with_copies(before, copies, cue))
+        let pairs: Vec<_> = (copies.iter())
+            .map(|copy| (copy.of.into(), copy.fixture.into()))
+            .collect();
+        (self.with_values(|values| values.with_copies(&pairs)))
+            .pruned(patch, |cue| patch.cue_with_copies(before, copies, cue))
     }
 
     /// How many cues give one of the fixtures `fixtures` of `patch` a value.
@@ -1063,6 +1111,13 @@ impl Show {
         named.pruned(patch, |cue| patch.cue_after(before, cue))
     }
 
+    fn with_values(&self, change: impl Fn(&show::Values) -> show::Values) -> Self {
+        Self {
+            things: Arc::new(self.things.with_values(change)),
+            ..self.clone()
+        }
+    }
+
     /// The whole graph with each cue as `prune` gives it, compiled against `patch`.
     /// `InvalidField` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
@@ -1084,6 +1139,7 @@ impl Show {
                 .ok_or(Refusal::InvalidField)?;
             Arc::make_mut(show).cues = kept;
         }
+        next.light(None, patch)?;
         let roots = next.numbers().collect();
         next.recompile(patch, &roots, true)?;
         Ok(next)

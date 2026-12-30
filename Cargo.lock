@@ -1073,6 +1073,7 @@ dependencies = [
  "rt-thread",
  "rtrb",
  "show",
+ "show-file",
 ]
 
 [[package]]
@@ -1101,6 +1102,7 @@ dependencies = [
  "fixture-library",
  "futures-util",
  "fx-2d",
+ "fx-layer",
  "fx-script",
  "matrix-preview",
  "measure",
@@ -3610,6 +3612,7 @@ dependencies = [
  "fixture-library",
  "rt-thread",
  "serde",
+ "serde_json",
  "show",
  "ts-rs",
 ]

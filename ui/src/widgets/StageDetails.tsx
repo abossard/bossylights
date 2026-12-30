@@ -4,7 +4,7 @@ import { useFabric } from "../fabric/store";
 import { createStage, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
-import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
+import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, isPanel, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
 import { spacingOff } from "./stage-actions";
 import "./stage.css";
 
@@ -36,6 +36,12 @@ function Fixtures(props: { ids: readonly number[] }) {
   const panels = createMemo(() => { const found = here().flatMap(({ fixture }) => stage.shapeOf(fixture) ?? []); return found.length === here().length ? found : []; });
   const place = (act: PlaceAct, step?: number) => stage.place(own(), act, step);
   const surfaces = () => surfacesOf(stage.room());
+  /** All are on 1 surface, all are panels or all are lamps, and there are others of this sort to space. */
+  const canFill = () => {
+    const now = on();
+    const flat = here().every(({ sort }) => isPanel(sort));
+    return now !== undefined && now !== null && (flat || !here().some(({ sort }) => isPanel(sort))) && stage.room().places.filter((each) => each.own && sameSurface(each.on, now) && isPanel(each.sort) === flat).length > 1;
+  };
   /** What carries all of them, or nothing when they are on different ones. */
   const on = () => { const [first, ...others] = here().map((each) => each.on); return others.every((other) => sameSurface(first, other)) ? first : undefined; };
   /** A surface fixes some coordinates. Several fixtures keep their distances along it, so this number is only for 1 fixture. */
@@ -78,11 +84,14 @@ function Fixtures(props: { ids: readonly number[] }) {
           <Show when={has("Y")}><Distance label="Height" axis="Y" from={() => 0} long={() => stage.size().height} /></Show>
           <Show when={has("Z")}><Distance label="From the back wall" axis="Z" from={() => stage.size().sides[2]} long={() => stage.size().sides[3] - stage.size().sides[2]} /></Show>
         </div>
-        <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
+        <div class="w-stage-buttons">
+          <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
+          <Show when={canFill()}><Button label={`Space all on the ${surfaces().find(([surface]) => sameSurface(surface, on()))![1].replace(/^[A-Z]/, (first) => first.toLowerCase())}`} onPress={() => void stage.spaceEvenly(own(), true).then(say)} /></Show>
+        </div>
         <Show when={panels().length > 0}>
           <div class="w-fields">
             <Measure label={panels().length > 1 ? "Width, each" : "Width"} value={size(({ length }) => length)} fault={stripLengthFault} onSet={(mm) => shape({ Length: mm })} />
-            <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => stage.setHeight(own(), mm)} />
+            <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => shape({ Height: mm })} />
           </div>
         </Show>
         <h4>Direction</h4>

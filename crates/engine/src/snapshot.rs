@@ -320,11 +320,20 @@ impl Snapshot {
         self.held_rows().map(|(levels, _)| levels).collect()
     }
 
-    /// The bytes of this wake's frame, universe by universe: what the Mixer decided and
-    /// the outputs send. The whole frame each time, never a change (DP5.1).
-    pub fn bytes(&self) -> Vec<&Levels> {
-        let rows = (0..self.count()).map(|universe| self.sends(universe));
-        rows.map(|row| row.unwrap_or(&Levels::ZERO)).collect()
+    /// The levels that the raw channels hold and the bytes of the frame, universe by universe: what the Mixer
+    /// decided and the outputs send. The whole frame each time, never a change (DP5.1). `None` for a universe
+    /// that nothing uses, past those that the desk always shows, so that a universe with a high number costs no
+    /// row of 512 channels for each one before it.
+    pub fn rows(&self) -> [Vec<Option<&Levels>>; 2] {
+        let shown = usize::from(Universes::DEFAULT.count());
+        let row =
+            |universe: usize, own: Option<_>| own.or((universe < shown).then_some(&Levels::ZERO));
+        let held = |universe| self.held.universe(universe).map(|row| &row.levels);
+        let count = 0..self.count();
+        [
+            count.clone().map(|at| row(at, held(at))).collect(),
+            count.map(|at| row(at, self.sends(at))).collect(),
+        ]
     }
 
     /// Each universe that something uses, counted from 0, with its bytes.

@@ -9,16 +9,17 @@ use cue_stacks::FxDrawing;
 use cue_stacks::light::FxFrame;
 use engine::{ANSWERS, Draw, LoadDraw};
 use engine_core::{
-    CueColour, FxAlong, FxBlend, FxEffect, FxFault, FxScript, FxSelection, FxSettings, FxTurn, Rgb,
-    Text,
+    CueColour, FxAlong, FxBlend, FxEffect, FxFault, FxSelection, FxTurn, Rgb, Speed, Text,
 };
 use fx_2d::{Along, Blend, Effect, Mirror, OnBeat, Placement, Selection, Turn};
+use fx_layer::{Desk, Own, Pace, Pictures};
 use fx_script::{AudioInput, Frame, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
+use show::{Follows, Layer, Order};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The calls of scripts that go on now, each with the text of its script and its start.
 #[derive(Default)]
@@ -56,7 +57,7 @@ impl Drop for Call<'_> {
 pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
     let calls = Arc::new(Calls::default());
     Arc::new(move |drawing| {
-        let (library, source) = fx_scripts::texts(&folders, drawing.script.file.as_str())?;
+        let (library, source) = fx_scripts::texts(&folders, drawing.file.as_str())?;
         let mut text = DefaultHasher::new();
         (&library, &source).hash(&mut text);
         let text = text.finish();
@@ -74,9 +75,13 @@ pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
             library,
             source,
             seed,
-            settings: FxSettings::default(),
+            settings: BTreeMap::new(),
             refused: Vec::new(),
             canvas: MatrixPreview::new(0, 0, Channels::Rgb),
+            placed: Vec::new(),
+            pace: Pace::default(),
+            last: None,
+            pictures: Pictures::default(),
             input: input.clone(),
         }))
     })
@@ -91,11 +96,18 @@ struct Drawer {
     seed: u32,
     script: Script,
     /// The settings that the script got.
-    settings: FxSettings,
+    settings: BTreeMap<String, String>,
     /// The names of those that it did not take.
     refused: Vec<String>,
     /// What the script draws, before the turn, the mirror and the change on the beat.
     canvas: MatrixPreview,
+    /// The same on the cells of the lights.
+    placed: Vec<[u8; 3]>,
+    /// The clock of the script.
+    pace: Pace,
+    /// The place in time of the last picture of the layer.
+    last: Option<f64>,
+    pictures: Pictures,
     input: Input,
 }
 
@@ -108,18 +120,30 @@ impl Draw for Drawer {
     ) -> Result<(), FxFault> {
         let calls = Arc::clone(&self.calls);
         let _call = calls.begin(self.text);
-        let settled = self.settle(&drawing.script.settings);
-        let placement = placement(&drawing.script, self.seed);
+        let layer = &*drawing.layer;
+        let settled = self.settle(&layer.settings);
+        let placement = placement(layer, self.seed);
         let (columns, rows) = placement.canvas(drawing.columns, drawing.rows);
         if (self.canvas.columns(), self.canvas.rows()) != (columns, rows) {
             self.canvas = MatrixPreview::new(columns, rows, Channels::Rgb);
         }
         let heard = (self.input).hears(i64::try_from(frame.sound.as_nanos()).unwrap_or(i64::MAX));
-        let colours: Vec<Cell> = drawing.script.colours().iter().map(cell).collect();
+        let colours: Vec<Cell> = (layer.colours.iter())
+            .map(|own| {
+                let Cell { r, g, b } = cell(own);
+                let inverted = Cell::rgb(u8::MAX - r, u8::MAX - g, u8::MAX - b);
+                if layer.invert { inverted } else { cell(own) }
+            })
+            .collect();
+        let own = self.clock(drawing, frame);
         let frame_of_script = Frame {
-            time: frame.time,
-            beat: frame.beat,
-            elapsed: frame.count,
+            time: Duration::try_from_secs_f64(own.seconds).unwrap_or(frame.time),
+            beat: if self.script.uses_audio() {
+                frame.beat
+            } else {
+                own.beat
+            },
+            elapsed: own.count,
             bpm: Some(frame.bpm as f32),
             colours: &colours,
             audio: match &heard {
@@ -131,18 +155,57 @@ impl Draw for Drawer {
         (self.script.render(&frame_of_script, &mut self.canvas)).map_err(fault)?;
         let places =
             (0..drawing.rows).flat_map(|row| (0..drawing.columns).map(move |at| (at, row)));
-        for (shown, (column, row)) in cells.iter_mut().zip(places) {
+        self.placed.clear();
+        self.placed.extend(places.map(|(column, row)| {
             let Cell { r, g, b } = placement.cell(&self.canvas, frame.beat, column, row);
-            *shown = [r, g, b];
+            [r, g, b]
+        }));
+        let at = match layer.follows {
+            Follows::Tempo | Follows::Steps => frame.beat,
+            Follows::Seconds => frame.time.as_secs_f64(),
+        };
+        // a jump of the beat is no time that passed
+        let passed = (at - self.last.replace(at).unwrap_or(at)).clamp(0.0, 1.0);
+        let columns = usize::from(drawing.columns);
+        let shown = (self.pictures).next(&self.placed, columns, &pictures(layer), (at, passed));
+        for (cell, shown) in cells.iter_mut().zip(shown) {
+            *cell = *shown;
         }
         settled
     }
 }
 
 impl Drawer {
+    /// What the script gets for `frame`: an FX of an old show has the time of the engine.
+    fn clock(&mut self, drawing: &FxDrawing, frame: FxFrame) -> Own {
+        let layer = &drawing.layer;
+        let follows = match layer.follows {
+            Follows::Steps => {
+                return Own {
+                    seconds: frame.time.as_secs_f64(),
+                    count: frame.count,
+                    beat: frame.beat,
+                };
+            }
+            Follows::Tempo => fx_layer::Follows::Tempo,
+            Follows::Seconds => fx_layer::Follows::Seconds,
+        };
+        let of_the_stack = match drawing.speed {
+            Speed::Half => 0.5,
+            Speed::Normal => 1.0,
+            Speed::Double => 2.0,
+        };
+        let desk = Desk {
+            seconds: frame.time.as_secs_f64(),
+            beat: frame.beat,
+            bpm: frame.bpm,
+        };
+        (self.pace).next(desk, layer.speed.units() * of_the_stack, follows)
+    }
+
     /// Gives the script the settings `wanted`. It draws with those that it takes, and the fault
     /// names the first one that it does not.
-    fn settle(&mut self, wanted: &FxSettings) -> Result<(), FxFault> {
+    fn settle(&mut self, wanted: &BTreeMap<String, String>) -> Result<(), FxFault> {
         if self.settings != *wanted {
             self.change(wanted)?;
         }
@@ -152,18 +215,18 @@ impl Drawer {
         })
     }
 
-    fn change(&mut self, wanted: &FxSettings) -> Result<(), FxFault> {
-        let before = std::mem::replace(&mut self.settings, *wanted);
+    fn change(&mut self, wanted: &BTreeMap<String, String>) -> Result<(), FxFault> {
+        let before = std::mem::replace(&mut self.settings, wanted.clone());
         let same = |name: &str| before.get(name) == wanted.get(name);
         self.refused.retain(|name| same(name));
         // a setting that goes back to the value of the script: only a new start has this value
-        let mut starts = before.iter().any(|(name, _)| wanted.get(name).is_none());
+        let mut starts = before.keys().any(|name| !wanted.contains_key(name));
         loop {
             if starts {
                 self.script = fx_scripts::load(&self.library, &self.source, self.seed)?;
             }
             let fault = wanted.iter().find(|(name, value)| {
-                let gets = (starts || !same(name)) && !self.refused.iter().any(|each| each == name);
+                let gets = (starts || !same(name)) && !self.refused.contains(*name);
                 gets && self.script.set(name, value).is_err()
             });
             let Some((name, _)) = fault else {
@@ -183,7 +246,30 @@ pub(crate) fn cell(colour: &CueColour) -> Cell {
     Cell::rgb(red, green, blue)
 }
 
-fn placement(script: &FxScript, seed: u32) -> Placement {
+/// The settings of `layer` for its pictures.
+fn pictures(layer: &Layer) -> fx_layer::Settings {
+    fx_layer::Settings {
+        order: match layer.order {
+            Order::Loop => fx_layer::Order::Loop,
+            Order::PingPong => fx_layer::Order::PingPong,
+            Order::Once => fx_layer::Order::Once,
+            Order::Random => fx_layer::Order::Random,
+        },
+        back: layer.back,
+        round: layer.round.units(),
+        hold: layer.hold.units(),
+        fade_in: layer.fade_in.units(),
+        fade_out: layer.fade_out.units(),
+        x: layer.x,
+        y: layer.y,
+        background: layer.background.as_ref().map(|own| {
+            let Cell { r, g, b } = cell(own);
+            [r, g, b]
+        }),
+    }
+}
+
+fn placement(script: &Layer, seed: u32) -> Placement {
     Placement {
         turn: match script.turn {
             FxTurn::None => Turn::None,

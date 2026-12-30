@@ -10,6 +10,7 @@ use crate::cutover::Effect;
 use crate::doctor_light::DoctorHolds;
 use crate::front::Brings;
 use crate::lane::Lane;
+use crate::lit::Shines;
 use crate::publication::BOXES;
 use crate::snapshot::{OutputHealth, Snapshot};
 use crate::tick::{Accepted, Switch};
@@ -30,6 +31,8 @@ pub(crate) struct Room {
     pub held: RawHolds,
     /// The light of Doctor, over the raw channels.
     pub doctor: DoctorHolds,
+    /// The light of Find and Highlight, over that of Doctor.
+    pub shines: Shines,
     /// What the reader of the records knows.
     pub told: Told,
     pub plays: Plays,
@@ -106,6 +109,7 @@ impl Room {
             out: Frame::new(size, had),
             held: RawHolds::new(rows, had_rows),
             doctor: DoctorHolds::new(rows, had_rows),
+            shines: Shines::new(rows, had_rows),
             told: Told::new(rows, had_rows, size.outputs),
             plays: Plays {
                 took: vec![None; size.plays],
@@ -127,6 +131,7 @@ impl Room {
         self.out.take_room(&mut room.out);
         self.held.take_room(&mut room.held);
         self.doctor.take_room(&mut room.doctor);
+        self.shines.take_room(&mut room.shines);
         self.told.take_room(&mut room.told);
         longer(&mut self.plays.took, &mut room.plays.took);
         longer(&mut self.plays.stops, &mut room.plays.stops);
@@ -159,10 +164,9 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
     if let EngineCommand::Attach { output, .. } = command {
         size.outputs = output.slot() + 1;
     }
-    let raw = if let EngineCommand::Doctor(change) = *command {
-        Some(change)
-    } else {
-        command.raw()
+    let raw = match *command {
+        EngineCommand::Doctor(change) | EngineCommand::Shine { change, .. } => Some(change),
+        _ => command.raw(),
     };
     if let Some(RawChange::Hold { universe, .. }) = raw {
         size.rows = Rows::new([universe], 0);

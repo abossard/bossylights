@@ -1,4 +1,6 @@
 // The actions of the layout I/O: they work on the output, the universes or the control that is selected there.
+import { channelOf, universeOf } from "../fabric/channels";
+import { createLit } from "../fabric/lit";
 import type { Fabric } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 
@@ -15,6 +17,12 @@ const hasMapping = ({ io }: Fabric) => io.input()?.id === "controller" && io.map
 
 const hasController = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "controller";
 
+/** The fixtures of the selected universes, or of those that the selected output sends. */
+const onLines = ({ all, io }: Fabric) => {
+  const universes = new Set(io.output()?.universes ?? io.universes());
+  return all("Fixture").filter(({ at, channels }) => { const first = channelOf(at); for (let universe = at.universe; universe <= universeOf(first + channels - 1); universe++) if (universes.has(universe)) return true; return false; }).map(({ id }) => id);
+};
+
 export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Connect", key: "⏎", on: "own", does: ({ io }) => io.pressConnect(), off: ({ io }) => (io.output() || io.universes().length > 0 ? undefined : "Select a universe or an output"), isOn: ({ io }) => io.wire() !== "none" },
   { line: "io", name: "Disconnect", key: "D", on: "own", does: ({ io }) => io.pressDisconnect(), off: ({ io }) => (io.output()?.universes.length || io.outputs().some(({ universes }) => universes.some((each) => io.universes().includes(each))) ? undefined : "Select a connected output or universe") },
@@ -22,6 +30,7 @@ export const IO_ACTIONS: readonly ActionRow[] = [
     line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.controller() === undefined ? "Add a controller first" : undefined),
     does: mapControls,
   },
+  { line: "io", name: "Find", key: "F", on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (onLines(desk).length > 0 || desk.part(createLit).found().length > 0 ? undefined : "No fixtures here"), does: (desk) => desk.part(createLit).toggle(onLines(desk)) },
   { line: "io", name: "Add network output", key: "N", on: "own", wide: 1.6, does: (desk) => { desk.setOpen("ioDetails", true); desk.io.choose({ is: "new" }); }, off: () => undefined },
   { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a controller") },
   {

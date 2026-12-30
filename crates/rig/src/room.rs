@@ -29,6 +29,7 @@
 //! | a fixture or a group changes | calculated again | stays |
 //! | an edit of a truss, or [`PlaceAct::On`] | own: the size of now | stays |
 
+mod arrange;
 mod surface;
 
 use crate::Patch;
@@ -36,6 +37,7 @@ use crate::stage::{Body, Form};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
+pub use arrange::Sort;
 use engine_core::room::{
     Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart,
     Surface, Thing, ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
@@ -112,6 +114,8 @@ pub struct Placed {
     pub own: bool,
     /// What carries it. `None`: it is in the air.
     pub on: Option<Surface>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub sort: Sort,
 }
 
 /// A fixture in the room of now.
@@ -124,6 +128,7 @@ struct Item {
     /// The size of a panel.
     panel: Option<Size>,
     leans: bool,
+    sort: Sort,
 }
 
 /// The form of one strip or panel: `own` when the operator gave it.
@@ -149,6 +154,24 @@ pub struct Shape {
 }
 
 impl Venue {
+    /// The room of a new show: 8 m wide, 6 m deep and 4 m high, with 1 truss that is 3.4 m high and
+    /// 2 m from the back wall.
+    pub fn of_a_new_show() -> Self {
+        let size = RoomSize {
+            sides: [-4000, 4000, -3000, 3000],
+            height: HEIGHT,
+        };
+        let truss = Truss {
+            truss: 1,
+            height: 3400,
+            z: -1000,
+        };
+        Self {
+            trusses: alloc::vec![truss],
+            ..Self::default().with_size(size)
+        }
+    }
+
     /// The room of a show file. `NotPatched` for a place or a strip of a fixture that `patch` does
     /// not have.
     pub fn restored(
@@ -162,13 +185,24 @@ impl Venue {
         for &fixture in places.keys().chain(strips.keys()) {
             patch.member(Member::Fixture { fixture })?;
         }
-        Ok(Self {
+        Ok(Self::version(room, things, trusses, places, strips))
+    }
+
+    /// A version of a step from the show file: a place can be of a fixture that is gone.
+    pub const fn version(
+        room: Room,
+        things: Vec<Thing>,
+        trusses: Vec<Truss>,
+        places: BTreeMap<u16, Place>,
+        strips: BTreeMap<u16, Strip>,
+    ) -> Self {
+        Self {
             room,
             things,
             trusses,
             places,
             strips,
-        })
+        }
     }
 
     pub const fn room(&self) -> Room {
@@ -272,6 +306,8 @@ impl Venue {
                 in_cells(&now, &cells, apart)
             }
             PlaceAct::On { on, at } => return self.placed_on(members, on, at, patch),
+            PlaceAct::ByKind => return self.placed_by_kind(members, patch),
+            PlaceAct::SpaceEvenly { full } => return self.spaced(members, full, patch),
             PlaceAct::AsGroup(_) => Err(Refusal::NoGroupSelected),
         }?;
         Ok(self.with(next))
@@ -291,9 +327,7 @@ impl Venue {
             return Err(Refusal::NoSuchTruss);
         }
         let items = self.items(walls, &starts, patch);
-        let chosen: Vec<&Item> = (fixtures_of(members, patch)?.iter())
-            .filter_map(|fixture| items.iter().find(|item| item.fixture == *fixture))
-            .collect();
+        let chosen = chosen(&items, members, patch)?;
         if at.is_none() && chosen.iter().all(|item| item.on == Some(on)) {
             return Ok(self.clone());
         }
@@ -301,7 +335,56 @@ impl Venue {
         let is_chosen = |item: &Item| chosen.iter().any(|each| each.fixture == item.fixture);
         let taken = taken(items.iter().filter(|item| !is_chosen(item)));
         let points = landing(walls, on, point, &chosen, &taken, at.is_some());
-        Ok(self.with_size(walls.size).with(put_on(on, &chosen, points)))
+        let next = (chosen.iter().zip(points))
+            .map(|(item, at)| (item.fixture, item.put_on(on, at)))
+            .collect();
+        Ok(self.with_size(walls.size).with(next))
+    }
+
+    /// The room with each fixture of `members` where its kind belongs ([`PlaceAct::ByKind`]).
+    fn placed_by_kind(&self, members: &[Member], patch: &Patch) -> Result<Self, Refusal> {
+        let starts = starts(patch, &rows(patch));
+        let walls = self.walls(self.size(&starts));
+        let items = self.items(walls, &starts, patch);
+        let chosen = chosen(&items, members, patch)?;
+        let sorts: Vec<_> = (chosen.iter())
+            .map(|item| (item.sort, item.panel.unwrap_or_default()))
+            .collect();
+        let is_chosen = |item: &Item| chosen.iter().any(|each| each.fixture == item.fixture);
+        let taken = taken(items.iter().filter(|item| !is_chosen(item)));
+        let places = arrange::arrange(walls, &sorts, &taken);
+        let next = (chosen.iter().zip(places))
+            .map(|(item, (on, at))| (item.fixture, item.put_on(on, at)))
+            .collect();
+        Ok(self.with_size(walls.size).with(next))
+    }
+
+    /// The room with the same distance between the fixtures of `members`
+    /// ([`PlaceAct::SpaceEvenly`]).
+    fn spaced(&self, members: &[Member], full: bool, patch: &Patch) -> Result<Self, Refusal> {
+        let starts = starts(patch, &rows(patch));
+        let walls = self.walls(self.size(&starts));
+        let items = self.items(walls, &starts, patch);
+        let mut chosen = chosen(&items, members, patch)?;
+        let first = chosen.first().ok_or(Refusal::NothingToSpace)?;
+        let on = first.on.ok_or(Refusal::NothingToSpace)?;
+        let is_like =
+            |item: &Item| item.on == Some(on) && item.panel.is_some() == first.panel.is_some();
+        let least = if full || first.panel.is_some() { 2 } else { 3 };
+        if full {
+            chosen = items.iter().filter(|item| is_like(item)).collect();
+        }
+        if chosen.len() < least || !chosen.iter().all(|item| is_like(item)) {
+            return Err(Refusal::NothingToSpace);
+        }
+        let points: Vec<_> = (chosen.iter())
+            .map(|item| (item.place.at, item.panel))
+            .collect();
+        let points = arrange::evenly(walls, on, &points, full);
+        let next = (chosen.iter().zip(points))
+            .map(|(item, at)| (item.fixture, item.put_on(on, at)))
+            .collect();
+        Ok(self.with_size(walls.size).with(next))
     }
 
     /// The room with the fixtures of `group` in the cells of its grid, around the middle of their
@@ -438,10 +521,15 @@ impl Venue {
         }
     }
 
-    /// The size of a panel, or of a strip that the operator gave a form. `None` for a lamp.
-    fn panel(&self, body: &Body) -> Option<Size> {
+    /// The form of a panel, or of a strip that the operator gave one. `None` for a lamp.
+    fn panel_form(&self, body: &Body) -> Option<Strip> {
         let own = self.strips.get(&body.fixture).copied();
-        let strip = own.or_else(|| start_strip(body).filter(|_| body.form == Form::Panel))?;
+        own.or_else(|| start_strip(body).filter(|_| body.form == Form::Panel))
+    }
+
+    /// The size of a panel. `None` for a lamp.
+    fn panel(&self, body: &Body) -> Option<Size> {
+        let strip = self.panel_form(body)?;
         let rows = i32::from(strip.rows) - 1;
         let step = strip.row_spacing.max(strip.width);
         Some([
@@ -463,6 +551,7 @@ impl Venue {
                     on: own.and_then(|place| walls.at(place.at)),
                     panel: self.panel(body),
                     leans: matches!(body.form, Form::Bar | Form::Lamp),
+                    sort: sort_of(body, self.panel_form(body)),
                 })
             })
             .collect()
@@ -628,6 +717,9 @@ impl Venue {
         let rows = rows(patch);
         let starts = starts(patch, &rows);
         let walls = self.walls(self.size(&starts));
+        let sorts: BTreeMap<u16, Sort> = (patch.bodies().iter())
+            .map(|body| (body.fixture, sort_of(body, self.panel_form(body))))
+            .collect();
         let places = (starts.iter())
             .map(|(fixture, start)| {
                 let own = self.places.get(fixture);
@@ -638,6 +730,7 @@ impl Venue {
                     turn,
                     own: own.is_some(),
                     on: walls.at(at),
+                    sort: sorts.get(fixture).copied().unwrap_or(Sort::Lamp),
                 }
             })
             .collect();
@@ -669,6 +762,29 @@ fn next_number(used: impl Iterator<Item = u16>) -> Option<u16> {
 fn around(one: i32, other: i32, length: i32) -> [i32; 2] {
     let from = i32::midpoint(one, other).saturating_sub(length / 2);
     [from, from.saturating_add(length)]
+}
+
+/// The item of each fixture of `members`, in their order.
+fn chosen<'a>(
+    items: &'a [Item],
+    members: &[Member],
+    patch: &Patch,
+) -> Result<Vec<&'a Item>, Refusal> {
+    Ok((fixtures_of(members, patch)?.iter())
+        .filter_map(|fixture| items.iter().find(|item| item.fixture == *fixture))
+        .collect())
+}
+
+/// The sort of a fixture for its first place. `panel` is its form when it has a width. Pixels that are
+/// more than 12 times as many along a row as rows are a strip and no wall.
+fn sort_of(body: &Body, panel: Option<Strip>) -> Sort {
+    match (body.form, panel) {
+        (_, Some(form)) if u32::from(form.segments) > 12 * u32::from(form.rows) => Sort::Strip,
+        (_, Some(_)) => Sort::Panel,
+        (Form::Mover, None) => Sort::Head,
+        (Form::Hazer, None) => Sort::Hazer,
+        (Form::Panel | Form::Bar | Form::Lamp | Form::Plain, None) => Sort::Lamp,
+    }
 }
 
 /// The points of the lamps of `items` that have a place of their own.
@@ -745,19 +861,18 @@ fn landing(
     }
 }
 
-/// The place of each of `items` at its point of `points` on `on`.
-fn put_on(on: Surface, items: &[&Item], points: Vec<Point>) -> Vec<(u16, Place)> {
-    (items.iter().zip(points))
-        .map(|(item, at)| {
-            let stays = item.on.is_some_and(|was| surface::same_kind(was, on));
-            let turn = if stays {
-                item.place.turn
-            } else {
-                surface::turn_on(on, item.leans, item.panel.is_some())
-            };
-            (item.fixture, Place { at, turn })
-        })
-        .collect()
+impl Item {
+    /// The place of the fixture at the point `at` of `on`. It turns when it comes from another kind of
+    /// surface.
+    fn put_on(&self, on: Surface, at: Point) -> Place {
+        let stays = self.on.is_some_and(|was| surface::same_kind(was, on));
+        let turn = if stays {
+            self.place.turn
+        } else {
+            surface::turn_on(on, self.leans, self.panel.is_some())
+        };
+        Place { at, turn }
+    }
 }
 
 /// `truss` after `edit`, inside the room.
@@ -850,6 +965,22 @@ fn reshaped(now: Strip, act: StripAct) -> Result<Option<Strip>, Refusal> {
         StripAct::Rows(rows) => (Strip { rows, ..now }, segments),
         StripAct::Width(width) => (Strip { width, ..now }, length_from(Strip::LEAST)),
         StripAct::RowSpacing(row_spacing) => (Strip { row_spacing, ..now }, length_from(0)),
+        StripAct::Height(height) => {
+            let rows = i64::from(now.rows) - 1;
+            let step = i64::from(now.row_spacing.max(now.width));
+            let all = rows * step + i64::from(now.width);
+            // `of` in the part that the height changes, in the nearest whole mm.
+            let part = |of: i64| {
+                i32::try_from((of * i64::from(height) + all / 2) / all).unwrap_or(i32::MAX)
+            };
+            let width = part(i64::from(now.width)).max(Strip::LEAST);
+            let next = Strip {
+                width,
+                row_spacing: part(step),
+                ..now
+            };
+            (next, length_from(Strip::LEAST))
+        }
         StripAct::Start(start) => return Ok(Some(Strip { start, ..now })),
         StripAct::Zigzag(zigzag) => return Ok(Some(Strip { zigzag, ..now })),
     };

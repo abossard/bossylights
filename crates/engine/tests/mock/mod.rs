@@ -102,8 +102,17 @@ pub struct Frame<'a> {
 }
 
 pub fn single_output(universes: Universes) -> (SingleOutput, Sender) {
+    single_output_of(universes, |_| {})
+}
+
+/// As [`single_output`], after `open` opened a show.
+pub fn single_output_of(
+    universes: Universes,
+    open: impl FnOnce(&mut Sender),
+) -> (SingleOutput, Sender) {
     let (engine, mut sender, wakes) =
         Engine::start_virtual(universes, Box::new(outputs::open)).unwrap();
+    open(&mut sender);
     let run = UniverseSet::run(1, universes.count());
     let heard = attach(&mut sender, universes, 1, run, Rate::Sixty);
     (

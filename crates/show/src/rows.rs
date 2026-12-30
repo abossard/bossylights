@@ -42,6 +42,44 @@ pub struct Row {
 pub(crate) type Inside<'a> = &'a dyn Fn(Ref) -> Vec<Ref>;
 
 impl Values {
+    pub const fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.fx.is_empty()
+    }
+
+    /// The values without those that `gone` names on 1 place, and without the rows that then have no place.
+    #[must_use]
+    pub fn without(&self, gone: impl Fn(Ref, Option<Of>) -> bool) -> Self {
+        let mut kept = self.clone();
+        kept.rows.retain_mut(|row| {
+            let of = row.what.of();
+            row.on.retain(|on| !gone(*on, of));
+            !row.on.is_empty()
+        });
+        kept.fx.retain_mut(|row| {
+            row.on.retain(|on| !gone(*on, None));
+            row.without.retain(|on| !gone(*on, None));
+            !row.on.is_empty()
+        });
+        kept
+    }
+
+    /// The values where each fixture of `copies` also gives its values to its copy: `(fixture, copy)`.
+    #[must_use]
+    pub fn with_copies(&self, copies: &[(u32, u32)]) -> Self {
+        let mut all = self.clone();
+        let rows = all.rows.iter_mut().map(|row| &mut row.on);
+        for on in rows.chain(all.fx.iter_mut().map(|row| &mut row.on)) {
+            let of_copies: Vec<Ref> = (copies.iter())
+                .flat_map(|&(of, id)| {
+                    let same = move |on: &&Ref| on.kind == Kind::Fixture && on.id == of;
+                    on.iter().filter(same).map(move |on| Ref { id, ..*on })
+                })
+                .collect();
+            on.extend(of_copies);
+        }
+        all
+    }
+
     /// Puts each row of `new` after the rows that are there. An older value goes when a new row sets all of
     /// its places, and a place goes out of an older row when it is inside a new place. A colour also
     /// takes the place of the controls `parts`, which are a part of it, and of an FX that drives the colour.

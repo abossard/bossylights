@@ -88,6 +88,10 @@ pub const GRAB_ENTRIES: usize = 1 << 16;
 /// shows of the songs come after these entries ([`SongPart::entry`]).
 pub const SOURCES: usize = 1 << 28;
 
+/// The entry of the FX of the programmer, the last one of the grabs. All of them share it, and it wins over the
+/// values of the programmer.
+pub const PROGRAMMER_FX: usize = SOURCES - 1;
+
 /// Entries of the source table for each level of the show of a song: 1 for each number of a place.
 const PLACES: usize = 1 << 16;
 
@@ -288,7 +292,7 @@ impl Ranks {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MixSource {
     level: OfferLevel,
-    /// The rank of a part of a take, else 0.
+    /// The rank of a part of a take, 1 for the FX of the programmer, else 0.
     rank: u16,
     order: u64,
     /// The side of the show of a part.
@@ -408,7 +412,7 @@ pub struct GrabEntry(u32);
 impl GrabEntry {
     /// `None` when the source table has no such place: it has 1 for more grabs than the memory can hold.
     pub const fn new(index: usize) -> Option<Self> {
-        if index < SOURCES - GRAB_ENTRIES {
+        if index < PROGRAMMER_FX - GRAB_ENTRIES {
             Some(Self(index as u32))
         } else {
             None
@@ -1436,6 +1440,14 @@ impl Offers<'_> {
         );
     }
 
+    /// `word` on `at` from the FX of the programmer, with their pictures ([`Self::picture`]).
+    pub fn programmer_fx(&mut self, at: Field, word: u16) {
+        self.take_turn(None);
+        let picture = SourceTag::of(PROGRAMMER_FX).map(|tag| self.picture_at(at, tag));
+        let word = (word, picture.unwrap_or_default());
+        self.offer(PROGRAMMER_FX, at, word, (None, None));
+    }
+
     /// `word` on `at` from the source `by`, a grab or the raw holds, which let go of it, as far
     /// as `fade` is. It goes to the value below, also when that value is from a grab: a colour gives
     /// the rest of a part that let go. A raw hold wins over each other value.
@@ -1466,6 +1478,7 @@ impl Offers<'_> {
     fn fader(&self, slot: usize) -> Option<u8> {
         match SongPart::at(slot) {
             Some(part) => Some(*part.side.of(&self.levels)),
+            None if slot == PROGRAMMER_FX => Some(u8::MAX),
             None => self.plays.at(slot).map(|play| play.level),
         }
     }
@@ -1475,6 +1488,15 @@ impl Offers<'_> {
         if let Some(part) = SongPart::at(by) {
             let upper = self.lower.is_some_and(|lower| lower != part.side);
             return Some(MixSource::of_part(part, self.ranks.get(part), upper));
+        }
+        if by == PROGRAMMER_FX {
+            return Some(MixSource {
+                level: OfferLevel::Programmer,
+                rank: 1,
+                order: 0,
+                side: None,
+                upper: false,
+            });
         }
         match by.checked_sub(GRAB_ENTRIES) {
             None => self.plays.at(by).and_then(|play| MixSource::of_play(&play)),
@@ -1551,7 +1573,7 @@ impl Offers<'_> {
         let full = taken(word);
         // `plain` with a picture that adds `by`: a value beside the band of a dimmer stays as set
         let pictured = |plain: u16, by: i32| {
-            if flags.fades() && !fades(plain) {
+            if flags.intensity() && flags.fades() && !fades(plain) {
                 return plain;
             }
             let by = step_at(word, by, fine);

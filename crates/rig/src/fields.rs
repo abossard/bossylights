@@ -42,10 +42,12 @@ use crate::controls::{ControlTake, PartRest};
 use crate::table::Shown;
 use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
 use alloc::vec::Vec;
+use core::num::NonZeroU8;
 use engine_core::{
-    Controls, Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position, Property,
-    Rgb, Setting, Wheel,
+    Control, Controls, Dimmed, DimmerCurve, Field, FixtureOptions, FxWhite, Light, Pair, Position,
+    Property, Rgb, Setting, Wheel,
 };
+use show::Of;
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
 /// the options of its fixture change the brightness of the value.
@@ -77,6 +79,10 @@ pub struct LayerField {
 pub enum Shows {
     Colour(ColourTake),
     Intensity(IntensityTake),
+    /// The brightness of the joined colours, as the intensity.
+    Dimmer(IntensityTake),
+    /// The same, as the amount of a control.
+    Amount(AmountTake),
 }
 
 /// How a field takes a part of a colour.
@@ -112,6 +118,52 @@ impl IntensityTake {
         dimmer.map_or(intensity, |(take, dimming)| {
             take.laid(dimming.intensity(intensity))
         })
+    }
+}
+
+/// How the field of a control takes an amount: from `low` to `high`, and `off` with none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmountTake {
+    off: u16,
+    low: u16,
+    high: u16,
+    /// Its values do not fade into each other between off and an amount, as those of a shutter.
+    pub jumps: bool,
+}
+
+impl AmountTake {
+    /// A control that jumps is off below this amount, 5 %.
+    const LEAST: u16 = u16::MAX / 20;
+
+    fn of(take: &ControlTake) -> Option<Self> {
+        let flash = |amount: u8| {
+            let step = NonZeroU8::MIN;
+            take.word(Setting::In { step, amount }, None)
+        };
+        let jumps = take.moves.fixed;
+        let word = |amount: u16| {
+            if jumps {
+                flash(if amount == 0 { 0 } else { u8::MAX })
+            } else {
+                take.word(Setting::Amount(amount.max(1)), None)
+            }
+        };
+        Some(Self {
+            off: take.word(Setting::Amount(0), None)?,
+            low: word(0)?,
+            high: word(u16::MAX)?,
+            jumps,
+        })
+    }
+
+    /// The word for `amount`.
+    pub fn word(&self, amount: u16) -> u16 {
+        if amount == 0 || (self.jumps && amount < Self::LEAST) {
+            return self.off;
+        }
+        let (low, high) = (i64::from(self.low), i64::from(self.high));
+        let word = low + (high - low) * i64::from(amount) / i64::from(u16::MAX);
+        u16::try_from(word).unwrap_or(self.low)
     }
 }
 
@@ -424,6 +476,57 @@ impl LightFields {
             Some((at, LayerField { place, shows }))
         });
         own.into_iter().chain(fields)
+    }
+
+    /// Each field that an FX with `drives` sets, and how it takes the picture. A control with a name in
+    /// `drives` takes no part of the colour.
+    pub(crate) fn driven<'a>(
+        &'a self,
+        drives: &'a [Of],
+    ) -> impl Iterator<Item = (Field, LayerField)> + 'a {
+        let own = self.intensity().filter(|_| drives.contains(&Of::Intensity));
+        let own = own.map(|pair| {
+            let shows = Shows::Dimmer(IntensityTake(None));
+            (Field::Word(pair), LayerField { place: 0, shows })
+        });
+        let first = usize::from(self.dimmerless.is_some());
+        let fields = (first..).zip(&self.feeds);
+        let fields = fields.filter_map(move |(place, (at, feed))| {
+            if let Feed::Sets(take) = feed
+                && drives.contains(&Of::Control(take.control))
+            {
+                let shows = Shows::Amount(AmountTake::of(take)?);
+                return Some((*at, LayerField { place, shows }));
+            }
+            let take = feed.mixes()?;
+            let shows = match take.of.property() {
+                Property::Colour if drives.contains(&Of::Colour) => Shows::Colour(ColourTake(take)),
+                Property::Intensity
+                    if self.dimmerless.is_none() && drives.contains(&Of::Intensity) =>
+                {
+                    Shows::Dimmer(IntensityTake(Some((take, self.dimming))))
+                }
+                Property::Colour
+                | Property::Intensity
+                | Property::Position
+                | Property::Gobo(_)
+                | Property::Control(_) => return None,
+            };
+            Some((*at, LayerField { place, shows }))
+        });
+        own.into_iter().chain(fields)
+    }
+
+    /// Whether `control` is an LED that is a part of its colour.
+    pub(crate) fn is_a_colour(&self, control: Control) -> bool {
+        (self.controls())
+            .any(|(_, take)| take.control == control && take.rest.is_some() && !take.is_the_light())
+    }
+
+    /// Whether the range 1 of its shutter flashes.
+    pub(crate) fn has_shutter(&self, shutter: Control) -> bool {
+        self.controls()
+            .any(|(_, take)| take.control == shutter && take.moves.fixed)
     }
 
     /// What `value` offers: a word on each field it has one for, in channel order.

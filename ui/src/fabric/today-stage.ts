@@ -98,31 +98,15 @@ export function createStage(engine: Engine) {
       return why;
     },
     place: (ids: readonly number[], act: PlaceAct, step?: number) => send([placing(ids, act)], step),
-    /** The fixtures get the place that the picture has for them now as their own. */
-    add: (ids: readonly number[]) => send([placing(ids, { By: { by: [0, 0, 0] } })]),
+    /** Each one goes where its kind belongs: heads on a truss, lamps on the floor, a panel on the wall. */
+    add: (ids: readonly number[]) => send([placing(ids, "ByKind")]),
     /** They have no place of their own any more. */
     remove: (ids: readonly number[]) => send([placing(ids, "BackToRow")]),
     /** They go to a truss, a wall or the floor: with a point, the first one goes there. */
     put: (ids: readonly number[], { on: surface, at }: { on: Surface; at: Point | null }) => send([placing(ids, { On: { on: surface, at } })]),
-    /** The same distance between them, from the first to the last, along the axis where they are the farthest from each other. */
-    spaceEvenly: (ids: readonly number[]) => {
-      const all = ids.flatMap((id) => places().get(id) ?? []);
-      const reach = ([0, 1, 2] as const).map((axis) => { const line = all.map(({ at }) => at[axis]); return Math.max(...line) - Math.min(...line); });
-      const axis = reach.indexOf(Math.max(...reach)) as 0 | 1 | 2;
-      if (reach[axis] === 0) return Promise.resolve("The fixtures are all at the same point");
-      const line = [...all].sort((one, other) => one.at[axis] - other.at[axis]);
-      const from = line[0]!.at[axis];
-      return send(line.slice(1, -1).map(({ fixture }, at) => placing([fixture], { To: { axis: (["X", "Y", "Z"] as const)[axis], mm: Math.round(from + (reach[axis]! * (at + 1)) / (line.length - 1)) } })));
-    },
+    /** The same distance between them, from the first to the last. With `full`, all of this sort that are on the same surface go over its full length. */
+    spaceEvenly: (ids: readonly number[], full = false) => send([placing(ids, { SpaceEvenly: { full } })]),
     shape: (ids: readonly number[], act: StripAct) => send([shaping(ids, act)]),
-    /** All rows of each panel together get this height: the width of a row and the way to the next one change by the same part. */
-    setHeight: (ids: readonly number[], mm: number) =>
-      send(ids.flatMap((id) => {
-        const form = shapes().get(id);
-        if (!form) return [];
-        const part = mm / heightOf(form);
-        return [shaping([id], { Width: Math.max(1, Math.round(form.width * part)) }), shaping([id], { RowSpacing: Math.round(form.row_step * part) })];
-      })),
     edit: (edit: RoomEdit) => send([editing(edit)]),
     newStep: engine.newStep,
     /** For a widget with the 3D picture: what it gets hears the time of each draw in ms, for the load that the engine reports. All 3D pictures of the window count together. */

@@ -388,6 +388,7 @@ impl Project {
                         at,
                         quantity,
                         into,
+                        number,
                     } => ProjectEffect::Patch(PatchCommand::PatchMany {
                         name: name.given(Refusal::InvalidName)?,
                         maker,
@@ -398,6 +399,7 @@ impl Project {
                         into: into
                             .map(|into| into.given(Refusal::InvalidName))
                             .transpose()?,
+                        number,
                     }),
                     Command::PatchStrip {
                         name,
@@ -416,6 +418,7 @@ impl Project {
                         at,
                         quantity,
                         into,
+                        number,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
                         name: name.given(Refusal::InvalidName)?,
                         panel,
@@ -424,6 +427,7 @@ impl Project {
                         into: into
                             .map(|into| into.given(Refusal::InvalidName))
                             .transpose()?,
+                        number,
                     }),
                     Command::Move {
                         fixtures,
@@ -459,6 +463,9 @@ impl Project {
                     }
                     Command::Unpatch { fixtures } => {
                         ProjectEffect::Patch(PatchCommand::Unpatch { fixtures })
+                    }
+                    Command::SetNumbers { fixtures, first } => {
+                        ProjectEffect::Patch(PatchCommand::SetNumbers { fixtures, first })
                     }
                     Command::Rename { fixtures, name } => {
                         ProjectEffect::Patch(PatchCommand::Rename {
@@ -603,6 +610,8 @@ impl Project {
                     | Command::StopPlay { .. }
                     | Command::StopStack { .. }
                     | Command::StopAll
+                    | Command::Find { .. }
+                    | Command::Highlight { .. }
                     | Command::ReleaseHold { .. }
                     | Command::ReleaseAll
                     | Command::SetOtherEnd { .. }) => ProjectEffect::Show(stack),

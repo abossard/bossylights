@@ -4,6 +4,7 @@ import { ADDRESS, lowest, startOf, typedMove } from "../fabric/address";
 import { addressFault, channelOf, textOf, UNIVERSE, universeOf } from "../fabric/channels";
 import type { Ghost } from "../fabric/hand";
 import { isSame } from "../fabric/library";
+import { numberFault, numbersFrom } from "../fabric/numbers";
 import { useFabric, type Fabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
 import { refsOf, type Edit, type Items, type Ref, type Things } from "../fabric/things";
@@ -150,7 +151,7 @@ function FixtureList(props: { found: readonly Fixture[]; groupsOf: (id: number) 
   };
   const outputs = (fixture: Fixture) => outputOf(universeOf(startOf(fixture)), all).names;
   const COLUMNS: readonly Column<Fixture>[] = [
-    { name: "No.", wide: "3rem", by: ({ number }) => number, cell: ({ number }) => number },
+    { name: "No.", wide: "3rem", by: ({ number }) => number, cell: (of) => <Text label="Number" value={String(of.number)} refuse={(typed) => numberFault(typed, all("Fixture"), 1, [of.id])} edits={(typed) => numbersFrom([refOf(of)], typed)} /> },
     { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: withRow(of), name } } }]} /></span> },
     { name: "Address", wide: "5.25rem", by: startOf, cell: (of) => <><Text label="Address" value={textOf(startOf(of))} refuse={(typed) => addressFault(typed, universeOf(startOf(of)))} edits={(typed) => typedMove([refOf(of)], typed, universeOf(startOf(of)))} /><Show when={wasAt(of.id)}>{(was) => <small class="w-was">was {was()}</small>}</Show></> },
     { name: "Type", by: ({ type }) => type.model, cell: ({ type }) => <span title={type.model}>{type.model}</span> },

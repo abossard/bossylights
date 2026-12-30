@@ -6,12 +6,11 @@ use super::channel_history::{ChannelHistory, slot};
 use super::song_show::SongShow;
 use super::update::held_lights;
 use super::{Picture, json, shown_cue, songs};
-use cue_stacks::{Gives, Sounding};
+use cue_stacks::{FxDoes, Gives, Sounding};
 use engine::{ByHand, Snapshot, ValuesBefore};
 use engine_core::{
-    BLACKOUT, ChannelNumbers, CueFx, DecidedBy, Field, Follows, FxKind, GROUP_MASTER,
-    GROUP_MASTERS, MASTER, MODIFIERS, MixSource, Play, PlayId, SongLevel, SongPart, TimeUnit,
-    mastered,
+    BLACKOUT, ChannelNumbers, DecidedBy, Field, Follows, GROUP_MASTER, GROUP_MASTERS, MASTER,
+    MODIFIERS, MixSource, Play, PlayId, SongLevel, SongPart, TimeUnit, mastered,
 };
 use rig::ChannelUse;
 use std::cmp::Reverse;
@@ -171,7 +170,7 @@ fn cues(
 
 /// What the cue `gives` the channel, as far as it sounds: in its Fade out (`ends`) a value sounds only
 /// where it fades. `None` when it does nothing there.
-fn sounds<'a>(picture: &Picture, gives: Option<Gives<'a>>, ends: bool) -> Option<Gives<'a>> {
+fn sounds(picture: &Picture, gives: Option<Gives>, ends: bool) -> Option<Gives> {
     let gives = gives?;
     let does = match gives.word {
         Some((field, word)) => !ends || picture.patch.fades(field, word),
@@ -181,13 +180,13 @@ fn sounds<'a>(picture: &Picture, gives: Option<Gives<'a>>, ends: bool) -> Option
 }
 
 /// The FX of `gives`, from the highest layer.
-fn fx_of(gives: &Gives<'_>) -> Vec<SourceFx> {
-    let of = |(at, fx): &(usize, &CueFx)| SourceFx {
+fn fx_of(gives: &Gives) -> Vec<SourceFx> {
+    let of = |(at, does): &(usize, FxDoes)| SourceFx {
         number: u16::try_from(at + 1).unwrap_or(u16::MAX),
-        kind: match fx.kind {
-            FxKind::Colour(_) => SourceFxKind::Colour,
-            FxKind::Move(path) => SourceFxKind::Move(path.shape),
-            FxKind::Script(script) => SourceFxKind::Script(script.join),
+        kind: match *does {
+            FxDoes::Colour => SourceFxKind::Colour,
+            FxDoes::Move(shape) => SourceFxKind::Move(shape),
+            FxDoes::Script(join) => SourceFxKind::Script(join),
         },
     };
     gives.fx.iter().rev().map(of).collect()

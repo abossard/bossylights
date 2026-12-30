@@ -66,6 +66,7 @@ pub fn alone(mode: Mode) -> Patch {
     Patch::new(Universes::ONE, Lights::MOST)
         .restore(vec![Placed {
             fixture: NonZeroU16::MIN,
+            user_number: NonZeroU16::MIN.into(),
             name: "Alone".into(),
             maker: "Test".into(),
             model: "Test".into(),

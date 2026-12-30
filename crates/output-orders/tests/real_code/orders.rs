@@ -370,7 +370,7 @@ fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable, plays: Pl
     let lent = Arc::new(());
     cable.lends(&lent);
     let load: LoadDraw = Arc::new(move |drawing| {
-        let file = drawing.script.file;
+        let file = drawing.file;
         let stack = if file == text("1.js") { 1 } else { 2 };
         Ok(Box::new(Fills {
             color: color_of(stack),

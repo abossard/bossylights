@@ -35,6 +35,7 @@ outputs = { path = "../outputs" } # the adapters and the DDP devices that output
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
 audio = { path = "../audio" } # the example of music that the film of an FX script draws to
+fx-layer = { path = "../fx-layer" } # the time and the pictures of 1 layer of an FX
 fx-2d = { path = "../fx-2d" } # places what an FX script draws on the cells of a group
 fx-script = { path = "../fx-script" } # loads each FX script that `FxScripts` lists, and draws its pictures
 matrix-preview = { path = "../matrix-preview" } # what an FX script draws on

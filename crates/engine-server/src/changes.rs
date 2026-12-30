@@ -109,9 +109,10 @@ fn lost(of: &Changed, waits: &Waits, patch: &Patch, show: &Show) -> Vec<LostUse>
         values.iter().for_each(|values| uses(id, values));
     }
     for (id, cue) in show.numbers().flat_map(|stack| show.things().cues(stack)) {
-        let values = on(&cue.light, patch.lights_of(*number));
+        let light = show.light_of(id, cue);
+        let values = on(light, patch.lights_of(*number));
         values.iter().for_each(|values| uses(id, values));
-        let of_groups = cue.light.groups().iter();
+        let of_groups = light.groups().iter();
         of_groups
             .filter(|entry| groups.contains(&entry.group.as_str()))
             .for_each(|entry| uses(id, &entry.values));

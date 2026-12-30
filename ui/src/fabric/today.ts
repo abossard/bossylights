@@ -55,6 +55,7 @@ export interface Now {
 /** The deeds that are 1 command. */
 const DEEDS: { [K in Exclude<keyof Deeds, "Patch" | "Copy" | "ChangePanel" | "CloseGaps">]: (deed: Deeds[K], now: Now) => Command } = {
   Move: ({ fixtures, at, inLine = false }) => ({ Move: { fixtures: idsOf(fixtures), at, in_line: inLine } }),
+  Number: ({ fixtures, first }) => ({ SetNumbers: { fixtures: idsOf(fixtures), first } }),
   Rename: ({ fixtures, name }) => ({ Rename: { fixtures: idsOf(fixtures), name } }),
   ChangeType: ({ fixtures, type: { maker, model }, mode }) => ({ ChangeType: { fixtures: idsOf(fixtures), maker, model, mode } }),
   Join: ({ fixtures, group }, { nameOf }) => ({ AddToGroup: { group: nameOf(group), fixtures: idsOf(fixtures) } }),
@@ -67,8 +68,8 @@ function commandOf(edit: Edit, now: Now): Command {
   const [[name, of]] = Object.entries(edit.Do) as [[keyof typeof DEEDS, never]];
   return DEEDS[name](of, now);
 }
-const patchPanel = (panel: Panel, { name, quantity, group }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }) } });
-const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }) } });
+const patchPanel = (panel: Panel, { name, quantity, group, number }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }), ...(number && { number }) } });
+const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group, number }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }), ...(number && { number }) } });
 const patchOf = (fixtures: NewFixtures, at: ChannelNumbers) => { const { of } = fixtures; return "panel" in of ? patchPanel(of.panel, fixtures, at) : patchType(of, fixtures, at); };
 const unpatch = (fixtures: number[]): Command => ({ Unpatch: { fixtures } });
 
@@ -224,7 +225,7 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
   const holds = createMemo(() => holdsValue(picture()));
   const stack = createMemo(() => picture()?.state.go ?? undefined);
-  const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true);
+  const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true || (picture()?.lit.find.length ?? 0) + (picture()?.lit.highlight.length ?? 0) > 0);
   const clock = () => picture()?.state.clock;
   const tempo = createMemo(() => Math.round(clock()?.bpm ?? 0));
   // The beat can be below 0.
@@ -340,7 +341,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     });
   });
   return {
-    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, number: fixture, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
+    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, number, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, number, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel })).sort((a, b) => a.number - b.number)),
     Group: createMemo(() => {
       const list = groups() ?? [];
       return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));

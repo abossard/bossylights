@@ -77,6 +77,17 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await pro.getByRole("button", { name: "Disconnect universe 1", exact: true }).click();
   await expectUniverses(page, ENGINE, clock, [[1, 2]]);
   await expect(pro, "the adapter stays in the list").toContainText("No universe");
+  // Find: the fixtures of universe 1 blink in white over the show, and the state of the rig says it. Stop all ends it. By hand from the garage show: the UV wash at 1/27 is dark. Full is 255, and 5 % of 65 535 has the high byte 12.
+  await universe(page, 1).click();
+  await page.keyboard.press("f");
+  await expect(page.locator(".w-rig")).toContainText("Find on 5 fixtures");
+  const uv = async () => { await clock.advance(NEXT_FRAMES_MS); return strip.last()?.channels[26] ?? 0; };
+  await expect.poll(uv, "the bright part of a round").toBe(255);
+  await expect.poll(uv, "the dim part of a round").toBe(12);
+  await page.keyboard.press("Meta+.");
+  await expect(page.locator(".w-rig")).not.toContainText("Find");
+  await expectStrip(FULL, "after Stop all");
+
   await led.click();
   await actionOf(page, "Disconnect").click();
   await expectUniverses(page, ENGINE, clock, [[]]);

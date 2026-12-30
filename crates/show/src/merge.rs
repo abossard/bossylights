@@ -1,7 +1,7 @@
 //! A step of Undo is 2 versions of the things that it changed: before it and after it. Undo takes this
 //! difference out of the show of now and keeps all that somebody else changed.
 
-use crate::{Cue, Kind, Record, Show};
+use crate::{Cue, Kind, Record, Row, Show, Values, What};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -283,6 +283,30 @@ pub fn light_with(
     is.light(after.groups().to_vec(), after.fx(), after)
 }
 
+/// The rows by what they set and where, and the FX by their keys. A version with 2 rows for the same is merged
+/// as a whole.
+fn merge_values(how: How, of: [&Values; 4]) -> Values {
+    let id = |row: &Row| {
+        let palette = match row.what {
+            What::Palette(id) => Some(id),
+            _ => None,
+        };
+        (row.on.clone(), row.what.of(), palette)
+    };
+    let is_whole = of.iter().any(|values| {
+        let rows: BTreeSet<_> = values.rows.iter().map(id).collect();
+        let fx: BTreeSet<_> = values.fx.iter().map(|row| row.key).collect();
+        rows.len() < values.rows.len() || fx.len() < values.fx.len()
+    });
+    if is_whole {
+        return how.one(of);
+    }
+    Values {
+        rows: how.list(of.map(|values| &*values.rows), id, How::one),
+        fx: how.list(of.map(|values| &*values.fx), |row| row.key, How::one),
+    }
+}
+
 impl Record {
     /// The record with each field as `how` gives it.
     fn merge(how: How, of: [&Arc<Self>; 4]) -> Arc<Self> {
@@ -293,7 +317,12 @@ impl Record {
         if let (Self::Cue(cue), [Self::Cue(a), Self::Cue(b), Self::Cue(c), Self::Cue(d)]) =
             (&mut merged, of.map(|record| &**record))
         {
-            cue.light = merge_light(how, [&a.light, &b.light, &c.light, &d.light]);
+            cue.values = merge_values(how, [&a.values, &b.values, &c.values, &d.values]);
+            cue.light = if cue.values.is_empty() {
+                merge_light(how, [&a.light, &b.light, &c.light, &d.light])
+            } else {
+                Arc::default()
+            };
         }
         Arc::new(merged)
     }

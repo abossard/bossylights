@@ -4,8 +4,9 @@ import type { Panel } from "../engine-api";
 import { ADDRESS } from "./address";
 import type { Ask, DeskHand, Ghost } from "./hand";
 import { isSame, PANEL } from "./library";
+import { nextNumber, numberFault } from "./numbers";
 import { changed, NEW_PANEL, sizeFault, sizeOf } from "./panel";
-import type { FixtureType, Items, PanelChange, Ref, TypeName } from "./things";
+import type { FixtureType, Items, PanelChange, Ref, Things, TypeName } from "./things";
 
 /** What he selected in the library: a type with the place of its mode in `modes`, or the pixel panel. */
 export type Picked = { type: FixtureType; mode: number } | "panel";
@@ -21,12 +22,15 @@ export const MOST = 999;
 const RECENT = 5;
 
 /** `isUsed`: the actions work on the type, and not on fixtures of the show. `patch` is another list after each change of the patch. */
-export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<boolean>; patch: Accessor<unknown>; failed: (error: unknown) => void }) {
+export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<boolean>; patch: Accessor<readonly Things["Fixture"][]>; failed: (error: unknown) => void }) {
   const { hand, failed } = desk;
   const [picked, setPicked] = createSignal<Picked>();
   /** The text in the field Quantity. */
   const [quantity, setQuantity] = createSignal("1");
   const [group, setGroup] = createSignal<Ref<"Group">>();
+  /** The number that he typed for the first one. */
+  const [typedNumber, setNumber] = createSignal<number>();
+  const offNumber = () => { const now = typedNumber(); return now === undefined ? undefined : numberFault(String(now), desk.patch(), Number(quantity())); };
   const [size, setSize] = createSignal<Size>({ columns: String(NEW_PANEL.columns), rows: String(NEW_PANEL.rows) });
   const [panel, setPanel] = createSignal<Panel>(NEW_PANEL);
   const [recent, setRecent] = createSignal<readonly TypeName[]>([]);
@@ -38,13 +42,13 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     const now = picked();
     if (!now) return "Select a type in the library";
     const { columns, rows } = fault();
-    return (now === "panel" ? (columns ?? rows) : undefined) ?? offQuantity();
+    return (now === "panel" ? (columns ?? rows) : undefined) ?? offQuantity() ?? offNumber();
   };
   const items = createMemo((): Items | undefined => {
     const now = picked();
     if (!now || off() !== undefined) return undefined;
     const into = group() && desk.ask.get(group()!);
-    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), group: into?.name, into: [] } as const;
+    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), group: into?.name, number: typedNumber(), into: [] } as const;
     if (now === "panel") {
       return { new: { ...shared, of: { panel: panel() }, channels: sizeOf(panel()) } };
     }
@@ -68,7 +72,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   });
 
   return {
-    picked, items, off, offQuantity, planned, quantity, setQuantity, group, setGroup, size, panel, fault, recent,
+    picked, items, off, offQuantity, planned, quantity, setQuantity, group, setGroup, number: () => typedNumber() ?? nextNumber(desk.patch()), setNumber, size, panel, fault, recent,
     /** The mode that he selected stays until he selects another type. Then it is the one that the engine proposes, and no group is selected. */
     pick: (what: FixtureType | "panel", mode?: number) => batch(() => {
       const was = picked();
@@ -85,6 +89,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     /** The new fixtures are in the show. */
     added: () => {
       setQuantity("1");
+      setNumber(undefined);
       const now = picked();
       if (now && now !== "panel") setRecent((was) => [now.type, ...was.filter((type) => !isSame(type, now.type))].slice(0, RECENT));
     },

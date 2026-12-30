@@ -304,6 +304,7 @@ fn the_patch_gives_each_light_its_fields() {
     let opened = empty
         .restore(vec![Placed {
             fixture: NonZeroU16::new(1).unwrap(),
+            user_number: NonZeroU16::new(1).unwrap().into(),
             name: "PAR".into(),
             maker: "Generic".into(),
             model: "Generic RGB".into(),

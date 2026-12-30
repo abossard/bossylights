@@ -169,6 +169,14 @@ async fn a_show_with_2000_fixtures_and_5000_cues_plays_and_is_saved() {
     assert!(taken(&command(&mut socket, group).await));
     let far = json!({"SetChannel": {"channel": {"universe": 63_999, "address": 512}, "value": 91}});
     assert!(taken(&command(&mut socket, far).await));
+    // the picture has the bytes of this universe, and nothing for each unused one before it
+    advance(address, 100).await;
+    send(&mut socket, &json!("Query")).await;
+    let far = answer(&mut socket).await["Picture"].take();
+    for rows in [&far["universes"], &far["frame"]] {
+        assert_eq!(rows[63_998][511], 91);
+        assert_eq!(rows[UNIVERSES], json!([]));
+    }
     let gone = json!({"ReleaseChannel": {"channel": {"universe": 63_999, "address": 512}}});
     assert!(taken(&command(&mut socket, gone).await));
     advance(address, 100).await;

@@ -1,4 +1,4 @@
-use crate::{Add, Fill, Input, Kind, Page, Record, Ref, Show};
+use crate::{Add, Fill, Input, Kind, Next, Page, Record, Ref, Show};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -251,7 +251,7 @@ impl Show {
             && !goes_on
         {
             let last = self.cues(cue.stack).last();
-            cue.next = last.map_or(cue.next, |(_, last)| last.next);
+            cue.next = last.map_or(Next::Go, |(_, last)| last.next);
         }
         self.add(of.id, Arc::new(is));
         self.name_page(of)?;
@@ -302,6 +302,9 @@ impl Show {
     fn set(&mut self, of: Ref, to: Map<String, Value>) -> Result<(), Refusal> {
         let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
         let mut is = was.with(to)?;
+        if let (Record::Cue(was), Record::Cue(is)) = (&*was, &mut is) {
+            is.follow(was);
+        }
         match (&*was, &mut is) {
             (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
                 is.name = is.name.given(Refusal::InvalidStackName)?;

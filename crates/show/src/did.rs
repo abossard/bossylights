@@ -61,6 +61,10 @@ pub enum Part {
     Setting,
     /// Values of the Programmer.
     Values,
+    /// The level of a cue stack.
+    Level,
+    GroupMaster,
+    GrandMaster,
 }
 
 impl Did {

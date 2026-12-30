@@ -16,7 +16,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU32};
 use engine_core::{
     Along, ChannelNumbers, ChannelRun, Color, Corner, FixtureOptions, LightNumber, Panel,
     PixelOrder, Pixels, Refusal, Split, Wire, Wiring,
@@ -197,6 +197,7 @@ impl<'a> Kind<'a> {
     pub fn placed(
         &self,
         fixture: NonZeroU16,
+        user_number: u32,
         name: String,
         at: ChannelNumbers,
         first: LightNumber,
@@ -204,6 +205,7 @@ impl<'a> Kind<'a> {
     ) -> Placed {
         Placed {
             fixture,
+            user_number: NonZeroU32::new(user_number).unwrap_or(NonZeroU32::MIN),
             name,
             maker: self.maker.into(),
             model: self.model.into(),

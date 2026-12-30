@@ -5,8 +5,11 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use engine_core::{Cue, Field, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb};
+use engine_core::{
+    Cue, Field, FxGives, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb,
+};
 use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Patch, Shows, Targets};
+use show::{Draws, Fx};
 
 const BLACK: Rgb = Rgb {
     red: 0,
@@ -28,7 +31,16 @@ struct Layer {
     join: FxJoin,
     size: Percent,
     white: FxWhite,
-    cells: Cells,
+    /// `None` for a layer of [`Layers::of`] after the first one of its FX: they share the cells.
+    cells: Option<Cells>,
+    /// The size of a layer that covers the others is in the intensity of the light.
+    lit: bool,
+    /// It changes how bright the colours below it are.
+    dims: bool,
+    /// It has no picture: each light shows this colour.
+    fill: Option<[u8; 3]>,
+    /// The colour in place of the picture on a light whose shutter flashes.
+    still: [u8; 3],
 }
 
 /// The joined picture on the cells of a group, as an operator sees it.
@@ -53,7 +65,11 @@ impl Layers {
                 join,
                 size: fx.size,
                 white,
-                cells: cells?,
+                cells: Some(cells?),
+                lit: true,
+                dims: false,
+                fill: None,
+                still: [0; 3],
             })
         });
         Ok(Self {
@@ -62,10 +78,44 @@ impl Layers {
         })
     }
 
+    /// The layers of `all`, the FX of some values one after the other, each with its cells, on `lights`.
+    pub(crate) fn of<'a>(
+        all: impl IntoIterator<Item = (&'a Fx, Cells)>,
+        lights: LayerLights,
+    ) -> Self {
+        let scripts = all.into_iter().flat_map(|(fx, cells)| {
+            let mut cells = Some(cells);
+            fx.layers.iter().enumerate().map(move |(at, layer)| {
+                let still = colour(layer, 0);
+                Some(Layer {
+                    // the lowest layer has nothing below it
+                    join: if at == 0 { FxJoin::Normal } else { layer.join },
+                    size: percent(layer.level),
+                    white: fx.white,
+                    cells: cells.take(),
+                    lit: false,
+                    dims: at > 0 && layer.gives == FxGives::Brightness,
+                    fill: (layer.draws == Draws::Colour).then_some(still),
+                    still,
+                })
+            })
+        });
+        Self {
+            scripts: scripts.collect(),
+            lights,
+        }
+    }
+
     /// The columns and the rows of the picture that the FX `at` draws.
     pub(crate) fn size(&self, at: usize) -> Option<(u16, u16)> {
-        let Cells { columns, rows, .. } = self.script(at)?.cells;
-        Some((columns, rows))
+        let Cells { columns, rows, .. } = self.cells(at)?;
+        Some((*columns, *rows))
+    }
+
+    /// The cells of the FX that has the layer `at`.
+    fn cells(&self, at: usize) -> Option<&Cells> {
+        let before = self.scripts.get(..=at)?.iter().rev();
+        before.flatten().find_map(|layer| layer.cells.as_ref())
     }
 
     fn script(&self, at: usize) -> Option<&Layer> {
@@ -78,7 +128,7 @@ impl Layers {
             let own = targets.of(light.light);
             light.fields.iter().any(|LayerField { place, shows }| {
                 let layers = match shows {
-                    Shows::Colour(_) => light.colours,
+                    Shows::Colour(_) | Shows::Dimmer(_) | Shows::Amount(_) => light.colours,
                     Shows::Intensity(_) => light.intensities,
                 };
                 own.get(*place).is_some_and(|field| fields.contains(field))
@@ -98,9 +148,11 @@ impl Layers {
     ) -> impl Iterator<Item = (InFade<f64>, T, T)> + 'a {
         layers.iter().scan(below, move |value, layer| {
             let (cells, part) = picture(layer.fx);
-            let cell = cells.get(layer.cell).copied().unwrap_or_default();
+            let own = self.script(layer.fx)?;
+            let cell = own.fill.or(layer.still.then_some(own.still));
+            let cell = cell.or_else(|| cells.get(layer.cell).copied());
             let before = *value;
-            *value = join(self.script(layer.fx)?, before, cell);
+            *value = join(own, before, cell.unwrap_or_default());
             Some((part, before, *value))
         })
     }
@@ -134,6 +186,18 @@ impl Layers {
                         step(colours(), |value| colour.word(value, light.white))
                     }
                     Shows::Intensity(dimmer) => step(levels(), |value| dimmer.word(value)),
+                    Shows::Dimmer(dimmer) => step(colours(), |value| dimmer.word(brightest(value))),
+                    Shows::Amount(amount) if amount.jumps => {
+                        let at_once = |(part, before, after): (InFade<f64>, _, _)| {
+                            let whole = |part: f64| if part > 0.0 { 1.0 } else { 0.0 };
+                            let (now, to) = (whole(part.now), whole(part.to));
+                            (InFade { now, to }, before, after)
+                        };
+                        step(colours().map(at_once), |value| {
+                            amount.word(brightest(value))
+                        })
+                    }
+                    Shows::Amount(amount) => step(colours(), |value| amount.word(brightest(value))),
                 };
                 emit(*field, by);
             }
@@ -146,13 +210,13 @@ impl Layers {
     /// A cell shows the script alone when its light shows no layer.
     pub fn preview<'a>(&'a self, at: usize, picture: &'a impl Fn(usize) -> Picture<'a>) -> Preview {
         let (own, _) = picture(at);
-        let Some(script) = self.script(at) else {
+        let (Some(script), Some(grid)) = (self.script(at), self.cells(at)) else {
             return Preview {
                 cells: own.to_vec(),
                 white: Vec::new(),
             };
         };
-        let has_white = script.cells.white;
+        let has_white = grid.white;
         let white = if has_white {
             script.white
         } else {
@@ -162,7 +226,7 @@ impl Layers {
         let lights: Vec<_> = (self.lights.iter())
             .map(|light| self.shown(&light, picture))
             .collect();
-        for (light, cell) in &script.cells.lights {
+        for (light, cell) in &grid.lights {
             if let (Some(cell), Some(light)) = (shown.get_mut(*cell), lights.get(*light)) {
                 *cell = *light;
             }
@@ -210,7 +274,19 @@ impl Layer {
     /// The colour of a light with this layer over the colour `below`. The size of a layer that covers
     /// the others is in the intensity of the light.
     fn colour(&self, below: Rgb, cell: [u8; 3]) -> Rgb {
-        let size = if self.join.hides() {
+        if self.dims {
+            let by = u32::from(self.intensity(u16::MAX, cell));
+            let part = |part: u16| {
+                let part = u32::from(part) * by / u32::from(u16::MAX);
+                u16::try_from(part).unwrap_or(u16::MAX)
+            };
+            return Rgb {
+                red: part(below.red),
+                green: part(below.green),
+                blue: part(below.blue),
+            };
+        }
+        let size = if self.lit && self.join.hides() {
             Percent::MOST
         } else {
             self.size
@@ -235,6 +311,29 @@ impl Layer {
             FxJoin::Subtract => below,
         }
     }
+}
+
+/// The colour `at` of `layer`, or its first one, as its script gets it.
+pub(crate) fn colour(layer: &show::Layer, at: usize) -> [u8; 3] {
+    let own = layer.colours.get(at).or(layer.colours.first());
+    let rgb = own.and_then(|own| own.rgb()).unwrap_or(BLACK);
+    let whole = [rgb.red, rgb.green, rgb.blue].map(|part| part.to_be_bytes()[0]);
+    if layer.invert {
+        whole.map(|part| u8::MAX - part)
+    } else {
+        whole
+    }
+}
+
+/// `level` to the nearest percent.
+fn percent(level: engine_core::Real) -> Percent {
+    let level = (level.units() + 0.5) as u8;
+    Percent::try_from(level).unwrap_or(Percent::MOST)
+}
+
+/// The brightest part of a colour.
+fn brightest(colour: Rgb) -> u16 {
+    colour.red.max(colour.green).max(colour.blue)
 }
 
 /// `byte` in 16 bits.

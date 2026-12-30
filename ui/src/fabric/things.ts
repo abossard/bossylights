@@ -106,6 +106,8 @@ export interface NewFixtures {
   group?: string | undefined;
   /** The names of more groups that they go into, as a table gives them. A group that is not there is a new one. */
   into: readonly string[];
+  /** The number of the first one, and each other one has the next number. With none, they get the numbers after the highest one. */
+  number?: number | undefined;
   /** Nobody gave them a name, so `name` is that of the type. Several of them in 1 change get numbers. */
   isNameless?: boolean;
 }
@@ -124,6 +126,8 @@ export interface Deeds {
   Patch: { fixtures: NewFixtures; at: ChannelNumbers };
   Copy: { fixtures: readonly Ref[]; at: ChannelNumbers; quantity: number };
   Rename: { fixtures: readonly Ref[]; name: string };
+  /** The numbers from `first` on, in the order of the addresses. */
+  Number: { fixtures: readonly Ref[]; first: number };
   /** The fixtures go into the group, or out of it. The other ones in it stay. */
   Join: { fixtures: readonly Ref[]; group: Ref<"Group"> };
   Leave: { fixtures: readonly Ref[]; group: Ref<"Group"> };

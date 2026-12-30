@@ -212,6 +212,8 @@ export const surfacesOf = ({ trusses }: Pick<RoomPicture, "trusses">): ReadonlyA
   ...trusses.map(({ truss }) => [{ Truss: truss }, `Truss ${truss}`] as const),
   ["Floor", "Floor"], ["Back", "Back wall"], ["Left", "Left wall"], ["Right", "Right wall"],
 ];
+/** A panel or a long strip: it has a width. */
+export const isPanel = (sort: RoomPicture["places"][number]["sort"]): boolean => sort === "Panel" || sort === "Strip";
 export const sameSurface = (one: Surface | null | undefined, other: Surface | null | undefined): boolean => JSON.stringify(one) === JSON.stringify(other);
 
 /** What Measure says: which point it waits for, or the distance between the 2 points in m. */

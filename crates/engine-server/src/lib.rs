@@ -141,9 +141,9 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
-    DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load,
-    LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad, PreviewLoad, Reply,
-    Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select, ShownPage, SongCues,
+    DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, LitNow,
+    Load, LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad, PreviewLoad,
+    Reply, Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select, ShownPage, SongCues,
     SongOfLight, SongPhases, SongStack, Steps, UndoLoad, VisualizerDrew, WaitingChange, Watched,
 };
 
@@ -534,7 +534,7 @@ where
         test_page: test_page(),
         clock: asks,
         #[cfg(feature = "test-support")]
-        turns_waiting: watch::channel(0).0,
+        turns_waiting: watch::channel(TurnsWaiting::default()).0,
     });
     let keeper = tokio::spawn(keeper);
     let engine_view = tokio::spawn(engine_view::run(
@@ -769,7 +769,7 @@ struct Api {
     clock: Option<clock::Asks>,
     /// Under `test-support`: how many turns wait for the gate or the front.
     #[cfg(feature = "test-support")]
-    turns_waiting: watch::Sender<usize>,
+    turns_waiting: watch::Sender<TurnsWaiting>,
 }
 
 /// A frame as every connection shows it: the engine's snapshot, the library, the adapters
@@ -793,6 +793,7 @@ struct Picture {
     patch: Arc<Patch>,
     /// What Undo and Redo do next.
     steps: Steps,
+    lit: LitNow,
     undo: UndoLoad,
     /// The time of each search of the network.
     network_search: Option<Summary>,
@@ -938,6 +939,7 @@ impl Picture {
             project,
             patch: Arc::clone(&moment.patch),
             steps: moment.steps.clone(),
+            lit: moment.lit.clone(),
             undo: moment.undo,
             network_search: *found.search_load.borrow(),
             recorded: moment.recorded,
@@ -1196,6 +1198,7 @@ struct Moment {
     show: Arc<Show>,
     /// What Undo and Redo do next.
     steps: Steps,
+    lit: LitNow,
     undo: UndoLoad,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
@@ -1341,6 +1344,7 @@ impl Moment {
             patch: sender.patch(),
             show: sender.show(),
             steps: steps_of(sender),
+            lit: lit_of(sender),
             undo: undo_load(sender),
             recorded: sender.recorded(),
             waits_for_cue: sender.waits_for_cue(),
@@ -3391,6 +3395,11 @@ fn undo_load(sender: &Sender) -> UndoLoad {
     UndoLoad { steps, bytes }
 }
 
+fn lit_of(sender: &Sender) -> LitNow {
+    let engine::Lit { find, highlight } = sender.lit().clone();
+    LitNow { find, highlight }
+}
+
 fn steps_of(sender: &Sender) -> Steps {
     Steps {
         undo: sender.undoes().cloned(),
@@ -3464,9 +3473,32 @@ pub fn handed_to_the_pool(name: &str) -> bool {
 }
 
 /// Under `test-support`, an edit turn that a test holds: the name of the group, where the
-/// turn gives the number of turns that wait behind it, and the release.
+/// turn gives the turns that wait behind it, and the release.
 #[cfg(feature = "test-support")]
-type HeldTurn = (String, watch::Sender<Option<usize>>, oneshot::Receiver<()>);
+type HeldTurn = (
+    String,
+    watch::Sender<Option<TurnsWaiting>>,
+    oneshot::Receiver<()>,
+);
+
+/// Under `test-support`: how many turns wait for the gate or the front. An edit turn can also be
+/// one of the engine itself, for example after a search for devices.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TurnsWaiting {
+    pub presses: usize,
+    pub edits: usize,
+}
+
+#[cfg(feature = "test-support")]
+impl TurnsWaiting {
+    fn of(&mut self, kind: Turn) -> &mut usize {
+        match kind {
+            Turn::Press => &mut self.presses,
+            Turn::Edit => &mut self.edits,
+        }
+    }
+}
 
 /// Under `test-support`, the edit turns that tests hold, in this process.
 #[cfg(feature = "test-support")]
@@ -3474,11 +3506,11 @@ static HELD_TURNS: std::sync::Mutex<Vec<HeldTurn>> = std::sync::Mutex::new(Vec::
 
 /// Under `test-support`: the next edit of the group named `name` holds its edit turn, the
 /// gate and the front, until `release` gives a message or closes. While it holds them,
-/// `waiting` gives the number of turns that wait behind it for the gate or the front.
+/// `waiting` gives the turns that wait behind it for the gate or the front.
 #[cfg(feature = "test-support")]
 pub fn hold_edit_turn(
     name: &str,
-    waiting: watch::Sender<Option<usize>>,
+    waiting: watch::Sender<Option<TurnsWaiting>>,
     release: oneshot::Receiver<()>,
 ) {
     if let Ok(mut held) = HELD_TURNS.lock() {
@@ -3513,20 +3545,20 @@ async fn held_turn(api: &Api, command: &Command) {
 /// Under `test-support`: a turn that waits for the gate or the front, counted in
 /// `turns_waiting` until it has the front.
 #[cfg(feature = "test-support")]
-struct Waits<'a>(&'a watch::Sender<usize>);
+struct Waits<'a>(&'a watch::Sender<TurnsWaiting>, Turn);
 
 #[cfg(feature = "test-support")]
 impl<'a> Waits<'a> {
-    fn new(count: &'a watch::Sender<usize>) -> Self {
-        count.send_modify(|waiting| *waiting += 1);
-        Self(count)
+    fn new(count: &'a watch::Sender<TurnsWaiting>, kind: Turn) -> Self {
+        count.send_modify(|waiting| *waiting.of(kind) += 1);
+        Self(count, kind)
     }
 }
 
 #[cfg(feature = "test-support")]
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
-        self.0.send_modify(|waiting| *waiting -= 1);
+        self.0.send_modify(|waiting| *waiting.of(self.1) -= 1);
     }
 }
 
@@ -3569,7 +3601,8 @@ async fn begin(
         let named = tokio::task::spawn_blocking(|| adapters::named(numbered, show)).await;
         *kind = named.map_or(*kind, |named| named.first().copied().unwrap_or(*kind));
     }
-    let begun = if is_edit(command.kind()) {
+    let is_edit = is_edit(command.kind());
+    let begun = if is_edit {
         let shelf = Arc::clone(&api.shelf.borrow());
         let edits = Edits {
             commands: &[command],
@@ -3608,7 +3641,12 @@ async fn begin(
         },
         Edited::Refused(reason) => Err(reason),
     };
-    after_outputs(api, show_id, reply)
+    if is_edit {
+        after_outputs(api, show_id, reply)
+    } else {
+        // the answer to a press waits for no edit
+        Box::pin(std::future::ready(reply))
+    }
 }
 
 /// The answer `reply` to an edit, once the devices follow the outputs of the show ([`follow`]).
@@ -3659,7 +3697,7 @@ async fn press(
                 sender.begin_as(hand, command, shelf.fixtures())
             })
         } else {
-            sender.begin_as(hand, command, shelf.fixtures())
+            sender.begin_part(hand, step, command, shelf.fixtures())
         };
         let begun = api.begun(begun)?;
         let sent = sender.sent();
@@ -4103,7 +4141,7 @@ impl Api {
         let before = sender.project_for_snapshot();
         let says = |sender: &Sender| {
             let waits = sender.waits_for_cue();
-            (steps_of(sender), sender.recorded(), waits)
+            (steps_of(sender), sender.recorded(), waits, lit_of(sender))
         };
         let said = says(sender);
         let changed = change(sender);
@@ -4209,7 +4247,7 @@ impl Api {
     /// A turn at the front, of `kind`: an edit turn passes the gate first.
     async fn turn(&self, kind: Turn) -> FrontTurn<'_> {
         #[cfg(feature = "test-support")]
-        let _waits = Waits::new(&self.turns_waiting);
+        let _waits = Waits::new(&self.turns_waiting, kind);
         let gate = match kind {
             Turn::Press => None,
             Turn::Edit => Some(self.edits.lock().await),
@@ -4385,6 +4423,7 @@ fn picture(
     songs: &[show_file::Song],
     files: &show::Files,
 ) -> Option<String> {
+    let [held, frame] = now.snapshot.rows();
     json(&Reply::Picture {
         state: Box::new(now.snapshot.performance().clone()),
         project: Box::new(
@@ -4414,6 +4453,7 @@ fn picture(
         pages: &now.pages,
         locked: now.snapshot.performance().locked,
         steps: now.steps.clone(),
+        lit: now.lit.clone(),
         recorded: now.recorded,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
@@ -4449,8 +4489,8 @@ fn picture(
         copies: files.copies(now.show_id),
         old_file: files.old_file(now.show_id),
         play_again: &now.finds.play_again(),
-        universes: now.snapshot.universes(),
-        frame: now.snapshot.bytes(),
+        universes: held.into_iter().map(wire::Row).collect(),
+        frame: frame.into_iter().map(wire::Row).collect(),
         lights: &now.held.iter().collect::<Vec<_>>(),
         held_channels: &held_channels(&now.snapshot),
         record_option: now.snapshot.performance().record_option,
@@ -4617,6 +4657,7 @@ fn changed(
     let open_song = Some(open_song_of(&now.finds.songs.0, now))
         .filter(|open| *open != open_song_of(&last.finds.songs.0, last));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
+    let [_, frame] = now.snapshot.rows();
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
         state: Box::new(now.snapshot.performance().clone()),
@@ -4646,6 +4687,7 @@ fn changed(
         pages,
         locked,
         steps: (last.steps != now.steps).then(|| now.steps.clone()),
+        lit: (last.lit != now.lit).then(|| now.lit.clone()),
         recorded: (last.recorded != now.recorded).then_some(now.recorded),
         priorities,
         fade_outs,
@@ -4688,7 +4730,7 @@ fn changed(
         old_file: files.and_then(|files| files.old_file(now.show_id)),
         play_again: play_again.as_deref(),
         channels: &channels,
-        frame: now.snapshot.bytes(),
+        frame: frame.into_iter().map(wire::Row).collect(),
         lights: &lights,
         held_channels: held_channels.as_deref(),
         record_option,

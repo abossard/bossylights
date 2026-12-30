@@ -19,7 +19,7 @@ use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
     ControlValue, Controls, Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives,
-    FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, Members, OtherEnd,
+    FxItem, FxJoin, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell, Heard, Member, Members, OtherEnd,
     PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
     PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck, SongScope,
     StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel, When,
@@ -692,7 +692,7 @@ fn put_script_at(place: (u16, u16, u16), file: &str) -> Vec<Command> {
 }
 
 /// A script that shows in the first pixel its step, its beat and how many pictures it drew, and in the
-/// second one whether its White is Rgb (1) or not (2). When it has `gate`, it meets the test
+/// second one whether its Turn is None (1) or not (2). When it has `gate`, it meets the test
 /// there 2 times in its first picture: when it begins to draw, and before it goes on.
 struct Tells {
     drawn: u8,
@@ -712,7 +712,7 @@ impl Draw for Tells {
         }
         self.drawn += 1;
         cells[0] = [frame.count as u8 + 1, frame.beat as u8 + 1, self.drawn];
-        cells[1][0] = 1 + u8::from(drawing.script.white != FxWhite::Rgb);
+        cells[1][0] = 1 + u8::from(drawing.layer.turn != FxTurn::None);
         Ok(())
     }
 }
@@ -873,7 +873,7 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
     }
 }
 
-/// 2 songs have a cue, and then 2 cues that start together, with the same script and another White.
+/// 2 songs have a cue, and then 2 cues that start together, with the same script and another Turn.
 /// Each cue starts with the picture of its own script: the second song starts in the frame in which
 /// the first one ends, and never shows the last picture of the first one. A script goes on through an
 /// edit of the cues, through PERFORM, and through a change of the side of the song on the decks.
@@ -881,16 +881,16 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
 fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     let (engine, mut sender, wakes) = movers();
     send_all(&mut sender, put_script((1, 1), "test.js"));
-    let cue_with = |white| {
-        let white = set((1, 1, 1), FxChange::White(white));
-        sender.send(white).unwrap();
+    let cue_with = |turn| {
+        let turn = set((1, 1, 1), FxChange::ScriptTurn(turn));
+        sender.send(turn).unwrap();
         let show = sender.show();
         let Some(cue) = show.rows().next().map(|row| row.cue) else {
             panic!("Cue stack 1 has a cue");
         };
         cue
     };
-    let mut cues: Vec<Cue> = [FxWhite::Rgb, FxWhite::Rgbw]
+    let mut cues: Vec<Cue> = [FxTurn::None, FxTurn::Half]
         .into_iter()
         .map(cue_with)
         .collect();
@@ -2942,7 +2942,7 @@ struct Scripts {
 
 impl Scripts {
     fn load(self: &Arc<Self>, drawing: &FxDrawing) -> Script {
-        let file = drawing.script.file.as_str();
+        let file = drawing.file.as_str();
         let cue = file.trim_end_matches(".js").parse().unwrap();
         self.loads[usize::from(cue) - 1].fetch_add(1, SeqCst);
         self.pass(cue);
@@ -3329,11 +3329,11 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
 }
 
 /// What the pixels of the strip show of the picture `drawn` of the script of the cue `cue`, with this
-/// [`FxWhite`] as [`Tells`] gives it: `run` after the press, which is at `press` in engine time. A beat
+/// [`FxTurn`] as [`Tells`] gives it: `run` after the press, which is at `press` in engine time. A beat
 /// has 500 ms.
-fn pixels((cue, drawn): (u8, u8), white: u8, press: Duration, run: Duration) -> Vec<u8> {
+fn pixels((cue, drawn): (u8, u8), turn: u8, press: Duration, run: Duration) -> Vec<u8> {
     let count = |time: Duration| 1 + u8::try_from(time.as_millis() / BEAT.as_millis()).unwrap();
-    vec![cue, count(press + run), drawn, white, count(run), 0]
+    vec![cue, count(press + run), drawn, turn, count(run), 0]
 }
 
 /// What the pixels of the strip show in `light`, at each of its times.
@@ -3399,10 +3399,10 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     assert_eq!(strip(&still.drawn()), [picture]);
 
     // a setting, then another file
-    let white = set((2, 1, 1), FxChange::White(FxWhite::Rgbw));
+    let turn = set((2, 1, 1), FxChange::ScriptTurn(FxTurn::Half));
     let file = set((2, 1, 1), FxChange::Script(text("2.js")));
     for (steps, change, still_shows, moving_shows) in
-        [(2, white, (1, 67), (1, 13)), (3, file, (2, 67), (2, 1))]
+        [(2, turn, (1, 67), (1, 13)), (3, file, (2, 67), (2, 1))]
     {
         sender.send(change.clone()).unwrap();
         stage_at(
@@ -3708,7 +3708,7 @@ struct Still(Vec<[u8; 3]>);
 
 impl Still {
     fn of(drawing: &FxDrawing) -> Self {
-        let cells = drawing.script.file.as_str().split(' ').map(|cell| {
+        let cells = drawing.file.as_str().split(' ').map(|cell| {
             let colours = cell.split(',').map(|colour| colour.parse().unwrap());
             colours.collect::<Vec<_>>().try_into().unwrap()
         });
@@ -4456,7 +4456,7 @@ fn a_move_keeps_the_step_of_each_script() {
                     at,
                 };
                 let (picture, _) = frame.fx_picture(item).unwrap();
-                (picture.drawing.script.file, picture.cells[0][2])
+                (picture.drawing.file, picture.cells[0][2])
             })
         };
         let before = drawn();

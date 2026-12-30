@@ -1826,7 +1826,7 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
         put(
             2,
             "Cue",
-            &json!({"stack": new(1), "light": on_par_1(GREEN)}),
+            &json!({"stack": new(1), "light": on_par_1(GREEN), "next": "Hold"}),
         ),
         put(
             3,
@@ -1869,7 +1869,7 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
     let mut with_own = base.clone();
     with_own.add(8, &json!({"name": "Own"}));
     let dark = light(&json!({}));
-    with_own.cues.push((9, cue_of(8, &dark, &json!({}))));
+    with_own.cues.push((9, cue_of(8, &dark, &json!({"next": "Go"}))));
     next_change(c, show_id, &base, &with_own).await;
     cue(s, &par(1), &[json!({"Colour": rgb(YELLOW)})]).await;
     // the id is new, and the name is the first one that no cue stack has
@@ -2029,7 +2029,7 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             |show, [stack, id, cell]| {
                 show.add(stack, &json!({"name": "Mine"}));
                 show.place(cell, [1, 3], stack);
-                let dark = cue_of(stack, &light(&json!({})), &json!({}));
+                let dark = cue_of(stack, &light(&json!({})), &json!({"next": "Go"}));
                 show.cues.push((id, dark));
             },
         ),
@@ -2322,12 +2322,30 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
             vec![
                 (0, level(128), 128),
                 (0, press(7), 255),
-                (0, release(7), 128),
+                (0, release(7), 0),
+                (0, level(128), 128),
                 (0, press(8), 255),
                 (1, press(7), 255),
                 (0, release(8), 255),
-                (1, release(7), 128),
+                (1, release(7), 0),
+            ],
+        ),
+        (
+            "the fader takes it over while a Flash has it on",
+            vec![
+                (0, press(7), 255),
+                (1, level(128), 128),
+                (0, release(7), 128),
                 (0, level(0), 0),
+            ],
+        ),
+        (
+            "Flash after Toggle",
+            vec![
+                (1, press(10), 255),
+                (1, release(10), 255),
+                (0, press(7), 255),
+                (0, release(7), 0),
             ],
         ),
         (
@@ -2480,6 +2498,8 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
             command(s, press(12)).await;
             until_bytes(&wire, bright).await;
             accepted(s, release(12)).await;
+            until_bytes(&wire, [0; 7]).await;
+            command(s, level(128)).await;
             until_bytes(&wire, dim).await;
             done(s, &edits(&[remove(&of("Page", 2))])).await;
             json!([before["buttons"], before["pages"], []])

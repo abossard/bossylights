@@ -29,6 +29,7 @@ test-support = ["engine-core/test-support", "dep:engine-slot", "rt-thread/test-s
 [dev-dependencies]
 engine = { path = ".", features = ["test-support"] } # engine-only tests and mutants exercise the stepped clock
 engine-slot = { path = "../engine-slot" } # the unit tests take the slot without test-support too
+show-file = { path = "../show-file" } # the changes that wait are in the show file
 fx-move = { path = "../fx-move" } # the path that the pan and the tilt of a movement FX follow
 
 # These open their devices through tests/mock, which attaches them: test-support only.

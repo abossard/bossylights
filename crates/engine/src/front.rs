@@ -6,6 +6,7 @@ use crate::doctor_light::{self, DoctorLight, DoctorWaits};
 use crate::fx_lane::LiveShow;
 use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
+use crate::lit::Lit;
 use crate::*;
 use ::show::{Edit, Fields, Ref};
 use cue_stacks::light::Version;
@@ -22,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod commands;
 use commands::Seen;
+mod levels;
 mod opening;
 mod queue;
 mod show;
@@ -239,6 +241,8 @@ pub struct Sender {
     blackout: Blackout,
     /// Who permitted the light of Doctor.
     doctor: DoctorLight,
+    /// The fixtures of Find and Highlight.
+    lit: Lit,
     /// Boxes this sender sent back from the tick thread, so far. The free thread counts
     /// the ones it freed in `Shared::freed`.
     retired: u64,
@@ -627,6 +631,14 @@ enum Change {
         stack: u16,
     },
     StopAll,
+    /// [`Command::Find`].
+    Find {
+        fixtures: Vec<u16>,
+    },
+    /// [`Command::Highlight`].
+    Highlight {
+        fixtures: Vec<u16>,
+    },
     ReleaseHold {
         play: PlayId,
     },
@@ -1376,7 +1388,12 @@ impl Base {
             }),
             Command::AddStack { page, cell, name } => {
                 let place = Some((self.seen().page(page)?, cell));
-                let (show, _) = (self.show).with_stack(Cue::default(), &name, place, &self.patch)?;
+                let (show, _) = (self.show).with_stack(
+                    (Cue::default(), ::show::Next::Go),
+                    &name,
+                    place,
+                    &self.patch,
+                )?;
                 show.into()
             }
             Command::SetPositionPalette {
@@ -1556,6 +1573,12 @@ impl Base {
             Command::StopPlay { play } => Change::StopPlay { play },
             Command::StopStack { stack } => Change::StopStack { stack },
             Command::StopAll => Change::StopAll,
+            Command::Find { fixtures } => Change::Find {
+                fixtures: fixtures.numbers().collect(),
+            },
+            Command::Highlight { fixtures } => Change::Highlight {
+                fixtures: fixtures.numbers().collect(),
+            },
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
             Command::SetOtherEnd { other_end } => {
@@ -1611,6 +1634,7 @@ impl Base {
             | Command::ChangePanel { .. }
             | Command::Unpatch { .. }
             | Command::Rename { .. }
+            | Command::SetNumbers { .. }
             | Command::SetOption { .. }
             | Command::SetIntensity { .. }
             | Command::SetColour { .. }
@@ -1785,8 +1809,6 @@ struct Live {
     /// The level of its fader.
     level: u8,
     kept: KeptBy,
-    /// The level of the fader that the last hand gives back that holds the play with Flash.
-    below_flash: Option<u8>,
     current: Version,
     /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied every command
     /// sent. In a chase the first one is the cue that shows. A cue that comes by itself is known only by
@@ -1932,6 +1954,7 @@ impl Sender {
             done: Vec::new(),
             blackout: Blackout::new(),
             doctor: DoctorLight::default(),
+            lit: Lit::default(),
             retired: 0,
             devices: 0,
             shared,
@@ -1991,12 +2014,23 @@ impl Sender {
         command: Command,
         library: &[Fixture],
     ) -> Result<Begun, Refusal> {
+        self.begin_part(hand, None, command, library)
+    }
+
+    /// [`Sender::begin_as`], as a part of the gesture `step` of `hand`.
+    pub fn begin_part(
+        &mut self,
+        hand: Hand,
+        step: Option<u32>,
+        command: Command,
+        library: &[Fixture],
+    ) -> Result<Begun, Refusal> {
         self.take_back_abandoned();
         if let Command::SetOutput { output, .. } | Command::RemoveOutput { output } = command {
             self.project.idle(output)?;
             self.check_returned(output)?;
         }
-        let prepared = self.base().prepare(command, library)?;
+        let prepared = self.base().prepare(command, library)?.part_of(step);
         let begun = self.admit_as(hand, prepared)?;
         Ok(match self.next_opening()? {
             Some(opening) => Begun::Opening(opening),
@@ -2439,6 +2473,25 @@ impl Sender {
         Ok(())
     }
 
+    /// The group master of `slot` takes `level`.
+    fn set_group_master(&mut self, slot: usize, level: u8) -> Result<(), Refusal> {
+        let mut levels = self.commands.desk().group_masters;
+        if let Some(at) = levels.get_mut(slot) {
+            *at = level;
+        }
+        let deed = (self.patch.group_masters(&levels).get(slot))
+            .and_then(|master| Text::new(master.group))
+            .map(|group| Deed::GroupMaster { group, level });
+        if let Some(deed) = &deed {
+            self.room_to_take(1, deed)?;
+        }
+        self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
+        if let Some(deed) = deed {
+            self.did(What::Did(deed));
+        }
+        Ok(())
+    }
+
     /// The permission ends, and its place in the queue is free.
     fn doctor_ended(&mut self) {
         self.commands.give_back(1);
@@ -2537,6 +2590,7 @@ impl Sender {
             return Err(Refusal::Locked);
         }
         let before = self.before(&change, hand, step);
+        let level = self.level_before(&change);
         if let Change::Edit(edit) = &mut change {
             self.last_hand(&mut edit.effects, None);
         }
@@ -2547,6 +2601,9 @@ impl Sender {
         }
         if let Some(before) = before {
             self.keep_step(before);
+        }
+        if let Some(level) = level {
+            self.keep_level(hand, step, level);
         }
         Ok(begun)
     }
@@ -2574,20 +2631,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::GroupMaster { slot, level } => {
-                let mut levels = self.commands.desk().group_masters;
-                if let Some(at) = levels.get_mut(slot) {
-                    *at = level;
-                }
-                let deed = (self.patch.group_masters(&levels).get(slot))
-                    .and_then(|master| Text::new(master.group))
-                    .map(|group| Deed::GroupMaster { group, level });
-                if let Some(deed) = &deed {
-                    self.room_to_take(1, deed)?;
-                }
-                self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
-                if let Some(deed) = deed {
-                    self.did(What::Did(deed));
-                }
+                self.set_group_master(slot, level)?;
                 Begun::Queued
             }
             Change::Lock { on } => {
@@ -2816,6 +2860,16 @@ impl Sender {
             Change::StopPlay { play } => self.off(play, false)?,
             Change::StopStack { stack } => self.stop_stack(stack)?,
             Change::StopAll => self.stop_all()?,
+            Change::Find { fixtures: find } => self.light(Lit {
+                find,
+                ..self.lit.clone()
+            })?,
+            Change::Highlight {
+                fixtures: highlight,
+            } => self.light(Lit {
+                highlight,
+                ..self.lit.clone()
+            })?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
                 let performs = self.commands.desk().perform;
@@ -2927,6 +2981,13 @@ impl Sender {
         // The light of Doctor is on the channels that the fixtures had before.
         let doctor = patch.as_ref().and_then(|_| self.doctor.end());
         effects.extend(doctor.map(PatchEffect::Send));
+        // Find and Highlight stay on their fixtures, which can be at other channels now.
+        let lit = patch.as_ref().filter(|_| !self.lit.is_empty());
+        let lit = lit.map(|new| (self.lit.within(new), new));
+        if let Some((lit, new)) = &lit {
+            effects.extend(lit.shines(new).into_iter().map(PatchEffect::Send));
+        }
+        let lit = lit.map(|(lit, _)| lit);
         let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[])?;
         if doctor.is_some() {
             self.doctor_ended();
@@ -2937,6 +2998,9 @@ impl Sender {
         }
         if let Some(patch) = patch {
             self.patch = patch;
+        }
+        if let Some(lit) = lit {
+            self.lit = lit;
         }
         if let Some(show) = show {
             let before = self.show();
@@ -3081,7 +3145,6 @@ impl Sender {
                 state: PlayState::start(waits.then_some(())),
                 level,
                 kept: KeptBy::Command,
-                below_flash: None,
                 current: version,
                 rows: cues,
                 rows_sent: self.commands.sent(),
@@ -3095,7 +3158,7 @@ impl Sender {
     /// The press of `hand` on `button` of the cue stack `stack` goes down ([`Press::down`]). The cue
     /// stack starts at `priority` with `plan` as the button says (A 134), stops, or stays on. When only a
     /// Flash of another button has it on, Hybrid and Toggle keep it on. A Flash gives a cue stack that is
-    /// on the full level. The hand holds the press until its release: a new press of the hand on the same
+    /// on the full level, and its release stops the cue stack. The hand holds the press until its release: a new press of the hand on the same
     /// button takes its place. The press keeps a place in the queue for its release; refused
     /// (`QueueFull`), nothing changes.
     fn press_button(
@@ -3175,7 +3238,9 @@ impl Sender {
             ButtonDown::Stop | ButtonDown::Nothing => {}
         }
         let started = keeps_on || matches!(down, ButtonDown::Start { .. });
-        if started && let Some(live) = play.and_then(|play| self.live_mut(play)) {
+        if (started || down == ButtonDown::Nothing)
+            && let Some(live) = play.and_then(|play| self.live_mut(play))
+        {
             live.kept = match press {
                 Press::Flash => KeptBy::Flash,
                 Press::Hybrid | Press::Toggle => KeptBy::Button(cell),
@@ -3205,24 +3270,10 @@ impl Sender {
         let level = self.live(play).map_or(u8::MAX, |live| live.level);
         if level < u8::MAX {
             self.set_level(play, u8::MAX)?;
-            if let Some(live) = self.live_mut(play) {
-                live.below_flash = Some(level);
-            }
             self.did(What::Did(Deed::Level {
                 stack,
                 level: u8::MAX,
             }));
-        }
-        Ok(())
-    }
-
-    /// The last hand lets the Flash on the play `play` of `stack` go, which something else keeps on: its
-    /// fader has the level from before.
-    fn flash_down(&mut self, stack: u16, play: PlayId) -> Result<(), Refusal> {
-        let below = self.live(play).and_then(|live| live.below_flash);
-        if let Some(level) = below {
-            self.set_level(play, level)?;
-            self.did(What::Did(Deed::Level { stack, level }));
         }
         Ok(())
     }
@@ -3305,9 +3356,8 @@ impl Sender {
                         live.kept = KeptBy::Flash;
                     }
                 }
-                ButtonUp::Stop { .. } if self.other_keeps(play, cell) => {
-                    self.flash_down(stack, play)?;
-                }
+                // another button or the fader took it over while the hand held it
+                ButtonUp::Stop { .. } if self.other_keeps(play, cell) => {}
                 ButtonUp::Stop { at_once } => {
                     if let Some(stack) = self.end(play, at_once)? {
                         self.did(What::Did(Deed::Up { stack, at_once }));
@@ -3322,7 +3372,6 @@ impl Sender {
         self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
             live.level = level;
-            live.below_flash = None;
         }
         Ok(())
     }
@@ -3929,10 +3978,12 @@ impl Sender {
         let commands: Vec<_> = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
             .chain(transport.map(EngineCommand::Transport))
             .chain(tests)
+            .chain(self.dark())
             .map(|command| (command, Brings::Nothing))
             .collect();
         self.room(commands.len() + taken, 0)?;
         self.push_all(commands, &[])?;
+        self.lit = Lit::default();
         for stop in stops {
             self.stopped(stop);
         }
@@ -3943,6 +3994,30 @@ impl Sender {
             self.did(What::Moved);
         }
         Ok(Begun::Queued)
+    }
+
+    /// The fixtures of `lit` get the light of Find and Highlight, and no other one.
+    fn light(&mut self, lit: Lit) -> Result<Begun, Refusal> {
+        if lit.within(&self.patch) != lit {
+            return Err(Refusal::NoSuchFixture);
+        }
+        let shines = lit.shines(&self.patch).into_iter();
+        self.push_all(shines.map(|each| (each, Brings::Nothing)).collect(), &[])?;
+        self.lit = lit;
+        Ok(Begun::Queued)
+    }
+
+    /// The commands that end Find and Highlight. None while they are off.
+    fn dark(&self) -> Vec<EngineCommand> {
+        if self.lit.is_empty() {
+            return Vec::new();
+        }
+        Lit::default().shines(&self.patch)
+    }
+
+    /// The fixtures of Find and Highlight.
+    pub const fn lit(&self) -> &Lit {
+        &self.lit
     }
 
     /// A press ends `play` as [`Self::end`] does.
@@ -3994,7 +4069,9 @@ impl Sender {
     /// so the output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let (show, stack) = (self.show).with_stack(cue, &Text::default(), None, &self.patch)?;
+        // the cues that Record of the old window makes go on by themselves
+        let first = (cue, ::show::Next::Hold);
+        let (show, stack) = (self.show).with_stack(first, &Text::default(), None, &self.patch)?;
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.
         let play = self.start(
@@ -4044,7 +4121,10 @@ impl Sender {
                 None => cues.last(),
             };
             let light = match base {
-                Some((_, base)) => self.patch.updated(&base.light, &light)?,
+                Some((id, base)) => {
+                    let base = self.show.light_of(id, base);
+                    self.patch.updated(base, &light)?
+                }
                 None => light,
             };
             commands::new_cue(Fields::one("stack", stack)?.and("light", light)?)
@@ -4366,7 +4446,7 @@ impl Sender {
                 return Err(Refusal::EmptyProgrammer);
             }
             let was = show.things().cue(cue.id).ok_or(Refusal::NotInShow)?;
-            let light = patch.updated(&was.light, &held)?;
+            let light = patch.updated(show.light_of(cue.id, was), &held)?;
             let update = Edit::Set {
                 of: cue.into(),
                 to: Fields::one("light", light)?,
@@ -5290,6 +5370,7 @@ impl Sender {
             | EngineCommand::ReleaseChannels
             | EngineCommand::Raw(_)
             | EngineCommand::Doctor(_)
+            | EngineCommand::Shine { .. }
             | EngineCommand::ReleaseAll
             | EngineCommand::Test { .. }
             | EngineCommand::Blackout { .. }

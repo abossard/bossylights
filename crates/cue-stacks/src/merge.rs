@@ -4,7 +4,8 @@ use crate::{PhaseStacks, Screens, Show, SongShow, Take};
 use alloc::borrow::ToOwned;
 use alloc::string::String;
 use alloc::sync::Arc;
-use engine_core::{Mapping, Refusal};
+use alloc::vec::Vec;
+use engine_core::{Mapping, PhaseLabel, Refusal};
 use rig::Patch;
 use rig::room::Venue;
 use show::{Act, Did, How, Part, trim_list, trim_map};
@@ -127,6 +128,28 @@ impl Show {
         next.plans.retain(|stack, _| things.stack(*stack).is_some());
         next.venue = Arc::new(next.venue.kept_on(patch));
         next.rebind(patch)
+    }
+
+    /// A version of a step from the show file: this show has its settings, its screens and its stage. It has
+    /// only what the step changed, so nothing checks what it names, and it has no plan.
+    #[must_use]
+    pub fn version(
+        &self,
+        things: show::Show,
+        mappings: Vec<Mapping>,
+        takes: impl IntoIterator<Item = (u16, Take)>,
+        song_shows: impl IntoIterator<Item = ([u8; 32], SongShow)>,
+        phases: impl IntoIterator<Item = (PhaseLabel, PhaseStacks)>,
+    ) -> Self {
+        let takes = takes.into_iter().map(|(number, take)| (number, Arc::new(take)));
+        let song_shows = song_shows.into_iter().map(|(song, show)| (song, Arc::new(show)));
+        Self {
+            mappings,
+            takes: takes.collect(),
+            song_shows: song_shows.collect(),
+            phases: phases.into_iter().collect(),
+            ..self.of_things(things)
+        }
     }
 
     /// A version of a step with nothing in it but `things`.

@@ -106,6 +106,7 @@
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
 //! | `outputs` | only in an old file: each output as `SetOutput` sets it, with its rate. A new file has the outputs in `things` |
 //! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. |
+//! | `waiting` | each change that waits until the operator accepts or rejects it: the thing in `of`, its `name` before the change, whether it is `removed`, what `used` it, and in `was` and `now` what the change changed, before it and after it. Both have the keys of this table, their fixtures name the modes of `modes`, and `cues` has the order of the cues of each cue stack. Only when there is one |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
 //! group is set as set group sets it, a colour palette as set colour palette sets it, and
@@ -127,14 +128,14 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU32};
 use cue_stacks::{
     Action, Correction, DraftPhase, PhaseStacks, Screens, Show, SongCue, SongShow, SongStacks,
-    Take, Thing,
+    Take, Thing, Used, Waiting, Waits,
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, ChannelNumbers, Controls, Cue, CuePhase,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls, Cue, CuePhase,
     ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, Mapping,
     MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
     PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed,
@@ -224,17 +225,66 @@ impl Parts {
 /// things of the show. `None` when a value has no
 /// JSON.
 pub fn write(patch: &Patch, show: &Show) -> Option<String> {
-    write_with_masters(patch, show, &[u8::MAX; GROUP_MASTERS], &[])
+    write_with_masters(
+        patch,
+        show,
+        &[u8::MAX; GROUP_MASTERS],
+        &[],
+        &Waiting::new(),
+    )
 }
 
-/// [`write`], with the level of each group master of `patch`, by slot, and the Song list.
+/// [`write`], with the level of each group master of `patch`, by slot, the Song list, and the changes that
+/// wait until the operator accepts or rejects them.
 pub fn write_with_masters(
     patch: &Patch,
     show: &Show,
     levels: &[u8; GROUP_MASTERS],
     songs: &[Song],
+    waiting: &Waiting,
 ) -> Option<String> {
-    let (mut parts, modes) = parts(patch, levels)?;
+    let mut modes = Vec::new();
+    let mut parts = patch_parts(patch, levels, &mut modes)?;
+    show_parts(&mut parts, show, songs)?;
+    let waiting = (waiting.iter())
+        .map(|(of, waits)| waiting_row(of, waits, &mut modes))
+        .collect::<Option<Vec<_>>>()?;
+    parts.0.push(("modes", modes_text(modes)?));
+    parts.rows("screens", show.screens().iter())?;
+    if !waiting.is_empty() {
+        parts.0.push(("waiting", list(&waiting, '[', ']')));
+    }
+    Some(parts.text())
+}
+
+/// The change `waits` of the thing `of`, which waits, on its line of the file. Its modes go into `modes`, so
+/// the file has each mode 1 time.
+fn waiting_row<'a>(of: &Changed, waits: &'a Waits, modes: &mut Modes<'a>) -> Option<String> {
+    let mut version = |place: usize| {
+        let mut parts = match waits.patch.as_ref().and_then(|patch| patch.get(place)) {
+            Some(patch) => patch_parts(patch, &[u8::MAX; GROUP_MASTERS], modes)?,
+            None => Parts(["patch", "groups"].map(|key| (key, "[]".into())).into()),
+        };
+        let show = waits.show.get(place)?;
+        show_parts(&mut parts, show, &[])?;
+        parts.changed("cues", show.things().cue_lists())?;
+        parts.0.push(("modes", "{}".into()));
+        parts.rows("screens", show.screens().iter())?;
+        // without the line ends between its keys and its rows: a text never has one
+        Some(parts.text().replace('\n', ""))
+    };
+    let (was, now) = (version(0)?, version(1)?);
+    Some(format!(
+        r#"{{"of":{},"name":{},"removed":{},"used":{},"was":{was},"now":{now}}}"#,
+        serde_json::to_string(of).ok()?,
+        line(&waits.name)?,
+        waits.removed,
+        line(&waits.used)?,
+    ))
+}
+
+/// The parts of `show` and of the Song list, all but the screens.
+fn show_parts(parts: &mut Parts, show: &Show, songs: &[Song]) -> Option<()> {
     // each thing has the form of a message, and not the old key of [`line`]
     let things = show
         .things()
@@ -286,16 +336,27 @@ pub fn write_with_masters(
         shows.map(|(song, show)| SongShowRow::of(song, show)),
     )?;
     parts.rows("phases", show.phases().map(PhaseRow::from))?;
-    parts.value("rules", &show.rules())?;
-    parts.0.push(("modes", modes));
-    parts.rows("screens", show.screens().iter())?;
-    Some(parts.text())
+    parts.value("rules", &show.rules())
 }
 
-/// The parts of `patch`, and the value of `modes`, which goes after the settings.
-fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)> {
-    // each different mode under its own key, in the order the fixtures name them
-    let mut modes: Vec<(String, Definition<'_>)> = Vec::new();
+/// Each different mode under its own key, in the order the fixtures name them.
+type Modes<'a> = Vec<(String, Definition<'a>)>;
+
+/// The value of `modes`.
+fn modes_text(mut modes: Modes<'_>) -> Option<String> {
+    modes.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
+    let modes = (modes.iter())
+        .map(|(key, definition)| Some(format!("{}: {}", line(key)?, encode(definition)?)))
+        .collect::<Option<Vec<_>>>()?;
+    Some(list(&modes, '{', '}'))
+}
+
+/// The parts of `patch`. Its modes go into `modes`.
+fn patch_parts<'a>(
+    patch: &'a Patch,
+    levels: &[u8; GROUP_MASTERS],
+    modes: &mut Modes<'a>,
+) -> Option<Parts> {
     let mut rows = Vec::new();
     for fixture in patch.fixtures() {
         let definition = Definition {
@@ -307,13 +368,14 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)>
         let key = match same {
             Some((key, _)) => key.clone(),
             None => {
-                let key = free_key(&modes, fixture.maker, fixture.model, fixture.mode);
+                let key = free_key(modes, fixture.maker, fixture.model, fixture.mode);
                 modes.push((key.clone(), definition));
                 key
             }
         };
         rows.push(line(&Row {
             fixture: fixture.fixture,
+            number: Some(fixture.number).filter(|number| *number != u32::from(fixture.fixture)),
             name: fixture.name,
             mode: &key,
             at: At {
@@ -325,10 +387,6 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)>
             options: fixture.options,
         })?);
     }
-    modes.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
-    let modes = (modes.iter())
-        .map(|(key, definition)| Some(format!("{}: {}", line(key)?, encode(definition)?)))
-        .collect::<Option<Vec<_>>>()?;
     let mut parts = Parts(alloc::vec![("patch", list(&rows, '[', ']'))]);
     parts.always(
         "groups",
@@ -365,7 +423,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)>
             other,
         }),
     )?;
-    Some((parts, list(&modes, '{', '}')))
+    Some(parts)
 }
 
 /// The patch and the show of `text`: `empty` with the file's fixtures and
@@ -387,6 +445,8 @@ pub struct Shown {
     pub group_masters: [u8; GROUP_MASTERS],
     /// The Song list, in the order of the file: empty for a file with no `songs` key.
     pub songs: Vec<Song>,
+    /// The changes that wait until the operator accepts or rejects them.
+    pub waiting: Waiting,
     /// Why the show does not open with the data of the library: then each fixture has its saved data.
     pub only_saved_data: Option<Unopened>,
     /// The channels that lost their home value, because they drive a laser today.
@@ -524,6 +584,8 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         rules,
         modes,
         outputs,
+        cues: _,
+        waiting,
     } = match serde_json::from_str(text) {
         Ok(file) => file,
         Err(error) => match without_timings(text) {
@@ -533,14 +595,14 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     };
     let mut travels = Vec::new();
     let mut dark_lasers = Vec::new();
-    let placed = patch
-        .into_iter()
-        .map(|row| {
+    let mut placed = |rows: Vec<RowIn>, dark_lasers: &mut Vec<DarkLaser>| {
+        let rows = rows.into_iter().map(|row| {
             let definition = modes.get(&row.mode).ok_or(Unopened::Refused {
                 reason: Refusal::NoSuchMode,
             })?;
             let saved = Placed {
                 fixture: row.fixture,
+                user_number: row.number.unwrap_or(row.fixture.into()),
                 name: row.name.as_str().to_string(),
                 maker: definition.maker.as_str().to_string(),
                 model: definition.model.as_str().to_string(),
@@ -559,9 +621,21 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 cues: Vec::new(),
             }));
             Ok(placed)
+        });
+        rows.collect::<Result<Vec<_>, Unopened>>()
+    };
+    let fixtures = placed(patch, &mut dark_lasers)?;
+    let waiting = (waiting.into_iter())
+        .map(|mut row| {
+            // the fixtures of now say which channels lost their home value
+            let mut fixtures = |version: &mut File| {
+                placed(core::mem::take(&mut version.patch), &mut Vec::new())
+            };
+            let fixtures = [fixtures(&mut row.was)?, fixtures(&mut row.now)?];
+            Ok((row, fixtures))
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
-    let mut patch = empty.restore(placed).map_err(|(fixture, why)| match why {
+    let mut patch = empty.restore(fixtures).map_err(|(fixture, why)| match why {
         Unplaced::Taken => Unopened::Taken { fixture },
         Unplaced::Refused(reason) => Unopened::Refused { reason },
     })?;
@@ -618,21 +692,21 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             patch = changed;
         }
     }
+    let heads_of = |palette: &PositionPaletteIn| -> Vec<(u32, Position)> {
+        let heads = palette.heads.iter().map(|head| {
+            let at = Position {
+                pan: head.pan,
+                tilt: head.tilt,
+            };
+            let turned = travels
+                .iter()
+                .find_map(|travel| travel.turned(head.light, at));
+            (head.light, turned.unwrap_or(at))
+        });
+        heads.collect()
+    };
     for palette in position_palettes {
-        let heads: Vec<(u32, Position)> = palette
-            .heads
-            .iter()
-            .map(|head| {
-                let at = Position {
-                    pan: head.pan,
-                    tilt: head.tilt,
-                };
-                let turned = travels
-                    .iter()
-                    .find_map(|travel| travel.turned(head.light, at));
-                (head.light, turned.unwrap_or(at))
-            })
-            .collect();
+        let heads = heads_of(&palette);
         patch = patch
             .restored_position_palette(palette.name.as_str(), &heads, palette.other)
             .map_err(|reason| Unopened::Refused { reason })?;
@@ -752,11 +826,27 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         .and_then(|show| show.with_phases(phases.into_iter().map(PhaseRow::stacks), &patch))
         .map_err(|reason| Unopened::Refused { reason })?;
     let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
+    let waiting = (waiting.into_iter())
+        .map(|(row, [was, now])| {
+            let (patch_was, was) = row.was.version(was, empty, heads_of)?;
+            let (patch_now, now) = row.now.version(now, empty, heads_of)?;
+            let waits = Waits {
+                name: row.name,
+                removed: row.removed,
+                used: row.used,
+                patch: patch_was.step_to(&patch_now),
+                show: [was, now],
+            };
+            Ok((row.of, Arc::new(waits)))
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|reason| Unopened::Refused { reason })?;
     Ok(Shown {
         patch,
         show,
         group_masters: levels,
         songs,
+        waiting,
         only_saved_data: None,
         dark_lasers,
         old_format: version < VERSION,
@@ -1295,6 +1385,9 @@ impl SavedOutput {
 #[derive(Serialize)]
 struct Row<'a> {
     fixture: u16,
+    /// The number that the operator sees, when it is not `fixture`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<u32>,
     name: &'a str,
     mode: &'a str,
     at: At,
@@ -1518,6 +1611,85 @@ struct File {
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(default, deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
+    /// The order of the cues of each cue stack, in a version of a change that waits.
+    #[serde(default)]
+    cues: BTreeMap<u16, Vec<u32>>,
+    #[serde(default)]
+    waiting: Vec<WaitsIn>,
+}
+
+/// A change that waits. `was` and `now` have only what it changed, before it and after it, and their
+/// fixtures name the modes of the file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaitsIn {
+    of: Changed,
+    name: String,
+    removed: bool,
+    used: Used,
+    was: File,
+    now: File,
+}
+
+impl File {
+    /// The patch and the show of this version of a change that waits, with the fixtures `placed`.
+    fn version(
+        self,
+        placed: Vec<Placed>,
+        empty: &Patch,
+        heads_of: impl Fn(&PositionPaletteIn) -> Vec<(u32, Position)>,
+    ) -> Result<(Patch, Show), Refusal> {
+        let groups = self.groups.iter().map(|group| {
+            let grid = group.grid.as_ref().map(|grid| Grid {
+                columns: grid.columns,
+                rows: grid.rows,
+                cells: &grid.cells,
+            });
+            (group.name.as_str(), group.members.as_slice(), grid)
+        });
+        let masters = self.group_masters.iter();
+        let palettes = self.colour_palettes.iter();
+        let positions = self.position_palettes.iter();
+        let patch = empty.version(
+            placed,
+            groups,
+            masters.map(|master| master.group.as_str().into()).collect(),
+            palettes.map(|of| (of.name.as_str(), of.colour, of.parts)),
+            positions.map(|of| (of.name.as_str(), heads_of(of), of.other)),
+        )?;
+        let room = Room {
+            size: self.room.size,
+            haze: self.room.haze,
+        };
+        let places = self.places.into_iter().map(|row| (row.fixture, row.of));
+        let strips = self.strips.into_iter().map(|row| (row.fixture, row.of));
+        let settings = Show::new()
+            .with_rules(self.rules.into())
+            .with_default_fade_out(self.default_fade_out)
+            .with_tempo(self.tempo)
+            .with_tempo_source(self.tempo_source)
+            .with_beat_offset(self.beat_offset)
+            .with_start_on_audio(self.start_on_audio)
+            .with_bpm_range(self.bpm_range)
+            .with_audio_input(self.audio_input)
+            .with_vdj_report_period(self.vdj_report_period)
+            .with_screens(self.screens)
+            .with_venue(Venue::version(
+                room,
+                self.room.things,
+                self.room.trusses,
+                places.collect(),
+                strips.collect(),
+            ));
+        let show = settings.version(
+            show::Show::version(self.things, self.cues),
+            MappingIn::with_inputs(self.mappings, 0).0,
+            self.takes.into_iter().map(TakeIn::take),
+            self.song_shows.into_iter().map(SongShowIn::show),
+            self.phases.into_iter().map(PhaseRow::stacks),
+        );
+        Ok((patch, show))
+    }
 }
 
 fn one_screen_each<'de, D: Deserializer<'de>>(d: D) -> Result<Screens, D::Error> {
@@ -1690,6 +1862,8 @@ fn one_entry_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SavedOutput>, D
 #[serde(deny_unknown_fields)]
 struct RowIn {
     fixture: NonZeroU16,
+    #[serde(default)]
+    number: Option<NonZeroU32>,
     name: Text,
     mode: String,
     at: ChannelNumbers,

@@ -4,13 +4,13 @@
 use crate::choices::{ChoiceRange, Lost, Why, gobos_of, steps_of};
 use crate::patch::{Entry, travel_of};
 use crate::places::{Places, Rank};
-use crate::{LightFields, Patch};
+use crate::{LightFields, PaletteNumbers, Patch};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 use engine_core::{
-    ControlValue, CueColour, Gobo, Light, LightNumber, Lights, Position, Property, Real, Rgb,
-    Setting, Value,
+    ControlValue, Cue, CueColour, Gobo, Light, LightNumber, LightRun, Lights, Position, Property,
+    Real, Refusal, Rgb, Setting, Value,
 };
 use show::{Is, Of, Place, Ref, Values, What};
 
@@ -24,6 +24,21 @@ pub struct Lowered {
     pub raw: Vec<(u32, u8)>,
     /// By row, then by place.
     pub lost: Vec<Lost>,
+}
+
+impl Lowered {
+    /// The values of all rows as the old form of a cue.
+    pub fn cue(&self, patch: &Patch) -> Result<Cue, Refusal> {
+        let lights: Vec<_> = (self.all.iter())
+            .filter_map(|(light, is)| {
+                let run = LightRun::new(*light, 1, Lights::MOST)?;
+                Some((run, *is, PaletteNumbers::default()))
+            })
+            .collect();
+        let raw: BTreeMap<u32, u8> = self.raw.iter().copied().collect();
+        let raw = |at: usize| raw.get(&u32::try_from(at).ok()?).copied();
+        Ok((patch.cue(&lights, &[], &[])?).with_channels(patch.cue_channels(raw)))
+    }
 }
 
 /// A value of a light, with the place in its row that gives it.

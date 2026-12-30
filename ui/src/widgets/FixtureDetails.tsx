@@ -4,6 +4,7 @@ import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/addres
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, channelIn, textOf, universeOf } from "../fabric/channels";
 import { kindOf as libraryKindOf } from "../fabric/library";
+import { numberFault, numberInName, numbersFrom } from "../fabric/numbers";
 import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "../fabric/panel";
 import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
@@ -83,7 +84,7 @@ function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JS
 const NO_GROUP = "No group";
 /** What he selected in the library: where Add puts it, its group, and its modes or the fields of the panel. */
 function OfPicked() {
-  const { all, choose, chosen, get, group, newPanel, pick, picked, planned, quantity, setGroup } = useFabric();
+  const { all, choose, chosen, get, group, newPanel, number, pick, picked, planned, quantity, setGroup, setNumber } = useFabric();
   const at = () => planned()?.at ?? chosen(ADDRESS);
   const address = () => { const now = at(); return now === undefined ? "" : textOf(now); };
   const groupName = () => { const now = group(); return (now && get(now)?.name) ?? NO_GROUP; };
@@ -98,6 +99,7 @@ function OfPicked() {
           <Show when={planned()}>{(now) => <p>Press Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
           <div class="w-fields">
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={(text) => choose(ADDRESS, channelIn(text))} />
+            <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(Number(text))} />
             <Show when={all("Group").length > 0}><Picker kind="list" label="Group for the new fixtures" options={named([NO_GROUP, ...all("Group").map(({ name }) => name)])} picked={groupName()} onPick={toGroup} /></Show>
           </div>
           <Show when={typeOf()} fallback={<PanelFields panel={newPanel.panel()} at={at() ?? 0} side={side} onChange={newPanel.change} />}>
@@ -135,16 +137,22 @@ function Import() {
       </>
     ) },
   ];
+  const notes = () => (sheet()?.notes ?? []).map((note) => ({ ...note, id: note.line }));
+  const NOTES: readonly Column<ReturnType<typeof notes>[number]>[] = [
+    { name: "Row", wide: "2.5rem", cell: ({ line }) => line },
+    { name: "Imported", cell: ({ name, why }) => <><b>{name}</b><p class="w-why">{why}</p></> },
+  ];
   return (
     <div class="w-import">
       <header><h3>Import a patch</h3><Button label="Close" onPress={close} /></header>
-      <Table label="Rows that are not imported" columns={COLUMNS} rows={rows()} none="" />
-      <div class="w-fields">
+      <Show when={rows().length > 0}><Table label="Rows that are not imported" columns={COLUMNS} rows={rows()} none="" /></Show>
+      <Show when={notes().length > 0}><Table label="Imported with another number" columns={NOTES} rows={notes()} none="" /></Show>
+      <Show when={rows().length > 0}><div class="w-fields">
         <For each={FIELDS}>
           {(field) => <Picker kind="list" label={`Column for ${field}`} options={named([NONE, ...titles()])} picked={pickedFor(field)} onPick={(title) => { const found = titles().indexOf(title); setColumn(field, found < 0 ? undefined : found); }} />}
         </For>
       </div>
-      <Button label={rows().length === 1 ? "Import 1 row" : `Import ${rows().length} rows`} off={off()} onPress={again} />
+      <Button label={rows().length === 1 ? "Import 1 row" : `Import ${rows().length} rows`} off={off()} onPress={again} /></Show>
     </div>
   );
 }
@@ -245,7 +253,9 @@ export function FixtureDetails() {
         <div class="w-fields">
           <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
           <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
+          <Field kind="text" saves="enter or leave" label={isOne ? "Number" : "First number"} value={String(Math.min(...list().map(({ number }) => number)))} refuse={(text) => numberFault(text, all("Fixture"), refs.length, refs.map(({ id }) => id))} onText={(text) => edit(numbersFrom(refs, text))} onRefused={say} />
         </div>
+        <Show when={numberInName(list(), all("Fixture"))}>{(first) => <Button label={isOne ? `Also set the number ${first()}` : `Also set the numbers ${first()} to ${first() + refs.length - 1}`} onPress={() => void edit(numbersFrom(refs, String(first())))} />}</Show>
         <p>{(type() ? [`${type()!.maker} ${type()!.model}`] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
         <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void setMode(refs, now(), mode)}><Groups /></Modes>}</Show>
         <Show when={overUniverses.edits(refs, { all, get }).length > 0}><Button label="Also close the gaps between universes" onPress={() => apply(overUniverses)} /></Show>

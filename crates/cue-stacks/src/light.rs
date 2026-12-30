@@ -2,7 +2,7 @@
 //! and no file. The caller says the time in [`Live::state`], draws the pictures of the scripts
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
-use crate::{FxDrawing, LeafFx, Plan, Pressed, Sounding};
+use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,10 +11,10 @@ use core::ops::Range;
 use core::time::Duration;
 use engine_core::record::{SOUNDS, Sound};
 use engine_core::{
-    ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxItem,
-    FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers, Pages,
-    Play, PlayId, PlayPlace, Priority, Progress, Ranks, RawHolds, Reading, Rows, Scratch, Side,
-    Since, SongPlace, SourceTag, State, Stop, Text,
+    ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxFade,
+    FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers,
+    PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Priority, Progress, Ranks, RawHolds, Reading,
+    Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -28,7 +28,8 @@ pub const TAKE: usize = 32_768;
 /// of a play as a dimmer does. Each script adds its picture to the words of its own play, and the
 /// Mixer compares the plays with their pictures. After the plays, each movement FX moves the values
 /// that they gave (M11), and this intensity scales the colour; the grabs offer their other values
-/// after that. The values after the offers of the plays, with no picture of a script, stay for the
+/// after that. The FX of the programmer come before this intensity too, and win over the values of the
+/// programmer. The values after the offers of the plays, with no picture of a script, stay for the
 /// next Go or Back (A 55), and the values after all offers for the next grab with a Fade (A 64).
 /// Allocates nothing.
 pub fn light(
@@ -190,25 +191,34 @@ pub fn light(
                 measure.ends(Work::Play { slot, playhead });
             }
         }
-        places.end_frame();
         // the values of the plays before the intensity scales the colour (A 55): the
         // rows of the universes, then the rows of the intensities. A script runs on while its
         // cue fades out after a Go, so its picture is not in them: the light goes from the word
         // below it, and the picture adds its own part.
         offers.copy_values_below_pictures(played);
         for (at, fx) in running.iter().enumerate() {
-            // the pictures of the scripts are in the values of their play
-            let Some(of) = fx.of(plans).filter(|of| of.drawing().is_none()) else {
-                continue;
-            };
-            measure.begins(Work::Fx(at..at + 1));
-            let (gives, stays) = ((&mut *offers, fx.entry), (fx.level, fx.stays));
-            of.offer(fx.now, targets, gives, stays);
-            measure.ends(Work::Fx(at..at + 1));
+            offer_movement(plans, (at, fx), (&mut *offers, targets), &mut *measure);
         }
         offers.copy_sources(sources);
+        let programmer = plans.programmer.as_deref();
+        let own_fx = running.len();
+        if let Some(own) = programmer {
+            run_programmer_fx(desk, own, (&mut *places, &mut *scripts), running);
+            join_layers(
+                plans,
+                (running, own_fx..running.len()),
+                (targets, &*scripts, &mut *measure),
+                |field, by| offers.picture(PROGRAMMER_FX, field, by),
+            );
+            own.words
+                .offer(targets, |field, word| offers.programmer_fx(field, word));
+        }
+        places.end_frame();
         offers.dim(targets.dimmed());
         grab_words(offers, false);
+        for (at, fx) in running.iter().enumerate().skip(own_fx) {
+            offer_movement(plans, (at, fx), (&mut *offers, targets), &mut *measure);
+        }
         // the fields that the programmer let go of fade out to the value below (A 65)
         leaves.offer(offers, state.now);
         offers.copy_values(mixed);
@@ -343,6 +353,8 @@ pub struct Plans {
     pub table: FieldPlan,
     /// Each play's plan, by slot, beside `State::plays`.
     pub plays: Vec<Option<Version>>,
+    /// The FX of the programmer.
+    pub programmer: Option<Arc<ProgrammerFx>>,
 }
 
 impl Plans {
@@ -351,6 +363,7 @@ impl Plans {
         Self {
             table: FieldPlan::default(),
             plays: iter::repeat_with(|| None).take(plays).collect(),
+            programmer: None,
         }
     }
 
@@ -774,7 +787,14 @@ pub struct RunningFx {
 impl RunningFx {
     /// Its settings and its lights, in the plan that runs it.
     fn of<'a>(&self, plans: &'a Plans) -> Option<&'a LeafFx> {
+        if self.is_of_programmer() {
+            return plans.programmer.as_ref()?.fx.get(self.item.at);
+        }
         plans.of(self.slot)?.fx(self.part, self.item)
+    }
+
+    pub const fn is_of_programmer(&self) -> bool {
+        self.entry == PROGRAMMER_FX
     }
 
     /// Whether `other` is an FX of the same cue in the same play.
@@ -798,8 +818,7 @@ fn join_layers(
     for cue in own.chunk_by(RunningFx::is_beside) {
         let work = Work::Fx(from..from + cue.len());
         from += cue.len();
-        let mut drawings = cue.iter().filter_map(|fx| fx.of(plans)?.drawing());
-        let Some(drawing) = drawings.next() else {
+        let Some(layers) = cue.iter().find_map(|fx| fx.of(plans)?.layers()) else {
             continue;
         };
         measure.begins(work.clone());
@@ -812,8 +831,57 @@ fn join_layers(
                 (scripts.shown(fx.now.place), part)
             })
         };
-        drawing.layers.offsets(&picture, targets, &mut emit);
+        layers.offsets(&picture, targets, &mut emit);
         measure.ends(work);
+    }
+}
+
+/// Runs each FX of the programmer one frame, as [`run_fx`] does. They count the beats of the desk.
+fn run_programmer_fx(
+    desk: FxFrame,
+    own: &ProgrammerFx,
+    (places, scripts): (&mut FxPlaces, &mut impl Scripts),
+    running: &mut Vec<RunningFx>,
+) {
+    let whole = FxFade {
+        from: Some(1.0),
+        to: 1.0,
+        fade_in: Progress {
+            elapsed: Duration::ZERO,
+            time: Duration::ZERO,
+        },
+    };
+    for fx in &own.fx {
+        let now = places.run((PROGRAMMER_FX, fx.item), (desk.beat, fx.rate()), whole);
+        if let Some(drawing) = fx.drawing() {
+            let count = now.count;
+            let of = ScriptOf::new(PROGRAMMER_FX, fx.item);
+            scripts.ask((now.place, now.run), of, drawing, FxFrame { count, ..desk });
+        }
+        running.push(RunningFx {
+            item: fx.item,
+            now,
+            slot: PROGRAMMER_FX,
+            part: None,
+            entry: PROGRAMMER_FX,
+            level: u8::MAX,
+            stays: 1.0,
+        });
+    }
+}
+
+/// Adds the movement of the FX `fx`, the one `at` of the frame, to the values below it. The picture of a
+/// script is in the values of its play already.
+fn offer_movement(
+    plans: &Plans,
+    (at, fx): (usize, &RunningFx),
+    (offers, targets): (&mut Offers<'_>, Targets<'_>),
+    measure: &mut impl Measure,
+) {
+    if let Some(of) = fx.of(plans).filter(|of| of.layers().is_none()) {
+        measure.begins(Work::Fx(at..at + 1));
+        of.offer(fx.now, targets, (offers, fx.entry), (fx.level, fx.stays));
+        measure.ends(Work::Fx(at..at + 1));
     }
 }
 
