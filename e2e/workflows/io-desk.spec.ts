@@ -33,7 +33,7 @@ async function expectUniverses(page: Page, engine: string, clock: Clock, univers
 }
 
 test("I/O: the operator adds a device of the network, drags a universe to it, connects a DMX USB Pro with Connect, disconnects both and takes it back, and the devices show the DMX values", async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
-  const [strip, other] = [await network.plug("Strip"), await network.plug("Bar")];
+  const [strip, other, node] = [await network.plug("Strip"), await network.plug("Bar"), await network.plug("Stage node", 292)];
   const usb = await plugWidget(adapters, "EN000001");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
   const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
@@ -138,6 +138,15 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await afterFrames(frames.log, () => litOf(1, other.artNet.get(7) ?? []), "universe 1 as Art-Net universe 7").toEqual(FULL);
   await actionOf(page, "Remove output").click();
   await expectUniverses(page, ENGINE, clock, [[2]]);
+
+  // An Art-Net node is under Found with its name. The output gets its type and the universe of its first port.
+  await expect(found).toContainText("Stage node");
+  await found.getByRole("button", { name: `Add ${node.address}`, exact: true }).click();
+  await expect(details.getByLabel("First Art-Net universe", { exact: true })).toHaveValue("292");
+  await drag(page, await middleOf(endOf(page, 1)), await middleOf(outputs(page).getByRole("option", { name: "Stage node", exact: true })));
+  await expectUniverses(page, ENGINE, clock, [[2], [1]], "the node");
+  await afterFrames(frames.log, () => litOf(1, node.artNet.get(292) ?? []), "universe 1 at the node").toEqual(FULL);
+  await expect(details).toContainText("Connected");
 });
 
 test("I/O: the desk shows what the MIDI controller sends, and the operator gives Blackout to a button", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

@@ -9,6 +9,8 @@ import { until } from "./today";
 
 /** Where an output on the network sends, and how. `address` has its port only when it is not the usual one of the type. */
 export interface NetworkNow { type: "DDP" | "Art-Net"; address: string; color: Color; /** The Art-Net universe of its lowest universe. */ first: number }
+/** A device that answers on the network and that no output uses. `key` is its address with its port. */
+export interface FoundNow { key: string; to: Pick<NetworkNow, "type" | "address" | "first">; name: string; leds: number | null }
 /** An output of the show, or a DMX USB Pro that is plugged in and that no universe uses. An adapter keeps its key when it gets its first universe. */
 export interface OutputNow {
   key: string;
@@ -105,6 +107,12 @@ const genericControls = (names: Iterable<string>): Control[] => [...new Set(name
 const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
 const adapterKey = (serial: string) => `usb ${serial}`;
 type DeviceNow = Picture["devices"][number];
+/** Where a device of the network takes its frames. `undefined` for an adapter. */
+const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefined => {
+  if (kind === "DmxUsbPro") return undefined;
+  const type = kind === "Ddp" ? "DDP" : "Art-Net";
+  return { type, address: shortAddress(address, type), first: first ?? 0 };
+};
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
 const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "No connection. The desk tries again"] } as const;
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
@@ -237,10 +245,13 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     const edit = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
     return sent([...(edit ? [edit] : []), ...others]);
   };
-  /** Adds an output for each address, with the name that the device gives itself. Gives the key of the first one. */
+  /** Adds an output for each address. A device that answers there gives the output its type and its name. Gives the key of the first one. */
   const addNetwork = async (addresses: readonly string[], color: Color = "Rgbw"): Promise<{ why?: string | undefined; key?: string | undefined }> => {
-    const nameOf = (address: string) => untrack(picture)?.devices.find((device) => device.address === address)?.name ?? "";
-    const { why, made } = await inShow(addresses.map((address) => longAddress(address)).map((address, at) => ({ Put: { new: at + 1, is: { Output: { name: nameOf(address), device: kindOf({ ...NEW_NETWORK, address, color }) } } } })));
+    const outputOf = (text: string) => {
+      const device = untrack(picture)?.devices.find((each) => each.address === text.trim() || placeOf(each)?.address === text.trim());
+      return { name: device?.name ?? "", device: kindOf({ ...NEW_NETWORK, address: text, color, ...(device && placeOf(device)) }) };
+    };
+    const { why, made } = await inShow(addresses.map((address, at) => ({ Put: { new: at + 1, is: { Output: outputOf(address) } } })));
     const [first] = made;
     if (why !== undefined || !first) return { why };
     const key = `net ${first.id}`;
@@ -309,6 +320,13 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     return at && now.buttons.find(({ page, cell: [column, row], columns: across, rows: down }) => page === at.page && column <= at.cell[0] && at.cell[0] < column + across && row <= at.cell[1] && at.cell[1] < row + down);
   };
 
+  /** What a control does: its mapping, the button of the page under it, or the function that its profile gives it. */
+  const doesOf = (control: Control, shift: boolean) => {
+    const stack = buttonOf(control, shift)?.stack;
+    if (stack !== undefined) return picture()?.cues.find((each) => each.stack === stack)?.name;
+    return mappings().find((each) => each.control === control.name && each.shift === shift)?.does ?? control.first;
+  };
+
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
   /** Puts the controllers into the show, each with the profile that the desk proposes, and shows the first one. */
   const addControllers = async (found: readonly ControllerNow[]) => {
@@ -361,14 +379,14 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   return {
     outputs, connect, disconnect, route, addNetwork, setNetwork, nameOutput, removeOutput, createSent,
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
-    found: createMemo(() => (ready() && !isSearching() ? (picture()?.devices ?? []).filter(({ kind, state }) => kind === "Ddp" && state === "Found") : []), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
+    found: createMemo((): FoundNow[] => (ready() && !isSearching() ? (picture()?.devices ?? []) : []).flatMap((device) => { const to = device.state === "Found" ? placeOf(device) : undefined; return to ? [{ key: device.address, to, name: device.name, leds: device.leds }] : []; }), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
     /** The levels of a universe in the last frame, from 0 to 255. */
     levels: (universe: number) => picture()?.frame[universe - 1] ?? [],
     inputs, controls, mappings, heard, map, stacks, pages, masters,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    buttonOf,
+    buttonOf, doesOf,
     /** What the LED of this control shows now, as on the controller. */
     led: (control: string) => messages.leds().get(idNow() ?? 0)?.get(control),
     test: createMemo(() => controller()?.test ?? NO_TEST),

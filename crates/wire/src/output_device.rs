@@ -17,6 +17,8 @@ pub struct OutputDevice {
     pub maker: String,
     /// The number of its LEDs, when it says it.
     pub leds: Option<u32>,
+    /// The Art-Net universe of the first port of an Art-Net node, when it says it.
+    pub first: Option<u16>,
     /// Its LEDs from the first one to the last one that a fixture uses. Only of a device on the network
     /// with an output.
     pub pixels: Option<u32>,

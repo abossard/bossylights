@@ -1,27 +1,33 @@
-//! The devices on the network that can show pixels. [`Search::look`] finds them in 3 ways, because no
+//! The devices on the network that can show pixels. [`Search::look`] finds them in 4 ways, because no
 //! single one finds all of them:
 //!
 //! | Who | How it is found | Its name and its maker |
 //! |---|---|---|
 //! | WLED | it announces `_wled._tcp`, and it does not answer the status query of DDP | from its page `/json/info` |
 //! | another DDP device | it answers the status query ([`crate::ddp`]) | from its answer |
+//! | an Art-Net node | it answers `ArtPoll` ([`crate::art_net`]) | from its answer, with its first universe |
 //! | an address that the operator typed | it opens or refuses a TCP connection | from its page `/json/info`, if it has one |
 //!
 //! The system still lists a WLED for some minutes after its cable is out, so an announced one counts
 //! only while it takes a connection.
 
-use crate::ddp;
+use crate::{art_net, ddp};
+use engine_core::ArtNetUniverse;
+use nix::ifaddrs::getifaddrs;
+use nix::net::if_::InterfaceFlags;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a search waits for each device.
 const ANSWER_WITHIN: Duration = Duration::from_secs(1);
+/// More bytes than a UDP reply of a device has.
+const MOST_REPLY: usize = 1500;
 /// The port of the page of a WLED.
 const PAGE: u16 = 80;
 /// More bytes than the page `/json/info` of a WLED has.
@@ -44,6 +50,14 @@ pub struct Facts {
     /// Empty when it does not say its maker.
     pub maker: String,
     pub leds: Option<u32>,
+    /// The Art-Net universe of the first port of an Art-Net node. None: a DDP device.
+    pub first: Option<ArtNetUniverse>,
+}
+
+/// Whether both addresses are of 1 device: it can take DDP and Art-Net, each at a port of its own. The
+/// devices of a test share the address of the computer, so there the port counts too.
+pub fn same_device(left: SocketAddrV4, right: SocketAddrV4) -> bool {
+    left.ip() == right.ip() && (left.port() == right.port() || !left.ip().is_loopback())
 }
 
 #[derive(Default)]
@@ -60,9 +74,13 @@ impl Search {
         if self.announced.as_ref().is_none_or(Announced::ended) {
             self.announced = Announced::start().ok();
         }
-        let mut answers = ddp::answered();
+        let (mut answers, nodes) = thread::scope(|scope| {
+            let nodes = scope.spawn(art_net::answered);
+            (ddp::answered(), nodes.join().unwrap_or_default())
+        });
+        answers.extend(nodes);
         let mut ask: BTreeMap<SocketAddrV4, (u16, String)> = BTreeMap::new();
-        if ddp::is_real_network() {
+        if is_real_network() {
             ask.extend(used.iter().map(|at| (*at, (PAGE, String::new()))));
         }
         ask.extend(self.announced.iter().flat_map(Announced::devices));
@@ -88,7 +106,15 @@ impl Search {
             self.known.insert(at, (facts, 0));
         }
         self.known.retain(|_, (_, misses)| *misses < MISSES);
+        // A WLED takes DDP and Art-Net, and shows 1 time, with DDP.
+        let is_second = |node: SocketAddrV4, facts: &Facts| {
+            let ddp = |(at, (facts, _)): (&SocketAddrV4, &(Facts, u8))| {
+                facts.first.is_none() && same_device(*at, node)
+            };
+            facts.first.is_some() && !used.contains(&node) && self.known.iter().any(ddp)
+        };
         (self.known.iter())
+            .filter(|(address, (facts, _))| !is_second(**address, facts))
             .map(|(address, (facts, _))| Found {
                 address: *address,
                 facts: facts.clone(),
@@ -96,6 +122,76 @@ impl Search {
             .collect()
     }
 }
+
+/// Sends `query` to `port` of the broadcast address of each network interface, then gives each reply
+/// with its source to `take` until [`ANSWER_WITHIN`] ends or the socket fails.
+pub(crate) fn ask(
+    socket: &UdpSocket,
+    port: u16,
+    query: &[u8],
+    mut take: impl FnMut(&[u8], SocketAddrV4),
+) -> io::Result<()> {
+    socket.set_broadcast(true)?;
+    for to in broadcasts(port) {
+        // A network that refuses the query hides no device of another network.
+        let _ = socket.send_to(query, to);
+    }
+    let until = Instant::now() + ANSWER_WITHIN;
+    let mut reply = [0; MOST_REPLY];
+    while let Some(left) =
+        (until.checked_duration_since(Instant::now())).filter(|left| !left.is_zero())
+    {
+        socket.set_read_timeout(Some(left))?;
+        let Ok((size, from)) = socket.recv_from(&mut reply) else {
+            break;
+        };
+        if let (Some(packet), SocketAddr::V4(from)) = (reply.get(..size), from) {
+            take(packet, from);
+        }
+    }
+    Ok(())
+}
+
+/// Whether the engine can connect to the devices of the network: not in a test with [`TEST_BROADCAST`].
+pub(crate) fn is_real_network() -> bool {
+    #[cfg(debug_assertions)]
+    let is_test = std::env::var_os(TEST_BROADCAST).is_some();
+    #[cfg(not(debug_assertions))]
+    let is_test = false;
+    !is_test
+}
+
+/// The broadcast address of each network interface that is up, on `port`. A debug build with
+/// [`TEST_BROADCAST`] has only that address.
+fn broadcasts(port: u16) -> Vec<SocketAddrV4> {
+    #[cfg(debug_assertions)]
+    if let Some(test) = std::env::var_os(TEST_BROADCAST) {
+        return test
+            .to_str()
+            .and_then(|to| to.parse().ok())
+            .into_iter()
+            .collect();
+    }
+    let Ok(interfaces) = getifaddrs() else {
+        return Vec::new();
+    };
+    interfaces
+        .filter(|interface| {
+            interface
+                .flags
+                .contains(InterfaceFlags::IFF_UP | InterfaceFlags::IFF_BROADCAST)
+        })
+        .filter_map(|interface| {
+            let broadcast = SocketAddrV4::from(*interface.broadcast?.as_sockaddr_in()?);
+            Some(SocketAddrV4::new(*broadcast.ip(), port))
+        })
+        .collect()
+}
+
+/// The address that stands for the broadcast address of the network in a test, for a
+/// debug build only.
+#[cfg(debug_assertions)]
+const TEST_BROADCAST: &str = "BOSSYLIGHTS_TEST_BROADCAST";
 
 /// Connects to the device at `at`. `None` when nothing is there. It reads the page only the first time,
 /// so a WLED that shows frames has almost no work with it.
@@ -117,6 +213,7 @@ fn reached(at: SocketAddrV4, page: u16, name: String, known: Option<&Facts>) -> 
             name: (page.get("name").and_then(Value::as_str)).map_or(name, str::to_owned),
             maker: ddp::text(&page, "brand"),
             leds: leds.and_then(|leds| u32::try_from(leds).ok()),
+            first: None,
         }
     }))
 }
@@ -272,6 +369,7 @@ mod tests {
             name: name.to_owned(),
             maker: maker.to_owned(),
             leds,
+            first: None,
         };
         for (page, expected) in [
             (page, facts("Wall", "WLED", Some(320))),

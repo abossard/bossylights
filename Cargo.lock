@@ -3008,6 +3008,7 @@ dependencies = [
  "rtrb",
  "serde_json",
  "serialport",
+ "socket2",
 ]
 
 [[package]]

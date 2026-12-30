@@ -34,8 +34,8 @@ export type DdpDevice = {
 export type Network = {
   /** The address that stands for the broadcast address of the network. */
   broadcast: string;
-  /** Connects a new DDP device to the network. */
-  plug: (model: string) => Promise<DdpDevice>;
+  /** Connects a new device to the network. With `artNet` it is an Art-Net node, and its first port has this universe. Else it is a DDP device. */
+  plug: (model: string, artNet?: number) => Promise<DdpDevice>;
   /** The name of each device that was plugged into the network, also of a device that is unplugged now. */
   names: () => string[];
   /** The name of each device that is on the network now. */
@@ -61,6 +61,18 @@ const statusReply = (query: Buffer, model: string, mac: string) => {
   return Buffer.concat([header, json]);
 };
 
+/** The answer of an Art-Net node to `ArtPoll`: its short name at byte 26, and 1 port that gets the universe `first` from the network. */
+const pollReply = (name: string, first: number) => {
+  const reply = Buffer.alloc(207);
+  reply.write("Art-Net\0\x00\x21", 0, "latin1");
+  reply[18] = first >> 8;
+  reply[19] = (first >> 4) & 0x0f;
+  reply.write(name.slice(0, 17), 26, "latin1");
+  reply[174] = 0x80;
+  reply[190] = first & 0x0f;
+  return reply;
+};
+
 /** Opens a network whose devices write each frame into the frame log `log`. */
 export async function openNetwork(log: string): Promise<Network> {
   const broadcast = await open();
@@ -69,7 +81,7 @@ export async function openNetwork(log: string): Promise<Network> {
   broadcast.on("message", (packet, from) => devices.forEach((device) => device.answer(packet, from)));
   return {
     broadcast: `127.0.0.1:${broadcast.address().port}`,
-    plug: async (model) => {
+    plug: async (model, first) => {
       const socket = await open();
       const mac = `02:00:00:00:00:${(devices.length + 1).toString(16).padStart(2, "0")}`;
       const address = `127.0.0.1:${socket.address().port}`;
@@ -77,7 +89,8 @@ export async function openNetwork(log: string): Promise<Network> {
       names.push(name);
       const record = recordFrames(log, name);
       const answer = (packet: Buffer, from: RemoteInfo) => {
-        if (isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
+        if (first === undefined && isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
+        if (first !== undefined && packet.toString("latin1", 0, 10) === "Art-Net\0\x00\x20") socket.send(pollReply(model, first), from.port, from.address);
       };
       const device = { name, socket, answer };
       devices.push(device);

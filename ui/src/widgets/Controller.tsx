@@ -5,7 +5,6 @@ import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
 import { actionOf } from "../mapping";
 import { createCarried, type Taker } from "./carried";
-import { createShow } from "../fabric/today-show";
 import { StackPicture } from "./StackPicture";
 
 /** The MIDI controller as its profile draws it. A press selects a control, and I/O details then has its function. A control that the operator uses on the controller is also selected. */
@@ -39,7 +38,7 @@ export function Controller() {
   const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift());
   /** The cue stack that the control plays: its own mapping, or the button of the page under a pad. */
   const stackOf = (control: Control) => { const action = mapping(control)?.action; return typeof action === "object" && "Stack" in action ? action.Stack.stack : io.buttonOf(control, io.shift())?.stack; };
-  const does = (control: Control) => { const stack = io.buttonOf(control, io.shift())?.stack; return stack === undefined ? mapping(control)?.does ?? control.first : part(createShow).stackOf(stack)?.name; };
+  const does = (control: Control) => io.doesOf(control, io.shift());
   /** The last value of a fader, in percent. The Grand Master shows its value of now, because the mouse moves it too. */
   const level = (control: Control) => { if (does(control) === "Grand Master") return live().master; const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
   const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);

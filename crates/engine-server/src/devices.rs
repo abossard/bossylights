@@ -14,7 +14,10 @@ use crate::adapters::{Adapters, outputs_of};
 use crate::found::Network;
 use ::show::{Output, Show};
 use engine::Snapshot;
-use engine_core::{Adapter, OutputKind, OutputNumber, Project, ProjectOutput, Serial, Status};
+use engine_core::{
+    Adapter, ArtNetUniverse, OutputKind, OutputNumber, Project, ProjectOutput, Serial, Status,
+};
+use outputs::network::same_device;
 use rig::Patch;
 use std::net::SocketAddrV4;
 use wire::{
@@ -104,10 +107,8 @@ pub(crate) fn devices(
         })
     });
     let mut all: Vec<Device> = used.collect();
-    let is_used =
-        |all: &[Device], address: &str| all.iter().any(|device| device.address == address);
     for serial in plugged {
-        if !is_used(&all, serial.as_str()) {
+        if !all.iter().any(|device| device.address == serial.as_str()) {
             let kind = OutputKind::DmxUsbPro {
                 adapter: Adapter::Serial(*serial),
             };
@@ -120,9 +121,14 @@ pub(crate) fn devices(
         }
     }
     for device in network.devices.iter() {
-        if !is_used(&all, &device.address.to_string()) {
+        if !addresses(show).any(|used| same_device(used, device.address)) {
+            let is_node = device.facts.first.is_some();
             all.push(on_network(
-                DeviceKind::Ddp,
+                if is_node {
+                    DeviceKind::ArtNet
+                } else {
+                    DeviceKind::Ddp
+                },
                 device.address,
                 Some(device),
                 DeviceState::Found,
@@ -160,6 +166,7 @@ fn adapter(
         name: "DMX USB Pro".to_owned(),
         maker: "ENTTEC".to_owned(),
         leds: None,
+        first: None,
         pixels: None,
         state,
         output,
@@ -183,7 +190,12 @@ fn on_network(
     output: Option<OutputNumber>,
 ) -> Device {
     let facts = device.map(|device| device.facts.clone());
-    let outputs::network::Facts { name, maker, leds } = facts.unwrap_or_default();
+    let outputs::network::Facts {
+        name,
+        maker,
+        leds,
+        first,
+    } = facts.unwrap_or_default();
     Device {
         kind,
         address: address.to_string(),
@@ -191,6 +203,7 @@ fn on_network(
         name,
         maker,
         leds,
+        first: first.map(ArtNetUniverse::get),
         pixels: None,
         state,
         output,
