@@ -51,13 +51,15 @@ export function createKeys(desk: {
   /** The actions on the line, and those of the widget that leads the layout. */
   actions: Accessor<readonly ActionRow[]>; leading: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
   selectNone: () => void; selectAll: () => void;
+  /** The widget whose actions are on the line. */
+  main: Accessor<string | undefined>;
   files: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   /** Closes the start view. It answers whether it was open. */
   closeStart: () => boolean;
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
-  const frame = createFrame();
+  const frame = createFrame(desk.main);
   const numberField = () => document.querySelector<HTMLInputElement>(`${DIGITS} input`) ?? undefined;
 
   /** The slider that gets the number that he types. */

@@ -399,11 +399,12 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   /** The widget with actions that he used last. A new layout starts with its largest one. */
   const [used, setUsed] = createSignal<number>();
   createEffect(on(() => layouts.now().key, () => setUsed(undefined), { defer: true }));
-  const main = createMemo(() => {
+  const mainPlaced = createMemo(() => {
     const lined = opened(layouts.now().layout).flatMap((placed) => { const row = tables.widgets[placed.widget]; return row?.line ? [{ ...placed, row }] : []; });
     const sizeOf = ({ at: [, , columns, rows] }: (typeof lined)[number]) => columns * rows;
-    return (lined.find(({ key }) => key === used()) ?? lined.find(({ row }) => row.leads) ?? lined.reduce<(typeof lined)[number] | undefined>((most, each) => (most && sizeOf(most) >= sizeOf(each) ? most : each), undefined))?.row;
+    return (lined.find(({ key }) => key === used()) ?? lined.find(({ row }) => row.leads) ?? lined.reduce<(typeof lined)[number] | undefined>((most, each) => (most && sizeOf(most) >= sizeOf(each) ? most : each), undefined));
   });
+  const main = () => mainPlaced()?.row;
   /** The widget that leads this layout, if one does. */
   const lead = createMemo(() => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]).find((row) => row?.leads));
   /** He works in this widget of the layout: the line shows its actions. A widget with no actions leaves the line as it is. */
@@ -473,7 +474,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const keys = createKeys({ files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
+  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
   const io = createIo(engine, {
     say: (text) => say(() => text), failed,

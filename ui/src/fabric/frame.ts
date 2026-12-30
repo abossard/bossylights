@@ -1,9 +1,9 @@
 // The frame: the control that has the keyboard of the browser. Where it is, and where a key takes it.
-// This file knows only the page. A part is 1 stop of Tab: a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists and tables.
+// This file knows only the page. A part is 1 stop of Tab: the line at the top, a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists and tables.
 
 const LAYOUT_PART = ".f-layout > .f-widget";
 /** In the order of Tab. The parts of 1 row go from the left to the right. */
-const PARTS = [".f-edit", ".t-bar", ".t-start", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
+const PARTS = [".f-top:not([data-editing])", ".f-edit", ".t-bar", ".t-start", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
 const PART = PARTS.join();
 /** A thing in a list or in a table that he can select. */
 export const OPTION = '[role="option"], tr[aria-selected]';
@@ -71,13 +71,14 @@ function staysInText({ value, selectionStart, selectionEnd }: HTMLInputElement, 
   return selectionStart !== selectionEnd || selectionStart !== (sign > 0 ? value.length : 0);
 }
 
-export function createFrame() {
+/** `main`: the widget whose actions show. The frame starts there until he works in another one. */
+export function createFrame(main: () => string | undefined) {
   /** The thing of each part that had the frame last. */
   const last = new WeakMap<Element, HTMLElement>();
   /** The widget of the layout where he worked last, with the keys or with the mouse. */
   let used: Element | undefined;
   const partOf = (thing: Element) => thing.closest(PART) ?? undefined;
-  const usedPart = () => (used?.isConnected ? used : parts()[0]);
+  const usedPart = () => (used?.isConnected ? used : document.querySelector(`${LAYOUT_PART}[data-widget="${main()}"]`) ?? parts()[0]);
   const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
 
   /** The control with the frame. A control that got the keyboard with the mouse has none. */
@@ -91,11 +92,11 @@ export function createFrame() {
     if (part) last.set(part, thing);
     use(thing);
   };
-  /** Where the frame starts in a part: at the selected thing, else at the one that had it last, else at the first one under the heading. */
+  /** Where the frame starts in a part: at the selected thing, else at the one that had it last, else at the first one of its list, else at the first one under the heading. */
   const startOf = (part: Element) => {
     const things = thingsIn(part);
     const before = last.get(part);
-    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find((thing) => thing.closest(".f-body")) ?? things[0];
+    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find(isOption) ?? things.find((thing) => thing.closest(".f-body")) ?? things[0];
   };
 
   return {

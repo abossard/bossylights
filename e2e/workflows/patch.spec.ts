@@ -14,8 +14,12 @@ const FULL = 65535;
 
 // By hand from the show file: the UV wash is at 1/27 in its mode with 4 channels, and its dimmer is the first one. Its other channels rest at 0. So at full intensity it gives 255 at its address and nothing beside it.
 // The Color macro of the Mover rests at 5 at 1/21. The Strobe has 7 channels from 1/81 on, so 1/81 to 1/87. The channels from 1/88 on are free.
-/** The output with the UV wash at full at `address` of universe 1, or with no light from it. */
-const outputWith = (address?: number): Lit => ({ "1/21": 5, ...(address === undefined ? {} : { [`1/${address}`]: 255 }) });
+/** Pan and tilt of the Mover and of the Ball in the middle, and the Color macro of the Mover. */
+const AT_REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+/** The same after the Mover has the mode with 16 channels. */
+const MODE_16: Lit = { "1/1": 128, "1/2": 128, "1/31": 128, "1/33": 96 };
+/** The output with the UV wash at full at `address` of universe 1, or with intensity 0. */
+const outputWith = (address?: number): Lit => ({ ...AT_REST, ...(address === undefined ? {} : { [`1/${address}`]: 255 }) });
 
 /** The colour `--danger` of a ghost that cannot go there. */
 const RED = "rgb(255, 74, 61)";
@@ -1491,7 +1495,7 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   const master = widgetOf(page, "Grand Master").getByRole("slider", { name: "Grand Master", exact: true });
   await arrowTo("ArrowRight", master, "at the right end of the dock");
   await expect(master, "the arrows did not change it").toHaveAttribute("aria-valuenow", "100");
-  for (const [percent, lit] of [["50", { "1/21": 5, "1/27": 128 }], ["100", outputWith(27)]] as const) {
+  for (const [percent, lit] of [["50", { ...AT_REST, "1/27": 128 }], ["100", outputWith(27)]] as const) {
     await page.keyboard.type(percent);
     const number = page.getByRole("textbox", { name: "Type a number", exact: true });
     await expectFrame(number, "after a digit on the Grand Master");
@@ -1503,13 +1507,17 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
     await expectOutput(lit, `the Grand Master at ${percent}`);
   }
   await key("Tab");
-  await expectFrame(profile, "after Tab from the dock: the selected type");
+  await expectFrameIn(page.locator(".f-top"), "after Tab from the dock");
+  await key("Tab");
+  await expectFrame(profile, "after Tab from the line at the top: the selected type");
   await key("Tab");
   await expectAtFixture(strobe, "after Tab from the library");
   await key("Shift+Tab");
   await expectFrame(profile, "after Shift and Tab from the DMX map");
   await key("Shift+Tab");
-  await expectFrameIn(dock, "after Shift and Tab from the library");
+  await expectFrameIn(page.locator(".f-top"), "after Shift and Tab from the library");
+  await key("Shift+Tab");
+  await expectFrameIn(dock, "after Shift and Tab from the line at the top");
 
   // 9. Another client stores a layout of 12 x 8 cells with the library at the right. Its key is Command with its place in the row of the layouts, and Tab goes through its widgets as they stand there.
   const data = JSON.stringify({ layout: 1, columns: 12, rows: 8, widgets: [{ key: 1, widget: "library", at: [8, 0, 4, 8] }, { key: 2, widget: "map", at: [0, 0, 8, 8] }] });
@@ -1522,7 +1530,8 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await key("Tab");
   await expectFrameIn(dock, "after Tab from the library at the right");
   await key("Tab");
-  await expectAtFixture(strobe, "after Tab from the dock to the map at the left");
+  await key("Tab");
+  await expectAtFixture(strobe, "after 2 Tabs from the dock to the map at the left");
   await key("ArrowUp");
   await expectAtFixture(mover, "after an arrow up in the other layout");
   await key("Tab");
@@ -1632,16 +1641,16 @@ test.describe(() => {
 
     // 4. Another mode of the Mover. In the mode with 16 channels its dimmers are the channels 3 and 11, and it has no Color macro. A new mode releases its values.
     await fullAt(MOVER);
-    await expectOutput({ "1/6": 255, "1/14": 255, "1/21": 5, "1/300": 255 }, "the Mover at full with 23 channels");
+    await expectOutput({ ...outputWith(300), "1/6": 255, "1/14": 255 }, "the Mover at full with 23 channels");
     await pressSpot(1);
     await expect(modeOf("23 Channel (23)")).toBeChecked();
     await modeOf("16 Channel (16)").click();
     await expect(blockOf(page, "Mover", 1, 16)).toHaveAttribute("aria-selected", "true");
     await expect(modeOf("16 Channel (16)")).toBeChecked();
     await expect(details).toContainText("11 Wash: Dimmer");
-    await expectOutput({ "1/300": 255 }, "the new mode releases the Mover");
+    await expectOutput({ ...MODE_16, "1/300": 255 }, "the new mode releases the Mover");
     await fullAt(MOVER);
-    await expectOutput({ "1/3": 255, "1/11": 255, "1/300": 255 }, "the Mover at full with 16 channels");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/300": 255 }, "the Mover at full with 16 channels");
 
     // 5. The list. The Mover stays selected.
     await show("List");
@@ -1692,7 +1701,7 @@ test.describe(() => {
     await page.keyboard.type("1/250");
     await key("Enter");
     await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText(/^1\/250/);
-    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "an address in the list");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "an address in the list");
     await open("Rear wash", "Address");
     await page.keyboard.type("1/83");
     await key("Enter");
@@ -1701,7 +1710,7 @@ test.describe(() => {
     await key("Escape");
     await expect(addressField).toHaveCount(0);
     await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText(/^1\/250/);
-    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "a wrong address in the list");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "a wrong address in the list");
 
     // 7. A group of 2 fixtures. The filter finds the group. Then the Mover joins it, and the press after it takes both selected fixtures out.
     await press("Rear wash");
@@ -1779,7 +1788,7 @@ test.describe(() => {
     expect(await commandsFor(() => key("Enter")), "Enter on a fixture changes nothing").toEqual([]);
     await expect(fieldOf(page, "Name")).toBeFocused();
     await expect(fieldOf(page, "Name")).toHaveValue(LONG);
-    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "at the end");
+    await expectOutput({ ...MODE_16, "1/3": 255, "1/11": 255, "1/250": 255 }, "at the end");
   });
 });
 

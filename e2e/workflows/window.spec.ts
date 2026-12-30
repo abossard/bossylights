@@ -205,7 +205,7 @@ const OWN_DOCK: Kept = {
     { widget: "blackout", at: [0, 1, 4, 1] },
     { widget: "layouts", at: [4, 1, 18, 1] },
     { widget: "tap", at: [22, 1, 3, 1] },
-    { widget: "undo", at: [25, 1, 5, 1] },
+    { widget: "undo", at: [25, 1, 7, 1] },
     { widget: "state", at: [32, 1, 5, 1] },
     { widget: "stop", at: [37, 1, 3, 1] },
     { widget: "release", at: [40, 1, 3, 1] },
@@ -483,8 +483,11 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectOutput(FULL, "the dock with no state of the rig");
   await undo.click();
   await expectUnchanged("Undo in the dock");
+  // The dock is full, so Blackout goes to another place only after a widget made room.
+  await pressIn(gridOf("Dock"), "Remove State of the rig");
+  await expect(widgetOf(page, "State of the rig")).toHaveCount(0);
   await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
-  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 5, 1] } : each.widget === "tap" ? { ...each, at: [1, 1, 3, 1] } : each)) };
+  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.filter(({ widget }) => widget !== "state").map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 6, 1] } : each.widget === "stop" ? { ...each, at: [32, 1, 8, 1] } : each.widget === "tap" ? { ...each, at: [1, 1, 3, 1] } : each)) };
   await expectStep("Dock", dock, "Blackout at another place in the dock");
 
   // 7. Done: Blackout works at its new place, and the actions work.
