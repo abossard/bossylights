@@ -4,6 +4,7 @@
 /* the light of a cue stack: up to 4 cues side by side */
 .s-picture { position: relative; display: flex; gap: 2px; min-width: 0; overflow: hidden; background: var(--ink); }
 .s-no-light { position: absolute; top: 0.25rem; left: 0.25rem; width: 0.8125rem; height: 0.8125rem; fill: none; stroke: var(--paper); stroke-width: 1.5; }
+.s-comes { position: absolute; top: calc(50% - 0.125rem); left: calc(50% - 0.5rem); width: 1rem; height: 0.25rem; fill: var(--mute); }
 .s-picture > .f-rig { flex: 1; width: auto; min-width: 0; height: 100%; }
 
 /* ---- the page */

@@ -20,6 +20,7 @@ export function StackPicture(props: { stack: number; moves?: boolean }) {
     const look = useLookOf(() => ({ Cue: { stack: props.stack, cue: of.cue } }), () => props.moves === true || runsOf(props.stack) !== undefined);
     return (<>
       <RigPicture label={`Cue ${of.cue}`} bodies={bodies()} lights={look.lights()} path={look.path()} />
+      <Show when={look.comes()}><svg class="s-comes" viewBox="0 0 16 4"><circle cx="2" cy="2" r="1.5" /><circle cx="8" cy="2" r="1.5" /><circle cx="14" cy="2" r="1.5" /></svg></Show>
       <Show when={look.isDark()}><svg class="s-no-light" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><path d="M4 12 12 4" /></svg></Show>
     </>);
   };

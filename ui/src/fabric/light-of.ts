@@ -48,14 +48,15 @@ const WHITE = 235;
  */
 export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boolean>) {
   const { watch } = useFabric();
-  const at = (times: Accessor<"Now" | { After: number[] } | undefined>) => {
-    const answer = watch(() => { const [light, now] = [of(), times()]; return light && now && { light, at: now }; });
-    return createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at.map(lightsOf) : []; });
-  };
-  const still = at(() => ({ After: [STILL] }));
-  const isOut = createMemo(() => still()[0] !== undefined && givesNone(still()[0]!));
-  const series = at(() => (isOut() ? { After: TIMES } : undefined));
-  const now = at(() => (moves() ? "Now" : undefined));
+  const answerAt = (times: Accessor<"Now" | { After: number[] } | undefined>) => watch(() => { const [light, now] = [of(), times()]; return light && now && { light, at: now }; });
+  const lightsAt = (answer: ReturnType<typeof answerAt>) => createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at.map(lightsOf) : []; });
+  const first = answerAt(() => ({ After: [STILL] }));
+  const still = lightsAt(first);
+  /** The engine did not answer yet, or a script has no picture yet. */
+  const comes = createMemo(() => { const now = first(); return !(now && "Light" in now) || now.Light.at.some(({ scripts }) => scripts.some(({ shows }) => shows === "Waits")); });
+  const isOut = createMemo(() => !comes() && still()[0] !== undefined && givesNone(still()[0]!));
+  const series = lightsAt(answerAt(() => (isOut() ? { After: TIMES } : undefined)));
+  const now = lightsAt(answerAt(() => (moves() ? "Now" : undefined)));
   /** A cue that flashes can be dark at the first time. */
   const lit = createMemo(() => (isOut() ? series().find((lights) => !givesNone(lights)) : still()[0]));
   const isDark = createMemo(() => isOut() && series().length > 0 && lit() === undefined);
@@ -63,6 +64,7 @@ export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boo
   const moved = createMemo(() => new Set(isDark() ? [...series()[0]!.keys()].filter((id) => new Set(series().map((lights) => { const light = lights.get(id); return light && anglesOf(light.stage); })).size > 1 || !/^(0,0 ?)*$/.test(anglesOf(series()[0]!.get(id)!.stage).replaceAll("-0", "0"))) : []));
   const inWhite = (lights: Lights): Lights => new Map([...lights].map(([id, { stage }]) => [id, { stage: moved().has(id) ? { ...stage, rgb: stage.rgb.map(() => WHITE), percent: 100 } : stage }]));
   return {
+    comes,
     isDark,
     lights: createMemo(() => { const shown = (moves() && now()[0]) || lit() || series()[0] || DARK; return isDark() ? inWhite(shown) : shown; }),
     path: createMemo(() => (isDark() && moved().size > 0 ? series().map(inWhite) : undefined)),
