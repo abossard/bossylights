@@ -98,6 +98,26 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   /** Sets the control for the selected fixtures and groups. */
   const give = (control: Control, what: What) => change(keyOf(control), what, (to) => orders.set(to, control, what));
 
+  const amountOf = ({ of }: Control, at: number): What => ({ Amount: { of, at } });
+  /** The dial of an amount, or of the value that `what` makes of it. */
+  const dialOf = (control: Control, what: (at: number) => What = (at) => amountOf(control, at)): Dial => ({
+    key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, what(at)),
+    spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part))),
+  });
+  const firstAmount = (controls: readonly Control[]) => controls.find((control) => lookOf(control) === "amount");
+  /** Sets the first amount of the selection, also when the engine did not say yet which controls the selection has. */
+  const early = (commands: (to: ReturnType<typeof targets>, control: Control) => Promise<Command[]>) => change("early", undefined, async (to) => {
+    const now = await desk.topics.once({ choices: to });
+    const control = now && "Choices" in now ? firstAmount(now.Choices.controls) : undefined;
+    if (control) return commands(to, control);
+    desk.say("The selected fixtures and groups have no channel that you can set here.");
+    return [];
+  });
+  const EARLY: Dial = {
+    key: "early", name: "Value", most: 100, set: (at) => early((to, control) => orders.set(to, control, amountOf(control, at))),
+    spread: (from, to) => early((places, control) => orders.spread(places, control, (part) => amountOf(control, from + (to - from) * part))),
+  };
+
   /** The number of the hand on a dial, until the engine has it. */
   const numberIn = (key: string) => { const mine = inHand(); return mine?.key === key && typeof mine.what === "number" ? mine.what : undefined; };
   /** Where the fixtures look, from the start of a drag to its end: a drag moves each one by the same way. */
@@ -110,11 +130,15 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
     takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control)),
-    /** The dial of an amount, or of the value that `what` makes of it. */
-    dialOf: (control: Control, what: (at: number) => What = (at) => ({ Amount: { of: control.of, at } })): Dial => ({
-      key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, what(at)),
-      spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part))),
-    }),
+    dialOf,
+    /** The dial that a typed number sets: the one that he used last, or else the first amount of the selection. */
+    typed: (): Accessor<Dial | undefined> => {
+      use();
+      return createMemo(() => {
+        const first = firstAmount(store.controls);
+        return last() ?? (first ? dialOf(first) : targets().length > 0 && !answer() ? EARLY : undefined);
+      });
+    },
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);
@@ -145,7 +169,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       const half = Math.min(wide / 200, middle, 1 - middle);
       return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
     }),
-    last, setLast,
+    setLast,
   };
 }
 export type Values = ReturnType<typeof createValues>;

@@ -250,9 +250,12 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
 
   // Fast presses: 80 and Enter on the Mover, and Red in the same moment. The Mover keeps its 80%, and a dark fixture gets 100%.
   await page.keyboard.press("ControlOrMeta+Backspace");
+  // In a new window, 80 directly after the first selection goes to the Mover, before the engine says which controls it has.
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await showLayout(page, "Programmer");
   const [values, steps] = [widgetOf(page, "Programmer values"), widgetOf(page, "Undo and Redo")];
   await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
-  await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).focus();
   await page.keyboard.type("80");
   await page.keyboard.press("Enter");
   await colours.getByRole("button", { name: "Red", exact: true }).click();
