@@ -1,7 +1,7 @@
 // The new window of the desk, as an operator finds its parts: each one by its role and its name.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { query, request } from "./api";
-import { isRed, pictureOf } from "./draws-3d";
+import { DRAWN_MS, isRed, pictureOf } from "./draws-3d";
 import { pixelsAt } from "./layout";
 import { fitted, settled } from "./settled";
 
@@ -185,6 +185,13 @@ export async function storeLayout(engine: string, name: string, widgets: Array<{
 /** The picture of the light in the widget Rig. */
 export const pictureIn = (rig: Locator) => rig.getByRole("img", { name: "Picture of the rig", exact: true });
 
+/** Waits until the Rig shows the light of the last engine frame: it paints in the next frame of the page. */
+async function painted(rig: Locator) {
+  await settled(rig.page());
+  await fitted(rig.page());
+  await rig.page().clock.runFor(DRAWN_MS);
+}
+
 /** The fixtures in the widget Rig, or the one with `name`. Each one is an option over its body in the picture. */
 export const fixturesIn = (rig: Locator, name?: string) => rig.getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", name === undefined ? {} : { name, exact: true });
 
@@ -202,8 +209,7 @@ function wordOf(colour: readonly number[]): string {
  * The square has at most 6 x 6 pixels, and at most half of the option. `across` moves it: 0.25 is the middle of the left half.
  */
 export async function coloursIn(rig: Locator, names: string[], across = 0.5): Promise<Record<string, readonly number[]>> {
-  await settled(rig.page());
-  await fitted(rig.page());
+  await painted(rig);
   const squares = await Promise.all(names.map(async (name) => {
     const { x, y, width, height } = (await fixturesIn(rig, name).boundingBox())!;
     const [wide, high] = [width, height].map((size) => Math.max(1, Math.min(6, Math.floor(size / 2)))) as [number, number];
@@ -223,8 +229,7 @@ export const lightIn = async (rig: Locator, names: string[], across?: number): P
 
 /** The middle of all red light in the picture of the Rig, from the left (0) to the right (1): the lamp, its beam and its spot. */
 export async function middleOfRed(rig: Locator): Promise<number> {
-  await settled(rig.page());
-  await fitted(rig.page());
+  await painted(rig);
   /** The distance between 2 points, in pixels. */
   const step = 4;
   const points = await pictureOf(pictureIn(rig), step);

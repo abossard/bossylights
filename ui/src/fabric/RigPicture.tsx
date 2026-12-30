@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
 import { drawn, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
 import { FILLS, gobosHere, spotOf } from "./spot";
@@ -147,15 +147,6 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
   const stage = useFabric().part(createStage);
   const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size(), props.stands ?? stage.stands()));
-  /** The time of the picture in ms. It goes on only while something in it moves. */
-  const [now, setNow] = createSignal(performance.now());
-  const picture: Accessor<{ shown: Drawn; work: number }> = createMemo(() => {
-    const [at, lights, time] = [places(), props.lights, now()];
-    // The picture of a gobo can come later than the light.
-    gobosHere();
-    const from = performance.now();
-    return { shown: drawn(at, lights, time, props.path !== undefined), work: performance.now() - from };
-  });
   const paths = createMemo((): Path[] => {
     const steps = places().isSmall ? (props.path ?? []).map((lights) => drawn(places(), lights, 0, true).beams) : [];
     return (steps[0] ?? []).map((_, head) => steps.flatMap((beams) => (beams[head] ? [beams[head].to] : [])));
@@ -165,17 +156,19 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
     const resized = new ResizeObserver(() => setSize({ wide: box!.clientWidth, high: box!.clientHeight }));
     resized.observe(box!);
     onCleanup(() => resized.disconnect());
-    createEffect(() => {
-      const { shown, work } = picture();
+    let next = 0;
+    // 1 painting in each frame, however many messages bring light: a message with the state of the show does not wait for more.
+    const draw = (time: number) => {
+      next = 0;
       const from = performance.now();
+      const shown = drawn(places(), props.lights, time, props.path !== undefined);
       paint(context, image, shown, paths());
-      props.drew?.(work + performance.now() - from);
-    });
-    createEffect(() => {
-      if (!picture().shown.moves) return;
-      const next = requestAnimationFrame(setNow);
-      onCleanup(() => cancelAnimationFrame(next));
-    });
+      props.drew?.(performance.now() - from);
+      if (shown.moves) next ||= requestAnimationFrame(draw);
+    };
+    // The picture of a gobo can come later than the light.
+    createEffect(on([places, () => props.lights, paths, gobosHere], () => { next ||= requestAnimationFrame(draw); }));
+    onCleanup(() => cancelAnimationFrame(next));
   });
   return (
     <div class="f-rig" ref={(element) => { box = element; }}>

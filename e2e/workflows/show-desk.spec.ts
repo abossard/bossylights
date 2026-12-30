@@ -318,6 +318,16 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const lit = async () => (await litAt(ENGINE, OUTPUT, [1])).lit;
+  // Each painting of a picture of the rig starts with setTransform. The time of the page moves only with the clock, so 1 time is 1 frame.
+  await page.addInitScript(() => {
+    const paintings = new Map<number, number>();
+    const call = CanvasRenderingContext2D.prototype.setTransform as (...args: unknown[]) => void;
+    CanvasRenderingContext2D.prototype.setTransform = function (...args: unknown[]) {
+      if (this.canvas.ariaLabel === "Picture of the rig") paintings.set(performance.now(), (paintings.get(performance.now()) ?? 0) + 1);
+      return call.apply(this, args);
+    };
+    Object.assign(window, { paintings });
+  });
   await openDesk(page, ENGINE, "Show");
   const [board, library] = [widgetOf(page, "Page"), widgetOf(page, "Library")];
   const button = (name: string) => board.getByRole("option", { name, exact: true });
@@ -434,4 +444,8 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
     pans.add(pan);
   }
   expect(pans.size, "the places of the pan").toBeGreaterThan(1);
+  // The Rig paints 1 time in a frame, however many messages bring light. Else the messages wait, and Running shows a new cue late.
+  const paintings = await page.evaluate(() => [...(window as unknown as { paintings: Map<number, number> }).paintings.values()]);
+  expect(paintings.length, "the frames in which the Rig painted").toBeGreaterThan(4);
+  expect(Math.max(...paintings), "the paintings of the Rig in 1 frame").toBe(1);
 });
