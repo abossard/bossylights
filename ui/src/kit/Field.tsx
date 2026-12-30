@@ -120,6 +120,8 @@ function Text(props: TextProps) {
     const waits = effect.is === "send" && send(input, effect.text);
     if (event.is === "leave" || event.is === "escape" || (event.is === "enter" && next.is === "clean" && !waits)) props.onDone?.();
   };
+  /** A reason that comes below the edge of a panel scrolls into view. */
+  const shownWhenRefused = (line: HTMLElement) => { if (refused() !== undefined) queueMicrotask(() => line.scrollIntoView({ block: "nearest" })); };
   /** The text that waits for an answer. */
   let asked: string | undefined;
   /** Gives the text out. True: the answer comes later. */
@@ -221,7 +223,7 @@ function Text(props: TextProps) {
       />
       <Show when={lineUnder(props.off, reasonOf())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
         {(line) => (
-          <span class="k-reason" id={reason} aria-hidden={off() ? "true" : undefined}>
+          <span class="k-reason" id={reason} aria-hidden={off() ? "true" : undefined} ref={shownWhenRefused}>
             {line()}
           </span>
         )}

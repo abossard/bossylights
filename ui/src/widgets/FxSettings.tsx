@@ -1,11 +1,12 @@
 import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
-import { BASIC_COLOURS, LIMITS, type CueColour } from "../engine-api";
+import { BASIC_COLOURS, type CueColour } from "../engine-api";
 import { COLOURS, fileOf, isShape, moveOf, MOVEMENTS, type Layer, type Move, type OnBeat, type ScriptFile } from "../fabric/fx";
 import { settingsOf } from "../fabric/fx-words";
 import { useFabric } from "../fabric/store";
 import { createFx, cssOf } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Fader, Field } from "../kit/index";
+import { nameFault, offsetFault } from "../refusals";
 import { AudioInput } from "./AudioInput";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
@@ -51,7 +52,7 @@ function Own(props: { setting: Setting; name: string; value: string; onText: (va
   if (kind !== "Text" && "List" in kind) return <FxChoice label={props.name} of={Object.fromEntries(kind.List.map((value) => [value, value]))} now={props.value} onPick={props.onText} />;
   // A fader starts at 0, so a setting that goes below it is a number to type.
   if (range && range.from >= 0) return <Amount label={props.name} value={Number(props.value)} least={range.from} most={range.to} by={range.by} onChange={(value) => props.onText(textOf(value))} />;
-  if (kind === "Text") return <div class="x-row"><Field kind="text" label={props.name} value={props.value} saves="enter or leave" onText={props.onText} /></div>;
+  if (kind === "Text") return <div class="x-row"><Field kind="text" label={props.name} value={props.value} saves="enter or leave" refuse={(text) => nameFault(text, "text")} onText={props.onText} /></div>;
   return <div class="x-row"><Field kind="number" decimals={"Float" in kind} label={props.name} value={props.value} saves="enter or leave" {...(range && { least: range.from, most: range.to })} onText={props.onText} /></div>;
 }
 
@@ -144,8 +145,8 @@ export function FxSettings() {
                 <FxChoice label="Turn" of={TURNS} now={layer().turn} onPick={(turn) => set({ turn })} />
                 <FxChoice label="Mirror" of={MIRRORS} now={mirror()} onPick={(to) => set({ mirror: { ...layer().mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
                 <Show when={mirror() > 0}><FxChoice label="Blend of the mirror" of={BLENDS} now={layer().mirror.blend} onPick={(blend) => set({ mirror: { ...layer().mirror, blend } })} /></Show>
-                <div class="x-row"><Field kind="number" label="Offset X" least={LIMITS.fx_offset[0]} most={LIMITS.fx_offset[1]} value={`${layer().x}`} saves="enter or leave" onText={(x) => set({ x: Number(x) })} /></div>
-                <div class="x-row"><Field kind="number" label="Offset Y" least={LIMITS.fx_offset[0]} most={LIMITS.fx_offset[1]} value={`${layer().y}`} saves="enter or leave" onText={(y) => set({ y: Number(y) })} /></div>
+                <div class="x-row"><Field kind="number" label="Offset X" refuse={(text) => offsetFault(text, "columns")} value={`${layer().x}`} saves="enter or leave" onText={(x) => set({ x: Number(x) })} /></div>
+                <div class="x-row"><Field kind="number" label="Offset Y" refuse={(text) => offsetFault(text, "rows")} value={`${layer().y}`} saves="enter or leave" onText={(y) => set({ y: Number(y) })} /></div>
               </Group>
               <Group name="On the beat">
                 <FxChoice label="Each beat" of={ON_BEAT} now={layer().on_beat?.effect ?? null} onPick={(effect) => set({ on_beat: effect && { selection: "Downbeat", along: "Columns", ...layer().on_beat, effect } })} />

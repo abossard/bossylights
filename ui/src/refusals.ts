@@ -132,16 +132,19 @@ export type RefusedAt = keyof typeof AT;
 /** Why a text is no time in seconds, as a Fade in. */
 export const secondsFault = (text: string) => rangeFault(text, { least: LIMITS.seconds[0], most: LIMITS.seconds[1] });
 
-/** Why a name is too long for the engine, which counts bytes: a letter such as é has 2. */
-export function nameFault(text: string): string | undefined {
+/** Why a name, a note or another text is too long for the engine, which counts bytes: a letter such as é has 2. */
+export function nameFault(text: string, what: "name" | "note" | "text" = "name"): string | undefined {
   const bytes = new TextEncoder();
   let [used, fits] = [0, 0];
   for (const letter of text.trim()) {
     used += bytes.encode(letter).length;
-    if (used > LIMITS.name_bytes) return `This name is too long. The maximum is ${fits} characters`;
+    if (used > LIMITS.name_bytes) return `This ${what} is too long. The maximum is ${fits} characters`;
     fits++;
   }
 }
+
+/** Why a text is no Offset of an FX. The pattern starts again at the edge, so each whole number is good, and the reason does not name the 2 large numbers that the engine can store. */
+export const offsetFault = (text: string, of: "columns" | "rows") => rangeFault(text, { least: LIMITS.fx_offset[0], most: LIMITS.fx_offset[1], whole: true }) && `Type a whole number of ${of}, for example 3 or -3`;
 
 /** Why the engine refused a request, in the words of the place `at`. Nothing when the reply is no refusal. */
 export function refusalWords(reply: Reply | undefined, at?: RefusedAt, about: About = {}): string | undefined {

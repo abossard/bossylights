@@ -1,10 +1,10 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import { useFabric } from "../fabric/store";
 import { createShow, cssOf, type Stack } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ChaseOrder, HeldPress, StackTiming } from "../engine-api";
 import { Button, Fader, Field, named, Picker, readNumber } from "../kit/index";
-import { secondsFault } from "../refusals";
+import { nameFault, secondsFault } from "../refusals";
 import { Steps } from "./Steps";
 
 const HELD: Record<HeldPress, string> = { AtOnce: "Off", FadeTimes: "On" };
@@ -28,6 +28,15 @@ function Colour(props: { of: Stack }) {
       </div>
     </div>
   );
+}
+
+/** What the operator writes about a cue stack. A note that is too long stays in the field with the reason. */
+function Note(props: { of: Stack }) {
+  const { set } = useFabric().part(createShow);
+  const [why, setWhy] = createSignal<string>();
+  const reason = createUniqueId();
+  const save = (text: string) => { const fault = nameFault(text, "note"); setWhy(fault); if (fault === undefined) void set(props.of, { note: text }); };
+  return <><textarea class="s-note" aria-label="Note" placeholder="For example: only in the break" value={props.of.note} aria-invalid={why() !== undefined} aria-describedby={why() === undefined ? undefined : reason} onInput={() => setWhy(undefined)} onChange={(event) => save(event.currentTarget.value.trim())} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} /><Show when={why()}><span class="k-reason" id={reason} ref={(line) => queueMicrotask(() => line.scrollIntoView({ block: "nearest" }))}>{why()}</span></Show></>;
 }
 
 /** How the selected button and its cue stack work. */
@@ -84,7 +93,7 @@ export function ButtonSettings() {
               <Choice label="Solo group" options={solos()} picked={of().solo || NO_SOLO} to={(solo) => set(of(), { solo: solo === NO_SOLO ? "" : solo })} />
             </Part>
             <Part name="Note" title="Note">
-              <textarea class="s-note" aria-label="Note" placeholder="For example: only in the break" value={of().note} onChange={(event) => void set(of(), { note: event.currentTarget.value.trim() })} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} />
+              <Show keyed when={of().id}>{(_id) => <Note of={of()} />}</Show>
             </Part>
             </>)}
           </Show>

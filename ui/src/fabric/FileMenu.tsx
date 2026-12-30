@@ -1,5 +1,6 @@
 import { For, onCleanup, Show } from "solid-js";
 import { Button, Confirm, InPlace } from "../kit/index";
+import { nameFault } from "../refusals";
 import { listen } from "./drag";
 import { goesOf, oldFileWords, SETTINGS_KEY, type Row } from "./files";
 import { createPatchOut, Printed } from "./PatchOut";
@@ -111,7 +112,7 @@ export function ShowName() {
   const { file, say } = useInside();
   return (
     <div class="f-show" role="group" aria-label="Show">
-      <Show when={file.name()} fallback={file.trouble() && "No show file"}><InPlace press clears label="Name of the show" value={file.name()} onText={file.rename} onRefused={say} /></Show>
+      <Show when={file.name()} fallback={file.trouble() && "No show file"}><InPlace press clears label="Name of the show" value={file.name()} refuse={nameFault} onText={file.rename} onRefused={say} /></Show>
       <span role="status" aria-label="Show file" data-unsaved={file.trouble() !== undefined}>{file.saved()}</span>
     </div>
   );
