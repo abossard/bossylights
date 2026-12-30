@@ -23,6 +23,7 @@ import "./kit.css";
 import "./layout.css";
 import "./fx-preview.css";
 
+export { isDoubleClick } from "./asking.ts";
 export { Block, type BlockProps } from "./Block.tsx";
 export { Button, type ButtonProps, type ToggleMark, type ToggleState } from "./Button.tsx";
 export { Confirm } from "./Confirm.tsx";

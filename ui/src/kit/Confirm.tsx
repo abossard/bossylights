@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { isDoubleClick } from "./asking.ts";
 import { Button } from "./Button.tsx";
 import { offWith, type Off } from "./common.ts";
 
@@ -19,7 +20,7 @@ export function Confirm(props: { label: string; again: string | undefined; says?
   document.addEventListener("click", cancel, true);
   onCleanup(() => document.removeEventListener("click", cancel, true));
   const press = () => {
-    const asks = !armed() && Boolean(again());
+    const asks = (!armed() || isDoubleClick()) && Boolean(again());
     setArmed(asks);
     if (!asks) return props.onPress();
     props.onAsk?.();

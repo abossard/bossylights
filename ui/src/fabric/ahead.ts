@@ -27,8 +27,7 @@ export function holdsKey({ key, metaKey, ctrlKey }: KeyboardEvent): boolean {
   if (!held || held.end || metaKey || ctrlKey) return false;
   if (key === "Enter" || key === "Escape") held.end = key;
   else if (key === "Backspace") held.text = held.text.slice(0, -1);
-  // With no letter yet, Space is Go, as in a name field that just opened.
-  else if (key.length !== 1 || (key === " " && held.text === "")) return false;
+  else if (key.length !== 1) return false;
   else held.text += key;
   return true;
 }

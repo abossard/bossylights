@@ -3,6 +3,7 @@ import { batch, createComputed, createContext, createEffect, createMemo, createS
 import { createStore, reconcile, unwrap, type SetStoreFunction } from "solid-js/store";
 import type { Engine } from "../engine";
 import type { Body, MadeType, Panel } from "../engine-api";
+import { isDoubleClick } from "../kit/index";
 import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
@@ -293,7 +294,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   let answered: Change | ActionRow | undefined;
   const apply = guarded((what: Change) => {
     const refs = selected("Fixture");
-    const question = answered === what ? undefined : what.asks?.(refs, { all, get });
+    const question = answered === what && !isDoubleClick() ? undefined : what.asks?.(refs, { all, get });
     if (question !== undefined) {
       setAsked(() => what);
       return say(() => question);
@@ -496,7 +497,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const run = guarded((row: ActionRow) => {
     if (offOf(row) !== undefined) return say(() => offOf(row) && `${row.name}: ${offOf(row)}`);
     if (row.on === "own") {
-      const question = answered === row ? undefined : row.asks?.(names);
+      const question = answered === row && !isDoubleClick() ? undefined : row.asks?.(names);
       if (question === undefined) return row.does(names);
       setAsked(() => row);
       return say(() => question);
