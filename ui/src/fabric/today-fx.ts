@@ -4,7 +4,7 @@ import type { Engine, ShowEdits, ShowThings } from "../engine";
 import type { Command, CueColour } from "../engine-api";
 import { fxFaultText } from "../picture";
 import { commandError } from "../refusals";
-import { changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Pattern, type ScriptFile } from "./fx";
+import { cellsOf, changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Light, type Pattern, type ScriptFile } from "./fx";
 import { createKept } from "./kept";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Ref } from "./things";
@@ -161,6 +161,11 @@ export function createFx(engine: Engine, desk: Fabric) {
         { SetGroupGrid: { name, columns, rows: null } },
       ];
       for (const command of commands) { const why = commandError(await engine.command(command, step)); if (why !== undefined) return desk.say(why); }
+    },
+    /** The light `from` goes to this cell, and the light that was there takes its cell. The FX stores the cell of each light. */
+    placeLight: (lights: readonly Light[], from: number, to: number, size: { columns: number; rows: number }) => {
+      const cells = cellsOf(lights, fx().grid);
+      change((now) => ({ ...now, grid: { ...size, cells: lights.map((light, at): [Light, number] => [light, at === from ? to : cells[at] === to ? cells[from]! : cells[at]!]) } }));
     },
     // On the stage.
     isLive: () => live() !== undefined,

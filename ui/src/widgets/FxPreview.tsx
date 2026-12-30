@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
-import { useFabric } from "../fabric/store";
+import { createDrag } from "../fabric/drag";
+import { cellsOf, type Light } from "../fabric/fx";
+import { useFabric, useInside } from "../fabric/store";
 import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
@@ -9,7 +11,7 @@ import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
 /** 1 lamp of the picture: its colour, its name, and where its head points when it can turn. */
-interface Lamp { name: string; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
+interface Lamp { name: string; light: Light; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
 interface Panel { columns: number; rows: number; rgb: readonly number[] }
 const DARK = "#1c1916";
 /** A fixture with more lights is a panel in the picture, and the lights of the others are lamps. */
@@ -32,13 +34,23 @@ function paintPanel(context: CanvasRenderingContext2D, { columns, rows, rgb }: P
     context.fillRect(left + (cell % columns) * across, top + Math.floor(cell / columns) * down, across - gap, down - gap);
   }
 }
-function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], columns: number, [x, y, wide, high]: readonly number[]) {
-  const rows = Math.ceil(lamps.length / columns);
+/** The rows and columns of the lamps, and the cell of each one. `over`: the cell under the light that he drags. */
+interface Board { columns: number; rows: number; cells: readonly number[]; arranges: boolean; over: number | undefined }
+/** The space around the picture, in px. */
+const EDGE = { x: 20, y: 12 };
+function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], { columns, rows, cells, arranges, over }: Board, [x, y, wide, high]: readonly number[]) {
   const [across, down] = [wide! / columns, high! / rows];
+  if (arranges) for (let cell = 0; cell < columns * rows; cell++) {
+    context.strokeStyle = cell === over ? "#f4efe6" : "#3a352f";
+    context.lineWidth = cell === over ? 2 : 1;
+    context.strokeRect(x! + (cell % columns) * across + 1, y! + Math.floor(cell / columns) * down + 1, across - 2, down - 2);
+  }
+  context.lineWidth = 1;
   const radius = Math.max(2, Math.min(across * 0.36, down * 0.32, 60));
   context.textAlign = "center";
   context.font = `600 ${LETTERS}px Archivo, sans-serif`;
-  lamps.forEach(({ name, rgb, aim }, at) => {
+  lamps.forEach(({ name, rgb, aim }, index) => {
+    const at = cells[index]!;
     const [cx, cy] = [x! + ((at % columns) + 0.5) * across, y! + (Math.floor(at / columns) + 0.45) * down];
     context.beginPath();
     context.arc(cx, cy, radius, 0, 2 * Math.PI);
@@ -62,8 +74,8 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], c
 
 /** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
-  const { all, fixturesOf, part, watch } = useFabric();
-  const { choose, fx, grid, isLive, isStored, name, rename, setGrid, setLive, topic, whom } = part(createFx);
+  const { all, fixturesOf, guarded, part, watch } = useInside();
+  const { choose, fx, grid, isLive, isStored, name, placeLight, rename, setGrid, setLive, topic, whom } = part(createFx);
   const { bodies } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
@@ -94,7 +106,7 @@ export function FxPreview() {
       else for (let head = 0; head < Math.max(1, rgb.length / 3); head++) {
         const aim = now?.heads[head];
         const name = fixtures().get(id)?.name ?? "";
-        lamps.push({ name: heads > 1 ? `${name} ${head + 1}` : name, rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
+        lamps.push({ light: heads > 1 ? { kind: "Fixture", id, part: head + 1 } : { kind: "Fixture", id }, name: heads > 1 ? `${name} ${head + 1}` : name, rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
       }
     }
     return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
@@ -107,6 +119,31 @@ export function FxPreview() {
     const count = lamps.length + [first, ...more].reduce((sum, panel) => sum + (panel ? panel.columns * panel.rows : 0), 0);
     return `${first ? `${first.columns} x ${first.rows}, ` : ""}${count} ${count === 1 ? "light" : "lights"}`;
   };
+  const [over, setOver] = createSignal<number>();
+  const board = createMemo((): Board => {
+    const { lamps, columns } = shown();
+    const cells = cellsOf(lamps.map(({ light: each }) => each), fx().grid);
+    return { columns, cells, rows: Math.max(fx().grid?.rows ?? 1, Math.floor(Math.max(0, ...cells) / columns) + 1), arranges: isArranging() && canArrange(), over: over() };
+  });
+  const drag = createDrag(guarded);
+  onCleanup(drag.cancel);
+  /** In Arrange, a drag takes a light to another cell. */
+  const down = (event: PointerEvent) => {
+    const { arranges, columns, rows, cells } = board();
+    if (!arranges || event.button !== 0) return;
+    const at = canvas!.getBoundingClientRect();
+    const cellAt = ({ clientX, clientY }: PointerEvent) => {
+      const [column, row] = [Math.floor(((clientX - at.left - EDGE.x) / (at.width - 2 * EDGE.x)) * columns), Math.floor(((clientY - at.top - EDGE.y) / (at.height - 2 * EDGE.y)) * rows)];
+      return column >= 0 && column < columns && row >= 0 && row < rows ? row * columns + column : undefined;
+    };
+    const from = cells.indexOf(cellAt(event) ?? -1);
+    if (from < 0) return;
+    drag.start(event, {
+      onMove: (now) => setOver(cellAt(now)),
+      onDrop: () => { const to = over(); setOver(undefined); if (to !== undefined && to !== cells[from]) placeLight(shown().lamps.map(({ light: each }) => each), from, to, { columns, rows }); },
+      onCancel: () => setOver(undefined),
+    });
+  };
   let box: HTMLDivElement | undefined, canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
   onMount(() => {
@@ -116,14 +153,14 @@ export function FxPreview() {
     onCleanup(() => resized.disconnect());
     createEffect(() => {
       const { wide, high } = size();
-      const { panels, lamps, columns } = shown();
+      const { panels, lamps } = shown();
       const scale = Math.min(2, devicePixelRatio);
       Object.assign(canvas!, { width: Math.round(wide * scale), height: Math.round(high * scale) });
       context.scale(scale, scale);
       const parts = panels.length * 2 + (lamps.length > 0 ? 1 : 0);
-      const each = (high - 24) / Math.max(1, parts);
-      panels.forEach((panel, at) => paintPanel(context, panel, [20, 12 + at * 2 * each, wide - 40, each * 2 - 8]));
-      if (lamps.length > 0) paintLamps(context, lamps, columns, [20, 12 + panels.length * 2 * each, wide - 40, each]);
+      const each = (high - 2 * EDGE.y) / Math.max(1, parts);
+      panels.forEach((panel, at) => paintPanel(context, panel, [EDGE.x, EDGE.y + at * 2 * each, wide - 2 * EDGE.x, each * 2 - 8]));
+      if (lamps.length > 0) paintLamps(context, lamps, board(), [EDGE.x, EDGE.y + panels.length * 2 * each, wide - 2 * EDGE.x, each]);
     });
   });
   /** All, each group, and the fixtures that he selected in another widget. */
@@ -153,10 +190,10 @@ export function FxPreview() {
           <div class="x-name">
             <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${grid()?.columns ?? shown().lamps.length}`} onText={(text) => void setGrid({ columns: Number(text) }, shown().lamps.length)} />
             <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${grid()?.rows ?? 1}`} onText={(text) => void setGrid({ rows: Number(text) }, shown().lamps.length)} />
-            <small>The lights fill the rows in their order.</small>
+            <small>Drag a light to its place.</small>
           </div>
         </Show>
-        <div class="x-stage" ref={(element) => { box = element; }}>
+        <div class="x-stage" ref={(element) => { box = element; }} onPointerDown={down}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
           <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>This is an example. Add fixtures in the layout Patch, and the preview shows the FX on them.</p></div></Show>
         </div>

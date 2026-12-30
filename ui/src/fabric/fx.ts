@@ -24,6 +24,20 @@ export interface Layer {
 /** A light in the picture: a fixture, or its part `part`. */
 export interface Light { kind: "Fixture"; id: number; part?: number }
 export interface Grid { columns: number; rows: number; cells: [Light, number][] }
+/** The cell of each light, as the engine gives it: its own one, else the next free one. */
+export function cellsOf(lights: readonly Light[], grid: Grid | undefined): number[] {
+  const own = new Map(grid?.cells.map(([light, cell]) => [keyOfLight(light), cell]));
+  const used = new Set(own.values());
+  let next = 0;
+  return lights.map((light) => {
+    const cell = own.get(keyOfLight(light));
+    if (cell !== undefined) return cell;
+    while (used.has(next)) next++;
+    used.add(next);
+    return next;
+  });
+}
+const keyOfLight = ({ id, part }: Light) => `${id}/${part ?? ""}`;
 /** `layers`: the lowest one first. */
 export interface Fx { layers: Layer[]; drives: Of[]; white: "Rgb" | "Rgbw" | "RgbwBrighter"; grid?: Grid }
 
