@@ -34,12 +34,12 @@ const FLOOR: Place = { widget: "stage", role: "img", name: "3D", part: [0.6, 0.8
 
 const SET_UP_COLOURS: Step = { say: "Set up your colours. Press Add 10 colours, or store a colour of your own.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
 
-const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture gives light.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Press the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) };
+const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture lights up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Press the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) };
 const PRESS_COLOUR: Step = { say: "Press a colour. The fixture shows it.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
 export const TOURS: readonly Way[] = [
   {
-    id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library and give it light.", gives: "A fixture with light",
+    id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library and turn it on.", gives: "A fixture that is on",
     steps: [
       open("library", "Open the layout with the fixture library."),
       { say: "Press the maker of your fixture, or type a name in the search above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, MAKER], done: ({ shows }) => shows(TYPE) },
@@ -50,7 +50,7 @@ export const TOURS: readonly Way[] = [
       SET_UP_COLOURS,
       PRESS_COLOUR,
     ],
-    end: "Your fixture is in the patch, and the Programmer holds its light. To send it to the fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
+    end: "You patched a fixture and set its intensity and colour. These values stay in the Programmer until you record or release them. To control the real fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
   },
   {
     id: "idea", name: "I have an idea", text: "Make a group and an FX before you have the fixtures.", gives: "A button that plays",

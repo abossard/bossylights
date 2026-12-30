@@ -84,7 +84,7 @@ export function EngineMap() {
               <path class="e-truss" d="M4 12H116M4 26H116M4 12 18 26 32 12 46 26 60 12 74 26 88 12 102 26 116 12M2 262H118" />
               <For each={LAMPS}>{(x) => <path class="e-lamp" d={`M${x - 6} 26h12v8l3 12h-18l3-12z`} />}</For>
             </svg>
-            <b>The light on the stage</b>
+            <b>DMX output</b>
           </div>
           <For each={MAP_PARTS}>
             {(at) => {

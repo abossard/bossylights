@@ -18,7 +18,7 @@ export function LightPreview() {
   const lights = useLightOf(createMemo((): LightOf | undefined => { const now = id(); const one = cue(); return now === undefined ? undefined : one === undefined ? { Stack: { stack: now } } : { Cue: { stack: now, cue: one } }; }), true);
   return (
     <View name="Preview" reading={name()}>
-      <Show when={stack()} fallback={<p class="s-none">Right-click a button, or select a cue or a cue stack, to see its light here. It does not go to the output.</p>}>
+      <Show when={stack()} fallback={<p class="s-none">Right-click a button, or select a cue or a cue stack, to preview it here. The DMX output does not change.</p>}>
         <RigPicture label={`Preview of ${name()}`} bodies={bodies()} lights={lights()} />
       </Show>
     </View>

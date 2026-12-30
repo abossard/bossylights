@@ -104,7 +104,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     return [
       ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All light is off. The cue stacks go on in the dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
       ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
-      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. The light goes on.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
+      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. It still sends DMX.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
     ];
   });
   /** A script that does not answer, that has an error, or that is too slow. */

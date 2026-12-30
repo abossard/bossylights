@@ -72,7 +72,7 @@ test("Tours: a new show opens with the ways to start, 3 of them end with light o
   await press(page, "7 of 8");
   await afterEngine(async () => (await query(ENGINE)).palettes.length, "Add 10 colours").toBe(10);
   await press(page, "8 of 8");
-  await expect(tour(page)).toContainText("A fixture with light.");
+  await expect(tour(page)).toContainText("A fixture that is on.");
 
   // I have new devices: the light goes to a device, and a pad gets an FX.
   await tour(page).getByRole("button", { name: "I have new devices", exact: true }).click();

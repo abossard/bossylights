@@ -210,7 +210,7 @@ export function Timeline() {
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
       <Show when={song.light()} fallback={<small class="w-deck" role="status">{state()}</small>}>
-        {(light) => <span class="w-away"><Button ellipsis label={`Light: ${light().title}`} title="Show the song that gives the light" onPress={() => song.openSong(light().place)} /></span>}
+        {(light) => <span class="w-away"><Button ellipsis label={`On stage: ${light().title}`} title="Open the song that controls the output now" onPress={() => song.openSong(light().place)} /></span>}
       </Show>
       <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="What you press or stop while the song plays goes into the song" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
       <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="VirtualDJ plays, and the show of the song follows it" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
