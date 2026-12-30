@@ -25,7 +25,7 @@ export interface Step {
   /** The control. A second list is the place where a drag ends. In each list, the first control that is on the screen gets the mark. */
   at: readonly Place[];
   to?: readonly Place[];
-  /** The word at the mark. Left out: Press, or Drag this. */
+  /** The word at the mark. Left out: Click, or Drag this. */
   word?: string;
   /** What he can do when the control is not there. */
   none?: string;
@@ -106,7 +106,7 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     const all = found.filter((each) => each !== undefined);
     setLost(all.length < found.length);
     if (scrolled !== here && all.length === found.length) { scrolled = here; for (const { element } of all) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(all.length < found.length ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "to here" : here.word ?? (here.to ? "Drag this" : "Press"), box: boxOf(element, part) })));
+    setMarks(all.length < found.length ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "Drop here" : here.word ?? (here.to ? "Drag this" : "Click"), box: boxOf(element, part) })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a tour shows a step.

@@ -544,7 +544,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Tool options | The region at the right edge, with the options of the tool that is on: for example the Layout options, the Cue stack options and Learn. The name is for a screen reader. | none |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
-| Tours | The button at the top that opens the start view: the ways to start, side by side. Each way is a tour. A tour marks the next control of the desk, says what it does, and goes on when you pressed it. The start view opens by itself only in a new show with nothing in it. | none |
+| Tours | The button at the top that opens the start view: the ways to start, side by side. Each way is a tour. A tour marks the next control of the desk, says what it does, and goes on when you finish the step. The start view opens by itself only in a new show with nothing in it. | none |
 | Travel | How far the pan and the tilt of a fixture turn. | none |
 | Truss | A bar over the stage that carries fixtures. It has a height and a distance from the back wall, and its fixtures move with it. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. With a Script, the list Turn turns its picture clockwise: 0°, 90°, 180° or 270°. | Rotation |

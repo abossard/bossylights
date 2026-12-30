@@ -11,7 +11,7 @@ export function Start() {
       <section class="t-start" aria-label="Start">
         <span class="t-skip"><Button local filled label={tour.isFirst() ? "Skip" : "Back to the desk"} sub="Esc" onPress={tour.close} /></span>
         <div class="t-all">
-          <header><h1>Where do you want to start?</h1><p>Each way is a short tour on the desk itself. You press the controls, and what you create stays in your show.</p></header>
+          <header><h1>Where do you want to start?</h1><p>Short guided tours on the real controls of the desk. Everything that you create stays in your show.</p></header>
           <div class="t-ways">
             <For each={tour.ways}>
               {({ id, name, text, gives, steps }) => (
@@ -41,8 +41,8 @@ export function TourBar() {
           <Show when={step()} fallback={
             <>
               <p class="t-say" role="status"><b>{now().way.gives}.</b> {now().way.end}</p>
-              <div class="t-next"><span>These ways use it too:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => tour.start(id)} />}</For></div>
-              <Button local label="All ways" onPress={tour.open} />
+              <div class="t-next"><span>Try these next:</span><For each={now().way.next}>{(id) => <Button local label={nameOf(id)} onPress={() => tour.start(id)} />}</For></div>
+              <Button local label="All tours" onPress={tour.open} />
               <Button local filled label="Close" onPress={tour.leave} />
             </>
           }>
@@ -50,11 +50,11 @@ export function TourBar() {
               <>
                 <span class="t-dots" aria-hidden="true"><For each={at().way.steps}>{(_, index) => <i data-on={index() <= at().step ? "" : undefined} />}</For></span>
                 <span class="t-count">{at().step + 1} of {at().way.steps.length}</span>
-                <p class="t-say" role="status"><Show when={at().waits}><small>The tour waits for you. To go on: </small></Show>{tour.says()}</p>
+                <p class="t-say" role="status"><Show when={at().waits}><small>The tour is paused. To continue: </small></Show>{tour.says()}</p>
                 <Show when={tour.isHidden()}><Button local label="Show me" onPress={tour.showWidget} /></Show>
                 <Button local label="Skip this step" onPress={tour.skipStep} />
-                <Button local label="All ways" onPress={tour.open} />
-                <Button local filled label="Leave the tour" onPress={tour.leave} />
+                <Button local label="All tours" onPress={tour.open} />
+                <Button local filled label="End tour" onPress={tour.leave} />
               </>
             )}
           </Show>
