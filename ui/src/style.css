@@ -1,9 +1,0 @@
-/* The paint of the texts of the desk that are outside of the views, or on the drawing of a canvas. The parts of the kit and the canvases have files of their own. */
-.label {
-  color: var(--mute);
-}
-
-/* A text that says what is wrong: the name of the show file while changes are unsaved. */
-.refusal {
-  color: var(--danger);
-}

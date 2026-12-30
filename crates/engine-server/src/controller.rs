@@ -1929,8 +1929,8 @@ fn take_level(picture: &Picture, number: u16) -> Option<u8> {
         .find_map(|stack| stack.take)
 }
 
-/// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
-/// off. One that the take of the open song has on runs.
+/// As the button on the screen: a cue stack in its Fade out is off. One that the take of the open
+/// song has on runs.
 fn stack_shows(picture: &Picture, stack: u16) -> Shows {
     match runs(picture.snapshot.performance(), stack) {
         Some(play) if play.state.waits() => Shows::Waiting,

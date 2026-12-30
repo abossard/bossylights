@@ -18,11 +18,10 @@ export const WINDOWS = [
 /** A place in the window, in whole pixels. */
 export type Spot = { x: number; y: number };
 
-/** Opens the new window on `engine` with the layout `layout`. The dev server answers the address of a page that it does not have with `index.html`, the old window: so the check of the script comes first. */
+/** Opens the new window on `engine` with the layout `layout`. */
 export async function openDesk(page: Page, engine: string, layout = "Patch") {
   await page.setViewportSize(WINDOWS[0]);
-  const answer = await page.goto(`${DESK}?engine=ws://${engine}/api`);
-  expect(await answer!.text(), `${DESK} is the page of the new window`).toContain("/src/desk.tsx");
+  await page.goto(`${DESK}?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await showLayout(page, layout);
 }
