@@ -539,6 +539,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Vocal in | An event of the analysis: the vocal starts. The row Events of the Timeline shows it at its bar. | none |
 | Vocal out | An event of the analysis: the vocal ends. The row Events of the Timeline shows it at its bar. | none |
 | Wait time | The time from the end of the Fade in of a cue to the start of the next cue. In the widget Cue stack, each cue waits for Go, or the next one starts after the Wait time. | none |
+| Waiting | The word on a button while its cue stack plays and gives no light, because a newer cue stack has all of its channels. In Running the newer one has the line "Then" with its name. When the newer one stops, its light comes back. | none |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds, at the place of the deck when a deck has the song. | none |
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
 | Wall | A flat box in the room of the Visualizer. The light in the picture stops at it. | none |

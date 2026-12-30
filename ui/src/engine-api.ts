@@ -618,6 +618,10 @@ deck?: number,
  */
 show_level?: number, }>, 
 /**
+ * The cue stacks that wait under a newer one.
+ */
+covered: Array<{ stack: number, under: number, }>, 
+/**
  * The colour of each saved cue stack that has one, by cue stack (A 242).
  */
 colours: Array<{ stack: number, colour: Rgb, set: boolean, }>, 
@@ -1865,6 +1869,11 @@ deck?: number,
  * The level that the crossfader gives the show, in percent. No key while PERFORM is off.
  */
 show_level?: number, }> | null, 
+/**
+ * The cue stacks that wait under a newer one, when they changed since the last message, else
+ * `None`.
+ */
+covered: Array<{ stack: number, under: number, }> | null, 
 /**
  * The colour of each saved cue stack that has one when the show changed since the
  * last message, else `None` (A 242).

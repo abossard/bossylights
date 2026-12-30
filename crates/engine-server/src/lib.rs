@@ -46,6 +46,7 @@ mod clock;
 mod collector;
 mod controller;
 mod copies;
+mod covered;
 mod deck_songs;
 mod devices;
 mod doctor;
@@ -820,6 +821,8 @@ struct Picture {
     song_plans: Vec<SongPlan>,
     /// The cue stacks of the shows of the songs that sound in the frame.
     song_stacks: Vec<SongStack>,
+    /// The cue stacks that wait under a newer one.
+    covered: covered::Covered,
     /// The decks whose show gives light, by number, each with its level in percent (DECK-SHOWS).
     deck_levels: Vec<(u8, u8)>,
     /// The take that the open song plays, and all of its takes.
@@ -906,6 +909,13 @@ impl Picture {
             );
         let song_plans = SongPlan::all(&snapshot, &moment.show, &finds, last);
         let song_stacks = SongShow::stacks(&SongShow::sounding(&snapshot, &song_plans), &snapshot);
+        let covered = {
+            let same = last.filter(|last| {
+                Weak::ptr_eq(&last.source, &source) && Arc::ptr_eq(&last.patch, &moment.patch)
+            });
+            let of = (&*moment.show, &*moment.patch);
+            covered::Covered::of(&snapshot, of, same.map(|last| &last.covered))
+        };
         let deck_levels = SongShow::deck_levels(&snapshot, &song_plans);
         let open_song = snapshot.performance().playhead().song();
         let take = open_song.and_then(|song| moment.show.take(&song).cloned());
@@ -932,6 +942,7 @@ impl Picture {
             finds,
             song_plans,
             song_stacks,
+            covered,
             deck_levels,
             take,
             takes,
@@ -4448,6 +4459,7 @@ fn picture(
         time_units: &now.time_units,
         phase_stacks: phase_stacks_of(now),
         song_stacks: &now.song_stacks,
+        covered: &now.covered.stacks,
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
@@ -4610,6 +4622,7 @@ fn changed(
     // also news when another song opens
     let phase_stacks = Some(phase_stacks_of(now)).filter(|stacks| *stacks != phase_stacks_of(last));
     let song_stacks = (last.song_stacks != now.song_stacks).then_some(now.song_stacks.as_slice());
+    let covered = (last.covered.stacks != now.covered.stacks).then_some(&*now.covered.stacks);
     let colours = new_show.then_some(now.colours.as_ref());
     let default_fade_out = new_show.then_some(now.default_fade_out);
     let layouts = new_show.then_some(now.layouts.as_ref());
@@ -4684,6 +4697,7 @@ fn changed(
         time_units,
         phase_stacks,
         song_stacks,
+        covered,
         colours,
         default_fade_out,
         layouts,

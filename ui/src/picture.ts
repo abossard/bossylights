@@ -96,6 +96,8 @@ export type PhaseStacks = Extract<Reply, { Picture: unknown }>["Picture"]["phase
 
 /** A cue stack of the show of the open song that sounds now: its level, its control in percent and its load in values (SONG-SHOW). */
 export type SongStack = Extract<Reply, { Picture: unknown }>["Picture"]["song_stacks"][number];
+/** A cue stack that plays with no light of its own: the newer one `under` has all of its channels. */
+export type CoveredStack = Extract<Reply, { Picture: unknown }>["Picture"]["covered"][number];
 
 /** The colour of one saved cue stack that has one (A 242): `set` when the operator chose it, else it comes from Cue 1. */
 export type StackColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
@@ -144,6 +146,7 @@ export interface Picture {
   play_again?: number[];
   /** The cue stacks of the show of the open song that sound now (SONG-SHOW). */
   song_stacks?: SongStack[];
+  covered?: CoveredStack[];
   library: Library;
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
@@ -1085,6 +1088,7 @@ function readRecorded(picture: Picture, recorded: unknown, whole: boolean): { re
   return recorded === null || number16(recorded) ? { recorded, unread: [] } : { recorded: picture.recorded, unread: ["recorded"] };
 }
 
+const isCovered = (stack: unknown): boolean => isObject(stack) && Number.isSafeInteger(stack.stack) && Number.isSafeInteger(stack.under);
 const isSongStack = (stack: unknown): boolean =>
   isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.stack) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load) &&
   (stack.take === null || between(stack.take, 0, 255)) &&
@@ -1096,7 +1100,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "covered" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1104,6 +1108,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
+  const covered = Array.isArray(body.covered) && body.covered.every(isCovered) ? (body.covered as CoveredStack[]) : picture.covered;
   const devices = Array.isArray(body.devices) && body.devices.every(isObject) ? (body.devices as OutputDevice[]) : picture.devices;
   const searching = typeof body.searching === "boolean" ? body.searching : picture.searching;
   const lost = typeof body.lost_at_quit === "boolean" ? body.lost_at_quit : picture.lost_at_quit;
@@ -1125,6 +1130,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       searching,
       ...((again || "play_again" in body) && { play_again: again }),
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
+      ...((covered || "covered" in body) && { covered }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },

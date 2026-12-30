@@ -376,6 +376,17 @@ impl Snapshot {
         self.origin_of(tag.unwrap_or(SourceTag::REST))
     }
 
+    /// Each channel of the Mixer that a play has while the programmer does not hold it, counted from 0 over
+    /// the space, with the slot of the play.
+    pub fn played(&self) -> impl Iterator<Item = (u32, usize)> + '_ {
+        (self.plays.universes()).flat_map(|(universe, row)| {
+            (row.iter().enumerate()).filter_map(move |(at, tag)| {
+                let slot = tag.entry().filter(|slot| *slot < GRAB_ENTRIES)?;
+                Some((u32::try_from(universe * ADDRESSES + at).ok()?, slot))
+            })
+        })
+    }
+
     /// The value at which the programmer holds the raw channel `at`, counted from 0 over the space.
     pub fn held(&self, at: usize) -> Option<u8> {
         self.held.held(at)

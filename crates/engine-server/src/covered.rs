@@ -1,0 +1,69 @@
+//! The cue stacks that play and give no channel, because newer ones have all of their channels. Such a cue
+//! stack waits: its light comes back when the ones above it stop. It is a calculation on 1 picture.
+
+use engine::Snapshot;
+use engine_core::{ActiveCues, Play};
+use rig::Patch;
+use std::collections::BTreeSet;
+use wire::CoveredStack;
+
+/// What decides which cue stacks wait: each play in the order of the starts, with its cue, its level and
+/// whether it has a channel.
+type Plays = Vec<(u64, ActiveCues, u8, bool)>;
+
+#[derive(Default)]
+pub(super) struct Covered {
+    plays: Plays,
+    pub stacks: Vec<CoveredStack>,
+}
+
+impl Covered {
+    /// `last` is the answer of the picture before, for the same show and the same patch. It counts again when
+    /// the plays are the same.
+    pub(super) fn of(
+        snapshot: &Snapshot,
+        (show, patch): (&cue_stacks::Show, &Patch),
+        last: Option<&Self>,
+    ) -> Self {
+        let mut plays: Vec<Play> = (snapshot.active_plays())
+            .filter(|play| play.state.runs() && play.state.sounds())
+            .collect();
+        if plays.len() < 2 {
+            return Self::default();
+        }
+        plays.sort_unstable_by_key(|play| play.order);
+        let with_channels: BTreeSet<usize> = snapshot.played().map(|(_, slot)| slot).collect();
+        let has = |play: &Play| with_channels.contains(&play.play.slot());
+        let now: Plays = (plays.iter())
+            .map(|play| (play.order, play.active, play.level, has(play)))
+            .collect();
+        if let Some(last) = last.filter(|last| last.plays == now) {
+            return Self {
+                plays: now,
+                stacks: last.stacks.clone(),
+            };
+        }
+        let stacks = (plays.iter().filter(|play| !has(play)))
+            .filter_map(|play| {
+                let stack = play.stack()?;
+                let plan = show.plan(stack).ok()?;
+                let moment = (play.active, snapshot.moment(play)?);
+                let gives = |at: u32| {
+                    (plan.gives(moment, (patch, at)))
+                        .is_some_and(|gives| gives.word.is_some() || !gives.fx.is_empty())
+                };
+                // the newest one of those that have its channels
+                let above = (snapshot.played())
+                    .filter(|&(at, _)| gives(at))
+                    .filter_map(|(_, slot)| plays.iter().find(|play| play.play.slot() == slot))
+                    .filter(|above| above.order > play.order)
+                    .max_by_key(|above| above.order)?;
+                Some(CoveredStack {
+                    stack,
+                    under: above.stack()?,
+                })
+            })
+            .collect();
+        Self { plays: now, stacks }
+    }
+}

@@ -329,6 +329,20 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   // The haze machine is at 1/25: its haze is the first channel, and its fan stays.
   await plays("Haze", { ...REST, "1/25": 255 });
   for (const name of ["Rainbow", "Circle", "Line", "Wave", "Chase", "Sparkle", "Strobe"]) await expect(button(name), `the FX ${name} for all fixtures`).toHaveCount(1);
+  // Blue takes all light of Red, so Red waits under it. It comes back when Blue stops.
+  const running = widgetOf(page, "Running").getByRole("listitem");
+  await button("Red").click();
+  await afterEngine(lit, "Red plays").toEqual(RED);
+  await button("Blue").click();
+  await expect(button("Red")).toContainText("Waiting");
+  await expect(button("Red")).toHaveAttribute("aria-checked", "false");
+  await expect(running).toHaveCount(1);
+  await expect(running).toContainText("Then Red");
+  await button("Blue").click();
+  await afterEngine(lit, "Red comes back").toEqual(RED);
+  await expect(button("Red")).toHaveAttribute("aria-checked", "true");
+  await button("Red").click();
+  await expect(running).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(fill).toBeVisible();
   expect(await count()).toBe(0);

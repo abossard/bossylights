@@ -130,7 +130,7 @@ pub use programmer::{
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
-    BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
+    BarStems, CoveredStack, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
     OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData,
     SongDetail, SongEvent, SongLight, SongOfLight, SongParts, SongPhases, SongSource, SongStack,
     SongStrip, SourceGrid, Waveform,
@@ -710,6 +710,9 @@ pub enum Reply<'a> {
         /// None while the show does not play (SONG-SHOW).
         #[cfg_attr(feature = "ts", ts(inline))]
         song_stacks: &'a [SongStack],
+        /// The cue stacks that wait under a newer one.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        covered: &'a [CoveredStack],
         /// The colour of each saved cue stack that has one, by cue stack (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
         colours: &'a [StackColour],
@@ -899,6 +902,10 @@ pub enum Reply<'a> {
         /// message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_stacks: Option<&'a [SongStack]>,
+        /// The cue stacks that wait under a newer one, when they changed since the last message, else
+        /// `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        covered: Option<&'a [CoveredStack]>,
         /// The colour of each saved cue stack that has one when the show changed since the
         /// last message, else `None` (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]

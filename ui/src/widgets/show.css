@@ -30,7 +30,7 @@
 .s-cell[data-on] { border-color: var(--paper); }
 .s-cell[data-on] > .s-label { padding-top: 0.1875rem; background: var(--paper); color: var(--ink); }
 .s-cell[data-on] > .s-label small { color: inherit; }
-.s-cell[data-waits] { border-style: dashed; }
+.s-cell[data-waits] { border-color: var(--paper); border-style: dashed; }
 .s-cell:is([aria-selected="true"], [data-chosen]) { z-index: 1; outline: 2px solid var(--paper); border-color: var(--ink); }
 .s-name { position: absolute; inset: 50% 0.25rem auto; box-sizing: border-box; width: calc(100% - 0.5rem); height: 1.75rem; padding: 0 0.375rem; transform: translateY(-50%); background: var(--room); border: 2px solid var(--paper); color: var(--paper); font: 700 var(--text-sm) var(--font-ui); }
 /* a drag at the corner changes the size */
@@ -123,6 +123,7 @@
 .s-steps { display: flex; align-items: center; gap: var(--sp-1); }
 .s-set .s-steps > span { width: 5.25rem; }
 .s-steps > b { min-width: 1.5rem; font: 800 var(--display-md) / 1 var(--font-display); text-align: center; }
+.s-steps .k-reason { display: none; }
 .s-steps .k-btn { width: var(--tool); min-width: 0; height: var(--tool); min-height: 0; padding: 0; justify-content: center; }
 .s-parts :is(.k-pick-wrap, .k-pick) { display: flex; }
 .s-parts .k-field-label { position: absolute; clip-path: inset(50%); }

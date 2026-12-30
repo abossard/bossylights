@@ -5,17 +5,18 @@ import { View } from "../fabric/View";
 import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 
-/** The cue stacks that play, the latest first: each one with its cue, its level and Stop. */
+/** The cue stacks that play, the latest first: each one with its cue, its level and Stop. One that waits under another one is in the line of that one. */
 export function Running() {
   const { part } = useFabric();
   const { levelOf, placesOf, running, runsOf, setLevel, showStack, stackOf, stop } = part(createShow);
-  const ids = createMemo(() => running().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
+  const ids = createMemo(() => running().filter(({ under }) => under === undefined).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const Row = (props: { id: number }) => {
     const stack = () => stackOf(props.id);
     const says = () => {
       const [now, of] = [runsOf(props.id), stack()];
       if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
-      return of && of.cues > 1 ? (now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`) : "";
+      const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
+      return [of && of.cues > 1 && (now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>

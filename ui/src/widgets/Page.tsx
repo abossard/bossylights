@@ -32,6 +32,7 @@ function useSays() {
   return ({ id, cues }: Stack, { playback, press, start }: Cell) => {
     const now = runsOf(id);
     if (now?.waits) return `Starts on the next ${start === "Bar" ? "bar" : "beat"}`;
+    if (now?.under !== undefined) return "Waiting";
     return [cues > 1 && (now?.cue === undefined ? `${cues} cues` : `Cue ${now.cue} of ${cues}`), playback === "Button" && press === "Flash" && "Flash"].filter(Boolean).join(" · ");
   };
 }
@@ -82,6 +83,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const id = () => props.of.id;
   const spot = () => show.spotOf(props.of);
   const runs = () => show.runsOf(props.stack.id);
+  const isUnder = () => runs()?.under !== undefined;
   const isFader = () => props.of.playback === "Fader";
   const { carry, hasTaker, land } = part(createCarried);
   const drag = createDrag(guarded);
@@ -118,7 +120,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   // The keys: Enter goes down and comes up as the mouse does.
   const key = (event: KeyboardEvent) => { if (event.key === "Enter" && !event.repeat && !show.isEditing() && !isFader()) show.press(props.of); };
   return (
-    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() ? "" : undefined} data-waits={runs()?.waits ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
+    <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined && !isUnder()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() && !isUnder() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} />
       <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label"><b>{props.stack.name}</b><small>{show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>

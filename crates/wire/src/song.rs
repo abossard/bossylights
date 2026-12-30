@@ -410,6 +410,15 @@ pub struct Recorded {
     pub did: Did,
 }
 
+/// A cue stack that plays and gives no channel: the cue stack `under`, which started later, has them. Its
+/// light comes back when that one stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CoveredStack {
+    pub stack: u16,
+    pub under: u16,
+}
+
 /// A cue stack of the show of a song that sounds at the Playhead of its song (SONG-SHOW,
 /// DECK-SHOWS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
