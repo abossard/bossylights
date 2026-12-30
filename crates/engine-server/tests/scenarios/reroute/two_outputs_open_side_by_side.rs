@@ -311,11 +311,12 @@ fn press_dmx(level: u8) -> Command {
     }
 }
 
-/// S16: A and B ask for the same adapter: 1 of them gets it. S17: A gives it up for DDP while
-/// B asks for it: B does not wait for the old device of A, and runs once the port is free.
+/// A device opens for 1 output, so B begins no opening while A has the adapter. S16: A and B ask for
+/// the same adapter: A gets it, and B waits. S17: A gives it up for DDP while B asks for it: B gets it
+/// once A let it go.
 // proves: f-usbdmx
 #[test]
-fn two_outputs_open_one_adapter_side_by_side() {
+fn two_outputs_ask_for_one_adapter_side_by_side() {
     // (case, A runs on the adapter before and gives it up)
     let cases = [
         ("S16 the same adapter", false),
@@ -330,7 +331,7 @@ fn two_outputs_open_one_adapter_side_by_side() {
         wakes.hold().unwrap();
         // After the engine: a failed assert drops the gate first, and the engine can stop.
         let hook = hook;
-        // the port hears this level only from B: A gives up the port before it
+        // the port hears this level only after the switch
         let level = 78;
         let (heard, hearing) = mpsc::channel();
         thread::spawn(move || take_all(end, level, &heard, &opens));
@@ -342,37 +343,23 @@ fn two_outputs_open_one_adapter_side_by_side() {
         let a = admit(&mut sender, set(1, a_next));
         let a = thread::spawn(move || a.open());
         hook.wait_for_the_held_call();
-        let b = admit(&mut sender, set(2, dmx_usb_pro_1()));
-        let b = thread::spawn(move || b.open());
+        let b = sender.begin(set(2, dmx_usb_pro_1()), &[]);
+        assert!(
+            matches!(b, Ok(ref begun) if !matches!(begun, Begun::Opening(_))),
+            "{case}: B waits while A has the adapter"
+        );
         hook.release.send(()).unwrap();
         assert_eq!(sender.finish(a.join().unwrap()), Ok(()), "{case}: A");
-        assert_eq!(sender.finish(b.join().unwrap()), Ok(()), "{case}: B");
-        if gives_up {
-            sender.send(press_dmx(level)).unwrap();
-            wait_for(&mut engine, &wakes, 2, Status::Running);
-            hearing.recv().unwrap();
-        } else {
-            // An adapter that answers late loses A its port, and the first look after that gets it:
-            // so 1 of them has the adapter, and the other finds none.
-            let holder = loop {
-                let picture = engine.latest();
-                let running = |output| {
-                    let output = OutputNumber::try_from(output).unwrap();
-                    (picture.output(output)).is_some_and(|it| it.has_status(Status::Running))
-                };
-                match (running(1), running(2)) {
-                    (false, false) => wakes.wake().unwrap(),
-                    (true, true) => panic!("{case}: 2 outputs have 1 adapter"),
-                    (true, false) => break 1,
-                    (false, true) => break 2,
-                };
-            };
-            wait_for(&mut engine, &wakes, 3 - holder, Status::NotFound);
-            let holder = OutputNumber::try_from(holder).unwrap();
-            assert!(
-                (engine.latest().output(holder)).is_some_and(|it| it.has_status(Status::Running)),
-                "{case}: the holder keeps the adapter"
-            );
+        let b = sender.next_opening().unwrap();
+        assert_eq!(b.is_some(), gives_up, "{case}: B opens the adapter");
+        if let Some(b) = b {
+            assert_eq!(sender.finish(b.open()), Ok(()), "{case}: B");
         }
+        sender.send(press_dmx(level)).unwrap();
+        let holder = if gives_up { 2 } else { 1 };
+        wait_for(&mut engine, &wakes, holder, Status::Running);
+        hearing.recv().unwrap();
+        let second = sender.project().output(OutputNumber::try_from(2).unwrap());
+        assert_eq!(second.is_some(), gives_up, "{case}: only 1 output sends");
     }
 }

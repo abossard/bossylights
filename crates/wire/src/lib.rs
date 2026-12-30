@@ -581,6 +581,9 @@ pub enum Reply<'a> {
     Started { play: PlayId },
     /// The grab holds from the very next frame.
     Grabbed { grab: GrabId },
+    /// The heads look at the point from the very next frame. `far` of them cannot reach it, and they
+    /// are at the end of their travel.
+    Aimed { far: u16 },
     /// The desk shows this layout: `Undo` took back a change of it, or `AddLayout` made it.
     Layout { layout: StoredLayout },
     /// `PutScreen` stored this screen, or `Undo` took back a change of it: then it can be gone.

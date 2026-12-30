@@ -59,6 +59,7 @@ impl Patch {
                 name_of_positions,
                 How::one,
             ),
+            types: how.list(of.map(|patch| &*patch.types), |own| own.id, How::one),
             group_masters: how.list(
                 of.map(|patch| &*patch.group_masters),
                 String::clone,
@@ -80,6 +81,7 @@ impl Patch {
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
+            types: Vec::new(),
             controls: Arc::clone(&self.controls),
         }
     }
@@ -92,6 +94,7 @@ impl Patch {
             group_masters: patch.group_masters.clone(),
             palettes: patch.palettes.clone(),
             position_palettes: patch.position_palettes.clone(),
+            types: patch.types.clone(),
             ..patch.bare()
         });
         let [was, now] = &mut versions;
@@ -103,6 +106,7 @@ impl Patch {
             &mut now.position_palettes,
             name_of_positions,
         );
+        trim_list(&mut was.types, &mut now.types, |own| own.id);
         trim_list(
             &mut was.group_masters,
             &mut now.group_masters,
@@ -254,9 +258,14 @@ impl Patch {
         let groups = || Did::compare(Part::Group, a, b);
         let [a, b] = palettes;
         let palettes = || Did::compare(Part::Palette, a, b);
+        let types = [was, self].map(|patch| {
+            (patch.types.iter()).map(|own| (own.id, own.name().into(), own.channels.as_slice()))
+        });
+        let [a, b] = types;
+        let types = Did::compare(Part::Type, a, b);
         let [a, b] = masters;
         let masters = || Did::compare(Part::Control, a, b);
-        fixtures.or_else(groups).or_else(palettes).or_else(masters)
+        types.or(fixtures).or_else(groups).or_else(palettes).or_else(masters)
     }
 
     /// Whether the step from this version to `after` moves a fixture, changes its type or its options, or

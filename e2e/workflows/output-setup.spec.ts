@@ -501,7 +501,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // The show file holds neither one. The desk opens a copy in a new engine: Cue stack 1 gives the other device the same values, and the 2 removed devices get no frame.
     const numbers = kept.flatMap((output, at) => (output && ![one, added].includes(at + 1) ? [at + 1] : []));
-    await afterFile(show, () => (JSON.parse(readFileSync(show, "utf8")) as { outputs: Array<{ id: number }> }).outputs.map(({ id }) => id), "the show file holds the outputs that stay").toEqual(numbers);
+    await afterFile(show, () => (JSON.parse(readFileSync(show, "utf8")) as { things: Array<{ is: { Output?: { number: number } } }> }).things.flatMap(({ is }) => (is.Output ? [is.Output.number] : [])), "the show file holds the outputs that stay").toEqual(numbers);
     const copy = testInfo.outputPath("removed-outputs.bossylights");
     copyFileSync(show, copy);
     // KEEP-AWAKE: the operator closes the window, and the engine keeps the Mac awake with the same caffeinate. Before the desk opens the copy, each output of the first engine is removed.

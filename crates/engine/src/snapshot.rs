@@ -211,11 +211,11 @@ impl Snapshot {
     }
 
     /// Copies one completed wake into an existing publication box without allocating. `rows` gives the rows
-    /// of Go and Back of a play.
+    /// of Go and Back of a play, and the cue that shows.
     pub(crate) fn publish<I: IntoIterator<Item = ActiveRow>>(
         &mut self,
         from: Publication<'_>,
-        rows: impl Fn(&Play) -> I,
+        rows: impl Fn(&Play) -> (I, Option<u16>),
     ) {
         from.state.show_in(&mut self.state, rows);
         self.held.copy(from.held);

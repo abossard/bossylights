@@ -623,6 +623,9 @@ pub struct Play {
         ts(type = "Array<{ stack: number, cue: number, next: number | null }>")
     )]
     pub rows: [Option<ActiveRow>; LEVELS],
+    /// The cue of its cue stack that shows, counted from 1, also with chase timing. Only a picture has it,
+    /// as the rows.
+    pub cue: Option<u32>,
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
     /// at the Playhead of the song and not at the time since it began, and it has no cue stack
     /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
@@ -753,6 +756,7 @@ impl Plays {
                 level,
                 active: ActiveCues::default(),
                 rows: [None; LEVELS],
+                cue: None,
                 song: None,
             });
         }
@@ -1011,17 +1015,22 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
-    /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
-    /// Go starts no cue in a play that does not step.
-    pub fn set_rows<I: IntoIterator<Item = ActiveRow>>(&mut self, rows: impl Fn(&Play) -> I) {
+    /// The plays for a picture, each with its rows of Go and Back (A 147) and the cue that shows. `rows`
+    /// gives them from the plan of a play: each row with the cue that Go starts next in it (A 146), and the
+    /// cue counted from 0. Go starts no cue in a play that does not step.
+    pub fn set_rows<I: IntoIterator<Item = ActiveRow>>(
+        &mut self,
+        rows: impl Fn(&Play) -> (I, Option<u16>),
+    ) {
         for play in self.0.iter_mut().flatten() {
             let active = play.state.plays();
-            let mut each = rows(play).into_iter().map(|row| ActiveRow {
+            let (rows, cue) = rows(play);
+            let mut each = rows.into_iter().map(|row| ActiveRow {
                 next: row.next.filter(|_| active),
                 ..row
             });
             play.rows = core::array::from_fn(|_| each.next());
+            play.cue = cue.map(|cue| u32::from(cue) + 1);
         }
     }
 

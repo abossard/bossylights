@@ -232,7 +232,7 @@ export const DIAMOND = 16;
 
 const leastOf = ({ did }: Shown): number => {
   if (typeof did === "string") return LEAST;
-  return "Apply" in did ? DIAMOND : "Go" in did || "Back" in did ? STEP : LEAST;
+  return "Apply" in did ? DIAMOND : "Go" in did || "GoTo" in did || "Back" in did ? STEP : LEAST;
 };
 
 /** The marks of `actions` in a row that is `width` px wide and has the time `ms` at `xOf(ms)`. Actions that share the place of 1 mark give 1 mark, so a row never has more marks than its width has room for. */
@@ -303,6 +303,7 @@ export function didText(did: Did): string {
   if ("Apply" in did) return did.Apply.fade ? `Apply, Fade ${did.Apply.fade / 1000} s` : "Apply";
   if ("Go" in did) return "Go";
   if ("Back" in did) return "Back";
+  if ("GoTo" in did) return "Go to cue";
   return "On" in did ? "On" : "Off";
 }
 

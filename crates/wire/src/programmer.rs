@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::room::{PlaceAct, StripAct};
 use engine_core::{
-    ChannelRuns, Control, HeldLight, Kind, Level, PaletteKind, Property, Real, Text, Value,
+    ChannelRuns, Control, HeldLight, Kind, Level, Members, PaletteKind, Property, Real, Text, Value,
 };
 use rig::{ControlLines, ControlPlace};
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,15 @@ pub enum Act {
     Step { channel: u16, band: Band, by: i16 },
     /// A control that has the whole value: the XY pad, a gobo, the intensity.
     Set(Value),
+    /// The moving heads of `members` that have a place in the room look at the point `at`, in mm. With
+    /// `to`, they look along the line from `at` to `to`. The engine calculates the pan and the tilt of
+    /// each head from its place and its travel.
+    Aim {
+        #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
+        members: Members,
+        at: [i32; 3],
+        to: Option<[i32; 3]>,
+    },
     /// The channels, from 1 in the fixture, get the DMX value.
     SetChannels {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
@@ -153,6 +162,7 @@ impl Act {
             Self::Move { .. }
             | Self::Step { .. }
             | Self::Set(_)
+            | Self::Aim { .. }
             | Self::Press { .. }
             | Self::SetChannels { .. }
             | Self::Apply { .. } => Kind::Hold,

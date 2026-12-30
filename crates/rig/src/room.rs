@@ -29,11 +29,14 @@
 //! | a fixture or a group changes | calculated again | stays |
 //! | an edit of a truss, or [`PlaceAct::On`] | own: the size of now | stays |
 
+mod aim;
 mod arrange;
 mod surface;
 
 use crate::Patch;
 use crate::stage::{Body, Form};
+pub use aim::Aimed;
+use aim::Axis;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -129,6 +132,8 @@ struct Item {
     panel: Option<Size>,
     leans: bool,
     sort: Sort,
+    /// How far it pans and tilts.
+    axes: [Axis; 2],
 }
 
 /// The form of one strip or panel: `own` when the operator gave it.
@@ -387,6 +392,31 @@ impl Venue {
         Ok(self.with_size(walls.size).with(next))
     }
 
+    /// The pan and the tilt with which each moving head of `members` looks at the point `at`, or at its
+    /// place on the line from `at` to `to`. The head must have a place of its own. Each other fixture
+    /// is left out.
+    pub fn aims(
+        &self,
+        members: &[Member],
+        at: Point,
+        to: Option<Point>,
+        patch: &Patch,
+    ) -> Result<Vec<(u16, Aimed)>, Refusal> {
+        let starts = starts(patch, &rows(patch));
+        let items = self.items(self.walls(self.size(&starts)), &starts, patch);
+        let heads: Vec<&Item> = (chosen(&items, members, patch)?.into_iter())
+            .filter(|item| item.own && item.sort == Sort::Head)
+            .collect();
+        let places: Vec<Point> = heads.iter().map(|item| item.place.at).collect();
+        let points = match to {
+            Some(to) => aim::fan(&places, at, to),
+            None => places.iter().map(|_| at).collect(),
+        };
+        Ok((heads.iter().zip(points))
+            .map(|(item, point)| (item.fixture, aim::aim(item.place, item.axes, point)))
+            .collect())
+    }
+
     /// The room with the fixtures of `group` in the cells of its grid, around the middle of their
     /// places of now. A fixture whose lights have a cell each takes the cell of its first member.
     pub fn placed_as_group(
@@ -540,8 +570,8 @@ impl Venue {
 
     /// Each fixture of `patch` in the room.
     fn items(&self, walls: Walls, starts: &BTreeMap<u16, Place>, patch: &Patch) -> Vec<Item> {
-        (patch.bodies().iter())
-            .filter_map(|body| {
+        (patch.bodies().iter().zip(patch.fixtures()))
+            .filter_map(|(body, each)| {
                 let own = self.places.get(&body.fixture);
                 let place = *own.or_else(|| starts.get(&body.fixture))?;
                 Some(Item {
@@ -552,6 +582,10 @@ impl Venue {
                     panel: self.panel(body),
                     leans: matches!(body.form, Form::Bar | Form::Lamp),
                     sort: sort_of(body, self.panel_form(body)),
+                    axes: [
+                        Axis::of(body.travel.0, each.options.pan),
+                        Axis::of(body.travel.1, each.options.tilt),
+                    ],
                 })
             })
             .collect()

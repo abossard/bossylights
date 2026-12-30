@@ -876,6 +876,7 @@ impl Picture {
             &adapters,
             &finds.adapters,
             &finds.network,
+            (moment.pixels).get_or_init(|| devices::pixels(moment.show.things(), &moment.patch)),
         );
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
@@ -1219,6 +1220,7 @@ struct Moment {
     colours: OnceLock<Arc<[StackColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     room: OnceLock<Arc<RoomPicture>>,
+    pixels: OnceLock<Vec<(OutputNumber, u32)>>,
     mappings: OnceLock<Arc<[Mapping]>>,
     waiting: Arc<engine::Waiting>,
     shown_waiting: OnceLock<Arc<[WaitingChange]>>,
@@ -1363,6 +1365,7 @@ impl Moment {
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
             room: OnceLock::new(),
+            pixels: OnceLock::new(),
             mappings: OnceLock::new(),
             waiting: Arc::clone(sender.waiting()),
             shown_waiting: OnceLock::new(),
@@ -2596,7 +2599,7 @@ fn select(api: &Api, press: Select, show_id: u32) -> Result<Reply<'static>, Refu
 fn watch(api: &Api, hand: Hand, topics: Vec<Watched>) -> Result<Reply<'static>, Refusal> {
     let kept = api.patch.borrow();
     topics.iter().try_for_each(|topic| match topic {
-        Watched::Light(topic) => kept.show().has(topic.light),
+        Watched::Light(topic) => kept.show().has(&topic.light, kept.patch()),
         Watched::Choices(topic) => rig::choices::check(&topic.choices, kept.patch()),
     })?;
     drop(kept);
@@ -3349,7 +3352,7 @@ fn sent(sends: &Sends, now: &Picture, output: OutputNumber) -> Option<String> {
     let bytes = sends.last(kind).unwrap_or_default();
     json(&Reply::Sent {
         output: u8::try_from(output.slot() + 1).unwrap_or(u8::MAX),
-        universes: universes.rows(now.patch.ends()).collect(),
+        universes: (universes.rows(outputs::limits(kind).ends(now.patch.ends()))).collect(),
         bytes: &bytes,
     })
 }
@@ -3724,9 +3727,12 @@ async fn program(
         };
         return match hold(api, change, (hand, step), show_id, arrived).await {
             Some(taken) => {
-                taken?;
+                let taken = taken?;
                 api.program(|programmer, _| programmer.changed(Vec::new()));
-                Ok(Reply::Accepted)
+                Ok(match taken.change {
+                    Change::Aimed { far, .. } => Reply::Aimed { far },
+                    Change::Values(_) | Change::Moved(..) | Change::Commands(_) => Reply::Accepted,
+                })
             }
             None => Ok(Reply::Stopping),
         };
@@ -3786,7 +3792,7 @@ async fn hold(
         let programmer = Arc::clone(api.place.borrow().programmer());
         let change = change(&programmer, sender)?;
         sender.values_by(hand, step, |sender| match &change {
-            Change::Values(values) => sender.hold(values),
+            Change::Values(values) | Change::Aimed { values, .. } => sender.hold(values),
             Change::Moved(part, values) => sender.hold_moved(values, Some(*part)),
             Change::Commands(commands) => commands.iter().try_for_each(|command| {
                 (sender.begin_as(hand, command.clone(), shelf.fixtures())).map(drop)

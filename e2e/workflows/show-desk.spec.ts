@@ -121,6 +121,11 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await drag(page, from, { x: from.x - Math.round((await level.boundingBox())!.width / 2), y: from.y });
   await expect(level).toHaveAttribute("aria-valuenow", "50");
   await expectOutput(UV_HALF, "the level of Cue stack 2 at 50% in Running");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(level).toHaveAttribute("aria-valuenow", "100");
+  await expectOutput(UV_FULL, "1 Undo takes the drag of the level back");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expectOutput(UV_HALF, "Redo of the level");
   await item.getByRole("button", { name: "Stop Cue stack 2", exact: true }).click();
   await expect(item).toHaveCount(0);
   await expectOutput(REST, "Stop in Running");

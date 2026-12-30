@@ -56,7 +56,7 @@ fn with_adapter(find: outputs::dmx_usb_pro::Find) -> Open {
             Ok(Box::new(DmxUsbPro::open_virtual(find)?) as Box<dyn Device>)
         }
         (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
-        (OutputKind::Ddp { .. }, _) => outputs::open_virtual(kind),
+        (OutputKind::Ddp { .. } | OutputKind::ArtNet { .. }, _) => outputs::open_virtual(kind),
     })
 }
 
@@ -789,7 +789,7 @@ async fn a_shown_output_reroutes_through_the_cutover() {
             gate: Some(gate),
         }) as Box<dyn Device>),
         (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
-        (OutputKind::Ddp { .. }, _) => outputs::open_virtual(kind),
+        (OutputKind::Ddp { .. } | OutputKind::ArtNet { .. }, _) => outputs::open_virtual(kind),
     });
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("w16.bossylights");

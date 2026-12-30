@@ -3,9 +3,10 @@
 mod common;
 
 use common::{all, at, light, lights, mode, said};
-use engine_core::{Levels, Light, MAX_LIGHTS, Refusal, Rgb, Universes};
+use engine_core::{Levels, Light, MAX_LIGHTS, MadeChannel, Refusal, Rgb, Text, Universes, Work};
+use fixture_library::Function;
 use rig::writer::{Place, Writer};
-use rig::{Unfit, compile};
+use rig::{Unfit, compile, made};
 
 #[test]
 fn a_mode_at_an_address_becomes_writers() {
@@ -608,4 +609,52 @@ fn a_shared_dimmer_beside_cell_dimmers_rests_open() {
             "{row}"
         );
     }
+}
+
+#[test]
+fn each_channel_of_a_made_type_does_what_the_operator_said() {
+    let other = |name: &str| Function::Other(name.into());
+    let cases = [
+        (Work::NotUsed, Function::NoFunction),
+        (Work::Dimmer, Function::Dimmer),
+        (Work::Strobe, Function::Strobe),
+        (Work::Red, Function::Red),
+        (Work::Uv, Function::Uv),
+        (Work::Lime, Function::Lime),
+        (Work::Cyan, Function::Cyan),
+        (Work::ColourWheel, Function::ColorWheel),
+        (Work::Pan, Function::Pan),
+        (Work::PanFine, Function::Pan),
+        (Work::TiltFine, Function::Tilt),
+        (Work::Speed, Function::Speed),
+        (Work::Gobo, Function::Gobo),
+        (Work::Prism, Function::Prism),
+        (Work::Focus, Function::Focus),
+        (Work::Zoom, Function::Zoom),
+        (Work::Iris, Function::Iris),
+        (Work::Frost, Function::Frost),
+        (Work::Program, Function::Effect),
+        (Work::Control, Function::Control),
+        (Work::Unknown, other("Unknown")),
+    ];
+    for (does, role) in cases {
+        for name in [None, Text::new("Kanal")] {
+            let of = made("Own", &[MadeChannel { does, name }]);
+            let channel = &of.modes[0].channels[0];
+            let role = match name {
+                Some(name) if does == Work::Unknown => other(name.as_str()),
+                _ => role.clone(),
+            };
+            assert_eq!(channel.role(), role, "{does:?} with the name {name:?}");
+            assert_eq!(of.modes[0].check(), Ok(()), "{does:?}");
+        }
+    }
+    let haze = made(
+        "Own",
+        &[MadeChannel {
+            does: Work::Haze,
+            name: None,
+        }],
+    );
+    assert!(haze.modes[0].channels[0].runs_fog());
 }

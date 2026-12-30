@@ -101,6 +101,19 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("z");
   await expectOutput(FULL, "Back: cue 1 waits again");
 
+  // With a wait time after each cue, the table still marks the cue that shows. Cue 3 has cue 1 after it.
+  const waitTime = (cue: number) => stack.getByRole("button", { name: `Wait time after cue ${cue}`, exact: true });
+  for (const cue of [3, 2, 1]) await waitTime(cue).click();
+  await row(3).locator("td").first().click();
+  await page.keyboard.press("Enter");
+  await expect(row(3), "Go to cue 3 with only wait times").toHaveAttribute("aria-current", "true");
+  await expectOutput(FIFTH, "cue 3 with only wait times");
+  await clock.advance(1_200);
+  await expect(row(1), "cue 1 comes after the wait time of cue 3").toHaveAttribute("aria-current", "true");
+  await expectOutput(FULL, "cue 1 with only wait times");
+  for (const cue of [1, 2, 3]) await stack.getByRole("button", { name: `Go after cue ${cue}`, exact: true }).click();
+  await expect(row(1), "cue 1 waits for Go again").toHaveAttribute("aria-current", "true");
+
   // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
   await row(3).locator("td").first().click();
   await expect(rig).toContainText("Preview of Cue stack 1, cue 3");

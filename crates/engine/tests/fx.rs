@@ -525,7 +525,11 @@ fn a_preview_of_a_cue_stack_shows_what_the_stage_shows() {
         let previews = Previews::start(&load_still(), engine.output_waits()).unwrap();
         let [moving, still, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
         let light = Of::Stack { stack };
-        let topic = |id, at| Topic { id, light, at };
+        let topic = |id, at| Topic {
+            id,
+            light: light.clone(),
+            at,
+        };
         let times = (0..90).map(|steps| steps * 100).collect();
         moving.watch(vec![topic(1, At::Now)]);
         still.watch(vec![
@@ -1400,6 +1404,12 @@ fn a_take_gives_the_frames_of_the_busk() {
         let fade = Real::default();
         Does::Sends(Box::new(Command::Release { target, fade }))
     };
+    let to_cue = |cue| Does::Sends(Box::new(Command::GoToCue { stack: STACK, cue }));
+    let hold = |cue| Command::SetHold {
+        stack: STACK,
+        cue,
+        seconds: seconds(2),
+    };
     let busks = [
         Busk {
             name: "Each Go but the first one, and Back, come in the middle of a Fade in, and so do 2 levels of the fader. Cue 2 has an FX, and Cue 3 has a channel value",
@@ -1577,6 +1587,53 @@ fn a_take_gives_the_frames_of_the_busk() {
             gone: &[],
             changes: &[],
             gives: &[],
+        },
+        // Cue 1 is at 25% of pan and tilt, and cue 3 at 62.5% of pan and 37.5% of tilt. Each Fade in is 2 s.
+        Busk {
+            name: "Go to cue starts the cue stack with cue 3, and goes to other cues in and after a Fade in",
+            held: &[],
+            does: &[
+                (500, to_cue(3)),
+                (3_000, to_cue(1)),
+                (5_500, to_cue(2)),
+                (6_000, to_cue(3)),
+                (8_500, Does::Go),
+                (10_000, Does::Fader(0)),
+            ],
+            hand: 5..6,
+            gone: &[],
+            changes: &[],
+            gives: &[
+                (2_900, FINE, [160, 0, 96, 0, 0]),
+                (5_400, FINE, [64, 0, 64, 0, 0]),
+                (8_400, FINE, [160, 0, 96, 0, 0]),
+            ],
+        },
+        Busk {
+            name: "The same with a chase of cues that stay 2 s after their Fade in, and cue 2 comes by itself",
+            held: &[
+                Command::SetTiming {
+                    stack: STACK,
+                    timing: StackTiming::Chase,
+                },
+                hold(1),
+                hold(2),
+                hold(3),
+            ],
+            does: &[
+                (500, to_cue(3)),
+                (3_000, to_cue(1)),
+                (7_500, to_cue(3)),
+                (10_000, Does::Fader(0)),
+            ],
+            hand: 3..4,
+            gone: &[],
+            changes: &[],
+            gives: &[
+                (2_900, FINE, [160, 0, 96, 0, 0]),
+                (6_900, FINE, [64, 0, 64, 0, 0]),
+                (9_900, FINE, [160, 0, 96, 0, 0]),
+            ],
         },
         // ALL-FADERS. White on red, green and blue goes to the white LED. A colour with no value of a
         // part of it gives the rest of the part, and the first half of the iris is 95 of 0 to 191.

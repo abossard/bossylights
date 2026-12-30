@@ -692,8 +692,8 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
 /// What a press waits for, between its arrival at the engine and its admission.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Behind {
-    /// The front, which an edit of another desk holds.
-    Front,
+    /// The front, which an edit of another desk holds. This many presses and edits wait for it.
+    Front { presses: usize, edits: usize },
     /// An edit of its own desk, which holds the front.
     OwnEdit,
     /// The thread of the API, which is busy. It is the thread of this test.
@@ -767,10 +767,22 @@ async fn load_counts_a_press_from_its_arrival() {
     // Play is 3: the start of the show of the song, its place at the Playhead and the run of the
     // Playhead. A song with nothing in its show starts it too.
     for (case, waits, press, presses, red) in [
-        ("behind another desk", Behind::Front, channel(91), 1, 91),
+        (
+            "behind another desk",
+            Behind::Front {
+                presses: 1,
+                edits: 0,
+            },
+            channel(91),
+            1,
+            91,
+        ),
         (
             "an edit behind the edit of another desk",
-            Behind::Front,
+            Behind::Front {
+                presses: 0,
+                edits: 1,
+            },
             setting,
             1,
             91,
@@ -825,7 +837,7 @@ async fn load_counts_a_press_from_its_arrival() {
         desk.wakes.set_time(arrived);
         let edit = sent(json!({"SetGroup": {"name": case, "members": []}}));
         let holder = match waits {
-            Behind::Front => Some(&mut other),
+            Behind::Front { .. } => Some(&mut other),
             Behind::OwnEdit => Some(&mut desk.socket),
             Behind::Api => None,
         };
@@ -839,8 +851,8 @@ async fn load_counts_a_press_from_its_arrival() {
         let (signal, heard) = mpsc::channel();
         engine_server::signal_arrival(client, signal);
         send(&mut desk.socket, &press).await;
-        if let (Behind::Front, Some((held, _))) = (waits, &mut turn) {
-            behind(held, 1, 0).await;
+        if let (Behind::Front { presses, edits }, Some((held, _))) = (waits, &mut turn) {
+            behind(held, presses, edits).await;
         }
         // The engine signals after it gave the time to the bytes of the press. The wait
         // blocks the thread of the API, so only another thread can take the time.
@@ -849,7 +861,7 @@ async fn load_counts_a_press_from_its_arrival() {
         if let Some((_, release)) = turn {
             release.send(()).unwrap();
             let holder = match waits {
-                Behind::Front => &mut other,
+                Behind::Front { .. } => &mut other,
                 Behind::OwnEdit | Behind::Api => &mut desk.socket,
             };
             assert_eq!(answer(holder).await, "Accepted");

@@ -33,7 +33,7 @@ export function IoDetails() {
       <div class="w-details w-io-details">
         <Switch fallback={<Nothing />}>
           <Match when={io.chosen().is === "new"}><NewOutput /></Match>
-          <Match when={io.output()?.key} keyed>{(_) => <Output of={io.output()!} />}</Match>
+          <Match when={io.output()?.key} keyed>{(key) => <Output key={key} of={io.output()!} />}</Match>
           <Match when={io.universes().length > 0}><Universes /></Match>
           <Match when={io.input()?.id === "controller"}><ControllerDetails /></Match>
           <Match when={io.input()?.id === "virtualdj"}><VirtualDj /></Match>
@@ -72,28 +72,30 @@ function FoundAddresses(props: { onPick: (address: string) => void }) {
 
 function NewOutput() {
   const { io } = useFabric();
-  let field!: HTMLDivElement;
-  onMount(() => field.querySelector("input")?.focus());
+  let field: HTMLDivElement | undefined;
+  onMount(() => field?.querySelector("input")?.focus());
   return (
     <>
       <h3>New network output</h3>
-      <div ref={field}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
+      <div ref={(element) => { field = element; }}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
       <FoundAddresses onPick={(address) => void io.add([address])} />
     </>
   );
 }
 
-function Output(props: { of: OutputNow }) {
+function Output(props: { key: string; of: OutputNow }) {
   const { io, part } = useFabric();
   const { framesOf } = part(createEngineDesk);
   // The details keep the last output while its row goes.
   const now = createMemo<OutputNow>((was) => io.output() ?? was, props.of);
-  const sent = io.createSent(() => now().key);
+  const sent = io.createSent(() => props.key);
   const runs = createMemo(() => { let from = 0; return (sent()?.universes ?? []).map(([universe, count]) => { const run = { universe, from, count }; from += count; return run; }); });
   const facts = () => [
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
+    ...(now().maker ? [["Maker", now().maker ?? ""] as const] : []),
     ["Universes", now().universes.join(", ") || "none"],
+    ...(now().leds === undefined ? [] : [["LEDs in use", now().leds ?? ""] as const]),
     ["Frames in the last second", String(framesOf(now().number) ?? "Not known")],
     ["Set rate", now().rate ?? "None"],
     ...(now().failed > 0 ? [["Failed frames", String(now().failed)] as const] : []),
@@ -119,6 +121,7 @@ function Output(props: { of: OutputNow }) {
           <thead><tr><th>Universe</th><th>{now().network ? "Channels at the controller" : "Channels"}</th></tr></thead>
           <tbody><Index each={runs()}>{(run) => <tr><td>{run().universe}</td><td>{run().from + 1} to {run().from + run().count}</td></tr>}</Index></tbody>
         </table>
+        <Show when={now().network && runs().some(({ count }) => count < UNIVERSE)}><p>The output does not send the free channels at the end of a universe, so there is no gap between the pixels.</p></Show>
         <Index each={runs().slice(0, 6)}>{(run) => <div class="w-values"><b>Values that go out in universe {run().universe}</b><Bars label={`Values that go out in universe ${run().universe}`} levels={sent()!.bytes.slice(run().from, run().from + run().count)} /></div>}</Index>
       </Show>
     </>

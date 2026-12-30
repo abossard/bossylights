@@ -4,6 +4,7 @@ import { useFabric } from "../fabric/store";
 import { createStage } from "../fabric/today-stage";
 import { refsOf } from "../fabric/things";
 import { View } from "../fabric/View";
+import { isPanel } from "../stage-text";
 import { createForeground } from "../engine";
 import { named, Picker } from "../kit/index";
 import { type HandAct, type Picture3D, Visualizer3D } from "../Visualizer3D";
@@ -81,6 +82,44 @@ export function Stage() {
   /** The fixture that he took goes to the pointer, so it is the first one. */
   const [grabbed, setGrabbed] = createSignal<number>();
   const drag = (act: HandAct | undefined) => stage.drag([...ids()].sort((one, other) => Number(other === grabbed()) - Number(one === grabbed())), act);
+  const heads = createMemo(() => stage.headsOf(ids()));
+  /** The point that the heads look at: on the floor, he can set how high it is. */
+  const lightAt = (at: At) => { const point = picture()?.lightAt(at); return point && (point[1] === 0 ? ([point[0], stage.high(), point[2]] as const) : point); };
+  let step = stage.newStep();
+  const aim = (from: At, to?: At) => {
+    const [one, other] = [lightAt(from), to && lightAt(to)];
+    if (one && (!to || other)) void stage.aim(heads(), other ? [[...one], [...other]] : [[...one]], step).then(say);
+  };
+  /** With Fan, a press gives a line of 60 % of the width of the room, with its middle at the point. */
+  const aimPress = (at: At) => {
+    const point = lightAt(at);
+    if (!point) return select("Fixture", []);
+    step = stage.newStep();
+    const wide = Math.round((stage.size().sides[1] - stage.size().sides[0]) * 0.3);
+    void stage.aim(heads(), stage.how() === "Fan" && heads().length > 1 ? [[point[0] - wide, point[1], point[2]], [point[0] + wide, point[1], point[2]]] : [[...point]], step).then(say);
+  };
+  /** All of 1 drag is 1 step of Undo. */
+  const aimDrag = (now: readonly [At, At] | undefined) => {
+    if (!now) step = stage.newStep();
+    else if (stage.how() === "Fan" && heads().length > 1) aim(...now);
+    else aim(now[1]);
+  };
+  /** With no head to aim, or from a place beside the room, a drag selects in a frame. */
+  const sweeps = (from: At) => (heads().length > 0 && !more && lightAt(from) && (eye() !== "Free" || stage.how() === "Fan") ? aimDrag : eye() === "Free" ? undefined : sweep);
+  const reading = () => {
+    const count = heads().length;
+    if (live().blackout) return "Blackout";
+    if (count > 0) return count > 1 && stage.how() === "Fan" ? `Drag a line in the room, and ${count} heads look along it` : `Press a point in the room, and ${count > 1 ? `${count} heads look` : `${get({ kind: "Fixture", id: heads()[0]! })?.name} looks`} at it`;
+    return placed().length > 0 ? HINTS[eye()] : "Drag a fixture from the list into the room";
+  };
+  /** The points of the last press, and the person who stands there, while the same heads are selected. */
+  const marks = createMemo(() => {
+    const now = stage.aimed();
+    if (!now || now.ids.join() !== heads().join()) return undefined;
+    const points = now.points.flatMap((point) => seen(point) ?? []);
+    const feet = now.high > 0 && now.points[0]?.[1] === now.high ? seen([now.points[0][0], 0, now.points[0][2]]) : undefined;
+    return { points, person: feet && points[0] && { ...feet, high: feet.y - points[0].y } };
+  });
   const ghost = target<string>({
     place: placeIn(stage),
     element: () => element,
@@ -98,7 +137,7 @@ export function Stage() {
     onCleanup(() => sizes.disconnect());
   };
   return (
-    <View name="Stage" reading={live().blackout ? "Blackout" : placed().length > 0 ? HINTS[eye()] : "Drag a fixture from the list into the room"}
+    <View name="Stage" reading={reading()}
       tools={<Picker kind="segments" label="View" options={named(VIEWS)} picked={eye()} onPick={pick} />}>
       <div class="w-stage" ref={listen} on:pointerdown={{ capture: true, handleEvent: (event: PointerEvent) => { more = event.shiftKey || event.metaKey; } }}>
         <Visualizer3D
@@ -116,13 +155,18 @@ export function Stage() {
           onKey={() => undefined}
           onEye={() => setEye("Free")}
           onGrab={(on) => {
+            // A panel covers much of the room, so while heads are selected a press on it aims them. The list, or Shift, selects the panel.
+            if ("fixture" in on && heads().length > 0 && !more && !ids().includes(on.fixture) && isPanel(stage.placeOf(on.fixture)!.sort)) return "through";
             setGrabbed("fixture" in on ? on.fixture : undefined);
             was = "fixture" in on && ids().includes(on.fixture);
             setTruss("truss" in on && !more && ids().length === 0 ? on.truss : undefined);
             if ("fixture" in on && !was && !more) select("Fixture", [on.fixture]);
+            return undefined;
           }}
-          press={(on) => {
-            if (on && "fixture" in on) {
+          press={(on, _point, at) => {
+            const isAim = heads().length > 0 && !more && !(on && "fixture" in on && ids().includes(on.fixture));
+            if (isAim) aimPress(at);
+            else if (on && "fixture" in on) {
               const id = on.fixture;
               if (more) select("Fixture", ids().includes(id) ? ids().filter((each) => each !== id) : [...ids(), id]);
               else if (was) select("Fixture", [id]);
@@ -132,12 +176,22 @@ export function Stage() {
             }
           }}
           drags={() => ({ act: "carry", axis: undefined, marked: marked(), upright: eye() === "Front" })}
-          sweeps={() => (eye() === "Free" ? undefined : sweep)}
+          sweeps={sweeps}
           onDrag={drag}
           onDrop={() => void stage.drop().then(say)}
         />
         <div class="w-stage-over" aria-hidden="true">
           <For each={names()}>{({ name, x, y, chosen }) => <span data-chosen={chosen ? "" : undefined} style={{ left: `${x}px`, top: `${y}px` }}>{name}</span>}</For>
+          <Show when={marks()}>{(now) => (
+            <svg class="w-stage-aim">
+              <Show when={now().person}>{(person) => <g data-testid="person" transform={`translate(${person().x} ${person().y}) scale(${person().high})`}><circle cx="0" cy="-1" r="0.09" /><path d="M-0.17 -0.85 L0.17 -0.85 L0.11 0 L-0.11 0 Z" /></g>}</Show>
+              <Show when={now().points.length > 1}><line x1={now().points[0]!.x} y1={now().points[0]!.y} x2={now().points[1]!.x} y2={now().points[1]!.y} /></Show>
+              <For each={now().points}>{({ x, y }) => <path data-testid="aim" d={`M${x - 11} ${y}h22M${x} ${y - 11}v22M${x - 7} ${y}a7 7 0 1 0 14 0a7 7 0 1 0 -14 0`} />}</For>
+            </svg>
+          )}</Show>
+          <svg class="w-stage-aim">
+            <For each={picture()?.darkWays()}>{([from, to]) => <g class="w-stage-dark" data-testid="dark-way"><line x1={`${from[0] * 100}%`} y1={`${from[1] * 100}%`} x2={`${to[0] * 100}%`} y2={`${to[1] * 100}%`} /><circle cx={`${to[0] * 100}%`} cy={`${to[1] * 100}%`} r="3" /></g>}</For>
+          </svg>
           <Show when={held()}>{(now) => <b style={{ left: `${now().x}px`, top: `${now().y}px` }}>{now().name}</b>}</Show>
           <Show when={frame()}>{(now) => { const [x, y] = [() => now().map(([across]) => across * 100), () => now().map(([, down]) => down * 100)]; return <i style={{ left: `${Math.min(...x())}%`, right: `${100 - Math.max(...x())}%`, top: `${Math.min(...y())}%`, bottom: `${100 - Math.max(...y())}%` }} />; }}</Show>
         </div>

@@ -15,6 +15,7 @@ use crate::found::Network;
 use ::show::{Output, Show};
 use engine::Snapshot;
 use engine_core::{Adapter, OutputKind, OutputNumber, Project, ProjectOutput, Serial, Status};
+use rig::Patch;
 use std::net::SocketAddrV4;
 use wire::{
     OutputDevice as Device, OutputDeviceKind as DeviceKind, OutputDeviceState as DeviceState,
@@ -23,13 +24,30 @@ use wire::{
 /// The address of each output on the network.
 pub(crate) fn addresses(show: &Show) -> impl Iterator<Item = SocketAddrV4> {
     outputs_of(show).filter_map(|kind| match kind {
-        OutputKind::Ddp { address, .. } => Some(address),
+        OutputKind::Ddp { address, .. } | OutputKind::ArtNet { address, .. } => Some(address),
         OutputKind::DmxUsbPro { .. } => None,
     })
 }
 
+/// The LEDs of each output on the network, from the first one to the last one that a fixture uses.
+pub(crate) fn pixels(show: &Show, patch: &Patch) -> Vec<(OutputNumber, u32)> {
+    let pixels = |output: &Output| match output.device? {
+        kind @ OutputKind::Ddp { .. } => {
+            let last = patch.patched_in(output.universes.clone());
+            let channels = u32::from(outputs::limits(kind).whole.get());
+            let pixels = last.map_or(0, |channel| channel.end().div_ceil(channels));
+            Some((output.number, pixels))
+        }
+        OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => None,
+    };
+    (show.outputs())
+        .filter_map(|(_, output)| pixels(output))
+        .collect()
+}
+
 /// The devices of the outputs of `show` by number, then the others: `plugged` has the serial numbers
-/// of the adapters that the computer lists. `project` has what each output sends to now.
+/// of the adapters that the computer lists. `project` has what each output sends to now, and `pixels` is
+/// of [`pixels`].
 pub(crate) fn devices(
     show: &Show,
     project: &Project,
@@ -37,6 +55,7 @@ pub(crate) fn devices(
     adapters: &Adapters,
     plugged: &[Serial],
     network: &Network,
+    pixels: &[(OutputNumber, u32)],
 ) -> Vec<Device> {
     let sends = |number, kind: OutputKind| match project.output(number) {
         Some(ProjectOutput::Kind { kind: now, .. }) => now.same_device(kind),
@@ -62,7 +81,7 @@ pub(crate) fn devices(
             OutputKind::DmxUsbPro { .. } => {
                 adapter(adapters.by_number(kind), kind, state, Some(number))
             }
-            OutputKind::Ddp { address, .. } => {
+            OutputKind::Ddp { address, .. } | OutputKind::ArtNet { address, .. } => {
                 let mut found = network.devices.iter();
                 let there = found.find(|device| device.address == address);
                 let state = if state != DeviceState::Answers || there.is_some() {
@@ -72,7 +91,11 @@ pub(crate) fn devices(
                 } else {
                     DeviceState::Opening
                 };
-                on_network(address, there, state, Some(number))
+                let pixels = pixels.iter().find(|(output, _)| *output == number);
+                Device {
+                    pixels: pixels.map(|(_, pixels)| *pixels),
+                    ..on_network(kind_of(kind), address, there, state, Some(number))
+                }
             }
         };
         Some(Device {
@@ -99,6 +122,7 @@ pub(crate) fn devices(
     for device in network.devices.iter() {
         if !is_used(&all, &device.address.to_string()) {
             all.push(on_network(
+                DeviceKind::Ddp,
                 device.address,
                 Some(device),
                 DeviceState::Found,
@@ -119,38 +143,55 @@ fn adapter(
         OutputKind::DmxUsbPro {
             adapter: Adapter::Place(place),
         } => Some(place.get()),
-        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => None,
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => None,
     };
     let address = match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::Serial(serial),
         } => serial.as_str().to_owned(),
-        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => String::new(),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+            String::new()
+        }
     };
     Device {
         kind: DeviceKind::DmxUsbPro,
         address,
         adapter: place(numbered),
         name: "DMX USB Pro".to_owned(),
+        maker: "ENTTEC".to_owned(),
         leds: None,
+        pixels: None,
         state,
         output,
         used_by: None,
     }
 }
 
+const fn kind_of(kind: OutputKind) -> DeviceKind {
+    match kind {
+        OutputKind::Ddp { .. } => DeviceKind::Ddp,
+        OutputKind::ArtNet { .. } => DeviceKind::ArtNet,
+        OutputKind::DmxUsbPro { .. } => DeviceKind::DmxUsbPro,
+    }
+}
+
 fn on_network(
+    kind: DeviceKind,
     address: SocketAddrV4,
     device: Option<&outputs::network::Found>,
     state: DeviceState,
     output: Option<OutputNumber>,
 ) -> Device {
+    let facts = device.map(|device| device.facts.clone());
+    let outputs::network::Facts { name, maker, leds } = facts.unwrap_or_default();
     Device {
-        kind: DeviceKind::Ddp,
+        kind,
         address: address.to_string(),
         adapter: None,
-        name: device.map_or_else(String::new, |device| device.name.clone()),
-        leds: device.and_then(|device| device.leds),
+        name,
+        maker,
+        leds,
+        pixels: None,
         state,
         output,
         used_by: None,

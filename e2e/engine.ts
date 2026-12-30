@@ -81,6 +81,7 @@ function deviceOf(kind: OutputKind, adapters: string, network: Network): Device 
     const name = network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
     return name === undefined ? undefined : { name, plugged: network.plugged().includes(name) };
   }
+  if ("ArtNet" in kind) return undefined;
   // The picture has the number of the adapter. The answer of `/test/advance` has the kind as the show has it, with the serial number.
   const adapter = kind.DmxUsbPro.adapter as number | string;
   const listed = readdirSync(adapters).sort();

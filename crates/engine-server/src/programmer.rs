@@ -19,7 +19,7 @@ use engine_core::{
     HeldLight, Light, Member, Members, PaletteKind, Patched, Position, Property, Real, Refusal,
     Rgb, Setting, Target, Text, Value,
 };
-use rig::room::fixture_of;
+use rig::room::{Aimed, fixture_of};
 use rig::{ControlLine, ControlPlace, GroupValue, Part, Patch};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -84,6 +84,11 @@ pub(crate) struct Fader {
 pub(crate) enum Change {
     /// Each target gets its value, all in one frame.
     Values(Vec<(Target, Value)>),
+    /// As `Values`, and `far` heads cannot reach the point that they look at.
+    Aimed {
+        values: Vec<(Target, Value)>,
+        far: u16,
+    },
     /// As `Values`, and only this part of each value is new.
     Moved(Part, Vec<(Target, Value)>),
     Commands(Vec<Command>),
@@ -93,7 +98,7 @@ impl Change {
     /// The commands that do the same, one after the other.
     pub fn commands(self) -> Vec<Command> {
         match self {
-            Self::Values(values) | Self::Moved(_, values) => {
+            Self::Values(values) | Self::Moved(_, values) | Self::Aimed { values, .. } => {
                 let set = |(target, value)| Command::SetProperty { target, value };
                 values.into_iter().map(set).collect()
             }
@@ -110,6 +115,26 @@ pub(crate) struct Now<'a> {
     /// The picture for a hand on the screen: a step of its fader starts from the value of a channel
     /// that the programmer does not hold.
     pub picture: Option<&'a Picture>,
+}
+
+/// The position of each head of `members` that looks at `at`, or along the line from there to `to`.
+fn aimed(
+    members: &[Member],
+    at: [i32; 3],
+    to: Option<[i32; 3]>,
+    now: &Now,
+) -> Result<Change, Refusal> {
+    let (show, patch) = (now.sender.show(), now.sender.patch());
+    let aims = show.venue().aims(members, at, to, &patch)?;
+    let far = aims.iter().filter(|(_, aim)| !aim.reaches).count();
+    let value = |&(fixture, aim): &(u16, Aimed)| {
+        let target = Target::Fixture { fixture };
+        (target, Value::Position(aim.position))
+    };
+    Ok(Change::Aimed {
+        values: aims.iter().map(value).collect(),
+        far: u16::try_from(far).unwrap_or(u16::MAX),
+    })
 }
 
 impl Now<'_> {
@@ -447,6 +472,7 @@ impl Programmer {
                 return self.act(&channel_at(channel, stepped(held, band, by))?, now);
             }
             Act::Set(value) => return Ok(Change::Values(self.each(value)?)),
+            Act::Aim { members, at, to } => return aimed(members.as_slice(), at, to, now),
             Act::Apply { kind, name, fade } => {
                 let target = self.target()?;
                 match kind {

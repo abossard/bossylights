@@ -33,6 +33,9 @@ impl Named {
     pub(crate) fn name(self) -> String {
         match self.shown {
             OutputKind::Ddp { address, .. } => format!("{} to {address}", kind_name(DDP)),
+            OutputKind::ArtNet { address, .. } => {
+                format!("{} to {address}", kind_name(ART_NET))
+            }
             OutputKind::DmxUsbPro { adapter } => match adapter {
                 Adapter::Place(NonZeroU8::MIN) => kind_name(DMX_USB_PRO).to_owned(),
                 Adapter::Place(place) => format!("{} {place}", kind_name(DMX_USB_PRO)),
@@ -47,6 +50,7 @@ impl Named {
     fn is_a(self, on: &str) -> bool {
         on == match self.kind {
             OutputKind::Ddp { .. } => DDP,
+            OutputKind::ArtNet { .. } => ART_NET,
             OutputKind::DmxUsbPro { .. } => DMX_USB_PRO,
         }
     }
@@ -77,12 +81,14 @@ impl Named {
 
 /// The kinds of outputs that a check can name after `on output`.
 const DDP: &str = "ddp";
+const ART_NET: &str = "art-net";
 const DMX_USB_PRO: &str = "dmx-usb-pro";
 
 /// The name in the UI of the kind that a check names with the word `on`.
 pub(crate) fn kind_name(on: &str) -> &str {
     match on {
         DDP => "DDP",
+        ART_NET => "Art-Net",
         DMX_USB_PRO => "DMX USB Pro",
         other => other,
     }

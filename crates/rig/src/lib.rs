@@ -58,6 +58,7 @@ pub mod choices;
 mod controls;
 mod fields;
 mod lower;
+mod made;
 mod patch;
 mod pictures;
 mod places;
@@ -71,6 +72,7 @@ pub use capabilities::{gobos, has_dimmer_and_colours, supports};
 pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{AmountTake, ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use lower::{Lowered, lower};
+pub use made::{MADE_HERE, MADE_MODE, made};
 pub use patch::{
     Axis, Cells, ChannelUse, Copied, FxLayer, Given, GroupHold, GroupProperties, GroupValue,
     LayerLight, LayerLights, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed,

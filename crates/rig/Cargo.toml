@@ -13,6 +13,7 @@ workspace = true
 engine-core = { path = "../engine-core" }
 fixture-library = { path = "../fixture-library" }
 show = { path = "../show" }
+libm = "0.2.16" # `core` has no sine and no square root, and Rig has no `std`
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] } # the body and the light of a fixture have one form here and in the API
 ts-rs = { version = "12.0.1", optional = true } # only the generator test of `crates/wire` turns it on
 

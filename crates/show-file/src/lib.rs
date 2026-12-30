@@ -77,6 +77,7 @@
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
+//! | `types` | the fixture types that the operator made, each with its name and what each of its channels does. Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
@@ -136,7 +137,7 @@ use cue_stacks::{
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls, Cue, CuePhase,
-    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, Mapping,
+    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannels, Mapping,
     MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
     PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed,
     SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority,
@@ -397,6 +398,7 @@ fn patch_parts<'a>(
         }),
     )?;
     parts.rows("group_masters", patch.group_masters(levels).iter())?;
+    parts.rows("types", patch.types().into_iter())?;
     parts.rows(
         "colour_palettes",
         (patch.palettes().iter())
@@ -546,6 +548,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         patch,
         groups,
         group_masters,
+        types,
         colour_palettes,
         position_palettes,
         old_cues,
@@ -635,10 +638,12 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             Ok((row, fixtures))
         })
         .collect::<Result<Vec<_>, Unopened>>()?;
-    let mut patch = empty.restore(fixtures).map_err(|(fixture, why)| match why {
+    let patch = empty.restore(fixtures).map_err(|(fixture, why)| match why {
         Unplaced::Taken => Unopened::Taken { fixture },
         Unplaced::Refused(reason) => Unopened::Refused { reason },
     })?;
+    let types = types.into_iter().map(MadeTypeIn::parts);
+    let mut patch = (patch.with_types(types)).map_err(|reason| Unopened::Refused { reason })?;
     for group in groups {
         let set = PatchCommand::SetGroup {
             name: group.name,
@@ -1537,6 +1542,8 @@ struct File {
     #[serde(default)]
     group_masters: Vec<GroupMasterIn>,
     #[serde(default)]
+    types: Vec<MadeTypeIn>,
+    #[serde(default)]
     colour_palettes: Vec<ColourPaletteIn>,
     #[serde(default)]
     position_palettes: Vec<PositionPaletteIn>,
@@ -1618,6 +1625,21 @@ struct File {
     waiting: Vec<WaitsIn>,
 }
 
+/// A fixture type that the operator made.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MadeTypeIn {
+    id: u32,
+    name: Text,
+    channels: MadeChannels,
+}
+
+impl MadeTypeIn {
+    fn parts(self) -> (u32, Text, MadeChannels) {
+        (self.id, self.name, self.channels)
+    }
+}
+
 /// A change that waits. `was` and `now` have only what it changed, before it and after it, and their
 /// fixtures name the modes of the file.
 #[derive(Deserialize)]
@@ -1657,6 +1679,7 @@ impl File {
             palettes.map(|of| (of.name.as_str(), of.colour, of.parts)),
             positions.map(|of| (of.name.as_str(), heads_of(of), of.other)),
         )?;
+        let patch = patch.with_types(self.types.into_iter().map(MadeTypeIn::parts))?;
         let room = Room {
             size: self.room.size,
             haze: self.room.haze,

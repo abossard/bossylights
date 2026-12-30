@@ -46,6 +46,7 @@
 
 mod merge;
 mod numbers;
+mod types;
 
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
@@ -75,7 +76,7 @@ use engine_core::{
     CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Flags, Follows,
     FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home,
     Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
-    NameChange, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched, Position,
+    NameChange, Naming, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched, Position,
     PositionPalette, Property, Refusal, Rgb, Setting, Target, Text, UniverseSet, Universes, Value,
     Wiring,
 };
@@ -103,6 +104,8 @@ pub struct Patch {
     palettes: Vec<NamedColour>,
     /// The position palettes, in the order they were made.
     position_palettes: Vec<NamedPositions>,
+    /// The types that the operator made, in the order that he made them.
+    types: Vec<types::OwnType>,
     /// The controls of the configuration.
     controls: Arc<ControlLines>,
 }
@@ -630,6 +633,7 @@ impl Patch {
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
+            types: Vec::new(),
             controls: Arc::new(ControlLines::shipped()),
         }
     }
@@ -695,6 +699,7 @@ impl Patch {
                     quantity: NonZeroU16::MIN,
                     into: None,
                     number: None,
+                    naming: Naming::Keep,
                 },
                 library,
             ),
@@ -707,17 +712,14 @@ impl Patch {
                 quantity,
                 into,
                 number,
+                naming,
             } => {
-                let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
+                let kind = self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 let (patch, numbers) =
-                    self.add(name.as_str(), kind, at, quantity, number)?;
-                let group = match into {
-                    Some(into) => Some(into.as_str().to_string()),
-                    None if numbers.len() > 1 => patch.group_of(name.as_str(), &numbers),
-                    None => None,
-                };
-                let patch = match group {
-                    Some(group) => patch.with_in_group(&group, &numbers)?,
+                    self.add(name.as_str(), kind, at, quantity, number, naming)?;
+                let patch = match into {
+                    Some(into) => patch.with_in_group(into.as_str(), &numbers)?,
+                    None if naming == Naming::Group => patch.grouped(name.as_str(), &numbers)?,
                     None => patch,
                 };
                 Ok(patch.patched(&numbers))
@@ -732,7 +734,7 @@ impl Patch {
                 self.free_lights(&lights_in(&self.fixtures), usize::from(pixels.count()))?;
                 let (model, mode) = taken::strip(pixels, color);
                 let kind = Kind::generic(model, &mode);
-                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN, None)?;
+                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN, None, Naming::Number)?;
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchPanel {
@@ -749,7 +751,7 @@ impl Patch {
                     ..Kind::generic(model, &mode)
                 };
                 let (mut patch, numbers) =
-                    self.add(name.as_str(), kind, at, quantity, number)?;
+                    self.add(name.as_str(), kind, at, quantity, number, Naming::Number)?;
                 for &fixture in &numbers {
                     let name = patch.free_group_name(&patch.entry(fixture)?.name);
                     let members = vec![Member::Fixture { fixture }];
@@ -775,10 +777,9 @@ impl Patch {
                 let mut names: BTreeMap<&str, u32> = BTreeMap::new();
                 let mut news = Vec::new();
                 for (entry, user_number) in of().zip(self.copy_numbers(of())) {
-                    let base = base_of(&entry.name);
-                    // a name with no number is the first one
+                    let base = entry.base();
                     let number =
-                        (names.entry(base)).or_insert_with(|| self.next_name(base, &[]).max(2));
+                        (names.entry(base)).or_insert_with(|| self.next_name(base, &[]));
                     news.push(New {
                         user_number,
                         name: nth_name(base, Some(*number), 0)?,
@@ -802,8 +803,15 @@ impl Patch {
                 model,
                 mode,
             } => {
-                let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
+                let kind = self.kind_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 Ok((Some(self.retyped(&fixtures, kind)?), vec![]))
+            }
+            PatchCommand::MakeType { name, channels } => {
+                Ok((Some(self.with_type(name, channels, library)?), vec![]))
+            }
+            PatchCommand::EditType { id, name, channels } => {
+                let patch = self.with_type_changed(id, name, channels, library)?;
+                Ok((Some(patch), vec![]))
             }
             PatchCommand::ChangePanel { fixtures, panel } => {
                 let entries = self.entries(&fixtures)?;
@@ -842,10 +850,8 @@ impl Patch {
                 let mut patch = self.changed(names, |entry, name| entry.name = name);
                 if let Some(from) = renamed {
                     patch = patch.with_group_renamed(from, name)?;
-                } else if numbers.len() > 1
-                    && let Some(group) = patch.group_of(name.as_str(), &numbers)
-                {
-                    patch = patch.with_in_group(&group, &numbers)?;
+                } else if numbers.len() > 1 {
+                    patch = patch.grouped(name.as_str(), &numbers)?;
                 }
                 Ok((Some(patch), vec![]))
             }
@@ -1194,9 +1200,12 @@ impl Patch {
         at: ChannelNumbers,
         quantity: NonZeroU16,
         number: Option<NonZeroU32>,
+        naming: Naming,
     ) -> Result<(Self, Vec<u16>), Refusal> {
         let user_numbers = self.new_numbers(number, usize::from(quantity.get()))?;
-        let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name, &[]));
+        let next = self.next_name(name, &[]);
+        let is_numbered = naming != Naming::Keep && (quantity > NonZeroU16::MIN || next > 1);
+        let numbered = is_numbered.then_some(next);
         let news = (0..).zip(user_numbers).map(|(nth, user_number)| {
             Ok(New {
                 user_number,
@@ -1793,14 +1802,17 @@ impl Patch {
     }
 
     /// The number after the highest "`name` n" of the fixtures without `but`, 1 when none has
-    /// such a name.
+    /// such a name. The name with no number counts as 1.
     fn next_name(&self, name: &str, but: &[&Entry]) -> u32 {
         self.fixtures
             .iter()
             .filter(|e| but.iter().all(|other| other.number != e.number))
             .filter_map(|e| {
-                let number = e.name.strip_prefix(name)?.strip_prefix(' ')?;
-                number.parse::<u32>().ok()
+                let after = e.name.strip_prefix(name)?;
+                if after.is_empty() {
+                    return Some(1);
+                }
+                after.strip_prefix(' ')?.parse::<u32>().ok()
             })
             .max()
             .map_or(1, |highest| highest.saturating_add(1))
@@ -3052,7 +3064,7 @@ impl Patch {
         let panel;
         let kinds = match of {
             NewFixture::Type { maker, model, mode } => {
-                vec![mode_of(
+                vec![self.kind_of(
                     library,
                     (maker.as_str(), model.as_str(), mode.as_str()),
                 )?]
@@ -3690,40 +3702,44 @@ impl Patch {
         })
     }
 
-    /// The name of the group for the fixtures `numbers` of this patch, which got the name `name` with a
-    /// number after it. It is `name`, or the name that the operator gave the group of the other fixtures
-    /// with this name and this type. `None` when the fixtures have more than one type, or when each of
-    /// them is in a group and none has the name.
-    fn group_of(&self, name: &str, numbers: &[u16]) -> Option<String> {
+    /// This patch with the fixtures `numbers`, which got the name `name`, in the group of the fixtures
+    /// with this name and this type. It is the group `name`, or the one that the operator gave another
+    /// name, or a new one with each of these fixtures that is in no group. No group when they have more
+    /// than one type, when only one fixture has the name, or when each of them is in a group and none
+    /// has the name.
+    fn grouped(self, name: &str, numbers: &[u16]) -> Result<Self, Refusal> {
         let entries: Vec<&Entry> = (numbers.iter())
-            .map(|number| self.entry(*number).ok())
-            .collect::<Option<_>>()?;
-        let first = entries.first()?;
-        if !entries.iter().all(|entry| entry.same_type_name(first)) {
-            return None;
+            .map(|number| self.entry(*number))
+            .collect::<Result<_, _>>()?;
+        let Some(first) = entries.first() else {
+            return Ok(self);
+        };
+        let (news, others): (Vec<&Entry>, Vec<&Entry>) = (self.fixtures.iter().map(|e| &**e))
+            .filter(|entry| entry.base() == name && entry.same_type_name(first))
+            .partition(|entry| numbers.contains(&entry.number));
+        if news.len() < numbers.len() || news.len() + others.len() < 2 {
+            return Ok(self);
         }
         if self.group(name).is_ok() {
-            return Some(name.to_string());
+            return self.with_in_group(name, numbers);
         }
-        let has = |group: &Group, entry: &Entry| group.members.iter().any(|m| entry.holds(*m));
-        if entries
-            .iter()
-            .all(|e| self.groups.iter().any(|group| has(group, e)))
-        {
-            return None;
+        let number_of = |entry: &&Entry| entry.number;
+        let known: BTreeSet<u16> = others.iter().map(number_of).collect();
+        let of_others = |group: &&Group| !known.is_empty() && self.fixtures_of(group) == known;
+        if let Some(renamed) = self.groups.iter().find(of_others) {
+            return self.with_in_group(&renamed.name, numbers);
         }
-        let others: BTreeSet<u16> = (self.fixtures.iter())
-            .filter(|entry| base_of(&entry.name) == name && entry.same_type_name(first))
+        let is_free = |entry: &&Entry| {
+            let has = |group: &Group| group.members.iter().any(|m| entry.holds(*m));
+            !self.groups.iter().any(has)
+        };
+        if !news.iter().any(is_free) {
+            return Ok(self);
+        }
+        let with: Vec<u16> = (others.iter().copied().filter(is_free).chain(news))
             .map(|entry| entry.number)
-            .filter(|number| !numbers.contains(number))
             .collect();
-        let of_others = |group: &&Group| !others.is_empty() && self.fixtures_of(group) == others;
-        let renamed = self.groups.iter().find(of_others);
-        Some(
-            renamed
-                .map_or(name, |group| group.name.as_str())
-                .to_string(),
-        )
+        self.with_in_group(name, &with)
     }
 
     /// The number of each fixture with a member in `group`.
@@ -3738,11 +3754,11 @@ impl Patch {
     /// they had together. No other group has the new name.
     fn renamed_group(&self, fixtures: &Fixtures, name: &str) -> Option<Text> {
         let entries = self.entries(fixtures).ok()?;
-        let was = base_of(&entries.first()?.name);
+        let was = entries.first()?.base();
         let group = self.group(was).ok()?;
         let numbers: BTreeSet<u16> = entries.iter().map(|entry| entry.number).collect();
         let is_theirs = entries.len() > 1
-            && entries.iter().all(|entry| base_of(&entry.name) == was)
+            && entries.iter().all(|entry| entry.base() == was)
             && self.fixtures_of(group) == numbers
             && self.group(name).is_err();
         is_theirs.then(|| Text::new(was)).flatten()
@@ -3824,6 +3840,7 @@ impl Patch {
             group_masters: self.group_masters.clone(),
             palettes: self.palettes.clone(),
             position_palettes: self.position_palettes.clone(),
+            types: self.types.clone(),
             controls: Arc::clone(&self.controls),
         };
         patch.table = Box::new(patch.plan());
@@ -4020,6 +4037,16 @@ impl Entry {
             self.first,
             self.options.clone(),
         )
+    }
+
+    /// Its name without the number at its end: "Wash" for "Wash 8". The name of its type stays whole,
+    /// also when it ends with a number: "MAC 101".
+    fn base(&self) -> &str {
+        if self.name == self.model {
+            &self.name
+        } else {
+            base_of(&self.name)
+        }
     }
 
     /// Whether `other` is of the same type, in any mode.
@@ -4336,11 +4363,10 @@ fn turned(at: Position, from: (u16, u16), to: (u16, u16)) -> Position {
 
 /// The mode `mode` of the fixture `maker` `model` of `library`, with its maker and its model.
 fn mode_of<'a>(
-    library: &'a [Fixture],
+    library: impl IntoIterator<Item = &'a Fixture>,
     (maker, model, mode): (&str, &str, &str),
 ) -> Result<Kind<'a>, Refusal> {
-    let fixture = library
-        .iter()
+    let fixture = (library.into_iter())
         .find(|f| f.maker == maker && f.model == model)
         .ok_or(Refusal::NoSuchFixture)?;
     let mode = fixture

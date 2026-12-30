@@ -338,6 +338,8 @@ export interface Stage {
   hitAt: (look: Look, at: readonly [number, number]) => Hit | undefined;
   /** The box around the bodies of `stands`. Undefined when none of them has a body. */
   extentOf: (stands: readonly Stand[], lights: ReadonlyMap<number, Shining>) => Extent | undefined;
+  /** Where the dark heads of the moving fixtures `of` look: from the pivot to the side of the room, in m. */
+  darkWays: (rig: Rig, of: ReadonlySet<number>) => (readonly [from: Extent["least"], to: Extent["least"]])[];
   dispose: () => void;
 }
 
@@ -493,6 +495,19 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const all = new THREE.Box3();
       for (const part of sceneOf(stands, lights, 0).solids) all.union(UNIT.clone().applyMatrix4(matrixOf(part)));
       return all.isEmpty() ? undefined : { least: all.min.toArray(), most: all.max.toArray() };
+    },
+    darkWays({ room, stands, lights }, of) {
+      const { least, most } = roomExtent(room.size);
+      const dark = stands.filter(({ body }) => of.has(body.fixture) && body.form === "Mover" && lights.get(body.fixture)?.stage.rgb.every((part) => part === 0));
+      const { lenses } = sceneOf(dark, lights, 0);
+      // Heads of 1 fixture that look the same way have 1 line.
+      const ways = lenses.filter(({ fixture, pan, tilt }, at) => at === lenses.findIndex((other) => other.fixture === fixture && other.pan === pan && other.tilt === tilt));
+      return ways.flatMap((lens) => {
+        const matrix = matrixOf({ ...lens, offset: [0, 0, 0], size: [1, 1, 1] });
+        const [from, way] = [new THREE.Vector3().applyMatrix4(matrix), new THREE.Vector3(0, 1, 0).transformDirection(matrix)];
+        const long = Math.min(...([0, 1, 2] as const).map((axis) => { const by = way.getComponent(axis); return by === 0 ? Infinity : ((by > 0 ? most : least)[axis] - from.getComponent(axis)) / by; }));
+        return long > 0 ? [[from.toArray(), from.clone().addScaledVector(way, long).toArray()] as const] : [];
+      });
     },
     dispose() {
       floor.geometry.dispose();

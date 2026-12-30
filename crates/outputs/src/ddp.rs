@@ -13,6 +13,7 @@
 //! [`answered`] asks the network for its DDP devices: a query (`0x02`) for the JSON status
 //! (destination 251). Each device answers with a reply (`0x04`) from its IP address.
 
+use crate::network::Facts;
 use crate::udp::{Protocol, Udp};
 use crate::{Color, Limits};
 use nix::ifaddrs::getifaddrs;
@@ -132,15 +133,15 @@ fn header(sequence: u8, color: Color, offset: usize, length: usize, last: bool) 
 }
 
 /// The DDP devices that answer a status query within [`ANSWER_WITHIN`]: the IP address of each reply
-/// with the model of the device, and with no number of LEDs. The query goes to the broadcast address
+/// with what it says. A reply has no number of LEDs. The query goes to the broadcast address
 /// of each network interface. None when the network cannot be asked.
-pub(crate) fn answered() -> BTreeMap<SocketAddrV4, (String, Option<u32>)> {
+pub(crate) fn answered() -> BTreeMap<SocketAddrV4, Facts> {
     asked().unwrap_or_default()
 }
 
 /// Sends the status query, then keeps the source of each status reply until
 /// [`ANSWER_WITHIN`] ends or the socket fails.
-fn asked() -> io::Result<BTreeMap<SocketAddrV4, (String, Option<u32>)>> {
+fn asked() -> io::Result<BTreeMap<SocketAddrV4, Facts>> {
     let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))?;
     socket.set_broadcast(true)?;
     let query = [VERSION | QUERY, 0, 0, STATUS, 0, 0, 0, 0, 0, 0];
@@ -162,16 +163,27 @@ fn asked() -> io::Result<BTreeMap<SocketAddrV4, (String, Option<u32>)>> {
         if let (Some(packet), SocketAddr::V4(from)) = (reply.get(..size), from)
             && is_status(packet)
         {
-            devices.insert(from, (model(packet).unwrap_or_default(), None));
+            devices.insert(from, facts(packet).unwrap_or_default());
         }
     }
     Ok(devices)
 }
 
-/// The model in a status reply: `{"status": {"mod": "LED Matrix"}}`.
-fn model(packet: &[u8]) -> Option<String> {
-    let status: Value = serde_json::from_slice(packet.get(HEADER..)?).ok()?;
-    Some(status.pointer("/status/mod")?.as_str()?.to_owned())
+/// The model and the maker in a status reply: `{"status": {"mod": "LED Matrix", "man": "Maker"}}`.
+fn facts(packet: &[u8]) -> Option<Facts> {
+    let reply: Value = serde_json::from_slice(packet.get(HEADER..)?).ok()?;
+    let status = reply.get("status")?;
+    Some(Facts {
+        name: text(status, "mod"),
+        maker: text(status, "man"),
+        leds: None,
+    })
+}
+
+/// The text at `key`. Empty when it has none.
+pub(crate) fn text(of: &Value, key: &str) -> String {
+    let text = of.get(key).and_then(Value::as_str);
+    text.unwrap_or_default().to_owned()
 }
 
 /// Whether the engine can connect to the devices of the network: not in a test with [`TEST_BROADCAST`].

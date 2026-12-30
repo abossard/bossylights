@@ -24,6 +24,12 @@ use serde::{Deserialize, Serialize};
 pub struct Ends(Vec<(u16, u16)>);
 
 impl Ends {
+    /// Each universe in full.
+    pub const FULL: &Self = {
+        static FULL: Ends = Ends(Vec::new());
+        &FULL
+    };
+
     /// These ends, with `channels` channels of the universe at the place `universe`, from 0. It has each
     /// other universe in full.
     pub fn with(mut self, universe: usize, channels: u16) -> Self {

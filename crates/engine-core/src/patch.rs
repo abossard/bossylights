@@ -8,7 +8,7 @@
 //! ```
 
 use crate::api::List;
-use crate::{ChannelNumbers, Color, Controls, Property, Rgb, Text, Value};
+use crate::{ChannelNumbers, Color, Controls, MadeChannels, Property, Rgb, Text, Value};
 use alloc::collections::BTreeSet;
 use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;
@@ -78,6 +78,26 @@ impl Members {
     }
 }
 
+/// What the engine does with the name of new fixtures ([`crate::Command::PatchMany`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Naming {
+    /// A number goes after a name that is in use, and the fixtures with the name are a group.
+    #[default]
+    Group,
+    /// A number goes after a name that is in use.
+    Number,
+    /// Each fixture has the name as it is.
+    Keep,
+}
+
+impl Naming {
+    /// Whether a command leaves it out.
+    pub fn is_group(&self) -> bool {
+        *self == Self::Group
+    }
+}
+
 /// A client's command that the patch checks: it changes the patch, or names a light the
 /// patch has. Made from a [`crate::Command`] by [`crate::Project::update`].
 /// Moved once per request, off the tick thread.
@@ -99,6 +119,7 @@ pub enum PatchCommand {
         quantity: NonZeroU16,
         into: Option<Text>,
         number: Option<NonZeroU32>,
+        naming: Naming,
     },
     PatchStrip {
         name: Text,
@@ -133,6 +154,15 @@ pub enum PatchCommand {
     ChangePanel {
         fixtures: Fixtures,
         panel: Panel,
+    },
+    MakeType {
+        name: Text,
+        channels: MadeChannels,
+    },
+    EditType {
+        id: u32,
+        name: Option<Text>,
+        channels: Option<MadeChannels>,
     },
     Unpatch {
         fixtures: Fixtures,

@@ -11,7 +11,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Above | The choice of View in the widget Stage that shows the room from above. A drag moves the selected fixtures over the floor. | none |
 | Accept | The button of the tool line of the Timeline, key Y. It keeps the selected phase as it is, as a correction. | none |
 | Across | In Edit room, how far the columns of Grid or As group are apart, in m. | none |
-| Action | One thing that you did while Record live was on, with its time in the song: On, Off, Held, Go, Back, the line of a fader, Apply, the values of the programmer, Release, or Release all. An action names what you triggered, for example a cue stack, and not its light. So it plays the content that this cue stack has now. | none |
+| Action | One thing that you did while Record live was on, with its time in the song: On, Off, Held, Go, Back, Go to cue, the line of a fader, Apply, the values of the programmer, Release, or Release all. An action names what you triggered, for example a cue stack, and not its light. So it plays the content that this cue stack has now. | none |
 | Actions | The button of the tool line of the Timeline, key L. It shows a list with each action of the take in place of the rows of the take: the time, Bar . Beat, the phase, the name and the action. | none |
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add | The button on the line of actions that adds new fixtures of the type that you selected in the fixture library, key Enter in the field Quantity. They go to the free channel that you pressed last on the DMX map, or else to the first free place. The button shows this address. | Add fixture |
@@ -256,6 +256,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Library | The widget of the layout Show with all that can go on a page: the cue stacks, the palettes, the gobos, the FX and the controls. A drag puts a new button on a cell, and Enter or a double press puts it on the next free cell. The buttons that the cue stack has stay. "Show" selects 1 kind. "For" selects the group that a palette, a gobo or an FX is for. Remove takes the selected cue stack out of the show and off each page. | Virtual Console |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
+| LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 300 of 320. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. In Edit room, how long an LED strip or a panel is, in m. | none |
 | Letters | The first letters of the makers, beside the fixture library. A press on one shows its first maker. | none |
@@ -272,6 +273,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Load a profile | Reads a MIDI profile from a file into the show. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
+| Maker | In I/O details of a network output: who made the device, as the device says it. | none |
 | Map | The view of the DMX map that shows each fixture at its channels. | none |
 | Map controls | The action in I/O, key M, that opens the Controller and the Library beside each other. You drag a cue stack to a pad, a button or a fader. A second press collapses both. | none |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |

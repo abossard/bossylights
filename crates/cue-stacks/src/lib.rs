@@ -48,7 +48,7 @@ use engine_core::{
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
-use show::{Cell, Edit, Fields, Id, Kind, New, Next, Ref, Stack, Which};
+use show::{Cell, Edit, Fields, Fx, Id, Kind, New, Next, Ref, Stack, Which};
 
 use compile::StackSource;
 pub use compile::{Gives, Plan};
@@ -824,17 +824,9 @@ impl Show {
         let cues = self.things.cues(stack);
         let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id, cue)))).collect();
         let waits = cues.iter().any(|(_, cue, _)| cue.next == Next::Go);
-        let rows = cues.iter().flat_map(|(_, cue, _)| &cue.values.fx);
-        let fx = rows.filter_map(|row| {
-            let Which::Stored(id) = row.fx else {
-                return None;
-            };
-            Some((id, &self.things.fx(id)?.fx))
-        });
-        let fx = fx.collect();
         Ok(StackSource {
+            fx: self.fx_of(cues.iter().map(|(_, cue, _)| *cue)),
             cues,
-            fx,
             timing: if waits {
                 StackTiming::Cue
             } else {
@@ -842,6 +834,18 @@ impl Show {
             },
             ..StackSource::of(self.cue_stack(stack)?)
         })
+    }
+
+    /// The stored FX that `cues` use, by id.
+    fn fx_of<'a>(&self, cues: impl IntoIterator<Item = &'a show::Cue>) -> BTreeMap<u32, &Fx> {
+        let rows = cues.into_iter().flat_map(|cue| &cue.values.fx);
+        let stored = rows.filter_map(|row| {
+            let Which::Stored(id) = row.fx else {
+                return None;
+            };
+            Some((id, &self.things.fx(id)?.fx))
+        });
+        stored.collect()
     }
 
     /// Already compiled against this revision's patch.

@@ -263,6 +263,8 @@ fn usb(heard: Heard) -> Open {
             let find = find.take().ok_or(std::io::ErrorKind::NotFound)?;
             Ok(Box::new(DmxUsbPro::open_virtual(find)?))
         }
-        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open_virtual(kind),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+            outputs::open_virtual(kind)
+        }
     })
 }

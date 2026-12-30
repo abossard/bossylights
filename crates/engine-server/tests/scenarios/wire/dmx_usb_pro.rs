@@ -39,7 +39,9 @@ pub(crate) fn exclusive_adapter() -> (Open, TTYPort, mpsc::Receiver<()>) {
             });
             Ok(Box::new(DmxUsbPro::open(find)?) as Box<dyn Device>)
         }
-        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } | OutputKind::DmxUsbPro { .. } => {
+            outputs::open(kind)
+        }
     });
     (open, ours, opens)
 }

@@ -542,7 +542,7 @@ async fn start(folder: &Path, got: &[Arc<Mutex<Got>>; 2]) -> Socket {
     let [ddp, dmx] = got.each_ref().map(Arc::clone);
     let open: Open = Box::new(move |kind| {
         Ok(Box::new(Tap(Arc::clone(match kind {
-            OutputKind::Ddp { .. } => &ddp,
+            OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => &ddp,
             OutputKind::DmxUsbPro { .. } => &dmx,
         }))))
     });

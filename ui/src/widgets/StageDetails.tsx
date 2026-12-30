@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { LIMITS, type PlaceAct, type RoomPicture, type StripAct } from "../engine-api";
 import { useFabric } from "../fabric/store";
-import { createStage, heightOf, type PanelForm } from "../fabric/today-stage";
+import { createStage, FACE, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
 import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, isPanel, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
@@ -27,9 +27,12 @@ function Measure(props: { label: string; value: number | undefined; kind?: Kind;
 
 /** The place, the direction and the size of the selected fixtures. */
 function Fixtures(props: { ids: readonly number[] }) {
-  const { get, part, say, select } = useFabric();
+  const { get, light, part, say, select } = useFabric();
   const stage = part(createStage);
   const { ids } = props;
+  const { lights } = light();
+  /** Where the 1 selected head looks now. */
+  const looks = () => (ids.length === 1 && stage.headsOf(ids).length === 1 ? lights().get(ids[0]!)?.stage.heads[0] : undefined);
   const names = () => ids.map((id) => get({ kind: "Fixture", id })?.name).join(", ");
   const here = createMemo(() => ids.flatMap((id) => (stage.isPlaced(id) ? [stage.placeOf(id)!] : [])));
   const own = () => here().map(({ fixture }) => fixture);
@@ -74,6 +77,14 @@ function Fixtures(props: { ids: readonly number[] }) {
   return (
     <>
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
+      <Show when={stage.headsOf(ids).length > 0}>
+        <h4>A press on the floor points at</h4>
+        <div class="w-stage-buttons">
+          <Button kind="toggle" label="The floor" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
+          <Button kind="toggle" label="A person" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />
+        </div>
+        <Show when={stage.high() > 0}><div class="w-fields"><Measure label="Height of the point" value={stage.high()} fault={lengthBetween(100, stage.size().height)} onSet={(mm) => { stage.setHigh(mm); return Promise.resolve(undefined); }} /></div></Show>
+      </Show>
       <Show when={here().length > 0} fallback={<><p>No place yet. Drag it into the room.</p><Button label="Place" onPress={() => void stage.add(ids).then(say)} /></>}>
         <h4>Place</h4>
         <div class="w-stage-buttons">
@@ -94,6 +105,7 @@ function Fixtures(props: { ids: readonly number[] }) {
             <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => shape({ Height: mm })} />
           </div>
         </Show>
+        <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b></p>}</Show>
         <h4>Direction</h4>
         <Direction label="Left and right" axis="Y" />
         <Direction label="Down and up" axis="X" />

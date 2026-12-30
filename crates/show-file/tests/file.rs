@@ -4,8 +4,9 @@
 use cue_stacks::Show;
 use engine_core::{
     ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues, Light,
-    Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal,
-    ReportPeriod, Rgb, SavedCue, Setting, StoredLayout, Text, Universes, Unopened,
+    Lights, MadeChannel, MadeChannels, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels,
+    Property, Refusal, ReportPeriod, Rgb, SavedCue, Setting, StoredLayout, Text, Universes,
+    Unopened, Work,
 };
 use fixture_library::{Fixture, parse};
 use rig::Patch;
@@ -437,6 +438,7 @@ fn assert_same_patch(read: &Patch, original: &Patch) {
     assert_eq!(read.prepare(), original.prepare());
     assert_eq!(read.groups(), original.groups());
     assert_eq!(read.fixtures(), original.fixtures());
+    assert_eq!(read.types(), original.types());
     let palettes =
         [read, original].map(|patch| patch.colour_parts_of_palettes().collect::<Vec<_>>());
     assert_eq!(palettes[0], palettes[1]);
@@ -496,6 +498,34 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
                 },
                 parts: each_form(),
             })],
+        ),
+        (
+            "a type that the operator made, with a fixture of it",
+            vec![
+                lib(PatchCommand::MakeType {
+                    name: text("Old wash"),
+                    channels: MadeChannels::new(&[
+                        MadeChannel {
+                            does: Work::Dimmer,
+                            name: None,
+                        },
+                        MadeChannel {
+                            does: Work::Unknown,
+                            name: Text::new("Macro"),
+                        },
+                    ]),
+                }),
+                lib(PatchCommand::Patch {
+                    name: text("A"),
+                    maker: text("Made here"),
+                    model: text("Old wash"),
+                    mode: text("Channels"),
+                    at: ChannelNumbers {
+                        universe: 1,
+                        address: 1,
+                    },
+                }),
+            ],
         ),
         (
             "one fixture in two versions of its mode",

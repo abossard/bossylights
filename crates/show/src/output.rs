@@ -68,6 +68,7 @@ impl Show {
         }
         let device = match new.device {
             Some(OutputKind::DmxUsbPro { .. }) => "DMX USB Pro",
+            Some(OutputKind::ArtNet { .. }) => "Art-Net node",
             Some(OutputKind::Ddp { .. }) | None => "LED controller",
         };
         let numbered = (2..).map(|n| Text::cut(&alloc::format!("{device} {n}")));

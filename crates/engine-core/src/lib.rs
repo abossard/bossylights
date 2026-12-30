@@ -22,6 +22,7 @@ mod channel;
 mod clock;
 mod fx;
 mod hands;
+mod made;
 pub mod health;
 #[path = "model/beat_grid.rs"]
 mod model_beat_grid;
@@ -86,11 +87,12 @@ pub use channel::{
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use hands::{HandStop, Hands, Held, HoldName};
+pub use made::{MadeChannel, MadeChannels, MadeType, Work};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
 pub use model_controls::{Control, ControlSet, ControlValue, Controls, Setting};
 pub use model_failure::{FxFault, OpenFailure, Refusal};
 pub use model_fx_settings::FxSettings;
-pub use model_kinds::{Adapter, Color, OutputKind};
+pub use model_kinds::{Adapter, ArtNetUniverse, Color, OutputKind};
 #[cfg(feature = "test-support")]
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};
 pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
@@ -107,7 +109,7 @@ pub use pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
     Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members, NameChange,
-    NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
+    Naming, NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
     Split, Target, Wire, Wiring,
 };
 pub use playback::{
@@ -313,13 +315,13 @@ impl State {
         }
     }
 
-    /// Copies the state into `to`, a picture with as much room: each play with its rows of Go and Back, which
+    /// Copies the state into `to`, a picture with as much room: each play with its rows of Go and Back and its cue, which
     /// `rows` gives from the plan of the play (A 146, A 147, [`Plays::set_rows`]), the cue stack of Go, and
     /// the masters and Blackout as they show in the frame ([`Self::levels`]). Allocates nothing.
     pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
         &self,
         to: &mut Self,
-        rows: impl Fn(&Play) -> I,
+        rows: impl Fn(&Play) -> (I, Option<u16>),
     ) {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
@@ -881,13 +883,12 @@ pub enum Command {
         mode: Text,
         at: ChannelNumbers,
     },
-    /// Add `quantity` fixtures one after the other, the first at `at`, as `Patch` adds one:
-    /// all or none. One fixture has the name `name`. More have the names "`name` 1",
-    /// "`name` 2" and so on, after the highest one in use. Each one after the first goes to the
-    /// next free place, past the fixtures that are there. More than one with no `into` go into the
-    /// group that has their name, or a new one: not when the operator put fixtures with this name and
-    /// this type into another group. The reply carries the number of the first, and with more than one
-    /// all numbers.
+    /// Add `quantity` fixtures one after the other, the first at `at`: all or none. The first fixture
+    /// with a name has the name `name`, and the next ones have "`name` 2", "`name` 3" and so on. More
+    /// than one that are the first have "`name` 1", "`name` 2" and so on. Each one after the first goes
+    /// to the next free place, past the fixtures that are there. With no `into`, the fixtures with this
+    /// name and this type are a group, from the second one on: not when the operator put them into
+    /// another group. The reply carries the number of the first, and with more than one all numbers.
     PatchMany {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -909,6 +910,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(type = "number", optional))]
         number: Option<NonZeroU32>,
+        /// What the engine does with the name.
+        #[serde(default, skip_serializing_if = "Naming::is_group")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Naming>", optional))]
+        naming: Naming,
     },
     /// Add a generic strip of `pixels` pixels, each red, green, blue (and white for
     /// `Rgbw`), from `at` on: one light per pixel, no definition file. As `Patch` otherwise.
@@ -984,6 +989,25 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "number[]"))]
         fixtures: Fixtures,
         panel: Panel,
+    },
+    /// Make the fixture type `name` with `channels`, for this show. Refused with `InvalidName` when another
+    /// type has the name, also in other letters.
+    MakeType {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        #[cfg_attr(feature = "ts", ts(type = "MadeChannel[]"))]
+        channels: MadeChannels,
+    },
+    /// Give the type `id` that the operator made another name or other channels. Each fixture of the type
+    /// follows, as with `ChangeType`. Refused as `MakeType` and `ChangeType` are.
+    EditType {
+        id: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "string", optional))]
+        name: Option<Text>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "MadeChannel[]", optional))]
+        channels: Option<MadeChannels>,
     },
     /// Remove fixtures. The held values of their lights go.
     Unpatch {
@@ -1766,6 +1790,8 @@ impl Command {
             | Self::CopyFixtures { .. }
             | Self::ChangeType { .. }
             | Self::ChangePanel { .. }
+            | Self::MakeType { .. }
+            | Self::EditType { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
             | Self::SetNumbers { .. }

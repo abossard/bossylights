@@ -39,6 +39,10 @@ pub struct Body {
     pub columns: Option<u16>,
     /// What the file does not say, so the desk assumes it.
     pub estimates: Vec<Estimate>,
+    /// How far it pans and tilts, in degrees: the head looks to the middle at 0 degrees.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub(crate) travel: (u16, u16),
 }
 
 impl Body {
@@ -402,6 +406,7 @@ impl Lamps {
             heads: u16::try_from(self.heads.len()).unwrap_or(u16::MAX),
             columns: self.columns,
             estimates: self.estimates.clone(),
+            travel: self.travel,
         }
     }
 

@@ -195,7 +195,9 @@ fn opener(cable: Cable, does: Does, before: impl Fn() + Clone + Send + 'static) 
             OutputKind::DmxUsbPro { .. } => {
                 Box::new(DmxUsbPro::open(finder(cable.clone(), before.clone()))?)
             }
-            OutputKind::Ddp { .. } => Box::new(AtOnce(cable.clone())),
+            OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => {
+                Box::new(AtOnce(cable.clone()))
+            }
         };
         Ok(Box::new(Told {
             device,

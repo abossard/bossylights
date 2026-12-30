@@ -120,7 +120,7 @@ pub fn take() -> io::Result<Slot> {
 mod product;
 #[path = "../../../outputs/src/udp.rs"]
 mod udp;
-use product::ddp;
+use product::{ddp, network};
 pub use product::{
     Device, Limits, Reading, after_handoff, dmx_usb_pro, exclusive, limits, open, same_destination,
 };

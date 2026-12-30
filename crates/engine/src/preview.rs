@@ -446,8 +446,18 @@ impl Previewer {
     /// A topic that had no light yet and is not in the show has none: an edit can be accepted before the
     /// stage has it.
     fn renews(&mut self, id: u64, newest: &Arc<Stage>, known: &mut Known) -> Option<bool> {
-        let (stack, _) = known.topic.light.first();
-        let saved = |stage: &Stage| stage.show.plan(stack).ok().as_ref().map(Arc::as_ptr);
+        let of = &known.topic.light;
+        // a cue changes with the plan of its cue stack, and values with each change of the show and the patch
+        let saved = |stage: &Stage| match of.first() {
+            Some((stack, _)) => {
+                let plan = stage.show.plan(stack).ok();
+                (plan.map(|plan| Arc::as_ptr(&plan).cast::<()>()), None)
+            }
+            None => (
+                Some(Arc::as_ptr(stage.show.things()).cast()),
+                Some(Arc::as_ptr(&stage.patch)),
+            ),
+        };
         let bpm = |stage: &Stage| stage.state.clock().reading().bpm;
         let stage = match &known.from {
             Some(from) if saved(from) == saved(newest) => {
@@ -466,7 +476,7 @@ impl Previewer {
                 }
             }
             _ => {
-                known.alone = (newest.show.plan_alone(known.topic.light, &newest.patch)).ok();
+                known.alone = (newest.show.plan_alone(of, &newest.patch)).ok();
                 Arc::clone(newest)
             }
         };

@@ -4,7 +4,7 @@ mod common;
 
 use common::{fixture, these};
 use engine_core::{
-    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, PatchCommand, Property, Refusal,
+    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, Naming, PatchCommand, Property, Refusal,
     Rgb, Target, Text, Universes, Value,
 };
 use fixture_library::Fixture;
@@ -162,7 +162,53 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         address: 101,
     };
     let two = NonZeroU16::new(2).unwrap();
-    let cases: [Case; 33] = [
+    let wash = |address, naming| PatchCommand::PatchMany {
+        name: text("Wash"),
+        maker: text("Generic"),
+        model: text("Generic RGB"),
+        mode: text("RGB"),
+        at: ChannelNumbers {
+            universe: 2,
+            address,
+        },
+        quantity: NonZeroU16::MIN,
+        into: None,
+        number: None,
+        naming,
+    };
+    let cases: [Case; 38] = [
+        // 2 fixtures of one type that get one name one after the other are a group too
+        (
+            with(&[]),
+            wash(101, Naming::Group),
+            Ok(&["patched 5", "fields"]),
+            &[],
+        ),
+        (
+            with(&[wash(101, Naming::Group)]),
+            wash(104, Naming::Group),
+            Ok(&["patched 6", "fields"]),
+            &["Wash: F5 F6"],
+        ),
+        (
+            with(&[wash(101, Naming::Group)]),
+            wash(104, Naming::Number),
+            Ok(&["patched 6", "fields"]),
+            &[],
+        ),
+        // not the one that is in another group
+        (
+            with(&[wash(101, Naming::Group), set("front", &[f(5), f(1)])]),
+            wash(104, Naming::Group),
+            Ok(&["patched 6", "fields"]),
+            &["front: F5 F1", "Wash: F6"],
+        ),
+        (
+            with(&[wash(101, Naming::Group), set("front", &[f(5)])]),
+            wash(104, Naming::Group),
+            Ok(&["patched 6", "fields"]),
+            &["front: F5 F6"],
+        ),
         // fixtures go into a group after its members, and out of it: each other member stays
         (
             with(&[front.clone(), set("one", &[f(3)])]),
@@ -218,6 +264,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
                 quantity: two,
                 into: None,
                 number: None,
+                naming: Naming::Group,
             },
             Ok(&["patched 5", "fields"]),
             &["Wash: F5 F6"],

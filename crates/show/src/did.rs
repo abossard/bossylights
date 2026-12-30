@@ -43,6 +43,8 @@ pub enum Act {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Part {
     Fixture,
+    /// A fixture type that the operator made.
+    Type,
     Group,
     Palette,
     Fx,

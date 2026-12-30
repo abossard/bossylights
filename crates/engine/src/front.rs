@@ -830,7 +830,7 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
     };
     let mut dark = vec![0; limits.length(universes.clone())].into_boxed_slice();
     for channel in patch.prepare().configured() {
-        if let Some(at) = universes.place_of(patch.ends(), channel.at as usize)
+        if let Some(at) = universes.place_of(limits.ends(patch.ends()), channel.at as usize)
             && let Some(byte) = dark.get_mut(at)
         {
             *byte = channel.rest_in_blackout();
@@ -961,11 +961,9 @@ impl Base {
                         (PatchCommand::CopyFixtures { .. }, _) => {
                             self.show.with_copies(copies_in(&effects), &self.patch, new)
                         }
-                        (
-                            PatchCommand::ChangeType { fixtures, .. }
-                            | PatchCommand::ChangePanel { fixtures, .. },
-                            _,
-                        ) => self.show.retyped(&fixtures, &self.patch, new),
+                        _ if let Some(fixtures) = self.patch.retypes(&command) => {
+                            self.show.retyped(&fixtures, &self.patch, new)
+                        }
                         (_, Some(change)) => self.show.after(change, &self.patch, new),
                         _ if gone.is_empty() => self.show.rebind(new),
                         _ => self.show.without_lights(&gone, new),
@@ -1635,6 +1633,8 @@ impl Base {
             | Command::Unpatch { .. }
             | Command::Rename { .. }
             | Command::SetNumbers { .. }
+            | Command::MakeType { .. }
+            | Command::EditType { .. }
             | Command::SetOption { .. }
             | Command::SetIntensity { .. }
             | Command::SetColour { .. }
@@ -4150,7 +4150,7 @@ impl Sender {
                 Some(&released),
                 None,
             )?;
-            self.started((stack, u8::MAX, cues), Some(Duration::ZERO));
+            self.started_with(stack, at, Some(Duration::ZERO));
             Begun::Started { play }
         };
         self.did_record(&released);
@@ -4165,9 +4165,10 @@ impl Sender {
             let (plan, cues) = (self.show.plan(stack)?, first_row(at));
             let of = (Source::Stack(stack), priority, cues);
             let play = self.start_at(of, (When::Now, false, u8::MAX), plan, None, None, None)?;
-            self.started((stack, u8::MAX, cues), None);
+            self.started_with(stack, at, None);
             return Ok(Begun::Started { play });
         };
+        self.room_to_take(1, &Deed::GoTo { stack, cue })?;
         let goes = EngineCommand::GoTo {
             play,
             cue: at,
@@ -4178,23 +4179,32 @@ impl Sender {
         Ok(Begun::Queued)
     }
 
-    /// `play` shows the cue at the place `at` of its cue stack from the last command on. The take gets the
-    /// presses on Go that lead there: a chase has none.
+    /// The cue stack `stack` started with the cue at the place `at`, as [`Self::started`].
+    fn started_with(&mut self, stack: u16, at: u16, full: Option<Duration>) {
+        self.started((stack, u8::MAX, [0; LEVELS]), full);
+        if let Some(deed) = self.goes_to(stack, at) {
+            // the start took the cue stack from the take
+            self.note(What::Did(deed));
+        }
+    }
+
+    /// Go to the cue at the place `at` of the cue stack `stack`, as a take keeps it.
+    fn goes_to(&self, stack: u16, at: u16) -> Option<Deed> {
+        let (cue, _) = self.show.things().cues(stack).nth(at.into())?;
+        Some(Deed::GoTo { stack, cue })
+    }
+
+    /// `play` shows the cue at the place `at` of its cue stack from the last command on.
     fn went_to(&mut self, play: PlayId, at: u16) {
         let sent = self.commands.sent();
         let Some(Some(live)) = self.plays.get_mut(play.slot()) else {
             return;
         };
-        let [before, ..] = std::mem::replace(&mut live.rows, first_row(at));
+        live.rows = first_row(at);
         (live.rows_sent, live.pressed) = (sent, sent);
-        if let Some(stack) = live.source.stack()
-            && let Some(cues) = live.current.plan.go_cues(stack).filter(|cues| *cues > 0)
-        {
-            let presses = (u32::from(at) + u32::from(cues) - u32::from(before) % u32::from(cues))
-                % u32::from(cues);
-            for _ in 0..presses {
-                self.did(What::Did(Deed::Go { stack, row: 0 }));
-            }
+        let stack = live.source.stack();
+        if let Some(deed) = stack.and_then(|stack| self.goes_to(stack, at)) {
+            self.did(What::Did(deed));
         }
     }
 

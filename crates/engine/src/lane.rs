@@ -77,6 +77,7 @@ const LEAD: Duration = Duration::from_millis(3);
 #[derive(Clone, Debug)]
 pub struct Route {
     universes: UniverseSet,
+    limits: Limits,
     length: usize,
 }
 
@@ -84,6 +85,7 @@ impl Route {
     pub fn new(universes: UniverseSet, limits: Limits) -> Self {
         Self {
             universes: universes.clone(),
+            limits,
             length: limits.length(universes),
         }
     }
@@ -733,6 +735,7 @@ impl Devices {
 /// The tick keeps the last accepted lane and its boxes throughout a pending restart.
 pub(crate) struct Lane {
     universes: UniverseSet,
+    limits: Limits,
     frames: rtrb::Producer<Frame>,
     back: rtrb::Consumer<Frame>,
     spare: [Option<Frame>; BOXES],
@@ -867,6 +870,7 @@ impl Lane {
         Ok((
             Self {
                 universes: route.universes,
+                limits: route.limits,
                 frames,
                 back,
                 spare,
@@ -938,7 +942,12 @@ impl Lane {
                     *to = *level;
                 }
             }
-            None => gather(frame, &self.universes, ends, &mut free.bytes),
+            None => gather(
+                frame,
+                &self.universes,
+                self.limits.ends(ends),
+                &mut free.bytes,
+            ),
         }
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)

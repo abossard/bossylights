@@ -106,6 +106,10 @@ test("the dock of the new window: Blackout, the Grand Master and Release change 
     await page.mouse.click(x, y);
     await expectOutput(FULL, `${why}: a press on the Grand Master`);
     await dragMasterToHalf(`${why}: the Grand Master at 50%`);
+    await page.keyboard.press("Meta+z");
+    await expectOutput(FULL, `${why}: 1 Undo takes the drag of the Grand Master back`);
+    await page.keyboard.press("Meta+Shift+z");
+    await expectOutput(HALF, `${why}: Redo of the Grand Master`);
 
     await pressBlackoutTwice(() => blackout.click(), HALF, `${why}, with the mouse`);
     await pressBlackoutTwice(() => page.keyboard.press("Meta+b"), HALF, `${why}, with Command B`);

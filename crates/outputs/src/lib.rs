@@ -19,13 +19,16 @@
     clippy::indexing_slicing
 )]
 
+mod art_net;
 pub mod ddp;
 pub mod dmx_usb_pro;
 pub mod network;
 mod udp;
 
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::{Adapter, Color, Outcome, OutputKind, Rate, Refusal, Serial, UniverseSet};
+use engine_core::{
+    Adapter, ArtNetUniverse, Color, Ends, Outcome, OutputKind, Rate, Refusal, Serial, UniverseSet,
+};
 
 use std::io;
 use std::num::NonZeroU16;
@@ -84,6 +87,9 @@ pub fn open(kind: OutputKind) -> io::Result<Box<dyn Device>> {
         OutputKind::Ddp { address, color } => {
             Ok(Box::new(ddp::Ddp::open(address, color)?) as Box<dyn Device>)
         }
+        OutputKind::ArtNet { address, first } => {
+            Ok(Box::new(art_net::ArtNet::open(address, first)?) as Box<dyn Device>)
+        }
         OutputKind::DmxUsbPro { adapter } => {
             let find = dmx_usb_pro::find(adapter);
             Ok(Box::new(dmx_usb_pro::DmxUsbPro::open(find)?) as Box<dyn Device>)
@@ -96,7 +102,7 @@ pub fn open(kind: OutputKind) -> io::Result<Box<dyn Device>> {
 #[cfg(debug_assertions)]
 pub fn open_virtual(kind: OutputKind) -> io::Result<Box<dyn Device>> {
     match kind {
-        OutputKind::Ddp { .. } => open(kind),
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => open(kind),
         OutputKind::DmxUsbPro { adapter } => {
             let find = dmx_usb_pro::find(adapter);
             Ok(Box::new(dmx_usb_pro::DmxUsbPro::open_virtual(find)?) as Box<dyn Device>)
@@ -108,14 +114,15 @@ pub fn open_virtual(kind: OutputKind) -> io::Result<Box<dyn Device>> {
 pub const fn exclusive(kind: OutputKind) -> bool {
     match kind {
         OutputKind::DmxUsbPro { .. } => true,
-        OutputKind::Ddp { .. } => false,
+        OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => false,
     }
 }
 
 /// Frames for the same receiver need an ordered handoff, even on a change of pixel format.
 pub fn same_destination(left: OutputKind, right: OutputKind) -> bool {
     match (left, right) {
-        (OutputKind::Ddp { address: a, .. }, OutputKind::Ddp { address: b, .. }) => a == b,
+        (OutputKind::Ddp { address: a, .. }, OutputKind::Ddp { address: b, .. })
+        | (OutputKind::ArtNet { address: a, .. }, OutputKind::ArtNet { address: b, .. }) => a == b,
         _ => left == right,
     }
 }
@@ -131,13 +138,17 @@ pub struct Limits {
     /// The fastest rate it sends at (theory.md, idea 1: a USB DMX adapter only lower
     /// than its default).
     pub rate: Rate,
+    /// The universes make 1 stream, and the pixels in it follow each other with no gap. Else each
+    /// universe goes out in full.
+    pub joined: bool,
 }
 
 /// What each kind can send: a DMX USB Pro one universe of every channel, DDP every
-/// universe an engine has, in whole pixels.
-pub const fn limits(kind: OutputKind) -> Limits {
+/// universe an engine has, in whole pixels, Art-Net each one up to its last universe.
+pub fn limits(kind: OutputKind) -> Limits {
     match kind {
         OutputKind::Ddp { color, .. } => Limits::ddp(color),
+        OutputKind::ArtNet { first, .. } => Limits::art_net(first),
         OutputKind::DmxUsbPro { .. } => Limits::USB,
     }
 }
@@ -176,9 +187,11 @@ pub fn after_handoff(
     };
     match kind {
         Some(OutputKind::DmxUsbPro { .. }) => dmx_usb_pro::after_handoff(patched, read),
-        // DDP has no timing; the frame's other packets, the network, the controller and its
+        // A network has no timing; the frame's other packets, the network, the controller and its
         // strips are the user's.
-        Some(OutputKind::Ddp { .. }) => not_known("NetworkAndController"),
+        Some(OutputKind::Ddp { .. } | OutputKind::ArtNet { .. }) => {
+            not_known("NetworkAndController")
+        }
         None => not_known("Device"),
     }
 }
@@ -198,6 +211,7 @@ impl Limits {
         universes: 1,
         whole: NonZeroU16::MIN,
         rate: Rate::FortyFour,
+        joined: false,
     };
 
     const fn ddp(color: Color) -> Self {
@@ -207,11 +221,26 @@ impl Limits {
         }
     }
 
+    fn art_net(first: ArtNetUniverse) -> Self {
+        let free = ArtNetUniverse::LAST - first.get() + 1;
+        Self {
+            universes: engine_core::MAX_UNIVERSES.min(free),
+            joined: false,
+            ..Self::RAW
+        }
+    }
+
+    /// How many channels of each universe go out, for a patch with the ends `patch`.
+    pub const fn ends(self, patch: &Ends) -> &Ends {
+        if self.joined { patch } else { Ends::FULL }
+    }
+
     /// A device brought through the engine's attach door takes every byte.
     pub const RAW: Self = Self {
         universes: engine_core::MAX_UNIVERSES,
         whole: NonZeroU16::MIN,
         rate: Rate::Sixty,
+        joined: true,
     };
 
     /// How many bytes a frame of `universes` has: whole units. With no universe a frame has the

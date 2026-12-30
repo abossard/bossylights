@@ -43,7 +43,7 @@ impl Adapters {
                 .map_or(kind, |serial| OutputKind::DmxUsbPro {
                     adapter: Adapter::Serial(*serial),
                 }),
-            OutputKind::DmxUsbPro { .. } | OutputKind::Ddp { .. } => kind,
+            OutputKind::DmxUsbPro { .. } | OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => kind,
         }
     }
 
@@ -57,7 +57,7 @@ impl Adapters {
             OutputKind::DmxUsbPro {
                 adapter: Adapter::Serial(serial),
             } => number(serial).map_or(kind, |adapter| OutputKind::DmxUsbPro { adapter }),
-            OutputKind::DmxUsbPro { .. } | OutputKind::Ddp { .. } => kind,
+            OutputKind::DmxUsbPro { .. } | OutputKind::Ddp { .. } | OutputKind::ArtNet { .. } => kind,
         }
     }
 }

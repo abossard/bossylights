@@ -13,8 +13,13 @@ pub struct OutputDevice {
     pub adapter: Option<u8>,
     /// The name that the device gives itself. Empty when it gives none.
     pub name: String,
+    /// The maker that the device gives itself. Empty when it gives none.
+    pub maker: String,
     /// The number of its LEDs, when it says it.
     pub leds: Option<u32>,
+    /// Its LEDs from the first one to the last one that a fixture uses. Only of a device on the network
+    /// with an output.
+    pub pixels: Option<u32>,
     pub state: OutputDeviceState,
     /// The output that uses it.
     pub output: Option<OutputNumber>,
@@ -26,6 +31,7 @@ pub struct OutputDevice {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum OutputDeviceKind {
     Ddp,
+    ArtNet,
     DmxUsbPro,
 }
 

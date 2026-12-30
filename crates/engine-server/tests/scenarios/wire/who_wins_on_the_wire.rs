@@ -2575,6 +2575,11 @@ async fn play_rows(socket: &mut Socket) -> Value {
     picture(socket).await["state"]["plays"][0]["rows"].take()
 }
 
+/// The cue that the only play shows.
+async fn play_cue(socket: &mut Socket) -> Value {
+    picture(socket).await["state"]["plays"][0]["cue"].take()
+}
+
 /// Red waits for Go, green goes on after its Hold of 1 s, and blue waits. Go in the Hold of green gives blue
 /// at once, and Back from blue gives green for its full Hold. Then blue goes on too: with a Fade in, with
 /// another Speed, in beats and in each order. The order counts only when no cue waits for Go.
@@ -2605,6 +2610,7 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     assert_eq!(shown, "BB", "blue comes by itself and waits");
     // the picture, and the cue that takes an Update, are those of the output
     assert_eq!(play_rows(s).await, row(3, 1));
+    assert_eq!(play_cue(s).await, json!(3));
     send(s, &json!("UpdateSources")).await;
     let active = answer(s).await["UpdateSources"]["active"].take();
     assert_eq!(active, json!([{"stack": 3, "cue": 3}]));
@@ -2679,6 +2685,9 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
     accepted(s, go()).await;
     assert_eq!(colours(&wire, &[1000]).await, "R", "a chase has no Go");
     assert_eq!(play_rows(s).await, json!([]));
+    assert_eq!(play_cue(s).await, json!(1), "a chase shows red");
+    assert_eq!(colours(&wire, &[1000]).await, "G");
+    assert_eq!(play_cue(s).await, json!(2), "a chase shows green");
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

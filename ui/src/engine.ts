@@ -179,6 +179,13 @@ export function engineAddress(): Address {
   return pickEngine(location.search, (window as { __BOSSYLIGHTS_ENGINE__?: string }).__BOSSYLIGHTS_ENGINE__);
 }
 
+/** Gives each message of the MIDI controllers of the engine at `url` to `hear`, on a connection of its own. The result closes it. */
+export function hearControllers(url: URL, hear: (text: string) => void): () => void {
+  const socket = new WebSocket(new URL("/controller?leds", url));
+  socket.onmessage = ({ data }) => hear(String(data));
+  return () => socket.close();
+}
+
 /** Whether the operator can see the page. */
 export function createForeground(): Accessor<boolean> {
   const [foreground, setForeground] = createSignal(!document.hidden);

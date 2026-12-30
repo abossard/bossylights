@@ -69,7 +69,7 @@ function commandOf(edit: Edit, now: Now): Command {
   return DEEDS[name](of, now);
 }
 const patchPanel = (panel: Panel, { name, quantity, group, number }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }), ...(number && { number }) } });
-const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group, number }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }), ...(number && { number }) } });
+const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group, number, naming }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }), ...(number && { number }), ...(naming && { naming }) } });
 const patchOf = (fixtures: NewFixtures, at: ChannelNumbers) => { const { of } = fixtures; return "panel" in of ? patchPanel(of.panel, fixtures, at) : patchType(of, fixtures, at); };
 const unpatch = (fixtures: number[]): Command => ({ Unpatch: { fixtures } });
 
@@ -114,7 +114,7 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     const { fixture, fixtures: news = [fixture] } = reply.Patched;
     made.push(...news);
     for (const name of fixtures.into) { const { fixtures: ids, edits } = into.get(name) ?? { fixtures: [], edits: [] }; into.set(name, { fixtures: [...ids, ...news], edits: [...edits, edit] }); }
-    if (fixtures.isNameless) nameless.set(fixtures.name, [...(nameless.get(fixtures.name) ?? []), ...news]);
+    if (fixtures.naming === "Number") nameless.set(fixtures.name, [...(nameless.get(fixtures.name) ?? []), ...news]);
   };
   const copy = async ({ fixtures, quantity, at }: Deeds["Copy"], edit: number) => {
     const reply = await send({ CopyFixtures: { fixtures: idsOf(fixtures), at, quantity } }, edit);
@@ -151,7 +151,8 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     const why = commandError(await send({ AddToGroup: { group: name, fixtures } }), "patch", { picture: engine.picture() });
     if (why !== undefined) for (const edit of from) groupWhys[edit] = why;
   }
-  for (const [name, fixtures] of nameless) if (fixtures.length > 1) await send({ Rename: { fixtures, name } });
+  // The first of several has the number 1.
+  for (const [name, [first, ...others]] of nameless) if (first !== undefined && others.length > 0 && now().patch.find(({ fixture }) => fixture === first)?.name === name) await send({ Rename: { fixtures: [first], name: `${name} 1` } });
   const whys = edits.map((_, at) => (refused.has(at) ? commandError(refused.get(at), "patch", { picture: engine.picture() }) : undefined));
   return { why: [...whys, ...groupWhys].find((why) => why !== undefined), whys, groupWhys, made: [...made.map((id): Ref => ({ kind: "Fixture", id })), ...groups], cues };
 }

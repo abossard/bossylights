@@ -389,6 +389,7 @@ impl Project {
                         quantity,
                         into,
                         number,
+                        naming,
                     } => ProjectEffect::Patch(PatchCommand::PatchMany {
                         name: name.given(Refusal::InvalidName)?,
                         maker,
@@ -400,6 +401,7 @@ impl Project {
                             .map(|into| into.given(Refusal::InvalidName))
                             .transpose()?,
                         number,
+                        naming,
                     }),
                     Command::PatchStrip {
                         name,
@@ -460,6 +462,20 @@ impl Project {
                     }),
                     Command::ChangePanel { fixtures, panel } => {
                         ProjectEffect::Patch(PatchCommand::ChangePanel { fixtures, panel })
+                    }
+                    Command::MakeType { name, channels } => {
+                        ProjectEffect::Patch(PatchCommand::MakeType {
+                            name: name.given(Refusal::InvalidName)?,
+                            channels,
+                        })
+                    }
+                    Command::EditType { id, name, channels } => {
+                        let name = name.map(|name| name.given(Refusal::InvalidName));
+                        ProjectEffect::Patch(PatchCommand::EditType {
+                            id,
+                            name: name.transpose()?,
+                            channels,
+                        })
                     }
                     Command::Unpatch { fixtures } => {
                         ProjectEffect::Patch(PatchCommand::Unpatch { fixtures })

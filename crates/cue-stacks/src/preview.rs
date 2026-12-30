@@ -1,14 +1,17 @@
 //! What a client watches, and the light that it gets before the press. Only data, and the plan that
 //! shows a cue alone: [`crate::light::light`] calculates the light.
 
+use crate::compile::StackSource;
 use crate::{Plan, Show};
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
-use engine_core::{FxFault, LEVELS, Refusal};
+use core::time::Duration;
+use engine_core::{Cue, FxFault, LEVELS, Refusal, StackTiming};
 use rig::Patch;
 use rig::stage::Light;
 use serde::{Deserialize, Serialize};
-use show::Next;
+use show::{Next, Stack, Values};
 
 /// A light that a client watches. The client selects `id`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -23,7 +26,7 @@ pub struct Topic {
 }
 
 /// What gives the light of a topic: nothing else plays, and the masters are full.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Of {
@@ -31,14 +34,17 @@ pub enum Of {
     Cue { stack: u16, cue: u16 },
     /// A press on the button of the cue stack `stack`.
     Stack { stack: u16 },
+    /// These values, which are in no cue.
+    Values(Values),
 }
 
 impl Of {
-    /// The cue stack, and the cue that shows first, counted from 1.
-    pub const fn first(self) -> (u16, u16) {
+    /// The cue stack, and the cue that shows first, counted from 1. `None` for values.
+    pub const fn first(&self) -> Option<(u16, u16)> {
         match self {
-            Self::Cue { stack, cue } => (stack, cue),
-            Self::Stack { stack } => (stack, 1),
+            Self::Cue { stack, cue } => Some((*stack, *cue)),
+            Self::Stack { stack } => Some((*stack, 1)),
+            Self::Values(_) => None,
         }
     }
 }
@@ -105,9 +111,18 @@ pub enum ScriptShows {
 }
 
 impl Show {
-    /// Refused with `NoSuchCue` when the show does not have the cue of `of`.
-    pub fn has(&self, of: Of) -> Result<(), Refusal> {
-        let (stack, cue) = of.first();
+    /// Refused with `NoSuchCue` when the show does not have the cue of `of`, and with `NotInShow` when `patch`
+    /// does not have a place of its values.
+    pub fn has(&self, of: &Of, patch: &Patch) -> Result<(), Refusal> {
+        let (stack, cue) = match of {
+            Of::Values(Values { rows, fx }) => {
+                let places = rows.iter().map(|row| &row.on);
+                let mut places = places.chain(fx.iter().map(|row| &row.on));
+                return places.try_for_each(|on| rig::choices::check(on, patch));
+            }
+            Of::Cue { stack, cue } => (*stack, *cue),
+            Of::Stack { stack } => (*stack, 1),
+        };
         let cues = self.things.cues(stack).count();
         if (1..=cues).contains(&cue.into()) {
             Ok(())
@@ -118,9 +133,17 @@ impl Show {
 
     /// The plan that shows `of` and nothing else, and the cue of each row of Go and Back, counted
     /// from 0. A cue that goes on after its Hold gets a plan of its own, in which it stays.
-    pub fn plan_alone(&self, of: Of, patch: &Patch) -> Result<(Arc<Plan>, [u16; LEVELS]), Refusal> {
-        self.has(of)?;
-        let (stack, cue) = of.first();
+    pub fn plan_alone(
+        &self,
+        of: &Of,
+        patch: &Patch,
+    ) -> Result<(Arc<Plan>, [u16; LEVELS]), Refusal> {
+        self.has(of, patch)?;
+        let (stack, cue) = match of {
+            Of::Values(values) => return Ok((self.plan_of(values, patch)?, [0; LEVELS])),
+            Of::Cue { stack, cue } => (*stack, *cue),
+            Of::Stack { stack } => (*stack, 1),
+        };
         let mut cues = [0; LEVELS];
         let [first, ..] = &mut cues;
         *first = cue - 1;
@@ -134,5 +157,25 @@ impl Show {
             Arc::new(plan.with_cue_timing())
         };
         Ok((plan, cues))
+    }
+
+    /// The plan of a cue with `values` that waits for Go.
+    fn plan_of(&self, values: &Values, patch: &Patch) -> Result<Arc<Plan>, Refusal> {
+        let light = rig::lower(values, patch).cue(patch)?;
+        let cue = show::Cue {
+            next: Next::Go,
+            values: values.clone(),
+            ..show::Cue::of(0, &Cue::default())
+        };
+        let stack = Stack::default();
+        let source = |_| {
+            Ok(StackSource {
+                cues: vec![(0, &cue, &light)],
+                fx: self.fx_of([&cue]),
+                timing: StackTiming::Cue,
+                ..StackSource::of(&stack)
+            })
+        };
+        Plan::cues(0, Duration::ZERO, &source, patch).map(Arc::new)
     }
 }

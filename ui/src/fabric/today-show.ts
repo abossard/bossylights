@@ -173,7 +173,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   const here = createMemo(() => cells().filter((cell) => cell.page === number()));
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
-  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, rows }) => ({ id: stack, waits, cue: rows[0]?.cue })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue }) => ({ id: stack, waits, cue: cue ?? undefined })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const runsOf = (id: number) => running().find((each) => each.id === id);
   const levels = createLevels(engine, desk);
 

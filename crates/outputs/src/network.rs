@@ -1,7 +1,7 @@
 //! The devices on the network that can show pixels. [`Search::look`] finds them in 3 ways, because no
 //! single one finds all of them:
 //!
-//! | Who | How it is found | Its name |
+//! | Who | How it is found | Its name and its maker |
 //! |---|---|---|
 //! | WLED | it announces `_wled._tcp`, and it does not answer the status query of DDP | from its page `/json/info` |
 //! | another DDP device | it answers the status query ([`crate::ddp`]) | from its answer |
@@ -33,16 +33,17 @@ const MISSES: u8 = 2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub address: SocketAddrV4,
-    /// Empty when it does not say its name.
-    pub name: String,
-    pub leds: Option<u32>,
+    pub facts: Facts,
 }
 
 /// What a device says about itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Facts {
-    name: String,
-    leds: Option<u32>,
+pub struct Facts {
+    /// Empty when it does not say its name.
+    pub name: String,
+    /// Empty when it does not say its maker.
+    pub maker: String,
+    pub leds: Option<u32>,
 }
 
 #[derive(Default)]
@@ -76,30 +77,23 @@ impl Search {
                 .collect();
             for (at, asked) in asked {
                 if let Ok(Some(facts)) = asked.join() {
-                    answers.insert(at, facts.into());
+                    answers.insert(at, facts);
                 }
             }
         });
         for (_, misses) in self.known.values_mut() {
             *misses += 1;
         }
-        for (at, (name, leds)) in answers {
-            self.known.insert(at, (Facts { name, leds }, 0));
+        for (at, facts) in answers {
+            self.known.insert(at, (facts, 0));
         }
         self.known.retain(|_, (_, misses)| *misses < MISSES);
         (self.known.iter())
             .map(|(address, (facts, _))| Found {
                 address: *address,
-                name: facts.name.clone(),
-                leds: facts.leds,
+                facts: facts.clone(),
             })
             .collect()
-    }
-}
-
-impl From<Facts> for (String, Option<u32>) {
-    fn from(Facts { name, leds }: Facts) -> Self {
-        (name, leds)
     }
 }
 
@@ -121,6 +115,7 @@ fn reached(at: SocketAddrV4, page: u16, name: String, known: Option<&Facts>) -> 
         let leds = page.pointer("/leds/count").and_then(Value::as_u64);
         Facts {
             name: (page.get("name").and_then(Value::as_str)).map_or(name, str::to_owned),
+            maker: ddp::text(&page, "brand"),
             leds: leds.and_then(|leds| u32::try_from(leds).ok()),
         }
     }))
@@ -260,4 +255,39 @@ fn unescaped(name: &str) -> String {
     }
     bytes.extend(rest.bytes());
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    /// The page of a WLED by hand, from <https://kno.wled.ge/interfaces/json-api/>: 320 LEDs.
+    #[test]
+    fn a_wled_says_its_name_its_maker_and_its_leds() {
+        let page =
+            r#"{"ver":"0.15.0","leds":{"count":320,"rgbw":true},"name":"Wall","brand":"WLED"}"#;
+        let facts = |name: &str, maker: &str, leds| Facts {
+            name: name.to_owned(),
+            maker: maker.to_owned(),
+            leds,
+        };
+        for (page, expected) in [
+            (page, facts("Wall", "WLED", Some(320))),
+            ("{}", facts("Announced", "", None)),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            thread::scope(|scope| {
+                scope.spawn(|| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let _ = stream.read(&mut [0; 256]).unwrap();
+                    write!(stream, "HTTP/1.0 200 OK\r\n\r\n{page}").unwrap();
+                });
+                let at = "127.0.0.1:4048".parse().unwrap();
+                let said = reached(at, port, "Announced".to_owned(), None);
+                assert_eq!(said, Some(expected));
+            });
+        }
+    }
 }

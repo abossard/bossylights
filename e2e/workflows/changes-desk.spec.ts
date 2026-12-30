@@ -1,8 +1,9 @@
+import { copyFileSync, readFileSync } from "node:fs";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { expectWhole, middleOf, openDesk, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
-import { expect, test } from "../engine";
-import { afterEngine } from "../settled";
+import { expect, GARAGE, test } from "../engine";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 const FULL = 65535;
@@ -15,7 +16,10 @@ const uvAt = (address: number, level = 255): Lit => ({ "1/21": 5, ...(level > 0 
 // - the region has the list "Changes to accept". Each item has a table with Was and Now, and the buttons "Accept NAME" and "Reject NAME";
 // - Fixture details has the region "Changes to accept" with the same table and the same buttons for the selected fixtures;
 // - in the DMX map, the title of the block says the address of before.
-test("a new address waits in the list of changes: Reject gives the DMX values at the old address and keeps the new name, Undo brings the change back, and Accept ends the wait with no change of the light", async ({ page, engine: ENGINE, network }) => {
+test("a new address waits in the list of changes: Reject gives the DMX values at the old address and keeps the new name, Undo brings the change back, it still waits after a restart of the engine, and Accept ends the wait with no change of the light", async ({ page, reopen, network }, testInfo) => {
+  const file = testInfo.outputPath("changes.bossylights");
+  copyFileSync(GARAGE, file);
+  let { engine: ENGINE } = await reopen(file);
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
@@ -60,6 +64,25 @@ test("a new address waits in the list of changes: Reject gives the DMX values at
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput(uvAt(100), "Undo of Reject");
   await expect(waiting).toBeVisible();
+
+  // A new engine opens the show file. The change still waits there, and Reject still knows the old address.
+  const copy = testInfo.outputPath("changes-again.bossylights");
+  await afterFile(file, () => JSON.parse(readFileSync(file, "utf8")).waiting?.length).toBe(1);
+  copyFileSync(file, copy);
+  ({ engine: ENGINE } = await reopen(copy));
+  expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
+  await openDesk(page, ENGINE, "Patch");
+  await expectOutput(uvAt(100), "the new address after the restart");
+  await waiting.click();
+  await expect(list.getByRole("row", { name: "Address 1/27 1/100" })).toBeVisible();
+  await list.getByRole("button", { name: "Reject Black light", exact: true }).click();
+  await expectOutput(uvAt(27), "Reject after the restart: the old address");
+  await expect(waiting).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectOutput(uvAt(100), "Undo of Reject after the restart");
+  const now = await spotOf(page, 1, 100);
+  await page.mouse.click(now.x, now.y);
   await inDetails.getByRole("button", { name: "Accept Black light", exact: true }).click();
   await expect(waiting).toHaveCount(0);
   await expect(inDetails).toHaveCount(0);

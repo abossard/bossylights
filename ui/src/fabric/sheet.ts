@@ -70,7 +70,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   const name = `${cell("Maker")} ${cell("Type")}`.trim();
   const number = Number(cell("Number"));
   const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
-    ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, isNameless: cell("Name") === "", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
+    ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, naming: cell("Name") === "" ? "Number" : "Keep", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
   if (isText(cell("Type"), PANEL)) {
     const panel: Panel | undefined = panelIn(cell("Mode"));
     return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "The mode of a pixel panel must have the form 80 x 4 RGBW" };

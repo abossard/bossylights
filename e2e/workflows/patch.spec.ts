@@ -1713,6 +1713,7 @@ test.describe(() => {
       await importTable(["Address,Type,Mode", "2/1,Analogue Dimmer 6Ch,1Ch Group Mode", "2/2,Analogue Dimmer 6Ch,1Ch Group Mode"]);
       await expect(line).toContainText("Imported 2 of 2 fixtures");
       await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1", "Analogue Dimmer 6Ch 1, 2/1, 1", "Analogue Dimmer 6Ch 2, 2/2, 1"], "fixtures with no name");
+      expect((await query(ENGINE)).groups.map(({ name }) => name), "a table with no names makes no group").toEqual([]);
       await key("Backspace");
       await expect(rowOf("P 1")).toHaveCount(0);
       await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1"], "the fixtures with no name are removed");

@@ -1,10 +1,10 @@
-//! A DDP output sends to a socket on this machine; every byte that arrives is checked.
+//! A DDP and an Art-Net output send to a socket on this machine; every byte that arrives is checked.
 
 #![deny(warnings)]
 
 mod test_waits;
 
-use engine_core::{Color, Outcome, OutputKind};
+use engine_core::{ArtNetUniverse, Color, Outcome, OutputKind};
 use std::net::{SocketAddr, UdpSocket};
 
 fn receiver() -> (UdpSocket, std::net::SocketAddrV4) {
@@ -60,6 +60,35 @@ fn every_byte_arrives_as_wled_expects() {
             }
         }
     }
+}
+
+/// The bytes by hand from "ArtDmx packet definition" of <https://art-net.org.uk/downloads/art-net.pdf>.
+#[test]
+fn each_universe_arrives_as_an_art_net_packet() {
+    // (first Art-Net universe, universes, SubUni and Net of each packet)
+    let cases = [
+        (0, 1, vec![(0, 0)]),
+        (0x01FF, 2, vec![(0xFF, 0x01), (0x00, 0x02)]),
+        (0x7FFF, 1, vec![(0xFF, 0x7F)]),
+    ];
+    for (first, universes, expected) in cases {
+        let (socket, address) = receiver();
+        let first = ArtNetUniverse::try_from(first).unwrap();
+        let mut device = outputs::open(OutputKind::ArtNet { address, first }).unwrap();
+        let frame = counting(universes);
+        for sequence in [1, 2] {
+            assert_eq!(device.take(&frame), Outcome::Accepted);
+            for (&(low, high), data) in expected.iter().zip(frame.chunks(512)) {
+                let mut packet = [0; 2000];
+                let size = socket.recv(&mut packet).unwrap();
+                let mut whole = b"Art-Net\0".to_vec();
+                whole.extend([0x00, 0x50, 0, 14, sequence, 0, low, high, 2, 0]);
+                whole.extend(data);
+                assert_eq!(packet[..size], whole, "{first:?}");
+            }
+        }
+    }
+    assert!(ArtNetUniverse::try_from(0x8000).is_err());
 }
 
 #[test]

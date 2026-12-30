@@ -301,6 +301,8 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     assert_eq!(attempts.recv().unwrap(), 3);
     engine.stall_reclamation(false);
 
+    // a device that did not open is left until the search for devices finds a change
+    sender.try_again();
     let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
         panic!("the shifted run needs a replacement lane");
     };

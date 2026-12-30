@@ -7,7 +7,9 @@ use engine_core::room::{
     PlaceAct, Room, RoomAxis, RoomEdit, RoomSide, RoomSize, Surface, Truss,
     TrussEdit::{self, Height, Z},
 };
-use engine_core::{ChannelNumbers, FixtureOptions, Lights, Member, Refusal, Universes};
+use engine_core::{
+    ChannelNumbers, FixtureOptions, Lights, Limits, Member, Position, Refusal, Universes,
+};
 use rig::room::Venue;
 use rig::{Patch, Placed};
 use std::collections::BTreeMap;
@@ -15,6 +17,11 @@ use std::num::NonZeroU16;
 
 /// The fixtures 1, 2, 3 .. of these files and modes, each in a universe of its own.
 fn patch(of: &[(&str, &str)]) -> Patch {
+    patch_with(of, &FixtureOptions::default())
+}
+
+/// As `patch`, and each fixture has `options`.
+fn patch_with(of: &[(&str, &str)], options: &FixtureOptions) -> Patch {
     let placed = (of.iter().zip(1..))
         .map(|(&(file, name), number)| Placed {
             fixture: NonZeroU16::new(number).unwrap(),
@@ -29,7 +36,7 @@ fn patch(of: &[(&str, &str)]) -> Patch {
             },
             wiring: Default::default(),
             first: 1 + (u32::from(number) - 1) * 64,
-            options: FixtureOptions::default(),
+            options: options.clone(),
         })
         .collect();
     Patch::new(Universes::new(32).unwrap(), Lights::MOST)
@@ -622,4 +629,215 @@ fn space_evenly_gives_the_same_distance_and_panels_are_spaced_from_edge_to_edge(
         });
         assert_eq!(is, after.map(<[Point]>::to_vec), "{case}");
     }
+}
+
+/// The words of pan and tilt come from `harness/out/stage/expected.py`: it turns the light of a head
+/// as the picture does, and searches the angles with numbers. The head pans 540 and tilts 270 degrees.
+/// With a pan limit, `expected-limits.py` searches only inside of it.
+#[test]
+fn a_head_looks_at_a_point_of_the_room() {
+    use rig::room::Aimed;
+    let limited = |min, max| {
+        let options = FixtureOptions {
+            pan: Some(Limits { min, max }),
+            ..Default::default()
+        };
+        patch_with(&[("Ayrton-Mistral.qxf", "Standard"), MOVER], &options)
+    };
+    let patch = patch(&[("Ayrton-Mistral.qxf", "Standard"), MOVER]);
+    let bar = [0, 3400, -1000];
+    let truss_down = [0, 0, 1800];
+    // (the case, the place, its angles, the point, the pan and the tilt, whether the head reaches it)
+    type Case = (&'static str, Point, Point, Point, (u16, u16), bool);
+    let cases: [Case; 9] = [
+        (
+            "from the truss to the floor in front",
+            bar,
+            truss_down,
+            [0, 0, 1000],
+            (32768, 41031),
+            true,
+        ),
+        (
+            "a person to the left",
+            [1000, 3400, -1000],
+            truss_down,
+            [-1000, 1600, 1000],
+            (38229, 48379),
+            true,
+        ),
+        (
+            "behind the truss",
+            bar,
+            truss_down,
+            [500, 0, -2500],
+            (35005, 25945),
+            true,
+        ),
+        (
+            "from the floor to the back wall",
+            [500, 0, 0],
+            [0, 0, 0],
+            [0, 2000, -3000],
+            (33916, 17513),
+            true,
+        ),
+        (
+            "from the back wall",
+            [0, 2400, -3000],
+            [900, 0, 0],
+            [1000, 0, 1000],
+            (35513, 41540),
+            true,
+        ),
+        (
+            "from the left wall",
+            [-4000, 2400, 0],
+            [900, 900, 0],
+            [1000, 0, 1000],
+            (30022, 39974),
+            true,
+        ),
+        (
+            "from the right wall",
+            [4000, 2400, 0],
+            [900, -900, 0],
+            [1000, 0, 1000],
+            (35513, 43798),
+            true,
+        ),
+        (
+            "a foot that the operator turned",
+            bar,
+            [0, 450, 1800],
+            [0, 0, 1000],
+            (38229, 41031),
+            true,
+        ),
+        (
+            "straight down",
+            bar,
+            truss_down,
+            [0, 0, -1000],
+            (32768, 32768),
+            true,
+        ),
+    ];
+    for (case, place, turn, point, (pan, tilt), reaches) in cases {
+        let turned = [RoomAxis::X, RoomAxis::Y, RoomAxis::Z]
+            .into_iter()
+            .zip(turn);
+        let venue = turned.fold(
+            at(room(vec![], &patch), 1, place, &patch),
+            |venue, (axis, angle)| {
+                (venue.placed(&members(&[1]), PlaceAct::AngleTo { axis, angle }, &patch)).unwrap()
+            },
+        );
+        let aims = venue.aims(&members(&[1]), point, None, &patch).unwrap();
+        let [
+            (
+                1,
+                Aimed {
+                    position,
+                    reaches: is,
+                },
+            ),
+        ] = aims[..]
+        else {
+            panic!("{case}: {aims:?}")
+        };
+        assert!(
+            position.pan.abs_diff(pan) <= 1 && position.tilt.abs_diff(tilt) <= 1,
+            "{case}: {position:?}"
+        );
+        assert_eq!(is, reaches, "{case}");
+    }
+    // It takes the pan that its limits let out.
+    for (min, max, pan, tilt) in [(300, 500, 56850, 39590), (0, 200, 13160, 39590)] {
+        let patch = limited(min, max);
+        let venue = room(vec![truss(1, 3400, -1000)], &patch);
+        let on = PlaceAct::On {
+            on: Surface::Truss(1),
+            at: Some(bar),
+        };
+        let venue = venue.placed(&members(&[1]), on, &patch).unwrap();
+        let [
+            (
+                1,
+                Aimed {
+                    position,
+                    reaches: true,
+                },
+            ),
+        ] = venue
+            .aims(&members(&[1]), [500, 0, -2500], None, &patch)
+            .unwrap()[..]
+        else {
+            panic!("{min} to {max}")
+        };
+        assert!(
+            position.pan.abs_diff(pan) <= 1 && position.tilt.abs_diff(tilt) <= 1,
+            "{min} to {max}: {position:?}"
+        );
+    }
+    // The second head tilts 200 degrees, so it cannot look up from the truss: it goes to the end.
+    let venue = at(
+        room(vec![truss(1, 3400, -1000)], &patch),
+        1,
+        [0, 0, 0],
+        &patch,
+    );
+    let on = PlaceAct::On {
+        on: Surface::Truss(1),
+        at: Some(bar),
+    };
+    let venue = venue.placed(&members(&[2]), on, &patch).unwrap();
+    let aims = venue
+        .aims(&members(&[2]), [0, 4000, 0], None, &patch)
+        .unwrap();
+    let end = Aimed {
+        position: Position {
+            pan: 32768,
+            tilt: 65535,
+        },
+        reaches: false,
+    };
+    assert_eq!(aims, [(2, end)]);
+}
+
+/// 3 heads on the truss, from the left: 2, 3 and 1. They look at the start, the middle and the end of
+/// a line, from its left end to its right end, also when the operator draws it from the right.
+#[test]
+fn heads_in_a_fan_look_along_a_line_and_their_beams_do_not_cross() {
+    let patch = patch(&[MOVER, MOVER, MOVER, PAR]);
+    let start = [(1, 1500), (2, -1500), (3, 0), (4, 500)];
+    let venue = (start.into_iter()).fold(room(vec![], &patch), |venue, (fixture, x)| {
+        at(venue, fixture, [x, 0, 0], &patch)
+    });
+    let all = members(&[1, 2, 3, 4]);
+    let [left, middle, right] = [[-2000, 0, 2000], [0, 800, 2000], [2000, 1600, 2000]];
+    let look = |fixture, point| {
+        (
+            fixture,
+            venue
+                .aims(&members(&[fixture]), point, None, &patch)
+                .unwrap()[0]
+                .1,
+        )
+    };
+    let expected = vec![look(1, right), look(2, left), look(3, middle)];
+    for (from, to) in [(left, right), (right, left)] {
+        assert_eq!(
+            venue.aims(&all, from, Some(to), &patch).unwrap(),
+            expected,
+            "{from:?} to {to:?}"
+        );
+    }
+    // 1 head looks at the middle.
+    assert_eq!(
+        venue
+            .aims(&members(&[3]), left, Some(right), &patch)
+            .unwrap(),
+        [look(3, middle)]
+    );
 }

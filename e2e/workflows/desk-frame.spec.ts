@@ -5221,7 +5221,7 @@ test("Release gets a reason, a value and a refusal, and Space holds Blackout: no
   await expect(release).toContainText(HOLDS_NOTHING);
 
   // Cue stack 1 plays the Mover at full. The programmer holds no value at the start, so Release says why it is off.
-  const changes: Array<{ why: string; act: () => Promise<void>; level: number }> = [
+  const changes: Array<{ why: string; act: () => Promise<void>; level: number; goes?: string[] }> = [
     { why: "the operator selects the Mover, and Release is on", act: () => selectFixture(mover), level: FULL },
     { why: "the Mover gets the intensity 50% in the programmer, and Release is lit", act: () => faderTo(programmer.getByRole("slider", { name: "Intensity" }), 50), level: HALF },
     {
@@ -5260,6 +5260,8 @@ test("Release gets a reason, a value and a refusal, and Space holds Blackout: no
         await expect(release).toContainText(HOLDS_NOTHING);
       },
       level: FULL,
+      // Only the Mover has these buttons for its shutter.
+      goes: ["Off in Programmer", "Strobe in Programmer"],
     },
     {
       why: "Space holds Blackout",
@@ -5287,9 +5289,9 @@ test("Release gets a reason, a value and a refusal, and Space holds Blackout: no
       level: FULL,
     },
   ];
-  for (const { why, act, level } of changes) {
+  for (const { why, act, level, goes } of changes) {
     await test.step(why, async () => {
-      await expectStill(page, act, why, windows);
+      await expectStill(page, act, why, windows, goes);
       await afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(level));
       if ((await refusal.count()) > 0) await expectSentence(bar, QUEUE_FULL, "--danger", `the bar: ${why}`);
       await checkLayout(page, why);

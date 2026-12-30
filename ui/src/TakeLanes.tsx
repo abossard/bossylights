@@ -76,7 +76,7 @@ function wordsOf({ context, scale, height, ratio }: Sheet, mark: Mark, next = sc
 }
 
 /**
- * One row for each thing of a take (RECORD-LIVE), as the simulation shows it: a quiet bar while a cue stack, Blackout or a value of the programmer is on, a mark for On and for Off, a full bar for a held press, a triangle for Go and for Back, a diamond for a palette, and
+ * One row for each thing of a take (RECORD-LIVE), as the simulation shows it: a quiet bar while a cue stack, Blackout or a value of the programmer is on, a mark for On and for Off, a full bar for a held press, a triangle for Go, for Go to cue and for Back, a diamond for a palette, and
  * a line for the level of a fader or of an intensity, which is thin while the level rests. Release all goes over all rows. The actions
  * of the pass that runs have the colour of the programmer, and the cue stack goes on up to the Playhead `now`. A selected action is paper.
  */
@@ -150,8 +150,8 @@ const laneDrawing = (lane: Lane, releases: Shown[], colour: string | undefined, 
     if ("Off" in one) {
       context.fillRect(from, top, wide + px(LINE), tall);
       context.clearRect(from + px(LINE), top + px(LINE), wide - px(LINE), tall - 2 * px(LINE));
-    } else if ("Go" in one || "Back" in one) {
-      const [start, tip] = "Go" in one ? [0, px(STEP)] : [px(STEP), 0];
+    } else if ("Go" in one || "GoTo" in one || "Back" in one) {
+      const [start, tip] = "Back" in one ? [px(STEP), 0] : [0, px(STEP)];
       context.beginPath();
       context.moveTo(from + start, top);
       context.lineTo(from + tip, height / 2);

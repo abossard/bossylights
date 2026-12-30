@@ -3,9 +3,10 @@
 mod common;
 
 use common::{fixture, these};
-use core::num::NonZeroU32;
+use core::num::{NonZeroU16, NonZeroU32};
 use engine_core::{
-    ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, Target, Text, Universes, Value,
+    ChannelNumbers, Lights, MadeChannel, MadeChannels, Naming, PatchCommand, Property, Refusal,
+    Rgb, Target, Text, Universes, Value, Work,
 };
 use engine_core::{RawHolds, Rows, Scratch};
 use fixture_library::Fixture;
@@ -70,6 +71,7 @@ fn library() -> Vec<Fixture> {
         "Generic-Generic-RGBW.qxf",
         "XStatic-X-240Bar-RGB.qxf",
         "Shehds-LED-Spot-100W.qxf",
+        "American-DJ-Ultra-Bar-6.qxf",
     ]
     .map(fixture)
     .into()
@@ -145,12 +147,58 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         &'static [&'static str],
     );
     let line = [par("A", 1, 1), par("B", 1, 4), par("C", 1, 10)];
+    let ultra = |address, naming| PatchCommand::PatchMany {
+        name: text("Ultra Bar 6"),
+        maker: text("American DJ"),
+        model: text("Ultra Bar 6"),
+        mode: text("3 Channels mode"),
+        at: at(1, address),
+        quantity: NonZeroU16::MIN,
+        into: None,
+        number: None,
+        naming,
+    };
     const LINE: &[&str] = &[
         "1 A: Generic RGB, RGB at 1.1 (3) lights 1+1",
         "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
         "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
     ];
-    let cases: [Case; 37] = [
+    let cases: [Case; 40] = [
+        // the name of the type counts as the first one, also when it ends with a number
+        (
+            many,
+            vec![ultra(1, Naming::Group)],
+            ultra(4, Naming::Group),
+            Ok(&["patched 2", "fields"]),
+            &[
+                "1 Ultra Bar 6: Ultra Bar 6, 3 Channels mode at 1.1 (3) lights 1+1",
+                "2 Ultra Bar 6 2: Ultra Bar 6, 3 Channels mode at 1.4 (3) lights 2+1",
+            ],
+        ),
+        (
+            many,
+            vec![ultra(1, Naming::Group)],
+            ultra(4, Naming::Keep),
+            Ok(&["patched 2", "fields"]),
+            &[
+                "1 Ultra Bar 6: Ultra Bar 6, 3 Channels mode at 1.1 (3) lights 1+1",
+                "2 Ultra Bar 6: Ultra Bar 6, 3 Channels mode at 1.4 (3) lights 2+1",
+            ],
+        ),
+        (
+            many,
+            vec![ultra(1, Naming::Group)],
+            PatchCommand::CopyFixtures {
+                fixtures: these(&[1]),
+                at: at(1, 4),
+                quantity: NonZeroU16::MIN,
+            },
+            Ok(&["copied 1", "fields"]),
+            &[
+                "1 Ultra Bar 6: Ultra Bar 6, 3 Channels mode at 1.1 (3) lights 1+1",
+                "2 Ultra Bar 6 2: Ultra Bar 6, 3 Channels mode at 1.4 (3) lights 2+1",
+            ],
+        ),
         (
             many,
             vec![],
@@ -574,6 +622,7 @@ fn no_2_fixtures_have_1_number() {
         quantity: 2.try_into().unwrap(),
         into: None,
         number: NonZeroU32::new(number),
+        naming: Naming::Group,
     };
     let numbers = |fixtures: &[u16], first| PatchCommand::SetNumbers {
         fixtures: these(fixtures),
@@ -613,6 +662,116 @@ fn no_2_fixtures_have_1_number() {
             new.fixtures().iter().map(|each| each.number).collect()
         });
         assert_eq!(done, numbers, "{command:?}");
+    }
+}
+
+/// A type that the operator made: 2 types never have 1 name, and each fixture of it follows a new name and
+/// new channels.
+#[test]
+fn the_fixtures_follow_the_type_that_the_operator_made() {
+    let library = library();
+    let empty = Patch::new(Universes::ONE, Lights::new(64).unwrap());
+    let channels = |does: &[Work]| {
+        let channel = |&does| MadeChannel { does, name: None };
+        MadeChannels::new(&does.iter().map(channel).collect::<Vec<_>>())
+    };
+    let make = |name, does: &[Work]| PatchCommand::MakeType {
+        name: text(name),
+        channels: channels(does),
+    };
+    let edit = |id, name: Option<&str>, does: Option<&[Work]>| PatchCommand::EditType {
+        id,
+        name: name.map(text),
+        channels: does.map(channels),
+    };
+    let own = |name, model, address| PatchCommand::Patch {
+        name: text(name),
+        maker: text("Made here"),
+        model: text(model),
+        mode: text("Channels"),
+        at: at(1, address),
+    };
+    let start = [
+        make(
+            "Old wash",
+            &[Work::Dimmer, Work::Red, Work::Green, Work::Blue],
+        ),
+        make("Fogger", &[Work::Haze]),
+        own("A", "Old wash", 1),
+        own("B", "Old wash", 5),
+        own("C", "Fogger", 20),
+    ];
+    let start = start.into_iter().fold(empty, |patch, command| {
+        patch.update(command, &library).unwrap().0.unwrap()
+    });
+    let a = "1 A: Old wash, Channels at 1.1 (4) lights 1+1";
+    let b = "2 B: Old wash, Channels at 1.5 (4) lights 2+1";
+    let c = "3 C: Fogger, Channels at 1.20 (1) lights 3+1";
+    let rgb: &[Work] = &[Work::Red, Work::Green, Work::Blue];
+    let five: &[Work] = &[
+        Work::Dimmer,
+        Work::Red,
+        Work::Green,
+        Work::Blue,
+        Work::Strobe,
+    ];
+    let cases: [(PatchCommand, Result<[&str; 3], Refusal>); 8] = [
+        (
+            edit(1, Some("Wash"), None),
+            Ok([
+                "1 A: Wash, Channels at 1.1 (4) lights 1+1",
+                "2 B: Wash, Channels at 1.5 (4) lights 2+1",
+                c,
+            ]),
+        ),
+        (
+            edit(1, None, Some(rgb)),
+            Ok([
+                "1 A: Old wash, Channels at 1.1 (3) lights 1+1",
+                "2 B: Old wash, Channels at 1.5 (3) lights 2+1",
+                c,
+            ]),
+        ),
+        // the second one has no room at its address any more
+        (
+            edit(1, None, Some(five)),
+            Ok([
+                "1 A: Old wash, Channels at 1.1 (5) lights 1+1",
+                "2 B: Old wash, Channels at 1.6 (5) lights 2+1",
+                c,
+            ]),
+        ),
+        (
+            edit(1, Some("OLD WASH"), None),
+            Ok([
+                "1 A: OLD WASH, Channels at 1.1 (4) lights 1+1",
+                "2 B: OLD WASH, Channels at 1.5 (4) lights 2+1",
+                c,
+            ]),
+        ),
+        (edit(1, Some("fogger"), None), Err(Refusal::InvalidName)),
+        (make("generic rgb", rgb), Err(Refusal::InvalidName)),
+        (make("Nothing", &[]), Err(Refusal::NotACommand)),
+        (edit(3, Some("Wash"), None), Err(Refusal::NoSuchFixture)),
+    ];
+    assert_eq!(row(&start), [a, b, c]);
+    for (command, expected) in cases {
+        let updated = start.update(command.clone(), &library);
+        let after = updated.map(|(patch, _)| patch.unwrap());
+        let rows = after.as_ref().map(row).map_err(|refusal| *refusal);
+        assert_eq!(
+            rows,
+            expected.map(|rows| rows.map(String::from).to_vec()),
+            "{command:?}"
+        );
+        if let Ok(after) = after {
+            let step = start.step_to(&after).unwrap();
+            assert_eq!(
+                after.without_steps([&step]).unwrap(),
+                start,
+                "Undo of {command:?}"
+            );
+        }
     }
 }
 

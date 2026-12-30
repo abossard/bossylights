@@ -44,6 +44,10 @@ export interface Picture3D extends LiveRoomKeys {
   pointAt: (at: readonly [number, number]) => Look["target"];
   /** The truss, the wall or the floor at a place of the picture, and the point there. */
   spotAt: (at: readonly [number, number]) => Spot | undefined;
+  /** The point of the floor or of a wall at a place of the picture, also behind a truss, in mm. */
+  lightAt: (at: readonly [number, number]) => Spot["at"] | undefined;
+  /** Where each dark head of the selected fixtures looks: from the head to the side of the room, in parts of the picture. */
+  darkWays: () => (readonly [from: readonly [number, number], to: readonly [number, number]])[];
 }
 
 interface Props {
@@ -57,13 +61,13 @@ interface Props {
   /** The points of Measure. */
   points: Accessor<Marks["points"]>;
   /** A press: what is there, and its point. Without a thing it is the point of the floor. Both are undefined where nothing is. */
-  press: (on: Hit["on"] | undefined, point: Hit["point"] | undefined) => void;
+  press: (on: Hit["on"] | undefined, point: Hit["point"] | undefined, at: readonly [number, number]) => void;
   /** The pointer goes down on this with no key, before `drags` says what the drag moves. */
-  onGrab?: (on: Hit["on"]) => void;
+  onGrab?: (on: Hit["on"]) => "through" | void;
   /** The operator moves the eye. */
   onEye?: () => void;
   /** When it gives something, a drag beside all things draws a frame between 2 places of the picture and does not move the eye. It hears each move, and nothing at the end. */
-  sweeps?: Accessor<((frame: readonly [from: readonly [number, number], to: readonly [number, number]] | undefined) => void) | undefined>;
+  sweeps?: (from: readonly [number, number]) => ((frame: readonly [from: readonly [number, number], to: readonly [number, number]] | undefined) => void) | undefined;
   onKey: (e: KeyboardEvent) => void;
   /** Undefined while Edit room is off: then each drag moves the eye. */
   drags: Accessor<Drags | undefined>;
@@ -106,6 +110,10 @@ export function Visualizer3D(props: Props) {
     return own() ?? framed(roomExtent(props.size()), FIRST_ANGLES, aspect());
   });
   const stands = createMemo(() => standsOf(props.room().places, props.bodies(), surfacesOf(props.room().shapes)));
+  const darkWays = () => (stage()?.darkWays(rig(), new Set(props.selected())) ?? []).flatMap((way) => {
+    const [from, to] = way.map((point) => seenAt(look(), point, aspect()));
+    return from && to ? [[from, to] as const] : [];
+  });
   const rig = (): Rig => ({ room: props.room(), stands: stands(), lights: props.lights() });
 
   let gone = false;
@@ -162,7 +170,7 @@ export function Visualizer3D(props: Props) {
   type At = readonly [number, number];
   /** The point of the room under the pointer: on a thing or a side, else on the floor, else in the air. */
   const pointAt = (at: At, hit = stage()?.hitAt(look(), at)) => hit?.point ?? floorAt(look(), at, aspect()) ?? airAt(look(), at, aspect());
-  const spotAt = (at: At, from = look()) => surfaceAt(from, at, aspect(), props.room(), Math.max(NEAR_TRUSS, NEAR_TRUSS_PX / Math.max(1, canvas.clientHeight)));
+  const spotAt = (at: At, from = look(), trusses = props.room().trusses) => surfaceAt(from, at, aspect(), { size: props.room().size, trusses }, Math.max(NEAR_TRUSS, NEAR_TRUSS_PX / Math.max(1, canvas.clientHeight)));
   const moveEye = (from: Look, point: Look["target"], dx: number, dy: number, { shift, alt }: Held): Look => {
     if (shift) return panned(from, point, dx, dy, canvas.clientHeight);
     return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, point, dx, dy);
@@ -179,9 +187,9 @@ export function Visualizer3D(props: Props) {
   const hold = (at: At, held: Held) => {
     const [from, before] = [look(), own()];
     stage()?.stand(rig());
-    const hit = stage()?.hitAt(from, at);
+    let hit = stage()?.hitAt(from, at);
     const isPlain = !held.shift && !held.alt;
-    if (hit && isPlain) props.onGrab?.(hit.on);
+    if (hit && isPlain && props.onGrab?.(hit.on) === "through") hit = undefined;
     const drags = isPlain ? props.drags() : undefined;
     const ends = { drop: () => props.onDrop(), back: () => props.onDrag(undefined) };
     if (hit && drags && "fixture" in hit.on && props.selected().includes(hit.on.fixture)) {
@@ -216,7 +224,7 @@ export function Visualizer3D(props: Props) {
       drag = { move, ...ends };
       return;
     }
-    const sweep = held.alt || (hit && "fixture" in hit.on) ? undefined : props.sweeps?.();
+    const sweep = held.alt || (hit && "fixture" in hit.on) ? undefined : props.sweeps?.(at);
     if (sweep) {
       drag = { move: (to) => sweep([at, to]), drop: () => sweep(undefined), back: () => sweep(undefined) };
       return;
@@ -226,7 +234,7 @@ export function Visualizer3D(props: Props) {
   };
   const press = (at: At) => {
     const hit = stage()?.hitAt(look(), at);
-    props.press(hit?.on, hit?.point ?? floorAt(look(), at, aspect()));
+    props.press(hit?.on, hit?.point ?? floorAt(look(), at, aspect()), at);
   };
   const frame = () => {
     const selected = props.selected();
@@ -242,7 +250,7 @@ export function Visualizer3D(props: Props) {
         <LiveRoom
           label="3D"
           canvas={canvas}
-          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at), spotAt: (at) => spotAt(at) })}
+          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at), spotAt: (at) => spotAt(at), lightAt: (at) => spotAt(at, look(), [])?.at, darkWays })}
           onPress={press}
           onKey={(e) => props.onKey(e)}
           onHold={hold}

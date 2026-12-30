@@ -1,6 +1,6 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
-import { engineAddress, type Engine, type ShowEdits, type ShowThings } from "../engine";
+import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
 import type { Color, Command, MappingAction, OutputKind, Reply, Rgb } from "../engine-api";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
@@ -17,6 +17,10 @@ export interface OutputNow {
   id?: number;
   /** Of an output on the network. */
   network?: { address: string; color: Color };
+  /** Who made the device on the network, when it says it. */
+  maker?: string;
+  /** The LEDs from the first one to the last one that a fixture uses, for example "300 of 320". */
+  leds?: string;
   /** The USB serial number of an adapter. */
   serial?: string;
   universes: readonly number[];
@@ -106,7 +110,8 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
     const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
     const kind = network ? { network } : device === null ? { network: { address: "", color: "Rgbw" as const } } : { serial: at?.address ?? "" };
-    return { id, number, name, universes, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network || device === null ? `net ${id}` : adapterKey(at?.address ?? ""), plugged: device !== null && !network && at?.state === "Answers" };
+    const about = network && at ? { maker: at.maker, leds: [at.pixels ?? 0, ...(at.leds === null ? [] : [at.leds])].join(" of ") } : {};
+    return { id, number, name, universes, ...about, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network || device === null ? `net ${id}` : adapterKey(at?.address ?? ""), plugged: device !== null && !network && at?.state === "Answers" };
   });
   const free = ready ? devices.filter(({ kind, state }) => kind === "DmxUsbPro" && state === "Found") : [];
   return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
@@ -164,10 +169,8 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   createEffect(() => {
     const address = engineAddress();
     if (!isUsed() || !engine.ready() || !("url" in address)) return;
-    const socket = new WebSocket(new URL("/controller?leds", address.url));
     setLeds(new Map());
-    socket.onmessage = ({ data }) => { const line = JSON.parse(String(data)) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); };
-    onCleanup(() => socket.close());
+    onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); }));
   });
   /** What the controller `of` sent. */
   const from = (of: Accessor<number | undefined>) => ({
@@ -249,7 +252,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     createEffect(() => {
       picture();
       const number = outputs().find((output) => output.key === key())?.number;
-      if (number === undefined) return void setSent(undefined);
+      if (number === undefined) return setSent(undefined);
       if (asking || !ready()) return;
       asking = true;
       void engine.sent(number).then((reply) => { asking = false; setSent(typeof reply === "object" && "Sent" in reply ? reply.Sent : undefined); });

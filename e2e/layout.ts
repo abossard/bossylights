@@ -535,9 +535,9 @@ const placesOf = (page: Page) =>
 
 /**
  * Runs `change`, for example a press that the engine refuses, and checks that it moves no control of the desk in each of `windows`: a wide and a narrow window, or the ones that the test gives (UI-PARTS).
- * Each control that shows before the change has the same place and the same size after it. A control that comes is no fault, and a control that goes is one. A control that the page draws again is the same control when it has the same name in the same view.
+ * Each control that shows before the change has the same place and the same size after it. A control that comes is no fault, and a control that goes is one, but each of `goes` must go: a control that only the selected fixture has. A control that the page draws again is the same control when it has the same name in the same view.
  */
-export async function expectStill(page: Page, change: () => Promise<void>, where: string, windows = wideAndNarrow(page)) {
+export async function expectStill(page: Page, change: () => Promise<void>, where: string, windows = wideAndNarrow(page), goes: readonly string[] = []) {
   const size = page.viewportSize()!;
   const read = async () => {
     const places: Array<Awaited<ReturnType<typeof placesOf>>> = [];
@@ -565,7 +565,7 @@ export async function expectStill(page: Page, change: () => Promise<void>, where
         { before: before[at], after: after[at], width },
       )),
     );
-  expect(moved, `no control moves: ${where}`).toEqual([]);
+  expect(moved, `no control moves: ${where}`).toEqual(windows.flatMap(({ width }) => goes.map((name) => `${name} is gone at ${width} wide`)));
 }
 
 /** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. Then it reads the layout. */

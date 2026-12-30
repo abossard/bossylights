@@ -1,5 +1,5 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
-import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Panel, Steps, Wiring } from "../engine-api";
+import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Naming, Panel, Steps, Wiring } from "../engine-api";
 
 /** What a step of Undo did. */
 export type Did = NonNullable<Steps["undo"]>;
@@ -108,8 +108,8 @@ export interface NewFixtures {
   into: readonly string[];
   /** The number of the first one, and each other one has the next number. With none, they get the numbers after the highest one. */
   number?: number | undefined;
-  /** Nobody gave them a name, so `name` is that of the type. Several of them in 1 change get numbers. */
-  isNameless?: boolean;
+  /** What the engine does with `name`. A row of a table keeps its name, and with no name it gets that of the type with a number. None of them goes into a group by its name. */
+  naming?: Naming;
 }
 /** What the operator can hold and put down: things of the show, a number of copies of them, or new ones. */
 export type Items = { refs: readonly Ref<"Fixture">[] } | { copies: readonly Ref<"Fixture">[]; quantity: number } | { new: NewFixtures };

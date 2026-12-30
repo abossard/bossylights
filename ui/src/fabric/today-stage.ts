@@ -1,7 +1,7 @@
 // The room of the layout Stage: the place of each fixture, the size of the room, and its walls and booths, with the requests of today that change them.
 // Lengths are in mm and angles in tenths of a degree, as the engine has them. X goes to the right, Y up and Z to the viewer.
 import { createEffect, createMemo, createSignal, on } from "solid-js";
-import type { Engine } from "../engine";
+import type { Act, Engine } from "../engine";
 import type { Command, PlaceAct, RoomEdit, RoomPicture, StripAct, Surface } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
 import { NO_ROOM } from "../picture";
@@ -16,6 +16,11 @@ type Point = Place["at"];
 export type PanelForm = RoomPicture["shapes"][number];
 /** The sum or the difference of 2 points. */
 const sum = (one: Point, other: Point, times = 1): Point => [one[0] + other[0] * times, one[1] + other[1] * times, one[2] + other[2] * times];
+
+/** The middle of a pan or a tilt. */
+const HALF = 32768;
+/** The height of a face, in mm. */
+export const FACE = 1600;
 
 /** The height of all rows of a panel. */
 export const heightOf = ({ rows, row_step, width }: PanelForm) => (rows - 1) * row_step + width;
@@ -64,7 +69,44 @@ export function createStage(engine: Engine) {
   const shaping = (ids: readonly number[], act: StripAct): Command => ({ ShapeStrip: { members: members(ids), act } });
   const editing = (edit: RoomEdit): Command => ({ EditRoom: edit });
 
+  /** What a press in the room does with the selected heads: all look at 1 point, or they look along a line. */
+  const [how, setHow] = createSignal<"Point" | "Fan">("Point");
+  /** How high over the floor the heads look when he presses the floor, in mm. */
+  const [high, setHigh] = createSignal(0);
+  /** Where these heads look since the last press. */
+  const [aimed, setAimed] = createSignal<{ ids: readonly number[]; points: readonly Point[]; high: number }>();
+  let next: { act: Act; step: number } | undefined;
+  let sends = false;
+  /** The heads look at a point, or along a line from the first to the second one. While a request is on its way, only the last one of the drag waits. It says how many heads cannot reach the point. */
+  const aim = async (ids: readonly number[], points: readonly [Point] | readonly [Point, Point], step: number): Promise<string | undefined> => {
+    const [at, to = null] = points;
+    next = { act: { Aim: { members: members(ids), at, to } }, step };
+    setAimed({ ids, points, high: high() });
+    if (sends) return undefined;
+    sends = true;
+    let far: string | undefined;
+    try {
+      while (next) {
+        const now = next;
+        next = undefined;
+        const reply = await engine.program(now.act, now.step);
+        const why = commandError(reply);
+        if (why !== undefined) return why;
+        const count = typeof reply === "object" && "Aimed" in reply ? reply.Aimed.far : 0;
+        far = count === 0 ? undefined : ids.length === 1 ? "The head cannot reach this point" : `${count} of ${ids.length} heads cannot reach this point`;
+      }
+    } finally {
+      sends = false;
+    }
+    return far;
+  };
+
   return {
+    how, setHow, high, setHigh, aimed, aim,
+    /** The heads look straight away from what carries them. */
+    home: (ids: readonly number[]) => { setAimed(undefined); return send([{ SetProperty: { target: { Members: { members: members(ids) } }, value: { Position: { pan: HALF, tilt: HALF } } } }]); },
+    /** Moving heads that are on the stage. */
+    headsOf: (ids: readonly number[]) => ids.filter((id) => { const place = places().get(id); return place?.own === true && place.sort === "Head"; }),
     /** The room of now. While the hand drags something, it is there already. */
     room: shown,
     thing, selectThing,

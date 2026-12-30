@@ -22,6 +22,8 @@ mod falling_dimmer_on_the_wire;
 mod fog_and_haze;
 #[path = "scenarios/wire/front_on_the_wire.rs"]
 mod front_on_the_wire;
+#[path = "scenarios/wire/fx_on_the_wire.rs"]
+mod fx_on_the_wire;
 #[path = "scenarios/wire/hardware_checks.rs"]
 mod hardware_checks;
 #[path = "scenarios/wire/message_size.rs"]

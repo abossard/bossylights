@@ -591,7 +591,7 @@ const isActiveRow = (row: unknown): boolean => isObject(row) && Number.isSafeInt
 /** The fader of a cue stack reads the level of its play. The cell of a cue stack with Cue timing reads the rows of Go and Back of its play (A 147). */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.stack) &&
-  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isActiveRow) &&
+  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isActiveRow) && (play.cue === null || positive(play.cue)) &&
   typeof play.waits === "boolean";
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
@@ -727,6 +727,7 @@ const isProjectOutput = (output: unknown): boolean => {
   if (!("Kind" in output) || !isObject(output.Kind) || !areUniverses(output.Kind.universes) || !singleTag(output.Kind.kind)) return false;
   const kind = output.Kind.kind;
   if ("Ddp" in kind) return isObject(kind.Ddp) && typeof kind.Ddp.address === "string" && isOneOf(VALUES.Color, kind.Ddp.color);
+  if ("ArtNet" in kind) return isObject(kind.ArtNet) && typeof kind.ArtNet.address === "string" && unsigned(kind.ArtNet.first, 32767);
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
@@ -1332,6 +1333,7 @@ export function outputName(setUp: ProjectOutput | null | undefined): string {
   if ("Attached" in setUp) return "a test device";
   const kind = setUp.Kind.kind;
   if ("Ddp" in kind) return `DDP to ${kind.Ddp.address}`;
+  if ("ArtNet" in kind) return `Art-Net to ${kind.ArtNet.address}`;
   return adapterName(kind.DmxUsbPro.adapter);
 }
 

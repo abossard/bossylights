@@ -11,11 +11,30 @@ const [MOVER, UV, BALL, STROBE, MATRIX] = [1, 3, 4, 5, 6];
 // The Mover is at 1/1: its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5.
 const FULL: Lit = { "1/6": 255, "1/14": 255, "1/21": 5 };
 
+/** Where the beam of the Mover meets the level `height`, as X and Z in mm. It pans 540 and tilts 190 degrees on the channels 1 to 4, turns 0.44 m from its mounting point, and pans before it tilts, as the picture draws it. */
+function beamAt({ at, turn }: { at: readonly number[]; turn: readonly number[] }, lit: Lit, height: number): [x: number, z: number] | undefined {
+  const angle = (channel: number, travel: number) => (((lit[`1/${channel}`] ?? 0) * 256 + (lit[`1/${channel + 1}`] ?? 0)) / 65535 - 0.5) * travel * (Math.PI / 180);
+  const [pan, tilt] = [angle(1, 540), angle(3, 190)];
+  type Three = [number, number, number];
+  const around = (axis: 0 | 1 | 2, by: number, from: Three): Three => {
+    const [one, other] = [(axis + 1) % 3, (axis + 2) % 3] as [number, number];
+    const to: Three = [...from];
+    to[one] = from[one]! * Math.cos(by) - from[other]! * Math.sin(by);
+    to[other] = from[one]! * Math.sin(by) + from[other]! * Math.cos(by);
+    return to;
+  };
+  const inRoom = (way: Three) => [2, 0, 1].reduce((now, axis) => around(axis as 0 | 1 | 2, ((turn[axis]! / 10) * Math.PI) / 180, now), way);
+  const [pivot, way] = [inRoom([0, 440, 0]), inRoom(around(1, pan, around(0, tilt, [0, 1, 0])))];
+  const start = [0, 1, 2].map((axis) => at[axis]! + pivot[axis]!) as Three;
+  const long = (height - start[1]) / way[1];
+  return long > 0 ? [start[0] + way[0] * long, start[2] + way[2] * long] : undefined;
+}
+
 // The layout Stage of the new window:
 // - region "Stage fixtures": the list "Fixtures" with an option for each fixture, the button "Place all" for those with no place yet, and the buttons of the groups;
 // - region "Stage": the picture of the room, with the choice "View" and the name of each fixture that is on the stage;
 // - region "Stage details": the fields of the selected fixtures, or those of the room.
-// No edit of the room changes a DMX value.
+// No edit of the room changes a DMX value. Point, Fan and Home change the pan and the tilt.
 test("the layout Stage: the operator puts the fixtures in the room, moves and turns them, spaces them evenly, sets the size of the panel and of the room, and the DMX values stay", async ({ page, engine: ENGINE, network }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
@@ -146,7 +165,52 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await page.keyboard.press("Meta+z");
   await afterEngine(async () => placeOf(MOVER), "Undo takes the truss and the Mover back").toEqual(hung);
 
-  // POINT
+  // Point: with the Mover selected, a press on the floor sends its pan and tilt. The test turns the bytes back into a beam and looks where it meets the floor: at the place where the UV wash was.
+  const { sides } = (await roomOf()).size;
+  const free = (sides[1] - sides[0]) * 0.26;
+  await across(UV, `${free / 1000} m`);
+  await afterEngine(async () => (await placeOf(UV)).at[0] - sides[0], "the UV wash is where nothing else stands").toBeCloseTo(free, -1);
+  await option("Mover").click();
+  const [target, label] = [(await placeOf(UV)).at, await middleOf(nameIn("UV wash"))];
+  await option("UV wash").click();
+  await actionOf(page, "Remove from the stage").click();
+  await expect(nameIn("UV wash")).toHaveCount(0);
+  await option("Mover").click();
+  const spot = { x: label.x, y: label.y - 12 };
+  const far = async (point: readonly number[]) => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); const at = beamAt(await placeOf(MOVER), lit, point[1]!); return at ? Math.hypot(at[0] - point[0]!, at[1] - point[2]!) : Infinity; };
+  await page.mouse.click(spot.x, spot.y);
+  await afterEngine(() => far(target), "the beam meets the floor at the press, in mm").toBeLessThan(150);
+  await expect(room.getByTestId("aim")).toHaveCount(1);
+  await expect(room.getByTestId("dark-way"), "the Mover has light, so its beam shows where it looks").toHaveCount(0);
+
+  // A person: the beam goes through the point 1.6 m over the same place. Undo takes it back to the floor.
+  await details.getByRole("button", { name: "A person", exact: true }).click();
+  await page.mouse.click(spot.x, spot.y);
+  await afterEngine(() => far([target[0], 1600, target[2]]), "the beam goes to the face of the person, in mm").toBeLessThan(150);
+  await expect(room.getByTestId("person")).toBeVisible();
+  await page.keyboard.press("Meta+z");
+  await afterEngine(() => far(target), "Undo gives the point on the floor back").toBeLessThan(150);
+  await details.getByRole("button", { name: "The floor", exact: true }).click();
+
+  // Fan: the Mover and the Ball look along the line that he draws, the left one at its left end.
+  await option("Ball").click();
+  await details.getByRole("button", { name: "Truss 1", exact: true }).click();
+  await option("Mover").click({ modifiers: ["Meta"] });
+  await expect(room.getByTestId("dark-way"), "the Ball has no light, so a line shows where it looks").toHaveCount(1);
+  await actionOf(page, "Fan").click();
+  await drag(page, { x: spot.x, y: spot.y }, { x: spot.x + 200, y: spot.y });
+  await expect(room.getByTestId("aim")).toHaveCount(2);
+  const isLeft = (await placeOf(MOVER)).at[0] < (await placeOf(BALL)).at[0];
+  await afterEngine(async () => (await far(target)) < 150, "the Mover looks at the left end when it is the left head").toBe(isLeft);
+  await actionOf(page, "Point").click();
+
+  // Home: straight away from the truss.
+  await actionOf(page, "Home").click();
+  await afterEngine(async () => { const { at } = await placeOf(MOVER); return far([at[0], 0, at[2]]); }, "Home looks straight down").toBeLessThan(50);
+  await page.keyboard.press("Meta+Backspace");
+  await afterEngine(async () => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); return lit["1/1"]; }, "Release gives the position back").toBeUndefined();
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+
   // Remove from the stage takes the place away, and the fixture stays in the patch.
   await option("Mover").click();
   await actionOf(page, "Remove from the stage").click();

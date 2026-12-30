@@ -900,14 +900,14 @@ impl Ticker {
                     ..
                 } = self;
                 // The rows of Go and Back of each play, each with the cue that Go starts next in
-                // it, from the plan that it plays (A 146, A 147).
-                let rows = |&Play { play, active, .. }: &Play| {
-                    plans
-                        .get(play.slot())
-                        .and_then(Option::as_ref)
-                        .filter(|version| version.play == play)
-                        .into_iter()
-                        .flat_map(move |version| version.plan.rows(active))
+                // it, from the plan that it plays (A 146, A 147), and the cue that shows.
+                let rows = |now: &Play| {
+                    let active = now.active;
+                    let plan = (plans.get(now.play.slot()).and_then(Option::as_ref))
+                        .filter(|version| version.play == now.play)
+                        .map(|version| &version.plan);
+                    let cue = plan.and_then(|plan| plan.cue_now(&active, state.sample_since(now)));
+                    (plan.into_iter().flat_map(move |plan| plan.rows(active)), cue)
                 };
                 let small = hand.fill(
                     asked,
