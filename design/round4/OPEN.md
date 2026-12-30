@@ -23,7 +23,7 @@ Line 2, 1 agent at the same time, because it changes only the window: all rows w
 
 A step is finished when the operator can do it in `/desk.html`, it compiles, and its own browser test to the DMX values is green.
 
-**Checks** (the owner, 30 December 2026: "the checks need to be very quick, and then we do a large check, once the work is generally finished"): a step runs only its own tests, in about 1 minute. The large check, with all tests, comes 1 time, when both lines are finished.
+**Checks** (the owner, 30 December 2026: "the checks need to be very quick, and then we do a large check, once the work is generally finished"): a step runs only its own tests, in about 1 minute. When both lines are finished, a fresh agent reviews the complete desk 1 time, as a light desk operator. Then comes the large check with all tests, 1 time.
 
 The differences from the mockup: `harness/out/compare/differences.md`. Open points for the lead: `harness/out/lead/todo.md`.
 
