@@ -262,7 +262,7 @@ pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
     } = live;
     let state = &*state;
     let desk = desk_of(state);
-    let presses = (&*frozen, &*pressed);
+    let presses = (&frozen[..], &pressed[..]);
     share_places(plans, state, presses, (places, needs), &mut ());
     for play in state.sounding_plays() {
         let slot = play.play.slot();
