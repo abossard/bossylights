@@ -571,6 +571,14 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await expect.poll(lit).toEqual({ ...REST, "1/6": 128, "1/14": 128, "1/27": 128 });
   await stage.release();
 
+  // After a press on a palette, Enter in the field sets the value and does nothing else: Edit of Palettes stays off.
+  const palettes = widgetOf(page, "Palettes");
+  await palettes.getByRole("button", { name: "Add 10 colours" }).click();
+  await palettes.getByRole("button", { name: /^Violet/ }).click();
+  await type("50");
+  await expect(palettes.getByRole("button", { name: "Edit the palettes of Colour" })).toHaveAttribute("aria-pressed", "false");
+  await stage.release();
+
   // The values of a group. Its new name and its end change no light.
   await pickThree();
   await page.keyboard.press("g");

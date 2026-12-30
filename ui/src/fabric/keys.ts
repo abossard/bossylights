@@ -216,6 +216,8 @@ export function createKeys(desk: {
     wheeled = undefined;
     // A list that is open uses the keys itself.
     if (!key.startsWith("⌘") && event.target instanceof Element && event.target.matches('[role="combobox"][aria-expanded="true"]')) return;
+    // Enter in a field is for that field only. The field can give the frame to a button, and the browser would then also press the button.
+    if (key === ENTER && event.target instanceof HTMLInputElement && !event.target.form) event.preventDefault();
     if (!press(key, event.shiftKey, event.target instanceof Element && isField(event.target) ? event.target : undefined)) return;
     event.preventDefault();
     event.stopPropagation();

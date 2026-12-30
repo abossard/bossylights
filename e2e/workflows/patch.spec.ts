@@ -1446,14 +1446,16 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
     await expect(type).toHaveAttribute("aria-selected", "true");
   }
 
-  // 7. He presses Blackout 2 times with the mouse: it has no frame, so Enter does not press it again.
+  // 7. He presses Blackout 2 times with the mouse: it has no frame, so Enter does not press it again. Enter adds the selected fixture type, as in the mockup.
   const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
   for (const on of ["true", "false"]) {
     await blackout.click();
     await expect(blackout).toHaveAttribute("aria-pressed", on);
   }
   await expectNoFrame(page, "after a press on Blackout with the mouse");
-  expect(await commandsFor(() => key("Enter")), "Enter after a press with the mouse").toEqual([]);
+  expect(await commandsFor(() => key("Enter")), "Enter after a press with the mouse").toEqual(["PatchMany"]);
+  await expect(blackout).toHaveAttribute("aria-pressed", "false");
+  expect(await commandsFor(() => key("Meta+z"))).toEqual(["Undo"]);
 
   // He presses the UV wash with the mouse: no frame. The first arrow starts there. The Mover is over the Strobe: the Mover is the only fixture above the channels 81 to 87, which are in the second line.
   // From the Ball, no fixture is at the right in its line, so the arrow goes to the next line.
