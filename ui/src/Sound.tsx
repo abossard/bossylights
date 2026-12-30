@@ -10,7 +10,7 @@ const PULL = 0.03;
 
 /**
  * The sound of the open song (SONG-PLAY-AUDIO): the file at `address`. While `plays` is set, the operator hears it at the Playhead, else it holds there. The Playhead of the
- * engine, in ms, leads: the sound follows it and never moves it. At the end of the file the sound holds, and the Playhead runs on. When the browser cannot play the file, the
+ * engine, in ms, leads: the sound follows it and never moves it. At the end of the file the sound and the Playhead hold. When the browser cannot play the file, the
  * reason shows.
  */
 export function Sound(props: { address: string | undefined; playhead: number; plays: boolean }) {

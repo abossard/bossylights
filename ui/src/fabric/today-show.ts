@@ -56,6 +56,14 @@ export interface Running {
   under?: number | undefined;
   cue: number | undefined;
 }
+/** The song that gives light, with its cue stacks that sound now, the highest first. `runs`: its Playhead runs, else Pause holds it with its light. */
+export interface SongPlays {
+  title: string;
+  runs: boolean;
+  stacks: readonly number[];
+  /** Other cue stacks or the Programmer have all channels of the song. */
+  overridden: boolean;
+}
 /** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `isNaming`: the name of a new cue stack is open on it. `played`: he played the button, and did not only select it. */
 export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell; isNaming?: true };
 /** 1 setting of a button that gets another value. Fader is a kind of button on the screen. */
@@ -179,6 +187,19 @@ export function createShow(engine: Engine, desk: Fabric) {
   const plays = createMemo(() => picture()?.state.plays ?? []);
   const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in }) => ({ id: stack, waits, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const runsOf = (id: number) => running().find((each) => each.id === id);
+  const songPlays = createMemo<SongPlays | undefined>(() => {
+    const now = picture()?.open_song;
+    const { song, runs } = now?.light ?? now ?? { song: null, runs: false };
+    const stacks = [...new Set((picture()?.song_stacks ?? []).map(({ stack }) => stack))].reverse();
+    return song !== null && (runs || stacks.length > 0) ? { title: picture()?.songs[song]?.title ?? "", runs, stacks, overridden: running().length > 0 && stacks.length > 0 && (picture()?.song_stacks ?? []).every(({ control }) => control === 0) } : undefined;
+  }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  /** Which cue stacks override this one now. Nothing when none does. */
+  const overriddenBy = (id: number) => {
+    const now = picture()?.overridden?.find(({ stack }) => stack === id);
+    if (!now) return undefined;
+    const names = now.by.map((by) => (by === null ? "the Programmer" : stackOf(by)?.name ?? ""));
+    return `${now.all ? "Overridden" : "Partly overridden"} by ${names.slice(0, 2).join(names.length > 2 ? ", " : " and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`;
+  };
   const levels = createLevels(engine, desk);
 
   const [selected, setChosen] = createSignal<Chosen>();
@@ -258,7 +279,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
     isMoving: (id: number) => trial()?.id === id || moving()?.id === id,
-    nameOf, pages, page, number, running, runsOf, chosen, stack, cell, free,
+    nameOf, pages, page, number, running, runsOf, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
     addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) batch(() => { setChosen(undefined); setKept({ id }); setNamingPage(id); }); },
