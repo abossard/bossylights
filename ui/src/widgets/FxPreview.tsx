@@ -11,14 +11,14 @@ import { nameFault } from "../refusals";
 import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
-/** 1 lamp of the picture: its colour, its name, and where its head points when it can turn. */
-interface Lamp { name: string; light: Light; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
+/** 1 lamp of the picture: its colour, its name, the number that stands for a name with no room, and where its head points when it can turn. */
+interface Lamp { name: string; number: string; light: Light; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
 interface Panel { columns: number; rows: number; rgb: readonly number[] }
 const DARK = "#1c1916";
 /** A fixture with more lights is a panel in the picture, and the lights of the others are lamps. */
 const WALL = 32;
-/** The height of the names in the picture. */
-const LETTERS = 11;
+/** The height of the names in the picture, and of the least row of lamps that has a name. */
+const LETTERS = 11, ROW = 2 * LETTERS + 2;
 const css = (rgb: readonly number[]) => `rgb(${rgb.join()})`;
 const isLit = (rgb: readonly number[]) => rgb.some((part) => part > 0);
 /** The degrees from the middle to the edge of the box in which the heads move. */
@@ -47,12 +47,17 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
     context.strokeRect(x! + (cell % columns) * across + 1, y! + Math.floor(cell / columns) * down + 1, across - 2, down - 2);
   }
   context.lineWidth = 1;
-  const radius = Math.max(2, Math.min(across * 0.36, down * 0.32, 60));
+  /** The line that a name needs below its lamp. A row with no room for both has no names. */
+  const line = LETTERS + 3;
+  const isHigh = down >= ROW;
+  const radius = Math.max(2, Math.min(across * 0.36, down * 0.32, 60, isHigh ? (down - line) / 2 : down));
   context.textAlign = "center";
   context.font = `600 ${LETTERS}px Archivo, sans-serif`;
-  lamps.forEach(({ name, rgb, aim }, index) => {
+  const fits = (text: string) => context.measureText(text).width <= across - 4;
+  lamps.forEach(({ name, number, rgb, aim }, index) => {
     const at = cells[index]!;
-    const [cx, cy] = [x! + ((at % columns) + 0.5) * across, y! + (Math.floor(at / columns) + 0.45) * down];
+    const top = y! + Math.floor(at / columns) * down;
+    const [cx, cy] = [x! + ((at % columns) + 0.5) * across, top + Math.min(0.45 * down, isHigh ? down - line - radius : down)];
     context.beginPath();
     context.arc(cx, cy, radius, 0, 2 * Math.PI);
     context.fillStyle = isLit(rgb) ? css(rgb) : DARK;
@@ -69,7 +74,8 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], {
       context.fillStyle = "#f4efe6";
       context.fill();
     }
-    if (across > 34) { context.fillStyle = "#c4bbad"; context.fillText(name, cx, cy + radius + 14, across - 4); }
+    const text = [name, number].find(fits);
+    if (isHigh && text !== undefined) { context.fillStyle = "#c4bbad"; context.fillText(text, cx, Math.min(cy + radius + line, top + down - 2)); }
   });
 }
 
@@ -106,8 +112,8 @@ export function FxPreview() {
       }
       else for (let head = 0; head < Math.max(1, rgb.length / 3); head++) {
         const aim = now?.heads[head];
-        const name = fixtures().get(id)?.name ?? "";
-        lamps.push({ light: heads > 1 ? { kind: "Fixture", id, part: head + 1 } : { kind: "Fixture", id }, name: heads > 1 ? `${name} ${head + 1}` : name, rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
+        const { name = "", number = id } = fixtures().get(id) ?? {};
+        lamps.push({ light: heads > 1 ? { kind: "Fixture", id, part: head + 1 } : { kind: "Fixture", id }, name: heads > 1 ? `${name} ${head + 1}` : name, number: heads > 1 ? `${number}.${head + 1}` : `${number}`, rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
       }
     }
     return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
@@ -159,9 +165,12 @@ export function FxPreview() {
       Object.assign(canvas!, { width: Math.round(wide * scale), height: Math.round(high * scale) });
       context.scale(scale, scale);
       const parts = panels.length * 2 + (lamps.length > 0 ? 1 : 0);
-      const each = (high - 2 * EDGE.y) / Math.max(1, parts);
-      panels.forEach((panel, at) => paintPanel(context, panel, [EDGE.x, EDGE.y + at * 2 * each, wide - 2 * EDGE.x, each * 2 - 8]));
-      if (lamps.length > 0) paintLamps(context, lamps, board(), [EDGE.x, EDGE.y + panels.length * 2 * each, wide - 2 * EDGE.x, each]);
+      const inner = high - 2 * EDGE.y;
+      /** The lamps take the height that their names need, at most half of the picture, and the panels take the rest. */
+      const below = lamps.length > 0 ? Math.max(inner / Math.max(1, parts), Math.min(inner / 2, board().rows * ROW)) : 0;
+      const each = (inner - below) / Math.max(1, panels.length);
+      panels.forEach((panel, at) => paintPanel(context, panel, [EDGE.x, EDGE.y + at * each, wide - 2 * EDGE.x, each - 8]));
+      if (lamps.length > 0) paintLamps(context, lamps, board(), [EDGE.x, EDGE.y + panels.length * each, wide - 2 * EDGE.x, below]);
     });
   });
   /** All, each group, and the fixtures that he selected in another widget. */
