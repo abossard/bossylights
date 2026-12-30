@@ -5,6 +5,7 @@ import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Button, Field, named, Picker } from "../kit/index";
+import { FxFilm } from "./FxFilm";
 import "./fx.css";
 
 /** 1 lamp of the picture: its colour, its name, and where its head points when it can turn. */
@@ -101,6 +102,7 @@ export function FxPreview() {
   /** A panel has its own rows and columns. */
   const canArrange = () => shown().panels.length === 0 && shown().lamps.length > 0;
   const reading = () => {
+    if (shape().ids.length === 0) return "Example";
     const { lamps, panels: [first, ...more] } = shown();
     const count = lamps.length + [first, ...more].reduce((sum, panel) => sum + (panel ? panel.columns * panel.rows : 0), 0);
     return `${first ? `${first.columns} x ${first.rows}, ` : ""}${count} ${count === 1 ? "light" : "lights"}`;
@@ -156,7 +158,7 @@ export function FxPreview() {
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={shape().ids.length === 0}><p>Add fixtures in the layout Patch. The preview then shows the FX on them.</p></Show>
+          <Show when={shape().ids.length === 0}><div class="x-example"><FxFilm layers={fx().layers} /><p>This is an example. Add fixtures in the layout Patch, and the preview shows the FX on them.</p></div></Show>
         </div>
       </div>
     </View>
