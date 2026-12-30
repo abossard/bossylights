@@ -22,9 +22,16 @@ export const MOST = 999;
 const RECENT = 5;
 
 /** `isUsed`: the actions work on the type, and not on fixtures of the show. `patch` is another list after each change of the patch. */
-export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<boolean>; patch: Accessor<readonly Things["Fixture"][]>; failed: (error: unknown) => void }) {
+export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<boolean>; patch: Accessor<readonly Things["Fixture"][]>; types: () => readonly FixtureType[]; failed: (error: unknown) => void }) {
   const { hand, failed } = desk;
-  const [picked, setPicked] = createSignal<Picked>();
+  const [pressed, setPicked] = createSignal<Picked>();
+  /** A type that he made has its name and its channels of now. */
+  const picked = (): Picked | undefined => {
+    const was = pressed();
+    if (was === undefined || was === "panel" || was.type.made === undefined) return was;
+    const type = desk.types().find(({ made }) => made === was.type.made);
+    return type && { ...was, type };
+  };
   /** The text in the field Quantity. */
   const [quantity, setQuantity] = createSignal("1");
   const [group, setGroup] = createSignal<Ref<"Group">>();

@@ -2,7 +2,7 @@
 import { batch, createComputed, createContext, createEffect, createMemo, createSignal, getOwner, on, onCleanup, runWithOwner, untrack, useContext, type Accessor } from "solid-js";
 import { createStore, reconcile, unwrap, type SetStoreFunction } from "solid-js/store";
 import type { Engine } from "../engine";
-import type { Body, Panel } from "../engine-api";
+import type { Body, MadeType, Panel } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
@@ -17,6 +17,7 @@ import { createHand, type Ask, type Ghost, type Place, type Target } from "./han
 import { createKeys } from "./keys";
 import { createLayouts } from "./layouts";
 import { isSame } from "./library";
+import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
 import { ALL, namesOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
@@ -89,7 +90,9 @@ export interface Fabric {
   choose: <Spot extends string | number>(place: Place<Spot>, spot: Spot | undefined) => void;
   chosen: <Spot extends string | number>(place: Place<Spot>) => Spot | undefined;
 
-  /** All types of the library, in the order of the engine. */
+  /** The fixture types that he made, with their channels. */
+  made: () => readonly MadeType[];
+  /** The types that he made, then all types of the library, in the order of the engine. */
   types: () => readonly FixtureType[];
   /** The modes of a type, as soon as the engine told them. A type that is not in the library has none. */
   modes: (type: TypeName) => readonly Mode[] | undefined;
@@ -293,7 +296,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const ask: Ask = { get, places: (items, from) => placesOf(engine, items, from) };
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
-  const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, failed });
+  const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, types: () => types(), failed });
 
   const topics = createWatch(engine, nameOf);
   const { watch } = topics;
@@ -348,7 +351,9 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const items = hand.isHeld() && row?.on === subject() ? itemsOf(row) : undefined;
     if (items) hand.wait(items);
   };
-  const types = createTypes(engine);
+  const made = createMemo(() => engine.picture()?.types ?? []);
+  const ofLibrary = createTypes(engine);
+  const types = createMemo(() => [...made().map(typeOf), ...ofLibrary()]);
   const pick: Fabric["pick"] = (what, mode) => batch(() => {
     adding.pick(what, mode);
     setSubject("Type");
@@ -496,7 +501,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }

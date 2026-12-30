@@ -943,6 +943,57 @@ test.describe(() => {
   //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Zigzag) and
   //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with RGBW, Full pixels, Top left, Snake and Rows. A panel of the show has the same;
   // - Add takes what is in the fields at the first press, also with no Enter before it. A wrong size stays in its field with the reason, and Add does nothing.
+  test("New type: he writes a name and says what each channel does, finds the type under Made here and adds a fixture of it. Its fader gives the DMX value, and the fixture follows a change of the channels", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    const expectOutput = await plugIn(ENGINE, device.address, [1]);
+    const { library, typeOf } = libraryOf(page);
+    const details = detailsOf(page);
+    const does = (channel: number) => details.getByRole("group", { name: "Channels of the type", exact: true }).getByRole("combobox", { name: new RegExp(`^Function of channel ${channel}\\b`) });
+    const setDoes = async (channel: number, name: string) => {
+      await does(channel).click();
+      await page.getByRole("option", { name, exact: true }).click();
+      await expect(does(channel)).toContainText(name);
+    };
+    await openDesk(page, ENGINE);
+    await showLayout(page, "Patch");
+
+    // 1. The name field of the new type is open. The type has a dimmer, and 3 more channels for red, green and blue.
+    await library.getByRole("button", { name: "New type", exact: true }).click();
+    const name = fieldOf(page, "Name of the type");
+    await expect(name).toBeFocused();
+    await name.fill("Old wash");
+    await name.press("Enter");
+    for (const [at, colour] of ["Red", "Green", "Blue"].entries()) {
+      await details.getByRole("button", { name: "+ Channel", exact: true }).click();
+      await setDoes(at + 2, colour);
+    }
+    await afterEngine(async () => (await query(ENGINE)).types, "the type is in the show").toEqual([{ id: 1, name: "Old wash", kind: "Color Changer", channels: ["Dimmer", "Red", "Green", "Blue"].map((does) => ({ does })) }]);
+
+    // 2. It is the first type of the library, and a fixture of it goes to 1/1.
+    await expect(library.getByRole("button", { name: /^Made here/ })).toHaveAttribute("aria-expanded", "true");
+    await typeOf("Made here", "Old wash").dblclick();
+    await afterEngine(async () => (await query(ENGINE)).patch.map(({ name, model, universe, address, channels }) => ({ name, model, universe, address, channels })), "the fixture").toEqual([{ name: "Old wash", model: "Old wash", universe: 1, address: 1, channels: 4 }]);
+
+    // 3. Red, and the fader Intensity at full: the dimmer is the channel 1 and red is the channel 2.
+    const redAtFull = async () => {
+      expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 1 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+      await showLayout(page, "Programmer");
+      await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).press("End");
+    };
+    await redAtFull();
+    await expectOutput({ "1/1": 255, "1/2": 255 }, "the fader of the made type");
+
+    // 4. The type gets its dimmer on a new channel 5. The fixture follows, and as with Change type it releases its values.
+    await showLayout(page, "Patch");
+    await setDoes(1, "Not used");
+    await details.getByRole("button", { name: "+ Channel", exact: true }).click();
+    await setDoes(5, "Dimmer");
+    await expect(blockOf(page, "Old wash", 1, 5)).toBeVisible();
+    await expectOutput({}, "the new channels release the fixture");
+    await redAtFull();
+    await expectOutput({ "1/2": 255, "1/5": 255 }, "the fader after the change of the channels");
+  });
+
   test("a patch from a table, and a pixel panel: wrong rows of the table say why, Add takes the size of the panel at the first press, a size above the limit says why, and 1 pixel follows each change of the wire, of the split and of the colour order", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1, 2, 3, 4]);

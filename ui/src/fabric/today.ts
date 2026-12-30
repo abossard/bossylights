@@ -58,6 +58,8 @@ const DEEDS: { [K in Exclude<keyof Deeds, "Patch" | "Copy" | "ChangePanel" | "Cl
   Number: ({ fixtures, first }) => ({ SetNumbers: { fixtures: idsOf(fixtures), first } }),
   Rename: ({ fixtures, name }) => ({ Rename: { fixtures: idsOf(fixtures), name } }),
   ChangeType: ({ fixtures, type: { maker, model }, mode }) => ({ ChangeType: { fixtures: idsOf(fixtures), maker, model, mode } }),
+  MakeType: (deed) => ({ MakeType: deed }),
+  EditType: (deed) => ({ EditType: deed }),
   Join: ({ fixtures, group }, { nameOf }) => ({ AddToGroup: { group: nameOf(group), fixtures: idsOf(fixtures) } }),
   Leave: ({ fixtures, group }, { nameOf }) => ({ RemoveFromGroup: { group: nameOf(group), fixtures: idsOf(fixtures) } }),
 };
@@ -357,6 +359,11 @@ export type Topic = { choices: readonly Ref<"Fixture" | "Group">[] } | Omit<Extr
 /** The topic as the engine takes it. Today the number of a group there is its place in the show. Undefined: the group is gone. */
 export function wireTopic(topic: Topic, groups: readonly Grouped[], nameOf: Now["nameOf"]) {
   if (!("choices" in topic)) return topic;
-  const choices = topic.choices.map(({ kind, id }) => ({ kind, id: kind === "Group" && id !== ALL.id ? groups.findIndex(({ name }) => name === nameOf({ kind, id })) + 1 || -1 : id }));
-  return choices.some(({ id }) => id < 0) ? undefined : { choices };
+  const choices = wireRefs(topic.choices, groups, nameOf);
+  return choices && { choices };
+}
+/** The fixtures and groups as the engine takes them. Undefined: a group is gone. */
+export function wireRefs(refs: readonly Ref<"Fixture" | "Group">[], groups: readonly Grouped[], nameOf: Now["nameOf"]) {
+  const wire = refs.map(({ kind, id }) => ({ kind, id: kind === "Group" && id !== ALL.id ? groups.findIndex(({ name }) => name === nameOf({ kind, id })) + 1 || -1 : id }));
+  return wire.some(({ id }) => id < 0) ? undefined : wire;
 }

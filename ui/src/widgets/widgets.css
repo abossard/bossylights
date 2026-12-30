@@ -169,6 +169,9 @@
 .w-details .k-pick-opt > .k-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .w-groups { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-groups > .k-field-label { flex: 0 0 100%; }
+.f-widget[data-widget="library"] .f-tools .k-btn { flex: none; white-space: nowrap; }
+.w-made { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: var(--gap) var(--pad); }
+.w-pair { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-does { display: grid; gap: var(--gap); margin: 0; font-size: var(--text-sm); line-height: 1.4; }
 .w-does > div { display: grid; grid-template-columns: 4.625rem minmax(0, 1fr); gap: var(--sp-2); }
 .w-does dt { font-weight: 700; }

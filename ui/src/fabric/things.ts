@@ -1,5 +1,5 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
-import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Naming, Panel, Steps, Wiring } from "../engine-api";
+import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, MadeChannel, ModeSize, Naming, Panel, Steps, Wiring } from "../engine-api";
 
 /** What a step of Undo did. */
 export type Did = NonNullable<Steps["undo"]>;
@@ -91,6 +91,8 @@ export interface Mode {
 }
 /** A fixture type of the library. `kind` is the name of its kind, for example "Moving Head". `mode` is the place in `modes` of the mode that the engine proposes for a new fixture. */
 export interface FixtureType extends TypeName {
+  /** The id of a type that the operator made. */
+  made?: number;
   kind: string;
   modes: readonly ModeSize[];
   mode: number;
@@ -133,6 +135,9 @@ export interface Deeds {
   Leave: { fixtures: readonly Ref[]; group: Ref<"Group"> };
   ChangeType: { fixtures: readonly Ref[]; type: TypeName; mode: string };
   ChangePanel: { fixtures: readonly Ref[]; to: PanelChange };
+  MakeType: { name: string; channels: MadeChannel[] };
+  /** Each fixture of the type follows. */
+  EditType: { id: number; name?: string; channels?: MadeChannel[] };
   CloseGaps: { lines: readonly (readonly Ref[])[] };
 }
 /**

@@ -279,6 +279,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Load a profile | Reads a MIDI profile from a file into the show. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
+| Made here | The first group of the Fixture library: the fixture types that you made with New type. They are in the show. | Own types |
 | Maker | In I/O details of a network output: who made the device, as the device says it. | none |
 | Map | The view of the DMX map that shows each fixture at its channels. | none |
 | Map controls | The action in I/O, key M, that opens the Controller and the Library beside each other. You drag a cue stack to a pad, a button or a fader. A second press collapses both. | none |
@@ -311,6 +312,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New cue stack | The button on the line of actions of the layout Show, key N, that makes a cue stack with 1 empty cue and puts its button on the selected free cell, or on the next free one. Also the line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. Each window shows it, also after Record on the controller. The line goes when the programmer holds a value again. | none |
 | New group | The button in Fixture details that makes a group of the selected fixtures, and opens its name. With nothing selected, the group has no fixture. In the widget Selection it makes a group and opens its name: with the fixtures that wait after Store group, or with no fixtures. | none |
 | New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
+| New type | The button in the Fixture library that makes a fixture type that the library does not have. You type its name and select what each channel does. A later change of the channels goes to each fixture of the type. | Create fixture |
 | Next cue | What comes after a cue: Go, so the cue waits until you press Go, or the next cue after the Wait time. Each cue has its own setting. After the last cue comes Cue 1. | Trigger |
 | Next, Previous | The buttons in the widget Selection that select 1 fixture: the one after or before the last selected fixture. | none |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |

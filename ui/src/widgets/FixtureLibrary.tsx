@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { ALL, isSame, KINDS, letterOf, modeIn, PANEL, rowsOf, search, sizeIn, type Row } from "../fabric/library";
+import { freeName, MADE_HERE } from "../fabric/made";
 import { useFabric } from "../fabric/store";
 import type { FixtureType } from "../fabric/things";
 import { View } from "../fabric/View";
@@ -7,11 +8,11 @@ import { Button, Field, Fold, named, Picker } from "../kit/index";
 
 /** All fixture types by their makers, and the pixel panel. Fixture details shows the selected one. A drag or a double press adds a fixture. */
 export function FixtureLibrary() {
-  const { add, holdNew, newPanel, pick, picked, recent, types } = useFabric();
+  const { add, change, holdNew, newPanel, openField, pick, picked, recent, types } = useFabric();
   const [text, setText] = createSignal("");
   const [kind, setKind] = createSignal(KINDS[0]!);
   /** The maker that he opened. While he searches, each maker with a result is open. */
-  const [opened, setOpened] = createSignal<string>();
+  const [opened, setOpened] = createSignal<string | undefined>(MADE_HERE);
   let list: HTMLDivElement | undefined;
   const rows = createMemo(() => rowsOf(types()));
   const found = createMemo(() => search(rows(), text(), kind()));
@@ -25,6 +26,18 @@ export function FixtureLibrary() {
     setText(typed);
     const size = sizeIn(typed);
     if (size) newPanel.setSize(size);
+  };
+  /** The new type is selected, and the field for its name in Fixture details is open. */
+  const make = async () => {
+    const name = freeName(types());
+    const { why } = await change([{ Do: { MakeType: { name, channels: [{ does: "Dimmer" }] } } }]);
+    const made = types().find((type) => type.made !== undefined && type.model === name);
+    if (why !== undefined || made === undefined) return;
+    type("");
+    setKind(ALL);
+    setOpened(MADE_HERE);
+    pick(made);
+    openField("name");
   };
   const isPicked = (what: FixtureType | "panel") => { const now = picked(); return now !== undefined && (now === "panel" || what === "panel" ? now === what : isSame(now.type, what)); };
   /** The mode that the search asks for. A type that he selected before keeps its mode. */
@@ -51,7 +64,7 @@ export function FixtureLibrary() {
     );
   };
   return (
-    <View name="Fixture library" reading={isEmpty() && kind() === ALL ? "" : String(found().count + (isEmpty() || !found().panel ? 0 : 1))}>
+    <View name="Fixture library" reading={isEmpty() && kind() === ALL ? "" : String(found().count + (isEmpty() || !found().panel ? 0 : 1))} tools={<Button label="New type" onPress={() => void make()} />}>
       <div class="w-library">
         <div class="w-search">
           <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Name, maker or 6ch  ⌘K" value={text()} onText={type} /></div>

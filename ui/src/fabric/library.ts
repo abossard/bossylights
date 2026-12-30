@@ -28,14 +28,14 @@ export interface Row {
 export const isSame = (a: TypeName, b: TypeName) => a.maker === b.maker && a.model === b.model;
 
 const { compare } = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-/** All types in the order of a person: beamZ is after Ayrton. */
+/** All types in the order of a person: beamZ is after Ayrton. Those that he made are first. */
 export const rowsOf = (types: readonly FixtureType[]): Row[] =>
   types.map((type) => {
     const kind = kindOf(type.kind);
     const sizes = [...new Set(type.modes.map(({ channels }) => channels))].sort((a, b) => a - b);
     const [maker, name] = [` ${type.maker}`.toLowerCase(), ` ${type.model}`.toLowerCase()];
     return { type, kind, sizes: `${sizes.join(", ")} ch`, maker, name, words: `${maker}${name} ${kind} ${type.kind}`.toLowerCase(), channels: new Set(sizes.map((size) => `${size}ch`)) };
-  }).sort((a, b) => compare(a.type.maker, b.type.maker) || compare(a.type.model, b.type.model));
+  }).sort((a, b) => Number(b.type.made !== undefined) - Number(a.type.made !== undefined) || compare(a.type.maker, b.type.maker) || compare(a.type.model, b.type.model));
 
 /** The makers with their types. */
 export interface Found {

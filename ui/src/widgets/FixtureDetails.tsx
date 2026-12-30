@@ -1,9 +1,10 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import type { Panel } from "../engine-api";
+import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
+import type { MadeChannel, MadeType, Panel } from "../engine-api";
 import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/address";
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, channelIn, textOf, universeOf } from "../fabric/channels";
 import { kindOf as libraryKindOf } from "../fabric/library";
+import { channelOf, FUNCTIONS, MADE_HERE, wordOf } from "../fabric/made";
 import { numberFault, numberInName, numbersFrom } from "../fabric/numbers";
 import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "../fabric/panel";
 import { FIELDS } from "../fabric/sheet";
@@ -31,10 +32,32 @@ const channelsOf = ({ channels }: Mode) =>
 /** The value that all of them have, or nothing. */
 const same = <T,>(values: readonly T[]) => (values.every((value) => value === values[0]) ? values[0] : undefined);
 
+/** The name and the channels of a type that he made. Each fixture of the type follows. */
+function Made(props: { of: MadeType }) {
+  const { change, say } = useFabric();
+  const edit = async (to: { name?: string; channels?: MadeChannel[] }) => (await change([{ Do: { EditType: { id: props.of.id, ...to } } }])).why;
+  const put = async (channels: MadeChannel[]) => { const why = await edit({ channels }); if (why) say(why); };
+  return (
+    <>
+      <div data-goal="name"><Field kind="text" saves="enter or leave" label="Name of the type" value={props.of.name} onText={(name) => edit({ name })} onRefused={say} /></div>
+      <div class="w-made" role="group" aria-label="Channels of the type">
+        <Index each={props.of.channels}>
+          {(channel, at) => <Picker kind="list" label={`Function of channel ${at + 1}`} options={named(FUNCTIONS)} picked={wordOf(channel())} onPick={(word) => void put(props.of.channels.map((each, index) => (index === at ? channelOf(word) : each)))} />}
+        </Index>
+      </div>
+      <div class="w-pair">
+        <Button label="+ Channel" onPress={() => void put([...props.of.channels, { does: "NotUsed" }])} />
+        <Button label="Remove the last channel" off={props.of.channels.length > 1 ? undefined : { by: "" }} onPress={() => void put(props.of.channels.slice(0, -1))} />
+      </div>
+    </>
+  );
+}
+
 /** The modes of a type and `children` under them, then the channels of the mode that is picked. */
 function Modes(props: { type: TypeName; picked: string | undefined; onPick: (mode: string) => void; children?: JSX.Element }) {
-  const { modes } = useFabric();
-  const list = createMemo(() => modes(props.type) ?? []);
+  const { made, modes } = useFabric();
+  const own = () => (props.type.maker === MADE_HERE ? made().find(({ name }) => name === props.type.model) : undefined);
+  const list = createMemo(() => (own() ? [] : modes(props.type) ?? []));
   const nameOf = ({ name, channels }: Mode) => `${name} (${channels.length})`;
   const picked = () => list().find(({ name }) => name === props.picked);
   return (
@@ -43,6 +66,7 @@ function Modes(props: { type: TypeName; picked: string | undefined; onPick: (mod
         <Picker kind="cards" label="Mode" options={list().map((mode) => ({ name: nameOf(mode) }))} picked={picked() ? nameOf(picked()!) : ""} onPick={(name) => { const mode = list().find((each) => nameOf(each) === name); if (mode && mode !== picked()) props.onPick(mode.name); }} />
       </Show>
       {props.children}
+      <Show when={own()}>{(of) => <Made of={of()} />}</Show>
       <Show when={picked()}>
         {(mode) => <dl class="w-does"><For each={channelsOf(mode())}>{({ kind, names }) => <div><dt>{kind}</dt><dd>{names}</dd></div>}</For></dl>}
       </Show>
