@@ -481,3 +481,108 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   await expect(actionOf(page, "Remove group")).toHaveAttribute("aria-disabled", "true");
   expect(await stage.lit()).toEqual(before);
 });
+
+/** The bytes of the garage rig at rest, and those of the Mover at full: its intensity and its shutter. */
+const REST = { "1/21": 5 };
+const MOVER_FULL = { "1/6": 255, "1/14": 255 };
+/** Drags on the colour wheel to its rim at the top and past it: full red. */
+const dragToRed = async (page: Page, wheel: Locator) => { const { x, y, width } = (await wheel.boundingBox())!; const middle = Math.round(x + width / 2); await drag(page, { x: middle, y: Math.round(y + 8) }, { x: middle, y: Math.round(y - 8) }); };
+
+test("the widget Channels: the intensity and the colour of the selected fixtures with a drag, a typed number and the value field. It follows another client, releases a value, and a group keeps its fixtures lit after a new name and after its end", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  const { channels, selection } = await openProgrammer(page, ENGINE);
+  const lit = () => stage.lit();
+  const fixture = (name: string) => cardIn(selection, "Fixtures", name);
+  const pickThree = async () => {
+    await fixture("Mover").click();
+    await fixture("UV wash").click({ modifiers: ["Meta"] });
+    await fixture("Strobe").click({ modifiers: ["Meta"] });
+  };
+  const intensity = channels.getByRole("slider", { name: "Intensity", exact: true });
+  const wheel = channels.getByRole("application", { name: /^Colour: hue/ });
+  const field = widgetOf(page, "Actions").getByRole("textbox", { name: "Type a value" });
+  /** Drags the fader to its top, past the end of its track. */
+  const toFull = async () => { const from = await middleOf(intensity); await drag(page, from, { x: from.x, y: from.y - 600 }); };
+  const type = async (text: string) => { await field.fill(text); await field.press("Enter"); };
+
+  await expect(channels).toContainText("Select a group or a fixture");
+  expect(await lit()).toEqual(REST);
+
+  await fixture("Mover").click();
+  await expect(channels.getByRole("tab")).toHaveText(["All", "Intensity", "Colour", "Beam"]);
+  expect(await lit()).toEqual(REST);
+  await toFull();
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL });
+  await expect(fixture("Mover")).toContainText("100%");
+
+  // He types a number on the fader.
+  await intensity.focus();
+  await page.keyboard.press("4");
+  await page.keyboard.press("0");
+  await page.keyboard.press("Enter");
+  await expect.poll(lit).toEqual({ ...REST, "1/6": 102, "1/14": 102 });
+
+  // 3 fixtures with different values, and 1 value for all of them. The Strobe has no dimmer, and it is dark with no colour.
+  await pickThree();
+  await expect(intensity).toHaveAttribute("aria-valuetext", "mixed");
+  await toFull();
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL, "1/27": 255 });
+
+  // Red at the top of the wheel. The UV wash has no colour.
+  await dragToRed(page, wheel);
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL, "1/8": 18, "1/16": 255, "1/27": 255, "1/81": 255 });
+  await channels.getByRole("button", { name: "Release Intensity" }).click();
+  await expect.poll(async () => { const { "1/6": mover, "1/27": wash } = await lit(); return [mover, wash]; }).toEqual([undefined, undefined]);
+  await stage.release();
+  await expect.poll(lit).toEqual(REST);
+
+  // Another client sets the Mover to blue: the fader and the wheel follow.
+  await fixture("Mover").click();
+  await stage.colour(MOVER, BLUE);
+  await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+  await expect(wheel).toHaveAccessibleName(/hue 67, strength 100/);
+  await stage.release();
+
+  // The value field, with a text that is no number first.
+  const numbers = selection.getByRole("textbox", { name: "Select fixtures by their numbers" });
+  await numbers.fill("1 to 3");
+  await numbers.press("Enter");
+  await type("x");
+  await expect(widgetOf(page, "Actions").getByRole("status")).toHaveText("Type a number from 0 to 100");
+  await expect(field).toBeFocused();
+  await type("50");
+  await expect.poll(lit).toEqual({ ...REST, "1/6": 128, "1/14": 128, "1/27": 128 });
+  await stage.release();
+
+  // The values of a group. Its new name and its end change no light.
+  await pickThree();
+  await page.keyboard.press("g");
+  await selection.getByRole("button", { name: "New group", exact: true }).click();
+  await expect(selection.getByRole("textbox", { name: "Name of the group" })).toBeFocused();
+  await page.keyboard.type("Front");
+  await page.keyboard.press("Enter");
+  await expect(cardIn(selection, "Groups", "Front")).toHaveAttribute("aria-selected", "true");
+  await toFull();
+  await dragToRed(page, wheel);
+  const front = { ...REST, ...MOVER_FULL, "1/8": 18, "1/16": 255, "1/27": 255, "1/81": 255 };
+  await expect.poll(lit).toEqual(front);
+  await page.keyboard.press("w");
+  await page.keyboard.type("Back");
+  await page.keyboard.press("Enter");
+  await expect(cardIn(selection, "Groups", "Back")).toHaveAttribute("aria-selected", "true");
+  expect(await lit()).toEqual(front);
+  await actionOf(page, "Remove group").click();
+  await expect(cardIn(selection, "Groups", "Back")).toHaveCount(0);
+  expect(await lit()).toEqual(front);
+
+  // All fixtures.
+  await stage.release();
+  await cardIn(selection, "Groups", "All").click();
+  await type("100");
+  await expect.poll(async () => { const now = await lit(); return ["1/6", "1/14", "1/27", "1/36"].map((channel) => now[channel]); }).toEqual([255, 255, 255, 255]);
+
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Rig", "Channels", "Selection", "Actions"]);
+  }
+});
