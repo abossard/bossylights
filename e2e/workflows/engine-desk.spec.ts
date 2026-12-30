@@ -49,6 +49,9 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await expect(partOf(page, "Devices")).toHaveCSS("background-color", DANGER);
   await expect(rigOf(page)).toContainText("DMX USB Pro");
   await expect(rigOf(page).locator(".k-lamp")).toHaveCSS("background-color", DANGER);
+  await page.keyboard.press("Meta+b");
+  await expect(rigOf(page), "Blackout is a second fault, and the worst one stays first").toContainText(/Rig: 1 of \d.*DMX USB Pro/s);
+  await page.keyboard.press("Meta+b");
   await rigOf(page).click();
   const fault = doctorOf(page).getByRole("listitem").filter({ hasText: "DMX USB Pro" });
   await expect(fault).toHaveAttribute("data-lamp", "danger");

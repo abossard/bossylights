@@ -127,7 +127,7 @@ body { overflow: hidden; background: var(--room); }
 .f-numbers .k-field > :is(.k-reason, .k-sub) { position: absolute; z-index: 8; top: calc(100% + var(--sp-1)); padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
 /* the name of a field is for a screen reader where its place says it */
 :is(.f-numbers, .f-list) .k-field-label { position: absolute; clip-path: inset(50%); }
-.f-undo { height: var(--target); }
+.f-undo { height: var(--target); display: flex; gap: var(--gap); }
 .f-edit > .f-said { flex: 1; min-width: 0; white-space: normal; }
 
 /* a list over the layout: Add widget and Layouts */

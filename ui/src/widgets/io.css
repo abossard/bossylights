@@ -91,6 +91,7 @@
 .w-controller [data-kind="Fader"] { background: linear-gradient(var(--edge), var(--edge)) center 35% / 3px 68% no-repeat, var(--bg); }
 .w-controller [data-kind="Fader"]::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: calc(24% + var(--at) * 0.58); height: 12%; background: var(--mute); }
 .w-controller [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }
+.w-controller [data-kind] > .s-picture { position: absolute; inset: 0 0 30%; }
 .w-controller [data-over] { outline: 3px dashed var(--paper); outline-offset: -1px; }
 .w-inputs { display: grid; align-content: start; }
 .w-inputs > .w-found { margin: 0 var(--sp-2) var(--sp-2); }

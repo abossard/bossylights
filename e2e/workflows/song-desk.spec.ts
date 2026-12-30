@@ -182,6 +182,19 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await drag(page, await middleOf(library.getByRole("option", { name: "Cue stack 2", exact: true })), await middleOf(phase("Breakdown")));
   await expect(phases.getByRole("option", { name: "Breakdown", exact: true }).getByRole("group", { name: "Cue stack 2", exact: true })).toBeVisible();
 
+  // A drag of a button of the page does the same, and the press does not count: no light. Go has the key G here, because Space plays the song.
+  const button = board.getByRole("option", { name: "Cue stack 2", exact: true });
+  await drag(page, await middleOf(button), await middleOf(phases.getByRole("option", { name: "Outro", exact: true })));
+  await expect(phases.getByRole("option", { name: "Outro", exact: true }).getByRole("group", { name: "Cue stack 2", exact: true })).toBeVisible();
+  await expect(button).toHaveAttribute("aria-checked", "false");
+  await expectOutput(REST, "after the drag of the button");
+  await button.click({ button: "right" });
+  await expect(actionOf(page, "Go")).toContainText("G");
+  await page.keyboard.press("g");
+  await expectOutput(UV_FULL, "G plays Cue stack 2");
+  await page.keyboard.press("x");
+  await expectOutput(REST, "X stops it");
+
   // Record live: a press on the page while the song plays goes into the song. Later the song plays it.
   await timeline.getByRole("button", { name: "Record live", exact: true }).click();
   await actionOf(page, "To the start").click();

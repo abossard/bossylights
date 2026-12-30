@@ -127,7 +127,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** All that is wrong with the light or with the show, the worst first. */
   const faults = createMemo((): Fault[] => {
     if (!now.ready()) return [];
-    const all: Fault[] = [...testFaults(), ...outputFaults(), ...scriptFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
+    const all: Fault[] = [...testFaults(), ...ownFaults(), ...outputFaults(), ...scriptFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** What is not as usual and reaches neither a light nor the show. Only the Engine map and Engine details show it. */
@@ -210,13 +210,13 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       if (!now.ready()) return { lamp: "off", words: "Not known" };
       return worst ? { lamp: worst.lamp, words: worst.name } : { lamp: "ok", words: "Good" };
     },
-    /** What the dock says of the rig: the first fault. */
-    rig: createMemo((): { lamp: Lamp | "ok" | "plain"; says: string } => {
+    /** What the dock says of the rig: the first fault. `more`: it is 1 of several. */
+    rig: createMemo((): { lamp: Lamp | "ok" | "plain"; says: string; more?: string } => {
       if (!now.ready()) return { lamp: "danger", says: "Not connected" };
       const [first] = faults();
-      if (first) return { lamp: first.lamp, says: first.name };
+      if (first) return { lamp: first.lamp, says: first.name, ...(faults().length > 1 ? { more: `1 of ${faults().length}` } : {}) };
       return io.outputs().some(({ universes }) => universes.length > 0) ? { lamp: "ok", says: "OK" } : { lamp: "plain", says: "No output in use" };
-    }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp }),
+    }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp && was.more === next.more }),
     /** A widget shows the numbers until it goes. */
     look: () => { setLooks((count) => count + 1); onCleanup(() => setLooks((count) => count - 1)); },
     choose: (setting: LogSetting) => void now.writeLog(setting).then(desk.say),

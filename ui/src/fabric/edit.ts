@@ -39,8 +39,11 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
   const editing = createMemo(() => mode().is === "edit" || mode().is === "add");
   /** What was stored before each change since the mode is on. Undo of the mode puts back only this, because the last change of the show can be of another client. */
   const [steps, setSteps] = createSignal<readonly { key: LayoutRow["key"]; stored: ReturnType<Layouts["stored"]> }[]>([]);
+  /** What Undo of the mode took back, the next one at the end. A new change empties it. */
+  const [undone, setUndone] = createSignal<ReturnType<typeof steps>>([]);
   const start = () => {
     setSteps([]);
+    setUndone([]);
     setMode({ is: "edit" });
   };
 
@@ -59,7 +62,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     if (stop) desk.say(wordsOf(stop));
     if (write(layout) === write(row.layout)) return;
     const step = { key: row.key, stored: layouts.stored(row.key) };
-    if (!quiet) setSteps((before) => [...before, step]);
+    if (!quiet) { setSteps((before) => [...before, step]); setUndone([]); }
     layouts.change(row.key, layout, quiet).then(({ why }) => why !== undefined && setSteps((before) => before.filter((each) => each !== step)), desk.failed);
   };
 
@@ -93,10 +96,18 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     const last = steps().at(-1);
     if (!last) return desk.say(WORDS.NothingToUndo);
     setSteps((before) => before.slice(0, -1));
+    setUndone((before) => [...before, { key: last.key, stored: layouts.stored(last.key) }]);
     layouts.putBack(last.key, last.stored).catch(desk.failed);
   };
+  const redo = () => {
+    const next = undone().at(-1);
+    if (!next) return desk.say(WORDS.NothingToRedo);
+    setUndone((before) => before.slice(0, -1));
+    setSteps((before) => [...before, { key: next.key, stored: layouts.stored(next.key) }]);
+    layouts.putBack(next.key, next.stored).catch(desk.failed);
+  };
   return {
-    mode, editing, canUndo: () => steps().length > 0, start, end, layoutOf, nameOf,
+    mode, editing, canUndo: () => steps().length > 0, canRedo: () => undone().length > 0, start, end, layoutOf, nameOf,
     grid: (where: Where, element: Element) => { grids[where] = element; },
     /** The widget that stops the drag, with the reason. */
     stopIn: (where: Where) => { const stop = triedIn(where)?.stop; return stop && { at: stop.at, words: wordsOf(stop) }; },
@@ -113,13 +124,14 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
       else if (key === "Esc" && (is === "add" || is === "menu")) setMode({ is: is === "add" ? "edit" : "show" });
       else if (key === "Esc" && is === "edit") end();
       else if (key === "⌘Z" && editing()) undo();
+      else if (key === "⇧⌘Z" && editing()) redo();
       else if (/^⌘[1-9]$/.test(key) && !editing()) {
         const row = layouts.list()[Number(key[1]) - 1];
         if (row) show(row.key);
       } else return false;
       return true;
     },
-    undo, show,
+    undo, redo, show,
     /** Only a second one of a widget that stays can go. */
     canRemove: (where: Where, widget: string) => !tables.widgets[widget]?.stays || layoutOf(where).widgets.filter((each) => each.widget === widget).length > 1,
     move: (where: Where, key: number) => drag(where, (base, now, from) => {

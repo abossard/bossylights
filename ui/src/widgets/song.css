@@ -158,6 +158,8 @@
 .w-no-cues { padding: var(--pad); color: var(--mute); }
 .w-no-cues p { margin: 0 0 var(--sp-2); }
 .w-song-cues .s-picture { display: inline-grid; width: 2.75rem; height: 1.75rem; margin-right: var(--sp-2); vertical-align: middle; }
+/* a narrow table shows the name and not the picture */
+@container widget (width < 27rem) { .w-song-cues td .s-picture { display: none; } }
 .w-song-cues td small { margin-left: var(--sp-2); color: var(--mute); font-size: var(--text-xs); }
 .w-song-cues tr[aria-selected="true"] small { color: inherit; }
 .w-song-cues tr[data-on] { box-shadow: inset 3px 0 0 var(--layer-show); }

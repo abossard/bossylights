@@ -318,6 +318,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
   const { bar, list, editButton, pressIn, gridOf, expectStored, expectShown, dragCorner, dragWidget } = deskOf(page, ENGINE);
   const undo = bar.getByRole("button", { name: "Undo", exact: true });
+  const redo = bar.getByRole("button", { name: "Redo", exact: true });
 
   /** The screens of the show, as the last step left them. */
   let screens: Record<string, Kept> = {};
@@ -375,6 +376,11 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectStep("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32], details: [40, 0, 8, 32] }), "the grid 12 x 8 and at once 48 x 32");
   await undo.click();
   await expectStep("Patch", patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8], details: [10, 0, 2, 8] }), "1 Undo: the grid 12 x 8");
+  await redo.click();
+  await expectStep("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32], details: [40, 0, 8, 32] }), "Redo: the grid 48 x 32 again");
+  await expect(redo, "nothing more to redo").toHaveAttribute("aria-disabled", "true");
+  await undo.click();
+  await expectStep("Patch", patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8], details: [10, 0, 2, 8] }), "Undo takes it back again");
   await undo.click();
   screens = {};
   await expectUnchanged("2 times Undo: the layout that comes with the desk");

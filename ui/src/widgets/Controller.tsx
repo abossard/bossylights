@@ -46,10 +46,12 @@ export function Controller() {
   const Cell = (props: { of: Control; area?: string }) => {
     const control = props.of;
     const led = () => io.led(control.name);
+    /** A pad with a colour shows only the colour, as the LED does. The others show the light of their cue stack. */
+    const isPlain = () => new Set(led()?.colour).size <= 1;
     return (
       <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined} data-lit={led() ? "" : undefined} data-blinks={led()?.blinks ? "" : undefined}
         style={{ "grid-area": props.area, "--led": led() && `rgb(${led()!.colour.join(" ")})`, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
-        <Show when={!isFader(control) && stackOf(control)}>{(stack) => <StackPicture stack={stack()} />}</Show>
+        <Show when={!isFader(control) && isPlain() && stackOf(control)}>{(stack) => <StackPicture stack={stack()} />}</Show>
         <b>{control.kind === "Shift" ? "Shift" : drawn() ? does(control) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
       </div>
     );

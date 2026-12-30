@@ -56,7 +56,7 @@ export function EditBar() {
         x
         <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, Number(text))} />
       </div>
-      <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /></span>
+      <span class="f-undo"><Press label="Undo" off={edit.canUndo() ? undefined : WORDS.NothingToUndo} onPress={edit.undo} /><Press label="Redo" off={edit.canRedo() ? undefined : WORDS.NothingToRedo} onPress={edit.redo} /></span>
       <Said hint="Drag a widget to move it. Drag its corner to change its size." />
       <Button local kind="action" filled label="Done" onPress={edit.end} />
     </section>
