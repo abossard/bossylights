@@ -245,8 +245,11 @@
 .w-change-name b { overflow-wrap: anywhere; }
 .w-change-name small { color: var(--mute); font-size: var(--text-xs); }
 .w-change-name:hover:not(:disabled) b { text-decoration: underline; }
-.w-was-now { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-sm); }
-.w-was-now :is(th, td) { padding: 2px var(--sp-2) 2px 0; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+.w-was-now { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-xs); }
+.w-was-now :is(th, td) { padding: 2px var(--sp-2) 2px 0; overflow-wrap: break-word; text-align: left; vertical-align: top; }
+.w-was-now thead th:first-child { width: 2.75rem; }
+/* the names of the groups have the room of the narrow details */
+table[aria-label="Groups"] :is(th, td, .k-btn) { padding-inline: var(--sp-1); }
 .w-was-now th { color: var(--mute); font-weight: 600; }
 .w-was-now i { display: block; width: 2.5rem; height: 1rem; }
 .w-waits { display: grid; gap: var(--gap); padding: var(--sp-2); background: var(--s1); border-left: 0.3125rem solid var(--warn); }

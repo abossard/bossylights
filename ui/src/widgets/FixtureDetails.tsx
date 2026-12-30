@@ -220,8 +220,8 @@ export function FixtureDetails() {
     const count = () => all("Fixture").length;
     const COLUMNS: readonly Column<Group>[] = [
       { name: "Group", cell: (of) => <GroupName of={of} press /> },
-      { name: "Fixtures", wide: "6.25rem", cell: (of) => <Button label={of.fixtures.length > 0 ? `Select ${of.fixtures.length}` : "no fixtures"} off={of.fixtures.length > 0 ? undefined : { by: "" }} onPress={() => select("Fixture", of.fixtures)} /> },
-      { name: "", wide: "2rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
+      { name: "Fixtures", wide: "5.25rem", cell: (of) => <Button label={of.fixtures.length > 0 ? `Select ${of.fixtures.length}` : "no fixtures"} off={of.fixtures.length > 0 ? undefined : { by: "" }} onPress={() => select("Fixture", of.fixtures)} /> },
+      { name: "", wide: "1.5rem", cell: (of) => <Button label={`Remove ${of.name}`} glyph="×" onPress={() => void change([{ Remove: { kind: "Group", id: of.id } }])} /> },
     ];
     return (
       <>

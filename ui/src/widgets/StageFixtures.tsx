@@ -65,7 +65,7 @@ export function StageFixtures() {
         <div role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }}>
           <Show when={waiting().length > 0}>
             <section>
-              <header><h4>Not on the stage yet</h4><b>{waiting().length}</b><Button label="Add all to the stage" onPress={() => void stage.add(waiting().map(({ id }) => id)).then(say)} /></header>
+              <header><h4>Not on the stage yet</h4><b>{waiting().length}</b><Button label="Add all" says="Add all to the stage" onPress={() => void stage.add(waiting().map(({ id }) => id)).then(say)} /></header>
               <div class="w-places-list"><For each={waiting()}>{(of) => <Row of={of} />}</For></div>
             </section>
           </Show>

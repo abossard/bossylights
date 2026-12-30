@@ -47,7 +47,7 @@ const nextName = (desk: Fabric) => {
 export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line, name: "Play", key: "Space", on: "own", wide: 0.9, called: (desk) => (songOf(desk).runs() ? "Pause" : "Play"), isOn: (desk) => songOf(desk).runs(), off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).play() },
   { line, name: "To the start", key: "Home", on: "own", wide: 1.15, off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).jump(0) },
-  { line, name: "Play from 1 bar before", key: "P", on: "own", wide: 1.45, off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).playBefore() },
+  { line, name: "Play 1 bar before", key: "P", on: "own", wide: 1.45, off: (desk) => songOf(desk).off.move(), does: (desk) => void songOf(desk).playBefore() },
   { line, name: "1 bar earlier", key: "←", on: "own", wide: 1.45, sub: moves, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(-1) },
   { line, name: "1 bar later", key: "→", on: "own", wide: 1.45, sub: moves, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(1) },
   { line, name: "1 beat earlier", key: "⇧←", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(-1, true) },

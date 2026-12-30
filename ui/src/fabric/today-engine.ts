@@ -27,7 +27,7 @@ const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "
 /** The names of the load. A number that is not here shows with the name that the engine gives it. */
 const NAMES: Record<string, string> = {
   "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Current delay", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last delay", "outputs.wait.last_gap.duration": "Last delay", "outputs.wait.last_gap.missed": "Frames missed in the last delay", "outputs.last_press": "Last press",
-  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform colours of a song", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command",
+  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command", choices: "Channels of the selection",
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
   network_search: "Network search",
   "undo.steps": "Undo steps", "undo.bytes": "Undo memory, bytes",

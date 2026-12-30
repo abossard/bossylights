@@ -19,7 +19,7 @@ export function SessionLog() {
       <Show when={engine.log()?.file}>{(file) => <p class="e-line">File: {file()}</p>}</Show>
       <Show when={engine.log()?.refused}><p class="e-line" data-lamp="danger">The desk could not write the file, so the session log stopped.</p></Show>
       <table class="f-table" aria-label="Session log">
-        <colgroup><col style={{ width: "5.5rem" }} /><col /><col style={{ width: "9rem" }} /></colgroup>
+        <colgroup><col style={{ width: "5.5rem" }} /><col /><col style={{ width: "11rem" }} /></colgroup>
         <thead><tr><th>Time</th><th>What happened</th><th>Time to the DMX output</th></tr></thead>
         <tbody>
           <For each={[...rows().keys()]} fallback={<tr role="presentation"><td role="presentation" colspan="3">Nothing happened yet</td></tr>}>

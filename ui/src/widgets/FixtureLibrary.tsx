@@ -67,7 +67,7 @@ export function FixtureLibrary() {
     <View name="Fixture library" reading={isEmpty() && kind() === ALL ? "" : String(found().count + (isEmpty() || !found().panel ? 0 : 1))} tools={<Button label="New type" onPress={() => void make()} />}>
       <div class="w-library">
         <div class="w-search">
-          <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Name, manufacturer or 6ch  ⌘K" value={text()} onText={type} /></div>
+          <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Make, model or 6ch  ⌘K" value={text()} onText={type} /></div>
           <Picker kind="cards" label="Kind" options={named(KINDS)} picked={kind()} onPick={(name) => setKind(name as typeof KINDS[number])} />
         </div>
         <div class="w-types" role="listbox" aria-label="Fixture types" ref={(element) => { list = element; }}>

@@ -6,7 +6,7 @@ import { View } from "../fabric/View";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
 
-/** The channels that the FX controls on the selected fixtures. The others keep their values. */
+/** The channels that the FX controls on the selected fixtures. The others keep their values, as the title of each one says. */
 export function FxDrives() {
   const { part, watch } = useFabric();
   const { change, fx, whom } = part(createFx);
@@ -25,7 +25,7 @@ export function FxDrives() {
         <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
           <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", "On (brighter)": "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
         </Show>
-        <p>{fx().drives.length === 0 ? "Select 1 or more channels." : lacks().length > 0 ? `The selection has no ${lacks().join(", ")}.` : "The other channels keep their values."}</p>
+        <Show when={fx().drives.length === 0 || lacks().length > 0}><p>{fx().drives.length === 0 ? "Select 1 or more channels." : `The selection has no ${lacks().join(", ")}.`}</p></Show>
       </div>
     </View>
   );
