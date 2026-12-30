@@ -2240,6 +2240,8 @@ impl State {
             EngineCommand::Tick { now } => {
                 self.frame = self.frame.wrapping_add(1);
                 self.now = now;
+                self.song = self.song.in_frame(now);
+                self.behind = self.behind.map(|behind| behind.in_frame(now));
                 // Only a due beat moves on: a wake for an output must not push it ahead.
                 if now >= self.beat {
                     self.beat = next_frame(self.beat, now, BEAT);
@@ -2382,7 +2384,7 @@ impl State {
                 let led = self.leads().song();
                 match transport {
                     Transport::Open(song) => self.open(song),
-                    Transport::Pause | Transport::Jump(_) => {
+                    Transport::Pause | Transport::Jump(_) | Transport::End(_) => {
                         self.song = self.song.after(transport, now);
                     }
                     Transport::Play | Transport::Show | Transport::Perform(_) => {
@@ -2399,7 +2401,10 @@ impl State {
                 let keeps_hands = match transport {
                     Transport::Open(_) => self.leads().song() == led,
                     Transport::Jump(_) => self.behind().is_some(),
-                    Transport::Pause | Transport::Perform(false) | Transport::Show => true,
+                    Transport::Pause
+                    | Transport::Perform(false)
+                    | Transport::Show
+                    | Transport::End(_) => true,
                     Transport::Play | Transport::Perform(true) => false,
                 };
                 if !keeps_hands {

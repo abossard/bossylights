@@ -3762,6 +3762,16 @@ impl Sender {
         )
     }
 
+    /// The file of the open song ends at `end`: there the Playhead stops and the show of the song ends.
+    /// `None` for a song with no file.
+    pub fn end_song_at(&mut self, end: Option<Duration>) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.push(
+            EngineCommand::Transport(Transport::End(end)),
+            Brings::Nothing,
+        )
+    }
+
     /// Pause in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
     /// open song holds at its place, and so does the cue of its show.
     pub fn pause_song(&mut self) -> Result<(), Refusal> {
@@ -3770,6 +3780,36 @@ impl Sender {
         self.push(EngineCommand::Transport(Transport::Pause), Brings::Nothing)?;
         self.did(What::Moved);
         Ok(())
+    }
+
+    /// Stop of the song in Running: the shows of the songs stop as Stop all stops them, and each other
+    /// cue stack plays on.
+    pub fn stop_song(&mut self) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        let stops: Vec<Stop> = (self.plays.iter().flatten())
+            .filter(|live| live.source.song().is_some())
+            .filter_map(|live| self.stop_of(live))
+            .collect();
+        let commands: Vec<_> = (stops.iter().map(|stop| EngineCommand::Stop(*stop)))
+            .chain(self.song_holds().map(EngineCommand::Transport))
+            .map(|command| (command, Brings::Nothing))
+            .collect();
+        self.room(commands.len(), 0)?;
+        self.push_all(commands, &[])?;
+        for stop in stops {
+            self.stopped(stop);
+        }
+        self.did(What::Moved);
+        Ok(())
+    }
+
+    /// What holds the Playhead when the shows of the songs stop.
+    fn song_holds(&self) -> Option<Transport> {
+        if self.commands.desk().perform {
+            Some(Transport::Perform(false))
+        } else {
+            self.song_shows().next().map(|_| Transport::Pause)
+        }
     }
 
     /// Jump in the layout Song (SONG-JUMP, A 170): the Playhead of the open song takes the song
@@ -4121,11 +4161,7 @@ impl Sender {
             })
             .collect();
         let taken: usize = deeds.iter().map(|deed| self.taken(deed).len()).sum();
-        let transport = if self.commands.desk().perform {
-            Some(Transport::Perform(false))
-        } else {
-            self.song_shows().next().map(|_| Transport::Pause)
-        };
+        let transport = self.song_holds();
         let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
             output,
             change: None,

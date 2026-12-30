@@ -2273,6 +2273,8 @@ enum Job {
     PlaySong,
     /// Pause of the open song: the Playhead holds.
     PauseSong,
+    /// Stop of the song in Running: its light ends.
+    StopSong,
     /// Jump of the open song: the Playhead takes this song time in ms.
     JumpSong(u32),
     /// PERFORM of the open song turns on or off.
@@ -2308,6 +2310,7 @@ impl Job {
             | Self::NewRecording
             | Self::PlaySong
             | Self::PauseSong
+            | Self::StopSong
             | Self::JumpSong(_)
             | Self::PerformSong(_)
             | Self::RecordLive(_)
@@ -2328,6 +2331,7 @@ impl Job {
                 | Self::Watch(_)
                 | Self::PlaySong
                 | Self::PauseSong
+                | Self::StopSong
                 | Self::JumpSong(_)
                 | Self::PerformSong(_)
         ) && !self.edits()
@@ -2524,6 +2528,7 @@ async fn take(
         Request::NewRecording { show_id } => enqueue(Job::NewRecording, show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
         Request::PauseSong => enqueue(Job::PauseSong, None),
+        Request::StopSong => enqueue(Job::StopSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
         Request::RecordLive { on } => enqueue(Job::RecordLive(on), None),
@@ -2754,6 +2759,9 @@ fn worker(
                             Job::PauseSong => {
                                 now(|| transport(api, show_id, arrived, Sender::pause_song)).await
                             }
+                            Job::StopSong => {
+                                now(|| transport(api, show_id, arrived, Sender::stop_song)).await
+                            }
                             Job::JumpSong(at) => {
                                 let at = Duration::from_millis(u64::from(at));
                                 let jump = move |sender: &mut Sender| sender.jump_song(at);
@@ -2907,6 +2915,7 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
         .pressing(arrived, Some(show_id), |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
             sender.open_song(hash, api.facts.borrow().maps_of(&hash))?;
+            sender.end_song_at(api.songs.end_at(song))?;
             api.songs.follow(hash);
             api.song_begun(sender);
             Ok(Reply::Accepted)
@@ -4466,6 +4475,7 @@ fn picture(
         phase_stacks: phase_stacks_of(now),
         song_stacks: &now.song_stacks,
         covered: &now.covered.stacks,
+        overridden: &now.covered.overridden,
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
@@ -4629,6 +4639,8 @@ fn changed(
     let phase_stacks = Some(phase_stacks_of(now)).filter(|stacks| *stacks != phase_stacks_of(last));
     let song_stacks = (last.song_stacks != now.song_stacks).then_some(now.song_stacks.as_slice());
     let covered = (last.covered.stacks != now.covered.stacks).then_some(&*now.covered.stacks);
+    let overridden =
+        (last.covered.overridden != now.covered.overridden).then_some(&*now.covered.overridden);
     let colours = new_show.then_some(now.colours.as_ref());
     let default_fade_out = new_show.then_some(now.default_fade_out);
     let layouts = new_show.then_some(now.layouts.as_ref());
@@ -4704,6 +4716,7 @@ fn changed(
         phase_stacks,
         song_stacks,
         covered,
+        overridden,
         colours,
         default_fade_out,
         layouts,

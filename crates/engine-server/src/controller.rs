@@ -36,8 +36,8 @@ use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wire::{
-    Attribute, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Linear, Picked,
-    ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select, ShownPage,
+    Attribute, ControllerLoad, ControllerTest, Device, DeviceState, FaderWaits, LedShown, Linear,
+    Picked, ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select, ShownPage,
 };
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
@@ -390,6 +390,7 @@ fn devices(
             profile: profile.name.clone(),
             page: open.map_or(input.page, |open| open.page),
             test: tests.get(id).copied().unwrap_or_default(),
+            waits: open.map_or_else(Vec::new, |open| open.waits.clone()),
         }
     });
     let has =
@@ -413,6 +414,7 @@ fn devices(
             profile: profile.name.clone(),
             page: None,
             test: ControllerTest::default(),
+            waits: Vec::new(),
         }
     }));
     devices
@@ -509,6 +511,14 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 }
             }
         }
+        let place = place.borrow_and_update().clone();
+        let now = api.waits.now();
+        let mut painted = false;
+        for plugged in plugged.values_mut() {
+            let faces = plugged.faces(&picture, &plugged.sees(&place));
+            is_other |= plugged.finds_waits(&picture, &place, &faces);
+            painted |= plugged.paint(&picture, &place, &faces, now, &mut trace);
+        }
         if is_other {
             let now = devices(&used, &found, &plugged, &api.profiles, &tested);
             api.place.send_if_modified(|place| {
@@ -518,12 +528,6 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 }
                 is_new
             });
-        }
-        let place = place.borrow_and_update().clone();
-        let now = api.waits.now();
-        let mut painted = false;
-        for plugged in plugged.values_mut() {
-            painted |= plugged.paint(&picture, &place, now, &mut trace);
         }
         if painted || is_other {
             let lights: Lights = (plugged.iter())
@@ -918,6 +922,8 @@ struct Plugged {
     ahead: Vec<Set>,
     /// While the last fader that moved does not have its value.
     guide: Option<Guide>,
+    /// The faders that do not control their level yet.
+    waits: Vec<FaderWaits>,
     /// For each control of the profile: the last message to its LED.
     lit: Vec<Option<Vec<u8>>>,
     /// What the LEDs show, and whether a beat was in its first half.
@@ -948,6 +954,7 @@ impl Plugged {
             faders: vec![None; controls],
             ahead: Vec::new(),
             guide: None,
+            waits: Vec::new(),
             lit: vec![None; controls],
             painted: None,
             lights: Arc::default(),
@@ -1444,11 +1451,37 @@ impl Plugged {
         self.profile.controls.iter().map(face).collect()
     }
 
+    /// Finds the faders that moved and that do not have their level. Gives whether this is a change.
+    fn finds_waits(&mut self, picture: &Picture, place: &Place, faces: &[Option<Face>]) -> bool {
+        let waits = |((control, face), at): ((&Control, &Option<Face>), &Option<u8>)| {
+            let Some(Fades::Level(sets)) = face.as_ref()?.does.fades() else {
+                return None;
+            };
+            let (at, level) = ((*at)?, self.level(picture, Fades::Level(sets)));
+            (at != level).then(|| FaderWaits {
+                control: control.name.clone(),
+                sets,
+                level,
+                up: at < level,
+            })
+        };
+        let controls = self.profile.controls.iter().zip(faces).zip(&self.faders);
+        let now = if place.test_of(self.id).functions_off {
+            Vec::new()
+        } else {
+            controls.filter_map(waits).collect()
+        };
+        let is_new = self.waits != now;
+        self.waits = now;
+        is_new
+    }
+
     /// Sets each LED that shows something else at `now`. Gives whether one does.
     fn paint(
         &mut self,
         picture: &Picture,
         place: &Place,
+        faces: &[Option<Face>],
         now: Duration,
         trace: &mut Trace,
     ) -> bool {
@@ -1456,7 +1489,6 @@ impl Plugged {
         let place = &self.sees(place);
         let state = picture.snapshot.performance();
         let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
-        let faces = self.faces(picture, place);
         let mut leds: Vec<_> = faces
             .iter()
             .map(|face| {
@@ -1470,7 +1502,7 @@ impl Plugged {
                 })
             })
             .collect();
-        self.guide(picture, place.page_of(picture), &faces, &mut leds);
+        self.guide(picture, place.page_of(picture), faces, &mut leds);
         if test.leds {
             let colour = TEST[usize::try_from(now.as_secs() % 4).unwrap_or(0)];
             let led = LedPicture {

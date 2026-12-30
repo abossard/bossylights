@@ -106,6 +106,13 @@ impl Songs {
         Some(self.list.borrow().get(place)?.hash)
     }
 
+    /// Where the file of the song `song` of the list ends. `None` for a recording: it has no file.
+    pub(crate) fn end_at(&self, song: u32) -> Option<Duration> {
+        let place = usize::try_from(song).ok()?;
+        let length = self.list.borrow().get(place)?.length;
+        (length > 0).then(|| Duration::from_millis(length.into()))
+    }
+
     /// The decks look for the song with the audio hash `hash`, which the front opened
     /// ([`engine::Sender::open_song`]). The show file keeps no open song.
     pub(crate) fn follow(&self, hash: [u8; 32]) {

@@ -13,8 +13,8 @@ use engine_core::record::{SOUNDS, Sound};
 use engine_core::{
     ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxFade,
     FxItem, FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers,
-    PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Priority, Progress, Ranks, RawHolds, Reading,
-    Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
+    PROGRAMMER_FX, Pages, Play, PlayId, PlayPlace, Playhead, Priority, Progress, Ranks, RawHolds,
+    Reading, Rows, Scratch, Side, Since, SongPlace, SourceTag, State, Stop, Text,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -380,6 +380,9 @@ impl Plans {
     /// What `play` does in the frame `state` with no press. The stage and each preview ask it before the
     /// light of each frame.
     pub fn next_of(&self, state: &State, play: &Play) -> Option<Next> {
+        if state.playhead_of(play).is_some_and(Playhead::ended) {
+            return Some(Next::Ends);
+        }
         if let Some(fade) = play.state.fade() {
             return (state.since(fade.since) >= fade.time).then_some(Next::Ends);
         }
@@ -407,7 +410,7 @@ pub struct Version {
     reason = "a frame takes 1 at a time, and the output thread allocates nothing"
 )]
 pub enum Next {
-    /// Its Fade out is over.
+    /// Its Fade out is over, or the file of its song.
     Ends,
     /// Its round is done: a cue stack with the order One time stops as Stop stops it (A 52).
     Stops(Stop),

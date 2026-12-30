@@ -1566,10 +1566,13 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
         sender.admit(prepared).unwrap();
     };
     let second = Duration::from_secs(1);
+    let runs = std::cell::Cell::new(false);
     let mut frame = |sender: &Sender, at: u32| {
         desk.time_to(at * second);
         desk.step(sender);
-        desk.step(sender).dmx.first::<3>()
+        let frame = desk.step(sender);
+        runs.set(frame.picture.performance().playhead().runs());
+        frame.dmx.first::<3>()
     };
     sender.open_song(plays, SongMaps::default()).unwrap();
     record(&mut sender, Duration::ZERO, red);
@@ -1599,8 +1602,20 @@ fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
         green,
         "the song that plays is open again"
     );
+    // the file of the song ends, first while it is open, and then while another song is open
+    sender.end_song_at(Some(4 * second)).unwrap();
+    assert_eq!(frame(&sender, 16), dark, "the end of the file");
+    assert!(!runs.get(), "the Playhead stops at the end of the file");
+    sender.play_song().unwrap();
+    assert_eq!(frame(&sender, 17), green, "Play starts the song again");
+    sender.open_song(third, SongMaps::default()).unwrap();
+    assert_eq!(frame(&sender, 18), green, "another song is open");
+    assert_eq!(frame(&sender, 22), dark, "the end behind another song");
+    sender.open_song(edits, SongMaps::default()).unwrap();
+    sender.play_song().unwrap();
+    assert_eq!(frame(&sender, 23), green, "Play after the end");
     sender.send(Command::ReleaseAll).unwrap();
-    assert_eq!(frame(&sender, 14), dark, "Release all");
+    assert_eq!(frame(&sender, 24), dark, "Release all");
 }
 
 /// SONG-CUES: a cue at a place of the song starts at the bar nearest to it, and its cue stack fades in as

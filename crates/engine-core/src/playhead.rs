@@ -221,6 +221,9 @@ pub enum Transport {
     /// The show of the song gives light at the place of the Playhead, also when the Playhead holds
     /// (SONG-CUES). The Playhead goes on as it was.
     Show,
+    /// The file of the open song ends at this song time, or `None` for a song with no file. There a
+    /// Playhead that runs holds, and the show of the song ends.
+    End(Option<Duration>),
 }
 
 /// The Playhead of the open song (SONG-PLAY-RUN, A 168), or of the song on a side of the crossfader,
@@ -240,6 +243,10 @@ pub struct Playhead {
     /// The engine time at which the Playhead first ran since the show of the song started, or at
     /// which [`Transport::Show`] came.
     ran: Option<Duration>,
+    /// The end of the file of the song.
+    end: Option<Duration>,
+    /// It ran to the end of the file, and nothing moved it since.
+    ended: bool,
 }
 
 impl Playhead {
@@ -251,6 +258,8 @@ impl Playhead {
         follow: SongOnDeck::NONE,
         linked: false,
         ran: None,
+        end: None,
+        ended: false,
     };
 
     /// The Playhead of `song` before its first run. `perform` says whether PERFORM is on.
@@ -271,6 +280,25 @@ impl Playhead {
     /// Whether it runs: then Play shows pressed.
     pub const fn runs(self) -> bool {
         self.course.runs()
+    }
+
+    /// Whether it ran to the end of the file of its song: then the show of the song ends.
+    pub const fn ended(self) -> bool {
+        self.ended
+    }
+
+    /// The Playhead in the frame at the engine time `now`: at the end of the file it holds. A deck stops
+    /// by itself.
+    pub(crate) fn in_frame(self, now: Duration) -> Self {
+        let runs = !self.perform && self.runs_forward();
+        match self.end.filter(|end| runs && self.at(now) >= *end) {
+            Some(end) => Self {
+                course: Course::held(nanos(end)),
+                ended: true,
+                ..self
+            },
+            None => self,
+        }
     }
 
     /// Whether it runs forward: a deck can play in reverse.
@@ -330,7 +358,12 @@ impl Playhead {
     /// The Playhead when the show of the song starts at the engine time `now`: the show gives no
     /// light until it runs.
     pub fn with_new_show(self, now: Duration) -> Self {
-        Self { ran: None, ..self }.led(nanos(now))
+        Self {
+            ran: None,
+            ended: false,
+            ..self
+        }
+        .led(nanos(now))
     }
 
     /// The Playhead after `transport` at the engine time `now`. A song that opens leaves
@@ -339,8 +372,18 @@ impl Playhead {
         let from = nanos(now);
         let here = self.course.at(from);
         let next = match transport {
+            // at the end, Play starts the song again
             Transport::Play => Self {
-                course: Course::run(here, from, FULL_SPEED),
+                course: Course::run(
+                    if self.end.is_some_and(|end| here >= nanos(end)) {
+                        0
+                    } else {
+                        here
+                    },
+                    from,
+                    FULL_SPEED,
+                ),
+                ended: false,
                 ..self
             },
             Transport::Pause => Self {
@@ -351,10 +394,13 @@ impl Playhead {
                 course: Course::held(0),
                 song,
                 ran: None,
+                end: None,
+                ended: false,
                 ..self
             },
             Transport::Jump(at) => Self {
                 course: Course::run(nanos(at), from, self.course.speed),
+                ended: false,
                 ..self
             },
             Transport::Perform(perform) => Self {
@@ -366,6 +412,7 @@ impl Playhead {
                 ran: self.ran.or(Some(now)),
                 ..self
             },
+            Transport::End(end) => Self { end, ..self },
         };
         next.led(from)
     }

@@ -387,6 +387,15 @@ impl Snapshot {
         })
     }
 
+    /// Each channel of the Mixer that the programmer has, counted from 0 over the space.
+    pub fn programmed(&self) -> impl Iterator<Item = u32> + '_ {
+        (self.sources.universes()).flat_map(|(universe, row)| {
+            (row.iter().enumerate())
+                .filter(|(_, tag)| tag.is_programmer())
+                .filter_map(move |(at, _)| u32::try_from(universe * ADDRESSES + at).ok())
+        })
+    }
+
     /// The value at which the programmer holds the raw channel `at`, counted from 0 over the space.
     pub fn held(&self, at: usize) -> Option<u8> {
         self.held.held(at)

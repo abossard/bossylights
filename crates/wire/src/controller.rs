@@ -1,7 +1,8 @@
 //! The MIDI controllers, and what they mirror, as the desk sees it.
 
 use alloc::string::String;
-use engine_core::{MappingAction, Text};
+use alloc::vec::Vec;
+use engine_core::{Level, MappingAction, Text};
 use measure::Summary;
 use serde::Serialize;
 use show::Port;
@@ -48,6 +49,22 @@ pub struct Device {
     pub page: Option<u32>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub test: ControllerTest,
+    /// Its faders that do not control their level yet.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub waits: Vec<FaderWaits>,
+}
+
+/// A fader that moved, and that controls its level only from `level` on (pickup).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FaderWaits {
+    pub control: String,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub sets: Level,
+    /// The level now, from 0 to 255.
+    pub level: u8,
+    /// The operator moves it up to get to `level`, else down.
+    pub up: bool,
 }
 
 /// A test of a controller. It is not in the show, and Stop all ends it.

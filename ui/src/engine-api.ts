@@ -30,7 +30,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -630,6 +630,18 @@ show_level?: number, }>,
  */
 covered: Array<{ stack: number, under: number, }>, 
 /**
+ * The cue stacks that others override now, fully or partly.
+ */
+overridden: Array<{ stack: number, 
+/**
+ * The cue stacks that have these channels. `None` is the programmer.
+ */
+by: Array<number | null>, 
+/**
+ * Whether it has no other channel.
+ */
+all: boolean, }>, 
+/**
  * The colour of each saved cue stack that has one, by cue stack (A 242).
  */
 colours: Array<{ stack: number, colour: Rgb, set: boolean, }>, 
@@ -1125,7 +1137,19 @@ functions_off: boolean,
 /**
  * All its LEDs show red, green, blue and white, 1 second each.
  */
-leds: boolean, }, }>, 
+leds: boolean, }, 
+/**
+ * Its faders that do not control their level yet.
+ */
+waits: Array<{ control: string, sets: { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster", 
+/**
+ * The level now, from 0 to 255.
+ */
+level: number, 
+/**
+ * The operator moves it up to get to `level`, else down.
+ */
+up: boolean, }>, }>, 
 /**
  * How many times the controller showed another page. The desk shows `page` when it goes up.
  */
@@ -1883,6 +1907,19 @@ show_level?: number, }> | null,
  */
 covered: Array<{ stack: number, under: number, }> | null, 
 /**
+ * The cue stacks that others override now, when they changed since the last message, else
+ * `None`.
+ */
+overridden: Array<{ stack: number, 
+/**
+ * The cue stacks that have these channels. `None` is the programmer.
+ */
+by: Array<number | null>, 
+/**
+ * Whether it has no other channel.
+ */
+all: boolean, }> | null, 
+/**
  * The colour of each saved cue stack that has one when the show changed since the
  * last message, else `None` (A 242).
  */
@@ -2382,7 +2419,19 @@ functions_off: boolean,
 /**
  * All its LEDs show red, green, blue and white, 1 second each.
  */
-leds: boolean, }, }>, 
+leds: boolean, }, 
+/**
+ * Its faders that do not control their level yet.
+ */
+waits: Array<{ control: string, sets: { "Stack": { stack: number, } } | { "GroupMaster": { group: string, } } | "GrandMaster", 
+/**
+ * The level now, from 0 to 255.
+ */
+level: number, 
+/**
+ * The operator moves it up to get to `level`, else down.
+ */
+up: boolean, }>, }>, 
 /**
  * How many times the controller showed another page. The desk shows `page` when it goes up.
  */

@@ -199,7 +199,7 @@ impl Act {
             },
             EngineCommand::Fields => Self::Patch,
             EngineCommand::Transport(transport) => match transport {
-                Transport::Open(_) => Self::OpenSong,
+                Transport::Open(_) | Transport::End(_) => Self::OpenSong,
                 Transport::Play => Self::Play,
                 Transport::Pause => Self::Pause,
                 Transport::Jump(_) => Self::Jump,

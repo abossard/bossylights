@@ -61,7 +61,11 @@ impl Desk {
             match transport {
                 Transport::Perform(on) => self.perform = on,
                 Transport::Open(song) => self.song = song,
-                Transport::Play | Transport::Pause | Transport::Jump(_) | Transport::Show => {}
+                Transport::Play
+                | Transport::Pause
+                | Transport::Jump(_)
+                | Transport::Show
+                | Transport::End(_) => {}
             }
         }
     }

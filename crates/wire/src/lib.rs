@@ -47,6 +47,7 @@
 //! | `{"NewRecording": {}}` | `"Accepted"`: the Song list has a new song at its end, and it is the open song, as `OpenSong` says. It is a recording: a song with no file. Its `path` is `null`, its title is "Recording" and the first free number from 1, and it has no data and no beat grid. Its length is the end of the longest pass that Record live put into it |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
+//! | `"StopSong"` | `"Accepted"`: the show of each song stops, as `StopAll` stops it, the Playhead holds and PERFORM turns off. Each other cue stack plays on. `{"Refused": {"reason": "NotACommand"}}` while no song is open |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. While it is on, the Playhead of the open song follows the deck of VirtualDJ that has the song, its show gives light from the first run of the Playhead (SONG-FOLLOW), and Play, Pause and Jump are refused (SONG-PERFORM). When it turns off, the Playhead holds at its place, and the show of the song keeps its cue there. `{"Refused": {"reason": "NotACommand"}}` while no song is open |
 //! | `{"RecordLive": {"on": ...}}` | `"Accepted"`: Record live turns `on` or off (RECORD-LIVE). While it is on and the Playhead of the open song runs, what each press does with a cue stack, a fader, a master, Blackout, a palette or a value of the programmer becomes an action of a take of the song, and `record_live` of the picture has it. The actions come into the take when the Playhead stops or jumps, and when Record live turns off. All that one use of Record live gives a song is 1 step of Undo |
@@ -101,7 +102,7 @@ mod watch;
 
 pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
-    Controller, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Picked,
+    Controller, ControllerLoad, ControllerTest, Device, DeviceState, FaderWaits, LedShown, Picked,
     ProfileControl, ProfileKind, ProfileName,
 };
 pub use controls::{
@@ -132,9 +133,9 @@ pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CoveredStack, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections,
-    NamedTake, OpenSong, OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song,
-    SongCues, SongData, SongDetail, SongEvent, SongLight, SongOfLight, SongParts, SongPhases,
-    SongSource, SongStack, SongStrip, SourceGrid, Waveform,
+    NamedTake, OpenSong, OtherTake, OverriddenStack, Phase, PhaseStacks, RecordLive, Recorded,
+    ScopeStacks, Song, SongCues, SongData, SongDetail, SongEvent, SongLight, SongOfLight,
+    SongParts, SongPhases, SongSource, SongStack, SongStrip, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, Watched};
@@ -395,6 +396,9 @@ pub enum Request {
     PlaySong,
     /// Pause: the Playhead of the open song holds at its place (SONG-PLAY-RUN).
     PauseSong,
+    /// Stop of the song in Running: the show of the song ends as Stop all ends it, PERFORM turns off, and
+    /// each other cue stack plays on.
+    StopSong,
     /// Jump: the Playhead of the open song takes the song time `at` in ms at once, forward or
     /// back, and keeps its state: it runs on or it holds (SONG-JUMP).
     JumpSong { at: u32 },
@@ -718,6 +722,9 @@ pub enum Reply<'a> {
         /// The cue stacks that wait under a newer one.
         #[cfg_attr(feature = "ts", ts(inline))]
         covered: &'a [CoveredStack],
+        /// The cue stacks that others override now, fully or partly.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        overridden: &'a [OverriddenStack],
         /// The colour of each saved cue stack that has one, by cue stack (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
         colours: &'a [StackColour],
@@ -911,6 +918,10 @@ pub enum Reply<'a> {
         /// `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         covered: Option<&'a [CoveredStack]>,
+        /// The cue stacks that others override now, when they changed since the last message, else
+        /// `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        overridden: Option<&'a [OverriddenStack]>,
         /// The colour of each saved cue stack that has one when the show changed since the
         /// last message, else `None` (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]

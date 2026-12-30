@@ -419,6 +419,17 @@ pub struct CoveredStack {
     pub under: u16,
 }
 
+/// A cue stack that plays while other cue stacks or the programmer have channels to which its cue gives a value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OverriddenStack {
+    pub stack: u16,
+    /// The cue stacks that have these channels. `None` is the programmer.
+    pub by: Vec<Option<u16>>,
+    /// Whether it has no other channel.
+    pub all: bool,
+}
+
 /// A cue stack of the show of a song that sounds at the Playhead of its song (SONG-SHOW,
 /// DECK-SHOWS).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
