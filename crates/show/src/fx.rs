@@ -47,6 +47,7 @@ pub enum Which {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StoredFx {
+    #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
     pub fx: Fx,

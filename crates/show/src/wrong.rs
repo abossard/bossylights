@@ -1,6 +1,7 @@
 use crate::{Kind, Record};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::vec::Vec;
 use engine_core::{NamedStack, Text, Unopened};
 use serde_json::{Map, Value};
 
@@ -22,7 +23,8 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
             | Kind::Input
             | Kind::Output
             | Kind::Page
-            | Kind::Cell => None,
+            | Kind::Cell
+            | Kind::Fx => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
                 Some(NamedStack { id, name })
@@ -66,6 +68,14 @@ fn wrong_field(kind: Kind, fields: &Fields) -> Option<&str> {
         Kind::Cell => {
             let cell = Value::from_iter([1, 1]);
             Fields::from_iter([("page".into(), 1.into()), ("cell".into(), cell)])
+        }
+        Kind::Fx => {
+            let fx = [
+                ("layers", Value::Array(Vec::new())),
+                ("drives", Value::Array(Vec::new())),
+                ("white", "Rgb".into()),
+            ];
+            Fields::from_iter([("fx".into(), Value::from_iter(fx))])
         }
         // the show has no record of it yet
         Kind::Fixture | Kind::Group => return None,

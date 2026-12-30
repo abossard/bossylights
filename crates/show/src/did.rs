@@ -45,6 +45,7 @@ pub enum Part {
     Fixture,
     Group,
     Palette,
+    Fx,
     Page,
     CueStack,
     Cue,
@@ -166,6 +167,7 @@ impl Show {
             .or_else(|| compare(Part::CueStack))
             .or_else(|| compare(Part::Cue))
             .or_else(moved)
+            .or_else(|| compare(Part::Fx))
             .or_else(|| compare(Part::Controller))
             .or_else(|| compare(Part::Output))
             .or_else(buttons)
@@ -204,6 +206,13 @@ impl Show {
                     ..output.clone()
                 };
                 Some((Record::Output(is), text(output.name)))
+            }
+            (Part::Fx, Record::Fx(fx)) => {
+                let is = crate::StoredFx {
+                    name: none,
+                    ..fx.clone()
+                };
+                Some((Record::Fx(is), text(fx.name)))
             }
             (Part::Page, Record::Page(page)) => {
                 let is = crate::Page {

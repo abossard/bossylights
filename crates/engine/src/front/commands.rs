@@ -270,9 +270,13 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
         Edit::Set { of, to } => match of.kind {
             Kind::Cell => true,
             Kind::Page => !to.are_only("name"),
-            Kind::Stack | Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input | Kind::Output => {
-                false
-            }
+            Kind::Stack
+            | Kind::Cue
+            | Kind::Fixture
+            | Kind::Group
+            | Kind::Input
+            | Kind::Output
+            | Kind::Fx => false,
         },
         Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
         Edit::Order { .. } | Edit::Do(Deed::Copy(_)) | Edit::Saw { .. } => false,

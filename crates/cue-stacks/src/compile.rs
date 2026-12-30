@@ -20,7 +20,7 @@ use engine_core::{
     Since, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{Patch, Targets, Words};
-use show::Next;
+use show::{Fx, Next};
 
 /// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
 /// a cue (A 57), so a change of a note leaves the plans as they are.
@@ -331,6 +331,8 @@ const RANDOM_CUES: usize = 16;
 pub(crate) struct StackSource<'a> {
     /// Each cue with its id and the old form of its values.
     pub(crate) cues: Vec<(u32, &'a show::Cue, &'a Cue)>,
+    /// The stored FX that the cues use, by id.
+    pub(crate) fx: BTreeMap<u32, &'a Fx>,
     pub(crate) order: ChaseOrder,
     pub(crate) speed: Speed,
     pub(crate) timing: StackTiming,
@@ -342,6 +344,7 @@ impl StackSource<'_> {
     pub(crate) const fn of(stack: &show::Stack) -> Self {
         Self {
             cues: Vec::new(),
+            fx: BTreeMap::new(),
             order: stack.order,
             speed: stack.speed,
             timing: StackTiming::Chase,
@@ -496,6 +499,7 @@ impl Stack {
     ) -> Result<Self, Refusal> {
         let StackSource {
             cues,
+            fx,
             order,
             speed,
             timing,
@@ -504,8 +508,10 @@ impl Stack {
         path.push(number);
         let ids = cues.iter().map(|(id, ..)| *id).collect();
         let items = Self::items(
-            cues.iter()
-                .map(|(_, cue, light)| (*light, cue.own(), cue.next)),
+            cues.iter().map(|(_, cue, light)| {
+                let rows = RowFx::all(&cue.values.fx, &|id| fx.get(&id).copied().cloned());
+                (*light, rows, cue.own(), cue.next)
+            }),
             (Some(number), speed),
             stacks,
             patch,
@@ -524,7 +530,7 @@ impl Stack {
     /// gives, and with what it has beside its values: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
     /// [`Self::compile`] says.
     fn items<C: Borrow<Cue>>(
-        cues: impl IntoIterator<Item = (C, CueOwn, Next)>,
+        cues: impl IntoIterator<Item = (C, Box<[RowFx]>, CueOwn, Next)>,
         (number, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
@@ -532,13 +538,13 @@ impl Stack {
     ) -> Result<Box<[Item]>, Refusal> {
         let cues = cues.into_iter();
         let mut items = Vec::with_capacity(cues.size_hint().0);
-        for (at, (cue, own, next)) in cues.enumerate() {
+        for (at, (cue, rows, own, next)) in cues.enumerate() {
             let (.., refers_to) = own;
             let times = Times::of(own, next).at(speed);
             let item = match refers_to {
                 None => Item::Own(Leaf::new(
                     cue.borrow(),
-                    Box::default(),
+                    rows,
                     (number, at),
                     times,
                     speed,
@@ -1693,7 +1699,7 @@ impl Plan {
             cues.map(|(time, cue)| {
                 times.push(time);
                 let own = cue.borrow().own();
-                (cue, own, Next::Hold)
+                (cue, Box::default(), own, Next::Hold)
             }),
             (None, Speed::Normal),
             &|_| Err(Refusal::NoSuchStack),
@@ -1930,6 +1936,16 @@ impl Plan {
         Some(active.with_chase(place, &[Some(number)]))
     }
 
+    /// [`Self::goes_to`] at `at` in a take. The cue of a chase then fades from the cues of the take before
+    /// `at` too.
+    pub(crate) fn went_to(&self, active: &ActiveCues, cue: u16, at: Since) -> Option<ActiveCues> {
+        let next = self.goes_to(self.walked(active, at), at, (cue, false))?;
+        Some(ActiveCues {
+            at: Some(at),
+            ..next
+        })
+    }
+
     /// The cue of each row of Go and Back with `active`, `since` the start of the play. A chase has no rows:
     /// the first one is then the cue that shows.
     pub fn rows_now(&self, active: &ActiveCues, since: Since) -> [u16; LEVELS] {
@@ -1941,6 +1957,13 @@ impl Plan {
             *first = u16::try_from(now.row.cue).unwrap_or(u16::MAX);
         }
         rows
+    }
+
+    /// The cue of its cue stack that a play with `active` shows, counted from 0, `since` its start. `None`
+    /// for the show of a song.
+    pub fn cue_now(&self, active: &ActiveCues, since: Since) -> Option<u16> {
+        let [cue, ..] = self.rows_now(active, since);
+        matches!(self.kind, PlanKind::Cues(_)).then_some(cue)
     }
 
     /// What a play with `active` shows from now on, `since` its start, when it is other than `active`: the

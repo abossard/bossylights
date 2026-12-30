@@ -1,4 +1,4 @@
-use crate::{Add, Fill, Input, Kind, Next, Page, Record, Ref, Show};
+use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Show, Which};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -78,6 +78,8 @@ pub enum New {
     Page(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     /// With no `cell` it goes on the first free place of its page, and with no `page` of all pages.
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    /// It must have the field `fx`.
+    Fx(#[cfg_attr(feature = "ts", ts(inline))] Fields),
 }
 
 /// What an edit does beside its fields.
@@ -123,7 +125,8 @@ pub enum Edit {
         #[cfg_attr(feature = "ts", ts(inline))]
         is: Fields,
     },
-    /// A cue stack takes its cues and its cells with it, and a page its cells.
+    /// A cue stack takes its cues and its cells with it, and a page its cells. A cue that uses the stored FX
+    /// keeps its values.
     Remove(#[cfg_attr(feature = "ts", ts(inline))] Named),
     /// The cue `of` goes before the cue `before` of the same cue stack, or to its end.
     Order {
@@ -188,6 +191,7 @@ impl Show {
                         New::Output(fields) => (Kind::Output, fields),
                         New::Page(fields) => (Kind::Page, fields),
                         New::Cell(fields) => (Kind::Cell, fields),
+                        New::Fx(fields) => (Kind::Fx, fields),
                     };
                     let of = next.put(kind, news.fill(fields)?, fade_out)?;
                     news.0.insert(*new, of);
@@ -247,6 +251,9 @@ impl Show {
         if let Record::Output(output) = &mut is {
             output.name = self.output_name(output);
         }
+        if let Record::Fx(fx) = &mut is {
+            fx.name = self.fx_name(fx.name)?;
+        }
         if let Record::Cue(cue) = &mut is
             && !goes_on
         {
@@ -290,6 +297,18 @@ impl Show {
             .unwrap_or(new.profile)
     }
 
+    /// The name of a new stored FX. With none it is "FX n", with the first n that is free.
+    fn fx_name(&self, name: Text) -> Result<Text, Refusal> {
+        let name = name.trimmed();
+        if !name.as_str().is_empty() {
+            return Ok(name);
+        }
+        (1_u32..)
+            .map_while(|n| Text::new(&alloc::format!("FX {n}")))
+            .find(|name| self.stored_fx().all(|(_, fx)| fx.name != *name))
+            .ok_or(Refusal::InvalidField)
+    }
+
     fn saw(&self, of: Ref, is: Map<String, Value>) -> Result<(), Refusal> {
         let now = self.things.get(&of).ok_or(of.missing())?;
         if now.with(is)? == **now {
@@ -315,6 +334,7 @@ impl Show {
             (Record::Output(_), Record::Output(is)) => {
                 is.name = is.name.given(Refusal::InvalidField)?;
             }
+            (Record::Fx(_), Record::Fx(is)) => is.name = is.name.given(Refusal::InvalidField)?,
             (Record::Cue(was), Record::Cue(is)) if was.stack != is.stack => {
                 self.list(was.stack).retain(|cue| *cue != of.id);
                 self.list(is.stack).push(of.id);
@@ -343,6 +363,7 @@ impl Show {
         match &*gone {
             Record::Input(_) | Record::Output(_) | Record::Cell(_) => {}
             Record::Page(_) => self.drop_cells(),
+            Record::Fx(stored) => self.keep_fx(of.id, &stored.fx),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),
             Record::Stack(_) => {
                 let number = u16::try_from(of.id).unwrap_or(u16::MAX);
@@ -353,6 +374,19 @@ impl Show {
             }
         }
         Ok(())
+    }
+
+    /// Each cue that uses the stored FX `id`, which is gone, gets its values `fx`.
+    fn keep_fx(&mut self, id: u32, fx: &Fx) {
+        *self = self.with_values(|values| {
+            let mut values = values.clone();
+            for row in &mut values.fx {
+                if row.fx == Which::Stored(id) {
+                    row.fx = Which::Own(fx.clone());
+                }
+            }
+            values
+        });
     }
 
     /// The cue `of` with its record.

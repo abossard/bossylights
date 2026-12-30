@@ -91,7 +91,8 @@ impl Ref {
             | Kind::Input
             | Kind::Output
             | Kind::Page
-            | Kind::Cell => Refusal::NotInShow,
+            | Kind::Cell
+            | Kind::Fx => Refusal::NotInShow,
         }
     }
 }
@@ -105,6 +106,7 @@ pub enum Record {
     Output(#[cfg_attr(feature = "ts", ts(inline))] Output),
     Page(#[cfg_attr(feature = "ts", ts(inline))] Page),
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
+    Fx(#[cfg_attr(feature = "ts", ts(inline))] StoredFx),
 }
 
 impl Record {
@@ -116,6 +118,7 @@ impl Record {
             Self::Output(_) => Kind::Output,
             Self::Page(_) => Kind::Page,
             Self::Cell(_) => Kind::Cell,
+            Self::Fx(_) => Kind::Fx,
         }
     }
 
@@ -154,6 +157,14 @@ impl Record {
     fn as_cell(&self) -> Option<&Cell> {
         if let Self::Cell(cell) = self {
             Some(cell)
+        } else {
+            None
+        }
+    }
+
+    fn as_fx(&self) -> Option<&StoredFx> {
+        if let Self::Fx(fx) = self {
+            Some(fx)
         } else {
             None
         }
@@ -312,6 +323,16 @@ impl Show {
             .filter_map(|(id, is)| Some((id, is.as_input()?)))
     }
 
+    /// Each stored FX with its id.
+    pub fn stored_fx(&self) -> impl Iterator<Item = (u32, &StoredFx)> {
+        self.of_kind(Kind::Fx)
+            .filter_map(|(id, is)| Some((id, is.as_fx()?)))
+    }
+
+    pub fn fx(&self, id: u32) -> Option<&StoredFx> {
+        self.things.get(&Ref::new(Kind::Fx, id))?.as_fx()
+    }
+
     fn of_kind(&self, kind: Kind) -> impl Iterator<Item = (u32, &Record)> {
         let ids = Ref::new(kind, 0)..=Ref {
             part: Some(u32::MAX),
@@ -337,7 +358,11 @@ impl Show {
                 Err(_) => return false,
             },
             Record::Cue(cue) => self.list(cue.stack).push(id),
-            Record::Input(_) | Record::Output(_) | Record::Page(_) | Record::Cell(_) => {}
+            Record::Input(_)
+            | Record::Output(_)
+            | Record::Page(_)
+            | Record::Cell(_)
+            | Record::Fx(_) => {}
         }
         let next = self.next.entry(of.kind).or_insert(1);
         *next = (*next).max(id.saturating_add(1));

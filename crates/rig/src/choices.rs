@@ -248,9 +248,16 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
                     .ok_or(Why::NoPart),
             }
         }
-        (Kind::Stack | Kind::Cue | Kind::Input | Kind::Output | Kind::Page | Kind::Cell, _) => {
-            Err(Why::NotInShow)
-        }
+        (
+            Kind::Stack
+            | Kind::Cue
+            | Kind::Input
+            | Kind::Output
+            | Kind::Page
+            | Kind::Cell
+            | Kind::Fx,
+            _,
+        ) => Err(Why::NotInShow),
     }
 }
 
@@ -259,9 +266,13 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
 /// can take it away.
 pub fn check(selection: &[Ref], patch: &Patch) -> Result<(), Refusal> {
     selection.iter().try_for_each(|on| match on.kind {
-        Kind::Stack | Kind::Cue | Kind::Input | Kind::Output | Kind::Page | Kind::Cell => {
-            Err(Refusal::InvalidField)
-        }
+        Kind::Stack
+        | Kind::Cue
+        | Kind::Input
+        | Kind::Output
+        | Kind::Page
+        | Kind::Cell
+        | Kind::Fx => Err(Refusal::InvalidField),
         Kind::Fixture | Kind::Group => match found(*on, patch) {
             Err(Why::NotInShow) => Err(Refusal::NotInShow),
             Ok(_) | Err(_) => Ok(()),

@@ -78,6 +78,8 @@ pub enum ThingKind {
     Page,
     /// A place on a page with a button, a fader or a control.
     Cell,
+    /// An FX with a name, which cues use.
+    Fx,
 }
 
 /// A cue stack as the operator finds it.
