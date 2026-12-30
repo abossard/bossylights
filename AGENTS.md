@@ -1,6 +1,6 @@
 # Bossylights
 
-A live lighting desk for clubs, mobile rigs and DJ sets: one Rust engine in `crates/`, one UI in `ui/`. The engine owns the lighting rules and keeps sending DMX when the UI fails. The goal is to build every item in `plan/`. Judge each change by what the operator can do with it.
+A live lighting desk for clubs, mobile rigs and DJ sets: one Rust engine in `crates/`, one UI in `ui/`. The engine owns the lighting rules and keeps sending DMX when the UI fails. The goal is `design/round4/GOAL.md`. Judge each change by what the operator can do with it.
 
 Read only what the task needs:
 
@@ -10,14 +10,11 @@ Read only what the task needs:
 - `design/RULES.md`: the design rules, and who decides what. Read it before you write a brief, code or a review.
 - `design/look.py`: small answers about Rust and TypeScript code. Ask `outline FILE`, `show NAME` or `uses NAME` before you read a file, and `log FILE` for the faults of a log. When 2 things have one name, `uses --exact` tells them apart.
 - `design/round4/GOAL.md`: the goal that the owner locked in, and what wins when 2 texts disagree. Read it before you build a part of the desk.
-- `plan/`: one folder for each item. `node harness/run.mjs plan-index` prints the index.
-- `harness/prompts/orchestrator.md`: only for the lead of a harness run.
 
 ## Work
 
-- Work on `main` in this checkout. Commit and push often. Make no worktree and no branch, also not for the harness or a batch (the owner, 29 December 2026: "Can we stop with the stupid road to X stuff? And generally work in the main checkout?").
+- Work on `main` in this checkout. Commit and push often. Make no worktree and no branch (the owner, 29 December 2026: "Can we stop with the stupid road to X stuff? And generally work in the main checkout?").
 - Put scratch files in `harness/out/` and build output in the shared `target/`. Make no copies of the repository.
-- While a harness step is active, the harness owns `plan/`, commits and pushes. A hook refuses these to a worker.
 - Do what the task asks and nothing beside it: no extra features, documents, tools or checks.
 
 ## Proof
@@ -26,7 +23,7 @@ Read only what the task needs:
 - One agent writes the test and another writes the code. The build agent changes no test.
 - When no UI path reaches the behavior, test the public API of the crate. No unit tests.
 - Compare values before and after the action. A test never sleeps, and never asserts a time, a speed or a memory size.
-- There is no CI. The local suite is the gate.
+- There is no CI. `scripts/pre-push` runs the short checks before each push. The full test is `npm test`, and `design/round4/PROMPT.md` says when it runs.
 
 ## Speed
 

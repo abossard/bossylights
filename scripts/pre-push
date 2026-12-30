@@ -1,2 +1,3 @@
 #!/bin/sh
-exec node harness/run.mjs gate
+# The short checks before a push. The full test is `npm test`.
+npm run -s test:checks && cargo fmt --all --check && cargo clippy -q --workspace --all-targets -- -D warnings && npx tsc -p ui && npx tsc -p e2e
