@@ -8,6 +8,30 @@ The owner, 30 December 2026: "main, finish all work and make it one coherent pro
 
 **The fixed limits are gone** (f3eea988). Before a push: a lost DMX USB Pro must come back (`engine-desk.spec.ts:20`), a press during a long edit must be in the next frame (`front_on_the_wire`), and `scripts/pre-push` must be green.
 
+**Each goal and the cards that build it (30 December 2026, 16:00)**
+
+The owner: "I would expect the PLAN to match the GOAL". So each goal of `GOAL.md` has 1 card on the TUIOS board, with the name GOAL. A goal is reached only when somebody has done it in the real desk like in the mockup.
+
+| Goal | Card | Built by |
+|---|---|---|
+| Start anywhere, in no fixed order, also in an empty show | t53 | t35, t48, t36 |
+| Every widget can be moved, resized, added and removed, and no text is cut | t54 | not checked |
+| Library left, work in the middle, details right, and the sides collapse | t55 | not checked |
+| The screen shows the real thing: gobo, beam, colour, movement, cable | t56 | t46, t39 |
+| Select by name or by picture, and a fader is only for an amount | t57 | t37 |
+| 1 selection, and 1 way to pick up and put down, with mouse and keys | t58 | t40 |
+| Everything for a task is in view, with no sudden change and no question | t59 | t36, t38 |
+| Each layout has its own job: Patch shows the outputs, I/O sets them | t60 | t41, t32 |
+| The Programmer: select, set values, record cues, build cue stacks | t61 | t35, t36, t37, t38 |
+| Safe editing: Undo and Redo for everything, Accept only for what breaks | t62 | not checked |
+| See the light before it goes to the stage: cue, button and FX | t63 | t39 |
+| Files and folders open with the selector of macOS | t64 | not checked |
+| The words are those of light operators | t65 | not checked |
+| Tours help with a new, empty show, and he can skip them | t66 | t49, t43 |
+| MIDI controllers show under Found, and nothing uses one before Add | t67 | t40 |
+| The Engine page shows live how the desk works and where load comes from | t68 | not checked |
+| No fixed limits: the desk refuses nothing because there is too much | t69 | t34 |
+
 **The order of the work** (the owner, 30 December 2026: "I need all the features. like in the mockup. So the order should be in what is the most efficient for the implementaiton"). A step comes before the steps that need it. All rows of `harness/out/compare/differences.md` are in 1 of these 2 lines.
 
 Line 1, 1 agent at a time, because the steps change the same files of the engine:
