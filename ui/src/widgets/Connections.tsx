@@ -111,7 +111,7 @@ export function Connections() {
             {(universe) => (
               <div class="w-row" data-row={universe} role="option" tabindex={-1} aria-label={`Universe ${universe}`} aria-selected={io.universes().includes(universe)} onFocus={() => io.reach(universe, count())} onBlur={io.leave} onPointerDown={(event) => downRow(universe, event)}>
                 <b>{universe}</b>
-                <small>{used(universe) === 0 ? "free" : `${used(universe)} of ${UNIVERSE}`}</small>
+                <small>{used(universe) === 0 ? "free" : <>{used(universe)} of <br />{UNIVERSE}</>}</small>
                 <div class="w-strip">
                   <Index each={parts().get(universe) ?? []}>
                     {(part) => <span class="w-block" data-form={part().form} title={part().name} style={{ left: `${(part().from / UNIVERSE) * 100}%`, width: `${((part().to - part().from) / UNIVERSE) * 100}%` }}><span>{part().name}</span></span>}

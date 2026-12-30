@@ -1,10 +1,9 @@
 import { createMemo, Index } from "solid-js";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
-import { AudioInput } from "./AudioInput";
 import { Found, type FoundDevice } from "./Found";
 
-/** The inputs of the desk: the MIDI controllers, VirtualDJ and the audio input, each with its state and what it sends now. The audio input is the last one, and its device and its level come after it. Below them the controllers that nothing uses. */
+/** The inputs of the desk: the MIDI controllers, VirtualDJ and the audio input, each with its state and what it sends now. I/O details sets them up. Below them the controllers that nothing uses. */
 export function Inputs() {
   const { io } = useFabric();
   type Row = ReturnType<typeof io.inputs>[number];
@@ -29,7 +28,6 @@ export function Inputs() {
             )}
           </Index>
         </div>
-        <div class="w-more" data-chosen={io.input()?.id === "audio" ? "" : undefined}><AudioInput /></div>
         <Found title="Found" none="Plug in a MIDI controller, and it appears here." of={found()} onAdd={(keys) => void io.addControllers(io.foundControllers().filter((each) => keys.includes(io.portKey(each))))} />
       </div>
     </View>

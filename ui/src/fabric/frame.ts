@@ -117,8 +117,13 @@ export function createFrame(main: () => string | undefined) {
     if (found) { go(found); return true; }
     const list = start.closest(LIST);
     const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
-    if (inList || (list && way.axis === "across")) { go(inList); return true; }
-    const to = nearest(start, things, way);
+    // To the side, an option of another list in the same line comes before the next line of this list.
+    const here = spanOf(start, way);
+    const beside = list && way.axis === "across" && isOption(start) && !(inList && isBeside(spanOf(inList, way), here))
+      ? things.filter((thing) => isOption(thing) && !list.contains(thing) && isBeside(spanOf(thing, way), here) && isAfter(spanOf(thing, way), here))
+      : [];
+    if (beside.length === 0 && (inList || (list && way.axis === "across"))) { go(inList); return true; }
+    const to = nearest(start, beside.length > 0 ? beside : things, way);
     // From outside, a list starts at its selected thing. It can be out of view.
     const toList = to && isOption(to) && !list?.contains(to) ? to.closest(LIST) : null;
     go(toList ? optionIn(things.filter((thing) => toList.contains(thing))) : to);

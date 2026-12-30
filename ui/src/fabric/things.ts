@@ -75,7 +75,7 @@ export type Holdable = keyof typeof WORD_OF;
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
 /** Numbers in short form: "1 to 3", "5". */
-function runsOf(numbers: readonly number[]) {
+export function runsOf(numbers: readonly number[]) {
   const runs: [first: number, last: number][] = [];
   for (const number of [...numbers].sort((one, other) => one - other)) {
     const run = runs.at(-1);

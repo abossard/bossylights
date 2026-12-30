@@ -22,6 +22,8 @@ export interface Item {
   group?: Ref<"Group"> | undefined;
 }
 
+/** What a function does, below its name. */
+const WHAT_IT_DOES: Readonly<Record<string, string>> = { "Tap tempo": "Tempo", Go: "Next cue of the selected cue stack", Back: "Cue before, in the selected cue stack", Stop: "Stops the selected cue stack", "Stop all": "Stops all cue stacks", Release: "Empties the Programmer", "Next page": "For the page of buttons", "Previous page": "For the page of buttons", Play: "Plays or pauses the song", "Record live": "Records what you press while the song plays", PERFORM: "The show of the song follows the deck" };
 /** A list whose items stay the same objects while nothing in them is other, so a row and a drag on it stay. */
 const list = (of: () => readonly Item[]) => createMemo<readonly Item[]>((was) => {
   const known = new Map(was.map((item) => [JSON.stringify(item), item]));
@@ -55,7 +57,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
   ]);
   const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
-  const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
+  const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: WHAT_IT_DOES[name] ?? "Function" })));
   /** With the controller beside the Library, also what only its controls can have. */
   const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);
 

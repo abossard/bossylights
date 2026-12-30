@@ -5,10 +5,6 @@
 .w-audio .k-list-button > .k-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-level { height: 0.625rem; background: var(--line); }
 .w-level > i { display: block; height: 100%; background: var(--ok); }
-/* the card Audio input goes on with its device and its level */
-.w-more { margin: calc(-1 * var(--pad)) var(--pad) var(--pad); padding: var(--gap) var(--sp-3) var(--pad); background: var(--s2); border: var(--rule) solid transparent; border-top: 0; }
-.w-more[data-chosen] { border-color: var(--paper); }
-.w-inputs .w-device:last-child { border-bottom-color: transparent; }
 .w-tempo { padding: var(--pad); display: grid; gap: var(--sp-3); align-content: start; }
 .w-tempo p { margin: 0; color: var(--mute); }
 .w-from { position: absolute; top: 0; right: 0; width: 1.5rem; height: 100%; padding: 0; color: var(--mute); background: none; border: 0; border-left: 1px solid var(--line); cursor: pointer; }

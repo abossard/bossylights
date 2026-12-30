@@ -139,8 +139,8 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
     /** The functions that only a control of a controller can have. The others also go on a page. */
     ownFunctions: (): readonly { name: string; action: MappingAction; text: string }[] => [
-      { name: "Blackout", action: "Blackout", text: "Function" },
-      { name: "Grand Master", action: { Level: "GrandMaster" }, text: "Function of a fader" },
+      { name: "Blackout", action: "Blackout", text: "All light off" },
+      { name: "Grand Master", action: { Level: "GrandMaster" }, text: "Intensity of all, on a fader" },
       ...desk.layoutsNow().map(({ name, text }) => ({ name: `Layout ${name}`, action: { Layout: { name: text } }, text: "Opens this layout" })),
     ],
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
@@ -160,6 +160,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       const at = chosen();
       if (at.is === "universes") { const text = universesText(at.list.ids); return text[0]!.toUpperCase() + text.slice(1); }
       if (at.is === "new") return "New network output";
+      if (at.is === "input" && at.id === "controller" && control() !== undefined) return control()!;
       return output()?.name ?? input()?.name ?? "Inputs and outputs";
     },
     /** The universes that this output would send no more. A DMX USB Pro has 1 universe. */

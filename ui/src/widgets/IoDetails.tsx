@@ -3,8 +3,10 @@ import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universeOf } from "../fabric/channels";
 import { createEngineDesk } from "../fabric/engine";
 import { useFabric, useInside } from "../fabric/store";
+import { runsOf } from "../fabric/things";
 import { addressRefused, firstRefused, slides, type Control, type FoundNow, type MappingNow, type NetworkNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
+import { AudioInput } from "./AudioInput";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
 import { ProfileChoice } from "./ProfileChoice";
@@ -98,7 +100,7 @@ function Output(props: { key: string; of: OutputNow }) {
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
     ...(now().maker ? [["Manufacturer", now().maker ?? ""] as const] : []),
-    ["Universes", now().universes.join(", ") || "none"],
+    ["Universes", runsOf(now().universes).join(", ") || "none"],
     ...(now().leds === undefined ? [] : [["LEDs in use", ledsText(now().leds!)] as const]),
     ["Frame rate", String(framesOf(now().number) ?? "Not known")],
     ["Rate setting", now().rate ?? "None"],
@@ -106,7 +108,8 @@ function Output(props: { key: string; of: OutputNow }) {
   ] as const;
   return (
     <>
-      <Show when={now().id !== undefined} fallback={<h3>{now().name}</h3>}>
+      <h3>{now().name}</h3>
+      <Show when={now().id !== undefined}>
         <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : nameFault(text))} onText={(name) => io.nameOutput(now().key, name)} /></div>
       </Show>
       <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It is in the list while it is connected to the computer.</p>}>
@@ -182,6 +185,9 @@ function TempoSource(props: { source: "Audio" | "VirtualDJ" }) {
 const beatOf = (clock: ReturnType<ReturnType<typeof useFabric>["io"]["clock"]>, source: "Audio" | "VirtualDJ") =>
   clock?.selected !== source ? [] : clock.no_beat ? [["Beat", "No beat"] as const] : [["Tempo", `${Math.round(clock.bpm)} BPM`] as const, ["Beat", `${(((Math.floor(clock.beat) % 4) + 4) % 4) + 1} of 4`] as const];
 
+/** The programs and players that can send the song on a deck. The desk reads only the first one. */
+const DECK_PROGRAMS = [{ name: "VirtualDJ" }, { name: "Rekordbox", off: "Not available" }, { name: "Players on the network", off: "Not available" }];
+
 function VirtualDj() {
   const { io } = useFabric();
   const rows = () => [
@@ -192,6 +198,8 @@ function VirtualDj() {
     <>
       <h3>VirtualDJ</h3>
       <Show when={io.decks()} fallback={<p>VirtualDJ is not connected.</p>}><Facts rows={rows()} /></Show>
+      <Picker kind="list" label="Deck program" options={DECK_PROGRAMS} picked="VirtualDJ" onPick={() => {}} />
+      <p>The show of the song can follow only VirtualDJ now. To start it, press PERFORM in the Timeline.</p>
       <TempoSource source="VirtualDJ" />
     </>
   );
@@ -202,7 +210,8 @@ function Audio() {
   return (
     <>
       <h3>Audio input</h3>
-      <Facts rows={[["Device", io.audio()?.chosen ?? "No input"], ["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io.clock(), "Audio")]} />
+      <AudioInput />
+      <Facts rows={[["State", io.sound().says], ...(io.audio()?.state === "Sound" ? [["Sound level", `${io.audio()!.level} dB`] as const] : []), ...beatOf(io.clock(), "Audio")]} />
       <TempoSource source="Audio" />
     </>
   );
@@ -320,14 +329,20 @@ function ControllerDetails() {
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected.</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a pad or move a fader on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
-      <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>
-      <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
+      <div class="w-pair">
+        <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>
+        <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
+      </div>
       <Picker kind="list" label="Page" options={named([OPEN_PAGE, ...io.pages().map(always)])} picked={pageNow()} onPick={(name) => io.setController({ page: io.pageIds()[io.pages().findIndex((page) => always(page) === name)] ?? null })} />
       <Show when={io.isPlugged()}>
-        <Picker kind="segments" label="Functions" options={named(["On", "Off"])} picked={io.test().functions_off ? "Off" : "On"} onPick={(name) => io.setTest({ functions_off: name === "Off" })} />
-        <Picker kind="segments" label="MIDI controller LEDs" options={named(["Page", "Test"])} picked={io.test().leds ? "Test" : "Page"} onPick={(name) => io.setTest({ leds: name === "Test" })} />
-        <Facts rows={[["Controls tested", io.controller()?.profile === "Generic MIDI" ? String(io.heard.arrived().size) : `${io.heard.arrived().size} of ${io.controls().length}`]]} />
-        <Button label="Clear" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
+        <div class="w-pair">
+          <Picker kind="segments" label="Functions" options={named(["On", "Off"])} picked={io.test().functions_off ? "Off" : "On"} onPick={(name) => io.setTest({ functions_off: name === "Off" })} />
+          <Picker kind="segments" label="MIDI controller LEDs" options={named(["Page", "Test"])} picked={io.test().leds ? "Test" : "Page"} onPick={(name) => io.setTest({ leds: name === "Test" })} />
+        </div>
+        <div class="w-tested">
+          <span>Controls tested <b>{io.controller()?.profile === "Generic MIDI" ? io.heard.arrived().size : `${io.heard.arrived().size} of ${io.controls().length}`}</b></span>
+          <Button label="Clear" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
+        </div>
       </Show>
       <Show when={io.mappings().length > 0}>
         <table class="f-table" aria-label="Your mappings">
