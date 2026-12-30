@@ -9,6 +9,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **Verification (30 December 2026):** "also it's fine to fully verify everythign ones all work is done. and until then to only do small verifications." This is later than the text of the prompt on the full test, so it also wins over "after the foundations and after each layout". Until the end, run only the tests of the changed part. Run the full test, `compare` on both rigs, the 3 window sizes and `verify.js` when all the work is done. `scripts/pre-push` now runs only the short checks, so a push needs no `--no-verify`.
 - **The old harness (30 December 2026):** "it's fine to throw out the old harness and work directly and most efficiently as possible." It is out of the repository: no gate, no locks, no worker roles. `harness/out/` stays as the folder for scratch files. Work directly, and use agents only where they save time.
 - **The lead (30 December 2026):** "also as orchestartor, bein midnful of your context and what work you do directly." The lead writes the contracts, looks at the borders and judges the result. Agents do the long reading, the building and the tests. They write long results to files in `harness/out/b4`, and their answer has at most 20 lines. `python3 harness/out/b4/context.py SESSION.jsonl` gives the context that a session uses.
+- **The night of 30 December 2026, 02:00:** "you are tej 100% boss now" and "I'll be sleping th enext 7 hours, you carry on". Decide by yourself, write each decision down, and go on. The part "What I approve now" of the prompt still names what only the owner decides.
+- **What counts (30 December 2026):** "what you have to make sure is to implement the architecture changes and reach the mockup experience with the full bossylight app."
 - **The 22 repairs and MIDI (30 December 2026):** "make sure to incprepate the 22 repair from the other session and of course the midi stuff that is coming soon too". Both are part of the goal. The lists are below.
 
 ## State
@@ -43,7 +45,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **Data.** `Screen { id, name, data }`. `data` is text that the engine never reads. It is in the show, in the file and in Undo.
 - **Commands,** until Changes brings the general edit: put a screen, and remove a screen. Put has `quiet`: then it makes no step of Undo, for example for a panel that the operator opens.
 - **What a client sees.** All screens at the start, then only those that changed.
-- **What is refused.** An id that is not there, and data above the limit that the engine gives to the client. No name is refused, and 2 screens can have the same name.
+- **What is refused.** An id that is not there (but not in "show this screen", "show this page" and Learn, because another window can have removed it a moment before), and data above the limit that the engine gives to the client. No name is refused, and 2 screens can have the same name.
 
 | Slice | The operator or a client notices | Test at the border |
 |---|---|---|
@@ -104,5 +106,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 | Decision | What proves it wrong |
 |---|---|
+| When a script does not answer, a second preview of the same script file shows "no answer" too, and starts no more threads | 1 slow setting of a script stops good previews of the same script in real work |
+| Undo and Redo of a screen always work, also above the limit for the size of the screens. Only a new change is refused | Shows get so large that a client cannot read them |
+| Until Acts is done, a pad for the layout Programmer changes the faders only while a window is open | He uses the controller with no window |
 | An RGBW panel on an output that says RGB sends 4 bytes for each pixel, and the desk says nothing. The part I/O gets a warning for it | The owner wants the desk to change the bytes |
 | All open decisions in part 8 of `ARCHITECTURE.md` have the recommended option | The owner says another one |
