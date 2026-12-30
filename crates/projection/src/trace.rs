@@ -221,6 +221,7 @@ impl Traces {
             What::Lost { .. } => return self.end(),
             What::Sent { .. }
             | What::Took { .. }
+            | What::AllFx { .. }
             | What::Came { .. }
             | What::Beat { .. }
             | What::Play { .. }

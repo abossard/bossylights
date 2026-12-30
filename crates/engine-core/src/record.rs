@@ -56,8 +56,11 @@ pub enum What {
         outcome: Outcome,
         late: u32,
     },
-    /// How long a part worked in the wake: each play that gave values, each FX, and the Playhead
-    /// while it runs. For the desk window it is how late the window drew a picture. No time of a
+    /// How long all FX worked in the wake.
+    AllFx { ns: u32 },
+    /// How long a part worked in the wake: each play that gave values, and the Playhead while it
+    /// runs. An FX tells its time when it starts and then 2 times in 1 s, so many FX give few
+    /// records; [`What::AllFx`] has it too. For the desk window it is how late the window drew a picture. No time of a
     /// part in the group Play is inside the time of another one, because the projection takes each
     /// one off the time of the frame.
     Took { part: Part, ns: u32 },

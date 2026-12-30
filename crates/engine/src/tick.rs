@@ -114,6 +114,16 @@ impl Measure for Frames<'_> {
     }
 }
 
+/// The time from one place of an FX to the next one in the records: 64 of them are 0.5 s.
+const FX_TURN: u128 = Duration::from_millis(500).as_nanos() / 64;
+
+/// Whether the FX at a place tells its own time in the wake at `now`, after the one at `before`:
+/// 2 times in 1 s, and not all FX in the same wake.
+fn fx_tells(before: Duration, now: Duration) -> impl Fn(usize) -> bool {
+    let [from, to] = [before, now].map(|at| (at.as_nanos() / FX_TURN) as usize);
+    move |place| place.wrapping_sub(from + 1) % 64 < to.saturating_sub(from)
+}
+
 /// `play` in the records: its cue stack, or the show of a song.
 fn part_of(play: &Play) -> Part {
     (play.stack()).map_or(Part::only(PartKind::Song), Part::cue_stack)
@@ -217,6 +227,8 @@ pub(crate) struct Ticker {
     trace: Trace,
     /// What this thread does, for a reader (ENGINE-RECORDS).
     records: Writer,
+    /// The time of the last wake that told the records.
+    noted: Duration,
     #[cfg(feature = "test-support")]
     timings: Option<timing::TimingWriter>,
 }
@@ -364,6 +376,7 @@ impl Ticker {
         let Self {
             records,
             took,
+            noted,
             room:
                 Room {
                     told,
@@ -389,7 +402,15 @@ impl Ticker {
                 ns: nanos(playhead),
             });
         }
+        if !out.fx.is_empty() {
+            let all = took.fx.iter().sum();
+            write(What::AllFx { ns: nanos(all) });
+        }
+        let tells = fx_tells(std::mem::replace(noted, now), now);
         for (fx, took) in out.fx.iter().zip(&took.fx) {
+            if !fx.now.starts && !tells(fx.now.place) {
+                continue;
+            }
             write(What::Took {
                 part: Part::fx(u16::try_from(fx.now.place).unwrap_or(u16::MAX)),
                 ns: nanos(*took),
@@ -659,6 +680,7 @@ impl Ticker {
             room: Room::new(universes, &Size::default(), &Size::default()),
             framed: Duration::ZERO,
             fx_loads: Vec::new(),
+            noted: Duration::ZERO,
             fx_shown: Default::default(),
             took,
             latency: Times::ZERO,
@@ -681,7 +703,7 @@ impl Ticker {
     /// block, log or call out. Its devices stay with the caller, including on unwind.
     pub(crate) fn run(&mut self, priority: Priority) {
         self.room.live.state.priority = priority;
-        let mut noted = self.clock.now();
+        let mut worked = self.clock.now();
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
@@ -691,7 +713,7 @@ impl Ticker {
             self.lanes.ask(next);
             // The asks take time, so the sleep starts after them.
             let now = self.clock.now();
-            let rest = now.saturating_sub(noted);
+            let rest = now.saturating_sub(worked);
             let (sleep, spin) = wait(self.scheduled(), self.room.live.state.beat, now);
             self.clock.wait(sleep, spin, &self.shared.life);
             // The cutoff (`wake.rs`): the picture asked for and the commands published
@@ -877,7 +899,7 @@ impl Ticker {
                 self.carried_by(number.slot(), self.clock.now());
             }
             self.room.outputs.serve = serve;
-            noted = self.note(now, spin, rest);
+            worked = self.note(now, spin, rest);
             self.shared.wake.fetch_add(1, Ordering::Release);
             // Each lane returns frames in order. Across its accepted prefixes this
             // wake, at most CARRY surviving send times can be visited.

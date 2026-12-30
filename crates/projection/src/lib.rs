@@ -357,10 +357,13 @@ impl Projection {
                 continue;
             };
             self.turn_to((record.at, work));
-            // The time of each play, of each FX and of the Playhead has its own record.
+            // The time of each play, of all FX and of the Playhead has its own record.
             let all = work.saturating_add(rest);
             let own = (self.waiting.iter()).fold(all, |own, record| match record.what {
-                What::Took { part, ns } if part.kind.row().group != Group::Input => {
+                What::AllFx { ns } => own.saturating_sub(ns),
+                What::Took { part, ns }
+                    if part.kind != PartKind::Fx && part.kind.row().group != Group::Input =>
+                {
                     own.saturating_sub(ns)
                 }
                 What::Frame { .. }
@@ -498,7 +501,7 @@ impl Projection {
 
     fn fold_one(&mut self, record: &Record, frame: (u64, u32)) {
         match record.what {
-            What::Frame { .. } | What::Show { .. } => {}
+            What::Frame { .. } | What::Show { .. } | What::AllFx { .. } => {}
             What::Sent {
                 output,
                 outcome,
