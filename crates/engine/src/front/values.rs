@@ -16,6 +16,10 @@ enum At {
     Channel(usize),
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is 1 for each light, and a box takes memory for each one"
+)]
 #[derive(Clone, PartialEq)]
 enum Is {
     /// A [`PatchEffect::Grab`] with no runs, or a [`PatchEffect::GroupValue`].
@@ -107,7 +111,13 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
                 let first = usize::from(*universe) * ADDRESSES;
                 values.extend(channels.map(|at| (At::Channel(first + at), Is::Byte(*value))));
             }
-            _ => {}
+            PatchEffect::Patched { .. }
+            | PatchEffect::Copied(_)
+            | PatchEffect::Fields(_)
+            | PatchEffect::Send(_)
+            | PatchEffect::Release { .. }
+            | PatchEffect::Gone { .. }
+            | PatchEffect::Rebind { .. } => {}
         }
     }
     values
@@ -185,8 +195,7 @@ impl Sender {
             && let Some(values) = changed(&before, &self.held_values())
         {
             let did = self.did_with(&values);
-            self.steps
-                .keep_values(who, gesture, values, did);
+            self.steps.keep_values(who, gesture, values, did);
         }
         pressed
     }
@@ -202,7 +211,13 @@ impl Sender {
             .map(|effect| match effect {
                 PatchEffect::Grab { value, .. } => self.patch.name_of(value.property()),
                 PatchEffect::GroupValue(of) => self.patch.name_of(of.value.property()),
-                _ => "Channels".to_owned(),
+                PatchEffect::Patched { .. }
+                | PatchEffect::Copied(_)
+                | PatchEffect::Fields(_)
+                | PatchEffect::Send(_)
+                | PatchEffect::Release { .. }
+                | PatchEffect::Gone { .. }
+                | PatchEffect::Rebind { .. } => "Channels".to_owned(),
             })
             .collect();
         names.dedup();
@@ -247,7 +262,8 @@ impl Sender {
                 && !gone.contains_key(at)
                 && held.contains_key(&At::Light(Property::Colour, *light))
             {
-                held.entry(At::Light(*property, *light)).or_insert_with(|| is.clone());
+                held.entry(At::Light(*property, *light))
+                    .or_insert_with(|| is.clone());
             }
         }
         for effect in effects_of(&gone) {
@@ -258,12 +274,20 @@ impl Sender {
                     fade: Duration::ZERO,
                 }),
                 PatchEffect::GroupValue(of) => back.groups.push((of.group, of.value.property())),
-                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold { universe, set, .. })) => {
+                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold {
+                    universe, set, ..
+                })) => {
                     let raw = self.raw_leave(vec![(universe, set)], Duration::ZERO);
                     let raw = raw.into_iter().map(EngineCommand::Raw);
                     back.effects.extend(raw.map(PatchEffect::Send));
                 }
-                _ => {}
+                PatchEffect::Patched { .. }
+                | PatchEffect::Copied(_)
+                | PatchEffect::Fields(_)
+                | PatchEffect::Send(_)
+                | PatchEffect::Release { .. }
+                | PatchEffect::Gone { .. }
+                | PatchEffect::Rebind { .. } => {}
             }
         }
         back.effects.extend(effects_of(&held));

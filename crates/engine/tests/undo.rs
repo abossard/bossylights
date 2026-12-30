@@ -137,7 +137,8 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
         assert_eq!(light(&[go()]), BLUE, "Go after Undo of {step:?}");
         assert_eq!(sender.show().authored(), at_first);
     }
-    let after_the_step: [(fn(PlayId) -> [Command; 2], _); 3] = [
+    type Commands = fn(PlayId) -> [Command; 2];
+    let after_the_step: [(Commands, _); 3] = [
         (
             |_| [Command::RemoveStack { stack: 1 }, Command::ReleaseAll],
             DARK,

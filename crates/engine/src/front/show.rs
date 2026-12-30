@@ -110,7 +110,7 @@ impl Sender {
                 self.patch = Arc::new(patch);
                 self.show.set(Arc::new(show));
                 self.steps.clear();
-        self.waiting = Arc::default();
+                self.waiting = Arc::default();
                 Ok(())
             }
             Err(why) => {

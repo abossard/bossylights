@@ -7,10 +7,10 @@ use crate::copies::{Copies, holds};
 use crate::library;
 use crate::played;
 use cue_stacks::{Pass, Show};
-use engine::{Begun, Opened, Opening, Sender, Unsent};
-use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, ShowFile, Unopened};
+use engine::{Opened, Opening, Sender, Unsent};
+use engine_core::{GROUP_MASTERS, Refusal, ShowFile, Unopened};
 use rig::Patch;
-use show_file::{SavedOutput, Shown, Song};
+use show_file::{Shown, Song};
 use std::fs::File;
 use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -795,9 +795,12 @@ impl Disk {
     /// Writes the show file when it does not have `now`.
     async fn flush(&mut self, now: Kept) -> Result<(), SaveFailure> {
         if now.same(&self.saved) {
-            self.tell_state(|state| match state {
-                ShowFile::Saving => state.saved(true),
-                _ => state,
+            self.tell_state(|state| {
+                if matches!(state, ShowFile::Saving) {
+                    state.saved(true)
+                } else {
+                    state
+                }
             });
             return Ok(());
         }

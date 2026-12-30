@@ -59,7 +59,11 @@ fn settings(of: &Changed, patch: &Patch) -> Option<ChangeOf> {
             let number = patch.palette_number(true, name)?;
             Some(ChangeOf::Colour(patch.colour_palette(number)?.0))
         }
-        _ => None,
+        Changed::Group(_)
+        | Changed::PositionPalette(_)
+        | Changed::CueStack(_)
+        | Changed::Output(_)
+        | Changed::Controller(_) => None,
     }
 }
 

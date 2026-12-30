@@ -65,15 +65,12 @@ pub(crate) fn devices(
             OutputKind::Ddp { address, .. } => {
                 let mut found = network.devices.iter();
                 let there = found.find(|device| device.address == address);
-                let state = match state {
-                    DeviceState::Answers if there.is_none() => {
-                        if network.asked.contains(&address) {
-                            DeviceState::NoAnswer
-                        } else {
-                            DeviceState::Opening
-                        }
-                    }
-                    state => state,
+                let state = if state != DeviceState::Answers || there.is_some() {
+                    state
+                } else if network.asked.contains(&address) {
+                    DeviceState::NoAnswer
+                } else {
+                    DeviceState::Opening
                 };
                 on_network(address, there, state, Some(number))
             }
@@ -122,13 +119,13 @@ fn adapter(
         OutputKind::DmxUsbPro {
             adapter: Adapter::Place(place),
         } => Some(place.get()),
-        _ => None,
+        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => None,
     };
     let address = match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::Serial(serial),
         } => serial.as_str().to_owned(),
-        _ => String::new(),
+        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => String::new(),
     };
     Device {
         kind: DeviceKind::DmxUsbPro,

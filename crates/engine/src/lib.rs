@@ -106,7 +106,7 @@ pub use timing::{Timing, Timings};
 mod wake;
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, Thread};
 use std::time::Duration;
 use wake::{Clock, Trace};

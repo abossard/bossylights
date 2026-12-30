@@ -1352,7 +1352,12 @@ impl Plugged {
             Does::Act(MappingAction::Blackout) => {
                 (held.press).map(|press| Command::Blackout { on: false, press })
             }
-            _ => return,
+            Does::Act(_)
+            | Does::Select(_)
+            | Does::Record
+            | Does::Move(_)
+            | Does::Paint(_)
+            | Does::Show { .. } => return,
         };
         if let Some(command) = command {
             self.command(api, trace, at, command, held.show_id, arrived)

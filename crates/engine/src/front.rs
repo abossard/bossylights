@@ -116,6 +116,10 @@ const NOTHING_HELD: Deed = Deed::Release {
     property: None,
 };
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is 1 for each press, off the tick thread"
+)]
 #[derive(Clone, Debug)]
 pub enum What {
     /// It changed a cue stack, a master or Blackout.
@@ -744,9 +748,12 @@ impl From<Show> for Chunk {
 
 /// The copies that a change of the patch made.
 fn copies_in(effects: &[PatchEffect]) -> &[Copied] {
-    let copies = effects.iter().find_map(|effect| match effect {
-        PatchEffect::Copied(copies) => Some(copies.as_slice()),
-        _ => None,
+    let copies = effects.iter().find_map(|effect| {
+        if let PatchEffect::Copied(copies) = effect {
+            Some(copies.as_slice())
+        } else {
+            None
+        }
     });
     copies.unwrap_or_default()
 }
@@ -995,24 +1002,21 @@ impl Base {
     /// What `command` made in the patch `new`, for a client that needs more than `Accepted` or the
     /// number of 1 fixture.
     fn made_in(&self, command: &PatchCommand, new: &Patch, show: Option<&Show>) -> Option<Begun> {
-        match command {
-            PatchCommand::CopyFixtures { .. } => {
-                let fixtures = self.patch.added_in(new);
-                let cues = show.map_or(0, |show| show.cues_with(&fixtures, new));
-                Some(Begun::Copied { fixtures, cues })
-            }
-            PatchCommand::PatchMany { quantity, .. }
-            | PatchCommand::PatchPanel { quantity, .. }
-                if quantity.get() > 1 =>
-            {
-                Some(Begun::Added(self.patch.added_in(new)))
-            }
+        if let PatchCommand::CopyFixtures { .. } = command {
+            let fixtures = self.patch.added_in(new);
+            let cues = show.map_or(0, |show| show.cues_with(&fixtures, new));
+            Some(Begun::Copied { fixtures, cues })
+        } else if let PatchCommand::PatchMany { quantity, .. }
+        | PatchCommand::PatchPanel { quantity, .. } = command
+            && quantity.get() > 1
+        {
+            Some(Begun::Added(self.patch.added_in(new)))
+        } else if let PatchCommand::AddToGroup { group: None, .. } = command {
             // a new group is the last one
-            PatchCommand::AddToGroup { group: None, .. } => {
-                let id = u32::try_from(new.groups().len()).unwrap_or(u32::MAX);
-                Some(Begun::Made(vec![Ref::new(::show::Kind::Group, id)]))
-            }
-            _ => None,
+            let id = u32::try_from(new.groups().len()).unwrap_or(u32::MAX);
+            Some(Begun::Made(vec![Ref::new(::show::Kind::Group, id)]))
+        } else {
+            None
         }
     }
 
@@ -4528,13 +4532,13 @@ impl Sender {
         self.push(press, Brings::Nothing)?;
         let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
-            let rows = match press {
-                EngineCommand::Go(press) => {
-                    live.pressed = sent;
-                    rows_after_go(live.rows, press.step())
-                }
-                EngineCommand::Back(press) => rows_after_back(live.rows, press.step()),
-                _ => None,
+            let rows = if let EngineCommand::Go(press) = press {
+                live.pressed = sent;
+                rows_after_go(live.rows, press.step())
+            } else if let EngineCommand::Back(press) = press {
+                rows_after_back(live.rows, press.step())
+            } else {
+                None
             };
             (live.rows, live.rows_sent) = (rows.unwrap_or(live.rows), sent);
         }

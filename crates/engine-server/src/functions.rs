@@ -9,6 +9,10 @@ use std::sync::Arc;
 use wire::Reply;
 
 /// What a function does at this moment.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is 1 for each press, and it is used at once"
+)]
 pub(crate) enum Act {
     Command(Command),
     /// The page with this id shows.

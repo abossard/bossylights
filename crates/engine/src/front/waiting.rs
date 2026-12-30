@@ -88,7 +88,10 @@ pub(super) fn after_step(
             if removed && used.stacks == 0 && !waiting.contains_key(&of) {
                 continue;
             }
-            let fixture = patch_before.fixtures().into_iter().find(|of| of.fixture == number);
+            let fixture = patch_before
+                .fixtures()
+                .into_iter()
+                .find(|of| of.fixture == number);
             let mut waits = whole(fixture.map_or("", |of| of.name), removed, used);
             if fixtures.len() > 1 {
                 let lights = [patch_before, patch_after].map(|patch| patch.lights_of(number));
@@ -112,7 +115,10 @@ pub(super) fn after_step(
                     Changed::Group(name)
                     | Changed::ColourPalette(name)
                     | Changed::PositionPalette(name) => name.clone(),
-                    _ => String::new(),
+                    Changed::Fixture(_)
+                    | Changed::CueStack(_)
+                    | Changed::Output(_)
+                    | Changed::Controller(_) => String::new(),
                 };
                 add(of, whole(&name, removed, used));
             }
@@ -130,7 +136,10 @@ pub(super) fn after_step(
                 all_songs,
                 controls,
             };
-            add(Changed::CueStack(id), whole(stack.name.as_str(), true, used));
+            add(
+                Changed::CueStack(id),
+                whole(stack.name.as_str(), true, used),
+            );
         }
     }
     for (id, is, after) in was.things().others_of(now.things(), Kind::Input) {
@@ -141,7 +150,10 @@ pub(super) fn after_step(
                 controls,
                 ..Used::default()
             };
-            add(Changed::Controller(id), whole(input.name.as_str(), true, used));
+            add(
+                Changed::Controller(id),
+                whole(input.name.as_str(), true, used),
+            );
         }
     }
     for (id, is, after) in was.things().others_of(now.things(), Kind::Output) {
@@ -152,11 +164,17 @@ pub(super) fn after_step(
         };
         // only a universe with fixtures: nothing hears the others
         let loses = (output.universes.iter()).any(|universe| {
-            !sends(universe) && patch_after.patched_in(UniverseSet::run(universe, 1)).is_some()
+            !sends(universe)
+                && patch_after
+                    .patched_in(UniverseSet::run(universe, 1))
+                    .is_some()
         });
         if loses {
             let removed = after.is_none();
-            add(Changed::Output(id), whole(output.name.as_str(), removed, Used::default()));
+            add(
+                Changed::Output(id),
+                whole(output.name.as_str(), removed, Used::default()),
+            );
         }
     }
     // it is again as he accepted it
@@ -194,7 +212,9 @@ impl Stacks<'_> {
             Changed::Group(name) => self.count(|cue| uses_group(cue, |group| group == name)),
             Changed::ColourPalette(name) => {
                 let number = palette(true, name);
-                self.count(|cue| values(cue).any(|of| number.is_some() && of.colour_palette == number))
+                self.count(|cue| {
+                    values(cue).any(|of| number.is_some() && of.colour_palette == number)
+                })
             }
             Changed::PositionPalette(name) => {
                 let number = palette(false, name);
@@ -202,7 +222,10 @@ impl Stacks<'_> {
                     values(cue).any(|of| number.is_some() && of.position_palette == number)
                 })
             }
-            _ => 0,
+            Changed::Fixture(_)
+            | Changed::CueStack(_)
+            | Changed::Output(_)
+            | Changed::Controller(_) => 0,
         }
     }
 }
@@ -235,7 +258,9 @@ pub(super) fn did(act: Act, changes: &[Changed], waiting: &Waiting) -> Did {
         Changed::Controller(_) => Of::Controller,
     };
     let first = changes.first();
-    let name = first.and_then(|of| waiting.get(of)).map_or("", |waits| &waits.name);
+    let name = first
+        .and_then(|of| waiting.get(of))
+        .map_or("", |waits| &waits.name);
     Did {
         count: changes.len(),
         ..Did::one(act, first.map_or(Of::Setting, part), name)

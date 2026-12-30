@@ -5,10 +5,10 @@
 //! old window keeps a layout before each change of it with `KeepLayout`, and these steps are in the same
 //! list.
 
-use super::*;
-use ::show::{Act, Did, How, Part as Of};
 use super::values::{self, Values};
 use super::waiting::{self, Waiting};
+use super::*;
+use ::show::{Act, Did, How, Part as Of};
 use cue_stacks::Screens;
 use engine_core::Changed;
 
@@ -117,8 +117,7 @@ impl Versions {
             }
         }
         let ([a, b], [c, d]) = (&self.waiting, &next.waiting);
-        let mut waiting =
-            [How::Before, How::After].map(|how| how.map([a, b, c, d], How::one));
+        let mut waiting = [How::Before, How::After].map(|how| how.map([a, b, c, d], How::one));
         let [was, now] = &mut waiting;
         ::show::trim_map(was, now);
         Self {
@@ -383,7 +382,10 @@ impl Base {
             || (versions.patch.as_ref()).is_some_and(|step| self.patch.keeps_of(step));
         Ok(Chunk {
             answer: screen.map(Begun::Screen).or(kept.then_some(Begun::Kept)),
-            ..self.without_steps(versions.patch.as_slice(), std::slice::from_ref(&versions.show))?
+            ..self.without_steps(
+                versions.patch.as_slice(),
+                std::slice::from_ref(&versions.show),
+            )?
         })
     }
 
@@ -402,7 +404,9 @@ impl Base {
     /// [`Act::Reject`] the show is as it was before them.
     pub(super) fn decide(&self, act: Act, changes: Vec<Changed>) -> Result<Change, Refusal> {
         let waits = changes.iter().map(|of| self.waiting.get(of));
-        let waits = waits.collect::<Option<Vec<_>>>().ok_or(Refusal::NotInShow)?;
+        let waits = waits
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Refusal::NotInShow)?;
         let chunk = if act == Act::Reject {
             let patches: Vec<_> = waits.iter().filter_map(|of| of.patch.clone()).collect();
             let shows: Vec<_> = waits.iter().map(|of| of.show.clone()).collect();
@@ -464,9 +468,12 @@ impl Sender {
             || runs().any(|live| {
                 let shows = self.cues_of(live);
                 let chase = shows.iter().all(Option::is_none);
-                after.things().other_lights(before.things()).any(|(stack, cue)| {
-                    live.current.plan.uses(stack) && (chase || shows.contains(&Some(cue)))
-                })
+                after
+                    .things()
+                    .other_lights(before.things())
+                    .any(|(stack, cue)| {
+                        live.current.plan.uses(stack) && (chase || shows.contains(&Some(cue)))
+                    })
             })
     }
 
@@ -483,15 +490,22 @@ impl Sender {
         who: Hand,
         gesture: Option<u32>,
     ) -> Option<Before> {
-        let act = match change {
-            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } => {
-                return None;
-            }
-            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. } => {
-                Some(Act::Record)
-            }
-            Change::Stores { .. } => Some(Act::Update),
-            _ => None,
+        if matches!(
+            change,
+            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. }
+        ) {
+            return None;
+        }
+        let records = matches!(
+            change,
+            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. }
+        );
+        let act = if records {
+            Some(Act::Record)
+        } else if matches!(change, Change::Stores { .. }) {
+            Some(Act::Update)
+        } else {
+            None
         };
         let edit = if let Change::Edit(edit) = change {
             Some(edit)
@@ -548,10 +562,7 @@ impl Sender {
             waits = waiting::after_step(&waits, patches, &before.show, patch.as_ref(), &show);
             did
         };
-        let waiting = [
-            Waiting::clone(&self.waiting),
-            waits,
-        ];
+        let waiting = [Waiting::clone(&self.waiting), waits];
         self.waiting = Arc::new(waiting[1].clone());
         let versions = Versions {
             waiting: trimmed(waiting),
@@ -736,7 +747,14 @@ impl Sender {
                 })) => {
                     channels.push((*universe, *set));
                 }
-                _ => {}
+                PatchEffect::Patched { .. }
+                | PatchEffect::Copied(_)
+                | PatchEffect::Fields(_)
+                | PatchEffect::Send(_)
+                | PatchEffect::Release { .. }
+                | PatchEffect::Gone { .. }
+                | PatchEffect::GroupValue(_)
+                | PatchEffect::Rebind { .. } => {}
             }
         }
         let raw = self.raw_leave(channels, Duration::ZERO).into_iter();
