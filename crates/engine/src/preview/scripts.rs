@@ -12,7 +12,7 @@
     reason = "the output thread never touches the previews"
 )]
 
-use crate::fx_lane::{Ask, FxPicture, LoadDraw, RunningFx};
+use crate::fx_lane::{ANSWERS, Ask, FxPicture, LoadDraw, RunningFx};
 use cue_stacks::FxDrawing;
 use cue_stacks::light::{FxFrame, ScriptOf, Scripts};
 use cue_stacks::preview::{ScriptShown, ScriptShows};
@@ -34,8 +34,6 @@ const TURN: Duration = Duration::from_secs(2);
 const THREADS: usize = 2 * DRAW;
 /// The stack of a thread, of which a script takes 512 KiB (`Limits` in `fx-script`).
 const STACK: usize = 2 * 1024 * 1024;
-/// A script with an ask that is open for this engine time does not answer.
-const ANSWERS: Duration = Duration::from_secs(1);
 
 /// The number of a topic, the place of a time in it, and the place of the FX in this light.
 type Key = (u64, usize, usize);
@@ -226,10 +224,13 @@ impl Painters {
         (painter.open).is_some_and(|since| self.now.saturating_sub(since) >= ANSWERS)
     }
 
-    /// The threads whose script does not answer, also of a topic that nobody watches any more.
-    pub(super) fn no_answer(&self) -> usize {
+    /// The file of each thread whose script does not answer, also of a topic that nobody watches any
+    /// more.
+    pub(super) fn silent(&self) -> impl Iterator<Item = Text> {
         let painters = self.painters.values();
-        painters.filter(|one| self.is_silent(one)).count()
+        painters
+            .filter(|one| self.is_silent(one))
+            .map(|one| one.file)
     }
 
     /// The threads that work for the topics that do not move, or for those that move.
@@ -250,19 +251,10 @@ impl Painters {
         self.painters.values().find(|one| one.serves == Some(key))
     }
 
-    /// Whether the script of `view` does not answer: on its own thread, and with no thread on any one,
-    /// because no other thread starts with this file then.
-    fn has_no_answer(&self, key: Key, view: &View) -> bool {
-        let file = view.ask.drawing.script.file;
-        match self.painter_of(key) {
-            Some(painter) => self.is_silent(painter),
-            None => (self.painters.values()).any(|one| one.file == file && self.is_silent(one)),
-        }
-    }
-
     /// Why `view` has no good picture.
     fn says(&self, key: Key, view: &View) -> Option<ScriptShows> {
-        if view.is != Asked::Answered && self.has_no_answer(key, view) {
+        if view.is != Asked::Answered && self.painter_of(key).is_some_and(|one| self.is_silent(one))
+        {
             return Some(ScriptShows::NoAnswer);
         }
         match &view.shown {
@@ -283,7 +275,6 @@ impl Painters {
                 view.is == Asked::Waits
                     && (if view.still { still } else { moving })
                     && self.painter_of(**key).is_none()
-                    && !self.has_no_answer(**key, view)
             })
             .min_by_key(|(_, view)| (view.still, view.turn))
             .map(|(key, _)| *key);

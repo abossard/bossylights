@@ -385,3 +385,58 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let times = ["at", "begun", "made", "taken"].map(|time| way[time].as_u64().unwrap());
     assert!(times.is_sorted(), "{way}");
 }
+
+/// A script does not come back from its first picture, on the stage and in a preview. The operator corrects the
+/// file: a new preview shows its colour, and so does the stage after the next press.
+#[tokio::test]
+async fn a_corrected_script_draws_after_one_that_does_not_answer() {
+    let own = tempfile::tempdir().unwrap();
+    let file = own.path().join("mine.js");
+    // no limit of the engine stops this call of the language itself
+    let endless = "var bytes = new Uint8Array(1);
+        Object.defineProperty(bytes, 'length', { value: Number.MAX_SAFE_INTEGER });
+        Array.prototype.fill.call(bytes, 0);";
+    fs::write(&file, script_with("Mine", endless)).unwrap();
+    let folder = own.path().to_path_buf();
+    let (_running, mut socket) = engine(&[("--own-fx-scripts", &folder)]).await;
+    let s = &mut socket;
+    let send = |command: Value| json!({"Send": {"command": command}});
+    for command in [
+        json!({"PatchStrip": {
+            "name": "Strip", "pixels": 1, "color": "Rgb", "at": {"universe": 1, "address": 1},
+        }}),
+        json!({"SetGroup": {"name": "strip", "members": [{"Fixture": {"fixture": 1}}]}}),
+        json!({"SetProperty": {
+            "target": {"Group": {"group": "strip"}}, "value": {"Intensity": 65535},
+        }}),
+        json!("Record"),
+        json!({"AddFx": {"stack": 1, "cue": 1, "group": "strip"}}),
+        json!({"SetFx": {"stack": 1, "cue": 1, "at": 1, "change": {"Script": "mine.js"}}}),
+    ] {
+        let reply = ask(s, send(command.clone())).await;
+        assert!(reply.get("Refused").is_none(), "{command}: {reply}");
+    }
+    let watch = |id: u32| {
+        let topic =
+            json!({"id": id, "light": {"Cue": {"stack": 1, "cue": 1}}, "at": {"After": [0]}});
+        json!({"Watch": {"topics": [topic]}})
+    };
+    let no_answer = json!([{"stack": 1, "cue": 1, "at": 1, "shows": "NoAnswer"}]);
+    preview_with(s, watch(1), no_answer).await;
+
+    let red = "cells[1] = 1; cells[2] = 1;";
+    fs::write(&file, script_with("Mine", red)).unwrap();
+    let at = preview_with(s, watch(2), json!([])).await;
+    assert_eq!(at["fixtures"][0]["rgb"], json!([255, 0, 0]), "the preview");
+    ask(s, json!({"Watch": {"topics": []}})).await;
+    let started = ask(s, send(json!({"StartStack": {"stack": 1}}))).await;
+    assert!(started.get("Refused").is_none(), "{started}");
+    let mut on_stage = Value::Null;
+    for _ in 0..2000 {
+        on_stage = ask(s, json!("Lights")).await["Lights"]["fixtures"][0]["rgb"].take();
+        if on_stage == json!([255, 0, 0]) {
+            return;
+        }
+    }
+    panic!("the stage shows {on_stage} after the press");
+}

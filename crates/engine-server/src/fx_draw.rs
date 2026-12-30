@@ -7,7 +7,7 @@ use crate::fx_scripts::{self, FxFolders, fault};
 use beat_input::{Hears, Input};
 use cue_stacks::FxDrawing;
 use cue_stacks::light::FxFrame;
-use engine::{Draw, LoadDraw};
+use engine::{ANSWERS, Draw, LoadDraw};
 use engine_core::{
     CueColour, FxAlong, FxBlend, FxEffect, FxFault, FxScript, FxSelection, FxSettings, FxTurn, Rgb,
     Text,
@@ -15,16 +15,62 @@ use engine_core::{
 use fx_2d::{Along, Blend, Effect, Mirror, OnBeat, Placement, Selection, Turn};
 use fx_script::{AudioInput, Frame, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+/// The calls of scripts that go on now, each with the text of its script and its start.
+#[derive(Default)]
+struct Calls(Mutex<BTreeMap<u64, (u64, Instant)>>);
+
+/// 1 call, until its drop.
+struct Call<'a>(&'a Calls, u64);
+
+impl Calls {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, (u64, Instant)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a script with this text does not come back from its call.
+    fn hangs(&self, text: u64) -> bool {
+        (self.lock().values()).any(|(of, since)| *of == text && since.elapsed() >= ANSWERS)
+    }
+
+    fn begin(&self, text: u64) -> Call<'_> {
+        let mut calls = self.lock();
+        let number = calls.last_key_value().map_or(0, |(last, _)| last + 1);
+        calls.insert(number, (text, Instant::now()));
+        Call(self, number)
+    }
+}
+
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        self.0.lock().remove(&self.1);
+    }
+}
 
 /// Loads each script from `folders`, as they are at the start of the script, which comes before the
-/// start of its FX. It hears `input`.
+/// start of its FX. It hears `input`. A text that does not come back from a call does not start again.
 pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
+    let calls = Arc::new(Calls::default());
     Arc::new(move |drawing| {
         let (library, source) = fx_scripts::texts(&folders, drawing.script.file.as_str())?;
+        let mut text = DefaultHasher::new();
+        (&library, &source).hash(&mut text);
+        let text = text.finish();
+        if calls.hangs(text) {
+            return Err(FxFault::Limit);
+        }
         let seed = drawing.seed;
+        let call = calls.begin(text);
+        let script = fx_scripts::load(&library, &source, seed)?;
+        drop(call);
         Ok(Box::new(Drawer {
-            script: fx_scripts::load(&library, &source, seed)?,
+            calls: Arc::clone(&calls),
+            text,
+            script,
             library,
             source,
             seed,
@@ -37,6 +83,9 @@ pub(crate) fn load_from(folders: FxFolders, input: Input) -> LoadDraw {
 }
 
 struct Drawer {
+    calls: Arc<Calls>,
+    /// The number of the text of the library and the script.
+    text: u64,
     library: String,
     source: String,
     seed: u32,
@@ -57,6 +106,8 @@ impl Draw for Drawer {
         frame: FxFrame,
         cells: &mut [[u8; 3]],
     ) -> Result<(), FxFault> {
+        let calls = Arc::clone(&self.calls);
+        let _call = calls.begin(self.text);
         let settled = self.settle(&drawing.script.settings);
         let placement = placement(&drawing.script, self.seed);
         let (columns, rows) = placement.canvas(drawing.columns, drawing.rows);
