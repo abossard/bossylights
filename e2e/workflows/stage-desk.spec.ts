@@ -73,6 +73,24 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await actionOf(page, "Space evenly").click();
   await afterEngine(async () => (await placeOf(UV)).at[0] - (await placeOf(BALL)).at[0], "the UV wash is in the middle between the Ball and the Strobe").toBe(1500);
 
+  // From above a drag goes over the floor, and the height stays. A drag beside all fixtures selects those in the frame.
+  await room.getByRole("radio", { name: "Above", exact: true }).click();
+  const [lamp, there] = [await placeOf(UV), await middleOf(nameIn("UV wash"))];
+  await drag(page, { x: there.x, y: there.y - 12 }, { x: there.x + 40, y: there.y - 52 });
+  await afterEngine(async () => { const { at } = await placeOf(UV); return [at[0] > lamp.at[0], at[1] === lamp.at[1], at[2] < lamp.at[2]]; }, "the drag from above moves the UV wash to the right and to the back").toEqual([true, true, true]);
+  const box = (await room.getByRole("img", { name: "3D", exact: true }).boundingBox())!;
+  await drag(page, { x: box.x + 4, y: box.y + 4 }, { x: box.x + box.width - 4, y: box.y + box.height - 4 });
+  await expect(list.getByRole("option", { selected: true }), "the frame is around all fixtures").toHaveCount(9);
+
+  // The room shows the light of the output: the picture changes when the Mover goes dark, and is the same again when it is back at full.
+  const shot = () => room.getByRole("img", { name: "3D", exact: true }).screenshot();
+  const moverTo = (intensity: number) => send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity } });
+  const lit = await shot();
+  await moverTo(0);
+  await expect.poll(async () => (await shot()).equals(lit), "the room shows no light of the Mover").toBe(false);
+  await moverTo(65535);
+  await expect.poll(async () => (await shot()).equals(lit), "the room shows the light of the Mover again").toBe(true);
+
   // The size of the panel, and of the room with a booth in it.
   await option("LED Matrix line 1").click();
   await fill("Width", "3 m");

@@ -1,5 +1,7 @@
 /* The widgets of the layout Stage. The fields and the headings of the details are those of the fixture details. */
 .w-stage { position: relative; display: flex; height: 100%; overflow: hidden; background: var(--room); }
+/* no key does anything in the picture, so a press there leaves no line of the frame around it */
+.f-desk .w-stage .k-scene:focus-visible { outline: none !important; box-shadow: none; }
 .w-stage-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .w-stage-over > :is(span, b) { position: absolute; transform: translate(-50%, -50%); color: var(--mute); font-size: var(--text-sm); font-weight: 700; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
 .w-stage-over > [data-chosen] { color: var(--paper); }
@@ -35,5 +37,5 @@
 /* a slider with the field for its number */
 .w-turn { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; gap: var(--sp-2); align-items: end; }
 .w-turn > .k-field .k-field-label { position: absolute; clip-path: inset(50%); }
-.w-turn .k-fader { position: relative; width: 100%; height: var(--target); }
-.w-turn .k-fader-track { width: 100%; }
+.w-turn .k-fader { position: relative; width: 100%; height: 2.25rem; }
+.w-turn .k-fader > :not(.k-fader-track) { margin-left: var(--sp-2); }

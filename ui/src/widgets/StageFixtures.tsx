@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useFabric } from "../fabric/store";
+import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
 import { Button, Field } from "../kit/index";
@@ -9,7 +10,8 @@ type Fixture = Things["Fixture"];
 
 /** The fixtures of the rig: those that have no place in the room yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {
-  const { all, hold, light, offer, reach, say, select, selected, stage } = useFabric();
+  const { all, hold, light, offer, part, reach, say, select, selected } = useFabric();
+  const stage = part(createStage);
   const { lights } = light();
   const [text, setText] = createSignal("");
   let list: HTMLDivElement | undefined;

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { PlaceAct, RoomPicture, StripAct } from "../engine-api";
 import { useFabric } from "../fabric/store";
-import { heightOf, type PanelForm } from "../fabric/today-stage";
+import { createStage, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
 import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthIn, lengthText, roomHeightFault, stripLengthFault, thingLengthFault } from "../stage-text";
@@ -27,7 +27,8 @@ function Measure(props: { label: string; value: number | undefined; kind?: Kind;
 
 /** The place, the direction and the size of the selected fixtures. */
 function Fixtures(props: { ids: readonly number[] }) {
-  const { get, say, select, stage } = useFabric();
+  const { get, part, say, select } = useFabric();
+  const stage = part(createStage);
   const { ids } = props;
   const names = () => ids.map((id) => get({ kind: "Fixture", id })?.name).join(", ");
   const here = createMemo(() => ids.flatMap((id) => (stage.isPlaced(id) ? [stage.placeOf(id)!] : [])));
@@ -85,7 +86,8 @@ function Fixtures(props: { ids: readonly number[] }) {
 
 /** The fields of a wall or a booth. */
 function ThingFields(props: { of: Thing }) {
-  const { say, stage } = useFabric();
+  const { part, say } = useFabric();
+  const stage = part(createStage);
   const { thing } = props.of;
   const put = (to: Extract<Parameters<typeof stage.edit>[0], { Put: unknown }>["Put"]["to"]) => stage.edit({ Put: { thing, to } });
   const Size = (field: { label: string; at: 0 | 1 | 2 }) => <Measure label={field.label} value={props.of.size[field.at]} fault={thingLengthFault} onSet={(mm) => put({ Size: props.of.size.map((each, at) => (at === field.at ? mm : each)) as Thing["size"] })} />;
@@ -107,7 +109,8 @@ function ThingFields(props: { of: Thing }) {
 
 /** The size of the room, its haze, and its walls and booths. */
 function Room() {
-  const { say, stage } = useFabric();
+  const { part, say } = useFabric();
+  const stage = part(createStage);
   const sides = () => stage.room().size.sides;
   const things = () => stage.room().things;
   const add = async (kind: Thing["kind"]) => {

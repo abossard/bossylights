@@ -20,7 +20,6 @@ import { isSame } from "./library";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Subject, Tables } from "./tables";
 import { ALL, freeName, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
-import { createStage, type Stage } from "./today-stage";
 import { change as send, createHeld, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
@@ -50,8 +49,6 @@ export interface Fabric {
   /** The thing whose name is open, for example a new group. */
   naming: () => Ref | undefined;
   setNaming: (ref: Ref | undefined) => void;
-  /** The room with the place of each fixture, and each change of it. */
-  stage: Stage;
   /** Does it now. When it does nothing or the engine refuses it, the window says why. `level`: in percent. */
   act: (act: Act, level?: number) => void;
   /** Changes the show: the edits are 1 step of Undo. New fixtures are selected. When the engine refuses them, the window and the answer say why. */
@@ -446,7 +443,7 @@ export function createFabric(engine: Engine, tables: Tables) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, stage: createStage(engine), act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, isOpen, setOpen };
+  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, isOpen, setOpen };
   return { ...names, ...keys, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }
 

@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { placeIn, pointOfSpot, spotOfPoint } from "../fabric/stage-hand";
 import { useFabric } from "../fabric/store";
+import { createStage } from "../fabric/today-stage";
 import { refsOf } from "../fabric/things";
 import { View } from "../fabric/View";
 import { createForeground } from "../engine";
@@ -27,7 +28,8 @@ function fitting<T extends { name: string; x: number; y: number }>(names: readon
 
 /** The room with each fixture that is on the stage, and its light at the output. A drag moves the selected fixtures, and a press on a wall or a booth selects it. */
 export function Stage() {
-  const { all, get, light, live, say, select, selected, stage, target } = useFabric();
+  const { all, get, light, live, part, say, select, selected, target } = useFabric();
+  const stage = part(createStage);
   const { bodies, lights } = light();
   const foreground = createForeground();
   const { drew } = stage.drawRate(foreground);
