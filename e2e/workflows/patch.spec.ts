@@ -661,7 +661,8 @@ test.describe(() => {
     await expect(typeOf("Martin", "Rush MH6 Wash")).toBeVisible();
 
     // 2. 4 moving heads with 14 channels: Enter, the quantity, Enter. The Strobe is their first channel, and it rests at 8, the lowest value of its first range "Open". The Dimmer is the second channel, and Dimmer fine the third one.
-    const strobes = (...addresses: number[]): Lit => Object.fromEntries(addresses.map((address) => [`1/${address}`, 8]));
+    // Pan and tilt, the channels 10 and 12, rest in the middle.
+    const strobes = (...addresses: number[]): Lit => Object.fromEntries(addresses.flatMap((address) => [[`1/${address}`, 8], [`1/${address + 9}`, 128], [`1/${address + 11}`, 128]]));
     await search.click();
     await key("Enter");
     await expect(details.getByRole("heading", { name: "Rush MH6 Wash", exact: true })).toBeVisible();
@@ -701,6 +702,11 @@ test.describe(() => {
     await expect(library).toContainText("Recently used");
     await search.fill("proel analogue");
     await typeOf("Proel", DIMMER).click();
+    // The movers use 1/1: the field says it, with the address that Add takes.
+    await fieldOf(page, "Address").fill("1/1");
+    await key("Enter");
+    await expect(details).toContainText("1/1 is not free. Add takes 1/57.");
+    await expect(fieldOf(page, "Address")).toHaveAttribute("aria-invalid", "true");
     await fieldOf(page, "Address").fill("1/101");
     await key("Enter");
     await expect(details).toContainText("Click Add to patch at 1/101");

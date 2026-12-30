@@ -2,6 +2,7 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
 import type { Panel } from "../engine-api";
 import { ADDRESS } from "./address";
+import { textOf } from "./channels";
 import type { Ask, DeskHand, Ghost } from "./hand";
 import { isSame, PANEL } from "./library";
 import { nextNumber, numberFault } from "./numbers";
@@ -92,6 +93,14 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
       const { columns, rows } = setSize((was) => ({ ...was, ...part }));
       if (Object.keys(fault()).length === 0) setPanel((was) => changed(was, { columns: Number(columns), rows: Number(rows) }));
     }),
+    /** Why the new fixtures cannot start at the channel that he typed, with the channel that Add takes. */
+    notFree: async (at: number) => {
+      const now = items();
+      const room = now && await ADDRESS.room(now, at, desk.ask);
+      if (!room || (room.why === undefined && room.at === at)) return;
+      const taken = planned();
+      return room.why ?? `${textOf(at)} is not free.${taken ? ` Add takes ${textOf(taken.at)}.` : ""}`;
+    },
     changePanel: (to: PanelChange) => { setPanel((was) => changed(was, to)); },
     /** The new fixtures are in the show. */
     added: () => {
