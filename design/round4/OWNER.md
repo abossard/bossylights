@@ -248,3 +248,7 @@ His words: "lets rename "Tour" to "Guides"".
 His words for the test with VirtualDJ: "record a live busking during a longer DJ set, e.g. 3-4 songs mixed over each other and then have record on then busk the lights, with midi and have the lights recordded, and then manually adapt the recording", "then is should make anew dj set in VDJ and play the same songs, but different order and this time with perform on so what was recoeded is being shown in the light and do some live bsuking on top of it", "and on top of that it should edit tne analysis a bit and prepare some songs and also check these when played with vdj".
 
 - So the operator turns Record live on 1 time and plays the light through a complete set. Each song gets what he played during it, and it comes back in any other set with this song.
+
+His words, 31 December 2026: "for th record: check excatly hwo my qlcplus fork is doing it: one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be posssible to manually adapt it. Now do a swarm and brainstorm the true UX of multi-song recording and implement it end to end."
+
+- So 1 song is the master at each moment, and the desk records into this song. The fork (`../qlcplus`) is the pattern. A simple rule is better than a perfect one, and the operator corrects the recording by hand.
