@@ -37,6 +37,7 @@ const IN_DIGITS = /^(⌘[1-9BKO.,⌫]|[A-Z])$/;
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
+ * |                    | In Columns and Rows of a new pixel panel: adds it |
  * |                    | An action of its own widgets with the key Enter runs on a thing of a list, and also with no frame               |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
  * | Space              | Go, also while a button has the frame. In a text it types a space, but not in a name that opened and has no new text |
@@ -110,6 +111,8 @@ export function createKeys(desk: {
       frame.go(at);
       return true;
     }
+    // A field of the new fixture, for example Rows of a pixel panel.
+    if (at.closest("[data-adds]") !== null) { run(add); return true; }
     if (!isOption(at) && !isSearch(at)) return false;
     const option = isOption(at) ? at : frame.optionBeside(at);
     frame.go(option);

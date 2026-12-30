@@ -7,7 +7,7 @@ import type { Ask, DeskHand, Ghost } from "./hand";
 import { isSame, PANEL } from "./library";
 import { nextNumber, numberFault } from "./numbers";
 import { changed, NEW_PANEL, sizeFault, sizeOf } from "./panel";
-import type { FixtureType, Items, PanelChange, Ref, Things, TypeName } from "./things";
+import type { FixtureType, GroupOfNew, Items, PanelChange, Things, TypeName } from "./things";
 
 /** What he selected in the library: a type with the place of its mode in `modes`, or the pixel panel. */
 export type Picked = { type: FixtureType; mode: number } | "panel";
@@ -35,7 +35,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   };
   /** The text in the field Quantity. */
   const [quantity, setQuantity] = createSignal("1");
-  const [group, setGroup] = createSignal<Ref<"Group">>();
+  const [group, setGroup] = createSignal<GroupOfNew>();
   /** The number that he typed for the first one. */
   const [typedNumber, setNumber] = createSignal<number>();
   const offNumber = () => { const now = typedNumber(); return now === undefined ? undefined : numberFault(String(now), desk.patch(), Number(quantity())); };
@@ -55,8 +55,9 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   const items = createMemo((): Items | undefined => {
     const now = picked();
     if (!now || off() !== undefined) return undefined;
-    const into = group() && desk.ask.get(group()!);
-    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), group: into?.name, number: typedNumber(), into: [] } as const;
+    const to = group();
+    const into = typeof to === "object" ? desk.ask.get(to) : undefined;
+    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), group: into?.name, number: typedNumber(), into: [], naming: to === "None" ? "Number" : undefined } as const;
     if (now === "panel") {
       return { new: { ...shared, of: { panel: panel() }, channels: sizeOf(panel()) } };
     }

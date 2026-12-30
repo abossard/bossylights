@@ -4,8 +4,8 @@ mod common;
 
 use common::{fixture, these};
 use engine_core::{
-    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, Naming, PatchCommand, Property,
-    Refusal, Rgb, Target, Text, Universes, Value,
+    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, Naming, Panel, PatchCommand,
+    PixelOrder, Pixels, Property, Refusal, Rgb, Target, Text, Universes, Value, Wiring,
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
@@ -176,7 +176,40 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         number: None,
         naming,
     };
-    let cases: [Case; 38] = [
+    let panel = |into: Option<&str>, naming| PatchCommand::PatchPanel {
+        name: text("Panel"),
+        panel: Panel {
+            columns: Pixels::try_from(2).unwrap(),
+            rows: Pixels::try_from(1).unwrap(),
+            color: PixelOrder::Rgb,
+            wiring: Wiring::default(),
+        },
+        at,
+        quantity: NonZeroU16::MIN,
+        into: into.map(text),
+        number: None,
+        naming,
+    };
+    let cases: [Case; 41] = [
+        // a pixel panel is a group of its own, but not with another group and not with no group
+        (
+            with(&[]),
+            panel(None, Naming::Group),
+            Ok(&["patched 5", "fields"]),
+            &["Panel: F5"],
+        ),
+        (
+            with(&[]),
+            panel(Some("wall"), Naming::Group),
+            Ok(&["patched 5", "fields"]),
+            &["wall: F5"],
+        ),
+        (
+            with(&[]),
+            panel(None, Naming::Number),
+            Ok(&["patched 5", "fields"]),
+            &[],
+        ),
         // 2 fixtures of one type that get one name one after the other are a group too
         (
             with(&[]),

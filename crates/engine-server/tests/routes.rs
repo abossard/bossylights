@@ -13,8 +13,8 @@ use engine::{Begun, Engine, Event, Open, Sender, Wakes};
 use engine_core::Pixels;
 use engine_core::health::HealthSample;
 use engine_core::{
-    Adapter, ChannelNumbers, Color, Command, Outcome, Output, OutputKind, OutputNumber, Rate,
-    Refusal, Status, Text, UniverseSet, Universes,
+    Adapter, ChannelNumbers, Color, Command, Naming, Outcome, Output, OutputKind, OutputNumber,
+    Rate, Refusal, Status, Text, UniverseSet, Universes,
 };
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};

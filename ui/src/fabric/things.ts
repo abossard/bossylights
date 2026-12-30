@@ -122,6 +122,8 @@ export interface FixtureType extends TypeName {
   modes: readonly ModeSize[];
   mode: number;
 }
+/** The group that new fixtures go into: with "None" they are in no group, and with nothing the engine makes a group with the name of the fixtures. */
+export type GroupOfNew = Ref<"Group"> | "None" | undefined;
 /** Fixtures that are not in the show yet: how many, and a type with its mode, or a pixel panel. `channels` is the size of 1 of them. */
 export interface NewFixtures {
   kind: "Fixture";

@@ -20,7 +20,7 @@ import { isSame } from "./library";
 import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
-import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
+import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type GroupOfNew, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
 import { createShow } from "./today-show";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
@@ -123,9 +123,8 @@ export interface Fabric {
   };
   /** How many he would add, as he typed it. */
   quantity: () => string;
-  /** The group that new fixtures go into. */
-  group: () => Ref<"Group"> | undefined;
-  setGroup: (group: Ref<"Group"> | undefined) => void;
+  group: () => GroupOfNew;
+  setGroup: (group: GroupOfNew) => void;
   /** The number of the first new fixture. */
   number: () => number;
   setNumber: (number: number) => void;

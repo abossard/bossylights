@@ -163,7 +163,41 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
         "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
     ];
-    let cases: [Case; 41] = [
+    let copy_2 = |address, quantity: u16| PatchCommand::CopyFixtures {
+        fixtures: these(&[2, 3]),
+        at: at(1, address),
+        quantity: quantity.try_into().unwrap(),
+    };
+    let cases: [Case; 43] = [
+        // 1 copy of 2 fixtures keeps the distance between them, and 2 copies go one after the other
+        (
+            many,
+            line.to_vec(),
+            copy_2(101, 1),
+            Ok(&["copied 2", "fields"]),
+            &[
+                "1 A: Generic RGB, RGB at 1.1 (3) lights 1+1",
+                "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+                "4 B 2: Generic RGB, RGB at 1.101 (3) lights 4+1",
+                "5 C 2: Generic RGB, RGB at 1.107 (3) lights 5+1",
+            ],
+        ),
+        (
+            many,
+            line.to_vec(),
+            copy_2(101, 2),
+            Ok(&["copied 4", "fields"]),
+            &[
+                "1 A: Generic RGB, RGB at 1.1 (3) lights 1+1",
+                "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+                "4 B 2: Generic RGB, RGB at 1.101 (3) lights 4+1",
+                "5 C 2: Generic RGB, RGB at 1.104 (3) lights 5+1",
+                "6 B 3: Generic RGB, RGB at 1.107 (3) lights 6+1",
+                "7 C 3: Generic RGB, RGB at 1.110 (3) lights 7+1",
+            ],
+        ),
         // the name of the type counts as the first one, also when it ends with a number
         (
             many,

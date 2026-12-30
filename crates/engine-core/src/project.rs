@@ -421,6 +421,7 @@ impl Project {
                         quantity,
                         into,
                         number,
+                        naming,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
                         name: name.given(Refusal::InvalidName)?,
                         panel,
@@ -430,6 +431,7 @@ impl Project {
                             .map(|into| into.given(Refusal::InvalidName))
                             .transpose()?,
                         number,
+                        naming,
                     }),
                     Command::Move {
                         fixtures,

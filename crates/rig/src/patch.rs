@@ -789,21 +789,28 @@ impl Patch {
                 quantity,
                 into,
                 number,
+                naming,
             } => {
                 let (model, mode) = self.panel(&panel)?;
                 let kind = Kind {
                     wiring: panel.wiring,
                     ..Kind::generic(model, &mode)
                 };
+                let numbered = if naming == Naming::Group {
+                    Naming::Number
+                } else {
+                    naming
+                };
                 let (mut patch, numbers) =
-                    self.add(name.as_str(), kind, at, quantity, number, Naming::Number)?;
-                for &fixture in &numbers {
-                    let name = patch.free_group_name(&patch.entry(fixture)?.name);
-                    let members = vec![Member::Fixture { fixture }];
-                    patch = patch.with_group(Group::list(name, members));
-                }
+                    self.add(name.as_str(), kind, at, quantity, number, numbered)?;
                 if let Some(into) = into {
                     patch = patch.with_in_group(into.as_str(), &numbers)?;
+                } else if naming == Naming::Group {
+                    for &fixture in &numbers {
+                        let name = patch.free_group_name(&patch.entry(fixture)?.name);
+                        let members = vec![Member::Fixture { fixture }];
+                        patch = patch.with_group(Group::list(name, members));
+                    }
                 }
                 Ok(patch.patched(&numbers))
             }
@@ -817,8 +824,10 @@ impl Patch {
                 at,
                 quantity,
             } => {
-                let of = self.by_address(&fixtures)?;
-                let of = || (0..quantity.get()).flat_map(|_| of.iter().copied());
+                at.check(self.universes)?;
+                let entries = self.by_address(&fixtures)?;
+                let line = self.copies(&entries, Start::At(at), quantity)?;
+                let of = || (0..quantity.get()).flat_map(|_| entries.iter().copied());
                 let mut names: BTreeMap<&str, u32> = BTreeMap::new();
                 let mut news = Vec::new();
                 for (entry, user_number) in of().zip(self.copy_numbers(of())) {
@@ -832,7 +841,7 @@ impl Patch {
                     });
                     *number += 1;
                 }
-                let (mut patch, numbers) = self.with_new(news, at)?;
+                let (mut patch, numbers) = self.with_new(news, line)?;
                 let copies = of().zip(numbers).map(|(entry, fixture)| Copied {
                     of: entry.number,
                     fixture,
@@ -1285,18 +1294,19 @@ impl Patch {
                 options: FixtureOptions::default(),
             })
         });
-        self.with_new(news.collect::<Result<_, Refusal>>()?, at)
+        let news: Vec<New<'_>> = news.collect::<Result<_, Refusal>>()?;
+        at.check(self.universes)?;
+        let line = self.line(news.iter().map(|new| new.kind), Start::At(at))?;
+        self.with_new(news, line)
     }
 
-    /// This patch with the fixtures `news` added in a line from `at` on ([`Self::line`]), and their
-    /// numbers, each the lowest free one. All or none: the first that does not fit refuses them all.
+    /// This patch with the fixtures `news` added, each at its place in `line`, and their numbers, each the
+    /// lowest free one.
     fn with_new(
         &self,
         news: Vec<New<'_>>,
-        at: ChannelNumbers,
+        line: Vec<(Taken, LightNumber)>,
     ) -> Result<(Self, Vec<u16>), Refusal> {
-        at.check(self.universes)?;
-        let line = self.line(news.iter().map(|new| new.kind), Start::At(at))?;
         let mut fixtures = self.fixtures.clone();
         let mut numbers = Vec::new();
         for (new, (taken, first)) in news.into_iter().zip(line) {
@@ -1322,9 +1332,8 @@ impl Patch {
         kinds: impl Iterator<Item = Kind<'a>>,
         start: Start,
     ) -> Result<Vec<(Taken, LightNumber)>, Refusal> {
-        let mut lights = lights_in(&self.fixtures);
         let mut next = None;
-        kinds
+        let line = kinds
             .map(|kind| {
                 let shape = kind.shape();
                 let taken = match (next, start) {
@@ -1339,6 +1348,60 @@ impl Patch {
                     (None, Start::Free) => self.first_place(&kind)?,
                 };
                 next = Some(taken.end());
+                Ok((kind, taken))
+            })
+            .collect::<Result<_, Refusal>>()?;
+        self.on_free_lights(line)
+    }
+
+    /// The channels and the first light of `quantity` copies of `entries`, which are in the order of their
+    /// addresses. 1 copy of several fixtures keeps the distances between them, and `Start::At` refuses it when
+    /// one of them has no room. More copies go one after the other ([`Self::line`]).
+    fn copies(
+        &self,
+        entries: &[&Entry],
+        start: Start,
+        quantity: NonZeroU16,
+    ) -> Result<Vec<(Taken, LightNumber)>, Refusal> {
+        let keeps = (entries.first()).filter(|_| entries.len() > 1 && quantity == NonZeroU16::MIN);
+        let Some(first) = keeps else {
+            let kinds = (0..quantity.get()).flat_map(|_| entries.iter().map(|entry| entry.kind()));
+            return self.line(kinds, start);
+        };
+        let from = first.taken.start();
+        let mut base = match start {
+            Start::At(at) | Start::From(at) => u32::try_from(flat(at)).unwrap_or(u32::MAX),
+            Start::Free => self.first_place(&first.kind())?.start(),
+        };
+        // when 1 of them has no room, all of them go on by the way to its next free place
+        'base: loop {
+            let mut line = Vec::new();
+            for entry in entries {
+                let shape = entry.kind().shape();
+                let to = base.saturating_add(entry.taken.start() - from);
+                let taken = if matches!(start, Start::At(_)) {
+                    self.place(self.fixtures.iter().map(|e| &**e), shape, to as usize)?
+                } else {
+                    self.free_place(self.taken(), shape, to)?
+                };
+                if taken.start() != to {
+                    base = base.saturating_add(taken.start() - to);
+                    continue 'base;
+                }
+                line.push((entry.kind(), taken));
+            }
+            return self.on_free_lights(line);
+        }
+    }
+
+    /// Each fixture of `line` with its first light, on the first free lights.
+    fn on_free_lights(
+        &self,
+        line: Vec<(Kind<'_>, Taken)>,
+    ) -> Result<Vec<(Taken, LightNumber)>, Refusal> {
+        let mut lights = lights_in(&self.fixtures);
+        line.into_iter()
+            .map(|(kind, taken)| {
                 let needs = lights_of(kind.mode);
                 let first = self.free_lights(&lights, needs)?;
                 let run = (first.index(), u32::try_from(needs).unwrap_or(u32::MAX));
@@ -3320,6 +3383,9 @@ impl Patch {
             }
             None => Start::Free,
         };
+        let addresses = |line: Vec<(Taken, LightNumber)>| {
+            line.iter().map(|(taken, _)| taken.address()).collect()
+        };
         let panel;
         let kinds = match of {
             NewFixture::Type { maker, model, mode } => {
@@ -3334,12 +3400,11 @@ impl Patch {
             }
             NewFixture::CopyOf(fixtures) => {
                 let entries = self.by_address(fixtures)?;
-                entries.into_iter().map(Entry::kind).collect()
+                return Ok(addresses(self.copies(&entries, start, quantity)?));
             }
         };
         let kinds = (0..quantity.get()).flat_map(|_| kinds.iter().copied());
-        let line = self.line(kinds, start)?;
-        Ok(line.iter().map(|(taken, _)| taken.address()).collect())
+        Ok(addresses(self.line(kinds, start)?))
     }
 
     /// The properties that a value can set on the fixture `fixture`, in the order of

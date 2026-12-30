@@ -10,8 +10,8 @@ mod test_waits;
 use engine::*;
 use engine_core::{
     Changed, ChannelNumbers, Color, Command, Fixtures, Level, Mapping, MappingAction, Member,
-    Members, Panel, PixelOrder, Pixels, Real, Refusal, Target, Text, UniverseSet, Universes, When,
-    Wiring,
+    Members, Naming, Panel, PixelOrder, Pixels, Real, Refusal, Target, Text, UniverseSet,
+    Universes, When, Wiring,
 };
 use show::{Act, Edit, Fields, Kind, New, Ref};
 
@@ -378,6 +378,7 @@ fn each_other_severe_change_waits_and_reject_brings_the_thing_back() {
                     panel: panel(PixelOrder::Rgb),
                     at: numbers(7),
                     number: None,
+                    naming: Naming::Group,
                     quantity: 1.try_into().unwrap(),
                     into: None,
                 },

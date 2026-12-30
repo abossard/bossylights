@@ -134,6 +134,7 @@ pub enum PatchCommand {
         quantity: NonZeroU16,
         into: Option<Text>,
         number: Option<NonZeroU32>,
+        naming: Naming,
     },
     Move {
         fixtures: Fixtures,

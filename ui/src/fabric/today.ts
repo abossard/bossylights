@@ -72,7 +72,7 @@ function commandOf(edit: Edit, now: Now): Command {
   const [[name, of]] = Object.entries(edit.Do) as [[keyof typeof DEEDS, never]];
   return DEEDS[name](of, now);
 }
-const patchPanel = (panel: Panel, { name, quantity, group, number }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }), ...(number && { number }) } });
+const patchPanel = (panel: Panel, { name, quantity, group, number, naming }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }), ...(number && { number }), ...(naming && { naming }) } });
 const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group, number, naming }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }), ...(number && { number }), ...(naming && { naming }) } });
 const patchOf = (fixtures: NewFixtures, at: ChannelNumbers) => { const { of } = fixtures; return "panel" in of ? patchPanel(of.panel, fixtures, at) : patchType(of, fixtures, at); };
 const unpatch = (fixtures: number[]): Command => ({ Unpatch: { fixtures } });

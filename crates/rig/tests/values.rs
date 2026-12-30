@@ -5,7 +5,7 @@ mod common;
 
 use common::fixture;
 use engine_core::{
-    ChannelNumbers, Color, Field, GridCell, Lights, Member, Members, Panel, PatchCommand,
+    ChannelNumbers, Color, Field, GridCell, Lights, Member, Members, Naming, Panel, PatchCommand,
     PixelOrder, Pixels, Text, Universes, Wiring,
 };
 use fixture_library::{Fixture, parse};
@@ -129,6 +129,7 @@ fn heads() -> Patch {
             quantity: NonZeroU16::MIN,
             into: None,
             number: None,
+            naming: Naming::Group,
         },
         patch(["American DJ", "Focus Spot 4Z", "16 Channel"], 101),
     ])

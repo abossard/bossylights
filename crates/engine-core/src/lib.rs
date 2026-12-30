@@ -925,8 +925,9 @@ pub enum Command {
         at: ChannelNumbers,
     },
     /// Add `quantity` generic pixel panels, the first at `at`, as `PatchMany` adds fixtures: one
-    /// light per pixel, row by row from the top left, wherever the wire starts. Each has a group
-    /// with the name of the panel, or that name and " 2" and so on when a group has it.
+    /// light per pixel, row by row from the top left, wherever the wire starts. With no `into` and
+    /// with `Group` as `naming`, each has a group with the name of the panel, or that name and " 2" and
+    /// so on when a group has it.
     PatchPanel {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -943,6 +944,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(type = "number", optional))]
         number: Option<NonZeroU32>,
+        /// What the engine does with the name.
+        #[serde(default, skip_serializing_if = "Naming::is_group")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Naming>", optional))]
+        naming: Naming,
     },
     /// Give fixtures a new address. The first one, by its address of now, goes to `at`, and the
     /// others keep their distance to it. Refused with `Overlaps` when another fixture is there.
@@ -956,8 +961,9 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         in_line: bool,
     },
-    /// Copy fixtures, `quantity` copies of each: all or none. They go one after the other in the order
-    /// of their addresses, the first one to `at` and each other one to the next free place. A copy
+    /// Copy fixtures, `quantity` copies of each: all or none. They go in the order of their
+    /// addresses, the first one to `at`. 1 copy of several fixtures keeps the distances between them, and more
+    /// copies go one after the other, each to the next free place. A copy
     /// has the type, the mode, the options and the groups of its fixture, the next free number after its
     /// name, for example "Wash 8", and the same light in each cue: answered `Copied`.
     CopyFixtures {
