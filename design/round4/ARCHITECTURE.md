@@ -233,6 +233,8 @@ WIDGETS: { name, view, least }    ACTIONS: { name, key, on, edits or act }    LA
 
 ## 4. The 8 pieces, in the order that the matrix forces
 
+**The reference (the owner, 30 December 2026): "I can't say the old engine was doing everything 100% correctly, so that's not the reference."** So "equal frames" below is a search for differences and no proof. The expected values come from what the operator set, from the rules of the goal and from the fixture file, calculated outside the engine by the one who writes the test. Each frame that differs from the old engine is explained: a fault of the old one that is now repaired and has a test, or a fault of the new one. `PROMPT.md`, part Verification, has the full rule.
+
 Rows are what the operator needs (needs.md). X = a change of this piece changes this need. The tool says **decoupled** (**ran**, `repair/matrix.txt`). The marks are judgement.
 
 | | Light | Screens | Things | Values | Devices | Changes | Acts | Fabric |
@@ -401,7 +403,7 @@ Lines are estimates with an error of 40 %, without tests and without generated f
 | No widget knows another widget | scripts/layers.mjs: the layer `widget` can import `fabric`, `kit` and `data`. The layer `view` goes (:127) |
 | No word of a screen in the engine | scripts/check-names.mjs reads the names of the tables WIDGETS and LAYOUTS and refuses them in `crates/`, as it refuses the names of protocols today |
 | No rule of the show in the window | design/catalog.mjs: rows for who wins, severe, `lower` and `after`, each with a planted fault |
-| The light stays the same | `npm run compare -- OLD NEW`, garage and `--rig theatre`, for each commit of the pieces 1 to 7. New: 1 old show with gobos on 2 types |
+| The light is right | Tests with values that are calculated from the fixture file. To find each difference: `npm run compare -- OLD NEW`, garage and `--rig theatre`, for each commit of the pieces 1 to 7. New: 1 old show with gobos on 2 types |
 | Each hand gives the same result | `npm run compare -- ENGINE ENGINE --hand controller`, with a list of all acts |
 | A question changes nothing, and Undo takes back only its own step | 1 test over random edits from 2 hands: `ask`, do, Undo, Redo |
 | The engine keeps what it does not know | 1 test: a screen with an unknown widget, through Save, Open and Undo |

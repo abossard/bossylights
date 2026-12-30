@@ -20,5 +20,6 @@ The real desk must follow each of them 100 %. Each one has a check that an opera
 | **Plain words of the trade** | Read each text on the screen as an operator |
 | **The engine knows nothing of the screen,** and the UI has no rule of the show | A check in the repository, and a second client over the API |
 | **Adaptable:** a new widget is 1 file and 1 row, an action is 1 row, a layout is data | Add one, count the files, take it away again |
+| **The light is right.** The reference is what the operator set, the rules and the fixture file, and not what the old engine did | The expected bytes are calculated outside the engine. An LED panel at White 60 % is steady |
 | **A guide for a fresh show,** that helps to create and can be skipped | A new show: skip it, do 1 way, leave 1 way in the middle. Open a show with content: no guide |
 | **Less code, more reuse** | Lines before and after, nothing 2 times, no old part beside a new one |
