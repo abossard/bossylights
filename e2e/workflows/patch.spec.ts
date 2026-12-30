@@ -587,6 +587,23 @@ test.describe(() => {
     await proel.click();
     await expect(library.getByRole("button", { name: "Proel 7", expanded: true, exact: true })).toBeVisible();
     await expect(types).toHaveCount(8);
+    // Each kind has the types with these words as <Type> in the files, counted in fixtures/qlcplus. The number at a maker is the number of its types, so their sum is the number of the kind.
+    const kinds: Array<[kind: string, types: number, words: string]> = [
+      ["Moving head", 695, "583 Moving Head and 112 Scanner"],
+      ["Wash", 613, "Color Changer"],
+      ["Bar", 140, "73 LED Bar (Beams) and 67 LED Bar (Pixels)"],
+      ["Strobe", 55, "Strobe"],
+      ["Effect", 121, "32 Effect, 88 Flower and 1 Fan"],
+      ["Laser", 54, "Laser"],
+      ["Haze", 58, "42 Smoke and 16 Hazer"],
+      ["Dimmer", 26, "Dimmer"],
+      ["Other", 20, "Other"],
+      ["All", 1782, "all files"],
+    ];
+    for (const [kind, count, words] of kinds) {
+      await choiceOf(library, "Kind", kind).click();
+      await expect.poll(async () => (await library.getByRole("button", { name: / \d+$/ }).allTextContents()).reduce((sum, maker) => sum + Number(/\d+$/.exec(maker.trim())?.[0]), 0), `${kind}: ${words}`).toBe(count);
+    }
     // Of the 7 types of Proel, 1 is a dimmer. Of all dimmers, 2 have a mode with 6 channels.
     await choiceOf(library, "Kind", "Dimmer").click();
     await expect(library.getByRole("button", { name: "Proel 1", expanded: true, exact: true })).toBeVisible();
