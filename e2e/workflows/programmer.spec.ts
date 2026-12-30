@@ -650,6 +650,11 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await type("Pan", "135");
   await type("Tilt", "190");
   await expect.poll(bytes("1/1", "1/3", "1/4")).toEqual([64, 255, 255]);
+  // The tab Position has a large pad: at least 2 thirds of the height of the channels.
+  const heightOf = async (part: Locator) => (await part.boundingBox())!.height;
+  await channels.getByRole("tab", { name: "Position", exact: true }).click();
+  expect(await heightOf(pad)).toBeGreaterThan((await heightOf(channels.getByRole("region", { name: "Position", exact: true }).locator(".."))) * 2 / 3);
+  await channels.getByRole("tab", { name: "All", exact: true }).click();
 
   // Ranges by their picture, colour and name.
   await range("Gobo wheel", "Gobo 4").click();
