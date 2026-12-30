@@ -539,11 +539,11 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   await page.keyboard.press("Enter");
   await expect.poll(lit).toEqual({ ...REST, "1/6": 102, "1/14": 102 });
 
-  // 3 fixtures with different values, and 1 value for all of them. The Strobe has no dimmer, and it is dark with no colour.
+  // 3 fixtures with different values, and 1 value for all of them. The Strobe had no colour, so it is white.
   await pickThree();
   await expect(intensity).toHaveAttribute("aria-valuetext", "mixed");
   await toFull();
-  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL, "1/27": 255 });
+  await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL, "1/27": 255, "1/84": 255, "1/85": 255 });
 
   // Red at the top of the wheel. The UV wash has no colour.
   await dragToRed(page, wheel);

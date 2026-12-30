@@ -358,6 +358,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       const step = engine.gesture();
       const now = untrack(picture);
       if (!now) return;
+      if (kind === "Colour") for (const command of await desk.values.lightDark()) await engine.command(command, step);
       const replies = await Promise.all(desk.targets().map((ref) => {
         const to = { target: takerOf(ref, { picture: now, nameOf: (group) => desk.get(group)?.name ?? "" }), palette, fade: 0 };
         return engine.command(kind === "Colour" ? { ApplyPalette: to } : { ApplyPositionPalette: to }, step);
