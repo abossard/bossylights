@@ -22,7 +22,8 @@ Done means all of this at the same time:
 You need no further yes from me for these:
 - **Models and effort:** choose them for each piece of work, and change them when the evidence says so.
 - **Agents and workflows:** use a workflow or subagents when work is independent, or when somebody who did not write the code must judge it.
-- **`main`:** commit and push to it as often as a piece is whole. The full test before each push is the gate.
+- **`main`:** commit and push to it as often as a slice is whole. Before such a push run the short checks: it compiles, the lint and `npm run test:checks` pass, and the tests of the changed part pass. Then push with `--no-verify`, because the hook runs the full test. I said on 30 December: "We have to anyways refactor a lot, I think it's not needed to run now the very long verification."
+- **The full test** (all browser tests, about 25 minutes) runs only when it can tell something: when all engine foundations are whole, after each layout, and at the end. Between them, `main` may have browser tests of old views that fail because the view changes: list them in `PROGRESS.md` with the slice that repairs or deletes them. The light at the output is tested in each slice, always.
 - **Changes inside the goal:** replace or delete code, tests, rules and decisions that disagree with the goal. Say in the commit what replaces them.
 - **Open decisions:** take the recommended option in `ARCHITECTURE.md`, write it down as D3, and go on.
 
@@ -86,7 +87,7 @@ A statement without something that ran is not a result. Mark what you tell me: (
 ## Be efficient
 
 - Use `design/look.py` before you open a file. Read the part that you need.
-- Batch independent calls. Run the tests of the changed part while you work, and the full test before a push.
+- Batch independent calls. Run the tests of the changed part while you work. The full test runs only at the points that I approved above.
 - Write long output to a file and read the lines that matter.
 - Do a small thing yourself. A subagent must save more than its brief costs. Give it the goal, the files, the contract, the proof that you want, and what is out of its scope.
 - Do not decide a settled thing again. Do not polish what a later slice deletes.
@@ -103,6 +104,6 @@ Tell me something when a foundation or a layout is whole, or when you need a dec
 ## Start
 
 1. Say in 2 sentences what you will do first.
-2. Check that `main` is clean except for the 2 files above, equal to GitHub, and that its full test passes. If not, repair that first.
+2. Check that `main` is clean except for the 2 files above, and equal to GitHub. Its app code passed the full test at 72072f47, so do not run it again.
 3. If `PROGRESS.md` exists, go on from it. If not, create it with the slices of the first 2 foundations.
 4. Build the first slice of Light.
