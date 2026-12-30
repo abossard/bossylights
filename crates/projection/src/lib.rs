@@ -352,13 +352,14 @@ impl Projection {
     pub fn add(&mut self, records: &[Record]) {
         self.read.records += records.len();
         for record in records {
-            let What::Frame { late, work } = record.what else {
+            let What::Frame { late, work, rest } = record.what else {
                 self.waiting.push(*record);
                 continue;
             };
             self.turn_to((record.at, work));
-            // The time of each play and of the Playhead has its own record.
-            let own = (self.waiting.iter()).fold(work, |own, record| match record.what {
+            // The time of each play, of each FX and of the Playhead has its own record.
+            let all = work.saturating_add(rest);
+            let own = (self.waiting.iter()).fold(all, |own, record| match record.what {
                 What::Took { part, ns } if part.kind.row().group != Group::Input => {
                     own.saturating_sub(ns)
                 }

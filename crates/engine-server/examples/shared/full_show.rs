@@ -213,7 +213,7 @@ impl Records {
     pub fn add(&mut self, record: &Record) {
         let time = |ns: u32| Duration::from_nanos(u64::from(ns));
         self.count += 1;
-        if let What::Frame { late, work } = record.what {
+        if let What::Frame { late, work, .. } = record.what {
             self.work.count(time(work));
             self.start.count(time(late));
             self.late += u64::from(time(late) > LATE);

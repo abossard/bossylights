@@ -26,7 +26,8 @@ struct Took {
     clock: Clock,
     /// Until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
-    /// For each FX of the frame, in their order.
+    /// For each FX of the frame, in their order. A script draws on its own thread, so its time is
+    /// not in it.
     fx: Vec<Duration>,
     /// For the samples of the shows of the songs whose Playhead runs, on the wall. `None` while no
     /// Playhead runs (SONG-PLAYHEAD-LOAD, A 173).
@@ -106,6 +107,8 @@ impl Measure for Frames<'_> {
                 for fx in took.fx.get_mut(these).into_iter().flatten() {
                     *fx += each;
                 }
+                // the time of an FX is not in the time of its play
+                took.play_began += time;
             }
         }
     }
@@ -351,8 +354,9 @@ impl Ticker {
     }
 
     /// Tells the reader of the records what changed in the wake at `now`, then the engine frame
-    /// itself. The wake was to come at `target`, if an output needs it.
-    fn note(&mut self, now: Duration, target: Option<Duration>) {
+    /// itself. The wake was to come at `target`, if an output needs it. `rest` is in
+    /// [`What::Frame`]. Gives the time at its end.
+    fn note(&mut self, now: Duration, target: Option<Duration>, rest: Duration) -> Duration {
         let cause = number(self.carried.presses.total);
         if self.records.recovered() {
             self.room.told.forget();
@@ -400,11 +404,14 @@ impl Ticker {
                 ns: nanos(*took),
             });
         }
+        let end = self.clock.now();
         let frame = What::Frame {
             late: nanos(target.map_or(Duration::ZERO, |target| now.saturating_sub(target))),
-            work: nanos(self.clock.now().saturating_sub(now)),
+            work: nanos(end.saturating_sub(now)),
+            rest: nanos(rest),
         };
         self.records.write(Record::new(now, cause, frame));
+        end
     }
 
     fn late(&mut self, output: usize, time: Duration) {
@@ -674,6 +681,7 @@ impl Ticker {
     /// block, log or call out. Its devices stay with the caller, including on unwind.
     pub(crate) fn run(&mut self, priority: Priority) {
         self.room.live.state.priority = priority;
+        let mut noted = self.clock.now();
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
@@ -681,6 +689,10 @@ impl Ticker {
             let (sleep, spin) = wait(self.scheduled(), self.room.live.state.beat, now);
             let next = spin.unwrap_or_else(|| now.saturating_add(sleep));
             self.lanes.ask(next);
+            // The asks take time, so the sleep starts after them.
+            let now = self.clock.now();
+            let rest = now.saturating_sub(noted);
+            let (sleep, spin) = wait(self.scheduled(), self.room.live.state.beat, now);
             self.clock.wait(sleep, spin, &self.shared.life);
             // The cutoff (`wake.rs`): the picture asked for and the commands published
             // so far belong to this wake, then the frame time is read. A command
@@ -865,7 +877,7 @@ impl Ticker {
                 self.carried_by(number.slot(), self.clock.now());
             }
             self.room.outputs.serve = serve;
-            self.note(now, spin);
+            noted = self.note(now, spin, rest);
             self.shared.wake.fetch_add(1, Ordering::Release);
             // Each lane returns frames in order. Across its accepted prefixes this
             // wake, at most CARRY surviving send times can be visited.
@@ -1805,13 +1817,13 @@ impl Ticker {
         );
         lanes.end_frame();
         took.fx.resize(out.fx.len(), Duration::ZERO);
-        for (fx, took) in out.fx.iter().zip(&mut took.fx) {
-            *took += lanes.work(fx.now.place).unwrap_or_default();
+        for (fx, took) in out.fx.iter().zip(&took.fx) {
+            let drew = lanes.work(fx.now.place).unwrap_or_default();
             if let Some(load) = fx_loads.get(fx.now.place) {
                 if fx.now.starts {
                     load.clear();
                 }
-                load.count(*took);
+                load.count(*took + drew);
             }
         }
         let state = &live.state;

@@ -71,7 +71,16 @@ fn wakes(late: impl IntoIterator<Item = u32>) -> Vec<Record> {
                 outcome: Outcome::Accepted,
                 late,
             };
-            [sent(1), sent(2), What::Frame { late, work: 0 }].map(|what| record(wake, what))
+            [
+                sent(1),
+                sent(2),
+                What::Frame {
+                    late,
+                    work: 0,
+                    rest: 0,
+                },
+            ]
+            .map(|what| record(wake, what))
         })
         .collect()
 }
@@ -296,6 +305,7 @@ fn a_beat_of_the_sound_leads_to_the_first_frame_of_each_output_with_the_next_ste
         let what = What::Frame {
             late: 0,
             work: WORK,
+            rest: 0,
         };
         record(ms, what)
     };

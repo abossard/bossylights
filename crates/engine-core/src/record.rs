@@ -47,8 +47,9 @@ pub const fn number(count: u64) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     /// An engine frame, the last record of its wake: how late the computer woke the engine, and
-    /// the time that the engine worked.
-    Frame { late: u32, work: u32 },
+    /// the time that the engine worked. `rest`: how long it worked after the record of the wake
+    /// before, for the picture that the front gets and for the asks of the scripts.
+    Frame { late: u32, work: u32, rest: u32 },
     /// What came of a frame of an output, and how late its device got it.
     Sent {
         output: OutputNumber,
