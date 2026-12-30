@@ -7,7 +7,7 @@ import { CLICK_GAP_MS, clickTrack, giveSamples, listInputs, UNEVEN, unevenClicks
 import { type Collector, openCollector } from "../collector";
 import { type Controller, LEDS, type Midi, padAt } from "../controller";
 import { addFxOf, execute, faderTo, inOptions, playAgain, stack, toggle } from "../cue-stacks";
-import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, openDesk, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH } from "../devices";
+import { AT_REST, cue, DDP_OUTPUT, DMX_LIGHTS, drawn, light, LIGHTS, lit, openDesk, placesOf, plugAgain, RED_LINE, slow, type Span, stackOf, test, USB_GONE, USB_OUTPUT, UV_WASH, WASH_ONLY } from "../devices";
 import { type Clock, expect } from "../engine";
 import type { Frame } from "../frames";
 import { averagesOf, barOf, boxOf, checkLayout, expectStill, programmerOf, showFader, useLayout } from "../layout";
@@ -385,8 +385,8 @@ const NO_FRAME = { count: 0, values: [], gaps: [] };
 const PAN = { position: { pan: 400, tilt: 0 } };
 /** Cue stack 2 changes the Mover between 100% and 20% each 0.2 s, and holds its position. Cue stack 3 holds the Mover at 60%. The highest intensity wins. */
 const MOVER = {
-  looks: [...stackOf(2, cue(1, 3, 100, 0.2, PAN), cue(1, 3, 20, 0.2, PAN)), ...stackOf(3, cue(1, 3, 60))],
-  execute: [2, 3].map((look) => ({ look, page: 1, cell: [2 * look - 3, 5], columns: 2, rows: 2, press: "Toggle", held: "AtOnce", playback: "Button", start: "Now" })),
+  looks: [...WASH_ONLY, ...stackOf(2, cue(1, 3, 100, 0.2, PAN), cue(1, 3, 20, 0.2, PAN)), ...stackOf(3, cue(1, 3, 60))],
+  execute: placesOf(1, 2, 3),
 };
 const CONFLICT: Incident = { cause: ["cuestack 2", "cuestack 3"], says: "changes hands", reaches: "light", parts: partsOf([], ["Mover"]) };
 
@@ -396,7 +396,8 @@ const STROBE_LIGHT = 17;
 const chaseAt = (tempo_source: "Audio" | "VirtualDJ") => ({
   tempo: 90,
   tempo_source,
-  looks: stackOf(2, ...[100, 0].map((red) => ({ ...cue(STROBE_LIGHT, 1, 100, 0, { colour: { red, green: 0, blue: 0 } }), fade_in: 0.5 }))),
+  looks: [...WASH_ONLY, ...stackOf(2, ...[100, 0].map((red) => ({ ...cue(STROBE_LIGHT, 1, 100, 0, { colour: { red, green: 0, blue: 0 } }), fade_in: 0.5 })))],
+  execute: placesOf(1),
   time_units: [{ look: 2, unit: "Beats" }],
 });
 const startChase = async ({ engine }: Desk) => expect(await send(engine, { StartStack: { stack: 2 } })).toMatchObject({ Started: { play: {} } });

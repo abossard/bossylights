@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { send, useApcMini } from "./api";
-import { record } from "./cue-stacks";
+import { record, toggle } from "./cue-stacks";
 import type { DdpDevice } from "./ddp";
 import { expect, test as base } from "./engine";
 import type { Frame } from "./frames";
@@ -103,10 +103,11 @@ export async function openDesk({ page, engine }: { page: Page; engine: string })
   await expect(page.getByTestId("status")).toHaveText("connected");
 }
 
-/** The operator opens the desk, records Cue stack 1, the UV wash at full, and sets LED Matrix line 2 to red in the programmer. */
+/** The operator opens the desk, records Cue stack 1, the UV wash at full, and sets LED Matrix line 2 to red in the programmer. A show that has Cue stack 1 needs no record: he starts it. */
 export async function light({ page, engine, show }: { page: Page; engine: string; show: string }) {
   await openDesk({ page, engine });
-  await record(page, show, "UV wash", 100, 1);
+  if (readFileSync(show, "utf8").includes('"Cue stack 1"')) await toggle(page, 1, true);
+  else await record(page, show, "UV wash", 100, 1);
   await useLayout(page, "Programmer");
   const line = programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 2", exact: true });
   await line.click();
