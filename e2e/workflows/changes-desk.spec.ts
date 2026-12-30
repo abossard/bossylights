@@ -1,6 +1,6 @@
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { middleOf, openDesk, showLayout, spotOf, widgetOf } from "../desk";
+import { expectWhole, middleOf, openDesk, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
 
@@ -88,6 +88,11 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   await expect(undo).toContainText("Undo live");
   await expect(undo).toContainText("Set Intensity");
   await expect(undo).toHaveAttribute("title", /This changes the light now$/);
+  // The dock has 5 of its 48 columns for the widget. A window of 1024 gives it the width of 4 columns at 1280, its least size.
+  for (const size of [{ width: 1024, height: 800 }, ...WINDOWS]) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Undo and Redo"]);
+  }
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput(uvAt(27, 0), "1 Undo takes the drag back");
   await expect(undo).not.toContainText("Undo live");
