@@ -12,10 +12,10 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    Wish, ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
+    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
     Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind,
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
-    Target, Transport, rows_after_back, rows_after_go,
+    Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,7 +28,6 @@ mod show;
 mod undo;
 mod values;
 mod waiting;
-pub use waiting::{Used, Waiting, Waits};
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -39,6 +38,7 @@ use queue::CommandQueue;
 pub(crate) use queue::Sent;
 pub use show::{Replacement, ShowBase, ShowHandoff};
 use undo::{Step, Steps, Way};
+pub use waiting::{Used, Waiting, Waits};
 
 /// Who sends: one per connection ([`Sender::hand`]), and the engine's own. What a hand
 /// holds is its own, and goes in the next frame once the hand drops
@@ -179,6 +179,8 @@ pub struct Sender {
     project: Project,
     /// The devices that did not open: they open again after a change of the output or [`Self::try_again`].
     not_open: Vec<(OutputNumber, OutputKind)>,
+    /// [`Self::begin_openings`].
+    to_open: Vec<Opening>,
     /// Explicit routes brought by attach_route. The project carries only their bounds.
     /// The fixtures, their lights and writers. Shared with readers as it is: a change
     /// makes a new one.
@@ -992,19 +994,15 @@ impl Base {
 
     /// What `command` made in the patch `new`, for a client that needs more than `Accepted` or the
     /// number of 1 fixture.
-    fn made_in(
-        &self,
-        command: &PatchCommand,
-        new: &Patch,
-        show: Option<&Show>,
-    ) -> Option<Begun> {
+    fn made_in(&self, command: &PatchCommand, new: &Patch, show: Option<&Show>) -> Option<Begun> {
         match command {
             PatchCommand::CopyFixtures { .. } => {
                 let fixtures = self.patch.added_in(new);
                 let cues = show.map_or(0, |show| show.cues_with(&fixtures, new));
                 Some(Begun::Copied { fixtures, cues })
             }
-            PatchCommand::PatchMany { quantity, .. } | PatchCommand::PatchPanel { quantity, .. }
+            PatchCommand::PatchMany { quantity, .. }
+            | PatchCommand::PatchPanel { quantity, .. }
                 if quantity.get() > 1 =>
             {
                 Some(Begun::Added(self.patch.added_in(new)))
@@ -1899,6 +1897,7 @@ impl Sender {
             commands: CommandQueue::new(commands, universes),
             project: Project::new(universes),
             not_open: Vec::new(),
+            to_open: Vec::new(),
             patch: Arc::new(Patch::new(universes, LIGHTS)),
             show,
             steps: Steps::default(),
@@ -2017,11 +2016,26 @@ impl Sender {
         }
     }
 
+    /// Brings the outputs closer to those of the show in the turn of a change, so an edit needs no other
+    /// turn: each device that must open waits in [`Self::take_openings`].
+    pub fn begin_openings(&mut self) {
+        while let Ok(Some(opening)) = self.next_opening() {
+            self.to_open.push(opening);
+        }
+    }
+
+    /// The devices to open after the last changes.
+    pub fn take_openings(&mut self) -> Vec<Opening> {
+        std::mem::take(&mut self.to_open)
+    }
+
     /// Whether an output is other than the show has it, and [`Self::next_opening`] can change that now.
     pub fn has_output_steps(&self) -> bool {
         let wishes = show::wishes(self.show.things());
         (self.project)
-            .step_to(&wishes, |wish| self.not_open.contains(&(wish.output, wish.kind)))
+            .step_to(&wishes, |wish| {
+                self.not_open.contains(&(wish.output, wish.kind))
+            })
             .is_some()
     }
 
@@ -4023,7 +4037,9 @@ impl Sender {
                 to: Fields::one("light", light)?.and("refers", None::<u16>)?,
             }
         } else {
-            let shown = play.and_then(|play| self.live(play)).map(|live| live.rows[0]);
+            let shown = play
+                .and_then(|play| self.live(play))
+                .map(|live| live.rows[0]);
             let mut cues = self.show.things().cues(stack);
             let base = match shown {
                 Some(at) => cues.nth(at.into()),
@@ -4048,7 +4064,14 @@ impl Sender {
             self.store(show, &Released::default(), Vec::new())?;
             let cues = first_row(at);
             let timing = (When::Now, true, u8::MAX);
-            let play = self.start_at((of.0, of.1, cues), timing, plan, None, Some(&released), None)?;
+            let play = self.start_at(
+                (of.0, of.1, cues),
+                timing,
+                plan,
+                None,
+                Some(&released),
+                None,
+            )?;
             self.started((stack, u8::MAX, cues), Some(Duration::ZERO));
             Begun::Started { play }
         };

@@ -39,7 +39,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
 
   await found.getByRole("button", { name: `Add ${strip.address}`, exact: true }).click();
   await expect(found.getByRole("button", { name: `Add ${strip.address}`, exact: true }), "a device in use is not in the list").toHaveCount(0);
-  const led = outputs(page).getByRole("option", { name: "LED controller", exact: true });
+  const led = outputs(page).getByRole("option", { name: "Strip", exact: true });
   await expect(led).toHaveAttribute("aria-selected", "true");
   await expect(led).toContainText("No universe");
   await drag(page, await middleOf(endOf(page, 1)), await middleOf(led));
@@ -57,6 +57,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   // The adapter shows with no universe while it is plugged in. Enter starts the line, an arrow goes to an output, and Enter ends it.
   const pro = outputs(page).getByRole("option", { name: /^DMX USB Pro/ });
   await expect(pro).toContainText("No universe");
+  await expect(pro).toContainText("EN000001");
   await universe(page, 1).click();
   await page.keyboard.press("Enter");
   await expect(led).toBeFocused();
@@ -86,14 +87,18 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expect(details).toContainText("Type an IP address");
   await details.getByLabel("IP address", { exact: true }).fill(other.address);
   await page.keyboard.press("Enter");
-  await expect(outputs(page).getByRole("option", { name: "LED controller", exact: true })).toHaveCount(2);
+  // The output has the name of its device. The operator gives it another one.
+  await expect(outputs(page).getByRole("option", { name: "Bar", exact: true })).toHaveCount(1);
+  await details.getByLabel("Name", { exact: true }).fill("Wall");
+  await page.keyboard.press("Enter");
+  await expect(outputs(page).getByRole("option", { name: "Wall", exact: true })).toHaveCount(1);
   await universe(page, 1).click();
   await details.getByRole("combobox", { name: /^Output / }).click();
-  await page.getByRole("option", { name: `LED controller, ${other.address}`, exact: true }).click();
+  await page.getByRole("option", { name: `Wall, ${other.address}`, exact: true }).click();
   await expectUniverses(ENGINE, clock, [[2], [1]], "only the other device has universe 1");
   await clock.advance(NEXT_FRAMES_MS);
   await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
-  await outputs(page).getByRole("option", { name: "LED controller", exact: true }).last().click();
+  await outputs(page).getByRole("option", { name: "Wall", exact: true }).click();
   await actionOf(page, "Remove output").click();
   await expectUniverses(ENGINE, clock, [[2]]);
 });

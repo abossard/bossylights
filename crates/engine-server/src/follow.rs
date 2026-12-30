@@ -12,23 +12,21 @@
 use crate::found::Network;
 use crate::{Api, CUTOVER_WAIT, ServerLife, Turn};
 use engine::Opening;
-use engine_core::{Refusal, Serial};
+use engine_core::Serial;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::watch;
 
-/// Brings the devices to the outputs of the show `show_id`. `false` when the engine stops first.
+/// Brings the devices to the outputs of the show `show_id`, after a change that began it with
+/// [`engine::Sender::begin_openings`]. `false` when the engine stops first.
 pub(crate) async fn outputs(api: &Arc<Api>, show_id: u32) -> bool {
-    if !(api.turn(Turn::Edit).await)
-        .publisher
-        .sender
-        .has_output_steps()
-    {
+    let (openings, goes_on) = begun(api).await;
+    if openings.is_empty() && !goes_on {
         return true;
     }
     let mut stopped = api.life.subscribe();
     // its own task: it goes on when the client of the request goes
-    let work = tokio::spawn(steps(Arc::clone(api), show_id));
+    let work = tokio::spawn(steps(Arc::clone(api), show_id, openings));
     // T13 answers the writer while the opener still owns and drains the old device.
     tokio::select! {
         biased;
@@ -37,49 +35,69 @@ pub(crate) async fn outputs(api: &Arc<Api>, show_id: u32) -> bool {
     }
 }
 
-async fn steps(api: Arc<Api>, show_id: u32) -> bool {
+/// The devices to open now, and whether an output waits for the end of its last switch.
+async fn begun(api: &Api) -> (Vec<Opening>, bool) {
+    let mut turn = api.turn(Turn::Edit).await;
+    let sender = &mut turn.publisher.sender;
+    (sender.take_openings(), sender.has_output_steps())
+}
+
+async fn steps(api: Arc<Api>, show_id: u32, mut openings: Vec<Opening>) -> bool {
     let mut waiting_since = Instant::now();
     loop {
-        let next = api.changing(Turn::Edit, Some(show_id), |sender| sender.next_opening());
-        match next.await {
-            None => return false,
-            Some(Ok(None)) => return true,
-            Some(Ok(Some(opening))) => {
-                if !open(&api, show_id, opening).await {
+        if openings.is_empty() {
+            // the last switch of an output is not at its device yet
+            if let Some(clock) = &api.clock {
+                clock.frame().await;
+            }
+            tokio::time::sleep(engine_core::BEAT).await;
+            let begin = api.changing(Turn::Edit, Some(show_id), |sender| {
+                sender.begin_openings();
+                Ok(())
+            });
+            match begin.await {
+                None => return false,
+                Some(Ok(())) if waiting_since.elapsed() < CUTOVER_WAIT => {}
+                Some(_) => return true,
+            }
+        } else {
+            let opened: Vec<_> = (openings.into_iter())
+                .map(|opening| open(&api, show_id, opening))
+                .collect();
+            for opened in opened {
+                if !opened.await.unwrap_or(true) {
                     return false;
                 }
-                waiting_since = Instant::now();
             }
-            // the last switch of an output is not at its device yet
-            Some(Err(Refusal::Opening)) if waiting_since.elapsed() < CUTOVER_WAIT => {
-                if let Some(clock) = &api.clock {
-                    clock.frame().await;
-                }
-                tokio::time::sleep(engine_core::BEAT).await;
-            }
-            Some(Err(_)) => return true,
+            waiting_since = Instant::now();
+        }
+        let goes_on;
+        (openings, goes_on) = begun(&api).await;
+        if openings.is_empty() && !goes_on {
+            return true;
         }
     }
 }
 
 /// Opens 1 device and gives it to its output. One that does not open is a state of the device, and no
 /// refusal: the show keeps its output.
-async fn open(api: &Arc<Api>, show_id: u32, opening: Opening) -> bool {
+fn open(api: &Arc<Api>, show_id: u32, opening: Opening) -> tokio::task::JoinHandle<bool> {
     let api = Arc::clone(api);
     // Keep the opener through the handoff. A busy blocking pool cannot put another job between
     // publication and delivery of the device.
-    let worker = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let opened = opening.open();
         let publish = api.changing(Turn::Edit, Some(show_id), |sender| {
-            sender.publish_output(opened)
+            let handoff = sender.publish_output(opened);
+            sender.begin_openings();
+            handoff
         });
         match tokio::runtime::Handle::current().block_on(publish) {
             None => false,
             Some(Ok(Some(handoff))) => handoff.wait(),
             Some(Ok(None) | Err(_)) => true,
         }
-    });
-    worker.await.unwrap_or(true)
+    })
 }
 
 /// Tries the devices that did not open again, after each change of the adapters and of the devices on
@@ -100,6 +118,7 @@ pub(crate) async fn again(
         let show_id = {
             let mut turn = api.turn(Turn::Edit).await;
             turn.publisher.sender.try_again();
+            turn.publisher.sender.begin_openings();
             turn.publisher.show_id
         };
         outputs(&api, show_id).await;

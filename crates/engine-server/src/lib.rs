@@ -3325,13 +3325,10 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
 
 /// Each FX that runs in the frame of `now`, with its load.
 fn fx_loads(now: &Picture) -> Vec<FxLoad> {
-    let name = |item: FxItem| {
-        let of = |stack| now.cues.iter().find(|saved| Some(saved.stack) == stack);
-        let stack = of(item.stack).map_or("Song", |saved| saved.name.as_str());
-        format!("{stack}, cue {}, FX {}", item.cue + 1, item.at + 1)
-    };
     let load = |fx: &engine::FxShown| FxLoad {
-        name: name(fx.item),
+        stack: fx.item.stack,
+        cue: fx.item.cue + 1,
+        place: fx.item.at + 1,
         work: fx.work.summary(),
         picture: (fx.picture.as_ref().zip(fx.script.as_ref())).map(|(picture, script)| PictureLoad {
             took: script.took.summary(),
@@ -3956,7 +3953,12 @@ async fn admit(
                 .changing(Turn::Edit, Some(show_id), |sender| {
                     let now = api.pictures.borrow().snapshot.performance();
                     let prepared = prepared.admitted_at(playhead_of(&now));
-                    sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
+                    let begun =
+                        sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)));
+                    if begun.is_ok() {
+                        sender.begin_openings();
+                    }
+                    begun
                 })
                 .await;
             admitted.map_or(Edited::Stopped, Edited::from_result)

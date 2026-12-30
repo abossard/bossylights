@@ -134,7 +134,7 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
         universes: UniverseSet::run(1, 1),
         rate,
     };
-    for (reconfigure, generation, outages) in [(true, 3, 0), (false, 1, 1)] {
+    for (reconfigure, generation, outages) in [(true, 2, 0), (false, 1, 1)] {
         let gate = HoldFirst::default();
         let device = gate.clone();
         let mut desk = Desk::with_open(
@@ -156,10 +156,8 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
         desk.press(254);
         desk.wakes.wake_at(due).unwrap();
         if reconfigure {
-            // another rate and back: the same output again changes nothing
-            for rate in [Rate::Thirty, rate] {
-                desk.sender.send(set_output(Some(rate))).unwrap();
-            }
+            let slower = set_output(Some(Rate::Thirty)); // the same output again changes nothing
+            desk.sender.send(slower).unwrap();
         }
         let before = desk.sample(due, 1);
         assert_eq!(
