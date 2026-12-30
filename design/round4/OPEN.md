@@ -4,20 +4,19 @@
 
 **Not on GitHub:** all commits since 30 December, 5:58. The check before a push stops at clippy and cargo fmt (`harness/out/b4/push.log`).
 
-**In work** (agents of the lead, orders in `harness/out/lead/order-*.md`):
-- Stage: trusses, surfaces, Place all, Space evenly, Point and Fan.
-- The comparison of each layout with the mockup: `harness/out/compare/differences.md`.
-- The Engine page (no names of the show in the session log) and the check for a push.
+The owner, 30 December 2026: "main, finish all work and make it one coherent product".
 
-**In work** (agents of the session "OLD BUILD 3", which sends their results by mail):
-- FX, Go, Record: the full tests.
-- No fixed limits: universes, lights, plays and outputs are in a copy at `harness/out/limits`. The previews still have a limit of 8 threads.
-- 1 cue stack on several buttons, with palettes and FX on the page.
-- Copy of fixtures, members of groups, Go, Back and Stop all as requests.
-- Undo live, and the list of changes with Accept and Reject.
-- The tests of outputs as things, and of the output threads (`crates/output-orders`).
+**First: the merge of the limits.** The agent for the limits of the session "OLD BUILD 3" brings its copy (`harness/out/limits`) to `main` as 1 commit. Until then nobody else changes the engine crates, and nobody pushes. Also open before a push: after a restart of the engine, a DMX USB Pro gets no DMX data in 1 of 3 test runs.
 
-**Free to start:** FX in the Programmer, values that work on each fixture type and for a group with no fixtures, own fixture types, numbers of fixtures. What the window still misses: `harness/out/b4/missing-*.md`.
+**In work** (agents of the lead in TUIOS tabs, orders in `harness/out/lead/order-*.md`, the rules for all in `rules.md`):
+- Stage: surfaces, Place all, Space evenly, Point and Fan. Trusses are committed.
+- Compare: the differences between the mockup and the real desk, `harness/out/compare/differences.md`.
+- Checks: the check for a push. The Engine page is repaired.
+- Values: values that mean the same on each fixture type, groups with no fixtures, palettes, Edit cue, Highlight.
+- FX: FX in the Programmer, the shapes, drives, stored FX with layers.
+- Page: the differences in Page and Patch.
+
+**Not started:** own fixture types, numbers of fixtures, more stories for `crates/output-orders`. The tests that must run after the merge: `harness/out/lead/todo.md`.
 
 **At the end:**
 1. All tests. Known red or never run: 1 FX test ("a script that does not answer"), `scenarios` and `admit` of `engine-server`, `deck_shows`, `exec-grid.spec.ts`, `show-file.spec.ts`, the app (`npm run test:app`), the file selectors in the real app, a real WLED, a real controller.
