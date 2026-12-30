@@ -204,7 +204,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Give another cue stack | The button of the tool line of the Timeline for an action whose cue stack is not in the show. Press it, then press a cue stack in Execute: all actions of this row are for that cue stack from then on. The press starts nothing. | none |
 | Gives | The list of an FX with a Script for what its picture gives the lights: Colour or Brightness. | none |
 | Gives its data to | In the view Engine, the line of a picked part that names the parts that get its data. | none |
-| Go | Start the next cue of a cue stack with cue timing. The key is Space in the new window: with no selected cue stack, it works on the one that you started last. | Next cue |
+| Go | Start the next cue of a cue stack that has 1 or more cues that wait for Go. The key is Space in the new window: with no selected cue stack, it works on the one that you started last. | Next cue |
+| Go to cue | Start the selected cue of the table Cue stack with its Fade in. The cue stack goes on from this cue. When the cue stack is off, it starts with this cue. The key is Enter. | Goto |
 | Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
 | Graph | In the view Engine, the picture of the parts and of the lines between them, in the columns Comes in, Reads, Plays, Frame, Goes out and Lights. | none |
@@ -297,7 +298,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New cue stack | The button on the line of actions of the layout Show, key N, that makes a cue stack with 1 empty cue and puts its button on the selected free cell, or on the next free one. Also the line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. Each window shows it, also after Record on the controller. The line goes when the programmer holds a value again. | none |
 | New group | The button in Fixture details that makes a group of the selected fixtures, and opens its name. With nothing selected, the group has no fixture. In the widget Selection it makes a group and opens its name: with the fixtures that wait after Store group, or with no fixtures. | none |
 | New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
-| Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
+| Next cue | What comes after a cue: Go, so the cue waits until you press Go, or the next cue after the Wait time. Each cue has its own setting. After the last cue comes Cue 1. | Trigger |
 | Next, Previous | The buttons in the widget Selection that select 1 fixture: the one after or before the last selected fixture. | none |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
 | No group | The last row of the Visualizer: the fixtures that are in no group. In Fixture details, the choice that puts new fixtures into no group. | none |
