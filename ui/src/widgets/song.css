@@ -26,8 +26,8 @@
 .w-song-rows > p { margin: 0; padding: var(--pad); color: var(--mute); }
 .w-song { display: grid; gap: 1px; width: 100%; padding: 0.4375rem var(--pad) var(--sp-2); background: none; border: 0; border-bottom: 1px solid var(--well-line); color: var(--paper); font: inherit; text-align: left; cursor: pointer; }
 .w-song > span:not(.w-tones) { min-width: 0; min-height: 1rem; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
-.w-song b { font: 800 1.125rem / 1.1 var(--font-display); letter-spacing: 0.01em; }
-.w-song :is(b, small) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-song b { min-width: 0; font: 800 1.125rem / 1.1 var(--font-display); letter-spacing: 0.01em; overflow-wrap: anywhere; }
+.w-song small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-song :is(small, em) { color: var(--mute); font: 600 0.75rem / 1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
 .w-song .w-song-has { flex: none; }
 .w-song .w-tones { margin-top: 0.1875rem; }
@@ -149,7 +149,7 @@
 .w-pieces small { color: var(--mute); font-size: var(--text-sm); }
 .w-piece { position: relative; width: calc((100% - 2 * var(--sp-1)) / 3 - 1px); min-width: 4rem; max-height: 3.4rem; aspect-ratio: 2.1; box-sizing: border-box; overflow: hidden; background: var(--well); border: 2px solid var(--line); cursor: grab; }
 .w-piece > .s-picture { position: absolute; inset: 0; }
-.w-piece b { position: absolute; inset: auto 0 0; padding: 1px var(--sp-1) 0.125rem; overflow: hidden; background: color-mix(in srgb, var(--room) 82%, transparent); font-size: 0.75rem; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.w-piece b { position: absolute; inset: auto 0 0; padding: 1px var(--sp-1) 0.125rem; overflow: hidden; background: color-mix(in srgb, var(--room) 82%, transparent); font-size: 0.75rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
 .w-piece .k-btn { position: absolute; top: 0; right: 0; width: 1.375rem; min-width: 0; height: 1.25rem; min-height: 0; padding: 0; background: var(--room); border: 0; opacity: 0; }
 .w-piece:hover .k-btn, .w-piece .k-btn:focus-visible { opacity: 1; }
 .w-piece .k-btn:hover { color: var(--danger); }
