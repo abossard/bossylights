@@ -7,56 +7,64 @@
 //! | `Opening` | the output opens it, or the search did not look for its address yet |
 //! | `Answers` | the adapter takes the frames, or the device on the network answers |
 //! | `NoAnswer` | the output sends to an address, and nothing answers there |
-//! | `Lost` | the output has no connection to it |
+//! | `Lost` | the output has no connection to it, or it did not open |
+//! | `InUse` | another output sends to it. A device takes the frames of 1 output |
 
-use crate::adapters::Adapters;
+use crate::adapters::{Adapters, outputs_of};
 use crate::found::Network;
+use ::show::{Output, Show};
 use engine::Snapshot;
-use engine_core::{
-    Adapter, MAX_OUTPUTS, OutputKind, OutputNumber, Project, ProjectOutput, Serial, Status,
-};
+use engine_core::{Adapter, OutputKind, OutputNumber, Project, ProjectOutput, Serial, Status};
 use std::net::SocketAddrV4;
 use wire::{
     OutputDevice as Device, OutputDeviceKind as DeviceKind, OutputDeviceState as DeviceState,
 };
 
 /// The address of each output on the network.
-pub(crate) fn addresses(project: &Project) -> impl Iterator<Item = SocketAddrV4> {
-    crate::adapters::outputs_of(project).filter_map(|kind| match kind {
+pub(crate) fn addresses(show: &Show) -> impl Iterator<Item = SocketAddrV4> {
+    outputs_of(show).filter_map(|kind| match kind {
         OutputKind::Ddp { address, .. } => Some(address),
         OutputKind::DmxUsbPro { .. } => None,
     })
 }
 
-/// The devices of the outputs of `project` by number, then the others: `plugged` has the serial numbers
-/// of the adapters that the computer lists.
+/// The devices of the outputs of `show` by number, then the others: `plugged` has the serial numbers
+/// of the adapters that the computer lists. `project` has what each output sends to now.
 pub(crate) fn devices(
+    show: &Show,
     project: &Project,
     snapshot: &Snapshot,
     adapters: &Adapters,
     plugged: &[Serial],
     network: &Network,
 ) -> Vec<Device> {
-    let used = (0..MAX_OUTPUTS).filter_map(|slot| {
-        let output = OutputNumber::from_slot(slot)?;
-        let ProjectOutput::Kind { kind, .. } = project.output(output)? else {
-            return None;
+    let sends = |number, kind: OutputKind| match project.output(number) {
+        Some(ProjectOutput::Kind { kind: now, .. }) => now.same_device(kind),
+        Some(ProjectOutput::Attached { .. }) | None => false,
+    };
+    let mut outputs: Vec<_> = show.outputs().map(|(_, output)| output).collect();
+    outputs.sort_by_key(|output| output.number.slot());
+    let used = outputs.iter().filter_map(|output| {
+        let (kind, number) = (output.device?, output.number);
+        let holds = |other: &&&Output| {
+            let same = other.device.is_some_and(|device| device.same_device(kind));
+            other.number != number && same && sends(other.number, kind)
         };
-        let status = snapshot.output(output).map(|output| output.connection());
-        let state = match status.unwrap_or(Status::Connecting) {
-            Status::NotFound | Status::Reconnecting { .. } => DeviceState::Lost,
-            Status::Connecting => DeviceState::Opening,
-            Status::Running => DeviceState::Answers,
+        let user = (outputs.iter().find(holds)).filter(|_| !sends(number, kind));
+        let state = match snapshot.output(number).map(|output| output.connection()) {
+            _ if user.is_some() => DeviceState::InUse,
+            _ if !sends(number, kind) && project.idle(number).is_ok() => DeviceState::Lost,
+            Some(Status::NotFound | Status::Reconnecting { .. }) => DeviceState::Lost,
+            Some(Status::Connecting) | None => DeviceState::Opening,
+            Some(Status::Running) => DeviceState::Answers,
         };
-        Some(match kind {
+        let device = match kind {
             OutputKind::DmxUsbPro { .. } => {
-                adapter(adapters.by_number(kind), kind, state, Some(output))
+                adapter(adapters.by_number(kind), kind, state, Some(number))
             }
             OutputKind::Ddp { address, .. } => {
-                let there = network
-                    .devices
-                    .iter()
-                    .find(|device| device.address == address);
+                let mut found = network.devices.iter();
+                let there = found.find(|device| device.address == address);
                 let state = match state {
                     DeviceState::Answers if there.is_none() => {
                         if network.asked.contains(&address) {
@@ -67,8 +75,12 @@ pub(crate) fn devices(
                     }
                     state => state,
                 };
-                on_network(address, there, state, Some(output))
+                on_network(address, there, state, Some(number))
             }
+        };
+        Some(Device {
+            used_by: user.map(|user| user.number),
+            ..device
         })
     });
     let mut all: Vec<Device> = used.collect();
@@ -126,6 +138,7 @@ fn adapter(
         leds: None,
         state,
         output,
+        used_by: None,
     }
 }
 
@@ -143,5 +156,6 @@ fn on_network(
         leds: device.and_then(|device| device.leds),
         state,
         output,
+        used_by: None,
     }
 }

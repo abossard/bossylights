@@ -206,6 +206,27 @@ impl Steps {
             }
             return;
         }
+        // Update stores the values and then lets them go: 1 press is 1 step, as with Record
+        if let Some((at, last)) = last
+            && last.gesture == gesture
+            && gesture.is_some()
+            && let Is::Show(first) = &last.is
+            && let [before, after] = &values
+            && after.is_empty()
+        {
+            let step = Step {
+                is: Is::Show(Box::new(Versions {
+                    held: [&*first.held, before].concat(),
+                    ..(**first).clone()
+                })),
+                did: last.did.clone(),
+                ..**last
+            };
+            if let Some(last) = self.undo.get_mut(at) {
+                *last = Arc::new(step);
+            }
+            return;
+        }
         self.keep(Step {
             did,
             bytes: size_of::<Step>() + values::bytes(&values),

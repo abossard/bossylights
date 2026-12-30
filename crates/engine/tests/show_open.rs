@@ -13,11 +13,14 @@ mod stream_kind;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
+mod mock;
+
 use cue_stacks::{Show, SongMaps};
 use engine::{Begun, DoctorWaits, Engine, Event, Replacement, Sender, Unsent, Wakes};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, MemberList, Members, Outcome, OutputKind, OutputNumber,
-    PatchCommand, Pixels, Press, RecordOption, Refusal, Target, Text, UniverseSet, Universes,
+    ChannelNumbers, Color, Command, Member, Members, Outcome, OutputKind, OutputNumber,
+    PatchCommand, Pixels, Press, Rate, RecordOption, Refusal, Target, Text, UniverseSet,
+    Universes,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -55,7 +58,7 @@ fn set_output(output: OutputNumber, kind: OutputKind, first: u16, count: u16) ->
 fn empty_show(sender: &mut Sender) -> Replacement {
     let base = sender.show_base().unwrap();
     let patch = base.empty_patch();
-    base.prepare(&[], patch, Show::new(), sender.group_masters())
+    base.prepare(patch, Show::new(), sender.group_masters())
         .unwrap()
 }
 
@@ -71,14 +74,8 @@ fn open_matrix_in_red(sender: &mut Sender, output: OutputNumber, kind: OutputKin
         },
     };
     let patch = base.empty_patch().update(strip, &[]).unwrap().0.unwrap();
-    let show = base
-        .prepare(
-            &[set_output(output, kind, 2, 1)],
-            patch,
-            Show::new(),
-            sender.group_masters(),
-        )
-        .unwrap();
+    let show = mock::show_with(&[set_output(output, kind, 2, 1)], &patch);
+    let show = base.prepare(patch, show, sender.group_masters()).unwrap();
     sender.replace_show(show).unwrap();
     sender
         .send(Command::SetColour {
@@ -159,10 +156,16 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
 
 /// Measure the room with the clock held. Each command takes one place.
 fn fill(sender: &mut Sender, command: Command) -> u64 {
+    fill_with(sender, [command.clone(), command])
+}
+
+/// [`fill`], with these commands in turn.
+fn fill_with(sender: &mut Sender, commands: [Command; 2]) -> u64 {
     let before = sender.sent();
+    let mut commands = commands.iter().cycle();
     loop {
         let sent = sender.sent();
-        match sender.send(command) {
+        match sender.send(commands.next().unwrap().clone()) {
             Ok(()) => assert!(sender.sent() > sent, "the command must enter the queue"),
             Err(Unsent::Refused(Refusal::QueueFull)) => return sent - before,
             Err(other) => panic!("unexpected refusal: {other:?}"),
@@ -178,7 +181,7 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
     let (mut engine, mut sender, wakes, _) = desk();
     let output = OutputNumber::try_from(1).unwrap();
     open_matrix_in_red(&mut sender, output, kind);
-    assert_eq!(sender.check_show(&[]), Err(Refusal::Stale));
+    assert_eq!(sender.begin_show(&Show::new()).map(drop), Err(Refusal::Stale));
     sender.send(Command::Record).unwrap();
     sender.send(Command::ReleaseAll).unwrap();
     sender
@@ -189,11 +192,17 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
         .unwrap();
     wakes.wake().unwrap();
 
-    let keep = set_output(output, kind, 2, 1);
-    let room = fill(&mut sender, keep);
+    let keep = |rate| Command::SetOutput {
+        output,
+        kind,
+        universes: UniverseSet::run(2, 1),
+        rate: Some(rate),
+    };
+    let keep = [Rate::Thirty, Rate::Sixty].map(keep);
+    let room = fill_with(&mut sender, keep.clone());
     assert!(room > 0);
     wakes.wake().unwrap();
-    assert_eq!(fill(&mut sender, keep), room);
+    assert_eq!(fill_with(&mut sender, keep), room);
     wakes.wake().unwrap();
 
     sender.send(Command::PressButton { stack: 1 }).unwrap();
@@ -291,7 +300,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
                 let group = Text::new("Second").unwrap();
                 sender.send(Command::SetGroup {
                     name: group,
-                    members: MemberList::Fits(Members::new(&FIRST).unwrap()),
+                    members: Members::new(&FIRST),
                 })?;
                 sender.send(Command::AddGroupMaster { group })?;
                 sender.send(Command::SetGroupMaster { group, level: 100 })
@@ -396,7 +405,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
         sender
             .send(Command::SetGroup {
                 name: strip,
-                members: MemberList::Fits(Members::new(&FIRST).unwrap()),
+                members: Members::new(&FIRST),
             })
             .unwrap();
         sender
@@ -420,10 +429,10 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
         } else {
             filler
         };
-        let room = fill(&mut sender, filler);
+        let room = fill(&mut sender, filler.clone());
         wakes.wake().unwrap();
         for _ in free..room {
-            sender.send(filler).unwrap();
+            sender.send(filler.clone()).unwrap();
         }
         let sent = sender.sent();
         assert_eq!(
@@ -442,7 +451,7 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
 
         let base = sender.show_base().unwrap();
         let patch = base.empty_patch();
-        let show = base.prepare(&[], patch, Show::new(), [u8::MAX; _]).unwrap();
+        let show = base.prepare(patch, Show::new(), [u8::MAX; _]).unwrap();
         sender.replace_show(show).unwrap();
         assert_eq!(knows(&mut sender), new, "{case}: after New show");
     }
@@ -492,23 +501,28 @@ fn an_output_edit_or_stop_invalidates_a_prepared_show() {
     assert_eq!(sender.sent(), sent);
 }
 
-/// @SHOW-OPEN @SHOW-NEW: Removing an output changes the project without starting
-/// a new generation. Applying the same settings again does the opposite.
+/// @SHOW-OPEN @SHOW-NEW: a new rate of an output and its removal both change the project.
 #[test]
 fn either_a_removal_or_a_new_attachment_invalidates_a_prepared_show() {
     let (_receiver, kind) = stream::receiver(Color::Rgbw);
     let (_engine, mut sender, wakes, _) = desk();
     let output = OutputNumber::try_from(1).unwrap();
     let matrix = set_output(output, kind, 2, 1);
-    sender.send(matrix).unwrap();
+    sender.send(matrix.clone()).unwrap();
     wakes.wake().unwrap();
-    let original = sender.project();
+    let slower = Command::SetOutput {
+        output,
+        kind,
+        universes: UniverseSet::run(2, 1),
+        rate: Some(Rate::Thirty),
+    };
 
-    for edit in [matrix, Command::RemoveOutput { output }] {
+    for edit in [slower, Command::RemoveOutput { output }] {
+        let original = sender.project();
         let new = empty_show(&mut sender);
-        sender.send(edit).unwrap();
+        sender.send(edit.clone()).unwrap();
         let edited = sender.project();
-        assert_eq!(edited == original, edit == matrix);
+        assert_ne!(edited, original);
         let sent = sender.sent();
         assert_eq!(sender.replace_show(new), Err(Refusal::Stale), "{edit:?}");
         assert_eq!(sender.project(), edited);
@@ -518,10 +532,11 @@ fn either_a_removal_or_a_new_attachment_invalidates_a_prepared_show() {
 
 fn rerouted_show(sender: &mut Sender, outputs: &[Command]) -> Replacement {
     let base = sender.show_base().unwrap();
+    let patch = (*sender.patch()).clone();
+    let show = mock::show_with(outputs, &patch);
     base.prepare(
-        outputs,
-        (*sender.patch()).clone(),
-        Show::new(),
+        patch,
+        show,
         sender.group_masters(),
     )
     .unwrap()

@@ -128,7 +128,7 @@ export function Connections() {
             <For each={io.outputs().map(({ key }) => key)} fallback={<p class="w-none">No output. Connect a DMX USB Pro, or add a network output.</p>}>
               {(key) => {
                 const now = () => io.outputs().find((each) => each.key === key);
-                const where = () => { const network = now()?.network; return network ? `DDP · ${shortAddress(network.address)}` : now()?.state; };
+                const where = () => { const network = now()?.network; if (!network) return [now()?.serial, now()?.state].filter(Boolean).join(" · "); return network.address === "" ? now()?.state : `DDP · ${shortAddress(network.address)}`; };
                 return (
                   <div class="w-device" role="option" tabindex={-1} data-out={key} data-over={pull()?.over === key ? "" : undefined} aria-label={now()?.name} aria-selected={io.output()?.key === key} onFocus={() => io.reach(key, count())} onBlur={io.leave}
                     onPointerDown={(event) => { if ((event.target as Element).closest("button")) return; if (io.wire() === "none") io.choose({ is: "output", key }); }}>

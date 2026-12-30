@@ -287,7 +287,8 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
                 json!([1]),
                 json!(null),
             ),
-            refused(json!({"CannotOpen": {"why": {"Device": {"with": null}}}})),
+            // the show has it, and its device does not open
+            json!("Accepted"),
         ),
         (
             output(
@@ -309,12 +310,8 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             json!({"Send": {"command": "Explode"}}),
             refused(json!("NotACommand")),
         ),
-        // a group takes 512 members at most: the 512th is checked, the 513th is refused
-        (group(512), refused(json!("NotPatched"))),
-        (
-            group(513),
-            refused(json!({"TooManyMembers": {"most": 512}})),
-        ),
+        // a group takes any number of members, and each is checked
+        (group(2000), refused(json!("NotPatched"))),
         (
             json!({"Send": {"command": {"SetGroup": {"name": "g", "members": [{"Group": {"group": "g"}}]}}}}),
             refused(json!("NotACommand")),
@@ -393,18 +390,6 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             json!({"Search": {"text": "dimmer", "limit": 1}}),
             refused(json!("NotACommand")),
         ),
-        // an acceptable delay: on an output that is set, and never 0 or below
-        (delay(2, json!(5_000)), refused(json!("NoSuchOutput"))),
-        (delay(1, json!(0)), refused(json!("NotACommand"))),
-        (delay(1, json!(-1)), refused(json!("NotACommand"))),
-        (
-            delay(1, json!(4_294_967_296_u64)),
-            refused(json!("NotACommand")),
-        ),
-        (
-            json!({"Send": {"command": {"SetAcceptableDelay": {"output": 1, "delay_ms": 5}}}}),
-            refused(json!("NotACommand")),
-        ),
         (
             json!({"Fixture": {"maker": "Generic", "model": "Dimmer", "mode": "1"}}),
             refused(json!("NotACommand")),
@@ -426,11 +411,6 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
     assert_eq!(state["blackout"], json!(false));
     assert_eq!(state["master"], json!(255), "Master full at start");
     assert_eq!(state["outputs"][1], json!(null), "no second output");
-    assert_eq!(
-        picture["Picture"]["project"]["acceptable_delays_us"],
-        json!(vec![Value::Null; 16]),
-        "no acceptable delay"
-    );
     after_picture(&mut socket).await;
     let master = json!({"Send": {"command": {"SetMaster": {"level": 128}}}});
     send(&mut socket, &master).await;
@@ -453,11 +433,6 @@ fn output(kind: Value, universes: Value, rate: Value) -> Value {
     json!({"Send": {"command": {"SetOutput": {
         "output": 2, "kind": kind, "universes": universes, "rate": rate,
     }}}})
-}
-
-/// A request that sets the acceptable delay of `output`.
-fn delay(output: u8, delay_us: Value) -> Value {
-    json!({"Send": {"command": {"SetAcceptableDelay": {"output": output, "delay_us": delay_us}}}})
 }
 
 /// The socket table (`on_message`): a press after a pending device open on the same

@@ -62,8 +62,6 @@ pub enum Unopened {
     StackTaken { stack: u16 },
     /// A fixture or a group of the file is refused as its command would be.
     Refused { reason: Refusal },
-    /// Longer than the `most` bytes a show file has.
-    TooBig { most: u32 },
 }
 
 /// What a thing of the show is.
@@ -76,6 +74,7 @@ pub enum ThingKind {
     Group,
     /// A MIDI controller.
     Input,
+    Output,
     Page,
     /// A place on a page with a button, a fader or a control.
     Cell,

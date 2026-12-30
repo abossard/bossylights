@@ -55,7 +55,8 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
     release.send(()).unwrap();
     assert_eq!(
         common::answer(&mut writer).await,
-        json!({"Refused": {"reason": {"CannotOpen": {"why": {"Device": {"with": null}}}}}})
+        "Accepted",
+        "the show has it, and the old device goes on"
     );
     wakes.wake_at(at + period).unwrap();
     assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2[0], 91);

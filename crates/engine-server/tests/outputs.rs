@@ -1,0 +1,288 @@
+//! An output is a thing of the show: a name, a device or none, and its universes. The devices follow the
+//! show. Each test reads the DMX values at fake devices, from a request of a client.
+
+mod common;
+
+use common::{Socket, advance, answer, command, connect, send, serve_virtual};
+use engine_core::{Outcome, OutputKind, Universes};
+use engine_server::Virtual;
+use outputs::Device;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+const A: &str = "10.0.0.1:4048";
+const B: &str = "10.0.0.2:4048";
+const C: &str = "10.0.0.3:4048";
+
+/// The frames that each device got, by its address, and the devices that do not open.
+#[derive(Clone, Default)]
+struct Devices {
+    frames: Arc<Mutex<BTreeMap<String, Vec<Vec<u8>>>>>,
+    broken: Arc<Mutex<BTreeSet<String>>>,
+}
+
+struct Fake(String, Devices);
+
+impl Device for Fake {
+    fn reconnects_itself(&self) -> bool {
+        true
+    }
+    fn take(&mut self, stream: &[u8]) -> Outcome {
+        let mut frames = self.1.frames.lock().unwrap();
+        frames
+            .entry(self.0.clone())
+            .or_default()
+            .push(stream.to_vec());
+        Outcome::Accepted
+    }
+}
+
+impl Devices {
+    fn count(&self, at: &str) -> usize {
+        self.frames.lock().unwrap().get(at).map_or(0, Vec::len)
+    }
+    /// The first 3 channels of the last frame.
+    fn last(&self, at: &str) -> Option<[u8; 3]> {
+        let frames = self.frames.lock().unwrap();
+        frames.get(at)?.last()?.first_chunk().copied()
+    }
+}
+
+async fn start(universes: u16) -> (SocketAddr, Socket, Devices) {
+    let devices = Devices::default();
+    let open = devices.clone();
+    let (engine, sender, clock) = Virtual::start_with(
+        Universes::new(universes).unwrap(),
+        Box::new(move |kind| {
+            let OutputKind::Ddp { address, .. } = kind else {
+                return Err(io::Error::other("no such device"));
+            };
+            if open.broken.lock().unwrap().contains(&address.to_string()) {
+                return Err(io::Error::other("it does not open"));
+            }
+            Ok(Box::new(Fake(address.to_string(), open.clone())) as Box<dyn Device>)
+        }),
+    )
+    .unwrap();
+    let address = serve_virtual(engine, sender, clock, None).await;
+    let mut client = connect(address).await;
+    let light = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 200}});
+    assert_eq!(command(&mut client, light).await, "Accepted");
+    (address, client, devices)
+}
+
+fn ddp(address: &str) -> Value {
+    json!({"Ddp": {"address": address, "color": "Rgb"}})
+}
+
+fn put(new: u32, fields: Value) -> Value {
+    json!({"Put": {"new": new, "is": {"Output": fields}}})
+}
+
+fn set(id: u64, to: Value) -> Value {
+    json!({"Set": {"of": {"kind": "Output", "id": id}, "to": to}})
+}
+
+/// The ids of the outputs that these edits make, as 1 change.
+async fn change(client: &mut Socket, edits: Value) -> Vec<u64> {
+    send(client, &json!({"Change": {"edits": edits}})).await;
+    let reply = answer(client).await;
+    let made = reply["Made"]["made"].as_array();
+    let made = made.unwrap_or_else(|| panic!("{reply}"));
+    made.iter().map(|of| of["id"].as_u64().unwrap()).collect()
+}
+
+/// The records of the outputs of the show.
+async fn records(client: &mut Socket) -> Vec<Value> {
+    send(client, &json!("Things")).await;
+    let all = answer(client).await["Things"]["things"].take();
+    let all = all.as_array().unwrap().iter();
+    all.filter_map(|thing| thing["is"].get("Output").cloned())
+        .collect()
+}
+
+async fn states(client: &mut Socket) -> Vec<(Value, Value)> {
+    send(client, &json!("Query")).await;
+    let devices = answer(client).await["Picture"]["devices"].take();
+    let used = devices
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|each| !each["output"].is_null());
+    used.map(|each| (each["output"].clone(), each["state"].clone()))
+        .collect()
+}
+
+const LIT: Option<[u8; 3]> = Some([200, 0, 0]);
+const DARK: Option<[u8; 3]> = Some([0, 0, 0]);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_devices_follow_the_outputs_of_the_show_and_undo_gives_each_one_back() {
+    let (address, mut client, devices) = start(4).await;
+    let made = change(
+        &mut client,
+        json!([
+            put(
+                1,
+                json!({"name": "Truss", "device": ddp(A), "universes": [1]})
+            ),
+            put(2, json!({"device": ddp(C), "universes": [1]}))
+        ]),
+    )
+    .await;
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(C)), (LIT, LIT));
+
+    // a new name changes no frame and opens nothing
+    change(
+        &mut client,
+        json!([set(made[0], json!({"name": "Front truss"}))]),
+    )
+    .await;
+    let now = records(&mut client).await;
+    assert_eq!(
+        (&now[0]["name"], &now[0]["number"]),
+        (&json!("Front truss"), &json!(1))
+    );
+    let before = devices.count(A);
+    advance(address, 100).await;
+    assert!(devices.count(A) > before);
+
+    // another address: A ends, B has the light, and C goes on
+    change(
+        &mut client,
+        json!([set(made[0], json!({"device": ddp(B)}))]),
+    )
+    .await;
+    advance(address, 100).await;
+    let (ended, others) = (devices.count(A), devices.count(C));
+    advance(address, 100).await;
+    assert_eq!((devices.last(B), devices.last(C)), (LIT, LIT));
+    assert_eq!(devices.count(A), ended, "A gets no more frames");
+    assert!(devices.count(C) > others);
+
+    // Undo: the address, the name, then both outputs of the 1 change
+    assert_eq!(command(&mut client, json!("Undo")).await, "Accepted");
+    advance(address, 100).await;
+    let ended = devices.count(B);
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.count(B)), (LIT, ended));
+    assert_eq!(command(&mut client, json!("Undo")).await, "Accepted");
+    assert_eq!(command(&mut client, json!("Undo")).await, "Accepted");
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(C)), (DARK, DARK));
+    assert_eq!(records(&mut client).await, Vec::<Value>::new());
+    assert_eq!(command(&mut client, json!("Redo")).await, "Accepted");
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(C)), (LIT, LIT));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_can_have_no_device_and_a_device_that_does_not_open_stops_no_other_output() {
+    let (address, mut client, devices) = start(4).await;
+    devices.broken.lock().unwrap().insert(B.to_owned());
+    let made = change(
+        &mut client,
+        json!([
+            put(1, json!({"universes": [1]})),
+            put(2, json!({"device": ddp(B), "universes": [1]})),
+            put(3, json!({"device": ddp(A), "universes": [1]}))
+        ]),
+    )
+    .await;
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.count(B)), (LIT, 0));
+    assert!(
+        states(&mut client)
+            .await
+            .contains(&(json!(2), json!("Lost")))
+    );
+    // the output with no device gets one
+    change(
+        &mut client,
+        json!([set(made[0], json!({"device": ddp(C)}))]),
+    )
+    .await;
+    advance(address, 100).await;
+    assert_eq!(devices.last(C), LIT);
+
+    // 2 changes with no wait between them: the later one is at the device
+    for to in [B, A, C] {
+        send(
+            &mut client,
+            &json!({"Change": {"edits": [set(made[2], json!({"device": ddp(to)}))]}}),
+        )
+        .await;
+    }
+    for _ in 0..3 {
+        assert!(answer(&mut client).await.get("Made").is_some());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_opens_for_1_output_and_goes_to_the_other_one_with_no_dark_frame() {
+    let (address, mut client, devices) = start(4).await;
+    let made = change(
+        &mut client,
+        json!([put(1, json!({"device": ddp(A), "universes": [1]}))]),
+    )
+    .await;
+    change(
+        &mut client,
+        json!([put(1, json!({"device": ddp(A), "universes": [2]}))]),
+    )
+    .await;
+    advance(address, 200).await;
+    let all_lit = |devices: &Devices| {
+        devices.frames.lock().unwrap()[A]
+            .iter()
+            .skip(1)
+            .all(|frame| frame[0] == 200)
+    };
+    assert!(all_lit(&devices), "only the first output sends");
+    assert_eq!(
+        states(&mut client).await,
+        [(json!(1), json!("Opening")), (json!(2), json!("InUse"))]
+    );
+    // the second output sends universe 1 too, and gets the device when the first one goes
+    let second = records(&mut client).await.len();
+    assert_eq!(second, 2);
+    let universes =
+        json!({"SetOutput": {"output": 2, "kind": ddp(A), "universes": [1], "rate": null}});
+    assert_eq!(command(&mut client, universes).await, "Accepted");
+    change(
+        &mut client,
+        json!([{"Remove": {"kind": "Output", "id": made[0]}}]),
+    )
+    .await;
+    advance(address, 200).await;
+    assert!(all_lit(&devices), "no dark frame between the 2 outputs");
+    assert_eq!(
+        command(&mut client, json!({"RemoveOutput": {"output": 2}})).await,
+        "Accepted"
+    );
+    advance(address, 100).await;
+    assert_eq!(devices.last(A), DARK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_show_has_as_many_outputs_as_the_operator_adds() {
+    let (address, mut client, devices) = start(1).await;
+    let at = |n: u32| format!("10.0.{}.{}:4048", n / 200, n % 200 + 1);
+    for n in 0..40 {
+        let add = json!({"AddOutput": {"kind": ddp(&at(n)), "universes": [1]}});
+        assert_eq!(
+            command(&mut client, add).await,
+            "Accepted",
+            "output {}",
+            n + 1
+        );
+    }
+    advance(address, 100).await;
+    for n in 0..40 {
+        assert_eq!(devices.last(&at(n)), LIT, "output {}", n + 1);
+    }
+}

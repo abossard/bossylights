@@ -18,6 +18,8 @@ pub struct OutputDevice {
     pub state: OutputDeviceState,
     /// The output that uses it.
     pub output: Option<OutputNumber>,
+    /// The other output that sends to it now, in the state `InUse`.
+    pub used_by: Option<OutputNumber>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -39,4 +41,6 @@ pub enum OutputDeviceState {
     NoAnswer,
     /// Its output has no connection to it.
     Lost,
+    /// Another output sends to it: a device takes the frames of 1 output.
+    InUse,
 }

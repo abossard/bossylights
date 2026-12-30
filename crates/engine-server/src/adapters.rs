@@ -2,7 +2,8 @@
 //! output always uses the same one. The old window and an old show file have its number: its place
 //! among all adapters that are found or in the show.
 
-use engine_core::{Adapter, OutputKind, Project, Serial};
+use ::show::Show;
+use engine_core::{Adapter, OutputKind, Serial};
 
 /// The serial number of each adapter that is found or in the show, in their order. An empty text for
 /// one that has none.
@@ -74,9 +75,9 @@ pub(crate) fn named(mut kinds: Vec<OutputKind>, show: Vec<OutputKind>) -> Vec<Ou
     kinds
 }
 
-/// What each output of `show` sends to.
-pub(crate) fn outputs_of(show: &Project) -> impl Iterator<Item = OutputKind> {
-    show.kept_outputs().map(|(_, kind, ..)| kind)
+/// The device of each output of `show`.
+pub(crate) fn outputs_of(show: &Show) -> impl Iterator<Item = OutputKind> {
+    show.outputs().filter_map(|(_, output)| output.device)
 }
 
 /// Whether `kind` has an adapter by its number.

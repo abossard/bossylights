@@ -2399,10 +2399,13 @@ async fn take(
     };
     match request {
         Request::Send {
-            command, show_id, ..
-        } if !behind && !is_edit(command.kind()) => Slot::ready(json(&replied(
-            send(api, command, hand, view(show_id), arrived).await,
-        ))),
+            command,
+            show_id,
+            step,
+        } if !behind && !is_edit(command.kind()) => {
+            let sent = begin(api, (command, step), hand, view(show_id), arrived).await;
+            Slot::ready(json(&replied(sent.await)))
+        }
         Request::Program { act, show_id, step } if !behind && !is_edit(act.kind()) => {
             let sent = program(api, (&act, step), hand, view(show_id), arrived).await;
             Slot::ready(json(&replied(sent)))

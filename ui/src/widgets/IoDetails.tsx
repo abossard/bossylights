@@ -92,6 +92,7 @@ function Output(props: { of: OutputNow }) {
   const runs = createMemo(() => { let from = 0; return (sent()?.universes ?? []).map(([universe, count]) => { const run = { universe, from, count }; from += count; return run; }); });
   const facts = () => [
     ["State", now().state],
+    ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
     ["Universes", now().universes.join(", ") || "none"],
     ["Frames in the last second", String(framesOf(now().number) ?? "Not known")],
     ["Set rate", now().rate ?? "None"],
@@ -99,7 +100,9 @@ function Output(props: { of: OutputNow }) {
   ] as const;
   return (
     <>
-      <h3>{now().name}</h3>
+      <Show when={now().id !== undefined} fallback={<h3>{now().name}</h3>}>
+        <Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.nameOutput(now().key, name)} />
+      </Show>
       <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
         {(network) => (
           <>

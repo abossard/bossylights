@@ -144,10 +144,10 @@ fn a_route_edit_drops_or_moves_a_patched_byte() {
     }
 }
 
-/// Undo gives an output back through the opening of `SetOutput`. Its step goes when the output is
-/// back: a device that does not open and another edit during the opening lose no step.
+/// Undo gives an output of the show back at once, and its device follows. A device that does not open
+/// is tried again, and an edit during the opening is done.
 #[test]
-fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
+fn undo_gives_an_output_back_and_its_device_follows() {
     let (_receiver, kind) = stream::receiver(Color::Rgb);
     let (_other_receiver, other) = stream::receiver(Color::Rgb);
     let available = Arc::new(AtomicBool::new(true));
@@ -179,13 +179,8 @@ fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
     sender.send(set(kind, Rate::Thirty)).unwrap();
     wakes.wake().unwrap();
     sender.send(set(other, Rate::Thirty)).unwrap();
-    assert!(
-        sender.waits_for_cutover(&Command::Undo),
-        "Undo changes the output that still switches"
-    );
     engine.latest();
     wakes.wake().unwrap();
-    assert!(!sender.waits_for_cutover(&Command::Undo));
     let remove = Command::RemoveOutput { output: output() };
     sender.send(remove).unwrap();
     wakes.wake().unwrap();
@@ -199,14 +194,12 @@ fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
         }))
     );
     assert_eq!(desk(&sender), (vec![], 0));
+    let wished = |sender: &Sender| sender.show().things().outputs().count();
+    assert_eq!(wished(&sender), 1, "the show has the output again");
+    assert!(!sender.has_output_steps(), "it is not tried without a reason");
     available.store(true, Ordering::Release);
-    let Begun::Opening(opening) = sender.begin(Command::Undo, &[]).unwrap() else {
-        panic!("Undo opens the device of the removed output");
-    };
-    assert_eq!(
-        sender.begin(Command::Undo, &[]).err(),
-        Some(Refusal::Opening)
-    );
+    sender.try_again();
+    let opening = sender.next_opening().unwrap().expect("the device opens");
     let at = ChannelNumbers {
         universe: 1,
         address: 1,

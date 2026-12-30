@@ -5,6 +5,7 @@
 
 #![allow(dead_code, reason = "each test binary uses only part of it")]
 
+use cue_stacks::Show;
 use engine::{Engine, Sender, Snapshot, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::{
@@ -12,6 +13,8 @@ use engine_core::{
     Universes,
 };
 use outputs::Device;
+use rig::Patch;
+use show::{Edit, Fields, New};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
@@ -262,19 +265,26 @@ pub fn full_stack(sender: &mut Sender, wakes: &Wakes, stack: u16, fixture: u16) 
     sender.send(Command::SetTiming { stack, timing }).unwrap();
 }
 
-/// The most pixels, fewer than `panel`, with which `starts` says that a cue stack starts: the
-/// room of the cue stacks that play. It asks until the engine refuses (WORK-RESERVE).
-pub fn room_of_one_stack(panel: u16, starts: impl Fn(u16) -> bool) -> u16 {
-    assert!(starts(1), "a cue stack on 1 pixel starts");
-    let (mut most, mut refused) = (1, panel + 1);
-    while refused - most > 1 {
-        let middle = (most + refused) / 2;
-        if starts(middle) {
-            most = middle;
-        } else {
-            refused = middle;
+/// The empty show with each of `outputs`, which are `SetOutput`.
+pub fn show_with(outputs: &[Command], patch: &Patch) -> Show {
+    let put = |command: &Command| {
+        let Command::SetOutput {
+            output,
+            kind,
+            universes,
+            rate,
+        } = command.clone()
+        else {
+            panic!("{command:?} sets no output");
+        };
+        let fields = Fields::one("number", output).unwrap();
+        let fields = fields.and("device", kind).unwrap();
+        let fields = fields.and("universes", universes).unwrap();
+        Edit::Put {
+            new: 1,
+            is: New::Output(fields.and("rate", rate).unwrap()),
         }
-    }
-    assert!(most < panel, "a cue stack on {most} pixels starts");
-    most
+    };
+    let edits: Vec<Edit> = outputs.iter().map(put).collect();
+    Show::new().changed(&edits, patch).unwrap().0
 }

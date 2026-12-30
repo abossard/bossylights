@@ -130,6 +130,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
       return why;
     },
     change: (key: string, part: { address?: string; color?: Color }) => hear(now.setNetwork(key, part)),
+    nameOutput: (key: string, name: string) => hear(now.nameOutput(key, name)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
     give: (control: Control, action: MappingAction | undefined) => {

@@ -13,6 +13,8 @@ pub const MAX_OUTPUTS: usize = 16;
 pub struct OutputNumber(u8);
 
 impl OutputNumber {
+    pub const FIRST: Self = Self(0);
+
     /// The number for a zero-based output slot, if the slot exists.
     pub const fn from_slot(slot: usize) -> Option<Self> {
         if slot < MAX_OUTPUTS {

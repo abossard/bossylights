@@ -252,7 +252,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
         let before = sender.project();
         let mut patch = Patch::clone(&sender.patch());
         if strip {
-            patch = patch.update(across, &[]).unwrap().0.unwrap();
+            patch = patch.update(across.clone(), &[]).unwrap().0.unwrap();
         }
         let file = outputs.as_ref().map(|outputs| text(&patch, outputs));
         let sent = sender.sent();

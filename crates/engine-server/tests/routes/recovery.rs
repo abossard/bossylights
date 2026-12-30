@@ -152,7 +152,8 @@ async fn check_recovery(ever_sent: bool) {
     wakes.hold().unwrap();
     assert_eq!(
         common::command(&mut writer, set(3)).await,
-        json!({"Refused": {"reason": {"CannotOpen": {"why": {"Device": {"with": null}}}}}})
+        "Accepted",
+        "the show has it, and the old device goes on"
     );
     wakes.run();
     tokio::task::block_in_place(|| retrying.recv()).unwrap();

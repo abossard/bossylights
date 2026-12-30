@@ -1,6 +1,6 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
-import { engineAddress, type Engine, type ShowEdits } from "../engine";
+import { engineAddress, type Engine, type ShowEdits, type ShowThings } from "../engine";
 import type { Color, Command, MappingAction, OutputKind, Reply, Rgb } from "../engine-api";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
@@ -13,8 +13,12 @@ export interface OutputNow {
   name: string;
   /** Its number in the engine. An adapter with no universe has none. */
   number?: number;
+  /** Its id in the show. */
+  id?: number;
   /** Of an output on the network. */
   network?: { address: string; color: Color };
+  /** The USB serial number of an adapter. */
+  serial?: string;
   universes: readonly number[];
   lamp: "ok" | "warn" | "danger" | "off";
   state: string;
@@ -84,36 +88,30 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric
 const genericControls = (names: Iterable<string>): Control[] => [...new Set(names)].sort(byName).map((name) => ({ name, kind: name.startsWith("CC") ? "Any" : "Key", sends: name }));
 
 const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
-const adapterKey = (adapter: number | string) => `usb ${adapter}`;
-/** Each adapter that is there or in the show. One that no output has is there. */
-const adaptersOf = ({ adapters }: Picture) => Array.from({ length: adapters }, (_, at) => at + 1);
+const adapterKey = (serial: string) => `usb ${serial}`;
+type DeviceNow = Picture["devices"][number];
+type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
+const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "No connection. The desk tries again"] } as const;
+const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
 
-const STATES = { Running: ["ok", "Connected"], Connecting: ["warn", "Connecting"], NotFound: ["danger", "Not found"], Reconnecting: ["danger", "No connection. The desk tries again"] } as const;
-
-function outputsOf(picture: Picture, ready: boolean): OutputNow[] {
-  const { adapters, devices, project, state } = picture;
-  const outputs = project.outputs.flatMap((output, at): OutputNow[] => {
-    if (!output || !("Kind" in output)) return [];
-    const { kind, universes } = output.Kind;
-    const now = state.outputs[at];
-    const status = now?.status ?? "Connecting";
-    const [lamp, words] = STATES[typeof status === "string" ? status : "Reconnecting"];
-    const base = { number: at + 1, universes, failed: now?.counters.failed ?? 0, ...(status === "Running" && now ? { rate: now.rate } : {}) };
-    const seen = ready ? { lamp, state: words } : { lamp: "off" as const, state: "Not known" };
-    if ("DmxUsbPro" in kind) {
-      const { adapter } = kind.DmxUsbPro;
-      return [{ ...base, ...seen, key: adapterKey(adapter), name: adapterName(adapter), plugged: status === "Running" || status === "Connecting", ...(ready && status === "NotFound" ? { state: "Not plugged in" } : {}) }];
-    }
-    const { address, color } = kind.Ddp;
-    // DDP has no answer to a frame, so the engine searches for the device.
-    const answers = !ready || devices.find((device) => device.output === at + 1)?.state !== "NoAnswer";
-    return [{ ...base, ...seen, key: `net ${at + 1}`, name: "LED controller", network: { address, color }, plugged: false, ...(answers ? {} : { lamp: "warn" as const, state: `No answer from ${shortAddress(address)}` }) }];
+/** The outputs of the show, then each adapter that no output uses. */
+function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: boolean): OutputNow[] {
+  const { devices, state } = picture;
+  const outputs = records.map(({ id, number, name, device, universes }): OutputNow => {
+    const at = devices.find((each) => each.output === number);
+    const now = state.outputs[number - 1];
+    const network = device && "Ddp" in device ? device.Ddp : undefined;
+    const user = records.find((other) => other.number === at?.used_by)?.name;
+    const says = { NoAnswer: `No answer from ${network ? shortAddress(network.address) : ""}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not plugged in" };
+    const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
+    const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
+    const kind = network ? { network } : device === null ? { network: { address: "", color: "Rgbw" as const } } : { serial: at?.address ?? "" };
+    return { id, number, name, universes, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network || device === null ? `net ${id}` : adapterKey(at?.address ?? ""), plugged: device !== null && !network && at?.state === "Answers" };
   });
-  const free = ready && adapters > 0 ? adaptersOf(picture).filter((adapter) => !outputs.some(({ key }) => key === adapterKey(adapter))) : [];
-  return [...outputs, ...free.map((adapter): OutputNow => ({ key: adapterKey(adapter), name: adapterName(adapter), universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
+  const free = ready ? devices.filter(({ kind, state }) => kind === "DmxUsbPro" && state === "Found") : [];
+  return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
 }
 
-const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
 const SOUND = { Off: ["off", "No input selected"], Lost: ["danger", "The device is not there"], Silent: ["warn", "No sound"], Sound: ["ok", "Receives sound"] } as const;
 
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */
@@ -179,65 +177,69 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   return { rows, last, leds, from };
 }
 
+const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
 /** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. `isHeard`: a widget shows the messages of the controller. */
 export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const { picture, ready } = engine;
   const isSearching = createMemo(() => picture()?.searching ?? false);
-  const outputs = createMemo(() => { const now = picture(); return now ? outputsOf(now, ready()) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
-  const of = (key: string) => untrack(outputs).find((output) => output.key === key);
-  const setUpOf = (number: number) => { const output = untrack(picture)?.project.outputs[number - 1]; return output && "Kind" in output ? output.Kind : undefined; };
-
-  /** Does the commands of 1 gesture, one after the other, as 1 change for Undo. It stops at the first refusal and answers it. */
-  const send = async (commands: readonly Command[]) => {
-    const step = engine.newStep();
-    for (const command of commands) {
-      const why = commandError(await engine.command(command, step), "output", { picture: untrack(picture) });
-      if (why !== undefined) return why;
-    }
-    return undefined;
-  };
-  /** The output with other universes, and with the rate that it has. */
-  const setUp = (number: number, kind: OutputKind, universes: readonly number[]): Command => ({ SetOutput: { output: number, kind, universes: [...universes], rate: untrack(picture)?.state.outputs[number - 1]?.rate ?? null } });
-  const kindOfAdapter = (key: string): OutputKind | undefined => { const adapter = adaptersOf(untrack(picture)!).find((each) => adapterKey(each) === key); return adapter === undefined ? undefined : { DmxUsbPro: { adapter } }; };
-
-  const added = (key: string, universes: readonly number[]): Command | undefined => {
-    const output = of(key);
-    const list = [...new Set([...(output?.network ? output.universes : []), ...universes])].sort((a, b) => a - b);
-    const now = output?.network ? list : list.slice(0, UNIVERSES_OF_USB);
-    if (output?.number !== undefined) { const { kind } = setUpOf(output.number)!; return setUp(output.number, kind, now); }
-    const kind = kindOfAdapter(key);
-    return kind && { AddOutput: { kind, universes: now } };
-  };
-  const connect = (key: string, universes: readonly number[]) => { const command = added(key, universes); return command ? send([command]) : Promise.resolve("This output is not there now"); };
-  /** Takes the universes from this output, or from each output. An adapter with no universe is no output of the show: its device gets the dark frame. */
-  const taken = (universes: readonly number[], key?: string) => untrack(outputs).flatMap((output): Command[] => {
-    if (output.number === undefined || (key !== undefined && output.key !== key) || !output.universes.some((each) => universes.includes(each))) return [];
-    const rest = output.universes.filter((each) => !universes.includes(each));
-    return [rest.length === 0 && !output.network ? { RemoveOutput: { output: output.number } } : setUp(output.number, setUpOf(output.number)!.kind, rest)];
+  const [records, setRecords] = createSignal<readonly OutputRecord[]>([]);
+  engine.onThings(({ all, things, removed }) => {
+    const now = new Map(all ? [] : untrack(records).map((output) => [output.id, output]));
+    for (const { kind, id } of removed) if (kind === "Output") now.delete(id);
+    for (const { id, is } of things) if ("Output" in is) now.set(id, { id, ...is.Output });
+    setRecords([...now.values()].sort((a, b) => a.number - b.number));
   });
-  const disconnect = (universes: readonly number[], key?: string) => send(taken(universes, key));
-  /** The universe goes only to this output, or to none. The new output gets it first, so it is never without one, also when the engine refuses the change. */
+  const outputs = createMemo(() => { const now = picture(); return now ? outputsOf(records(), now, ready()) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const of = (key: string) => untrack(outputs).find((output) => output.key === key);
+
+  /** Changes the show with `edits`, all of them or none, as 1 step of Undo. */
+  const inShow = async (edits: ShowEdits) => { const reply = await engine.change(edits, engine.newStep()); return { why: commandError(reply, "output", { picture: untrack(picture) }), made: typeof reply === "object" && "Made" in reply ? reply.Made.made : [] }; };
+  const inOutput = (id: number, to: Record<string, unknown>): ShowEdits[number] => ({ Set: { of: { kind: "Output", id }, to } });
+  const GONE = "This output is not there now";
+  const sent = async (edits: ShowEdits) => (edits.length === 0 ? undefined : (await inShow(edits)).why);
+
+  /** The edit that gives the output `key` these universes too. A DMX USB Pro has 1 universe. */
+  const added = (key: string, universes: readonly number[]): ShowEdits[number] | undefined => {
+    const output = of(key);
+    if (!output) return undefined;
+    const list = [...new Set([...(output.network ? output.universes : []), ...universes])].sort((a, b) => a - b);
+    const now = output.network ? list : list.slice(0, UNIVERSES_OF_USB);
+    if (output.id !== undefined) return inOutput(output.id, { universes: now });
+    const device = untrack(picture)?.devices.find(({ address, kind }) => kind === "DmxUsbPro" && address === output.serial);
+    return device && { Put: { new: 1, is: { Output: { name: output.name, device: deviceOf(device), universes: now } } } };
+  };
+  const connect = async (key: string, universes: readonly number[]) => { const edit = added(key, universes); return edit ? sent([edit]) : GONE; };
+  /** Takes the universes from this output, or from each output. An adapter with no universe leaves the show: its device gets the dark frame. */
+  const taken = (universes: readonly number[], key?: string) => untrack(outputs).flatMap((output): ShowEdits => {
+    if (output.id === undefined || (key !== undefined && output.key !== key) || !output.universes.some((each) => universes.includes(each))) return [];
+    const rest = output.universes.filter((each) => !universes.includes(each));
+    return [rest.length === 0 && !output.network ? { Remove: { kind: "Output", id: output.id } } : inOutput(output.id, { universes: rest })];
+  });
+  const disconnect = (universes: readonly number[], key?: string) => sent(taken(universes, key));
+  /** The universe goes only to this output, or to none, in 1 change. */
   const route = (universe: number, key: string | undefined) => {
     const others = untrack(outputs).filter((output) => output.key !== key).flatMap((output) => taken([universe], output.key));
-    const command = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
-    return send([...(command ? [command] : []), ...others]);
+    const edit = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
+    return sent([...(edit ? [edit] : []), ...others]);
   };
-  /** Adds an output for each address, and gives the key of the first one. */
+  /** Adds an output for each address, with the name that the device gives itself. Gives the key of the first one. */
   const addNetwork = async (addresses: readonly string[], color: Color = "Rgbw"): Promise<{ why?: string | undefined; key?: string | undefined }> => {
-    const before = new Set(untrack(outputs).map(({ key }) => key));
-    const why = await send(addresses.map((address) => ({ AddOutput: { kind: { Ddp: { address: longAddress(address), color } }, universes: [] } })));
-    if (why !== undefined) return { why };
-    const added = () => outputs().find(({ key, network }) => network && !before.has(key));
-    await until(() => !ready() || added() !== undefined);
-    return { key: untrack(added)?.key };
+    const nameOf = (address: string) => untrack(picture)?.devices.find((device) => device.address === address)?.name ?? "";
+    const { why, made } = await inShow(addresses.map(longAddress).map((address, at) => ({ Put: { new: at + 1, is: { Output: { name: nameOf(address), device: { Ddp: { address, color } } } } } })));
+    const [first] = made;
+    if (why !== undefined || !first) return { why };
+    const key = `net ${first.id}`;
+    await until(() => !ready() || outputs().some((output) => output.key === key));
+    return { key };
   };
   const setNetwork = (key: string, part: { address?: string; color?: Color }) => {
     const output = of(key);
-    if (!output?.network || output.number === undefined) return Promise.resolve("This output is not there now");
+    if (!output?.network || output.id === undefined) return Promise.resolve(GONE);
     const { address, color } = { ...output.network, ...part };
-    return send([setUp(output.number, { Ddp: { address: longAddress(address), color } }, output.universes)]);
+    return sent([inOutput(output.id, { device: { Ddp: { address: longAddress(address), color } } })]);
   };
-  const removeOutput = (key: string) => { const number = of(key)?.number; return number === undefined ? Promise.resolve(undefined) : send([{ RemoveOutput: { output: number } }]); };
+  const nameOutput = (key: string, name: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(GONE) : sent([inOutput(id, { name })]); };
+  const removeOutput = (key: string) => { const id = of(key)?.id; return id === undefined ? Promise.resolve(undefined) : sent([{ Remove: { kind: "Output", id } }]); };
 
   /** What the output sent last, asked again with each new picture while a widget shows it. */
   const createSent = (key: Accessor<string>) => {
@@ -280,7 +282,6 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     return now.controls.map(({ name, kind, place, sends, first }) => ({ name, kind, sends, ...(place === null ? {} : { place }), ...(first === null ? {} : { first: actionName(first, names) }) }));
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
-  const inShow = async (edits: ShowEdits) => { const reply = await engine.change(edits, engine.newStep()); return { why: commandError(reply), made: typeof reply === "object" && "Made" in reply ? reply.Made.made : [] }; };
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
   /** Puts the controllers into the show, each with the profile that the desk proposes, and shows the first one. */
   const addControllers = async (found: readonly ControllerNow[]) => {
@@ -331,7 +332,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   };
 
   return {
-    outputs, connect, disconnect, route, addNetwork, setNetwork, removeOutput, createSent,
+    outputs, connect, disconnect, route, addNetwork, setNetwork, nameOutput, removeOutput, createSent,
     /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
     found: createMemo(() => (ready() && !isSearching() ? (picture()?.devices ?? []).filter(({ kind, state }) => kind === "Ddp" && state === "Found") : []), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     isSearching, search: engine.searchNetwork,
