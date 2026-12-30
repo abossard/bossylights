@@ -554,17 +554,9 @@ impl Project {
                     | Command::ReferCue { .. }
                     | Command::AddStack { .. }
                     | Command::AddCue { .. }
-                    | Command::MoveButton { .. }
-                    | Command::SetButtonSize { .. }
-                    | Command::SetPageSize { .. }
                     | Command::AddPage
                     | Command::RemovePage { .. }
-                    | Command::PutControl { .. }
-                    | Command::RemoveControl { .. }
                     | Command::SetButtonPress { .. }
-                    | Command::SetHeldPress { .. }
-                    | Command::SetPlayback { .. }
-                    | Command::SetButtonStart { .. }
                     | Command::SetPriorityLevel { .. }
                     | Command::SetFadeIn { .. }
                     | Command::AddFx { .. }

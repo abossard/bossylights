@@ -1767,18 +1767,10 @@ impl Base {
             | Command::TapTempo
             // the edits of `commands`
             | Command::RemoveStack { .. }
-            | Command::MoveButton { .. }
-            | Command::SetButtonSize { .. }
             | Command::SetButtonPress { .. }
-            | Command::SetHeldPress { .. }
-            | Command::SetPlayback { .. }
-            | Command::SetButtonStart { .. }
             | Command::AddPage
             | Command::SetPageName { .. }
-            | Command::SetPageSize { .. }
             | Command::RemovePage { .. }
-            | Command::PutControl { .. }
-            | Command::RemoveControl { .. }
             | Command::AddCue { .. }
             | Command::RemoveCue { .. }
             | Command::MoveCue { .. }

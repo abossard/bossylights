@@ -14,7 +14,7 @@ use engine_core::{
 };
 use outputs::Device;
 use rig::Patch;
-use show::{Edit, Fields, New};
+use show::{Edit, Fields, Kind, Named, New, Ref};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
@@ -272,6 +272,19 @@ pub fn full_stack(sender: &mut Sender, wakes: &Wakes, stack: u16, fixture: u16) 
     }
     let timing = StackTiming::Cue;
     sender.send(Command::SetTiming { stack, timing }).unwrap();
+}
+
+/// Makes `edit` as 1 change of the show, as the desk does it.
+pub fn change(sender: &mut Sender, edit: Edit) {
+    let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+}
+
+/// Sets the fields `to` of the first button of the cue stack `stack`.
+pub fn set_button(sender: &mut Sender, stack: u16, to: Fields) {
+    let (id, _) = sender.show().things().first_cell(stack).unwrap();
+    let of = Named::from(Ref::new(Kind::Cell, id));
+    change(sender, Edit::Set { of, to });
 }
 
 /// The empty show with each of `outputs`, which are `SetOutput`.

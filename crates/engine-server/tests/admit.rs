@@ -16,7 +16,6 @@ use common::{
 };
 use engine::Unsent;
 use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
-use engine_core::GridCell;
 use engine_core::{
     Adapter, ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, PlayId, Refusal,
     Target, Text, UniverseSet, Universes,
@@ -329,15 +328,14 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
             &[Refusal::QueueFull],
         ),
         // refused edits
-        // Lock is not in the show (LOCK-LIVE): a move of a button or a removal of a cue stack
+        // Lock is not in the show (LOCK-LIVE): a change of a button or a removal of a cue stack
         // (LOCK-REMOVE) prepared before another client's Lock is refused all the same. Over
         // `/api` a stale base prepares again and gets `Locked`.
         (
-            "a move of a button prepared before Lock",
-            |_| Command::MoveButton {
+            "a change of a button prepared before Lock",
+            |_| Command::SetButtonPress {
                 stack: 1,
-                page: 1,
-                cell: GridCell(3, 2),
+                press: engine_core::Press::Flash,
             },
             Before::Admitted(lock),
             &[Refusal::Stale, Refusal::Locked],

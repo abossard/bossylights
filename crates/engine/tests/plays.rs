@@ -16,6 +16,7 @@ use engine_core::{
     Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
 use engine_core::{Pixels, Real};
+use show::Fields;
 
 /// More plays than an engine once had.
 const PLAYS: usize = 40;
@@ -1436,11 +1437,8 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
             let group = Text::new("pair").unwrap();
             sender.send(Command::SetSoloGroup { stack, group }).unwrap();
         }
-        let button = Command::SetButtonStart {
-            stack: 2,
-            start: when,
-        };
-        sender.send(button).unwrap();
+        let start = Fields::one("start", when).unwrap();
+        mock::set_button(&mut sender, 2, start);
         sender.open_song(SONG, SongMaps::default()).unwrap();
         let mut pass = Pass::starting(Duration::ZERO, []);
         let (stack, full, holds) = (1, None, None);
@@ -2043,7 +2041,6 @@ fn the_front_says_what_each_accepted_press_did() {
             sender.send(Command::ReleaseAll).unwrap();
             for command in [
                 Command::SetButtonPress { stack, press },
-                Command::SetHeldPress { stack, held },
                 Command::SetSoloGroup {
                     stack,
                     group: Text::new("solo").unwrap(),
@@ -2051,6 +2048,7 @@ fn the_front_says_what_each_accepted_press_did() {
             ] {
                 sender.send(command).unwrap();
             }
+            mock::set_button(&mut sender, stack, Fields::one("held", held).unwrap());
         }
         // Cue stack 3 has 2 cues, cue timing and a Fade out.
         let light = Target::Light { light: 1 };

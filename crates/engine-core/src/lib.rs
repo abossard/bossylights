@@ -1317,24 +1317,6 @@ pub enum Command {
     /// Refused with `StackCycle` when the cue makes a loop of references (A 61). The cue
     /// stack does not start or stop.
     ReferCue { stack: u16, to: u16 },
-    /// Put the button of the cue stack `stack` on `cell` of `page`. The button keeps its
-    /// size, and the cells that it fills are free.
-    MoveButton {
-        stack: u16,
-        page: u16,
-        cell: GridCell,
-    },
-    /// Give the button of the cue stack `stack` a size of `columns` by `rows` cells: `None`
-    /// keeps the number it has. The button keeps its page and its cell.
-    SetButtonSize {
-        stack: u16,
-        columns: Option<u16>,
-        rows: Option<u16>,
-    },
-    /// Give the page `page` of Execute `columns` by `rows` cells (PAGE-SIZE, A 149). Refused with
-    /// `ControlInLastColumn` or `ControlInLastRow` when a button or a control fills a cell
-    /// that the new size takes away, and with `OutsideGrid` when Execute has no such page.
-    SetPageSize { page: u16, columns: u16, rows: u16 },
     /// Add an empty page to Execute, after the last page.
     AddPage,
     /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name, a name of
@@ -1350,31 +1332,8 @@ pub enum Command {
     /// Its cue stacks stay in the show and play on. The pages after it move up by one. Refused
     /// with `OutsideGrid` when Execute has no such page, and with `LastPage` for the only page.
     RemovePage { page: u16 },
-    /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
-    /// and 1 row. A group master has one cell at most, so has the Tap of the tempo
-    /// (A 140), and so have the XY pad and the colour palettes of a group (A 143, A 145) and the
-    /// speed of a cue stack (CELL-SPEED): a control that has a cell leaves it. Refused with
-    /// `NoSuchGroup` when the group of a group master has no group master or the group of an XY
-    /// pad or of colour palettes does not exist, with `NoSuchStack` for the speed of a cue stack
-    /// that does not exist.
-    PutControl {
-        page: u16,
-        cell: GridCell,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        control: CellControl,
-    },
-    /// Take the control on `cell` of `page` off its cell (CELL-REMOVE): the cell is free, and the
-    /// output stays the same. A group master stays in Masters. A cell with no control stays free.
-    RemoveControl { page: u16, cell: GridCell },
     /// Set what a press on the button of the cue stack `stack` does.
     SetButtonPress { stack: u16, press: Press },
-    /// Set how a held press on the button of the cue stack `stack` plays it (M23, A 42).
-    SetHeldPress { stack: u16, held: HeldPress },
-    /// Set the control of the cue stack `stack` in Execute: a button or a fader (Q33, A 44).
-    SetPlayback { stack: u16, playback: Playback },
-    /// Set when a press on the button of the cue stack `stack` starts it: at once, or on
-    /// the next beat or bar of the tempo (M10, A 134).
-    SetButtonStart { stack: u16, start: When },
     /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
     /// does not change: Move button, Set button size, Add page, Put control, Set button
     /// press, Set held press, Set playback and Set button start are refused. Record still puts a new button. The show file does not keep the lock.
@@ -1827,18 +1786,10 @@ impl Command {
             | Self::ReferCue { .. }
             | Self::AddStack { .. }
             | Self::AddCue { .. }
-            | Self::MoveButton { .. }
-            | Self::SetButtonSize { .. }
-            | Self::SetPageSize { .. }
             | Self::AddPage
             | Self::SetPageName { .. }
             | Self::RemovePage { .. }
-            | Self::PutControl { .. }
-            | Self::RemoveControl { .. }
             | Self::SetButtonPress { .. }
-            | Self::SetHeldPress { .. }
-            | Self::SetPlayback { .. }
-            | Self::SetButtonStart { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }

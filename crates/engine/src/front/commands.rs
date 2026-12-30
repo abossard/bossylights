@@ -121,33 +121,8 @@ impl Seen<'_> {
                 fx.insert(to, moved);
                 Some(())
             }),
-            Command::MoveButton { stack, page, cell } => {
-                let to = Fields::one("page", self.page(page)?)?.and("cell", cell)?;
-                match self.now.first_cell(stack) {
-                    Some((id, _)) => set(Ref::new(Kind::Cell, id), to),
-                    None => to.and("stack", stack).map(new_cell),
-                }
-            }
-            Command::SetButtonSize {
-                stack,
-                columns,
-                rows,
-            } => {
-                let was = self.first_cell(stack)?.1;
-                let to = Fields::one("columns", columns.unwrap_or(was.columns))?;
-                self.set_button(stack, to.and("rows", rows.unwrap_or(was.rows)))
-            }
             Command::SetButtonPress { stack, press } => {
                 self.set_button(stack, Fields::one("press", press))
-            }
-            Command::SetHeldPress { stack, held } => {
-                self.set_button(stack, Fields::one("held", held))
-            }
-            Command::SetPlayback { stack, playback } => {
-                self.set_button(stack, Fields::one("playback", playback))
-            }
-            Command::SetButtonStart { stack, start } => {
-                self.set_button(stack, Fields::one("start", start))
             }
             Command::AddPage => Ok(Edit::Put {
                 new: 1,
@@ -157,39 +132,8 @@ impl Seen<'_> {
                 Ref::new(Kind::Page, self.page(page)?),
                 Fields::one("name", name)?,
             ),
-            Command::SetPageSize {
-                page,
-                columns,
-                rows,
-            } => {
-                let to = Fields::one("columns", columns)?.and("rows", rows)?;
-                set(Ref::new(Kind::Page, self.page(page)?), to)
-            }
             Command::RemovePage { page } => {
                 Ok(Edit::Remove(Ref::new(Kind::Page, self.page(page)?).into()))
-            }
-            // here each control is on 1 place, so it leaves the one that it has
-            Command::PutControl {
-                page,
-                cell,
-                control,
-            } => {
-                let to = Fields::one("page", self.page(page)?)?.and("cell", cell)?;
-                let mut cells = self.now.cells();
-                match cells.find(|(_, cell)| cell.control == Some(control)) {
-                    Some((id, _)) => set(Ref::new(Kind::Cell, id), to),
-                    None => to.and("control", control).map(new_cell),
-                }
-            }
-            Command::RemoveControl { page, cell } => {
-                let page = self.page(page)?;
-                let is_it = |(_, at): &(u32, &Cell)| {
-                    (at.page, at.cell) == (page, cell) && at.control.is_some()
-                };
-                let Some((id, _)) = self.now.cells().find(is_it) else {
-                    return Ok(Some(Vec::new()));
-                };
-                Ok(Edit::Remove(Ref::new(Kind::Cell, id).into()))
             }
             _ => return Ok(None),
         };
@@ -321,13 +265,6 @@ fn new_output(fields: Fields) -> Edit {
     Edit::Put {
         new: 1,
         is: New::Output(fields),
-    }
-}
-
-fn new_cell(fields: Fields) -> Edit {
-    Edit::Put {
-        new: 1,
-        is: New::Cell(fields),
     }
 }
 

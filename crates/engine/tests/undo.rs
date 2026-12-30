@@ -62,15 +62,14 @@ fn desk() -> (mock::SingleOutput, Sender) {
         Command::AddPage,
         colour(GREEN),
         Command::Record,
-        Command::MoveButton {
-            stack: 2,
-            page: 2,
-            cell: GridCell(1, 1),
-        },
         Command::ReleaseAll,
     ] {
         sender.send(command).unwrap();
     }
+    let page = sender.show().things().page_id(2).unwrap();
+    let to = Fields::one("page", page).unwrap();
+    let to = to.and("cell", GridCell(1, 1)).unwrap();
+    mock::set_button(&mut sender, 2, to);
     (desk, sender)
 }
 
