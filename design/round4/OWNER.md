@@ -284,3 +284,7 @@ The lead proposed: he drags a cue stack from the Library onto a cue, and the cue
 His words after that: "and can we have the cue stack have a parameter to set if it autodavnaces, or manual and which order e.g. once, or if it's at the end the first comes again, or reverse e.g. if it's at the end tit setps back or random order. Can you plan that together, as new cue featrures."
 
 - The settings Advance and Order exist in Button settings (Loop, Once, Ping-pong, Random), but Order works only when all cues go on by themselves. They are planned together with the contents of a cue: visible at the cue stack, and Order also works with Go.
+
+His words after that: "select the best combination of features and elemtes from the 5 versions."
+
+- The lead selects the best parts of the 5 versions, and they become 1 combined version. He gets this one first in the Claude artifact, and the 5 versions stay beside it for comparison.
