@@ -68,6 +68,13 @@ export function framed({ least, most }: Extent, angles: Pick<Look, "around" | "u
   return { target, around: angles.around, up: angles.up, distance };
 }
 
+/** The place of the point `at` in the picture. Undefined behind the eye. */
+export function seenAt(look: Look, at: Three, aspect: number): readonly [number, number] | undefined {
+  const { right, top } = axesOf(look);
+  const [away, depth] = [sum(at, eyeOf(look), -1), depthOf(look, at)];
+  return depth > 0 ? [(1 + dot(away, right) / (depth * HALF * aspect)) / 2, (1 - dot(away, top) / (depth * HALF)) / 2] : undefined;
+}
+
 /** The direction from the eye through the place `x`, `y` of the picture. */
 function rayOf(look: Look, [x, y]: readonly [number, number], aspect: number): Three {
   const { right, top, out } = axesOf(look);
@@ -117,17 +124,18 @@ export function nearer(look: Look, at: Three, scale: number): Look {
 }
 
 /**
- * How far a drag moves a thing whose point `at` was under the pointer, when the pointer is at `to`: over the floor at its height, or along `axis`.
+ * How far a drag moves a thing whose point `at` was under the pointer, when the pointer is at `to`: over the floor at its height, along `axis`, or with "upright" to the sides, up and down.
  * From a side the floor shows as a line, so there the thing only goes to the sides of the picture. Undefined where the pointer shows no such place.
  */
-export function movedTo(look: Look, at: Three, to: readonly [number, number], aspect: number, axis: Three | undefined): Three | undefined {
+export function movedTo(look: Look, at: Three, to: readonly [number, number], aspect: number, axis: Three | "upright" | undefined): Three | undefined {
   const { out } = axesOf(look);
   const steep = Math.abs(out[1]) > Math.sin(radians(10));
-  const plane: Three = axis ? sum(out, axis, -dot(out, axis)) : steep ? [0, 1, 0] : [out[0], 0, out[2]];
+  const plane: Three = axis && axis !== "upright" ? sum(out, axis, -dot(out, axis)) : steep && !axis ? [0, 1, 0] : [out[0], 0, out[2]];
   const [eye, ray] = [eyeOf(look), rayOf(look, to, aspect)];
   const depth = dot(sum(at, eye, -1), plane) / dot(ray, plane);
   // The eye looks along the axis, or the pointer is over the horizon.
   if (dot(plane, plane) < 0.01 || !(depth > 0) || depth > 3 * FARTHEST) return undefined;
   const by = sum(sum(eye, ray, depth), at, -1);
+  if (axis === "upright") return by;
   return axis ? sum([0, 0, 0], axis, dot(by, axis)) : [by[0], 0, by[2]];
 }

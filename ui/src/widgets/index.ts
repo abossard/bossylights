@@ -1,28 +1,90 @@
 // The table of the widgets. A new widget is 1 file and 1 row.
 import { Actions } from "../fabric/Actions";
 import { Layouts } from "../fabric/LayoutButtons";
+import type { Fabric } from "../fabric/store";
+import { createSongDesk } from "../fabric/song";
 import type { WidgetRow } from "../fabric/tables";
 import { Blackout } from "./Blackout";
+import { Channels } from "./Channels";
+import { Connections } from "./Connections";
+import { Controller } from "./Controller";
 import { DmxMap } from "./DmxMap";
 import { FixtureDetails } from "./FixtureDetails";
 import { FixtureLibrary } from "./FixtureLibrary";
 import { GrandMaster } from "./GrandMaster";
+import { Inputs } from "./Inputs";
+import { IoDetails } from "./IoDetails";
 import { Release } from "./Release";
 import { Rig } from "./Rig";
+import { Selection } from "./Selection";
 import { RigState } from "./RigState";
+import { Stage } from "./Stage";
+import { StageDetails } from "./StageDetails";
+import { StageFixtures } from "./StageFixtures";
 import { StopAll } from "./StopAll";
 import { Tap } from "./Tap";
 import { Undo } from "./Undo";
+import { ButtonSettings } from "./ButtonSettings";
+import { LightPreview } from "./LightPreview";
+import { Page } from "./Page";
+import { Running } from "./Running";
+import { nameOfChosen } from "./show-actions";
+import { StackLibrary } from "./StackLibrary";
+import "./show.css";
+import { Phases } from "./Phases";
+import { SongCues } from "./SongCues";
+import { SongList } from "./SongList";
+import { Timeline } from "./Timeline";
+import { FxDrives } from "./FxDrives";
+import { FxLayers } from "./FxLayers";
+import { FxLibrary } from "./FxLibrary";
+import { FxPreview } from "./FxPreview";
+import { FxSettings } from "./FxSettings";
+import { whatFx } from "./fx-actions";
 import "./widgets.css";
+import "./programmer.css";
+import "./io.css";
+
+const IO = { line: "io", what: ({ io }) => io.what() } as const satisfies Partial<WidgetRow>;
+
+/** What the actions for values work on. */
+const selectedNames = ({ named, targets }: Fabric) => named(targets()) || "Programmer";
+
+const SONG = { line: "song", what: (desk) => desk.part(createSongDesk).what() } as const satisfies Partial<WidgetRow>;
+
+const FX = { line: "fx", what: whatFx } as const satisfies Partial<WidgetRow>;
 
 export const WIDGETS: Record<string, WidgetRow> = {
   library: { name: "Fixture library", view: FixtureLibrary, least: [2, 3], line: "patch", goals: ["search"] },
   map: { name: "DMX map", view: DmxMap, least: [3, 2], line: "patch" },
   details: { name: "Fixture details", view: FixtureDetails, least: [2, 3], line: "patch", goals: ["name", "address"] },
   rig: { name: "Rig", view: Rig, least: [2, 1.5] },
+  channels: { name: "Channels", view: Channels, least: [4, 2.5], line: "values", what: selectedNames },
+  selection: { name: "Selection", view: Selection, least: [3, 1], line: "values", goals: ["search"], what: selectedNames },
+  inputs: { name: "Inputs", view: Inputs, least: [2, 2], ...IO },
+  connections: { name: "Connections", view: Connections, least: [5, 3], ...IO },
+  ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO },
+  controller: { name: "Controller", view: Controller, least: [3, 3], ...IO },
+  stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], line: "stage", goals: ["search"] },
+  stage: { name: "Stage", view: Stage, least: [3, 3], line: "stage" },
+  stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], line: "stage" },
+  things: { name: "Library", view: StackLibrary, least: [2, 3], line: "show", what: nameOfChosen, goals: ["search"] },
+  page: { name: "Page", view: Page, least: [4, 4], line: "show", what: nameOfChosen },
+  running: { name: "Running", view: Running, least: [2, 1], line: "show", what: nameOfChosen },
+  preview: { name: "Preview", view: LightPreview, least: [2, 1.5] },
+  button: { name: "Button settings", view: ButtonSettings, least: [2, 1.5], line: "show", what: nameOfChosen },
+  songs: { name: "Song list", view: SongList, least: [2, 2], ...SONG, goals: ["search"] },
+  timeline: { name: "Timeline", view: Timeline, least: [5, 1.5], ...SONG, leads: { isBusy: (desk) => { const song = desk.part(createSongDesk); return song.runs() || song.isRecording() || song.perform(); }, spares: ["page", "running"] } },
+  phases: { name: "Phases", view: Phases, least: [2, 2.5], ...SONG },
+  songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], ...SONG },
+  fxLibrary: { name: "FX library", view: FxLibrary, least: [2, 3], ...FX, goals: ["search"] },
+  fxPreview: { name: "FX preview", view: FxPreview, least: [3, 2], ...FX },
+  fxDrives: { name: "Drives", view: FxDrives, least: [3, 1], ...FX },
+  fxLayers: { name: "Layers", view: FxLayers, least: [3, 1], ...FX },
+  fxSettings: { name: "FX settings", view: FxSettings, least: [2, 3], ...FX },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
-  layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },
+  layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true },
   tap: { name: "Tap tempo", view: Tap, least: [3, 1], dock: true },
   undo: { name: "Undo and Redo", view: Undo, least: [4, 1], dock: true },
   state: { name: "State of the rig", view: RigState, least: [3, 1], dock: true },

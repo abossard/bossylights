@@ -1,0 +1,93 @@
+import type { Locator } from "@playwright/test";
+import { query, send } from "../api";
+import { type Lit, litAt } from "../delta";
+import { actionOf, drag, middleOf, openDesk, widgetOf } from "../desk";
+import { expect, test } from "../engine";
+import { afterEngine } from "../settled";
+
+const OUTPUT = 12;
+/** The fixtures of the garage rig, by hand from the show file. */
+const [MOVER, UV, BALL, STROBE, MATRIX] = [1, 3, 4, 5, 6];
+// The Mover is at 1/1: its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5.
+const FULL: Lit = { "1/6": 255, "1/14": 255, "1/21": 5 };
+
+// The layout Stage of the new window:
+// - region "Stage fixtures": the list "Fixtures" with an option for each fixture, the button "Place all" for those with no place yet, and the buttons of the groups;
+// - region "Stage": the picture of the room, with the choice "View" and the name of each fixture that is on the stage;
+// - region "Stage details": the fields of the selected fixtures, or those of the room.
+// No edit of the room changes a DMX value.
+test("the layout Stage: the operator puts the fixtures in the room, moves and turns them, spaces them evenly, sets the size of the panel and of the room, and the DMX values stay", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  const roomOf = async () => (await query(ENGINE)).room;
+  const placeOf = async (id: number) => (await roomOf()).places.find(({ fixture }) => fixture === id)!;
+  const expectOutput = (why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit: FULL });
+
+  await openDesk(page, ENGINE, "Stage");
+  const [list, room, details] = ["Stage fixtures", "Stage", "Stage details"].map((name) => widgetOf(page, name)) as [Locator, Locator, Locator];
+  const option = (name: string) => list.getByRole("option", { name, exact: true });
+  const nameIn = (name: string) => room.getByText(name, { exact: true });
+  const fill = async (label: string, text: string) => {
+    const field = details.getByRole("textbox", { name: label, exact: true });
+    await field.fill(text);
+    await field.press("Enter");
+  };
+  await expectOutput("before the first press");
+
+  // A drag from the list puts a fixture where the pointer is. The others stay in the list "No place yet".
+  await expect(nameIn("Mover")).toHaveCount(0);
+  const middle = await middleOf(room.getByRole("img", { name: "3D", exact: true }));
+  await drag(page, await middleOf(option("Mover")), { x: middle.x, y: middle.y + 60 });
+  await afterEngine(async () => (await placeOf(MOVER)).own, "the drag gives the Mover its place").toBe(true);
+  await expect(nameIn("Mover")).toBeVisible();
+  expect((await placeOf(BALL)).own, "the Ball has no place yet").toBe(false);
+  await list.getByRole("button", { name: "Place all", exact: true }).click();
+  await afterEngine(async () => (await roomOf()).places.every(({ own }) => own), "Place all").toBe(true);
+
+  // Hang, and a height that he types. The Mover is still selected.
+  await option("Mover").click();
+  await details.getByRole("button", { name: "Hang", exact: true }).click();
+  await fill("Height", "2.5 m");
+  await fill("From the left wall", "1 m");
+  await afterEngine(async () => placeOf(MOVER), "the Mover hangs at 2.5 m").toMatchObject({ at: [(await roomOf()).size.sides[0] + 1000, 2500, expect.any(Number)], turn: [0, 0, 1800] });
+
+  // A drag in the picture from the front moves it to the side and down, and not over the floor. Undo takes it back.
+  const before = await placeOf(MOVER);
+  const from = await middleOf(nameIn("Mover"));
+  // Its name is 12 px over the place where it hangs, and its body is under this place.
+  await drag(page, { x: from.x, y: from.y + 22 }, { x: from.x + 80, y: from.y + 62 });
+  await afterEngine(async () => { const { at } = await placeOf(MOVER); return [at[0] > before.at[0], at[1] < before.at[1], at[2] === before.at[2]]; }, "the drag moves the Mover to the right and down").toEqual([true, true, true]);
+  await page.keyboard.press("Meta+z");
+  await afterEngine(async () => placeOf(MOVER), "Undo takes the drag back").toEqual(before);
+
+  // He turns it, and spaces 3 lamps evenly.
+  await fill("Left and right", "45");
+  await afterEngine(async () => (await placeOf(MOVER)).turn, "the Mover is turned").toEqual([0, 450, 1800]);
+  const across = async (id: number, text: string) => { await option((await query(ENGINE)).patch.find(({ fixture }) => fixture === id)!.name).click(); await fill("From the left wall", text); };
+  await across(BALL, "1 m");
+  await across(UV, "1.2 m");
+  await across(STROBE, "4 m");
+  await option("Ball").click({ modifiers: ["Meta"] });
+  await option("UV wash").click({ modifiers: ["Meta"] });
+  await actionOf(page, "Space evenly").click();
+  await afterEngine(async () => (await placeOf(UV)).at[0] - (await placeOf(BALL)).at[0], "the UV wash is in the middle between the Ball and the Strobe").toBe(1500);
+
+  // The size of the panel, and of the room with a booth in it.
+  await option("LED Matrix line 1").click();
+  await fill("Width", "3 m");
+  await fill("Height of the panel", "0.5 m");
+  await afterEngine(async () => { const form = (await roomOf()).shapes.find(({ fixture }) => fixture === MATRIX)!; return [form.length, form.width + (form.rows - 1) * form.row_step]; }, "the size of the panel").toEqual([3000, 500]);
+  await details.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await fill("Width", "5 m");
+  await details.getByRole("button", { name: "Add booth", exact: true }).click();
+  await fill("Width of Booth 1", "1.5 m");
+  await afterEngine(async () => { const { size: { sides }, things } = await roomOf(); return [sides[1] - sides[0], things.map(({ kind, size }) => [kind, size[0]])]; }, "the room and its booth").toEqual([5000, [["Booth", 1500]]]);
+
+  // Remove from the stage takes the place away, and the fixture stays in the patch.
+  await option("Mover").click();
+  await actionOf(page, "Remove from the stage").click();
+  await afterEngine(async () => (await placeOf(MOVER)).own, "the Mover has no place").toBe(false);
+  await expect(nameIn("Mover")).toHaveCount(0);
+  await expectOutput("no edit of the room changes a DMX value");
+});

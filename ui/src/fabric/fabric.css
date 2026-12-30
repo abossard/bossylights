@@ -194,7 +194,7 @@ body { overflow: hidden; background: var(--room); }
 .f-press .k-btn-text { max-width: 100%; }
 
 /* the layouts: the letters get smaller until each layout is in view */
-.f-layouts { --size: clamp(var(--text-sm), calc((100cqw - 1rem - var(--count) * 0.65rem) / (var(--letters) * 0.5 + var(--count) * 1.1)), 1.5625rem); height: 100%; display: flex; gap: var(--gap); padding: var(--sp-2); }
+.f-layouts { --size: clamp(0.625rem, calc((100cqw - 1rem - var(--count) * 0.65rem) / (var(--letters) * 0.5 + var(--count) * 1.1)), 1.5625rem); height: 100%; display: flex; gap: var(--gap); padding: var(--sp-2); }
 .f-layouts > div { min-width: 0; display: flex; gap: var(--gap); overflow: auto hidden; scrollbar-width: none; }
 .f-layouts .f-press { flex: none; width: auto; }
 .f-layouts .k-btn { padding: 0 calc(var(--size) * 0.55); }
@@ -254,12 +254,20 @@ body { overflow: hidden; background: var(--room); }
 .f-digits > span + .k-field > .k-input { padding-left: 3.5rem; }
 .f-digits .k-sub { display: none; }
 @container widget (width < 48rem) { .f-digits > span { display: none; } .f-digits > span + .k-field > .k-input { padding-left: 0; } }
+/* the name of the control that he used last, and the field for its value */
+.f-value { flex: 0 1 14rem; min-width: 6rem; height: var(--press); display: flex; align-items: center; gap: var(--gap); padding-left: var(--pad); background: var(--room); border: var(--rule) solid var(--edge); }
+.f-value > span { flex: none; max-width: 45%; overflow: hidden; color: var(--mute); font-size: var(--text-sm); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.f-value > .k-field { flex: 1; min-width: 0; height: 100%; }
+.f-value .k-field-label { position: absolute; clip-path: inset(50%); }
+.f-value .k-input { width: 100%; min-width: 0; height: 100%; padding: 0 var(--sp-1); background: none; border: 0; }
+.f-value .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
+.f-value .k-sub { display: none; }
 /* the field over a slider stays in the window, and its reason stands over it */
 .f-slider-number { left: min(100% * var(--left), 100% - 14rem); top: calc(100% * var(--top)); width: 13rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); overflow: visible; }
 .f-slider-number .k-input { background: var(--room); }
 .f-slider-number .k-reason { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
-.f-action { flex: 0 1 7rem; min-width: 0; height: var(--press); }
-.f-action[data-last] { flex-basis: 10rem; margin-left: auto; }
+.f-action { flex: 0 1 calc(7rem * var(--wide, 1)); min-width: 0; height: var(--press); }
+.f-action[data-last] { flex-basis: calc(10rem * var(--wide, 1)); margin-left: auto; }
 .f-action .k-btn { padding: 0 var(--pad); }
 .f-action .k-label { font-size: var(--text-md); }
 .f-action .k-reason { font-size: var(--text-xs); font-stretch: normal; }

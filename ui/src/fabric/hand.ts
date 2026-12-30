@@ -24,6 +24,8 @@ export interface Place<Spot extends string | number> {
   room: (items: Items, spot: Spot, ask: Ask) => Promise<Room<Spot>>;
   /** What changes when the things go there. Nothing: they are there already. */
   edits: (items: Items, at: Spot, ask: Ask) => Edit[];
+  /** Puts them there itself, in place of `edits`, for a place that is no address. */
+  put?: (items: Items, at: Spot) => Promise<Answer>;
 }
 /** A widget that shows a place. */
 export interface Target<Spot extends string | number> {
@@ -45,6 +47,8 @@ type Over = { place: AnyPlace; spot: string | number; room?: Room<string | numbe
 export interface Held {
   items: Items;
   by: "drag" | "press";
+  /** The only place where he can put it. Left out: each place that takes it. */
+  to?: AnyPlace | undefined;
   grabbed?: number | undefined;
 }
 /**
@@ -97,7 +101,7 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
   const [hand, setHand] = createSignal<Hand>(EMPTY);
   const step = (event: HandEvent) => setHand((now) => handStep(now, event));
   const targets = new Set<AnyTarget>();
-  const takes = ({ items }: Held) => { const kind = "new" in items ? items.new.kind : refsOf(items)?.[0]?.kind; return [...targets].filter(({ place }) => place.takes === kind); };
+  const takes = ({ items, to }: Held) => { const kind = "new" in items ? items.new.kind : refsOf(items)?.[0]?.kind; return [...targets].filter(({ place }) => (to ? place === to : place.takes === kind)); };
   /** The spot that he pressed with nothing in his hand: the next new things go there. */
   const [chosen, choose] = createSignal<{ place: AnyPlace; spot: string | number }>();
   const chosenIn = <Spot extends string | number>(place: Place<Spot>) => { const now = chosen(); return now?.place === (place as unknown as AnyPlace) ? (now.spot as Spot) : undefined; };
@@ -124,7 +128,8 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
         desk.say(room.why);
         return room;
       }
-      const { why } = await desk.change(place.edits(now.items, room.at, desk.ask));
+      const { why } = await (place.put ? place.put(now.items, room.at) : desk.change(place.edits(now.items, room.at, desk.ask)));
+      if (why !== undefined && place.put) desk.say(why);
       return { at: room.at, why };
     });
     last = landed.catch(() => {});
@@ -164,9 +169,11 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
     over(event, now);
     put(now).catch(desk.failed);
   }));
-  const waits = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press" ? now.items : undefined; });
+  const waits = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press" && !now.to ? now.items : undefined; });
+  /** The place that is the only one for what he holds until he presses a spot. */
+  const waitsTo = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press" ? now.to : undefined; });
   createEffect(() => {
-    if (waits()) listen("pointermove", desk.guarded((event) => { const now = hand(); if (now.is === "held") over(event, now); }));
+    if (waits() || waitsTo()) listen("pointermove", desk.guarded((event) => { const now = hand(); if (now.is === "held") over(event, now); }));
   });
 
   // Another client changed or removed what he holds: it is no longer where he took it.
@@ -186,6 +193,9 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
     /** What he holds until he presses a spot for it. */
     waits,
     wait: (items: Items) => step({ take: { items, by: "press" } }),
+    /** The same, for 1 place only: a press beside it keeps them in his hand. */
+    waitTo: <Spot extends string | number>(place: Place<Spot>, items: Items) => step({ take: { items, by: "press", to: place as unknown as AnyPlace } }),
+    waitsTo: <Spot extends string | number>(place: Place<Spot>) => waitsTo() === (place as unknown as AnyPlace),
     /** He typed a spot for what he holds. False: it did not go there, and he still holds it. */
     type: async <Spot extends string | number>(place: Place<Spot>, spot: Spot) => {
       const now = hand();

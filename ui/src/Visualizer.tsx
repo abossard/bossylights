@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, untrack, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show, untrack, type Accessor } from "solid-js";
+import { createDrawRate } from "./draw-rate";
 import { createForeground, type Engine } from "./engine";
 import type { Body, Patched, PlaceAct, RoomEdit, RoomPicture, StripAct } from "./engine-api";
 import type { Draws } from "./layouts";
@@ -7,51 +8,13 @@ import { NO_ROOM } from "./picture";
 import { commandError } from "./refusals";
 import { program, UNSELECTED } from "./selection";
 import type { Hit } from "./stage-3d";
-import { estimatedIn, rateOf, rateText, type DrawRate } from "./stage-rows";
+import { estimatedIn, rateText } from "./stage-rows";
 import { angleFault, angleIn, angleText, askedAct, askedFault, askedText, ASKS, AXES, columnsFault, coordinateFault, distanceFault, edited, hazeFault, hazeIn, hazeText, lengthIn, lengthText, measureText, ROOM_SIDES, roomHeightFault, rowSpacingFault, segmentLengthFault, segmentLengthIn, segmentLengthText, segmentsFault, shifted, stripLengthFault, thingLengthFault } from "./stage-text";
 import { type HandAct, type Picture3D, Visualizer3D } from "./Visualizer3D";
 import { createFullScreen, openOwnWindow, type Turn } from "./visualizer-window";
 import { type Asked, Button, Field, type HandEvent, handKey, handStep, LivePicture, LivePictures, Note, offWith, Row, Stack, View, WATCHING, type RoomAxis, type RoomPart, samePart } from "./kit/index";
 
-/** The time over which the view counts its draws, in ms. */
-const SPAN_MS = 1000;
 const NO_POINTS = [] as const;
-const NO_DRAW: DrawRate = { frames_per_second: 0, frame_time: 0 };
-
-/**
- * Counts the draws of the Visualizer while it shows: `drew` hears the time of each one in ms, and `rate` is that of the last second.
- * While the session log is on, the engine gets each rate, and it gets `null` when the view does not show.
- */
-function createDrawRate(engine: Engine, draws: Accessor<Draws>, shows: Accessor<boolean>): { rate: Accessor<DrawRate>; drew: (time: number) => void } {
-  const [rate, setRate] = createSignal({ draws: untrack(draws), ...NO_DRAW });
-  let times: number[] = [];
-  createEffect(() => {
-    if (!shows()) return;
-    let from = performance.now();
-    const timer = setInterval(() => {
-      const now = performance.now();
-      setRate((before) => ({ ...before, ...rateOf(times, now - from, before) }));
-      [times, from] = [[], now];
-    }, SPAN_MS);
-    onCleanup(() => {
-      clearInterval(timer);
-      times = [];
-      setRate((before) => ({ ...before, ...rateOf([], SPAN_MS, before) }));
-    });
-  });
-  // The numbers of 2D say nothing about 3D.
-  createEffect(on(draws, (now) => {
-    times = [];
-    setRate({ draws: now, ...NO_DRAW });
-  }));
-  const logs = createMemo(() => shows() && engine.ready() && (engine.picture()?.session_log.choice ?? "Off") !== "Off");
-  createEffect(() => {
-    if (!logs()) return;
-    createEffect(() => void engine.visualizerDrew(rate()));
-    onCleanup(() => void engine.visualizerDrew(null));
-  });
-  return { rate, drew: (time) => times.push(time) };
-}
 
 /** What the two pictures of the rig need. `drew` hears the time of each draw in ms. */
 interface PictureProps {

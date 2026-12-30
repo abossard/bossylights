@@ -1,0 +1,39 @@
+/* The widgets of the layout Stage. The fields and the headings of the details are those of the fixture details. */
+.w-stage { position: relative; display: flex; height: 100%; overflow: hidden; background: var(--room); }
+.w-stage-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.w-stage-over > :is(span, b) { position: absolute; transform: translate(-50%, -50%); color: var(--mute); font-size: var(--text-sm); font-weight: 700; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
+.w-stage-over > [data-chosen] { color: var(--paper); }
+/* where the held fixtures go */
+.w-stage-over > b { transform: translate(-50%, -1.75rem); color: var(--paper); }
+.w-stage-over > b::after { content: ""; position: absolute; top: calc(1.75rem - 0.5rem); left: calc(50% - 0.5rem); width: 1rem; height: 1rem; border: var(--rule) solid var(--paper); border-radius: 50%; background: color-mix(in srgb, var(--paper) 20%, transparent); }
+.w-stage-over > i { position: absolute; border: var(--rule) solid var(--paper); background: color-mix(in srgb, var(--paper) 8%, transparent); }
+
+.w-places { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-content: start; padding: var(--pad); }
+.w-places .k-field { width: 100%; }
+.w-places .k-field-label { position: absolute; clip-path: inset(50%); }
+.w-places .k-input { width: 100%; min-width: 0; padding: 0 var(--pad); background: var(--room); }
+.w-places .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
+.w-places section + section { margin-top: var(--sp-3); }
+.w-places section > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--target); }
+.w-places section > header > .k-btn { min-height: var(--tool); margin-left: auto; padding: 0 var(--pad); }
+.w-places p { color: var(--mute); line-height: 1.4; overflow-wrap: anywhere; }
+:is(.w-places, .w-place) h4 { margin: 0; color: var(--mute); font-size: var(--text-md); font-weight: 700; }
+.w-places-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: var(--sp-1); margin-top: var(--sp-1); }
+.w-places-list .k-btn { min-height: 2.5rem; padding: 0 var(--sp-2); border-color: transparent; background: var(--s2); }
+.w-placed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; min-height: var(--target); padding: 0 var(--sp-2); border: var(--rule) solid transparent; background: var(--s2); cursor: grab; }
+.w-placed[data-new] { border: var(--rule) dashed var(--edge); background: none; }
+.w-placed > i { width: 1.125rem; height: 1.125rem; border: var(--rule) solid var(--edge); border-radius: 50%; }
+.w-placed > b { overflow: hidden; font: 800 var(--display-sm) / 1.1 var(--font-display); text-overflow: ellipsis; white-space: nowrap; }
+.w-placed > small { color: var(--mute); font-size: var(--text-xs); }
+.w-placed[aria-selected="true"] { border: var(--rule) solid var(--paper); background: var(--paper); color: var(--ink); }
+.w-placed[aria-selected="true"] > small { color: inherit; }
+
+.w-place > header { display: flex; align-items: start; justify-content: space-between; gap: var(--sp-2); }
+.w-place > header > .k-btn { flex: none; min-height: var(--tool); }
+.w-stage-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.w-stage-buttons > .k-btn { flex: 1 1 auto; justify-content: center; }
+/* a slider with the field for its number */
+.w-turn { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; gap: var(--sp-2); align-items: end; }
+.w-turn > .k-field .k-field-label { position: absolute; clip-path: inset(50%); }
+.w-turn .k-fader { position: relative; width: 100%; height: var(--target); }
+.w-turn .k-fader-track { width: 100%; }

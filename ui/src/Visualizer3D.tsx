@@ -3,7 +3,7 @@ import type { Body, PlaceAct, RoomEdit, RoomPicture } from "./engine-api";
 import { type Held, LiveRoom, type LiveRoomKeys, Note, type RoomAxis, type RoomPart, samePart, Stack } from "./kit/index";
 import type { FixtureLight } from "./lights";
 import type { Hit, Marks, Rig, Stage } from "./stage-3d";
-import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, SIDES, type Look } from "./stage-camera";
+import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, seenAt, SIDES, type Look } from "./stage-camera";
 import { standsOf } from "./stage-scene";
 import { surfacesOf } from "./stage-strips";
 import { AXES, draggedBy, draggedPart, draggedTurn } from "./stage-text";
@@ -19,6 +19,8 @@ export interface Drags {
   act: "place" | "angle";
   axis: RoomAxis | undefined;
   marked: RoomPart | undefined;
+  /** The fixtures move to the sides, up and down, and not over the floor. */
+  upright?: boolean;
 }
 
 /** What the hand does with the room: with the places of the selected fixtures, or with the room itself. */
@@ -30,6 +32,12 @@ export interface Picture3D extends LiveRoomKeys {
   frame: () => void;
   /** Shows the full room from a side. */
   from: (side: keyof typeof SIDES) => void;
+  /** Shows the full room as at the start. */
+  first: () => void;
+  /** The place of a point of the room in the picture, in m and in parts of the picture. It changes with the eye. */
+  seenAt: (point: Look["target"]) => readonly [number, number] | undefined;
+  /** The point of the room at a place of the picture. */
+  pointAt: (at: readonly [number, number]) => Look["target"];
 }
 
 interface Props {
@@ -44,6 +52,12 @@ interface Props {
   points: Accessor<Marks["points"]>;
   /** A press: what is there, and its point. Without a thing it is the point of the floor. Both are undefined where nothing is. */
   press: (on: Hit["on"] | undefined, point: Hit["point"] | undefined) => void;
+  /** The pointer goes down on this with no key, before `drags` says what the drag moves. */
+  onGrab?: (on: Hit["on"]) => void;
+  /** The operator moves the eye. */
+  onEye?: () => void;
+  /** When it gives something, a drag beside all things draws a frame between 2 places of the picture and does not move the eye. It hears each move, and nothing at the end. */
+  sweeps?: Accessor<((frame: readonly [from: readonly [number, number], to: readonly [number, number]] | undefined) => void) | undefined>;
   onKey: (e: KeyboardEvent) => void;
   /** Undefined while Edit room is off: then each drag moves the eye. */
   drags: Accessor<Drags | undefined>;
@@ -147,19 +161,27 @@ export function Visualizer3D(props: Props) {
     return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, point, dx, dy);
   };
 
+  /** The operator moves the eye there. */
+  const eye = (to: Look) => {
+    setOwn(to);
+    props.onEye?.();
+  };
+
   /** What the drag moves, from the press to the release. */
   let drag: { move: (at: At, dx: number, dy: number) => void; drop: () => void; back: () => void } | undefined;
   const hold = (at: At, held: Held) => {
     const [from, before] = [look(), own()];
     stage()?.stand(rig());
     const hit = stage()?.hitAt(from, at);
-    const drags = held.shift || held.alt ? undefined : props.drags();
+    const isPlain = !held.shift && !held.alt;
+    if (hit && isPlain) props.onGrab?.(hit.on);
+    const drags = isPlain ? props.drags() : undefined;
     const ends = { drop: () => props.onDrop(), back: () => props.onDrag(undefined) };
     if (hit && drags && "fixture" in hit.on && props.selected().includes(hit.on.fixture)) {
-      const { act, axis } = drags;
+      const { act, axis, upright } = drags;
       const along = axis && (AXES.map((each) => (each === axis ? 1 : 0)) as unknown as Look["target"]);
       const move = (to: At, dx: number) => {
-        const by = act === "angle" ? undefined : movedTo(from, hit.point, to, aspect(), along);
+        const by = act === "angle" ? undefined : movedTo(from, hit.point, to, aspect(), upright ? "upright" : along);
         const change = act === "angle" ? draggedTurn(axis, dx) : by && draggedBy(by);
         if (change) props.onDrag({ Place: change });
       };
@@ -178,8 +200,13 @@ export function Visualizer3D(props: Props) {
       drag = { move, ...ends };
       return;
     }
+    const sweep = held.alt || (hit && "fixture" in hit.on) ? undefined : props.sweeps?.();
+    if (sweep) {
+      drag = { move: (to) => sweep([at, to]), drop: () => sweep(undefined), back: () => sweep(undefined) };
+      return;
+    }
     const point = pointAt(at, hit);
-    drag = { move: (_, dx, dy) => setOwn(moveEye(from, point, dx, dy, held)), drop: () => undefined, back: () => setOwn(before) };
+    drag = { move: (_, dx, dy) => eye(moveEye(from, point, dx, dy, held)), drop: () => undefined, back: () => setOwn(before) };
   };
   const press = (at: At) => {
     const hit = stage()?.hitAt(look(), at);
@@ -199,15 +226,15 @@ export function Visualizer3D(props: Props) {
         <LiveRoom
           label="3D"
           canvas={canvas}
-          ref={(room) => props.ref({ ...room, frame, from })}
+          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at) })}
           onPress={press}
           onKey={(e) => props.onKey(e)}
           onHold={hold}
           onDrag={(at, dx, dy) => drag?.move(at, dx, dy)}
           onDrop={() => drag?.drop()}
           onCancel={() => drag?.back()}
-          onSwipe={(at, dx, dy, held) => setOwn(moveEye(look(), pointAt(at), dx, dy, held))}
-          onPinch={(at, scale) => setOwn(nearer(look(), pointAt(at), scale))}
+          onSwipe={(at, dx, dy, held) => eye(moveEye(look(), pointAt(at), dx, dy, held))}
+          onPinch={(at, scale) => eye(nearer(look(), pointAt(at), scale))}
         />
       </Show>
     </Show>

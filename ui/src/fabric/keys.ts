@@ -16,9 +16,10 @@ const ENTER = "⏎";
 
 /** The box of the number field on the line of actions. */
 const DIGITS = "[data-digits]";
-const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space" };
+const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home" };
 /** The name of a pressed key, for example "⌘B" or "M". */
 const nameOf = ({ key, metaKey }: KeyboardEvent): string => `${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
+const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
@@ -32,6 +33,7 @@ const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
+ * |                    | An action of its own widgets with the key Enter runs on a thing of a list, and also with no frame               |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
  * | Space              | Go, also while a button has the frame. In a text it types a space                                              |
  * | Command A          | selects each thing of the list where he works                                                                  |
@@ -44,7 +46,8 @@ const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
  */
 export function createKeys(desk: {
   tables: Tables; layouts: Layouts; edit: Edit; hand: DeskHand;
-  actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
+  /** The actions on the line, and those of the widget that leads the layout. */
+  actions: Accessor<readonly ActionRow[]>; leading: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
   selectNone: () => void; selectAll: () => void;
   files: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   next: () => void; guarded: Guard;
@@ -67,14 +70,27 @@ export function createKeys(desk: {
   const widgetWith = (goal: Goal) => desk.layouts.now().layout.widgets.find(({ widget }) => desk.tables.widgets[widget]?.goals?.includes(goal));
   const goesTo = (goal: Goal) => desk.actions().find(({ does }) => typeof does === "object" && "goal" in does && does.goal === goal);
 
+  const ownWith = (name: string) => desk.actions().find(({ key, on }) => key === name && on === "own");
+  /** An arrow in a widget that uses the arrows itself, for example the Timeline: it has the attribute `data-own`. */
+  const ownArrow = (key: string, shift: boolean) => {
+    const at = frame.at();
+    const isThere = at ? at.closest("[data-own]") !== null : frame.isUsed(document.querySelector("[data-own]") ?? undefined);
+    return isThere ? ownWith(`${shift ? "⇧" : ""}${ARROW_SIGNS[key] ?? key}`) : undefined;
+  };
   // Each function below says whether it used the key.
   const enter = (at: HTMLElement | undefined): boolean => {
-    if (!at) return false;
+    const own = ownWith(ENTER);
+    if (own && (!at || isOption(at))) { run(own); return true; }
     const naming = goesTo("name");
-    if (isOption(at) && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
+    if (at && isOption(at) && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
     const add = desk.actions().find(({ key }) => key === ENTER);
     if (!add) return false;
     const number = numberField();
+    if (!at) {
+      // A press with the mouse leaves no frame. The key then works on the selected things, as each other key does.
+      if (!number) run(add);
+      return !number;
+    }
     if (at === number) {
       // The field gives a typed address to the hand.
       if (hand.waits()) return false;
@@ -100,7 +116,9 @@ export function createKeys(desk: {
     }
     if (!field) {
       if (edit.press("Esc")) return true;
-      if (hand.isEmpty()) desk.selectNone();
+      const own = ownWith("Esc");
+      if (own && hand.isEmpty() && desk.offOf(own) === undefined) run(own);
+      else if (hand.isEmpty()) desk.selectNone();
       else hand.end();
       return true;
     }
@@ -144,7 +162,9 @@ export function createKeys(desk: {
     if (key === OPEN_KEY) return openFile();
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
-    const [act, row] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
+    const inLead = desk.leading().find((each) => each.key === key);
+    const [act, inLine] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
+    const row = key === KEYS.Go ? inLead ?? inLine : inLine ?? (act ? undefined : inLead);
     // An action Go on the line knows the selected cue stack, so it comes first.
     if (row) run(row);
     else if (act) desk.act(act);
@@ -155,6 +175,8 @@ export function createKeys(desk: {
   const press = (key: string, shift: boolean, field: HTMLInputElement | undefined): boolean => {
     const way = ARROWS[key];
     if (way && desk.files.isOpen() && !frame.at()) return openFile();
+    const own = way && !field ? ownArrow(key, shift) : undefined;
+    if (own) { run(own); return true; }
     if (way) return !(field && shift) && frame.arrow(way);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
     if (key === "Esc") return escape(field);

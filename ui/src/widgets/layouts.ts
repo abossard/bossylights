@@ -3,7 +3,13 @@ import type { Layout } from "../fabric/grid";
 import type { DeskLayout } from "../fabric/tables";
 
 export const LAYOUTS: readonly [DeskLayout, ...DeskLayout[]] = [
+  { of: "Show", columns: 24, rows: 16, widgets: [{ key: 1, widget: "things", at: [0, 0, 4, 16] }, { key: 2, widget: "page", at: [4, 0, 12, 16] }, { key: 3, widget: "rig", at: [16, 0, 8, 4] }, { key: 4, widget: "running", at: [16, 4, 8, 6] }, { key: 5, widget: "preview", at: [16, 10, 4, 6] }, { key: 6, widget: "button", at: [20, 10, 4, 6] }] },
+  { of: "Programmer", columns: 24, rows: 16, widgets: [{ key: 1, widget: "rig", at: [0, 0, 18, 4] }, { key: 2, widget: "channels", at: [0, 4, 18, 9] }, { key: 3, widget: "selection", at: [0, 13, 18, 3] }] },
   { of: "Patch", columns: 24, rows: 16, widgets: [{ key: 2, widget: "library", at: [0, 0, 4, 16] }, { key: 1, widget: "map", at: [4, 0, 16, 16] }, { key: 3, widget: "details", at: [20, 0, 4, 16] }] },
+  { of: "I/O", columns: 24, rows: 16, widgets: [{ key: 1, widget: "inputs", at: [0, 0, 4, 16] }, { key: 2, widget: "things", at: [0, 6, 4, 10], closed: true }, { key: 3, widget: "controller", at: [4, 0, 7, 16], closed: true }, { key: 4, widget: "connections", at: [4, 0, 15, 16] }, { key: 5, widget: "ioDetails", at: [19, 0, 5, 16] }] },
+  { of: "Stage", columns: 24, rows: 16, widgets: [{ key: 2, widget: "stageFixtures", at: [0, 0, 4, 16] }, { key: 1, widget: "stage", at: [4, 0, 15, 16] }, { key: 3, widget: "stageDetails", at: [19, 0, 5, 16] }] },
+  { of: "Song", columns: 24, rows: 16, widgets: [{ key: 1, widget: "songs", at: [0, 0, 4, 16] }, { key: 2, widget: "things", at: [0, 0, 4, 16], closed: true }, { key: 3, widget: "timeline", at: [4, 0, 20, 4] }, { key: 4, widget: "phases", at: [4, 4, 5, 12] }, { key: 5, widget: "page", at: [9, 4, 9, 12] }, { key: 6, widget: "rig", at: [18, 4, 6, 5] }, { key: 7, widget: "songCues", at: [18, 9, 6, 7] }] },
+  { of: "FX", columns: 24, rows: 16, widgets: [{ key: 1, widget: "fxLibrary", at: [0, 0, 5, 16] }, { key: 2, widget: "fxPreview", at: [5, 0, 14, 9] }, { key: 3, widget: "fxDrives", at: [5, 9, 14, 2] }, { key: 4, widget: "fxLayers", at: [5, 11, 14, 5] }, { key: 5, widget: "fxSettings", at: [19, 0, 5, 16] }] },
 ];
 
 export const DOCK: Layout = {

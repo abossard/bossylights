@@ -1,0 +1,164 @@
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { PlaceAct, RoomPicture, StripAct } from "../engine-api";
+import { useFabric } from "../fabric/store";
+import { heightOf, type PanelForm } from "../fabric/today-stage";
+import { View } from "../fabric/View";
+import { Button, Fader, Field } from "../kit/index";
+import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthIn, lengthText, roomHeightFault, stripLengthFault, thingLengthFault } from "../stage-text";
+import { spacingOff } from "./stage-actions";
+import "./stage.css";
+
+type Thing = RoomPicture["things"][number];
+type Why = Promise<string | undefined>;
+
+/** The value that all of them have, or nothing. */
+const same = (values: readonly number[]) => (values.every((value) => value === values[0]) ? values[0] : undefined);
+
+interface Kind { says: (value: number) => string; reads: (text: string) => number | undefined }
+const LENGTH: Kind = { says: lengthText, reads: lengthIn };
+const ANGLE: Kind = { says: angleText, reads: angleIn };
+const PERCENT: Kind = { says: hazeText, reads: hazeIn };
+/** A number of the room as a text with its unit. With no value, the selected fixtures have more than one. */
+function Measure(props: { label: string; value: number | undefined; kind?: Kind; fault: (text: string) => string | undefined; onSet: (to: number) => Why }) {
+  const { say } = useFabric();
+  const kind = props.kind ?? LENGTH;
+  return <Field kind="text" saves="enter or leave" label={props.label} value={props.value === undefined ? "" : kind.says(props.value)} placeholder="Various" refuse={props.fault} reads={(text) => kind.says(kind.reads(text) ?? 0)} onText={(text) => props.onSet(kind.reads(text) ?? 0)} onRefused={say} />;
+}
+
+/** The place, the direction and the size of the selected fixtures. */
+function Fixtures(props: { ids: readonly number[] }) {
+  const { get, say, select, stage } = useFabric();
+  const { ids } = props;
+  const names = () => ids.map((id) => get({ kind: "Fixture", id })?.name).join(", ");
+  const here = createMemo(() => ids.flatMap((id) => (stage.isPlaced(id) ? [stage.placeOf(id)!] : [])));
+  const own = () => here().map(({ fixture }) => fixture);
+  const panels = createMemo(() => { const found = here().flatMap(({ fixture }) => stage.shapeOf(fixture) ?? []); return found.length === here().length ? found : []; });
+  const place = (act: PlaceAct, step?: number) => stage.place(own(), act, step);
+  const press = (act: PlaceAct) => void place(act).then(say);
+  /** A place as its distance from a side of the room. `from` is the coordinate of the side. */
+  const Distance = (field: { label: string; axis: "X" | "Y" | "Z"; from: () => number }) => {
+    const at = { X: 0, Y: 1, Z: 2 }[field.axis];
+    const toMm = (text: string) => (lengthIn(text) ?? 0) + field.from();
+    return <Measure label={field.label} value={same(here().map((each) => each.at[at]! - field.from()))} fault={(text) => coordinateFault(text) ?? coordinateFault(lengthText(toMm(text)))} onSet={(to) => place({ To: { axis: field.axis, mm: to + field.from() } })} />;
+  };
+  /** All moves of 1 drag of the slider are 1 step of Undo. */
+  let step = stage.newStep();
+  const Direction = (slide: { label: string; axis: "X" | "Y" | "Z" }) => {
+    const at = { X: 0, Y: 1, Z: 2 }[slide.axis];
+    const value = () => same(here().map((each) => each.turn[at]!));
+    const send = (angle: number) => place({ AngleTo: { axis: slide.axis, angle } }, step);
+    return (
+      <div class="w-turn" on:pointerdown={{ capture: true, handleEvent: () => { step = stage.newStep(); } }}>
+        <Fader across label={slide.label} most={360} value={(value() ?? 0) / 10 + 180} says="" onChange={(to) => void send(Math.round((to - 180) * 10)).then(say)} />
+        <Measure label={slide.label} value={value()} kind={ANGLE} fault={angleFault} onSet={(angle) => { step = stage.newStep(); return send(angle); }} />
+      </div>
+    );
+  };
+  const size = (of: (form: PanelForm) => number) => same(panels().map(of));
+  const shape = (act: StripAct) => stage.shape(own(), act);
+  return (
+    <>
+      <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
+      <Show when={here().length > 0} fallback={<><p>No place yet. Drag it into the room.</p><Button label="Place" onPress={() => void stage.add(ids).then(say)} /></>}>
+        <h4>Place</h4>
+        <div class="w-stage-buttons"><Button label="Hang" onPress={() => press("Hang")} /><Button label="Stand" onPress={() => press("Stand")} /></div>
+        <div class="w-fields">
+          <Distance label="From the left wall" axis="X" from={() => stage.size().sides[0]} />
+          <Distance label="Height" axis="Y" from={() => 0} />
+          <Distance label="From the back wall" axis="Z" from={() => stage.size().sides[2]} />
+        </div>
+        <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
+        <Show when={panels().length > 0}>
+          <div class="w-fields">
+            <Measure label={panels().length > 1 ? "Width, each" : "Width"} value={size(({ length }) => length)} fault={stripLengthFault} onSet={(mm) => shape({ Length: mm })} />
+            <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => stage.setHeight(own(), mm)} />
+          </div>
+        </Show>
+        <h4>Direction</h4>
+        <Direction label="Left and right" axis="Y" />
+        <Direction label="Down and up" axis="X" />
+        <Direction label="To the side" axis="Z" />
+      </Show>
+    </>
+  );
+}
+
+/** The fields of a wall or a booth. */
+function ThingFields(props: { of: Thing }) {
+  const { say, stage } = useFabric();
+  const { thing } = props.of;
+  const put = (to: Extract<Parameters<typeof stage.edit>[0], { Put: unknown }>["Put"]["to"]) => stage.edit({ Put: { thing, to } });
+  const Size = (field: { label: string; at: 0 | 1 | 2 }) => <Measure label={field.label} value={props.of.size[field.at]} fault={thingLengthFault} onSet={(mm) => put({ Size: props.of.size.map((each, at) => (at === field.at ? mm : each)) as Thing["size"] })} />;
+  const Middle = (field: { label: string; at: 0 | 1 }) => {
+    const from = () => stage.size().sides[field.at === 0 ? 0 : 2];
+    return <Measure label={field.label} value={props.of.at[field.at] - from()} fault={(text) => coordinateFault(text) ?? coordinateFault(lengthText((lengthIn(text) ?? 0) + from()))} onSet={(mm) => put({ At: props.of.at.map((each, at) => (at === field.at ? mm + from() : each)) as Thing["at"] })} />;
+  };
+  return (
+    <>
+      <div class="w-fields">
+        <Size label={`Width of ${props.of.kind} ${thing}`} at={0} /><Size label={`Height of ${props.of.kind} ${thing}`} at={1} /><Size label={`Depth of ${props.of.kind} ${thing}`} at={2} />
+        <Middle label="Middle, from the left wall" at={0} /><Middle label="Middle, from the back wall" at={1} />
+        <Measure label="Angle" value={props.of.turn} kind={ANGLE} fault={angleFault} onSet={(angle) => put({ Turn: angle })} />
+      </div>
+      <Button label={`Remove ${props.of.kind} ${thing}`} colour="danger" onPress={() => void stage.edit({ Remove: { thing } }).then(say)} />
+    </>
+  );
+}
+
+/** The size of the room, its haze, and its walls and booths. */
+function Room() {
+  const { say, stage } = useFabric();
+  const sides = () => stage.room().size.sides;
+  const things = () => stage.room().things;
+  const add = async (kind: Thing["kind"]) => {
+    const before = new Set(things().map(({ thing }) => thing));
+    const why = await stage.edit({ Add: kind });
+    say(why);
+    if (why === undefined) setAdded({ before });
+  };
+  /** The numbers from before a press on Add: the wall or booth that is not among them is the new one, and is then selected. */
+  const [added, setAdded] = createSignal<{ before: ReadonlySet<number> }>();
+  createMemo(() => {
+    const now = added();
+    const found = now && things().find(({ thing }) => !now.before.has(thing));
+    if (!found) return;
+    setAdded(undefined);
+    stage.selectThing(found.thing);
+  });
+  return (
+    <>
+      <h3>Room</h3>
+      <div class="w-fields">
+        <Measure label="Width" value={sides()[1] - sides()[0]} fault={roomHeightFault} onSet={stage.setWidth} />
+        <Measure label="Depth" value={sides()[3] - sides()[2]} fault={roomHeightFault} onSet={stage.setDepth} />
+        <Measure label="Height" value={stage.room().size.height} fault={roomHeightFault} onSet={(mm) => stage.edit({ Height: mm })} />
+        <Measure label="Haze" value={stage.room().haze} kind={PERCENT} fault={hazeFault} onSet={(percent) => stage.edit({ Haze: percent })} />
+      </div>
+      <h4>Walls and booths</h4>
+      <div class="w-stage-buttons">
+        <For each={things()}>{(each) => <Button kind="toggle" label={`${each.kind} ${each.thing}`} state={stage.thing() === each.thing ? "on" : "off"} onPress={() => stage.selectThing(stage.thing() === each.thing ? undefined : each.thing)} />}</For>
+        <Button label="Add wall" onPress={() => void add("Wall")} /><Button label="Add booth" onPress={() => void add("Booth")} />
+      </div>
+      <Show when={stage.thing()} keyed>{(number) => <Show when={things().find((each) => each.thing === number)}>{(of) => <ThingFields of={of()} />}</Show>}</Show>
+    </>
+  );
+}
+
+/** The details of the selected fixtures in the room. With none selected, or after a press on Room, those of the room. */
+export function StageDetails() {
+  const { selected } = useFabric();
+  const chosen = createMemo(() => selected("Fixture").map(({ id }) => id).join());
+  /** He looks at the room while these fixtures are selected. Another selection shows its own details again. */
+  const [roomFor, setRoomFor] = createSignal<string>();
+  const isRoom = () => chosen() === "" || roomFor() === chosen();
+  return (
+    <View name="Stage details" reading="" tools={<Show when={chosen()}><Button kind="toggle" label="Room" state={isRoom() ? "on" : "off"} onPress={() => setRoomFor(isRoom() ? undefined : chosen())} /></Show>}>
+      <div class="w-details w-place">
+        <Show when={!isRoom()} fallback={<Room />}>
+          {/* Other fixtures get new fields, so no text goes to a fixture that he did not type it for. */}
+          <Show when={chosen()} keyed>{(ids) => <Fixtures ids={ids.split(",").map(Number)} />}</Show>
+        </Show>
+      </div>
+    </View>
+  );
+}
