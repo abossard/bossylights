@@ -769,9 +769,10 @@ test("an output uses only its own DMX USB Pro: with this adapter unplugged, the 
   let own = await plugWidget(adapters, FIRST);
   const set = async (desk: string) => expect(await send(desk, { SetChannel: { channel: { universe: 1, address: 1 }, value: 200 } })).toBe("Accepted");
   const statusOf = async (desk: string) => (await query(desk)).state.outputs[OUTPUT - 1]?.status;
-  type Row = { id: number; kind: { DmxUsbPro?: { adapter: number | string } } };
-  const rowsOf = (file: string): Row[] => (JSON.parse(readFileSync(file, "utf8")) as { outputs: Row[] }).outputs;
-  const adaptersOf = (file: string) => rowsOf(file).flatMap(({ kind }) => (kind.DmxUsbPro ? [kind.DmxUsbPro.adapter] : []));
+  type Device = { DmxUsbPro?: { adapter: number | string } };
+  type Show = { things: { is: { Output?: { device: Device } } }[]; outputs?: { id: number; kind: Device; rate: string; universes: number[] }[] };
+  const read = (file: string): Show => JSON.parse(readFileSync(file, "utf8"));
+  const adaptersOf = (file: string) => read(file).things.flatMap(({ is }) => (is.Output?.device.DmxUsbPro ? [is.Output.device.DmxUsbPro.adapter] : []));
 
   expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: null } })).toBe("Accepted");
   await set(engine);
@@ -780,8 +781,9 @@ test("an output uses only its own DMX USB Pro: with this adapter unplugged, the 
   await afterFile(show, () => adaptersOf(show), "the show file has the serial number").toEqual([FIRST]);
   const [saved, old] = [testInfo.outputPath("saved.bossylights"), testInfo.outputPath("old.bossylights")];
   copyFileSync(show, saved);
-  writeFileSync(old, readFileSync(show, "utf8").replace(`"adapter":"${FIRST}"`, '"adapter":1').replace(`"adapter": "${FIRST}"`, '"adapter": 1'));
-  expect(adaptersOf(old), "the file of an older desk has the number of the adapter").toEqual([1]);
+  // An older desk has the outputs in a list of their own, with the number of the adapter.
+  const { things, ...rest } = read(show);
+  writeFileSync(old, JSON.stringify({ ...rest, things: things.filter(({ is }) => !is.Output), outputs: [{ id: OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, rate: "44", universes: [1] }] }));
 
   expect(await send(engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
   await own.unplug();

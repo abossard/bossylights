@@ -291,3 +291,30 @@ async fn a_show_has_as_many_outputs_as_the_operator_adds() {
         assert_eq!(devices.last(&at(n)), LIT, "output {}", n + 1);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_universe_goes_from_1_output_to_another_one_in_1_change() {
+    let (address, mut client, devices) = start(4).await;
+    let made = change(
+        &mut client,
+        json!([
+            put(1, json!({"device": ddp(A), "universes": [1, 2]})),
+            put(2, json!({"device": ddp(B)}))
+        ]),
+    )
+    .await;
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(B)), (LIT, DARK));
+    let to = |a: Value, b: Value| {
+        json!([
+            set(made[1], json!({"universes": b})),
+            set(made[0], json!({"universes": a}))
+        ])
+    };
+    change(&mut client, to(json!([2]), json!([1]))).await;
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(B)), (DARK, LIT));
+    change(&mut client, to(json!([1]), json!([2]))).await;
+    advance(address, 100).await;
+    assert_eq!((devices.last(A), devices.last(B)), (LIT, DARK));
+}
