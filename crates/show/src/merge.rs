@@ -287,9 +287,10 @@ pub fn light_with(
 /// as a whole.
 fn merge_values(how: How, of: [&Values; 4]) -> Values {
     let id = |row: &Row| {
-        let palette = match row.what {
-            What::Palette(id) => Some(id),
-            _ => None,
+        let palette = if let What::Palette(id) = row.what {
+            Some(id)
+        } else {
+            None
         };
         (row.on.clone(), row.what.of(), palette)
     };

@@ -258,6 +258,7 @@ fn unescaped(name: &str) -> String {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "the test ends at the first fault")]
 mod tests {
     use super::*;
     use std::net::TcpListener;
