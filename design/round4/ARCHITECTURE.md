@@ -284,6 +284,16 @@ Lines are estimates with an error of 40 %, without tests and without generated f
 - Risk: medium. The plans come from new data, and the thread gets the same plans. The file has a new version, and the app of last year refuses it (show-file/src/lib.rs:1826). So Save says it, and the old file stays beside the new one until he removes it.
 - Lines: 1,700 new, 2,300 gone, 1,250 moved.
 
+- **Changed on 30 December, after reading the code at 4df9829d** (`harness/out/b4/brief-things.md`, part 7). These lines win over the text above:
+  - The cue stack goes first, and the split of `rig::Patch` comes after Gate 1. A cue stack uses the patch only to compile, so the split helps no case of the gate.
+  - Each kind has its own counter for ids. A cue stack is `u16` in 174 lines, down to the tick, and 1 counter for all kinds uses these numbers up.
+  - The order of the cues is only in `order`, and a cue has the id of its cue stack.
+  - The settings of the show are 1 record. A phase has no record, because it is calculated from the analysis.
+  - Palettes become records in Values. Outputs, inputs and controls become records in Devices. Else each of them is written 2 times.
+  - The values in a cue keep the form of today until Values. So "a new name of a group changes exactly 1 record" is proven there.
+  - The file reserves no room in bytes any more. A show above 64 MB is not saved, and the desk says so.
+  - Gate 1, case 2 can need 6 files: the front keeps its own copy of the active cue until Values.
+
 **4. Values: what the operator meant**
 - Makes possible: choices by picture and name, "mixed", the same gobo on another type, spread and fan, FX and "No FX" in the hand, stored FX, HUE Scripts on each group and each combination of channels, a point in the room, more than 64 values in a cue, "what the cues lose".
 - Changes, in this order: (1) measure the hand as a play, and a frame with 16 and 32 places for FX, (2) `Values`, `lower` and `choices` in `rig`, (3) a control with a list of ranges, from Values to `ControlTake` and `Words`, (4) `Shows::Amount(control)` in the layers, (5) the hand as a play. A group with no fixture gets heads for the preview threads only, in a `Patch` of their own. Gone: `CueEntry`, `CueGroupEntry`, `CueValues`, the gobo as only a slot, the guess of the group (rig/patch.rs `group_entries`), each repair of a cue after a change of type, 2 sets of commands for palettes, `Attribute` and "the page of Channels" (wire/programmer.rs:17), and most of `grabs.rs` (1,276 lines) when the hand is a play for all values.

@@ -107,10 +107,15 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 2. Preview of a cue stack that moves. Brief: `harness/out/b4/brief-preview.md`, slice 2.
 3. Preview of an FX with a script. The same brief, slice 3.
 
+After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The changes to the architecture are in `ARCHITECTURE.md`, part 4, piece 3.
+
 ## Decisions taken for now (D3)
 
 | Decision | What proves it wrong |
 |---|---|
+| A running chase stays on its cue after a new order, timing, Time unit or Hold. Today it can jump | He expects that the chase starts its round again |
+| When a page goes, its cue stacks stay in the show, as in the mockup. Today they go with it | He expects that they go |
+| The first save of an old show copies the old file beside the new one. The app of today cannot read the new file | The copy is missing 1 time |
 | The old window keeps its layouts until the new layouts replace it. So nobody moves it to `Screen`, which is about 30 changed tests for a window that goes away. Then the old window, the old commands and the old words in `crates/` go together, and the reader of old shows comes | The new window must run beside the old one with the same layouts |
 | A preview that repeats in a new list goes on, and a topic with new values always gets its light 1 time | A window with many small pictures gets too many messages while he moves a value |
 | When a script does not answer, a second preview of the same script file shows "no answer" too, and starts no more threads | 1 slow setting of a script stops good previews of the same script in real work |
