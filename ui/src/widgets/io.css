@@ -46,10 +46,10 @@
 
 .w-found { min-width: 0; display: grid; gap: var(--gap); padding-top: var(--sp-2); border-top: var(--rule) solid var(--line); }
 .w-found > header { min-height: var(--tool); display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
-.w-found h4 { flex: 1; margin: 0; color: var(--mute); font: 800 var(--display-sm) / 1.1 var(--font-display); }
+.w-found h4 { flex: 1 0 auto; margin: 0; color: var(--mute); font: 800 var(--display-sm) / 1.1 var(--font-display); }
 .w-found .k-btn { min-height: var(--tool); padding: 0 var(--pad); }
-.w-found > div { display: flex; align-items: center; gap: var(--sp-2); padding: var(--gap) var(--sp-2); border: var(--rule) dashed var(--line); }
-.w-found label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--pad); cursor: pointer; }
+.w-found > div { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: var(--sp-2); padding: var(--gap) var(--sp-2); border: var(--rule) dashed var(--line); }
+.w-found label { flex: 1 1 10rem; min-width: 0; display: flex; align-items: center; gap: var(--pad); cursor: pointer; }
 .w-found input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--paper); }
 .w-found label > span { min-width: 0; display: grid; }
 .w-found label b { font: 800 var(--display-sm) / 1.1 var(--font-display); }
