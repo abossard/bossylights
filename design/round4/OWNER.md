@@ -280,3 +280,7 @@ The lead proposed: he drags a cue stack from the Library onto a cue, and the cue
 > yes, important is that it's clear whats in the cue and it's easy to edit it. First we have to NAIL the UX for that in the Calude artifact. So try out 4-5 versions and we have to strike a blaance etween precision and clairy. Think about fluid keyboard controls as well.
 
 - First 5 versions in the mockup, which he can try in the Claude artifact. The real desk gets the contents of a cue and the cues inside a cue only after he selects a version.
+
+His words after that: "and can we have the cue stack have a parameter to set if it autodavnaces, or manual and which order e.g. once, or if it's at the end the first comes again, or reverse e.g. if it's at the end tit setps back or random order. Can you plan that together, as new cue featrures."
+
+- The settings Advance and Order exist in Button settings (Loop, Once, Ping-pong, Random), but Order works only when all cues go on by themselves. They are planned together with the contents of a cue: visible at the cue stack, and Order also works with Go.
