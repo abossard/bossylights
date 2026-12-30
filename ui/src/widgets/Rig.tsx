@@ -18,6 +18,8 @@ export function Rig() {
   const { preview, stack } = part(createCues);
   const previewed = createMemo(() => { const [cue, of] = [preview(), stack()]; return cue && of && isOpen("cues") && !isOpen("preview") ? { name: `Preview of ${of.name}, cue ${cue.number}`, light: { Cue: { stack: of.id, cue: cue.number } } } : undefined; });
   const cueLights = useLightOf(() => previewed()?.light);
+  /** A memo, because the picture reads it in each frame: a ternary at the property would make a new computation at each read. */
+  const shown = createMemo(() => (previewed() ? cueLights() : lights()));
   let list: HTMLDivElement | undefined;
   const refOf = (id: number) => ({ kind: "Fixture" as const, id });
   const row = () => all("Fixture").map(({ id }) => refOf(id));
@@ -66,7 +68,7 @@ export function Rig() {
   return (
     <View name="Rig" reading={live().blackout ? "Blackout" : arranges() ? "Drag a fixture to its place on the stage" : ""} tools={<><Show when={previewed()}>{(now) => <span class="c-previewed">{now().name}</span>}</Show><Button local label="Arrange fixtures" filled={arranges()} onPress={() => setArranges(!arranges())} /></>}>
       <div class="w-rig">
-      <RigPicture label="Picture of the rig" bodies={bodies()} lights={previewed() ? cueLights() : lights()} drew={drew} stands={arranges() ? stage.standsNow() : stage.stands()}>
+      <RigPicture label="Picture of the rig" bodies={bodies()} lights={shown()} drew={drew} stands={arranges() ? stage.standsNow() : stage.stands()}>
         {(placeOf, toStand) => { standAt = toStand; const names = namesOf(placeOf); return (
           <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
             <For each={all("Fixture")}>
