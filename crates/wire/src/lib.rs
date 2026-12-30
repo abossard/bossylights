@@ -130,10 +130,10 @@ pub use programmer::{
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
-    BarStems, CoveredStack, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
-    OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData,
-    SongDetail, SongEvent, SongLight, SongOfLight, SongParts, SongPhases, SongSource, SongStack,
-    SongStrip, SourceGrid, Waveform,
+    BarStems, CoveredStack, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections,
+    NamedTake, OpenSong, OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song,
+    SongCues, SongData, SongDetail, SongEvent, SongLight, SongOfLight, SongParts, SongPhases,
+    SongSource, SongStack, SongStrip, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, Watched};
