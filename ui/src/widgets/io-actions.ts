@@ -13,6 +13,8 @@ export function mapControls(desk: Fabric) {
   desk.io.choose({ is: "input", id: "controller" });
   if (open) desk.say("Drag a cue stack from the Library to a pad, a button or a fader");
 }
+/** A control of the controller is selected, so Remove works on its mapping and not on the controller. */
+const hasControl = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "controller" && io.controls().some(({ name }) => name === io.control());
 const hasMapping = ({ io }: Fabric) => io.input()?.id === "controller" && io.mappings().some(({ control, shift }) => control === io.control() && shift === io.shift());
 
 const hasController = ({ io }: Pick<Fabric, "io">) => io.input()?.id === "controller";
@@ -37,12 +39,13 @@ export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Add network output", key: "N", on: "own", wide: 1.6, does: (desk) => { desk.setOpen("ioDetails", true); desk.io.choose({ is: "new" }); }, off: () => undefined },
   { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a MIDI controller") },
   {
-    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasMapping(desk) ? "Remove mapping" : hasController(desk) ? "Remove controller" : "Remove output"),
-    does: (desk) => { const { io } = desk; if (hasMapping(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
+    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasControl(desk) ? "Remove mapping" : hasController(desk) ? "Remove controller" : "Remove output"),
+    does: (desk) => { const { io } = desk; if (hasControl(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
     off: (desk) => {
-      if (hasMapping(desk) || hasController(desk)) return undefined;
+      if (hasControl(desk)) return hasMapping(desk) ? undefined : "This control has no mapping";
+      if (hasController(desk)) return undefined;
       const output = desk.io.output();
-      if (!output) return "Select an output, a MIDI controller or a control with a mapping";
+      if (!output) return "Select an output, a MIDI controller or a control";
       return output.plugged ? "A DMX USB Pro stays in the list while it is connected" : undefined;
     },
   },

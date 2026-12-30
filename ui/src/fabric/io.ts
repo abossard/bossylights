@@ -98,7 +98,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     choose,
     chooseUniverse,
     offer, addControllers, portKey,
-    chooseController: (id: number) => { now.showController(id); choose({ is: "input", id: "controller" }); },
+    chooseController: (id: number) => { now.showController(id); setControl(undefined); choose({ is: "input", id: "controller" }); },
     setController: (to: { name?: string; port?: ControllerNow["port"]; page?: number | null }) => void hear(now.setController(to)),
     setProfile: (profile: string, own: string | null = null) => { setControl(undefined); return hear(now.setProfile(profile, own)); },
     setTest: (to: { functions_off?: boolean; leds?: boolean }) => void hear(now.setTest(to)),

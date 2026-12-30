@@ -10,9 +10,9 @@ export function Inputs() {
   type Row = ReturnType<typeof io.inputs>[number];
   const isChosen = ({ id, controller }: Row) => { const now = io.input(); return now?.id === id && now.controller === controller; };
   const select = (row: Row) => {
-    if (isChosen(row)) return;
-    if (row.controller === undefined) io.choose({ is: "input", id: row.id });
-    else io.chooseController(row.controller);
+    // A press on the controller itself also ends the selection of its control.
+    if (row.controller !== undefined) io.chooseController(row.controller);
+    else if (!isChosen(row)) io.choose({ is: "input", id: row.id });
   };
   const found = createMemo(() => io.foundControllers().map((each): FoundDevice => ({ key: io.portKey(each), name: each.name, about: `${each.profile === "Generic MIDI" ? "No profile fits" : "MIDI"} · ${each.port?.name}`, says: each.name })));
   return (
