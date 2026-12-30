@@ -50,9 +50,12 @@ impl Setting {
         if let Some(file) = &self.file {
             match &chosen {
                 Some(folder) => fs::write(file, folder.as_os_str().as_encoded_bytes())?,
-                None => fs::remove_file(file).or_else(|error| match error.kind() {
-                    ErrorKind::NotFound => Ok(()),
-                    _ => Err(error),
+                None => fs::remove_file(file).or_else(|error| {
+                    if error.kind() == ErrorKind::NotFound {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    }
                 })?,
             }
         }
