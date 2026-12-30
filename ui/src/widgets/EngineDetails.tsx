@@ -37,13 +37,15 @@ export function PressWay() {
     <Show when={last()} fallback={<p class="e-line">No press yet. The next press shows here with the time of each step to the light.</p>}>
       {(now) => (
         <div class="e-way" role="group" aria-label="Last press">
-          <p>{now().target} by {now().sender}<b>{now().total === null ? "not yet at each output" : timeText(now().total!)}</b></p>
+          <p>{now().target} by {now().sender}<b>{now().took}</b></p>
           <ol><Index each={now().stages}>{(time, at) => <li style={{ "flex-grow": Math.max(time(), 0.01) }} data-step={at}><span>{STAGES[at]}</span><b>{timeText(time())}</b></li>}</Index></ol>
         </div>
       )}
     </Show>
   );
 }
+
+const frames = (count: number | undefined) => (count === undefined ? "Not known" : `${count} ${count === 1 ? "frame" : "frames"}`);
 
 /** All numbers of 1 part of the Engine map: what is wrong, what the engine measures there, and its load. */
 export function PartDetails() {
@@ -53,13 +55,14 @@ export function PartDetails() {
   const at = engine.part;
   const wrong = () => engine.at(at());
   const members = createMemo(() => new Map(engine.members(at()).map((one) => [`${one.kind} ${one.number}`, one])));
+  const scripts = () => engine.scripts().filter(({ preview }) => at() === (preview ? "preview" : "light"));
   const isDevices = () => at() === "devices";
   const outputs = () => io.outputs().filter(({ universes }) => universes.length > 0);
   return (
     <div class="e-details" data-part={at()}>
       <h3 data-lamp={engine.stateOf(at()).lamp}>{ABOUT[at()].name}<Show when={wrong().length === 0}><small>{engine.stateOf(at()).words}</small></Show></h3>
       <p>{ABOUT[at()].does}</p>
-      <Show when={wrong().length > 0}><Faults of={wrong()} /></Show>
+      <Show when={wrong().length > 0}><Faults of={wrong()} here /></Show>
       <Show when={engine.curve()}>{(curve) => <Curve {...curve()} />}</Show>
       <Show when={members().size > 0}>
         <ul class="e-members" aria-label="Its parts">
@@ -74,14 +77,20 @@ export function PartDetails() {
       </Show>
       <Show when={isDevices()}>
         <table class="f-table" aria-label="Outputs">
-          <thead><tr><th>Output</th><th>Frames in 1 second</th></tr></thead>
-          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">No output is in use</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{output().rate ?? output().state}</td></tr>}</Index></tbody>
+          <thead><tr><th>Output</th><th>Sent in the last second</th></tr></thead>
+          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">No output is in use</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{frames(engine.framesOf(output().number))}<small>set to {output().rate ?? "no rate"}</small></td></tr>}</Index></tbody>
         </table>
       </Show>
       <Show when={at() === "desk" || at() === "output"}><h4>Last press</h4><PressWay /></Show>
       <Show when={at() === "show" ? engine.counts() : undefined}>{(counts) => <dl><div><dt>Fixtures</dt><dd>{counts().fixtures}</dd></div><div><dt>Groups</dt><dd>{counts().groups}</dd></div><div><dt>Cue stacks</dt><dd>{counts().stacks}</dd></div><div><dt>Pages</dt><dd>{counts().pages}</dd></div><div><dt>Show file</dt><dd>{engine.stored()}</dd></div></dl>}</Show>
       <Show when={at() === "widgets"}><dl><div><dt>In view</dt><dd>{inView().join(", ")}</dd></div></dl></Show>
       <Show when={at() === "values"}><dl><div><dt>Universes</dt><dd>{live().universes}</dd></div></dl></Show>
+      <Show when={scripts().length > 0}>
+        <table class="f-table" aria-label="Scripts">
+          <thead><tr><th>Script</th><th>Missed frames in 1 second</th></tr></thead>
+          <tbody><Index each={scripts()}>{(script) => <tr><td>{script().name}</td><td>{script().answers ? script().missed : "no answer"}</td></tr>}</Index></tbody>
+        </table>
+      </Show>
       <Show when={engine.workAt(at()).length > 0}>
         <table class="f-table" aria-label="Load">
           <thead><tr><th>Load</th><th>Usual</th><th>Longest</th></tr></thead>

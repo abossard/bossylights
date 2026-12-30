@@ -20,6 +20,8 @@ export interface Fault {
   button: string;
   press: () => void;
   repairs?: true;
+  /** Its place is the Engine map, so Engine details needs no button for it. */
+  inMap?: true;
 }
 /** What a part of the map says: its main number with the unit, and a second line. */
 export interface Says { main: string; unit: string; more: string }
@@ -27,6 +29,8 @@ export interface Says { main: string; unit: string; more: string }
 export interface Story { key: string; at: number; text: string; took: string; place: MapPart; lamp?: Lamp }
 
 const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller", virtualdj: "virtualdj", audio: "audio" };
+/** A script that misses more frames than this in 1 second is too slow: the eye sees it. */
+const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
 const lampOf = ({ reaches }: Incident): Lamp => (reaches === "light" ? "danger" : "warn");
@@ -54,7 +58,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (!one) return `Output ${output}`;
     return one.network && io.outputs().filter(({ name }) => name === one.name).length > 1 ? `${one.name} ${shortAddress(one.network.address)}` : one.name;
   };
-  const now = createEngineNow(engine, () => (isLooked() ? curved() : undefined), isLooked, outputNamed);
+  const now = createEngineNow(engine, () => (isLooked() ? curved() : undefined), outputNamed);
   const { nameOf } = now;
 
   /** Shows a part in the Engine map and in Engine details. */
@@ -80,7 +84,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (universes.length === 0 || sent.size === 0) return [];
     const names = [...new Set([...without.values()].flat())];
     const words = universesText(universes);
-    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: `Show ${words}`, press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
+    return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: universes.length === 1 ? "Show it" : "Show them", press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
   });
   const inputFaults = createMemo(() => now.needs().flatMap(({ part, connected }): Fault[] => {
     const id = INPUTS[part.kind];
@@ -95,6 +99,14 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. The light goes on.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
     ];
   });
+  /** A script that does not answer, that has an error, or that is too slow. */
+  const scriptFaults = createMemo(() => [...new Map(now.scripts().flatMap(({ file, name, preview, stack, missed, answers, fault }): Fault[] => {
+    if (answers && fault === undefined && missed <= FEW_MISSED) return [];
+    const at = preview ? "preview" : "light";
+    const where = preview ? "Only a preview shows it, and the light of the stage goes on." : `${stack === null ? "The FX" : `The FX of ${nameOf({ kind: "cuestack", number: stack })}`} ${answers && fault === undefined ? "does not move smoothly" : "does not move"}.`;
+    const [says, why] = !answers ? ["does not answer", "It gave no picture for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
+    return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
+  }).map((fault) => [fault.key, fault])).values()]);
   /** An incident that no other fault of the list names. */
   const others = createMemo(() => {
     const outputs = new Set(outputFaults().map(({ output }) => output));
@@ -103,14 +115,14 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const [cause] = incident.cause;
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
-      const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it in the Engine map", press: () => { desk.goTo("engine"); show(at, cause); } };
+      const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it", press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
       return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: titleOf(incident, nameOf), why: reachOf(incident, nameOf), ...place } satisfies Fault };
     });
   });
   /** All that is wrong with the light or with the show, the worst first. */
   const faults = createMemo((): Fault[] => {
     if (!now.ready()) return [];
-    const all: Fault[] = [...outputFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
+    const all: Fault[] = [...outputFaults(), ...scriptFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** What is not as usual and reaches neither a light nor the show. Only the Engine map and Engine details show it. */
@@ -140,21 +152,23 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const workAt = (place: MapPart) => now.load().work.filter((each) => each.at === place);
   const readingsAt = (place: MapPart) => now.load().readings.filter((each) => each.at === place);
   const sender = ({ from }: Press) => (from === null ? "the desk" : from.kind === "window" ? "the window" : nameOf(from));
-  const target = ({ play }: Press) => (play ? nameOf(play) : "Another command");
+  const target = ({ act, play }: Press) => (play?.kind === "cuestack" || play?.kind === "song" ? `${act}: ${nameOf(play)}` : act);
+  /** The time of a press to the light, or the outputs that have no frame with it yet. */
+  const tookText = (press: Press) => { const { total } = wayOf(press, now.parts()); return total === null ? `waits for ${press.waits.map(nameOf).join(", ") || "an output"}` : timeText(total); };
   /** The last press with the time of each step to the light. */
   const last = createMemo(() => {
     const [press] = now.presses();
-    return press && { press, target: target(press), sender: sender(press), ...wayOf(press, now.parts()) };
+    return press && { press, target: target(press), sender: sender(press), took: tookText(press), ...wayOf(press, now.parts()) };
   });
   const says = (place: MapPart): Says => {
     switch (place) {
       case "widgets": return { main: String(desk.inView().length), unit: "in view", more: "" };
       case "fabric": return { ...split(valueOf("window"), "to draw"), more: "" };
       case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
-      case "desk": { const press = last(); return { ...split(valueOf("press"), "wait"), more: press ? `${press.target} by ${press.sender}` : "No press yet" }; }
+      case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} by ${press.sender}` : "No press yet" }; }
       case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
       case "values": { const held = members(place).reduce((sum, { controls }) => sum + controls.length, 0); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
-      case "preview": { const [round] = workAt(place); return { main: readingsAt(place)[0]?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
+      case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
         const runs = members(place).filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song"));
         const [slowest] = [...runs].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
@@ -175,8 +189,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       ];
     });
     const presses = now.presses().map((press): Story => {
-      const { total } = wayOf(press, now.parts());
-      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} by ${sender(press)}`, took: total === null ? "not yet at each output" : timeText(total), place: "desk" };
+      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} by ${sender(press)}`, took: tookText(press), place: "desk" };
     });
     return [...rows, ...presses].sort((a, b) => b.at - a.at);
   });

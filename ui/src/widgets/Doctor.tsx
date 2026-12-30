@@ -4,8 +4,8 @@ import { useFabric, useInside } from "../fabric/store";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
 
-/** Each fault with its reason and 1 button, which shows the place or repairs it. */
-export function Faults(props: { of: readonly Fault[]; onPress?: () => void }) {
+/** Each fault with its reason and 1 button, which shows the place or repairs it. `here`: Engine details shows it, so a fault of the map needs no button. */
+export function Faults(props: { of: readonly Fault[]; here?: boolean; onPress?: () => void }) {
   return (
     <ul class="e-faults">
       <For each={props.of.map(({ key }) => key)}>
@@ -17,7 +17,7 @@ export function Faults(props: { of: readonly Fault[]; onPress?: () => void }) {
                 <li data-lamp={now().lamp}>
                   <b>{now().name}</b>
                   <p>{now().why}</p>
-                  <Button label={now().button} onPress={() => { const { press } = now(); props.onPress?.(); press(); }} />
+                  <Show when={!(props.here && now().inMap)}><Button label={now().button} onPress={() => { const { press } = now(); props.onPress?.(); press(); }} /></Show>
                 </li>
               )}
             </Show>

@@ -32,6 +32,7 @@ mod incident;
 mod part;
 mod press;
 mod rules;
+mod second;
 mod shown;
 mod trace;
 
@@ -51,6 +52,7 @@ use engine_core::record::{Condition, Group, Measure, Need, Part, PartKind, Recor
 use incident::{Incidents, Named};
 use part::{PartState, milliseconds as in_ms};
 use press::{Presses, Taken, Waiting};
+use second::InSecond;
 use serde::{Deserialize, Serialize};
 use shown::Watched;
 
@@ -119,12 +121,27 @@ pub struct Answer {
     pub lines: Option<Vec<Line>>,
     /// The cue stacks that do not show.
     pub hidden: usize,
+    /// The frames that the device of each output took in the last second before `as_of`.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub sent: Vec<FramesSent>,
+    /// The commands of the operator in the last second before `as_of`: the presses, the moves of a
+    /// fader and the edits that the engine plays.
+    pub commands: u32,
     /// The last presses, the newest first.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub presses: Vec<Press>,
     /// The values of the picked part.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub readings: Vec<Readings>,
+}
+
+/// What an output sent in 1 second, and not the rate that is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FramesSent {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub part: Part,
+    pub frames: u32,
 }
 
 /// What the projection did since the last question.
@@ -245,6 +262,10 @@ pub struct Projection {
     incidents: Incidents,
     read: Read,
     presses: Presses,
+    /// The frames that the device of each output took.
+    sent: BTreeMap<Part, InSecond>,
+    /// The presses.
+    pressed: InSecond,
     watched: Option<Watched>,
     /// The lines of the picture, and the `as_of` of the answer that first had them.
     lines: (Arc<Vec<Line>>, u64),
@@ -266,6 +287,8 @@ impl Projection {
             incidents: Incidents::default(),
             read: Read::default(),
             presses: Presses::default(),
+            sent: BTreeMap::new(),
+            pressed: InSecond::default(),
             watched: None,
             lines: (Arc::default(), 0),
             revised: 0,
@@ -441,6 +464,13 @@ impl Projection {
             parts: picture.parts,
             lines: (since <= self.lines.1).then(|| self.lines.0.to_vec()),
             hidden: picture.hidden,
+            sent: (self.sent.iter())
+                .map(|(&part, frames)| FramesSent {
+                    part,
+                    frames: frames.before(now),
+                })
+                .collect(),
+            commands: self.pressed.before(now),
             presses: self.presses.told(|output| {
                 let state = self.parts.get(&output);
                 state.is_none_or(|state| state.condition() == Condition::Absent)
@@ -481,8 +511,9 @@ impl Projection {
                 part.put(Measure::Time, time(late));
                 part.put(Measure::Missed, missed.max(dropped) as f64);
                 if outcome == Outcome::Accepted {
-                    self.presses
-                        .sent(Part::output(output), record.cause, record.at);
+                    let part = Part::output(output);
+                    self.sent.entry(part).or_default().count(record.at);
+                    self.presses.sent(part, record.cause, record.at);
                 }
             }
             What::Took { part, ns } => self.part(part).put(Measure::Time, time(ns)),
@@ -508,13 +539,16 @@ impl Projection {
                 let press = Waiting {
                     number: record.cause,
                     at: record.at,
+                    act,
                     from: from.map(Part::only),
                     play,
                     read,
                     frame,
                     outputs: Taken::new(outputs),
                 };
-                self.presses.add(press, act);
+                if self.presses.add(press) {
+                    self.pressed.count(record.at);
+                }
             }
             What::Detected { .. }
             | What::Heard { .. }

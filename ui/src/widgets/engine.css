@@ -121,5 +121,5 @@
 .e-details dd { min-width: 0; margin: 0; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
 .e-details .f-table td { height: auto; padding: var(--sp-1) var(--gap); font-size: var(--text-sm); white-space: normal; }
 .e-details .f-table :is(th, td):not(:first-child) { width: 3.75rem; text-align: right; white-space: nowrap; }
-.e-details .f-table[aria-label="Outputs"] :is(th, td):not(:first-child) { width: 9rem; white-space: normal; }
+.e-details .f-table:is([aria-label="Outputs"], [aria-label="Scripts"]) :is(th, td):not(:first-child) { width: 9rem; white-space: normal; }
 .e-details td > small { display: block; color: var(--mute); font-size: var(--text-xs); }

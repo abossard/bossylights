@@ -18,6 +18,8 @@ pub struct Press {
     /// When it arrived at the engine.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub at: u64,
+    /// What it does, for example Blackout: a term of the glossary.
+    pub act: &'static str,
     /// The input that gave it. `None` for a press that the engine gives itself.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub from: Option<Part>,
@@ -54,6 +56,7 @@ pub(crate) struct Waiting {
     /// The presses of the engine up to this one.
     pub number: u32,
     pub at: u64,
+    pub act: Act,
     pub from: Option<Part>,
     pub play: Option<Part>,
     pub read: u32,
@@ -104,13 +107,15 @@ pub(crate) struct Presses {
 }
 
 impl Presses {
-    /// An engine frame has the newest press, which does `act`. A held press, such as the long press
+    /// An engine frame has the newest press. Gives whether it is one of a hand. A held press, such as the long press
     /// of a start, and a press at the time of the one before it are of the same hand.
-    pub(crate) fn add(&mut self, press: Waiting, act: Act) {
+    pub(crate) fn add(&mut self, press: Waiting) -> bool {
         let same = self.hands.last().is_some_and(|hand| hand.at == press.at);
-        if act != Act::HeldPress && !same {
+        let is_of_hand = press.act != Act::HeldPress && !same;
+        if is_of_hand {
             push(&mut self.hands, press, HANDS);
         }
+        is_of_hand
     }
 
     /// What the last press changes.
@@ -153,6 +158,7 @@ impl Presses {
                 let last = press.outputs.took.last().filter(|_| waits.is_empty());
                 Press {
                     at: press.at / 1_000_000,
+                    act: press.act.word(),
                     from: press.from,
                     play: press.play,
                     read: in_ms(press.read.into()),

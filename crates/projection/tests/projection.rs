@@ -4,7 +4,7 @@
 
 #![deny(warnings)]
 
-use engine_core::record::{Part, PartKind, Record, What};
+use engine_core::record::{Act, Part, PartKind, Record, What};
 use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, UniverseSet};
 use projection::check::{
     Checks, Entry, Event, Expects, Fact, Judged, Now, Outcome as Ended, Results, Run, Seen,
@@ -222,6 +222,61 @@ fn a_wrong_line_names_its_number_and_its_reason_and_the_other_lines_count() {
     let expected: Vec<_> = (3..).zip(wrong.iter().map(|(_, why)| *why)).collect();
     assert_eq!(errors, expected);
     assert_eq!(told(&answer).len(), 1, "the right rule counts");
+}
+
+/// A press names what it does. The held press that comes with a start is no command of its own.
+#[test]
+fn an_answer_names_each_press_and_counts_the_commands_of_the_last_second() {
+    let mut records = wakes(vec![0; 15 * READING]);
+    let press = |act, at| Record {
+        at,
+        cause: 1,
+        what: What::Press {
+            act,
+            read: 0,
+            from: Some(PartKind::Window),
+            play: None,
+        },
+    };
+    let presses = [
+        press(Act::GrandMaster, 100_000_001),
+        press(Act::Start, 900_000_001),
+        press(Act::HeldPress, 900_000_001),
+        press(Act::Blackout, 1_000_000_001),
+    ];
+    records.extend(presses);
+    records.sort_by_key(|record| record.at);
+    let mut one = projection(Rules::parse(VIEW));
+    one.add(&records);
+    let answer = ask(&mut one);
+    let acts: Vec<_> = answer.presses.iter().map(|press| press.act).collect();
+    assert_eq!(acts, ["Blackout", "Start", "Grand Master"]);
+    assert_eq!(answer.commands, 2);
+}
+
+/// An output that fails sends nothing, whatever its rate is, and a frame counts for 1 second.
+#[test]
+fn an_answer_has_the_frames_that_each_output_sent_in_the_last_second() {
+    let mut records = wakes(vec![0; 25 * READING]);
+    for record in &mut records {
+        if let What::Sent {
+            output, outcome, ..
+        } = &mut record.what
+            && *output == OutputNumber::try_from(2).unwrap()
+            && record.at >= 2_000_000_000
+        {
+            *outcome = Outcome::Failed;
+        }
+    }
+    let mut one = projection(Rules::parse(VIEW));
+    let (before, after) = records.split_at(3 * 15 * READING + 3);
+    let mut frames = |records: &[Record]| {
+        one.add(records);
+        let sent = ask(&mut one).sent;
+        sent.iter().map(|sent| sent.frames).collect::<Vec<_>>()
+    };
+    assert_eq!(frames(before), [50, 50]);
+    assert_eq!(frames(after), [50, 30]);
 }
 
 /// BEAT-SOUND-DELAY: the engine hears a beat at 40 ms in the wake at 100 ms, and an FX steps on the

@@ -96,8 +96,8 @@ export function EngineMap() {
                   <b>{ABOUT[at].name}</b>
                   <Show when={at === "devices" && outputs().length > 0} fallback={<strong>{says().main}<small>{says().unit}</small></strong>}>
                     <span class="e-outputs">
-                      <For each={outputs().slice(0, MOST_OUTPUTS)}>{(output) => <i data-lamp={output.lamp}><span>{output.name}</span><strong>{output.rate ?? "–"}</strong></i>}</For>
-                      <small>{outputs().length > MOST_OUTPUTS ? `${outputs().length - MOST_OUTPUTS} more` : "frames in 1 second"}</small>
+                      <For each={outputs().slice(0, MOST_OUTPUTS)}>{(output) => <i data-lamp={output.lamp}><span>{output.name}</span><strong>{engine.framesOf(output.number) ?? "–"}</strong></i>}</For>
+                      <small>{outputs().length > MOST_OUTPUTS ? `${outputs().length - MOST_OUTPUTS} more` : "frames in the last second"}</small>
                     </span>
                   </Show>
                   <span class="e-more">{isWrong() ? state().words : says().more}</span>

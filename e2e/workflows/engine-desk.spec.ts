@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
+import { createSocket } from "node:dgram";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { request, send } from "../api";
 import { actionOf, openDesk, widgetOf } from "../desk";
 import { plugAgain, test, USB_GONE } from "../devices";
-import { expect } from "../engine";
+import { expect, test as real } from "../engine";
 import { settled } from "../settled";
 
 // The layout Engine and Doctor in the new window. The operator unplugs the DMX USB Pro of the garage rig: the Engine map, Doctor and the dock show the same fault in the same colour, and 1 press goes to the output.
@@ -32,7 +34,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await doctorOf(page).getByRole("button", { name: "End Blackout", exact: true }).click();
   await clock.advance(SPAN_MS);
   await expect(map.getByRole("group", { name: "Last press" }).getByRole("listitem")).toHaveText([/^Read.*s$/, /^Wait for the next frame.*s$/, /^Engine frame.*s$/, /^Wait for the output.*s$/, /^DMX cable.*s$/]);
-  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("by the window");
+  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("Blackout by the window");
 
   // Each summary of the load that the engine has for the outputs shows in the details.
   const details = widgetOf(page, "Engine details");
@@ -61,4 +63,63 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await expect(partOf(page, "Devices")).toHaveAttribute("data-lamp", "ok");
   await expect(widgetOf(page, "Session log")).toContainText("Solved: DMX USB Pro: not connected");
   await expect(actionOf(page, "Show the fault")).toHaveAttribute("aria-disabled", "true");
+});
+
+/** A device of the test that counts for itself: the time of each whole frame, which has the flag Push. */
+async function openCounter() {
+  const socket = createSocket({ type: "udp4", recvBufferSize: 4 << 20 });
+  const times: number[] = [];
+  socket.on("message", (packet) => { if (packet[0]! & 1) times.push(performance.now()); });
+  await new Promise<void>((bound) => socket.bind(0, "127.0.0.1", bound));
+  return { address: `127.0.0.1:${socket.address().port}`, inLastSecond: () => { const now = performance.now(); return times.filter((time) => now - time <= 1000).length; }, close: () => socket.close() };
+}
+/** A script that does much work for each picture, so it misses frames and still draws. */
+const SLOW = `(function () {
+  var algo = { apiVersion: 3, name: "Too much work", usesAudio: false, acceptColors: 1, properties: [] };
+  algo.rgbMapStepCount = function () { return 1; };
+  algo.rgbMapSetColors = function () {};
+  algo.rgbMap = function (width, height) {
+    var cells = new Float32Array(width * height * 3);
+    for (var at = 0; at < 400000; at++) cells[at % cells.length] = Math.abs(Math.sin(at));
+    return cells;
+  };
+  return algo;
+})();`;
+/** LED Matrix line 1 of the garage rig, in universe 2. */
+const LINE = 6;
+const COUNTED = 1;
+const NOTHING_THERE = 2;
+
+real.describe("with the clock of the computer", () => {
+  real.use({ clockMode: "real", ownFxScripts: async ({}, use, testInfo) => { const folder = testInfo.outputPath("scripts"); mkdirSync(folder, { recursive: true }); writeFileSync(`${folder}/much.js`, SLOW); await use(folder); } });
+
+  real("Engine: the frames of each output are those that its device counts, and a script that is too slow has its name in the Engine map and in Doctor", { tag: ["@ENGINE-VIEW"] }, async ({ page, engine: ENGINE }) => {
+    const counter = await openCounter();
+    const output = (number: number, address: string, universe: number) => send(ENGINE, { SetOutput: { output: number, kind: { Ddp: { address, color: "Rgbw" } }, universes: [universe], rate: "30" } });
+    expect(await output(COUNTED, counter.address, 2)).toBe("Accepted");
+    expect(await send(ENGINE, { SetOutput: { output: NOTHING_THERE, kind: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: "44" } })).toBe("Accepted");
+    expect(await send(ENGINE, { SetGroup: { name: "Line", members: [{ Fixture: { fixture: LINE } }] } })).toBe("Accepted");
+
+    // A cue stack with the script plays, and a second window shows its preview.
+    await openDesk(page, ENGINE, "FX");
+    const library = widgetOf(page, "FX library");
+    await library.getByRole("searchbox", { name: "Search" }).fill("too much");
+    await library.getByRole("button", { name: "Too much work", exact: true }).click();
+    await actionOf(page, "On stage").click();
+    await expect(actionOf(page, "On stage")).toHaveAttribute("aria-pressed", "true");
+    const map = await page.context().newPage();
+    await openDesk(map, ENGINE, "Engine");
+
+    await partOf(map, "Devices").click();
+    const row = (name: string) => widgetOf(map, "Engine details").getByRole("table", { name: "Outputs" }).getByRole("row").filter({ hasText: name });
+    /** The count of the page less the count of the device, for the same second. The engine counts in steps of 0.1 s, and the page asks each 0.5 s. */
+    const difference = async () => Math.abs(Number(/(\d+) frame/.exec(await row("LED controller").innerText())?.[1] ?? NaN) - counter.inLastSecond());
+    await expect.poll(counter.inLastSecond).toBeGreaterThan(20);
+    await expect.poll(difference).toBeLessThanOrEqual(3);
+    await expect(row("DMX USB Pro"), "an output with no device sends nothing, whatever its rate is").toContainText("0 frames");
+    await expect(partOf(map, "Light calculation")).toHaveAttribute("aria-label", "Light calculation: Too much work is too slow");
+    await rigOf(map).click();
+    await expect(doctorOf(map).getByRole("listitem").filter({ hasText: "Too much work is too slow" })).toContainText("missed");
+    counter.close();
+  });
 });
