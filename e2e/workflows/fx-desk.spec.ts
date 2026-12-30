@@ -52,13 +52,13 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   });
   await frame();
   await afterEngine(brightest, "the preview shows the light of the FX").toBeGreaterThan(150);
-  await afterEngine(lit, "the output is dark before On stage").toEqual({});
+  await afterEngine(lit, "the output is dark before Play live").toEqual({});
 
   await settings.getByRole("button", { name: "Colour 1", exact: true }).click();
   await expect(settings.getByRole("button", { name: "Warm white", exact: true }).first(), "the basic colours are there with no palette").toBeVisible();
   await settings.getByLabel("Another colour", { exact: true }).first().fill("#00ff00");
-  const onStage = actionOf(page, "On stage");
-  await onStage.click();
+  const onStage = actionOf(page, "Stop");
+  await actionOf(page, "Play live").click();
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
@@ -76,8 +76,8 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await expect(onStage).toHaveAttribute("aria-pressed", "true");
 
   await actionOf(page, "Add layer").click();
-  await library.getByRole("region", { name: "Shapes", exact: true }).getByRole("button", { name: "1 colour", exact: true }).click();
-  await expect(layers).toHaveText([/1 colour/, /Steps/]);
+  await library.getByRole("region", { name: "Shapes", exact: true }).getByRole("button", { name: "Solid colour", exact: true }).click();
+  await expect(layers).toHaveText([/Solid colour/, /Steps/]);
   await actionOf(page, "Remove layer").click();
   await expect(layers).toHaveText([/Steps/]);
 
@@ -85,7 +85,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await actionOf(page, "Record").click();
   await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
   await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Steps" }]);
-  await expect(onStage).toHaveAttribute("aria-pressed", "false");
+  await expect(actionOf(page, "Play live")).toHaveAttribute("aria-pressed", "false");
   await frame();
   await afterEngine(lit, "the cue has the FX").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 });

@@ -10,7 +10,7 @@ import "./stage.css";
 type Fixture = Things["Fixture"];
 const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixtures"}`;
 
-/** The fixtures of the rig: those that have no place in the room yet, and those that are on the stage. A drag takes the selected ones into the room. */
+/** The fixtures of the rig: those that are not on the stage yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {
   const { all, groups, hold, light, offer, part, reach, say, select, selected } = useFabric();
   const stage = part(createStage);
@@ -57,7 +57,7 @@ export function StageFixtures() {
         <section>
           <header><h4>Groups</h4></header>
           <div class="w-places-list">
-            <Button label="All" says="All" before={<Light of={everyLight()} />} sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", not the hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
+            <Button label="All" says="All" before={<Light of={everyLight()} />} sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", without hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
             <For each={all("Group")}>{(group) => <Button label={group.name} says={group.name} before={<Light of={group.fixtures} />} sub={group.fixtures.length === 0 ? "no fixtures" : plural(group.fixtures.length)} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For>
             <Button label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} />
           </div>
@@ -65,7 +65,7 @@ export function StageFixtures() {
         <div role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }}>
           <Show when={waiting().length > 0}>
             <section>
-              <header><h4>No place yet</h4><b>{waiting().length}</b><Button label="Place all" onPress={() => void stage.add(waiting().map(({ id }) => id)).then(say)} /></header>
+              <header><h4>Not on the stage yet</h4><b>{waiting().length}</b><Button label="Add all to the stage" onPress={() => void stage.add(waiting().map(({ id }) => id)).then(say)} /></header>
               <div class="w-places-list"><For each={waiting()}>{(of) => <Row of={of} />}</For></div>
             </section>
           </Show>
@@ -79,7 +79,7 @@ export function StageFixtures() {
             );
           }}</For>
         </div>
-        <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them in the layout Patch." : `No fixture has “${text().trim()}”.`}</p></Show>
+        <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them in the layout Patch." : `No results for "${text().trim()}"`}</p></Show>
       </div>
     </View>
   );

@@ -32,7 +32,7 @@ export function FxGive() {
     if (targets().length === 0) return "Select a group or a fixture first";
     if (chosen().length === 0) return undefined;
     const can = chosen().some(({ form, heads }) => (attribute === "Position" ? form === "Mover" : heads > 0));
-    return can ? undefined : attribute === "Position" ? "The selected fixtures have no pan and tilt" : "The selected fixtures have no light";
+    return can ? undefined : attribute === "Position" ? "The selected fixtures have no pan and tilt" : "The selected fixtures have no intensity and no colour";
   };
   const Tile = (props: { attribute: Attribute; of: Pattern }) => {
     const why = () => off(props.attribute);
@@ -78,7 +78,7 @@ export function FxGive() {
               <div class="x-tiles">
                 <For each={SHAPES[attribute]}>{(pattern) => <Tile attribute={attribute} of={pattern} />}</For>
                 <div class="x-tile" data-on={give.isOff() ? "" : undefined}>
-                  <button type="button" aria-label={`No FX, ${attribute}`} aria-pressed={give.isOff()} aria-disabled={off(attribute) ? "true" : undefined} title={off(attribute) ?? "Stops each FX on the selected fixtures, also that of a cue stack"} onClick={() => { const no = off(attribute); if (no) say(no); else give.pressOff(); }}><i class="x-film x-none" /><b>No FX</b></button>
+                  <button type="button" aria-label={`No FX, ${attribute}`} aria-pressed={give.isOff()} aria-disabled={off(attribute) ? "true" : undefined} title={off(attribute) ?? "Stops all FX on the selected fixtures, including FX from cue stacks"} onClick={() => { const no = off(attribute); if (no) say(no); else give.pressOff(); }}><i class="x-film x-none" /><b>No FX</b></button>
                 </div>
               </div>
               <Show when={layerOf(give.fx(), attribute)}><Settings attribute={attribute} /></Show>

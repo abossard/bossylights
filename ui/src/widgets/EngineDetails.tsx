@@ -37,7 +37,7 @@ export function PressWay() {
     <Show when={last()} fallback={<p class="e-line">No press yet. The next press shows here with the time of each step to the DMX output.</p>}>
       {(now) => (
         <div class="e-way" role="group" aria-label="Last press">
-          <p>{now().target} by {now().sender}<b>{now().took}</b></p>
+          <p>{now().target} ({now().sender})<b>{now().took}</b></p>
           <ol><Index each={now().stages}>{(time, at) => <li style={{ "flex-grow": Math.max(time(), 0.01) }} data-step={at}><span>{STAGES[at]}</span><b>{timeText(time())}</b></li>}</Index></ol>
         </div>
       )}
@@ -94,7 +94,7 @@ export function PartDetails() {
       <Show when={engine.workAt(at()).length > 0}>
         <table class="f-table" aria-label="Load">
           <thead><tr><th>Load</th><th>Usual</th><th>Longest</th></tr></thead>
-          <tbody><Index each={engine.workAt(at())}>{(work) => <tr title={`95 of 100 times took ${work().slow} at most`}><td>{work().name}<small>{work().count.toLocaleString("en")} times, 95 % up to {work().slow}</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
+          <tbody><Index each={engine.workAt(at())}>{(work) => <tr><td>{work().name}<small>{work().count.toLocaleString("en")} {work().count === 1 ? "measurement" : "measurements"}. 95% took {work().slow} or less.</small></td><td>{work().usual}</td><td>{work().longest}</td></tr>}</Index></tbody>
         </table>
       </Show>
       <Show when={engine.readingsAt(at()).length > 0}><dl><Index each={engine.readingsAt(at())}>{(reading) => <div><dt>{reading().name}</dt><dd>{reading().value}</dd></div>}</Index></dl></Show>

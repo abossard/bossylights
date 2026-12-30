@@ -54,7 +54,7 @@ const MOVE: Omit<Move, "shape"> = { width: 90, height: 60, turn: 0, spread: 100 
 /** What he selects in the library. */
 export type Pattern = Draws;
 /** The movements, by their names on the screen. */
-export const MOVEMENTS: Record<string, MoveShape> = { Circle: "Circle", Eight: "Eight", Line: "Line", "Line 2": "Line2", Diamond: "Diamond", Square: "Square", "Square choppy": "SquareChoppy", "Square true": "SquareTrue", Leaf: "Leaf" };
+export const MOVEMENTS: Record<string, MoveShape> = { Circle: "Circle", Eight: "Eight", Line: "Line", "Diagonal line": "Line2", Diamond: "Diamond", Square: "Square", "Square, stepped": "SquareChoppy", "Square, corners only": "SquareTrue", Leaf: "Leaf" };
 export const movement = (shape: MoveShape): Pattern => ({ Move: { shape, ...MOVE } });
 export const moveOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "object" && "Move" in draws ? draws.Move : undefined);
 export const fileOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "object" && "Script" in draws ? draws.Script : undefined);
@@ -62,7 +62,7 @@ export const fileOf = ({ draws }: Pick<Layer, "draws">) => (typeof draws === "ob
 export const isShape = (file: string) => /^shape[a-z]+\.js$/.test(file);
 
 export function nameOfPattern(pattern: Pattern, scripts: readonly ScriptFile[]) {
-  if (pattern === "Colour") return "1 colour";
+  if (pattern === "Colour") return "Solid colour";
   if ("Move" in pattern) return Object.keys(MOVEMENTS).find((name) => MOVEMENTS[name] === pattern.Move.shape)!;
   return nameOfScript(scripts.find(({ file }) => file === pattern.Script) ?? { file: pattern.Script, name: pattern.Script });
 }

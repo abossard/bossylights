@@ -34,7 +34,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await doctorOf(page).getByRole("button", { name: "End Blackout", exact: true }).click();
   await clock.advance(SPAN_MS);
   await expect(map.getByRole("group", { name: "Last press" }).getByRole("listitem")).toHaveText([/^Read.*s$/, /^Wait for the next frame.*s$/, /^Engine frame.*s$/, /^Wait for the output.*s$/, /^DMX cable.*s$/]);
-  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("Blackout by the window");
+  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("Blackout (window)");
 
   // Each summary of the load that the engine has for the outputs shows in the details.
   const details = widgetOf(page, "Engine details");
@@ -65,7 +65,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await clock.advance(SPAN_MS);
   await page.keyboard.press("Meta+8");
   await expect(partOf(page, "Devices")).toHaveAttribute("data-lamp", "ok");
-  await expect(widgetOf(page, "Session log")).toContainText("Solved: DMX USB Pro: not connected");
+  await expect(widgetOf(page, "Session log")).toContainText("Ended: DMX USB Pro, not connected");
   await expect(actionOf(page, "Show the fault")).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -109,8 +109,8 @@ real.describe("with the clock of the computer", () => {
     const library = widgetOf(page, "FX library");
     await library.getByRole("searchbox", { name: "Search" }).fill("too much");
     await library.getByRole("button", { name: "Too much work", exact: true }).click();
-    await actionOf(page, "On stage").click();
-    await expect(actionOf(page, "On stage")).toHaveAttribute("aria-pressed", "true");
+    await actionOf(page, "Play live").click();
+    await expect(actionOf(page, "Stop")).toHaveAttribute("aria-pressed", "true");
     const map = await page.context().newPage();
     await openDesk(map, ENGINE, "Engine");
 

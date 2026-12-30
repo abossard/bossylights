@@ -59,7 +59,7 @@ const incidentsIn = ({ incidents }: Projection) =>
 const incidentsOf = async (engine: string) => incidentsIn(await projection(engine));
 
 const partsOf = (others: string[], lights: string[]) => [...others, ...lights.map((name) => `light ${LIGHTS.indexOf(name) + 1}`)].sort();
-const keep = (lights: string[]) => `${lights.slice(0, -1).join(", ")} and ${lights.at(-1)} keep their last values.`;
+const keep = (lights: string[]) => `${lights.slice(0, -1).join(", ")} and ${lights.at(-1)} get no DMX. The fixtures hold the last values that they received.`;
 
 const SPAN_MS = 2000;
 const STEP_MS = 10_000;
@@ -388,7 +388,7 @@ const MOVER = {
   looks: [...WASH_ONLY, ...stackOf(2, cue(1, 3, 100, 0.2, PAN), cue(1, 3, 20, 0.2, PAN)), ...stackOf(3, cue(1, 3, 60))],
   execute: placesOf(1, 2, 3),
 };
-const CONFLICT: Incident = { cause: ["cuestack 2", "cuestack 3"], says: "changes hands", reaches: "light", parts: partsOf([], ["Mover"]) };
+const CONFLICT: Incident = { cause: ["cuestack 2", "cuestack 3"], says: "changes between cue stacks", reaches: "light", parts: partsOf([], ["Mover"]) };
 
 /** The light of the Strobe, after the 16 of the Mover, the Haze, the UV wash and the Ball. */
 const STROBE_LIGHT = 17;
@@ -493,12 +493,12 @@ const holdWash = (page: Page) =>
     await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), 50);
   });
 const releaseWash = (page: Page) => inProgrammer(page, (programmer) => programmer.getByRole("button", { name: "Release", exact: true }).click());
-/** The programmer holds the UV wash at 50%, so Cue stack 1 controls no light. */
+/** The programmer holds the UV wash at 50%, so it overrides Cue stack 1. */
 const WASH_HELD = {
-  title: "The Programmer holds the UV wash, so Cue stack 1 controls no light",
-  reach: "It reaches Cue stack 1. No light has a fault.",
-  incident: { cause: ["programmer"], says: "controls no light", reaches: "show", parts: ["cuestack 1"] },
-  chain: [/^\+0\.0 s\s*Programmer\s*holds the UV wash$/, /^\+0\.0 s\s*Cue stack 1\s*controls no light$/],
+  title: "The Programmer overrides Cue stack 1",
+  reach: "The light does not change.",
+  incident: { cause: ["programmer"], says: "is overridden", reaches: "show", parts: ["cuestack 1"] },
+  chain: [/^\+0\.0 s\s*Programmer\s*has values for the UV wash$/, /^\+0\.0 s\s*Cue stack 1\s*is overridden$/],
   end: ({ page }: Desk) => releaseWash(page),
 };
 const BY_PROGRAMMER: Held = { ...PROGRAMMED, "UV wash": [["Programmer"], [], []] };
@@ -516,7 +516,7 @@ const FAULTS: Fault[] = [
     title: "DMX USB Pro: not connected",
     reach: keep(DMX_LIGHTS),
     incident: CABLE,
-    chain: [/^\+\d+\.\d s\s*DMX USB Pro\s*not connected$/, /^\+\d+\.\d s\s*Mover, Haze, UV wash, Ball and Strobe\s*keep their last values$/],
+    chain: [/^\+\d+\.\d s\s*DMX USB Pro\s*not connected$/, /^\+\d+\.\d s\s*Mover, Haze, UV wash, Ball and Strobe\s*get no DMX$/],
     needsNow: needsOf(false),
     dmx: ({ usb, strips }, before) => {
       expect(usb, "the DMX USB Pro gets no frame").toEqual(NO_FRAME);
@@ -533,7 +533,7 @@ const FAULTS: Fault[] = [
     title: "Engine: the computer is busy",
     reach: keep(LIGHTS),
     incident: { cause: ["engine"], says: "the computer is busy", reaches: "light", parts: partsOf(["engine", `output ${DDP_OUTPUT}`, `output ${USB_OUTPUT}`], LIGHTS) },
-    chain: [/^\+0\.0 s\s*Engine\s*the computer is busy\b.*\busual\b/, /^\+\d+\.\d s\s*DDP to .* and DMX USB Pro\s*miss(es)? frames/, /^\+\d+\.\d s\s*Mover, .* and LED Matrix line 4\s*keep their last values$/],
+    chain: [/^\+0\.0 s\s*Engine\s*the computer is busy\b.*\busual\b/, /^\+\d+\.\d s\s*DDP to .* and DMX USB Pro\s*miss(es)? frames/, /^\+\d+\.\d s\s*Mover, .* and LED Matrix line 4\s*get no DMX$/],
     dmx: (now, before) => {
       for (const output of ["usb", "strips"] as const) {
         // The engine sends the late frames after that, so the rate holds, and the count of 2 s does not say what the device missed.
@@ -563,7 +563,7 @@ const FAULTS: Fault[] = [
     title: "Engine: starts again",
     reach: keep(DMX_LIGHTS),
     incident: { cause: ["engine"], says: "starts again", reaches: "light", parts: partsOf(["engine", `output ${USB_OUTPUT}`], DMX_LIGHTS) },
-    chain: [/^\+0\.0 s\s*Engine\s*starts again$/, /^\+\d+\.\d s\s*DMX USB Pro\s*not connected$/, /^\+\d+\.\d s\s*Mover, Haze, UV wash, Ball and Strobe\s*keep their last values$/],
+    chain: [/^\+0\.0 s\s*Engine\s*starts again$/, /^\+\d+\.\d s\s*DMX USB Pro\s*not connected$/, /^\+\d+\.\d s\s*Mover, Haze, UV wash, Ball and Strobe\s*get no DMX$/],
     needsNow: needsOf(false),
     dmx: ({ usb, strips }, before) => {
       expect(usb, "the DMX USB Pro gets no frame").toEqual(NO_FRAME);
@@ -582,11 +582,11 @@ const FAULTS: Fault[] = [
       await toggle(page, 3, true);
       await openEngine(page);
     },
-    title: "Cue stack 2 and Cue stack 3 take the same light from each other",
-    reach: "Mover changes hands.",
+    title: "Cue stack 2 and Cue stack 3 both control Mover",
+    reach: "Mover changes between cue stacks.",
     incident: CONFLICT,
     control: { before: { ...AT_START, Mover: [["Cue stack 2"], [], ["Cue stack 2"]] }, now: { ...AT_START, Mover: [["Cue stack 2", "Cue stack 3"], [], ["Cue stack 2"]] } },
-    chain: [/^\+0\.0 s\s*Cue stack 2 and Cue stack 3\s*each one sets the light again$/, /^\+0\.0 s\s*Mover\s*changes hands$/],
+    chain: [/^\+0\.0 s\s*Cue stack 2 and Cue stack 3\s*take control from each other$/, /^\+0\.0 s\s*Mover\s*changes between cue stacks$/],
     dmx: (now) => expect(valuesOf(now)).toEqual({ usb: [moverAt(153), moverAt(255)], strips: [RED_LINE] }),
     end: async ({ page }) => {
       await toggle(page, 3, false);
@@ -627,7 +627,7 @@ const FAULTS: Fault[] = [
     ready: (desk) => listen(desk, clickTrack().subarray(0, ((LISTEN_MS + 2 * SPAN_MS + STOP_MS) / 1000) * SAMPLE_BYTES)),
     before: expectChase,
     title: "Audio input: nothing new comes",
-    reach: "It reaches no light.",
+    reach: "The light does not change.",
     incident: { cause: ["audio"], says: "nothing new comes", reaches: "desk", parts: ["audio"] },
     chain: [new RegExp(`^\\+0\\.0 s\\s*Audio input\\s*nothing new comes: ${TIME}, usual ${TIME}$`)],
     needs: AUDIO_NEEDS,
@@ -648,7 +648,7 @@ const FAULTS: Fault[] = [
     },
     before: expectChase,
     title: "VirtualDJ: nothing new comes",
-    reach: "It reaches no light.",
+    reach: "The light does not change.",
     incident: { cause: ["virtualdj"], says: "nothing new comes", reaches: "desk", parts: ["virtualdj"] },
     chain: [new RegExp(`^\\+0\\.0 s\\s*VirtualDJ\\s*nothing new comes: ${TIME}, usual ${TIME}$`)],
     needs: BEAT_NEEDS,
@@ -667,7 +667,7 @@ const FAULTS: Fault[] = [
       await afterPicture(engine, (picture) => picture.controller?.name ?? null).toBe(null);
     },
     title: "APC mini mk2: not connected",
-    reach: "It reaches no light.",
+    reach: "The light does not change.",
     incident: { cause: ["controller"], says: "not connected", reaches: "desk", parts: ["controller"] },
     chain: [/^\+0\.0 s\s*APC mini mk2\s*not connected$/],
     needs: needsOf(true, true),
@@ -688,7 +688,7 @@ const FAULTS: Fault[] = [
       await clock.advance(SPAN_MS / 4);
     },
     title: "Desk window: slower than usual",
-    reach: "It reaches no light.",
+    reach: "The light does not change.",
     incident: { cause: ["window"], says: "slower than usual", reaches: "desk", parts: ["window"] },
     chain: [new RegExp(`^\\+0\\.0 s\\s*Desk window\\s*slower than usual: 1\\.\\d s, usual ${TIME}$`)],
     end: async ({ clock }) => {
@@ -704,7 +704,7 @@ const FAULTS: Fault[] = [
     before: expectChase,
     begin: ({ clock }) => clock.advance(SPAN_MS),
     title: "Tempo: not steady",
-    reach: "It reaches no light.",
+    reach: "The light does not change.",
     incident: { cause: ["tempo"], says: "not steady", reaches: "desk", parts: ["tempo"] },
     chain: [new RegExp(`^\\+0\\.0 s\\s*Tempo\\s*not steady: ${TIME}, usual ${TIME}$`)],
     needs: AUDIO_NEEDS,

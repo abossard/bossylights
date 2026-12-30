@@ -7,9 +7,9 @@ export type MapPart = (typeof MAP_PARTS)[number];
 export const ABOUT: Record<MapPart, { name: string; does: string }> = {
   widgets: { name: "Widgets", does: "Each widget shows one kind of thing, for example the DMX map or the Rig." },
   fabric: { name: "Window", does: "It shows the widgets on the grid, keeps your selection and reads the keys." },
-  controls: { name: "Controller, inputs", does: "The MIDI controller sends the same commands as the window. VirtualDJ and the Audio input give the beat." },
-  desk: { name: "Entrance of the engine", does: "It reads all commands. When the engine refuses a command, it says why." },
-  show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it stores each change in the show file." },
+  controls: { name: "Inputs", does: "The MIDI controller sends the same commands as the window. VirtualDJ and the Audio input give the beat." },
+  desk: { name: "Command input", does: "It reads all commands. When the engine refuses a command, it says why." },
+  show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it saves each change in the show file." },
   values: { name: "Values", does: "The engine stores the values that you set until you record or release them." },
   preview: { name: "Preview", does: "It calculates the values for the previews. It runs beside the output loop and does not stop it." },
   light: { name: "DMX calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo." },
@@ -37,11 +37,11 @@ type Point = readonly [x: number, y: number];
 interface Way { points: readonly Point[]; word?: string; at?: Point }
 /** `stage` is the way of the light from the devices to the stage. */
 export const WAYS = {
-  "widgets>fabric": { points: [[8.4, 30], [8.4, 39.5]], word: "what you press", at: [8.4, 34.7] },
+  "widgets>fabric": { points: [[8.4, 30], [8.4, 39.5]], word: "clicks and keys", at: [8.4, 34.7] },
   "fabric>desk": { points: [[16, 46], [24.5, 46]], word: "commands", at: [20.2, 46] },
-  "desk>fabric": { points: [[24.5, 57], [16, 57]], word: "what changed", at: [20.2, 57] },
+  "desk>fabric": { points: [[24.5, 57], [16, 57]], word: "new state", at: [20.2, 57] },
   "controls>desk": { points: [[16, 83], [24.5, 83]], word: "commands", at: [20.2, 83] },
-  "desk>show": { points: [[34.5, 18], [43, 18]], word: "the change", at: [38.7, 18] },
+  "desk>show": { points: [[34.5, 18], [43, 18]], word: "show changes", at: [38.7, 18] },
   "show>values": { points: [[57, 18], [66, 18]], word: "fixtures", at: [61.5, 18] },
   "values>output": { points: [[80, 18], [82, 18], [82, 78], [80, 78]], word: "values", at: [82, 35.5] },
   "values>preview": { points: [[73, 30], [73, 35.5], [50, 35.5], [50, 40.5]], word: "values", at: [61.5, 35.5] },

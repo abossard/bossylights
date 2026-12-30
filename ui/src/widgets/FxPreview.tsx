@@ -177,14 +177,14 @@ export function FxPreview() {
     <View name="FX preview" reading={reading()} tools={<>
       <Picker kind="list" label="For" options={options()} picked={selected()} onPick={(label) => { const to = places().find((place) => place.name === label); if (to) choose(to.ref); }} />
       <Button kind="toggle" local label="Arrange" state={isArranging() ? "on" : "off"} {...(canArrange() ? {} : { off: { by: "x-arrange" } })} onPress={() => setArranging(!isArranging())} />
-      <Button kind="toggle" label="On stage" colour="manual" state={isLive() ? "on" : "off"} {...(fx().drives.length > 0 ? {} : { off: { by: "x-why" } })} onPress={() => void setLive(!isLive())} />
+      <Button kind="toggle" label={isLive() ? "Stop" : "Play live"} colour="manual" state={isLive() ? "on" : "off"} {...(fx().drives.length > 0 ? {} : { off: { by: "x-why" } })} onPress={() => void setLive(!isLive())} />
     </>}>
       <div class="x-preview">
         <div class="x-name">
           <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} onText={(text) => void rename(text)} /></span>
-          <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "A panel has its own rows and columns" : "Arrange needs fixtures"}</small></Show>
+          <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "You cannot arrange a pixel panel" : "Add fixtures before you use Arrange"}</small></Show>
           <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
-          <Show when={fault()}><small role="alert">The script has a fault and draws no new picture.</small></Show>
+          <Show when={fault()}><small role="alert">The script stopped with an error. The preview shows its last picture.</small></Show>
         </div>
         <Show when={isArranging() && canArrange()}>
           <div class="x-name">

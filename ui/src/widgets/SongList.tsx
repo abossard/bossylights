@@ -8,7 +8,7 @@ import { songLength } from "../song-time";
 import { PhaseTones } from "./PhaseTones";
 import "./song.css";
 
-const NO_PATH = "The desk did not add the file, because a browser does not say where the file is. Drop it on the window of the app Bossylights, on the computer of the engine";
+const NO_PATH = "You can add songs only in the app Bossylights, on the computer of the engine";
 
 /** The songs of the show. A press opens one. Add songs opens the selector of macOS, and a drop from the Finder does the same. */
 export function SongList() {
@@ -55,7 +55,7 @@ export function SongList() {
           <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
-          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they show here too." : `No song has "${text()}"`}</p>}>
+          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Click Add songs, or drop files onto this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they show here too." : `No results for "${text()}"`}</p>}>
             {(row) => (
               <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>

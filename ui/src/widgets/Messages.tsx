@@ -14,7 +14,7 @@ export function MessageTable() {
       <thead><tr><th>Control</th><th>Message</th><th>Value</th><th>Function</th></tr></thead>
       <tbody>
         <Index each={io.heard.rows()} fallback={<tr role="presentation"><td colspan="4">No message yet</td></tr>}>
-          {(row) => <tr aria-selected={row().control !== undefined && io.control() === row().control} onPointerDown={() => choose(row().control)}><td>{row().control ?? "Not in the profile"}</td><td>{row().sends}</td><td>{row().value}</td><td>{does(row())}</td></tr>}
+          {(row) => <tr aria-selected={row().control !== undefined && io.control() === row().control} onPointerDown={() => choose(row().control)}><td>{row().control ?? "Unknown control"}</td><td>{row().sends}</td><td>{row().value}</td><td>{does(row())}</td></tr>}
         </Index>
       </tbody>
     </table>

@@ -23,23 +23,26 @@ const onLines = ({ all, io }: Fabric) => {
   return all("Fixture").filter(({ at, channels }) => { const first = channelOf(at); for (let universe = at.universe; universe <= universeOf(first + channels - 1); universe++) if (universes.has(universe)) return true; return false; }).map(({ id }) => id);
 };
 
+/** Why Find has no fixtures. */
+const noLines = ({ io }: Fabric) => (io.output() ? "The selected output has no fixtures" : io.universes().length > 1 ? "The selected universes have no fixtures" : io.universes().length === 1 ? "The selected universe has no fixtures" : "Select a universe or an output");
+
 export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Connect", key: "⏎", on: "own", does: ({ io }) => io.pressConnect(), off: ({ io }) => (io.output() || io.universes().length > 0 ? undefined : "Select a universe or an output"), isOn: ({ io }) => io.wire() !== "none" },
   { line: "io", name: "Disconnect", key: "D", on: "own", does: ({ io }) => io.pressDisconnect(), off: ({ io }) => (io.output()?.universes.length || io.outputs().some(({ universes }) => universes.some((each) => io.universes().includes(each))) ? undefined : "Select a connected output or universe") },
   {
-    line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.controller() === undefined ? "Add a controller first" : undefined),
+    line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.controller() === undefined ? "Add a MIDI controller first" : undefined),
     does: mapControls,
   },
-  { line: "io", name: "Find", key: "F", on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (onLines(desk).length > 0 || desk.part(createLit).found().length > 0 ? undefined : "No fixtures here"), does: (desk) => desk.part(createLit).toggle(onLines(desk)) },
+  { line: "io", name: "Find", key: "F", on: "own", isOn: (desk) => desk.part(createLit).found().length > 0, off: (desk) => (onLines(desk).length > 0 || desk.part(createLit).found().length > 0 ? undefined : noLines(desk)), does: (desk) => desk.part(createLit).toggle(onLines(desk)) },
   { line: "io", name: "Add network output", key: "N", on: "own", wide: 1.6, does: (desk) => { desk.setOpen("ioDetails", true); desk.io.choose({ is: "new" }); }, off: () => undefined },
-  { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a controller") },
+  { line: "io", name: "Rename", key: "W", on: "own", does: ({ openField }) => openField("device name"), off: ({ io }) => (io.output()?.id !== undefined || hasController({ io }) ? undefined : "Select an output or a MIDI controller") },
   {
-    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasMapping(desk) ? "Remove mapping" : hasController(desk) ? "Remove controller" : "Remove output"),
+    line: "io", name: "Remove", key: "⌫", on: "own", last: true, called: (desk) => (hasMapping(desk) ? "Remove mapping" : hasController(desk) ? "Remove MIDI controller" : "Remove output"),
     does: (desk) => { const { io } = desk; if (hasMapping(desk)) io.learn(io.control()!, undefined); else if (hasController(desk)) io.removeController(); else io.remove(); },
     off: (desk) => {
       if (hasMapping(desk) || hasController(desk)) return undefined;
       const output = desk.io.output();
-      if (!output) return "Select an output, a controller or a control with a mapping";
+      if (!output) return "Select an output, a MIDI controller or a control with a mapping";
       return output.plugged ? "A DMX USB Pro stays in the list while it is connected" : undefined;
     },
   },

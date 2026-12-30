@@ -7,17 +7,19 @@ type Setting = ScriptFile["properties"][number];
 const NAMES: Record<string, string> = {
   audioaurora: "Aurora", audiobands: "Bands", audiobandsmatrix: "Band columns", audiobarcode: "Barcode", audiobasslaser: "Bass laser", audiobeatcolors: "Beat colours", audiobladepower: "Light blade", audiobleep: "Sound trace", audioblocks: "Blocks", audioblurz: "Soft spots", audiobpmbar: "Beat bar", audiobuildup: "Buildup", audiocellular: "Cells", audiochaser: "Chaser", audioconcentric: "Rings", audiocrawler: "Crawler", audiodigitalrain: "Digital rain", audiodjlight: "DJ light",
   audioenergy: "Energy", audioenergy2: "Energy 2", audioequalizer: "Equalizer", audioequalizer2d: "Equalizer 2D", audiofilter: "Loudness", audiofire: "Fire", audiofireworks: "Fireworks", audioflame: "Flame", audioflowfield: "Flow", audiogameoflife: "Game of life", audioglitch: "Glitch", audioglitch2: "Glitch 2", audiogravimeter: "Gravity meter", audiohierarchy: "Bass, mid, high", audiohueshift: "Hue shift", audiolava: "Lava lamp", audiomagnitude: "Loudness gradient", audiomarching: "Marching",
-  audiomelt: "Melt", audiomeltsparkle: "Melt and sparkle", audiomulticolorbar: "Colour bar", audionoise: "Coloured noise", audiopitchspectrum: "Pitch", audioplasma: "Music plasma", audiopower: "Bass and sparks", audiopuddles: "Puddles", audioreaction: "Coral", audioreactor: "Reactor", audioscan: "Scan", audioscanflare: "Scan and flare", audioscanmulti: "3 scans", audioshockwave: "Shockwave", audioshot: "Shots", audiosmoke: "Smoke", audiosoap: "Soap", audiospectralblocks: "Spectrum blocks", audiospectrum: "Spectrum",
-  audiosplittower: "Split towers", audiospotlight: "Spotlights", audiostrobe: "Music strobe", audiotunnel: "Tunnel", audiovortex: "Vortex", audiovumeter: "Level meter", audiowater: "Water", audiowaterfall: "Waterfall", huefade: "Colour fade", huegradient: "Gradient", huemetro: "Metronome", huepixels: "Pixels", huerainbow: "Rainbow lines", huerandomflash: "Random flash", huesinglecolor: "1 colour",
+  audiomelt: "Melt", audiomeltsparkle: "Melt and sparkle", audiomulticolorbar: "Colour bar", audionoise: "Coloured noise", audiopitchspectrum: "Pitch", audioplasma: "Music plasma", audiopower: "Bass and sparks", audiopuddles: "Puddles", audioreaction: "Coral", audioreactor: "Reactor", audioscan: "Scan", audioscanflare: "Scan and flare", audioscanmulti: "Triple scan", audioshockwave: "Shockwave", audioshot: "Shots", audiosmoke: "Smoke", audiosoap: "Soap", audiospectralblocks: "Spectrum blocks", audiospectrum: "Spectrum",
+  audiosplittower: "Split towers", audiospotlight: "Spotlights", audiostrobe: "Music strobe", audiotunnel: "Tunnel", audiovortex: "Vortex", audiovumeter: "Level meter", audiowater: "Water", audiowaterfall: "Waterfall", huefade: "Colour fade", huegradient: "Gradient", huemetro: "Metronome", huepixels: "Pixels", huerainbow: "Rainbow lines", huerandomflash: "Random flash", huesinglecolor: "Solid colour",
 };
 /** The name of a script on the screen. A script of the operator has the name that its file says. */
 export const nameOfScript = ({ file, name }: { file: string; name: string }) => NAMES[file.replace(/\.js$/, "")] ?? name;
 
 const SMALL = /\b(?!RGB|BPM|Bass|Mids|Highs|Lows)[A-Z](?=[a-z])/g;
 const UNITS: Record<string, string> = { "cyc/beat": "cycles each beat", "px/tick": "lights each step", "px/s": "lights each second", "strips/s": "strips each second", "rows/beat": "rows each beat", "%/s": "% each second", "linear/s": "each second" };
+/** Names of settings that do not say to the operator what the setting does. */
+const WORDS: Record<string, string> = { "Palette Roll": "Colour shift", Aggregation: "Band level" };
 /** A name of a script in the English of the desk, with no format of the value. */
 function tidy(name: string) {
-  const text = name.replace(/\s*\((#|hex|[-\d.]+\.\.|x1e)[^)]*\)/g, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Color/g, "Colour").replace(/Center/g, "Centre").replace(/\(([^)]*)\)/g, (_, unit: string) => `(${UNITS[unit] ?? unit})`).trim();
+  const text = (WORDS[name] ?? name).replace(/\s*\((#|hex|[-\d.]+\.\.|x1e)[^)]*\)/g, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/Color/g, "Colour").replace(/Center/g, "Centre").replace(/\(([^)]*)\)/g, (_, unit: string) => `(${UNITS[unit] ?? unit})`).trim();
   return text.charAt(0).toUpperCase() + text.slice(1).replace(SMALL, (letter) => letter.toLowerCase());
 }
 

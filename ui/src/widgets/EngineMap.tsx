@@ -70,7 +70,7 @@ export function EngineMap() {
   const reading = () => { const { length } = engine.faults(); return length === 0 ? "" : `${length} ${length === 1 ? "fault" : "faults"}`; };
   const lost = () => engine.answer()?.lost ?? 0;
   return (
-    <View name="Engine map" reading={reading()} tools={<small class="e-note">{engine.ready() ? `Records lost: ${lost()}` : "The engine is not connected. These are the last numbers"}</small>}>
+    <View name="Engine map" reading={reading()} tools={<small class="e-note">{!engine.ready() ? "The engine is not connected. These are the last numbers" : lost() > 0 ? `Log entries lost: ${lost()}` : ""}</small>}>
       <div class="e-map" data-old={engine.ready() ? undefined : ""}>
         <div class="e-picture" ref={(element) => { picture = element; }}>
           <For each={ZONES}>{([name, place]) => <div class="e-zone" style={boxOf(place)}><span>{name}</span></div>}</For>

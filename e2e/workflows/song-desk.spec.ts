@@ -244,7 +244,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(timeline.getByRole("button", { name: /^Cue stack 1,/ })).toBeVisible();
   await expectOutput(UV_FULL, "with a new cue in the other song");
   await page.screenshot({ path: "harness/out/b4/song/light-beside.png" });
-  await timeline.getByRole("button", { name: `On stage: ${song!.title}`, exact: true }).click();
+  await timeline.getByRole("button", { name: `Live: ${song!.title}`, exact: true }).click();
   await expect(row.first()).toHaveAttribute("aria-pressed", "true");
   await expectOutput(UV_FULL, "the song that plays is open again");
 

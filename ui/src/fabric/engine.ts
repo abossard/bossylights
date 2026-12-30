@@ -29,6 +29,8 @@ export interface Says { main: string; unit: string; more: string }
 /** A row of the session log. `took`: how long the press needed to the light. */
 export interface Story { key: string; at: number; text: string; took: string; place: MapPart; lamp?: Lamp }
 
+/** The presses whose name is a verb. */
+const VERBS = new Set(["Start", "Stop", "Go", "Back", "Play", "Pause"]);
 const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller", virtualdj: "virtualdj", audio: "audio" };
 /** A script that misses more frames than this in 1 second is too slow: the eye sees it. */
 const FEW_MISSED = 2;
@@ -72,7 +74,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (universes.length === 0 || (lamp !== "danger" && lamp !== "warn") || state === "Connecting") return [];
     const incident = open().find(({ cause }) => cause.some((part) => part.kind === "output" && part.number === number));
     const reach = incident ? reachOf(incident, nameOf) : `The fixtures in ${universesText(universes)} can be dark.`;
-    // "No connection. The desk tries again": the first sentence is the name of the fault.
+    // "Not connected. The desk connects again when it finds the device": the first sentence is the name of the fault.
     const [fault, ...more] = state.split(". ");
     return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${fault}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].join(" "), button: "Show the output", press: () => showOutput(key) }];
   }));
@@ -96,15 +98,15 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const testFaults = createMemo((): Fault[] => {
     const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
     const { found, names, toggle } = desk.part(createLit);
-    const finds = found().length > 0 ? [{ key: "find", at: "output", lamp: "warn", name: `Find on ${names()}`, why: "They blink in white over the show.", button: "End Find", press: () => toggle([]), repairs: true } satisfies Fault] : [];
-    return tested.length > 0 ? [...finds, { key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : finds;
+    const finds = found().length > 0 ? [{ key: "find", at: "output", lamp: "warn", name: `Find is on: ${names()}`, why: "They blink in white over the show.", button: "Stop Find", press: () => toggle([]), repairs: true } satisfies Fault] : [];
+    return tested.length > 0 ? [...finds, { key: "test", at: "controls", lamp: "warn", name: `Test mode is on: ${tested.join(", ")}`, why: io.controllers().some(({ test }) => test.functions_off) ? "The controls do not operate the show." : "The LEDs do not show the page.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : finds;
   });
   const ownFaults = createMemo((): Fault[] => {
     const live = desk.live();
     return [
       ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "The intensity of all fixtures is 0. The cue stacks still run.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
-      ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
-      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. It still sends DMX.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
+      ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}%`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100%", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
+      ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not saved", why: "The desk cannot write the show file. It still sends DMX.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
     ];
   });
   /** A script that does not answer, that has an error, or that is too slow. */
@@ -112,7 +114,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (answers && fault === undefined && missed <= FEW_MISSED) return [];
     const at = preview ? "preview" : "light";
     const where = preview ? "Only a preview uses it. The DMX output does not change." : `${stack === null ? "The FX" : `The FX of ${nameOf({ kind: "cuestack", number: stack })}`} ${answers && fault === undefined ? "does not move smoothly" : "does not move"}.`;
-    const [says, why] = !answers ? ["does not answer", "It gave no picture for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
+    const [says, why] = !answers ? ["does not answer", "The script did not answer for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
     return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
   }).map((fault) => [fault.key, fault])).values()]);
   /** The parts that need the most time in a frame, the slowest first. */
@@ -162,8 +164,15 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   const workAt = (place: MapPart) => now.load().work.filter((each) => each.at === place);
   const readingsAt = (place: MapPart) => now.load().readings.filter((each) => each.at === place);
-  const sender = ({ from }: Press) => (from === null ? "the desk" : from.kind === "window" ? "the window" : nameOf(from));
-  const target = ({ act, play }: Press) => (play?.kind === "cuestack" || play?.kind === "song" ? `${act}: ${nameOf(play)}` : act);
+  const sender = ({ from }: Press) => (from === null ? "engine" : from.kind === "window" ? "window" : nameOf(from));
+  /** "Pause song", "Go Chase", "Chase: Fader", "Patch changed". */
+  const target = ({ act, play }: Press) => {
+    if (act === "Patch") return "Patch changed";
+    if (act === "Open song" || (play?.kind !== "cuestack" && play?.kind !== "song")) return act;
+    const name = nameOf(play);
+    if (VERBS.has(act)) return `${act} ${play.kind === "song" ? "song" : name}`;
+    return `${name}: ${act !== "Cue stack" ? act : play.kind === "song" ? "cue stacks changed" : "changed"}`;
+  };
   /** The time of a press to the light, or the outputs that have no frame with it yet. */
   const tookText = (press: Press) => { const { total } = wayOf(press, now.parts()); return total === null ? `waits for ${press.waits.map(nameOf).join(", ") || "an output"}` : timeText(total); };
   /** The last press with the time of each step to the light. */
@@ -176,16 +185,16 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "widgets": return { main: String(desk.inView().length), unit: "in view", more: "" };
       case "fabric": return { ...split(valueOf("window"), "to draw"), more: "" };
       case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
-      case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} by ${press.sender}` : "No press yet" }; }
+      case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} (${press.sender})` : "No press yet" }; }
       case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
       case "values": { const held = members(place).reduce((sum, { controls }) => sum + controls.length, 0); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
         const [first, ...rest] = slowest();
-        return { main: String(first ? rest.length + 1 : 0), unit: "playing", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
+        return { main: String(first ? rest.length + 1 : 0), unit: "running", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
       }
-      case "output": { const late = valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Starts ${timeText(late)} late` : "" }; }
-      case "devices": return { main: String(io.outputs().filter(({ universes }) => universes.length > 0).length), unit: "in use", more: "No output is in use" };
+      case "output": { const late = valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Late by ${timeText(late)}` : "" }; }
+      case "devices": { const used = io.outputs().filter(({ universes }) => universes.length > 0).length; return { main: String(used), unit: "in use", more: used === 0 ? "No output is in use" : "" }; }
     }
   };
 
@@ -195,11 +204,11 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const text = titleOf(incident, nameOf);
       return [
         { key: `${incident.id} starts`, at: incident.start, text, took: "", place, lamp: lampOf(incident) },
-        ...(incident.open ? [] : [{ key: `${incident.id} ends`, at: incident.end, text: `Solved: ${text}`, took: "", place }]),
+        ...(incident.open ? [] : [{ key: `${incident.id} ends`, at: incident.end, text: `Ended: ${text.replace(": ", ", ")}`, took: "", place }]),
       ];
     });
     const presses = now.presses().map((press): Story => {
-      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} by ${sender(press)}`, took: tookText(press), place: "desk" };
+      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} (${sender(press)})`, took: tookText(press), place: "desk" };
     });
     return [...rows, ...presses].sort((a, b) => b.at - a.at);
   });

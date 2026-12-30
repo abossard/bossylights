@@ -33,14 +33,14 @@ export function FxLayers() {
         <FxFilm layers={[{ ...own(), on: true, level: 100, join: "Normal" }]} />
         <b>{name()}</b>
         <Picker kind="list" label="Mix" options={named(JOINS)} picked={isLowest() ? "Normal" : own().join} {...(isLowest() || moveOf(own()) ? { off: { by: "x-no-mix" } } : {})} onPick={(join) => set({ join: join as Layer["join"] }, props.of)} />
-        <span class="x-level"><Fader across label="Level" most={100} value={own().level} onChange={(level) => set({ level: Math.round(level) }, props.of)} /></span>
+        <span class="x-level"><Fader across label="Intensity" most={100} value={own().level} onChange={(level) => set({ level: Math.round(level) }, props.of)} /></span>
         <button type="button" class="x-on" aria-pressed={own().on} aria-label={`${name()} on`} onClick={() => set({ on: !own().on }, props.of)}>{own().on ? "On" : "Off"}</button>
-        <button type="button" class="x-on" aria-label={`Remove the layer ${name()}`} title={fx().layers.length < 2 ? "An FX has 1 layer or more" : "Remove this layer"} disabled={fx().layers.length < 2} onClick={() => remove(props.of)}>×</button>
+        <button type="button" class="x-on" aria-label={`Remove the layer ${name()}`} title={fx().layers.length < 2 ? "An FX needs at least 1 layer" : "Remove this layer"} disabled={fx().layers.length < 2} onClick={() => remove(props.of)}>×</button>
       </li>
     );
   };
   return (
-    <View name="Layers" reading={`${fx().layers.length}, the highest first`} tools={<Button kind="toggle" local label="Add layer" state={isAdding() ? "on" : "off"} onPress={() => { setOpen("fxLibrary", true); setAdding(!isAdding()); }} />}>
+    <View name="Layers" reading={`${fx().layers.length} ${fx().layers.length === 1 ? "layer" : "layers"}, top layer first`} tools={<Button kind="toggle" local label="Add layer" state={isAdding() ? "on" : "off"} onPress={() => { setOpen("fxLibrary", true); setAdding(!isAdding()); }} />}>
       <span id="x-no-mix" hidden>The lowest layer has nothing below it, and a movement has no mix</span>
       <ul class="x-layers" role="listbox" aria-label="Layers" ref={(element) => { list = element; }}>
         <For each={keys()}>{(key) => <Show when={fx().layers.some((each) => each.key === key)}><Row of={key} /></Show>}</For>

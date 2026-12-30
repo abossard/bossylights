@@ -80,7 +80,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   // Find: the fixtures of universe 1 blink in white over the show, and the state of the rig says it. Stop all ends it. By hand from the garage show: the UV wash at 1/27 is dark. Full is 255, and 5 % of 65 535 has the high byte 12.
   await universe(page, 1).click();
   await page.keyboard.press("f");
-  await expect(page.locator(".w-rig")).toContainText("Find on 5 fixtures");
+  await expect(page.locator(".w-rig")).toContainText("Find is on: 5 fixtures");
   const uv = async () => { await clock.advance(NEXT_FRAMES_MS); return strip.last()?.channels[26] ?? 0; };
   await expect.poll(uv, "the bright part of a round").toBe(255);
   await expect.poll(uv, "the dim part of a round").toBe(12);
@@ -272,7 +272,7 @@ test("I/O: 2 controllers of the same kind have their own functions and pages. On
   expect(await send(ENGINE, "AddPage")).toBe("Accepted");
   await input("APC mini mk2 2").click();
   await details.getByRole("combobox", { name: /^Page / }).click();
-  await page.getByRole("option", { name: /^Always .*1$/ }).click();
+  await page.getByRole("option", { name: /1 only$/ }).click();
   left.tap(rightKey(2));
   await afterEmitted(left.leds, "led", () => [left.lit()[rightKey(1)], left.lit()[rightKey(2)]].join(), "the left one shows Page 2").toMatch(/on$/);
   const pageOf = async () => (await query(ENGINE)).controller.devices.map(({ page }) => page);
@@ -469,9 +469,9 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   controller.tap(lowerKey(8));
   await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText("Below 8, value 127, 0");
   await expectStrip(FULL, "Blackout with the functions off");
-  await expect(page.locator(".w-rig"), "each layout says that a test runs").toHaveAttribute("title", /^Test on APC mini mk2/);
+  await expect(page.locator(".w-rig"), "each layout says that a test runs").toHaveAttribute("title", /^Test mode is on: APC mini mk2/);
   // The LED test: the pads are red, green, blue and white, 1 second each.
-  await choose("Controller LEDs", "Test");
+  await choose("MIDI controller LEDs", "Test");
   const colours = new Set<string>();
   for (let second = 0; second < 4; second += 1) {
     await clock.advance(1000);

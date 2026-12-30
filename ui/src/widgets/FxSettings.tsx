@@ -64,9 +64,9 @@ const TURNS: Record<string, Layer["turn"]> = { "0°": "None", "90°": "Quarter",
 const MIRRORS = { Off: 0, "Left and right": 1, "Top and bottom": 2, Both: 3 };
 const BLENDS: Record<string, Layer["mirror"]["blend"]> = { Flip: "Flip", Highest: "Max", Average: "Average", Add: "Add" };
 const ON_BEAT: Record<string, OnBeat["effect"] | null> = { Off: null, Mirror: "Mirror", Invert: "Invert", Blackout: "Blackout", Whiteout: "Whiteout" };
-const PARTS: Record<string, OnBeat["selection"]> = { "Once each bar": "Downbeat", "In turn": "Walk", Random: "Random" };
+const PARTS: Record<string, OnBeat["selection"]> = { "Once each bar": "Downbeat", "One after the other": "Walk", Random: "Random" };
 const ALONG: Record<string, OnBeat["along"]> = { Rows: "Rows", Columns: "Columns" };
-const GIVES: Record<string, Layer["gives"]> = { Colour: "Colour", Brightness: "Brightness" };
+const GIVES: Record<string, Layer["gives"]> = { Colour: "Colour", Intensity: "Brightness" };
 
 /** The settings of the selected layer, and those that its script has itself. */
 export function FxSettings() {
@@ -96,8 +96,8 @@ export function FxSettings() {
                 <Show when={colours() > 0} fallback={<p>{nameOf(layer().draws)} has its own colours.</p>}>
                   <div class="x-slots">
                     <Index each={layer().colours.slice(0, colours())}>{(each, place) => <button type="button" aria-label={`Colour ${place + 1}`} aria-pressed={at() === place} style={{ background: cssOf(shown(each())) }} onClick={() => setSlot(place)}>{place + 1}</button>}</Index>
-                    <Small label="Reset" title="This colour as the script starts" onPress={() => colour(COLOURS[at()] ?? BLACK)} />
-                    <Small label="Reset all" title="All colours as the script starts" onPress={() => set({ colours: [...COLOURS], invert: false })} />
+                    <Small label="Reset" title="Reset this colour to the default" onPress={() => colour(COLOURS[at()] ?? BLACK)} />
+                    <Small label="Reset all" title="Reset all colours to the defaults" onPress={() => set({ colours: [...COLOURS], invert: false })} />
                     <Small label="Invert" isOn={layer().invert} onPress={() => set({ invert: !layer().invert })} />
                   </div>
                   <Swatches value={layer().colours[at()] ?? BLACK} onPick={(to) => to && colour(to)} />
@@ -111,7 +111,7 @@ export function FxSettings() {
                 <For each={settings().map(({ setting }) => setting.name)}>
                   {(name) => <Show when={settings().find(({ setting }) => setting.name === name)}>{(now) => <Own setting={now().setting} name={now().name} value={valueOf(now().setting)} onText={(value) => set({ settings: { ...layer().settings, [name]: value } })} />}</Show>}
                 </For>
-                <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" title="The settings as the script starts" onPress={() => set({ settings: {} })} /></Show>
+                <Show when={Object.keys(layer().settings).length > 0}><Small label="Reset" title="Reset the settings to the defaults" onPress={() => set({ settings: {} })} /></Show>
               </Group>
             </Show>
             <Show when={moveOf(layer())}>
@@ -131,14 +131,14 @@ export function FxSettings() {
               <Show when={!isMove()}>
                 <FxChoice label="Follows" of={FOLLOWS} now={layer().follows} onPick={(follows) => set({ follows })} />
                 <FxChoice label="Order" of={ORDERS} now={layer().order} onPick={(order) => set({ order })} />
-                <Show when={layer().order !== "Loop" || layer().back}><FxChoice label="Length of 1 round" of={Object.fromEntries(ROUNDS.map((count) => [many(count), count]))} now={layer().round} onPick={(round) => set({ round })} /></Show>
+                <Show when={layer().order !== "Loop" || layer().back}><FxChoice label="Cycle length" of={Object.fromEntries(ROUNDS.map((count) => [many(count), count]))} now={layer().round} onPick={(round) => set({ round })} /></Show>
                 <Amount label="Fade in" value={layer().fade_in} most={4} by={0.05} says={many(layer().fade_in)} onChange={(fade_in) => set({ fade_in })} />
                 <Amount label="Hold" value={layer().hold} most={4} by={0.25} says={many(layer().hold)} onChange={(hold) => set({ hold })} />
                 <Amount label="Fade out" value={layer().fade_out} most={4} by={0.05} says={many(layer().fade_out)} onChange={(fade_out) => set({ fade_out })} />
               </Show>
             </Group>
             <Show when={!isMove()}>
-              <Group name="Place">
+              <Group name="Position and mirror">
                 <FxChoice label="Turn" of={TURNS} now={layer().turn} onPick={(turn) => set({ turn })} />
                 <FxChoice label="Mirror" of={MIRRORS} now={mirror()} onPick={(to) => set({ mirror: { ...layer().mirror, horizontal: to % 2 === 1, vertical: to > 1 } })} />
                 <Show when={mirror() > 0}><FxChoice label="Blend of the mirror" of={BLENDS} now={layer().mirror.blend} onPick={(blend) => set({ mirror: { ...layer().mirror, blend } })} /></Show>
@@ -149,12 +149,12 @@ export function FxSettings() {
                 <FxChoice label="Each beat" of={ON_BEAT} now={layer().on_beat?.effect ?? null} onPick={(effect) => set({ on_beat: effect && { selection: "Downbeat", along: "Columns", ...layer().on_beat, effect } })} />
                 <Show when={layer().on_beat}>
                   {(now) => (<>
-                    <FxChoice label="Beat parts" of={PARTS} now={now().selection} onPick={(selection) => beat({ selection })} />
-                    <FxChoice label="Along" of={ALONG} now={now().along} onPick={(along) => beat({ along })} />
+                    <FxChoice label="Parts" of={PARTS} now={now().selection} onPick={(selection) => beat({ selection })} />
+                    <FxChoice label="Split into" of={ALONG} now={now().along} onPick={(along) => beat({ along })} />
                   </>)}
                 </Show>
               </Group>
-              <Show when={fx().layers[0]?.key !== layer().key}><Group name="In the layers"><FxChoice label="Gives" of={GIVES} now={layer().gives} onPick={(gives) => set({ gives })} /></Group></Show>
+              <Show when={fx().layers[0]?.key !== layer().key}><Group name="Layer"><FxChoice label="Sets" of={GIVES} now={layer().gives} onPick={(gives) => set({ gives })} /></Group></Show>
             </Show>
           </>)}
         </Show>

@@ -96,7 +96,7 @@ test("Tours: a new show opens with the ways to start, 3 of them end with light o
   await expect(tour(page)).toContainText("7 of 7");
   controller.tap(padAt(1, 1));
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the pad plays the FX").toBe(1);
-  await expect(tour(page)).toContainText("A mapped pad.");
+  await expect(tour(page)).toContainText("A pad that starts an FX.");
 
   // He starts again from the line at the top, also in a show with content.
   await page.getByRole("button", { name: "Tours", exact: true }).click();

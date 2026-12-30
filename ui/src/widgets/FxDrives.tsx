@@ -6,7 +6,7 @@ import { View } from "../fabric/View";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
 
-/** The channels that the FX moves on the selected fixtures. The others keep their values. */
+/** The channels that the FX controls on the selected fixtures. The others keep their values. */
 export function FxDrives() {
   const { part, watch } = useFabric();
   const { change, fx, whom } = part(createFx);
@@ -15,15 +15,15 @@ export function FxDrives() {
   /** What the FX drives and the selected fixtures do not have. */
   const lacks = () => Object.keys(DRIVES).filter((name) => drives(fx(), name) && !can().includes(name));
   return (
-    <View name="Drives" reading="">
+    <View name="FX channels" reading="">
       <div class="x-drives">
-        <div class="x-toggles" role="group" aria-label="The channels that the FX moves">
+        <div class="x-toggles" role="group" aria-label="The channels that the FX controls">
           <For each={[...can(), ...lacks()]}>
-            {(name) => <button type="button" aria-pressed={drives(fx(), name)} data-lacks={can().includes(name) ? undefined : ""} title={can().includes(name) ? (drives(fx(), name) ? `The FX moves ${name}` : `${name} keeps its value`) : `The selection has no ${name}`} onClick={() => change((now) => toggleDrive(now, name))}>{name}</button>}
+            {(name) => <button type="button" aria-pressed={drives(fx(), name)} data-lacks={can().includes(name) ? undefined : ""} title={can().includes(name) ? (drives(fx(), name) ? `The FX controls ${name}` : `${name} keeps its value`) : `The selection has no ${name}`} onClick={() => change((now) => toggleDrive(now, name))}>{name}</button>}
           </For>
         </div>
         <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
-          <FxChoice label="Colour with" of={{ RGB: "Rgb", RGBW: "Rgbw", "RGBW brighter": "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
+          <FxChoice label="White LEDs" of={{ Off: "Rgb", On: "Rgbw", "On (brighter)": "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
         </Show>
         <p>{fx().drives.length === 0 ? "Select 1 or more channels." : lacks().length > 0 ? `The selection has no ${lacks().join(", ")}.` : "The other channels keep their values."}</p>
       </div>

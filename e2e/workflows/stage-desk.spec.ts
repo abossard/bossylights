@@ -31,7 +31,7 @@ function beamAt({ at, turn }: { at: readonly number[]; turn: readonly number[] }
 }
 
 // The layout Stage of the new window:
-// - region "Stage fixtures": the list "Fixtures" with an option for each fixture, the button "Place all" for those with no place yet, and the buttons of the groups;
+// - region "Stage fixtures": the list "Fixtures" with an option for each fixture, the button "Add all to the stage" for those that are not on the stage, and the buttons of the groups;
 // - region "Stage": the picture of the room, with the choice "View" and the name of each fixture that is on the stage;
 // - region "Stage details": the fields of the selected fixtures, or those of the room.
 // No edit of the room changes a DMX value. Point, Fan and Home change the pan and the tilt.
@@ -62,7 +62,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await expect(list.getByRole("option")).toHaveText(["MoverNo. 501"]);
   await search.fill("");
 
-  // A drag from the list puts a fixture where the pointer is. The others stay in the list "No place yet".
+  // A drag from the list puts a fixture where the pointer is. The others stay in the list "Not on the stage yet".
   await expect(nameIn("Mover")).toHaveCount(0);
   const middle = await middleOf(room.getByRole("img", { name: "3D", exact: true }));
   await drag(page, await middleOf(option("Mover")), { x: middle.x, y: middle.y + 60 });
@@ -70,7 +70,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await expect(nameIn("Mover")).toBeVisible();
   expect((await placeOf(BALL)).own, "the Ball has no place yet").toBe(false);
 
-  // He adds a truss. Place all puts each other fixture where its kind belongs: the Ball, which moves, on the truss, and the others on the floor. Then he hangs the Mover on the truss, and the list shows it there.
+  // He adds a truss. Add all to the stage puts each other fixture where its kind belongs: the Ball, which moves, on the truss, and the others on the floor. Then he hangs the Mover on the truss, and the list shows it there.
   await details.getByRole("button", { name: "Clear selection", exact: true }).click();
   await details.getByRole("button", { name: "Add truss", exact: true }).click();
   await fill("Height of Truss 1", "3 m");
@@ -78,8 +78,8 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   const [left, , back] = (await roomOf()).size.sides;
   const truss = { truss: 1, height: 3000, z: back + 500 };
   await afterEngine(async () => (await roomOf()).trusses, "the truss").toEqual([truss]);
-  await list.getByRole("button", { name: "Place all", exact: true }).click();
-  await afterEngine(async () => (await roomOf()).places.filter(({ fixture }) => fixture !== MOVER).map(({ fixture, on, own }) => [fixture, own, on]), "Place all").toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((id) => [id, true, id === BALL ? { Truss: 1 } : "Floor"]));
+  await list.getByRole("button", { name: "Add all to the stage", exact: true }).click();
+  await afterEngine(async () => (await roomOf()).places.filter(({ fixture }) => fixture !== MOVER).map(({ fixture, on, own }) => [fixture, own, on]), "Add all to the stage").toEqual([2, 3, 4, 5, 6, 7, 8, 9].map((id) => [id, true, id === BALL ? { Truss: 1 } : "Floor"]));
   await option("Ball").click();
   await details.getByRole("button", { name: "Floor", exact: true }).click();
   await option("Mover").click();
@@ -103,7 +103,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   }
 
   // He turns it, and spaces 3 lamps evenly.
-  await fill("Left and right", "45");
+  await fill("Turn", "45");
   await afterEngine(async () => (await placeOf(MOVER)).turn, "the Mover is turned").toEqual([0, 450, 1800]);
   const across = async (id: number, text: string) => { await option((await query(ENGINE)).patch.find(({ fixture }) => fixture === id)!.name).click(); await fill("From the left wall", text); };
   await across(BALL, "1 m");
@@ -115,7 +115,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await afterEngine(async () => (await placeOf(UV)).at[0] - (await placeOf(BALL)).at[0], "the UV wash is in the middle between the Ball and the Strobe").toBe(1500);
 
   // All lamps on the floor, also the hazer that he did not select, get the same distance over the full floor.
-  await details.getByRole("button", { name: "Space all on the floor", exact: true }).click();
+  await details.getByRole("button", { name: "Space all fixtures on the floor evenly", exact: true }).click();
   await afterEngine(async () => {
     const across = (await roomOf()).places.filter(({ on, sort }) => on === "Floor" && sort !== "Strip" && sort !== "Panel").map(({ at }) => at[0]).sort((one, other) => one - other);
     return [across.length, new Set(across.slice(1).map((x, at) => Math.round((x - across[at]!) / 10))).size];
@@ -191,26 +191,26 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await expect(room.getByTestId("aim")).toHaveCount(1);
   await expect(room.getByTestId("dark-way"), "the Mover has light, so its beam shows where it looks").toHaveCount(0);
 
-  // A person: the beam goes through the point 1.6 m over the same place. Undo takes it back to the floor.
-  await details.getByRole("button", { name: "A person", exact: true }).click();
+  // Head height: the beam goes through the point 1.6 m over the same place. Undo takes it back to the floor.
+  await details.getByRole("button", { name: "Head height", exact: true }).click();
   await page.mouse.click(spot.x, spot.y);
   await afterEngine(() => far([target[0], 1600, target[2]]), "the beam goes to the face of the person, in mm").toBeLessThan(150);
   await expect(room.getByTestId("person")).toBeVisible();
   await page.keyboard.press("Meta+z");
   await afterEngine(() => far(target), "Undo gives the point on the floor back").toBeLessThan(150);
-  await details.getByRole("button", { name: "The floor", exact: true }).click();
+  await details.getByRole("button", { name: "Floor level", exact: true }).click();
 
-  // Fan: the Mover and the Ball look along the line that he draws, the left one at its left end.
+  // Aim along a line: the Mover and the Ball look along the line that he draws, the left one at its left end.
   await option("Ball").click();
   await details.getByRole("button", { name: "Truss 1", exact: true }).click();
   await option("Mover").click({ modifiers: ["Meta"] });
   await expect(room.getByTestId("dark-way"), "the Ball has no light, so a line shows where it looks").toHaveCount(1);
-  await actionOf(page, "Fan").click();
+  await actionOf(page, "Aim along a line").click();
   await drag(page, { x: spot.x, y: spot.y }, { x: spot.x + 200, y: spot.y });
   await expect(room.getByTestId("aim")).toHaveCount(2);
   const isLeft = (await placeOf(MOVER)).at[0] < (await placeOf(BALL)).at[0];
   await afterEngine(async () => (await far(target)) < 150, "the Mover looks at the left end when it is the left head").toBe(isLeft);
-  await actionOf(page, "Point").click();
+  await actionOf(page, "Aim at 1 point").click();
 
   // Home: straight away from the truss.
   await actionOf(page, "Home").click();

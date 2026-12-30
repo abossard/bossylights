@@ -44,7 +44,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** Where a phase can start: on a bar. In a song with no beat grid `bar` of a phase is its time in ms. */
   const starts = () => bars() ?? { first: 0, every: 1 };
   /** Why the open song takes no phases. */
-  const noPhases = () => (!open() ? NO_SONG : open()!.isRecording ? "You cannot set phases in a recording" : songs.reads() ? "The desk still reads the song data" : undefined);
+  const noPhases = () => (!open() ? NO_SONG : open()!.isRecording ? "You cannot set phases in a recording" : songs.reads() ? "The song data is not ready yet" : undefined);
   const beats = createMemo(() => { const now = grid(); return now && { first: now.bar_1_ms, every: now.period_ms }; });
 
   // The part of the song that shows.
@@ -240,7 +240,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     const bar = barAt(starts(), playhead());
     if (bar <= here.bar || bar >= here.endBar) return desk.say("The Playhead is at the start or at the end of a phase. Move it into the phase");
     splitAt = bar;
-    if (await ask(songs.namePhase(bar, here.label))) desk.say(`A new phase starts at ${bars() ? `bar ${bar + 1}` : barText(bar)}. Select its name`);
+    if (await ask(songs.namePhase(bar, here.label))) desk.say(`A new phase starts at ${bars() ? `bar ${bar + 1}` : barText(bar)}. Select its name in the list Phase`);
     else splitAt = undefined;
   };
 
@@ -276,7 +276,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
       add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),
       copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
       phases: noPhases,
-      split: () => noPhases() ?? (phaseNow() ? undefined : phases().length === 0 ? "The song has no phases. Select a name in Phase to make the first one" : "The song has no phase at the Playhead"),
+      split: () => noPhases() ?? (phaseNow() ? undefined : phases().length === 0 ? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro" : "The song has no phase at the Playhead"),
       remove: () => { const all = picked(); return all.length > 0 ? (all.some(({ live }) => live) ? "Record live is on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
       /** A label goes to the selected phase. In a song with no phase it makes the first one. */
       label: () => noPhases() ?? (pickedPhase() || phases().length === 0 ? undefined : "Select a phase in the Timeline"),

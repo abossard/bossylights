@@ -24,10 +24,10 @@ const PERCENT: Kind = { says: hazeText, reads: hazeIn };
 function Measure(props: { label: string; value: number | undefined; kind?: Kind; fault: (text: string) => string | undefined; onSet: (to: number) => Why }) {
   const { say } = useFabric();
   const kind = props.kind ?? LENGTH;
-  return <Field kind="text" saves="enter or leave" label={props.label} value={props.value === undefined ? "" : kind.says(props.value)} placeholder="Various" refuse={props.fault} reads={(text) => kind.says(kind.reads(text) ?? 0)} onText={(text) => props.onSet(kind.reads(text) ?? 0)} onRefused={say} />;
+  return <Field kind="text" saves="enter or leave" label={props.label} value={props.value === undefined ? "" : kind.says(props.value)} placeholder="Mixed" refuse={props.fault} reads={(text) => kind.says(kind.reads(text) ?? 0)} onText={(text) => props.onSet(kind.reads(text) ?? 0)} onRefused={say} />;
 }
 
-/** The place, the direction and the size of the selected fixtures. */
+/** The place, the rotation and the size of the selected fixtures. */
 function Fixtures(props: { ids: readonly number[] }) {
   const { get, light, named, part, say, select } = useFabric();
   const stage = part(createStage);
@@ -83,15 +83,15 @@ function Fixtures(props: { ids: readonly number[] }) {
     <>
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
       <Show when={stage.headsOf(ids).length > 0}>
-        <h4>A click on the floor points at</h4>
+        <h4>Aim at</h4>
         <div class="w-stage-buttons">
-          <Button kind="toggle" label="The floor" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
-          <Button kind="toggle" label="A person" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />
+          <Button kind="toggle" label="Floor level" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
+          <Button kind="toggle" label="Head height" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />
         </div>
         <Show when={stage.high() > 0}><div class="w-fields"><Measure label="Height of the point" value={stage.high()} fault={lengthBetween(100, stage.size().height)} onSet={(mm) => { stage.setHigh(mm); return Promise.resolve(undefined); }} /></div></Show>
       </Show>
-      <Show when={here().length > 0} fallback={<><p>No place yet. Drag it into the room.</p><Button label="Place" onPress={() => void stage.add(ids).then(say)} /></>}>
-        <h4>Place</h4>
+      <Show when={here().length > 0} fallback={<><p>Not on the stage yet. Drag it into the room.</p><Button label="Add to the stage" onPress={() => void stage.add(ids).then(say)} /></>}>
+        <h4>Mounted on</h4>
         <div class="w-stage-buttons">
           <For each={surfaces()}>{([surface, name]) => <Button kind="toggle" label={name} state={sameSurface(surface, on()) ? "on" : "off"} onPress={() => void stage.put(own(), { on: surface, at: null }).then(say)} />}</For>
         </div>
@@ -102,12 +102,12 @@ function Fixtures(props: { ids: readonly number[] }) {
         </div>
         <div class="w-stage-buttons">
           <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
-          <Show when={canFill()}><Button label={`Space all on ${placeName()}`} onPress={() => void stage.spaceEvenly(own(), true).then(say)} /></Show>
+          <Show when={canFill()}><Button label={`Space all fixtures on ${placeName()} evenly`} onPress={() => void stage.spaceEvenly(own(), true).then(say)} /></Show>
         </div>
         <Show when={panels().length > 0}>
           <div class="w-fields">
-            <Measure label={panels().length > 1 ? "Width, each" : "Width"} value={size(({ length }) => length)} fault={stripLengthFault} onSet={(mm) => shape({ Length: mm })} />
-            <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => shape({ Height: mm })} />
+            <Measure label={panels().length > 1 ? "Width of each panel" : "Width"} value={size(({ length }) => length)} fault={stripLengthFault} onSet={(mm) => shape({ Length: mm })} />
+            <Measure label={panels().length > 1 ? "Height of each panel" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => shape({ Height: mm })} />
           </div>
         </Show>
         <Show when={stage.headsOf(ids).length > 0}>
@@ -116,10 +116,10 @@ function Fixtures(props: { ids: readonly number[] }) {
         </Show>
         <BeamOf fixture={ids[0]!} name={get({ kind: "Fixture", id: ids[0]! })?.name ?? ""} />
         <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b></p>}</Show>
-        <h4>Direction</h4>
-        <Direction label="Left and right" axis="Y" />
-        <Direction label="Down and up" axis="X" />
-        <Direction label="To the side" axis="Z" />
+        <h4>Rotation</h4>
+        <Direction label="Turn" axis="Y" />
+        <Direction label="Tilt" axis="X" />
+        <Direction label="Roll" axis="Z" />
       </Show>
     </>
   );
@@ -140,7 +140,7 @@ function ThingFields(props: { of: Thing }) {
     <>
       <div class="w-fields">
         <Size label={`Width of ${props.of.kind} ${thing}`} at={0} /><Size label={`Height of ${props.of.kind} ${thing}`} at={1} /><Size label={`Depth of ${props.of.kind} ${thing}`} at={2} />
-        <Middle label="Middle, from the left wall" at={0} /><Middle label="Middle, from the back wall" at={1} />
+        <Middle label="Centre from the left wall" at={0} /><Middle label="Centre from the back wall" at={1} />
         <Measure label="Angle" value={props.of.turn} kind={ANGLE} fault={angleFault} onSet={(angle) => put({ Turn: angle })} />
       </div>
       <Button label={`Remove ${props.of.kind} ${thing}`} colour="danger" onPress={() => void stage.edit({ Remove: { thing } }).then(say)} />

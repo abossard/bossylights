@@ -16,10 +16,10 @@ export function Phases() {
   // The engine has no cue stacks for the full length of all songs.
   const rows = () => (song.isForAll() ? ROWS.filter((row) => row !== WHOLE) : ROWS);
   const says = (row: PhaseRow) => {
-    if (row === WHOLE) return "under all phases";
+    if (row === WHOLE) return "plays below all phases";
     if (!song.open()) return "";
     const count = song.phases().filter(({ label }) => label === row).length;
-    return [count > 0 ? `${count} in this song` : "not in this song", song.stacksOf(row, song.isForAll()).some(({ shared }) => shared) ? "from All songs" : ""].filter(Boolean).join(" · ");
+    return [count > 0 ? `${count} ${row}${count > 1 ? "s" : ""} in this song` : `this song has no ${row}`, song.stacksOf(row, song.isForAll()).some(({ shared }) => shared) ? "cue stacks from All songs" : ""].filter(Boolean).join(" · ");
   };
   const isOn = (row: PhaseRow) => song.runs() && (row === WHOLE ? song.stacksOf(row, false).length > 0 : song.phaseNow()?.label === row);
   const press = (row: PhaseRow) => song.setSelected(song.pickedRow() === row ? undefined : { row });

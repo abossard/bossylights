@@ -61,19 +61,19 @@ export function Controller() {
   const KINDS = [["Pad", "Pads"], ["Key", "Buttons"], ["Fader", "Faders"], ["Knob", "Knobs"], ["Any", "Buttons and faders"]] as const;
   const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
   const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
-  const none = () => (io.controller() ? "Press a control on the controller. The desk shows it here." : io.foundControllers().length > 0 ? "No controller is in use. Add one in Inputs." : "No controller is in use. Plug one in, and it appears in Inputs.");
+  const none = () => (io.controller() ? "Press a pad or move a fader on the controller. The widget shows it." : io.foundControllers().length > 0 ? "No MIDI controller is in use. Add one in Inputs." : "No MIDI controller is in use. Plug one in, and it appears in Inputs.");
   return (
     <View name="Controller" reading={all().length === 1 ? all()[0]!.name : ""}
-      tools={<Show when={all().length > 1}><Picker kind="list" label="Controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>
+      tools={<Show when={all().length > 1}><Picker kind="list" label="MIDI controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>
       <Show when={io.controls().length > 0} fallback={<p class="w-none w-inset">{none()}</p>}>
         <div class="w-controller" data-gone={io.isPlugged() ? undefined : ""}>
           <Show when={!io.isPlugged()}><p><b>Not connected</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
           <Show when={drawn()} fallback={
-            <div class="w-by-kind" role="listbox" aria-label="Controls of the controller">
+            <div class="w-by-kind" role="listbox" aria-label="Controls of the MIDI controller">
               <For each={groups()}>{({ name, list }) => <div role="group" aria-label={name}><h4>{name}</h4><div><For each={list}>{(control) => <Cell of={control} />}</For></div></div>}</For>
             </div>
           }>
-            <div role="listbox" aria-label="Controls of the controller" style={{ "grid-template-columns": `repeat(${columns()}, minmax(0, 1fr))`, "grid-template-rows": lines() }}>
+            <div role="listbox" aria-label="Controls of the MIDI controller" style={{ "grid-template-columns": `repeat(${columns()}, minmax(0, 1fr))`, "grid-template-rows": lines() }}>
               <For each={io.controls()}>{(control) => <Cell of={control} area={control.place && `${control.place[1] - top() + 1} / ${control.place[0]}`} />}</For>
             </div>
           </Show>

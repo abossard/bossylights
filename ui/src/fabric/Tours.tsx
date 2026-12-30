@@ -11,7 +11,7 @@ export function Start() {
       <section class="t-start" aria-label="Start">
         <span class="t-skip"><Button local filled label={tour.isFirst() ? "Skip" : "Back to the desk"} sub="Esc" onPress={tour.close} /></span>
         <div class="t-all">
-          <header><h1>Where do you want to start?</h1><p>Short guided tours on the real controls of the desk. Everything that you create stays in your show.</p></header>
+          <header><h1>Where do you want to start?</h1><p>Short tours that use the real controls of the desk. Everything that you create stays in your show.</p></header>
           <div class="t-ways">
             <For each={tour.ways}>
               {({ id, name, text, gives, steps }) => (

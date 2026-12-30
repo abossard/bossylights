@@ -203,15 +203,15 @@ export function Timeline() {
   };
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
-      <span class="w-play"><Button kind="toggle" label={song.perform() ? "By the deck" : song.runs() ? "❚❚ Pause" : "▶ Play"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() || song.perform() ? "on" : "off"} onPress={() => { if (song.perform()) fabric.say(song.off.move()); else void song.play(); }} /></span>
+      <span class="w-play"><Button kind="toggle" label={song.perform() ? "VirtualDJ" : song.runs() ? "❚❚ Pause" : "▶ Play"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() || song.perform() ? "on" : "off"} onPress={() => { if (song.perform()) fabric.say(song.off.move()); else void song.play(); }} /></span>
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
       <Show when={song.light()} fallback={<small class="w-deck" role="status">{state()}</small>}>
-        {(light) => <span class="w-away"><Button ellipsis label={`On stage: ${light().title}`} title="Open the song that controls the output now" onPress={() => song.openSong(light().place)} /></span>}
+        {(light) => <span class="w-away"><Button ellipsis label={`Live: ${light().title}`} title="Open the song that controls the output now" onPress={() => song.openSong(light().place)} /></span>}
       </Show>
-      <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="The desk records into the song what you start and stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
-      <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="VirtualDJ plays, and the show of the song follows it" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
+      <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
+      <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The show of the song follows the deck in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
       <span class="w-zoom">
         <Button label="Zoom out" glyph="−" onPress={() => song.zoom(1.6)} />
         <Button label="Zoom in" glyph="+" onPress={() => song.zoom(1 / 1.6)} />
@@ -225,7 +225,7 @@ export function Timeline() {
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">
-            <Show when={phases().length === 0 && song.open()}><p>{song.off.phases() ?? "No phases. Select a name in Phase to make the first one"}</p></Show>
+            <Show when={phases().length === 0 && song.open()}><p>{song.off.phases() ?? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro"}</p></Show>
             <For each={phases().map((phase, at) => ({ phase, at })).filter(({ phase }) => shows(phase))}>
               {({ phase, at }) => (
                 <div class="w-phase" role="button" aria-label={phase.name} aria-pressed={song.pickedPhase()?.bar === (border()?.to === phase.bar ? border()!.from : phase.bar)} data-phase={phase.label} data-drop-row={phase.label} data-over={song.held()?.row === phase.label ? "" : undefined} data-on={song.phaseNow()?.name === phase.name ? "" : undefined} title={`${phase.name}, ${song.placeText(phase.start)}, ${song.lengthText(phase.end - phase.start)}`} style={box(phase)} onPointerDown={(event) => holdPhase(event, at)} onDblClick={() => void song.jump(phase.start)}>
@@ -258,7 +258,7 @@ export function Timeline() {
           <Show when={tip()}>{(now) => <em class="w-tl-tip" style={{ left: left(now().at) }}>{now().says}</em>}</Show>
         </div>
         <Show when={song.open() && !song.isWhole()}>
-          <div class="w-tl-whole" ref={(element) => { strip = element; }} title="The whole song. The frame is the part above" onPointerDown={holdWhole}>
+          <div class="w-tl-whole" ref={(element) => { strip = element; }} title="Overview of the song. Drag the frame to move the view." onPointerDown={holdWhole}>
             <PhaseTones phases={song.phases()} />
             <i class="w-tl-frame" style={{ left: `${(song.span().from / song.length()) * 100}%`, width: `${(sizeOf(song.span()) / song.length()) * 100}%` }} />
             <i class="w-tl-spot" style={{ left: `${(song.playhead() / song.length()) * 100}%` }} />

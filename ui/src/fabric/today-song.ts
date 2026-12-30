@@ -82,7 +82,7 @@ function phasesOf({ data }: Pick<Song, "data">): SongPhase[] {
 
 /** Why the desk did not add a file or a folder. Nothing when it did. */
 function addError(reply: Reply | undefined): string | undefined {
-  if (typeof reply === "object" && "AddFolderFailed" in reply) return "The desk could not read each file. It added the songs that it could read";
+  if (typeof reply === "object" && "AddFolderFailed" in reply) return "The desk could not read some files. It added the other songs";
   return commandError(reply);
 }
 
@@ -140,7 +140,7 @@ export function createSongs(engine: Engine) {
   const length = createMemo(() => { const song = open(); return song ? shownLength({ path: song.isRecording ? null : "", length: song.length }, lastAt()) : 0; });
 
   const cuePieces = createMemo<Piece[]>(() => cues().map(({ cue, time, length: long, stack, note, fade_in: fade }) => ({
-    id: `cue ${cue}`, cue, parts: [], live: false, name: stack === null ? note || "Own values" : nameOf(stack), stack: stack ?? undefined, start: time, end: long === null ? length() : time + long, fade,
+    id: `cue ${cue}`, cue, parts: [], live: false, name: stack === null ? note || "Recorded values" : nameOf(stack), stack: stack ?? undefined, start: time, end: long === null ? length() : time + long, fade,
   })));
   /** Each time in which the take has a thing on is 1 piece. A thing with no such time, for example a master, has a piece for each action. */
   const lanePieces = ({ thing, actions, runs: on }: Lane, at: number): Piece[] => {

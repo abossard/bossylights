@@ -114,7 +114,7 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
   return { type, address: shortAddress(address, type), first: first ?? 0 };
 };
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
-const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "No connection. The desk tries again"] } as const;
+const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected. The desk connects again when it finds the device"] } as const;
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
 
 /** The outputs of the show, then each adapter that no output uses. */
@@ -125,7 +125,7 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const now = state.outputs[number - 1];
     const network = networkOf(device);
     const user = records.find((other) => other.number === at?.used_by)?.name;
-    const says = { NoAnswer: `No answer from ${network?.address}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not plugged in" };
+    const says = { NoAnswer: `No answer from ${network?.address}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not connected" };
     const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
     const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
     const kind = network ? { network } : { serial: at?.address ?? "" };
@@ -136,7 +136,7 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
   return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
 }
 
-const SOUND = { Off: ["off", "No input selected"], Lost: ["danger", "The device is not there"], Silent: ["warn", "No sound"], Sound: ["ok", "Receives sound"] } as const;
+const SOUND = { Off: ["off", "No input selected"], Lost: ["danger", "Audio device not connected"], Silent: ["warn", "No signal"], Sound: ["ok", "Signal"] } as const;
 
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */
 function didOf(commands: readonly Command[], picture: Picture | undefined): string {
@@ -218,7 +218,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   /** Changes the show with `edits`, all of them or none, as 1 step of Undo. */
   const inShow = async (edits: ShowEdits) => { const reply = await engine.change(edits, engine.newStep()); return { why: commandError(reply, "output", { picture: untrack(picture) }), made: typeof reply === "object" && "Made" in reply ? reply.Made.made : [] }; };
   const inOutput = (id: number, to: Record<string, unknown>): ShowEdits[number] => ({ Set: { of: { kind: "Output", id }, to } });
-  const GONE = "This output is not there now";
+  const GONE = "This output is not connected";
   const sent = async (edits: ShowEdits) => (edits.length === 0 ? undefined : (await inShow(edits)).why);
 
   /** The edit that gives the output `key` these universes too. A DMX USB Pro has 1 universe. */
@@ -379,7 +379,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const answer = async (reply: Promise<Reply | undefined>) => commandError(await reply, "mapping");
   const map = (control: string, shift: boolean, action: MappingAction | undefined) => {
     const input = untrack(idNow);
-    if (input === undefined) return Promise.resolve("No controller is in the show");
+    if (input === undefined) return Promise.resolve("No MIDI controller is in the show");
     return answer(engine.command(action === undefined ? { UnmapControl: { input, control, shift } } : { MapControl: { input, control, shift, action, press: null, colour: null, ready: null, running: null } }));
   };
 

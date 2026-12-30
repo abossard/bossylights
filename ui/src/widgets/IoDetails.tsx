@@ -97,9 +97,9 @@ function Output(props: { key: string; of: OutputNow }) {
     ...(now().maker ? [["Manufacturer", now().maker ?? ""] as const] : []),
     ["Universes", now().universes.join(", ") || "none"],
     ...(now().leds === undefined ? [] : [["LEDs in use", now().leds ?? ""] as const]),
-    ["Frames in the last second", String(framesOf(now().number) ?? "Not known")],
-    ["Set rate", now().rate ?? "None"],
-    ...(now().failed > 0 ? [["Failed frames", String(now().failed)] as const] : []),
+    ["Frame rate", String(framesOf(now().number) ?? "Not known")],
+    ["Rate setting", now().rate ?? "None"],
+    ...(now().failed > 0 ? [["Lost frames", String(now().failed)] as const] : []),
   ] as const;
   return (
     <>
@@ -119,10 +119,10 @@ function Output(props: { key: string; of: OutputNow }) {
         )}
       </Show>
       <Facts rows={facts()} />
-      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? `The desk sends ${now().network?.type}, but nothing confirms that it arrives. ` : ""}Check the address, the type and the cable.</p></Show>
+      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? `The desk sends ${now().network?.type}. This device sends no answer, so the desk cannot confirm the connection. ` : ""}Check the address, the type and the cable.</p></Show>
       <Show when={now().universes.length > 0 && runs().length > 0}>
         <table class="f-table w-goes">
-          <thead><tr><th>Universe</th><th>{isArtNet() ? "Art-Net universe" : now().network ? "Channels at the controller" : "Channels"}</th></tr></thead>
+          <thead><tr><th>Universe</th><th>{isArtNet() ? "Art-Net universe" : now().network ? "Channels on the LED controller" : "Channels"}</th></tr></thead>
           <tbody><Index each={runs()}>{(run, at) => <tr><td>{run().universe}</td><td>{isArtNet() ? now().network!.first + at : `${run().from + 1} to ${run().from + run().count}`}</td></tr>}</Index></tbody>
         </table>
         <Show when={now().network && runs().some(({ count }) => count < UNIVERSE)}><p>The output does not send the free channels at the end of a universe, so there is no gap between the pixels.</p></Show>
@@ -170,7 +170,7 @@ function TempoSource(props: { source: "Audio" | "VirtualDJ" }) {
   return (
     <>
       <Picker kind="segments" label="Use as tempo source" options={ON_OFF} picked={isOn() ? "On" : "Off"} onPick={(word) => { if ((word === "On") !== isOn()) io.source(word === "On" ? props.source : "Number"); }} />
-      <p>{isOn() ? "FX and cue stacks with the time unit Beats follow this input." : "Select On: FX and cue stacks with the time unit Beats then follow this input."}</p>
+      <p>{isOn() ? "FX and cue stacks with the time unit Beats follow the tempo of this input." : "Select On to sync FX and cue stacks with the time unit Beats to the tempo of this input."}</p>
     </>
   );
 }
@@ -181,7 +181,7 @@ const beatOf = (clock: ReturnType<ReturnType<typeof useFabric>["io"]["clock"]>, 
 function VirtualDj() {
   const { io } = useFabric();
   const rows = () => [
-    ...(io.decks() ?? []).flatMap((deck, at) => (deck.loaded ? [[`Deck ${at + 1}`, `${deck.title ?? "Song with no title"}${deck.playing ? "" : ", stopped"}`] as const, ...(deck.bpm === null ? [] : [[`Tempo of deck ${at + 1}`, `${deck.bpm.toFixed(1)} BPM`] as const])] : [[`Deck ${at + 1}`, "no song"] as const])),
+    ...(io.decks() ?? []).flatMap((deck, at) => (deck.loaded ? [[`Deck ${at + 1}`, `${deck.title ?? "Untitled"}${deck.playing ? "" : ", stopped"}`] as const, ...(deck.bpm === null ? [] : [[`Tempo of deck ${at + 1}`, `${deck.bpm.toFixed(1)} BPM`] as const])] : [[`Deck ${at + 1}`, "Empty"] as const])),
     ...beatOf(io.clock(), "VirtualDJ"),
   ];
   return (
@@ -201,7 +201,7 @@ function Audio() {
     <>
       <h3>Audio input</h3>
       <Picker kind="list" label="Device" options={named([NO_INPUT, ...devices()])} picked={io.audio()?.chosen ?? NO_INPUT} onPick={(name) => io.listenTo(name === NO_INPUT ? null : name)} />
-      <Facts rows={[["State", { Off: "No input selected", Lost: "The device is not there", Silent: "No sound", Sound: "Receives sound" }[io.audio()?.state ?? "Off"]], ...beatOf(io.clock(), "Audio")]} />
+      <Facts rows={[["State", { Off: "No input selected", Lost: "Audio device not connected", Silent: "No signal", Sound: "Signal" }[io.audio()?.state ?? "Off"]], ...beatOf(io.clock(), "Audio")]} />
       <TempoSource source="Audio" />
     </>
   );
@@ -212,7 +212,7 @@ const NONE = "No mapping";
 const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Layout", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
-const WITH_NONE = { Pad: "With no mapping, the pad plays the button at its place on the page.", Fader: "With no mapping, the fader sets the first fader of its column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
+const WITH_NONE = { Pad: "Default function: the button at the same position on the page.", Fader: "Default function: the first fader of this column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
 const DEEDS = Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[];
 const isDeed = (kind: string): kind is keyof typeof FUNCTION_NAMES => kind in FUNCTION_NAMES;
 const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "layout", "none"];
@@ -282,7 +282,7 @@ function Function(props: { control: Control }) {
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
       <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
-      <p>{now() ? "" : props.control.first ? `With no mapping, it is ${props.control.first}. ` : `${WITH_NONE[props.control.kind]} `}It sends {props.control.sends}.</p>
+      <p>{now() ? "" : props.control.first ? `Default function: ${props.control.first}. ` : `${WITH_NONE[props.control.kind]} `}It sends {props.control.sends}.</p>
       <Show when={io.waitOf(io.controller()?.input, props.control.name)}>{(text) => <p>{text()}</p>}</Show>
     </section>
   );
@@ -300,8 +300,8 @@ function ControllerDetails() {
     return all.map((port) => ({ port, name: all.filter(({ name }) => name === port.name).length > 1 ? `${port.name}, port ${port.id}` : port.name }));
   });
   const portNow = () => { const now = io.controller()?.port; return ports().find(({ port }) => port.name === now?.name && port.id === now.id)?.name ?? ""; };
-  const OPEN_PAGE = "The open page";
-  const always = (page: string) => `Always ${page}`;
+  const OPEN_PAGE = "Same page as the window";
+  const always = (page: string) => `${page} only`;
   const pageNow = () => { const at = io.pageIds().indexOf(io.controller()?.page ?? -1); return at < 0 ? OPEN_PAGE : always(io.pages()[at]!); };
   const hasShift = () => io.controls().some(({ kind }) => kind === "Shift");
   const Remove = (props: { of: MappingNow }) => <Button glyph="×" label={`Remove the mapping of ${props.of.shift ? "Shift and " : ""}${props.of.control}`} onPress={() => io.learn(props.of.control, undefined, props.of.shift)} />;
@@ -314,15 +314,15 @@ function ControllerDetails() {
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected.</b> The desk keeps the mappings, and they work again when it is connected.</p></Show>
-      <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a control on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
-      <Show when={hasShift()}><Picker kind="segments" label="Function with" options={named(["No Shift", "Shift"])} picked={io.shift() ? "Shift" : "No Shift"} onPick={(name) => io.setShift(name === "Shift")} /></Show>
+      <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a pad or move a fader on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
+      <Show when={hasShift()}><Picker kind="segments" label="Shift" options={named(["Off", "On"])} picked={io.shift() ? "On" : "Off"} onPick={(name) => io.setShift(name === "On")} /></Show>
       <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
       <Picker kind="list" label="Page" options={named([OPEN_PAGE, ...io.pages().map(always)])} picked={pageNow()} onPick={(name) => io.setController({ page: io.pageIds()[io.pages().findIndex((page) => always(page) === name)] ?? null })} />
       <Show when={io.isPlugged()}>
         <Picker kind="segments" label="Functions" options={named(["On", "Off"])} picked={io.test().functions_off ? "Off" : "On"} onPick={(name) => io.setTest({ functions_off: name === "Off" })} />
-        <Picker kind="segments" label="Controller LEDs" options={named(["Page", "Test"])} picked={io.test().leds ? "Test" : "Page"} onPick={(name) => io.setTest({ leds: name === "Test" })} />
-        <Facts rows={[["Received from", io.controller()?.profile === "Generic MIDI" ? `${io.heard.arrived().size} controls` : `${io.heard.arrived().size} of ${io.controls().length} controls`]]} />
-        <Button label="Start again" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
+        <Picker kind="segments" label="MIDI controller LEDs" options={named(["Page", "Test"])} picked={io.test().leds ? "Test" : "Page"} onPick={(name) => io.setTest({ leds: name === "Test" })} />
+        <Facts rows={[["Controls tested", io.controller()?.profile === "Generic MIDI" ? String(io.heard.arrived().size) : `${io.heard.arrived().size} of ${io.controls().length}`]]} />
+        <Button label="Clear" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
       </Show>
       <Show when={io.mappings().length > 0}>
         <table class="f-table" aria-label="Your mappings">

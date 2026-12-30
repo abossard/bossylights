@@ -17,7 +17,7 @@ export function SessionLog() {
       <Show when={engine.log()}>{(log) => <Picker kind="segments" label="Write to a file" options={named(CHOICES.map(([, name]) => name))} picked={LOG_CHOICES[log().choice]} onPick={(name) => engine.choose({ Choice: CHOICES.find(([, each]) => each === name)![0] })} />}</Show>
     }>
       <Show when={engine.log()?.file}>{(file) => <p class="e-line">File: {file()}</p>}</Show>
-      <Show when={engine.log()?.refused}><p class="e-line" data-lamp="danger">The disk refused the file, so the session log stopped.</p></Show>
+      <Show when={engine.log()?.refused}><p class="e-line" data-lamp="danger">The desk could not write the file, so the session log stopped.</p></Show>
       <table class="f-table" aria-label="Session log">
         <colgroup><col style={{ width: "5.5rem" }} /><col /><col style={{ width: "9rem" }} /></colgroup>
         <thead><tr><th>Time</th><th>What happened</th><th>Time to the DMX output</th></tr></thead>

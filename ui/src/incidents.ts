@@ -19,7 +19,7 @@ export function engineAnswer(reply: Reply | undefined, before: EngineAnswer | un
 }
 
 /** The words of a rule for more than one part. Other words are the same for one part and for more. */
-const PLURAL: Record<string, string> = { "keeps its last values": "keep their last values", "changes hands": "change hands", "misses frames": "miss frames", "controls no light": "control no light" };
+const PLURAL: Record<string, string> = { "gets no DMX": "get no DMX", "changes between cue stacks": "change between cue stacks", "misses frames": "miss frames", "is overridden": "are overridden" };
 const sayOf = (says: string, count: number): string => (count > 1 ? (PLURAL[says] ?? says) : says);
 
 /** "Mover, Haze and Ball" */
@@ -36,10 +36,10 @@ export const samePart = (a: Part, b: Part): boolean => a.kind === b.kind && a.nu
 /** The first finding of each part, in the order of their starts. */
 const firstOf = (incident: Incident): Finding[] => incident.findings.filter((finding, at, all) => all.findIndex((each) => samePart(each.part, finding.part)) === at);
 
-/** What a cause does that has no finding of its own: 2 cue stacks take a light from each other, or the programmer holds the lights of a cue stack. */
+/** What a cause does that has no finding of its own: 2 cue stacks take control of a light from each other, or the programmer overrides the lights of a cue stack. */
 export function causeOf({ cause, held }: Incident, nameOf: NameOf): string | undefined {
-  if (held.length > 0) return `holds the ${listOf(held.map(nameOf))}`;
-  return cause.length > 1 ? "each one sets the light again" : undefined;
+  if (held.length > 0) return `has values for the ${listOf(held.map(nameOf))}`;
+  return cause.length > 1 ? "take control from each other" : undefined;
 }
 
 /** The parts with a finding that are not the cause. */
@@ -48,24 +48,32 @@ const othersOf = (incident: Incident): Part[] => firstOf(incident).map(({ part }
 /** The cause of an incident: "DMX USB Pro: not connected" */
 export function titleOf(incident: Incident, nameOf: NameOf): string {
   const [cause, others] = [incident.cause, othersOf(incident)].map((parts) => listOf(parts.map(nameOf)));
-  if (incident.held.length > 0) return `The ${cause} ${causeOf(incident, nameOf)}, so ${others} ${sayOf(incident.says, othersOf(incident).length)}`;
-  if (incident.cause.length > 1) return `${cause} take the same ${othersOf(incident).length > 1 ? "lights" : "light"} from each other`;
+  if (incident.held.length > 0) return `The ${cause} overrides ${others}`;
+  if (incident.cause.length > 1) return `${cause} ${incident.cause.length > 2 ? "all" : "both"} control ${others}`;
   return `${cause}: ${incident.says}`;
 }
 
 /** Nobody reads the names of more lights than this: the first 3 show, and the number of the others. */
 const MANY = 10;
-/** How far an incident goes: "Mover and Ball keep their last values." */
+/** What else an incident affects: "Mover and Ball get no DMX." */
 export function reachOf(incident: Incident, nameOf: NameOf): string {
-  if (incident.reaches === "desk") return "It reaches no light.";
+  const unchanged = "The light does not change.";
+  if (incident.reaches === "desk") return unchanged;
   if (incident.reaches === "show") {
-    const others = othersOf(incident);
-    return `It reaches ${listOf((others.length > 0 ? others : incident.cause).map(nameOf))}. No light has a fault.`;
+    // With held values, the title already names the cue stacks.
+    const others = incident.held.length > 0 ? [] : othersOf(incident);
+    return others.length > 0 ? `This also affects ${listOf(others.map(nameOf))}. ${unchanged}` : unchanged;
   }
   const found = firstOf(incident);
   const lights = new Map<string, string[]>();
   for (const { part, says } of found) if (part.kind === "light") lights.set(says, [...(lights.get(says) ?? []), nameOf(part)]);
-  return [...lights].map(([says, names]) => `${listOf(names.length > MANY ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${sayOf(says, names.length)}.`).join(" ");
+  return [...lights].map(([says, names]) => {
+    const sentence = `${listOf(names.length > MANY ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${sayOf(says, names.length)}.`;
+    if (says !== "gets no DMX") return sentence;
+    const kept = names.length > 1 ? "The fixtures hold the last values that they received." : "The fixture holds the last values that it received.";
+    // The title of a light that is its own cause already has the sentence.
+    return incident.cause.every(({ kind }) => kind === "light") ? kept : `${sentence} ${kept}`;
+  }).join(" ");
 }
 
 /** Parts whose findings begin at most so many ms apart share a line. */
@@ -138,7 +146,7 @@ export function readoutOf(part: Part, at: number, { incidents, readings }: Engin
 
 /** What the engine measures at a part, in the words of its kind. */
 const WORKS: Partial<Record<Part["kind"], (time: string) => string>> = {
-  engine: (time) => `wakes ${time} late`,
+  engine: (time) => `late by ${time}`,
   window: (time) => `draws in ${time}`,
   press: (time) => `waited ${time}`,
   output: (time) => `sent ${time} late`,
@@ -150,10 +158,10 @@ const WORKS: Partial<Record<Part["kind"], (time: string) => string>> = {
 /** What a part does while no finding names it: the line under its name in the view Signal. */
 export function doesOf({ kind, state, runs, value, controls, lights }: PartNow): string {
   if (kind === "group") return `${lights} ${lights === 1 ? "light" : "lights"}`;
-  if (kind === "light") return "as the show says";
-  if (!runs) return "does not run";
+  if (kind === "light") return "OK";
+  if (!runs) return "stopped";
   if (kind === "controller") return state === "ok" ? "connected" : "not connected";
-  if (kind === "programmer") return controls.length > 0 ? "holds a light" : "holds nothing";
+  if (kind === "programmer") return controls.length > 0 ? "has values" : "empty";
   if (state === "lost") return "not connected";
   if (value === null) return "";
   if (kind === "frame") return `load ${measureText("load", value)}`;

@@ -37,8 +37,8 @@ export function ProfileChoice() {
       <Show when={open()}>
         <Search />
         <div class="w-profiles" role="listbox" aria-label="Profiles">
-          <For each={hits()} fallback={<p class="w-none">{profiles.loading ? "Reading the profiles" : "No profile has this name. Generic MIDI works with each controller."}</p>}>
-            {(each) => <button type="button" role="option" aria-label={readable(each)} aria-selected={each.name === now()} onClick={() => pick(each.name)}><b>{each.name}</b><small>{each.maker || "The controls that you press"}</small></button>}
+          <For each={hits()} fallback={<p class="w-none">{profiles.loading ? "The profiles are not ready yet" : "No profile found. Generic MIDI works with any controller."}</p>}>
+            {(each) => <button type="button" role="option" aria-label={readable(each)} aria-selected={each.name === now()} onClick={() => pick(each.name)}><b>{each.name}</b><small>{each.maker || "Any controller"}</small></button>}
           </For>
         </div>
         <Button label="Load a profile" onPress={() => file.click()} />

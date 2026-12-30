@@ -6,6 +6,7 @@ import { collectorSays, fxFaultText } from "../picture";
 import { commandError } from "../refusals";
 import { createSaving } from "../saving";
 import type { MapPart } from "./engine-map";
+import { nameOfScript } from "./fx-words";
 
 export type Press = EngineAnswer["presses"][number];
 
@@ -25,11 +26,11 @@ const spanText = ({ secs, nanos }: Span) => timeText(secs * 1000 + nanos / 1e6);
 const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "light", playhead_error: "controls", fx: "light", audio_hash: "show", song_data: "show", song_light: "preview", undo: "show", network_search: "devices", audio_input: "controls", controller: "controls", controllers: "controls", link: "controls", previews: "preview", visualizer: "widgets" };
 /** The names of the load. A number that is not here shows with the name that the engine gives it. */
 const NAMES: Record<string, string> = {
-  "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Late now", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last gap", "outputs.wait.last_gap.duration": "Last gap", "outputs.wait.last_gap.missed": "Frames missed in the last gap", "outputs.last_press": "Last press",
-  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "work in a frame", "fx.picture.took": "time of a picture", "fx.picture.age": "age of the picture in the DMX output", "fx.picture.missed": "pictures missed", audio_hash: "Audio hash", song_data: "Song data", song_light: "Preview of a song for its waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command",
+  "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Current delay", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last delay", "outputs.wait.last_gap.duration": "Last delay", "outputs.wait.last_gap.missed": "Frames missed in the last delay", "outputs.last_press": "Last press",
+  playhead: "Playhead", playhead_error: "Playhead error", "fx.work": "time per frame", "fx.picture.took": "time per picture", "fx.picture.age": "age of the picture at the output", "fx.picture.missed": "missed pictures", audio_hash: "Audio hash", song_data: "Song data", song_light: "Waveform colours of a song", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command",
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
-  network_search: "Search of the network",
-  "undo.steps": "Steps of Undo and Redo", "undo.bytes": "Memory of Undo and Redo, bytes",
+  network_search: "Network search",
+  "undo.steps": "Undo steps", "undo.bytes": "Undo memory, bytes",
   "previews.watched": "Previews", "previews.round": "All previews", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
   "visualizer.two_d": "Picture of the rig", "visualizer.three_d": "Room in 3D", "visualizer.three_d.frames_per_second": "Pictures of the room in 1 second", "visualizer.three_d.frame_time": "Time to draw the room",
   "visualizer.two_d.frames_per_second": "Pictures of the rig in 1 second", "visualizer.two_d.frame_time": "Time to draw the rig",
@@ -59,7 +60,7 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   return { work, readings };
 }
 
-const STORED = { None: "The show has no file", Kept: "All changes stored", Saving: "Storing the last changes", NotSaved: "Changes are not stored" } as const;
+const STORED = { None: "The show has no file", Kept: "All changes saved", Saving: "Saving the last changes", NotSaved: "Changes are not saved" } as const;
 /** An engine that starts again counts its time from 0. */
 const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !== undefined && now.at < was.at;
 /** The window keeps so many presses for the session log. */
@@ -106,7 +107,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     void engine.fxScripts().then((reply) => { if (typeof reply === "object" && "FxScripts" in reply) setNames(new Map(reply.FxScripts.scripts.map(({ file, name }) => [file, name]))); });
   });
   /** The scripts of the FX that run, and those of a preview that do not answer. */
-  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: names().get(script.file) ?? script.file, fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
+  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: nameOfScript({ file: script.file, name: names().get(script.file) ?? script.file }), fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
 
   /** The last presses, the newest first: also those that the engine no longer tells. */
   const presses = createMemo<{ from: EngineAnswer | undefined; list: readonly Press[] }>((was) => {
