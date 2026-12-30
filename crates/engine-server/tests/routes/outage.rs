@@ -70,10 +70,17 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
 }
 
 async fn output_picture(desk: &mut common::Socket, until: impl Fn(&Value) -> bool) -> Value {
+    run_picture(desk, |out, _| until(out)).await
+}
+
+/// The first picture for which `until` holds: it gets output 1 and the first universe that it sends.
+async fn run_picture(desk: &mut common::Socket, until: impl Fn(&Value, &Value) -> bool) -> Value {
     loop {
         common::send(desk, &json!("Query")).await;
         let reply = common::answer(desk).await;
-        if until(&reply["Picture"]["state"]["outputs"][0]) {
+        let picture = &reply["Picture"];
+        let first = &picture["project"]["outputs"][0]["Kind"]["universes"][0];
+        if until(&picture["state"]["outputs"][0], first) {
             return reply;
         }
     }
@@ -117,8 +124,8 @@ async fn accepting_a_reroute_does_not_hide_the_adapters_existing_outage() {
     output_picture(&mut reader, |out| out["status"]["Reconnecting"].is_object()).await;
 
     assert_eq!(common::command(&mut writer, set(2)).await, "Accepted");
-    let after = output_picture(&mut reader, |out| {
-        out["universes"][0] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
+    let after = run_picture(&mut reader, |out, first| {
+        *first == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
     })
     .await;
     fake.plugged().store(true, Ordering::Release);
@@ -189,7 +196,10 @@ fn an_accepted_usb_reroute_stays_reconnecting_until_the_lost_port_returns() {
     });
     sender.send(set(2)).unwrap();
     let view = sender.project_for_snapshot();
-    let run = |engine: &mut Engine| view.universes_at(engine.fresh().unwrap(), output(1)).unwrap();
+    let run = |engine: &mut Engine| {
+        view.universes_at(engine.fresh().unwrap(), output(1))
+            .unwrap()
+    };
     while run(&mut engine).iter().next() != Some(2) {}
     let after = state_until(&mut engine, |state| state.counters.failed > 0);
     let mut health = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
@@ -436,8 +446,8 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
             .as_u64()
             .unwrap();
     assert_eq!(common::command(&mut desk, route(2)).await, "Accepted");
-    let after = output_picture(&mut desk, |out| {
-        out["universes"][0] == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
+    let after = run_picture(&mut desk, |out, first| {
+        *first == 2 && out["counters"]["failed"].as_u64().is_some_and(|n| n > 0)
     })
     .await;
     let output = &after["Picture"]["state"]["outputs"][0];
@@ -455,7 +465,10 @@ async fn a_lost_adapter_reports_one_loss_and_one_return_across_a_reroute() {
     );
     let end = Drain::start(end);
     status_until(&mut listener, "Running", &mut statuses).await;
-    let from = statuses.iter().position(|each| each == "Reconnecting").unwrap();
+    let from = statuses
+        .iter()
+        .position(|each| each == "Reconnecting")
+        .unwrap();
     assert_eq!(
         statuses[from..],
         ["Reconnecting", "Running"],

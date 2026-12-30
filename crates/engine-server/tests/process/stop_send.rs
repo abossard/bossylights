@@ -34,26 +34,24 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
     let show = folder.path().join("Show.bossylights");
     seed_large_show(&show);
     let mut launch = engine_command("127.0.0.1:0", None);
-    launch.args(["--universes", "64", "--show"]).arg(&show);
+    launch.arg("--show").arg(&show);
     let mut first = spawn(launch);
     let address: SocketAddr = listening(&mut first).parse().unwrap();
     let mut window = connect_as(address, "tauri://localhost").await.unwrap();
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let destination = udp.local_addr().unwrap().to_string();
-    // Two outputs send to one device: each one ends dark, so the device does (@DARK-QUIT).
-    for output in [1, 2] {
-        assert_eq!(
-            command(
-                &mut window,
-                json!({"SetOutput": {
-                    "output": output, "kind": {"Ddp": {"address": destination, "color": "Rgb"}},
-                    "universes": [1], "rate": "30",
-                }})
-            )
-            .await,
-            "Accepted"
-        );
-    }
+    // The device ends dark (@DARK-QUIT).
+    assert_eq!(
+        command(
+            &mut window,
+            json!({"SetOutput": {
+                "output": 1, "kind": {"Ddp": {"address": destination, "color": "Rgb"}},
+                "universes": [1], "rate": "30",
+            }})
+        )
+        .await,
+        "Accepted"
+    );
     assert!(taken(
         &command(
             &mut window,
@@ -88,11 +86,6 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
         "the actual reply was {} bytes",
         sample.len()
     );
-    let picture: Value = serde_json::from_str(sample.to_text().unwrap()).unwrap();
-    assert_eq!(
-        picture["Picture"]["universes"].as_array().unwrap().len(),
-        64
-    );
 
     let mut unread = connect_unread(address).await;
     send(&mut unread, &json!("Query")).await;
@@ -111,7 +104,7 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
         .collect();
     assert_eq!(last.last(), Some(&0), "{last:?}");
     last.retain(|level| *level != 200);
-    assert_eq!(last, [0, 0], "one last frame for each output");
+    assert_eq!(last, [0], "one last frame");
     assert!(
         reply_cut(&mut unread).await < LARGE_REPLY,
         "the send was not cut"

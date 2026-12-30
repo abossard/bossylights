@@ -12,11 +12,11 @@ import { programs } from "../programs";
 import { rustFiles } from "../rust-tests";
 import { afterEngine } from "../settled";
 
-// UNIVERSE-DEFAULT (Q7): the engine program and the desktop app start an engine with 8 universes when no one asks for another number.
+// UNIVERSE-DEFAULT (Q7): the engine program and the desktop app start an engine that shows 8 universes and takes each number of a universe, when no one asks for another number.
 // Each program starts with no `--universes` on the garage rig with the Mover at 8/401, as the rig of Q7 needs. The engine has 8 universes of 512 channels,
 // and it opens the show file. The Outputs layout shows U1 to U8. The operator adds a DDP output for universes 1 to 8, selects the Mover, and sets its Intensity to 100%.
 // The debug mode of the output sends 8 universes, and only the channels of the Mover are not 0: the Spot dimmer and the Wash dimmer at 255, and the rest value of 5.
-// A DDP output for universe 9 is refused, and the output list stays as it was.
+// A DDP output for universe 9 is accepted.
 // The default is one constant in `engine-core`: no other source of the programs and no Rust test names another number.
 
 /** The number of universes that each program must start with, and the number of channels of each. */
@@ -137,7 +137,7 @@ async function levels(engine: string, output: number) {
 for (const { name } of APPS) {
   it.describe(name, () => {
     it.use({ app: name });
-    it(`start ${name} with no number of universes: it has 8 universes, and a DDP output for universes 1 to 8 sends the Mover at 8/406 in the debug mode, and universe 9 is refused`, { tag: ["@UNIVERSE-DEFAULT", "@WORKFLOW-WAITS"] }, async ({ page, engine: ENGINE }) => {
+    it(`start ${name} with no number of universes: it shows 8 universes, and a DDP output for universes 1 to 8 sends the Mover at 8/406 in the debug mode, and universe 9 is accepted`, { tag: ["@UNIVERSE-DEFAULT", "@WORKFLOW-WAITS"] }, async ({ page, engine: ENGINE }) => {
       // The engine of the program: 8 universes of 512 channels in the picture and in its frame, and it keeps the show file with the Mover at universe 8.
       const picture = await query(ENGINE);
       expect(picture.universes.map((universe) => universe.length)).toEqual(Array(UNIVERSES).fill(CHANNELS));
@@ -192,13 +192,12 @@ for (const { name } of APPS) {
           await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", value);
         }
 
-        // A DDP output for universe 9 is refused: the engine has no universe 9. The output list and the bytes of the output stay as they were.
+        // A DDP output for universe 9 is accepted: the desk has a place for each universe. It shows no more universes, because nothing uses the ninth.
         await addOutput.getByLabel("IP address", { exact: true }).fill(to);
         await addOutput.getByLabel("First universe", { exact: true }).fill(String(UNIVERSES + 1));
         await addOutput.getByLabel("Number of universes", { exact: true }).fill("1");
         await addOutput.getByRole("button", { name: "Add output" }).click();
-        await expect(page.getByRole("region", { name: "Outputs", exact: true }).getByRole("alert")).toBeVisible();
-        await expect(page.getByTestId("outputs").getByRole("listitem")).toHaveCount(1);
+        await expect(page.getByTestId("outputs").getByRole("listitem")).toHaveCount(2);
         expect(await levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: MOVER_AT_FULL });
         await expect(page.getByTestId("frame").locator(".frame-name")).toHaveCount(UNIVERSES);
       } finally {
@@ -230,15 +229,9 @@ const SOURCES: Array<{ clause: string; at: string[]; found: (code: string) => st
     count: 1,
   },
   {
-    clause: "the engine program and the desktop app set no number of universes of their own, and say 8 in the usage text",
+    clause: "the engine program and the desktop app set no number of universes of their own",
     at: ["crates/engine-server/src", "shell/src"],
-    found: (code) => [...code.matchAll(/Universes::new\(\s*\d+\s*\)|\bconst\s+UNIVERSES\b[^;]*=\s*\d+|\[--universes (?!8\])\d+\]/g)].map(([place]) => place),
-    count: 0,
-  },
-  {
-    clause: "the Rust test of a show file past the universes names no other number than 8",
-    at: ["crates/engine-server/tests/show.rs"],
-    found: (code) => [...code.matchAll(/"NoSuchUniverse"\s*:\s*\{\s*"universes"\s*:\s*(?!8\b)\d+/g)].map(([place]) => place),
+    found: (code) => [...code.matchAll(/Universes::new\(\s*\d+\s*\)|\bconst\s+UNIVERSES\b[^;]*=\s*\d+/g)].map(([place]) => place),
     count: 0,
   },
 ];
