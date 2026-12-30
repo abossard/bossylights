@@ -946,6 +946,8 @@ pub struct Real(u32);
 impl Real {
     /// Ten-thousandths in one unit.
     const UNIT: u32 = 10_000;
+    /// The most whole units of a value.
+    pub const MOST_WHOLE: u32 = u32::MAX / Self::UNIT;
 
     /// The value of `word` on a range of `of` units, where 65 535 is `of`: the value with
     /// the fewest decimals that gives the same word again. `None` for a word other than 0

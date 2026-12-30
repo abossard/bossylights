@@ -4,14 +4,14 @@ use engine_core::room::{
     Look, Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Surface, Thing, Truss,
 };
 use engine_core::{
-    Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction, ChannelNumbers,
-    ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve,
-    FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews,
-    Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output,
-    OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority, PriorityLevel,
-    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed, SavedTiming,
-    Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
-    StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
+    Adapter, ArtNetUniverse, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction,
+    ChannelNumbers, ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues,
+    DimmerCurve, FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout,
+    LayoutViews, Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd,
+    Output, OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority,
+    PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed,
+    SavedTiming, Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming,
+    Status, StoredLayout, Target, TempoSource, Text, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
@@ -90,8 +90,11 @@ fn basic_colours() -> String {
 fn limits() -> String {
     let limits = [
         ("angle", json!([-Place::TURN, Place::TURN])),
+        ("art_net_universe", json!([0, ArtNetUniverse::LAST])),
         ("beat_offset", json!([BeatOffset::LEAST, BeatOffset::MOST])),
         ("coordinate", json!([Place::LEAST, Place::MOST])),
+        ("fixture_number", json!([1, u32::MAX])),
+        ("fx_offset", json!([i32::MIN, i32::MAX])),
         ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
         ("haze", json!([0, Room::HAZE_MOST])),
@@ -109,11 +112,15 @@ fn limits() -> String {
                 StoredLayout::ROWS_BETWEEN.end()
             ]),
         ),
+        ("name_bytes", json!(Text::MOST)),
         (
             "report_period",
             json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
         ),
         ("room_side", json!([Room::SIDE_LEAST, Room::SIDE_MOST])),
+        ("seconds", json!([0, Real::MOST_WHOLE])),
+        // A time in a song, in ms.
+        ("song_time", json!([0, u32::MAX])),
         ("strip_length", json!([Strip::LEAST, Strip::MOST])),
         ("strip_row_spacing", json!([0, Strip::MOST])),
         // All rows together.
