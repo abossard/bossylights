@@ -396,7 +396,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   });
   const add: Fabric["add"] = guarded(() => (adding.off() === undefined ? adding.add() : say(adding.off)));
 
-  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), first });
+  const layouts = createLayouts(engine, { tables, screens: () => all("Screen"), say: (text) => say(() => text), act: sendAct, first });
   const edit = createEdit({ tables, layouts, say: (text) => say(() => text), guarded, failed });
   // What he holds belongs to the layout where he took it, and Edit layout to the one that he edits.
   createEffect(on(createMemo(() => layouts.now().key), () => { hand.end(); edit.leave(); setRecording(undefined); }, { defer: true }));

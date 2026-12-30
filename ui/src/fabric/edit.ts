@@ -97,14 +97,14 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     if (!last) return desk.say(WORDS.NothingToUndo);
     setSteps((before) => before.slice(0, -1));
     setUndone((before) => [...before, { key: last.key, stored: layouts.stored(last.key) }]);
-    layouts.putBack(last.key, last.stored).catch(desk.failed);
+    layouts.putBack(last.key, last.stored, "Undo").catch(desk.failed);
   };
   const redo = () => {
     const next = undone().at(-1);
     if (!next) return desk.say(WORDS.NothingToRedo);
     setUndone((before) => before.slice(0, -1));
     setSteps((before) => [...before, { key: next.key, stored: layouts.stored(next.key) }]);
-    layouts.putBack(next.key, next.stored).catch(desk.failed);
+    layouts.putBack(next.key, next.stored, "Redo").catch(desk.failed);
   };
   return {
     mode, editing, canUndo: () => steps().length > 0, canRedo: () => undone().length > 0, start, end, layoutOf, nameOf,

@@ -26,7 +26,7 @@ const isLayout = (stored: Stored | undefined): stored is Layout => stored !== un
  * When the engine refuses a change, the stored layout shows again.
  * `first` is the key, as a text, of the layout that shows at the start: a stored one comes with the picture.
  */
-export function createLayouts(engine: Engine, desk: { tables: Tables; screens: Accessor<readonly Things["Screen"][]>; say: (text: string) => void; first?: string | undefined }) {
+export function createLayouts(engine: Engine, desk: { tables: Tables; screens: Accessor<readonly Things["Screen"][]>; say: (text: string) => void; act: (act: "Undo" | "Redo") => Promise<string | undefined>; first?: string | undefined }) {
   const { tables, screens } = desk;
   const least: Least = (widget) => tables.widgets[widget]?.least ?? LEAST;
   const stays: readonly Placed[] = tables.dock.widgets.filter(({ widget }) => tables.widgets[widget]?.stays);
@@ -136,13 +136,15 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     },
     /** What is stored for a layout, with the changes that wait. Nothing for a layout that is as it comes with the desk. */
     stored: (key: Key): Stored | undefined => lastOf(key)?.stored ?? known().find(({ screen }) => screen.id === rowOf(key)?.screen?.id)?.stored,
-    /** Stores what `stored` gave before a change. It is no step of Undo when it was stored before. */
-    putBack: (key: Key, stored: Stored | undefined): Promise<Answer> => {
-      if (stored) return change(key, stored, true);
+    /** Stores what `stored` gave before a change. When this change is the last step of the show, `way` of the show does it, so Undo has no step more. */
+    putBack: (key: Key, stored: Stored | undefined, way: "Undo" | "Redo"): Promise<Answer> => {
       const before = shows;
+      const isLast = () => { const { steps } = engine.picture() ?? {}; const step = way === "Undo" ? steps?.undo : steps?.redo; return step?.of === "Layout" && step.count === 1 && step.name === rowOf(key)?.name; };
+      if (stored && !isLast()) return change(key, stored, true);
       return inTurn(async () => {
         // Only a picture has the id of the screen that goes.
         await before;
+        if (isLast()) return { why: await desk.act(way) };
         const id = rowOf(key)?.screen?.id;
         if (id === undefined) return {};
         const answer = await removeScreen(engine, id);
