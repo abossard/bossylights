@@ -37,6 +37,8 @@ export interface Stack {
   solo: string;
   /** The colour that he selected for it, for example on the controller. Undefined: the first colour of its light. */
   colour: Rgb | undefined;
+  /** What the operator wrote about it. */
+  note: string;
 }
 export interface Page {
   id: number;
@@ -56,7 +58,7 @@ export type Chosen = { cell: number; played?: boolean } | { stack: number } | { 
 export type ButtonSetting = { press: Press | "Fader" } | { held: HeldPress } | { start: When } | { columns: number } | { rows: number };
 /** 1 setting of a cue stack that gets another value. */
 export type Setting =
-  | { timing: StackTiming } | { order: ChaseOrder } | { speed: Speed } | { unit: Stack["unit"] } | { fadeOut: number } | { priority: PriorityLevel } | { solo: string } | { colour: Rgb | null };
+  | { timing: StackTiming } | { order: ChaseOrder } | { speed: Speed } | { unit: Stack["unit"] } | { fadeOut: number } | { priority: PriorityLevel } | { solo: string } | { colour: Rgb | null } | { note: string };
 
 /** A control that he can put on a cell of the page. */
 export interface Offered {
@@ -76,7 +78,7 @@ const WIDE = 65535;
 export const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / WIDE).join("% ")}%)`;
 
 /** The command of a setting. */
-function commandOf({ id: stack }: Stack, to: Setting): Command {
+function commandOf({ id: stack }: Stack, to: Exclude<Setting, { note: string }>): Command {
   if ("timing" in to) return { SetTiming: { stack, timing: to.timing } };
   if ("order" in to) return { SetChaseOrder: { stack, order: to.order } };
   if ("speed" in to) return { SetSpeed: { stack, speed: to.speed } };
@@ -127,6 +129,13 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   const cues = createMemo(() => picture()?.cues ?? []);
   const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups, now.colours] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
+  const [notes, setNotes] = createSignal<ReadonlyMap<number, string>>(new Map());
+  engine.onThings(({ all, things }) => setNotes((before) => {
+    if (!all && !things.some(({ is }) => "Stack" in is)) return before;
+    const next = new Map(all ? [] : before);
+    for (const { id, is } of things) if ("Stack" in is) next.set(id, is.Stack.note);
+    return next;
+  }));
   const [stored, setStored] = createStore<{ stacks: Stack[]; cells: Cell[] }>({ stacks: [], cells: [] });
   // Each cue stack and each cell stays the same object, so a drag or a picture on it goes on while another one changes.
   const buttons = createMemo(() => picture()?.buttons ?? []);
@@ -143,6 +152,7 @@ export function createShow(engine: Engine, desk: Fabric) {
       timing: of(timings, id)?.timing ?? "Chase", order: of(orders, id)?.order ?? "Loop", speed: of(speeds, id)?.speed ?? "Normal", unit: of(units, id)?.unit ?? "Seconds",
       fadeOut: of(fades, id)?.seconds ?? 0, priority: of(priorities, id)?.priority ?? "Normal", solo: of(solos, id)?.group ?? "",
       colour: colours.find((each) => each.stack === id && each.set)?.colour,
+      note: notes().get(id) ?? "",
     })), { key: "id" }));
   });
   const stacks = () => stored.stacks;
@@ -284,7 +294,7 @@ export function createShow(engine: Engine, desk: Fabric) {
       const of = { New: 1 };
       return addCell((place) => [{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: { stack: of } } } }, { Put: { new: 3, is: { Cell: { ...place, stack: of } } } }], at);
     },
-    set: (of: Stack, to: Setting) => send(commandOf(of, to)),
+    set: (of: Stack, to: Setting) => ("note" in to ? change([{ Set: { of: { kind: "Stack", id: of.id }, to } }]) : send(commandOf(of, to))),
     /** Changes a button, and no other button of its cue stack. */
     setButton: async (of: Cell, to: ButtonSetting) => {
       if ("columns" in to || "rows" in to) return place({ ...of, ...to });

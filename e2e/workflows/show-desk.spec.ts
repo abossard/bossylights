@@ -227,6 +227,16 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await tints.getByRole("button", { name: "From the cue", exact: true }).click();
   await afterEngine(colourOf, "the colour of the cue").toBeUndefined();
 
+  // The note of a cue stack.
+  const noteOf = async () => { const all = await request(ENGINE, "Things"); return typeof all === "object" && "Things" in all ? all.Things.things.flatMap(({ id, is }) => ("Stack" in is && id === 1 ? [is.Stack.note] : [])) : undefined; };
+  const showNote = settings!.getByRole("radio", { name: "Note", exact: true });
+  if (await showNote.isVisible()) await showNote.click();
+  await settings!.getByRole("textbox", { name: "Note", exact: true }).fill("Only in the break");
+  await button("Cue stack 2").first().click({ button: "right" });
+  await afterEngine(noteOf, "the note").toEqual(["Only in the break"]);
+  await button("Cue stack 1").click({ button: "right" });
+  await expect(settings!.getByRole("textbox", { name: "Note", exact: true })).toHaveValue("Only in the break");
+
   // Arrange fixtures: a drag in the Rig gives a fixture its place on the stage. The UV wash goes from the floor to the truss. The light stays, and 1 Undo takes it back.
   const rig = widgetOf(page, "Rig");
   const wash = rig.getByRole("option", { name: "UV wash", exact: true });

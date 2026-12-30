@@ -10,7 +10,7 @@ const HELD: Record<HeldPress, string> = { AtOnce: "No fade", FadeTimes: "Fade ti
 const TIMING: Record<StackTiming, string> = { Chase: "Chase", Cue: "Go" };
 const ORDER: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", PingPong: "Ping-pong", Random: "Random" };
 const NO_SOLO = "None";
-const PARTS = ["Button", "Cue stack", "Priority"] as const;
+const PARTS = ["Button", "Cue stack", "Priority", "Note"] as const;
 
 /** The colour of the buttons of a cue stack on the controller: the one of its light, or a colour palette. */
 function Colour(props: { of: Stack }) {
@@ -80,6 +80,9 @@ export function ButtonSettings() {
             <Part name="Priority" title="With other cue stacks">
               <Choice label="Priority level" options={["Low", "Normal", "High"] as const} picked={of().priority} to={(priority) => set(of(), { priority })} />
               <Choice label="Solo group" options={solos()} picked={of().solo || NO_SOLO} to={(solo) => set(of(), { solo: solo === NO_SOLO ? "" : solo })} />
+            </Part>
+            <Part name="Note" title="Note">
+              <textarea class="s-note" aria-label="Note" placeholder="For example: only in the break" value={of().note} onChange={(event) => void set(of(), { note: event.currentTarget.value.trim() })} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} />
             </Part>
             </>)}
           </Show>

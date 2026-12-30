@@ -110,6 +110,7 @@
 .s-set .k-field-label, .s-steps > span { color: var(--mute); font-size: 0.75rem; font-weight: 700; }
 .s-set :is(.k-list-button, .k-input) { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); }
 .s-set .k-field > .k-reason { grid-column: 1 / -1; }
+.s-note { width: 100%; min-height: 4.5rem; box-sizing: border-box; padding: var(--sp-2); resize: vertical; background: var(--room); border: 2px solid var(--line); color: var(--paper); font: 500 var(--text-sm) / 1.4 var(--font-ui); }
 .s-size { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
 .s-size .s-steps > span { width: auto; }
 .s-size .s-steps:first-child > span { width: 5.25rem; }
