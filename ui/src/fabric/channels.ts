@@ -10,13 +10,14 @@ export const channelOf = ({ universe, address }: ChannelNumbers) => (universe - 
 export const universeOf = (channel: number) => addressOf(channel).universe;
 /** As in "1/27". */
 export const textOf = (channel: number) => { const { universe, address } = addressOf(channel); return `${universe}/${address}`; };
-/** The channel of a typed address, or nothing when the text is none. */
-export function channelIn(text: string): number | undefined {
-  const [, universe, address] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(text) ?? []).map(Number);
-  return universe !== undefined && address !== undefined && address <= UNIVERSE ? channelOf({ universe, address }) : undefined;
+/** The channel of a typed address, or nothing when the text is none: 1/27, 1.27 and 01/027 are the same. With `inUniverse`, a number alone is a channel of this universe. */
+export function channelIn(text: string, inUniverse?: number): number | undefined {
+  const [, typed, address] = /^(?:(\d+)[/.])?(\d+)$/.exec(text.trim()) ?? [];
+  const at = { universe: Number(typed ?? inUniverse), address: Number(address) };
+  return at.universe >= 1 && at.address >= 1 && at.address <= UNIVERSE ? channelOf(at) : undefined;
 }
 /** Why a text is no address. */
-export const addressFault = (text: string) => (channelIn(text) === undefined ? "Type an address, for example 1/100" : undefined);
+export const addressFault = (text: string, inUniverse?: number) => (channelIn(text, inUniverse) === undefined ? "Type an address, for example 1/100" : undefined);
 
 /** The channels of a fixture, from `start` to the one before `end`. */
 export interface Used {

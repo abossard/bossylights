@@ -148,7 +148,7 @@ function Import() {
 
 /** The fixture details: the selected type of the library or the selected fixtures, and with nothing selected what the rig has and its groups. */
 export function FixtureDetails() {
-  const { all, apply, change, get, importing, say, select, selected, subject } = useFabric();
+  const { all, apply, change, get, importing, say, select, selected, setMode, subject } = useFabric();
   const overUniverses = closeGaps(true);
   /** The new group, while he types its name. */
   const [naming, setNaming] = createSignal<number>();
@@ -224,10 +224,10 @@ export function FixtureDetails() {
         <h3>{list().map(({ name }) => name).join(", ")}</h3>
         <div class="w-fields">
           <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
-          <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={addressFault} onText={(text) => edit(typedMove(refs, text))} onRefused={say} /></div>
+          <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
         </div>
         <p>{(type() ? [`${type()!.maker} ${type()!.model}`] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
-        <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void change([{ Do: { ChangeType: { fixtures: refs, type: now(), mode } } }])}><Groups /></Modes>}</Show>
+        <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void setMode(refs, now(), mode)}><Groups /></Modes>}</Show>
         <Show when={overUniverses.edits(refs, { all, get }).length > 0}><Button label="Also close the gaps between universes" onPress={() => apply(overUniverses)} /></Show>
         <Show when={panels()[0]}>{(first) => <PanelFields panel={first().panel} at={startOf(first().of)} side={side} onChange={(to) => void changePanels(to)} />}</Show>
       </>

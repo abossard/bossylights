@@ -13,14 +13,19 @@ const patch = (fixtures: NewFixtures, at: number): Edit => ({ Do: { Patch: { fix
 const copy = (fixtures: readonly Ref[], quantity: number, at: number): Edit => ({ Do: { Copy: { fixtures, quantity, at: addressOf(at) } } });
 const move = (fixtures: readonly Ref[], at: number): Edit => ({ Do: { Move: { fixtures, at: addressOf(at) } } });
 
-/** He types the address of fixtures: the first one goes there, and the others follow with no gap. */
-export const typedMove = (fixtures: readonly Ref[], text: string): Edit[] => {
-  const channel = channelIn(text);
+/** He types the address of fixtures: the first one goes there, and the others follow with no gap. A channel alone is in the universe `inUniverse`. */
+export const typedMove = (fixtures: readonly Ref[], text: string, inUniverse: number): Edit[] => {
+  const channel = channelIn(text, inUniverse);
   return channel === undefined ? [] : [{ Do: { Move: { fixtures, at: addressOf(channel), inLine: fixtures.length > 1 } } }];
 };
 
 const usedBy = (fixtures: readonly Ref[], { get }: Pick<Shows, "get">) =>
   fixtures.flatMap(({ id }) => { const fixture = get({ kind: "Fixture", id }); const last = fixture?.runs.at(-1); return fixture && last ? [{ id, start: startOf(fixture), end: last.start + last.count }] : []; });
+/** How many of these fixtures have another address now than `before`, in words. */
+export function newAddresses(before: readonly Things["Fixture"][], { get }: Pick<Shows, "get">): string | undefined {
+  const moved = before.filter((fixture) => { const now = get({ kind: "Fixture", id: fixture.id }); return now && startOf(now) !== startOf(fixture); }).length;
+  return moved === 0 ? undefined : `${moved} ${moved === 1 ? "fixture has" : "fixtures have"} a new address`;
+}
 /** Moves the fixtures together in each universe, or with `over` in 1 line over their universes. */
 export const closeGaps = (over: boolean): Change => ({
   edits: (refs, show) => {
@@ -29,10 +34,7 @@ export const closeGaps = (over: boolean): Change => ({
     return lines.length > 0 ? [{ Do: { CloseGaps: { lines } } }] : [];
   },
   none: "There are no gaps",
-  did: (before, { get }) => {
-    const moved = before.filter((fixture) => { const now = get({ kind: "Fixture", id: fixture.id }); return now && startOf(now) !== startOf(fixture); }).length;
-    return `${moved} ${moved === 1 ? "fixture has" : "fixtures have"} a new address`;
-  },
+  did: newAddresses,
 });
 
 /** The channels of the first new fixture. */

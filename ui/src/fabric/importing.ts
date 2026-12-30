@@ -19,7 +19,7 @@ interface Sheet {
   uses: ReadonlyMap<string, FixtureType>;
 }
 
-export function createImporting(desk: { types: Accessor<readonly FixtureType[]>; change: (edits: readonly Edit[]) => Promise<Answer>; say: (text: string) => void; failed: (error: unknown) => void }) {
+export function createImporting(desk: { types: Accessor<readonly FixtureType[]>; change: (edits: readonly Edit[]) => Promise<Answer>; say: (text: string) => void; showDetails: () => void; failed: (error: unknown) => void }) {
   const [sheet, setSheet] = createSignal<Sheet>();
   const knows = ({ Type, Address }: Columns) => Type !== undefined && Address !== undefined;
 
@@ -27,14 +27,23 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
   const read = async ({ columns, rows, uses }: Sheet) => {
     const tried = rows.map(({ line, cells }) => ({ line, cells, found: readRow(cells, columns, desk.types(), uses) }));
     const edits = tried.flatMap(({ found }): Edit[] => ("why" in found ? [] : [{ Do: { Patch: { fixtures: found.fixtures, at: addressOf(found.at) } } }]));
-    const whys = [...((await desk.change(edits)).whys ?? [])];
+    const answer = await desk.change(edits);
+    const whys = [...(answer.whys ?? [])];
+    /** The fixtures that are in the show, but not in their group. */
+    const alone = tried.flatMap(({ found }) => ("why" in found ? [] : [found.fixtures.name])).flatMap((name, at) => { const why = answer.groupWhys?.[at]; return why === undefined ? [] : [{ name, why }]; });
     const left = tried.flatMap(({ line, cells, found }): Row[] => {
       if ("why" in found) return [{ line, cells, why: found.why, type: found.type }];
       const why = whys.shift();
       return why === undefined ? [] : [{ line, cells, why }];
     });
     setSheet((now) => (now && left.length > 0 ? { ...now, rows: left } : undefined));
-    desk.say(`Imported ${rows.length - left.length} of ${rows.length} fixtures${left.length > 0 ? `. See Details for the other ${left.length}` : ""}`);
+    const [first] = alone;
+    desk.say([
+      `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
+      ...(left.length > 0 ? [`See Details for the other ${left.length}`] : []),
+      ...(first ? [`${alone.length === 1 ? `${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
+    ].join(". "));
+    if (left.length > 0) desk.showDetails();
   };
   /** Another thing that he knows about the table. */
   const tell = (part: Partial<Sheet>) => setSheet((now) => now && { ...now, ...part });
@@ -49,7 +58,10 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
       const columns = columnsOf(titles);
       setSheet({ titles, columns, uses: new Map(), rows: rows.map((cells, at) => ({ line: at + 2, cells })) });
       if (knows(columns)) again();
-      else desk.say("Select the columns of the table in Details");
+      else {
+        desk.showDetails();
+        desk.say("Select the columns of the table in Details");
+      }
     },
     close: () => { setSheet(undefined); },
     /** Why the rows cannot come in now. */

@@ -4,7 +4,8 @@ import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Panel
 /** The things of the show. Each one has an id, which stays while the thing is there. */
 export interface Things {
   /** `runs` are its channels over all universes, counted from 0. `form` is its general shape, as soon as the engine told it. `panel`: it is a pixel panel. */
-  Fixture: { id: number; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
+  /** `stacks`: the cue stacks with a value for it, also by one of its groups. */
+  Fixture: { id: number; stacks: number[]; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
   /** `fixtures` are the ids of its fixtures, also of those with only some of their heads in the group. */
   Group: { id: number; name: string; fixtures: number[] };
   /** `works`: the engine sends to it now. */
@@ -93,6 +94,8 @@ export interface NewFixtures {
   quantity: number;
   /** The names of the groups that they go into. A group that is not there is a new one. */
   into: readonly string[];
+  /** Nobody gave them a name, so `name` is that of the type. Several of them in 1 change get numbers. */
+  isNameless?: boolean;
 }
 /** What the operator can hold and put down: things of the show, a number of copies of them, or new ones. */
 export type Items = { refs: readonly Ref<"Fixture">[] } | { copies: readonly Ref<"Fixture">[]; quantity: number } | { new: NewFixtures };
@@ -123,8 +126,8 @@ export interface Deeds {
  * CloseGaps: the first fixture of each line stays, and the others follow it with no gap.
  */
 export type Deed = { [K in keyof Deeds]: { [Name in K]: Deeds[K] } }[keyof Deeds];
-/** `why`: the engine refused it, in words. `whys` has the words for each edit. `made`: the new things. */
-export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
+/** `why`: the engine refused it, in words. `whys` has the words for each edit. `groupWhys`: the new fixtures of this edit are in the show, but the engine refused a group of them. `made`: the new things. */
+export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; groupWhys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
 
 /** What the operator does now. It is no change of the show, but for Undo. */
 export type Act = "Blackout" | "Go" | "Grand Master" | "Release" | "Stop all" | "Tap" | "Undo";

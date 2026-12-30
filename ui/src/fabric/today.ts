@@ -107,16 +107,18 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     });
   };
   const refused = new Map<number, Reply | undefined>();
-  const send = async (command: Command, edit: number): Promise<Reply | undefined> => {
+  const send = async (command: Command, edit?: number): Promise<Reply | undefined> => {
     const { patch } = now();
     const reply = await engine.command(command, step);
-    if (commandError(reply) !== undefined) refused.set(edit, reply);
+    if (commandError(reply) !== undefined) { if (edit !== undefined) refused.set(edit, reply); }
     else if (typeof reply !== "object") await until(() => isGone() || engine.picture()!.patch !== patch);
     return reply;
   };
   const made: number[] = [];
-  /** The new fixtures of each group. */
-  const into = new Map<string, number[]>();
+  /** The new fixtures of each group, with the edits that they come from. */
+  const into = new Map<string, { fixtures: number[]; edits: number[] }>();
+  /** The new fixtures with no name of their own, by the name of their type. */
+  const nameless = new Map<string, number[]>();
   const add = async (fixtures: NewFixtures, at: ChannelNumbers, edit: number) => {
     const before = new Set(now().patch.map(({ fixture }) => fixture));
     const reply = await send(patchOf(fixtures, at), edit);
@@ -125,7 +127,8 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     if (fixtures.quantity > 1) await has([first]);
     const news = fixtures.quantity === 1 ? [first] : now().patch.flatMap(({ fixture }) => (before.has(fixture) || made.includes(fixture) ? [] : [fixture]));
     made.push(...news);
-    for (const name of fixtures.into) into.set(name, [...(into.get(name) ?? []), ...news]);
+    for (const name of fixtures.into) { const { fixtures: ids, edits } = into.get(name) ?? { fixtures: [], edits: [] }; into.set(name, { fixtures: [...ids, ...news], edits: [...edits, edit] }); }
+    if (fixtures.isNameless) nameless.set(fixtures.name, [...(nameless.get(fixtures.name) ?? []), ...news]);
     return news;
   };
   const copy = async ({ fixtures, quantity, at }: Deeds["Copy"], edit: number) => {
@@ -170,9 +173,14 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     else if (!("Remove" in edit) || edit.Remove.kind !== "Fixture") await send(commandOf(edit, { picture: now(), nameOf }), at);
   }
   await has(made);
-  for (const [name, fixtures] of into) await send({ SetGroup: { name, members: membersOf(now().patch, now().groups, name, fixtures, true) } }, 0);
+  for (const [name, fixtures] of nameless) if (fixtures.length > 1) await send({ Rename: { fixtures, name } });
+  const groupWhys: (string | undefined)[] = [];
+  for (const [name, { fixtures, edits: from }] of into) {
+    const why = commandError(await send({ SetGroup: { name, members: membersOf(now().patch, now().groups, name, fixtures, true) } }), "patch", { picture: engine.picture() });
+    if (why !== undefined) for (const edit of from) groupWhys[edit] = why;
+  }
   const whys = edits.map((_, at) => (refused.has(at) ? commandError(refused.get(at), "patch", { picture: engine.picture() }) : undefined));
-  return { why: whys.find((why) => why !== undefined), whys, made: made.map((id) => ({ kind: "Fixture", id })) };
+  return { why: [...whys, ...groupWhys].find((why) => why !== undefined), whys, groupWhys, made: made.map((id) => ({ kind: "Fixture", id })) };
 }
 
 /** The first free place for a fixture with this number of channels, from the address `from` on, or after 1 such fixture there. `at` is null when there is none. */
@@ -320,12 +328,26 @@ function createNumbers() {
   };
 }
 
+/** The cue stacks that have a value for each fixture, by its number. */
+function stacksWith({ cues, groups, patch }: Pick<Picture, "cues" | "groups" | "patch">): ReadonlyMap<number, number[]> {
+  const found = new Map<number, Set<number>>(patch.map(({ fixture }) => [fixture, new Set()]));
+  const members = new Map(groups.map((group) => [group.name, fixturesOf(group, patch)]));
+  for (const { stack, cue } of cues) {
+    const { entries, groups = [], channels = [] } = cue;
+    for (const { fixture, first, lights } of patch) if (entries.some(({ light, count }) => light < first + lights && light + count > first)) found.get(fixture)!.add(stack);
+    for (const fixture of [...groups.flatMap(({ group }) => members.get(group) ?? []), ...channels.map(({ fixture }) => fixture)]) found.get(fixture)?.add(stack);
+  }
+  return new Map([...found].map(([fixture, stacks]) => [fixture, [...stacks]]));
+}
+
 /** The things of the show. The lists are made again only when the picture has other ones. */
 export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][]> } {
   const { picture } = engine;
   const patch = createMemo(() => picture()?.patch);
   const groups = createMemo(() => picture()?.groups);
   const screens = createMemo(() => picture()?.screens);
+  const cues = createMemo(() => picture()?.cues);
+  const stacks = createMemo(() => stacksWith({ cues: cues() ?? [], groups: groups() ?? [], patch: patch() ?? [] }));
   const numbers = createNumbers();
   const [forms, setForms] = createSignal<ReadonlyMap<number, Form>>(new Map());
   createEffect(() => {
@@ -335,7 +357,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     });
   });
   return {
-    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
+    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, stacks: stacks().get(fixture) ?? [], name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
     Group: createMemo(() => {
       const list = groups() ?? [];
       return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));

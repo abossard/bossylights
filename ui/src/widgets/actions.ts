@@ -14,6 +14,11 @@ import { STAGE_ACTIONS } from "./stage-actions";
 const remove: Change = {
   edits: (refs) => refs.map((of) => ({ Remove: of })),
   asks: (refs, { all }) => (refs.length > 1 && refs.length === all("Fixture").length ? "This removes all fixtures. Press Remove again" : undefined),
+  did: (before) => {
+    const used = new Set(before.flatMap(({ stacks }) => stacks)).size;
+    const [is, them] = before.length === 1 ? [`${before[0]!.name} is`, "it"] : [`${before.length} fixtures are`, "them"];
+    return used === 0 ? undefined : `${is} removed. ${used} ${used === 1 ? "cue stack" : "cue stacks"} used ${them}`;
+  },
 };
 
 export const ACTIONS: readonly (ActionRow | FieldRow)[] = [

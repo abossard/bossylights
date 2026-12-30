@@ -3,6 +3,7 @@ import type { ChannelRun } from "../engine-api";
 import { ADDRESS, lowest, startOf, typedMove } from "../fabric/address";
 import { addressFault, channelOf, textOf, UNIVERSE, universeOf } from "../fabric/channels";
 import type { Ghost } from "../fabric/hand";
+import { isSame } from "../fabric/library";
 import { useFabric, type Fabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
 import { refsOf, type Edit, type Items, type Ref, type Things } from "../fabric/things";
@@ -129,21 +130,27 @@ export function DmxMap() {
 
 /** The fixtures as rows. A double press opens a name or an address. */
 function FixtureList(props: { found: readonly Fixture[]; groupsOf: (id: number) => string }) {
-  const { all, change, choose, modes, say } = useFabric();
+  const { all, change, choose, modes, say, selected, setMode } = useFabric();
   const refOf = ({ id }: Fixture): Ref<"Fixture"> => ({ kind: "Fixture", id });
+  /** A change in the row of a selected fixture is for all selected fixtures. */
+  const withRow = (of: Fixture) => { const refs = selected("Fixture"); return refs.some(({ id }) => id === of.id) ? refs : [refOf(of)]; };
   const Text = (props: { label: string; value: string; refuse?: (text: string) => string | undefined; edits: (text: string) => Edit[] }) =>
     <InPlace label={props.label} value={props.value} refuse={props.refuse} onText={async (typed) => (await change(props.edits(typed))).why} onRefused={say} />;
   const Mode = (props: { of: Fixture }) => {
     const { of } = props;
     const names = createMemo(() => (modes(of.type) ?? []).map(({ name }) => name));
-    const pick = (mode: string) => void (mode !== of.mode && change([{ Do: { ChangeType: { fixtures: [refOf(of)], type: of.type, mode } } }]));
+    /** Those of its type that do not have the mode. */
+    const pick = (mode: string) => {
+      const refs = all("Fixture").filter((each) => isSame(each.type, of.type) && each.mode !== mode && withRow(of).some(({ id }) => id === each.id)).map(refOf);
+      if (refs.length > 0) void setMode(refs, of.type, mode);
+    };
     return <Show when={names().length > 1} fallback={of.mode}><Picker kind="list" label={`Mode of ${of.name}`} options={named(names())} picked={of.mode} onPick={pick} /></Show>;
   };
   const outputs = (fixture: Fixture) => outputOf(universeOf(startOf(fixture)), all).names;
   const COLUMNS: readonly Column<Fixture>[] = [
     { name: "No.", wide: "3rem", by: ({ id }) => id, cell: ({ id }) => id },
-    { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: [refOf(of)], name } } }]} /></span> },
-    { name: "Address", wide: "5.25rem", by: startOf, cell: (of) => <Text label="Address" value={textOf(startOf(of))} refuse={addressFault} edits={(typed) => typedMove([refOf(of)], typed)} /> },
+    { name: "Name", wide: "22%", by: ({ name }) => name, cell: (of) => <span class="w-name" data-form={of.form}><i /><Text label="Name" value={of.name} edits={(name) => [{ Do: { Rename: { fixtures: withRow(of), name } } }]} /></span> },
+    { name: "Address", wide: "5.25rem", by: startOf, cell: (of) => <Text label="Address" value={textOf(startOf(of))} refuse={(typed) => addressFault(typed, universeOf(startOf(of)))} edits={(typed) => typedMove([refOf(of)], typed, universeOf(startOf(of)))} /> },
     { name: "Type", by: ({ type }) => type.model, cell: ({ type }) => <span title={type.model}>{type.model}</span> },
     { name: "Mode", wide: "17%", by: ({ mode }) => mode, cell: (of) => <Mode of={of} /> },
     { name: "Ch", wide: "3rem", by: ({ channels }) => channels, hides: 2, cell: ({ channels }) => channels },

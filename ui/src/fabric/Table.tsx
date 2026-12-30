@@ -27,7 +27,7 @@ const compared = (a: string | number, b: string | number) => (typeof a === "numb
 
 /** Things in rows. While a field in it is open, no row changes its place. */
 export function Table<T extends { id: number }>(props: TableProps<T>) {
-  const { hold, offer, reach, selected } = useFabric();
+  const { hold, holdTwice, offer, reach, selected } = useFabric();
   let table: HTMLTableElement | undefined;
   const [sort, setSort] = createSignal({ name: props.sorted, down: false });
   const [isTyping, setTyping] = createSignal(false);
@@ -68,7 +68,7 @@ export function Table<T extends { id: number }>(props: TableProps<T>) {
       <tbody>
         <For each={shown()} fallback={<tr role="presentation"><td role="presentation" colspan={props.columns.length}>{props.none}</td></tr>}>
           {(each) => (
-            <tr aria-selected={kind && chosen().has(each.id)} tabindex={kind && -1} onFocus={() => kind && reach({ kind, id: each.id })} onPointerDown={(event) => press(each.id, event)}>
+            <tr aria-selected={kind && chosen().has(each.id)} tabindex={kind && -1} onFocus={() => kind && reach({ kind, id: each.id })} onPointerDown={(event) => press(each.id, event)} onDblClick={() => kind && holdTwice({ kind, id: each.id })}>
               <For each={props.columns}>{({ cell, hides }) => <td data-hides={hides}>{cell(each)}</td>}</For>
             </tr>
           )}

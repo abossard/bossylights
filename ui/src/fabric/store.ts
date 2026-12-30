@@ -6,7 +6,7 @@ import type { Body, Panel } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
-import { ADDRESS } from "./address";
+import { ADDRESS, newAddresses } from "./address";
 import { createAdding, type Picked, type Planned, type Size } from "./adding";
 import { createEdit } from "./edit";
 import { createFiles, oldFileWords } from "./files";
@@ -59,6 +59,8 @@ export interface Fabric {
   change: (edits: readonly Edit[]) => Promise<Answer>;
   /** Does a change of the selected things, asks before it when it takes much away, and says what it did. */
   apply: (change: Change) => void;
+  /** The fixtures get this type and this mode. The window says how many have a new address. */
+  setMode: (fixtures: readonly Ref<"Fixture">[], type: TypeName, mode: string) => Promise<Answer>;
   /** The part of the desk that `make` makes, for example what the layout Show asks the engine. It is made 1 time, and all widgets and actions share it. */
   part: <T>(make: (engine: Engine, desk: Fabric) => T) => T;
   /** The window says this. Nothing says nothing. */
@@ -75,6 +77,8 @@ export interface Fabric {
    * `row` has the things as the widget shows them, one after the other. `grabbed` is where in its things the operator took it. With none, no drag starts.
    */
   hold: (ref: Ref<Holdable>, event: PointerEvent, how: { row: readonly Ref[]; grabbed?: number }) => void;
+  /** A double press on a thing in a list. The first press selected only this one: when it was 1 of more, all of them are selected again. */
+  holdTwice: (ref: Ref<Holdable>) => void;
   /** The mouse goes down on a type of the library or on the pixel panel: it is selected, and a drag holds new fixtures of it. */
   holdNew: (what: FixtureType | "panel", event: PointerEvent, mode?: number) => void;
   /** A widget where things can go. It gives what the widget shows of the held things. */
@@ -251,10 +255,17 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     }
     const edits = what.edits(refs, { all, get });
     if (edits.length === 0) return say(() => what.none);
+    changeAndSay(refs, edits, what.did).catch(failed);
+  });
+  /** Does the edits of these fixtures, and says what they did. */
+  const changeAndSay = async (refs: readonly Ref<"Fixture">[], edits: readonly Edit[], did: Change["did"]) => {
     // The store changes its things in their place, so `did` gets copies.
     const before = refs.flatMap((ref) => { const thing = get(ref); return thing ? [structuredClone(unwrap(thing))] : []; });
-    change(edits).then(({ why }) => { if (why === undefined && what.did) say(() => what.did!(before, { all, get })); }).catch(failed);
-  });
+    const answer = await change(edits);
+    if (answer.why === undefined && did) say(() => did(before, { all, get }));
+    return answer;
+  };
+  const setMode: Fabric["setMode"] = (fixtures, type, mode) => changeAndSay(fixtures, [{ Do: { ChangeType: { fixtures, type, mode } } }], newAddresses);
   /** The operator presses something: what the window said about the press before goes. */
   const next = () => {
     answered = asked();
@@ -335,9 +346,16 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (subject() === place.takes) select(place.takes, NOTHING);
     hand.choose(place, spot);
   };
+  /** The things of the last 2 presses, each with the selection from before it. */
+  let presses: readonly { ref: Ref<Holdable>; was: Selection }[] = [];
+  const holdTwice: Fabric["holdTwice"] = guarded((ref) => {
+    const [first] = presses;
+    if (first?.ref.kind === ref.kind && first.ref.id === ref.id && first.was.ids.includes(ref.id)) select(ref.kind, first.was);
+  });
   const hold: Fabric["hold"] = guarded((ref, event, { row, grabbed }) => {
     if (event.button !== 0) return;
     const was = selectionOf(ref.kind);
+    presses = [...presses.slice(-1), { ref, was }];
     const how = event.shiftKey ? "row" : event.metaKey ? "more" : "only";
     const press = () => select(ref.kind, pressed(was, ref.id, how, row.map(({ id }) => id)), how !== "only");
     // A press on 1 of some selected things can be the start of a drag of all of them, so it selects this one only when the mouse comes up.
@@ -412,7 +430,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const { name } = type.modes[mode]!;
     const others = selected("Fixture").filter((ref) => { const now = get(ref); return now && !(isSame(now.type, type) && now.mode === name); });
     if (others.length === 0) return say(() => "The fixtures have this type and this mode");
-    change([{ Do: { ChangeType: { fixtures: others, type, mode: name } } }]).then(({ why }) => { if (why === undefined) setSubject("Fixture"); }).catch(failed);
+    setMode(others, type, name).then(({ why }) => { if (why === undefined) setSubject("Fixture"); }).catch(failed);
   };
   const run = guarded((row: ActionRow) => {
     if (offOf(row) !== undefined) return say(() => offOf(row) && `${row.name}: ${offOf(row)}`);
@@ -454,7 +472,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     setOpen(widget, true);
   };
 
-  const importing = createImporting({ types, change, say: (text) => say(() => text), failed });
+  const importing = createImporting({ types, change, say: (text) => say(() => text), showDetails: () => goTo("details"), failed });
 
   const owner = getOwner();
   const parts = new Map<unknown, unknown>();
@@ -462,7 +480,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }

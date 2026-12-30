@@ -42,7 +42,7 @@ export interface Change {
   /** Why there is nothing to change, when `edits` gives none. */
   none?: string;
   /** What the window says after the change. `before` has the things as they were. */
-  did?: (before: readonly Things["Fixture"][], show: Shows) => string;
+  did?: (before: readonly Things["Fixture"][], show: Shows) => string | undefined;
   /** It takes much away: the window asks this, and the second press does it. */
   asks?: (refs: readonly Ref<"Fixture">[], show: Shows) => string | undefined;
 }

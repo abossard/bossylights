@@ -130,8 +130,8 @@ function Text(props: TextProps) {
     void answer.then((why) => {
       asked = undefined;
       const isIn = document.activeElement === input;
-      // He typed on, so the answer is about an old text.
-      if (isIn && input.value.trim() !== text) return;
+      // He typed on, so the answer is about an old text. The field can also show the new value already, which is another text: a name gets its number.
+      if (isIn && input.value.trim() !== text && input.value !== props.value) return;
       if (why === undefined) return isIn && props.onDone?.();
       if (isIn) return setState({ is: "refused", reason: why });
       input.value = props.value;

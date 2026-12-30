@@ -17,8 +17,8 @@ const ENTER = "⏎";
 /** The box of the number field on the line of actions. */
 const DIGITS = "[data-digits]";
 const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home" };
-/** The name of a pressed key, for example "⌘B" or "M". */
-const nameOf = ({ key, metaKey }: KeyboardEvent): string => `${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
+/** The name of a pressed key, for example "⌘B" or "M". Shift is in it only with Command and a letter, so Command Shift Z is not Undo. */
+const nameOf = ({ key, metaKey, shiftKey }: KeyboardEvent): string => `${metaKey ? "⌘" : ""}${metaKey && shiftKey && /^[a-z]$/i.test(key) ? "⇧" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 

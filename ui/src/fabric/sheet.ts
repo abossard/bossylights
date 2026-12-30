@@ -1,6 +1,6 @@
 // A patch from a table: the cells of its text, what each column is, and the fixture of each row. Calculations only.
 import type { Panel } from "../engine-api";
-import { channelIn, UNIVERSE } from "./channels";
+import { channelIn } from "./channels";
 import { PANEL } from "./library";
 import { panelIn, sizeOf } from "./panel";
 import type { FixtureType, NewFixtures } from "./things";
@@ -55,10 +55,9 @@ export type Read = { fixtures: NewFixtures; at: number } | { why: string; type?:
 
 /** The channel of an address with its universe, as "1/27" or "1.27", or with the universe in its own column. */
 function placeIn(address: string, universe: string): number | undefined {
-  if (/^\d+[/.]\d+$/.test(address)) return channelIn(address.replace(".", "/"));
-  const number = Number(address);
-  if (!/^[1-9]\d*$/.test(address) || (universe !== "" && number > UNIVERSE)) return undefined;
-  return universe === "" ? number - 1 : channelIn(`${universe}/${address}`);
+  // Without a universe, a number alone counts the channels over all universes.
+  if (universe === "" && /^\d+$/.test(address)) return Number(address) > 0 ? Number(address) - 1 : undefined;
+  return channelIn(address, Number(universe));
 }
 
 /** Reads a row. `uses` has the type that the operator selected for a name that the library does not have. */
@@ -69,7 +68,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   if (at === undefined) return { why: cell("Address") === "" ? "There is no address in this row" : `${cell("Address")} is not an address. Type it as 3/100` };
   const name = `${cell("Maker")} ${cell("Type")}`.trim();
   const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
-    ({ at, fixtures: { kind: "Fixture", name: cell("Name") || model, of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
+    ({ at, fixtures: { kind: "Fixture", name: cell("Name") || model, isNameless: cell("Name") === "", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
   if (isText(cell("Type"), PANEL)) {
     const panel: Panel | undefined = panelIn(cell("Mode"));
     return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "The mode of a pixel panel must have the form 80 x 4 RGBW" };
