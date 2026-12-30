@@ -87,11 +87,11 @@ export function CueStack() {
     <View name="Cue stack" reading="" tools={
       <>
         <Show when={stack()} keyed>{(of) => <span class="c-stack-name"><InPlace label="Name of the cue stack" value={of.name} open={desk.naming() === "stack"} refuse={nameFault} onText={(name) => void desk.renameStack(of.id, name)} onDone={() => { if (desk.naming() === "stack") desk.setNaming(undefined); }} /></span>}</Show>
-        <Show when={stacks().length > 0}><Picker kind="list" label="Cue stacks" options={named([NEW, ...stacks().map(({ name }) => name)])} picked={stack()?.name ?? NEW} onPick={(name) => desk.open(stacks().find((each) => each.name === name)?.id)} /></Show>
+        <Picker kind="list" label="Cue stacks" options={named([NEW, ...stacks().map(({ name }) => name)])} picked={stack()?.name ?? NEW} onPick={(name) => desk.open(stacks().find((each) => each.name === name)?.id)} />
       </>
     }>
       <Show when={stack()} fallback={
-        <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub="In the next free cell of the page" onPress={() => void (desk.holds() ? desk.record() : desk.addStack())} /></div>
+        <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub="In the next free cell of the page" onPress={() => void (desk.holds() ? desk.record() : desk.addStack())} /><p class="c-none">To select a button of the page and not play it, right-click it.</p></div>
       }>
         <table class="f-table c-cues" aria-label="Cues" data-waits={cues().some((cue) => cue.waits) ? "" : undefined}>
           <colgroup><col /><col /><col /><col /></colgroup>

@@ -1,10 +1,12 @@
 import { createSignal, For, Show } from "solid-js";
 import { BASIC_COLOURS } from "../engine-api";
+import { createChannelTab } from "../fabric/channel-tab";
 import { Press } from "../fabric/Press";
+import { Attributes } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createPalettes, type Palette, type PaletteKind } from "../fabric/today-cues";
 import { View } from "../fabric/View";
-import { Button, Gobo, InPlace, named, Picker } from "../kit/index";
+import { Button, Gobo, InPlace } from "../kit/index";
 import { nameFault } from "../refusals";
 import "./cues.css";
 
@@ -15,6 +17,7 @@ const EVERY = "All";
 export function Palettes() {
   const { isOpen, part, say } = useFabric();
   const palettes = part(createPalettes);
+  const [tab] = part(createChannelTab);
   const { of, off, naming, setNaming } = palettes;
   const [only, setOnly] = createSignal<string>(isOpen("stage") ? "Position" : EVERY);
   const [editing, setEditing] = createSignal<PaletteKind>();
@@ -45,11 +48,11 @@ export function Palettes() {
   };
 
   return (
-    <View name="Palettes" reading="" tools={<Picker kind="segments" label="Palettes that show" options={named([EVERY, ...KINDS])} picked={only()} onPick={setOnly} />}>
+    <View name="Palettes" reading="" tools={<Attributes label="Palettes that show" of={[EVERY, ...KINDS]} picked={only()} onPick={setOnly} />}>
       <div class="c-palettes">
         <For each={KINDS.filter((kind) => only() === EVERY || only() === kind)}>
           {(kind) => (
-            <section aria-label={kind}>
+            <section aria-label={kind} data-now={tab() === kind ? "" : undefined}>
               <header>
                 <h4>{kind}</h4>
                 <Button local kind="toggle" label={editing() === kind ? "Done" : "Edit"} says={`Edit the palettes of ${kind}`} state={editing() === kind ? "on" : "off"} {...(of(kind).length === 0 && editing() !== kind ? { off: { by: "" } } : {})} onPress={() => setEditing((now) => (now === kind ? undefined : kind))} />

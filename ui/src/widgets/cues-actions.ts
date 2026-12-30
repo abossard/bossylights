@@ -31,9 +31,9 @@ const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); ret
 /** The next press on a cell of the page records there. A second press ends it. */
 const wait = (desk: Fabric, way: Recording) => desk.setRecording(desk.recording() === way ? undefined : way);
 const offRecord = (desk: Fabric) => (of(desk).holds() ? undefined : EMPTY);
-const onCell = (way: Recording) => ({ on: "own" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Click a cell on the page" });
+const onCell = (way: Recording) => ({ on: "own" as const, colour: "manual" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Click a cell on the page" });
 const RECORD = [
-  { name: "Record", key: "R", ...onCell("add") },
+  { name: "Record", key: "R", ...onCell("add"), isMain: (desk) => of(desk).holds() },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
   { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No cue is active" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
@@ -43,18 +43,18 @@ export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow 
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 /** In the layout FX he records the FX that is live. */
-export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
+export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], isMain: () => false, off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
-  { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onStack(() => undefined, ({ go }) => go()) },
+  { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, isMain: () => true, ...onStack(() => undefined, ({ go }) => go()) },
   { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ back }) => back()) },
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ stop }) => stop()) },
-  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
 export const ORDER_ACTIONS: readonly ActionRow[] = [
+  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()) },
   { line: "show", name: "Move up", key: "⌥↑", wide: 0.8, ...move(-1) },
   { line: "show", name: "Move down", key: "⌥↓", wide: 1.05, ...move(1) },
   { line: "show", name: "End the preview", key: "Esc", keyOnly: true, on: "own", off: (desk) => (of(desk).previewed() ? undefined : "The Rig shows the DMX output"), does: (desk) => of(desk).endPreview() },

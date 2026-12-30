@@ -115,10 +115,18 @@ export function createCues(engine: Engine, desk: Fabric) {
     while (show.stacks().some((each) => each.name === text)) text = `${name} ${++number}`;
     return text;
   };
+  /** The name that a new cue gets while Record waits for a cell. It is the one from its values until the operator types another one. */
+  const [newName, setNewName] = createSignal("");
+  createEffect(on(() => desk.recording(), async (way) => {
+    setNewName("");
+    if (way !== "add") return;
+    const name = await nameOfValues();
+    if (untrack(newName) === "") setNewName(name);
+  }));
   /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
-  const recordInto = async (into: Stack | undefined, at?: GridCell) => {
+  const recordInto = async (into: Stack | undefined, at?: GridCell, typed = "") => {
     const drop = holdName();
-    const [step, name, page] = [engine.newStep(), await nameOfValues(), untrack(show.page)];
+    const [step, name, page] = [engine.newStep(), typed || (await nameOfValues()), untrack(show.page)];
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
     if (made === undefined || of === undefined) return drop();
@@ -132,8 +140,10 @@ export function createCues(engine: Engine, desk: Fabric) {
       show.showStack(of);
     }
     open(made);
+    const number = untrack(order).filter((each) => untrack(records).get(each)?.stack === of).indexOf(made) + 1;
+    desk.say(into ? `Recorded cue ${number} of ${into.name}` : page ? `Recorded ${name} on ${page.name}` : `Recorded ${name}`);
   };
-  const replaceIn = async (into: number, cue: number) => { say(await engine.command({ RecordAndGo: { stack: into, cue } })); };
+  const replaceIn = async (into: number, cue: number) => say(await engine.command({ RecordAndGo: { stack: into, cue } }));
   /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */
   const sourcesNow = async () => {
     const reply = await engine.updateSources();
@@ -170,6 +180,9 @@ export function createCues(engine: Engine, desk: Fabric) {
   /** The cue that Replace gives new values: the one that plays, else the last one. */
   const replaced = ({ id: of, cues: count }: Stack) => show.runsOf(of)?.cue ?? count;
 
+  /** Where Update stores the values: the cue stack and the cue, or how many cues. */
+  const updateGoal = () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; };
+
   return {
     stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
@@ -181,15 +194,18 @@ export function createCues(engine: Engine, desk: Fabric) {
     record: () => recordInto(stack()),
     /** What Record does on this cue stack while it waits for a cell. */
     recordSays: (of: Stack) => (desk.recording() === "replace" ? `Replace cue ${replaced(of)}` : `Add cue ${of.cues + 1}`),
+    newName, setNewName,
     /** Records on a cell of the page: into its cue stack, or into a new one on a free cell. */
     recordOn: (at: GridCell, of?: Stack) => {
-      const way = desk.recording();
+      const [way, typed] = [desk.recording(), untrack(newName).trim()];
       desk.setRecording(undefined);
       if (of) show.showStack(of.id);
-      return of && way === "replace" ? replaceIn(of.id, replaced(of)) : recordInto(of, at);
+      if (!of || way !== "replace") return recordInto(of, at, typed);
+      const cue = replaced(of);
+      return replaceIn(of.id, cue).then((done) => { if (done) desk.say(`Replaced cue ${cue} of ${of.name}`); });
     },
     /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
-    replace: async ({ number }: Cue) => { const into = stack(); if (into) await replaceIn(into.id, number); },
+    replace: async ({ number }: Cue) => { const into = stack(); if (into && await replaceIn(into.id, number)) desk.say(`Replaced cue ${number} of ${into.name}`); },
     /** The values and the FX of the selected cue go into the programmer, and its groups and fixtures are selected. With no selected cue it is the one that shows, else the first one. */
     edit: async () => {
       const of = stack();
@@ -205,12 +221,12 @@ export function createCues(engine: Engine, desk: Fabric) {
       });
       desk.goTo("channels");
     },
-    /** Where Update stores the values: the cue stack and the cue, or how many cues. */
-    updateGoal: () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; },
+    updateGoal,
     /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
-      const cue = editing();
-      if (cue) return replaceIn(cue.stack, cue.cue);
+      const [cue, goal] = [editing(), untrack(updateGoal)];
+      const tell = () => desk.say(`Updated ${goal}`);
+      if (cue) { if (await replaceIn(cue.stack, cue.cue)) tell(); return; }
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;
@@ -220,7 +236,7 @@ export function createCues(engine: Engine, desk: Fabric) {
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);
         const target = picture?.programmer.groups.length ? { Members: { members: desk.part(createProgrammerRows).rows().flatMap(({ refs }) => refs.flatMap(({ kind, id: of }) => (kind === "Fixture" ? [memberOf(of)] : []))) } } : null;
-        say(await engine.command({ Release: { target, fade: 0 } }, step));
+        if (say(await engine.command({ Release: { target, fade: 0 } }, step))) tell();
       }
     },
     /** A cue with the light and the times of this one, after it. */

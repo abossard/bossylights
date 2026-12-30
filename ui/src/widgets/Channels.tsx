@@ -1,12 +1,14 @@
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createChannelTab } from "../fabric/channel-tab";
 import { Choice } from "../fabric/Choice";
 import { Pad } from "../fabric/Pad";
 import { Pixels } from "../fabric/Pixels";
+import { SelectAll } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
-import { ALL, type Control } from "../fabric/things";
+import type { Control } from "../fabric/things";
 import { lookOf, type Dial as DialOf } from "../fabric/values";
 import { View } from "../fabric/View";
-import { Button, colourAt, Fader, Picker, spotOf, XY } from "../kit/index";
+import { colourAt, Fader, Picker, spotOf, XY } from "../kit/index";
 
 /** The tabs, in their order. The engine says which one a control is in. */
 const GROUPS = ["Intensity", "Colour", "Position", "Beam", "Other"];
@@ -82,11 +84,11 @@ const TILE = 2.1875;
 
 /** What the selected groups and fixtures can do, in groups. A tab shows 1 group. */
 export function Channels() {
-  const { named, pixels, select, targets, values } = useFabric();
+  const { named, part, pixels, targets, values } = useFabric();
   const controls = values.controls();
   const groups = createMemo(() => GROUPS.filter((group) => controls().some((control) => groupOf(control) === group)), [], { equals: (was, now) => was.join() === now.join() });
   const isEmpty = () => targets().length === 0;
-  const [picked, setPicked] = createSignal(EVERY);
+  const [picked, setPicked] = part(createChannelTab);
   // Another selection can have no control in this tab.
   createEffect(() => { if (groups().length > 0 && picked() !== EVERY && !groups().includes(picked())) setPicked(EVERY); });
 
@@ -117,13 +119,13 @@ export function Channels() {
 
   const tabs = createMemo(() => [{ name: EVERY }, ...(isEmpty() ? GROUPS : groups()).map((name) => ({ name, programmed: controls().some((control) => groupOf(control) === name && values.shown(control).held) }))], [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   return (
-    <View name="Channels" reading={named(targets())} tools={<Show when={isEmpty()}><Button local label="Select All" onPress={() => select("Group", [ALL.id])} /></Show>}>
+    <View name="Channels" reading={named(targets())} tools={<SelectAll />}>
       <div class="w-channels-view">
         <Picker kind="tabs" label="Filter the channels" options={tabs()} picked={isEmpty() ? "" : picked()} {...(isEmpty() ? { off: { by: NONE } } : {})} onPick={setPicked} />
         <div class="w-channels-area">
         <Show when={pixels.board()}>{(of) => <Pixels of={of()} />}</Show>
         <div class="w-sections" data-only={picked() === EVERY ? undefined : ""} ref={(element) => { area = element; }}>
-          <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels.</p></Show>
+          <Show when={isEmpty()}><p id={NONE}>Select a group or a fixture to see its channels. You can also set values for a group with no fixtures.</p></Show>
           <Show when={!isEmpty() && controls().length === 0}><p>The selected fixtures and groups have no channel that you can set here.</p></Show>
           <For each={groups().filter((group) => picked() === EVERY || picked() === group)}>
             {(group) => (

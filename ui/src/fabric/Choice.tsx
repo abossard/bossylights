@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Disc, Fader, Gobo, readNumber } from "../kit/index";
 import { useFabric } from "./store";
 import type { Control, Range, What } from "./things";
@@ -33,14 +33,25 @@ function valueAt({ what, values, amount }: Range, percent: number): What {
   return what;
 }
 
+/** A place of a wheel between 2 slots: it has both colours, and it stands between the 2 ranges that have 1 of them each. */
+const isBetween = ({ colours }: Range, at: number, all: readonly Range[]) => {
+  if (colours?.length !== 2) return false;
+  const beside = [all[at - 1], all[at + 1]].map((range) => (range?.colours?.length === 1 ? String(range.colours[0]) : ""));
+  return beside.includes(String(colours[0])) && beside.includes(String(colours[1]));
+};
+
 /** A control with ranges: he selects one by its picture, its colour or its name, and 1 slider sets the amount of a range that has one. `large`: all ranges with their names. A press on the name of the control calls `onOpen`. */
 export function Choice(props: { of: Control; large: boolean; onOpen: () => void }): JSX.Element {
   const { shown, give, takeOut, setLast, dialOf } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const picked = createMemo(() => (now().mixed ? undefined : rangeNow(props.of.ranges, now().now)));
   const isSeen = () => props.of.ranges.some(({ what, colours }) => colours || ("Choice" in what && typeof what.Choice.is === "object" && "Gobo" in what.Choice.is));
+  /** The split colours show only after a press on their button, and the one that the light has. */
+  const [hasBetween, setHasBetween] = createSignal(false);
+  const splits = createMemo(() => new Set(props.of.ranges.filter(isBetween)));
+  const ranges = createMemo(() => props.of.ranges.filter((range) => !splits().has(range) || (props.large && hasBetween()) || picked() === range));
   /** The width of all ranges, in tiles. A range with a name and no picture is 2 tiles wide. */
-  const places = () => props.of.ranges.reduce((sum, range) => sum + (Look({ of: range }) ? 1 : 2), 0);
+  const places = () => ranges().reduce((sum, range) => sum + (Look({ of: range }) ? 1 : 2), 0);
   /** A control with a fader and an Off, for example the colour temperature. */
   const isFader = () => props.of.most !== undefined;
   const slides = () => isFader() || props.of.ranges.some(hasSlider);
@@ -79,15 +90,18 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
     return isSeen() && "Choice" in what && what.Choice.is === "Open" ? <span class="f-look" data-open="" /> : null;
   };
   return (
-    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={props.of.ranges.length < 4 ? "" : undefined} style={{ "--places": places() }}>
+    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={ranges().length < 4 ? "" : undefined} style={{ "--places": places() }}>
       <header>
-        <button type="button" title={props.large ? props.of.name : `Show all choices of ${props.of.name}`} onClick={() => props.onOpen()}>{props.of.name}</button>
+        <button type="button" title={props.large ? props.of.name : `Show all choices of ${props.of.name}`} onClick={() => { used(); props.onOpen(); }}>{props.of.name}</button>
         <Show when={now().held} fallback={<span>{now().mixed ? "mixed" : picked()?.name}</span>}>
           <button type="button" data-held="" title="Release" aria-label={`Release ${props.of.name}`} onClick={() => takeOut(props.of)}>{now().mixed ? "mixed" : picked()?.name}</button>
         </Show>
+        <Show when={props.large && splits().size > 0}>
+          <button type="button" aria-pressed={hasBetween()} onClick={() => setHasBetween(!hasBetween())}>Between 2 slots</button>
+        </Show>
       </header>
-      <div role="group" aria-label={props.of.name} ref={(list) => createEffect(() => { const at = props.of.ranges.indexOf(picked()!); const button = list.children[at]; if (button instanceof HTMLElement) list.scrollTop = button.offsetTop - list.offsetTop; })}>
-        <For each={props.of.ranges} fallback={<p>The selected fixtures have no {props.of.name.toLowerCase()} in common</p>}>
+      <div role="group" aria-label={props.of.name} ref={(list) => createEffect(() => { const at = ranges().indexOf(picked()!); const button = list.children[at]; if (button instanceof HTMLElement) list.scrollTop = button.offsetTop - list.offsetTop; })}>
+        <For each={ranges()} fallback={<p>The selected fixtures have no {props.of.name.toLowerCase()} in common</p>}>
           {(range) => {
             const look = Look({ of: range });
             return (

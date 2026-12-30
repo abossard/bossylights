@@ -45,7 +45,7 @@ export function Rig() {
     });
   };
   /** The size of a letter and of a line of the names, in px. */
-  const NAME = { letter: 6, high: 14 };
+  const NAME = { letter: 6, high: 12 };
   const fixtureUnder = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-fixture]") : null);
   /** The fixture under the pointer. */
   const [over, setOver] = createSignal<number>();
@@ -67,7 +67,7 @@ export function Rig() {
       const x = Math.max(wide / 2, Math.min(across - wide / 2, isLeft ? place.x - 8 - wide / 2 : place.x + place.wide / 2));
       const [below, above] = [place.y + place.high + 3 + NAME.high / 2, place.y - 3 - NAME.high / 2];
       // Over its fixture when another one is below it.
-      return [{ id, text, ...mark, wide, x, y: isLeft ? place.y + place.high / 2 : covers(x, below, wide) && !covers(x, above, wide) ? above : below }];
+      return [{ id, text, ...mark, wide, x, stays: isLeft, y: isLeft ? place.y + place.high / 2 : covers(x, below, wide) && !covers(x, above, wide) ? above : below }];
     });
     return new Map(apart(names.sort((one, other) => rankOf(one) - rankOf(other)), NAME.high, down, undefined, bodies).map((each) => [each.id, each]));
   });

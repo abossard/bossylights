@@ -11,7 +11,9 @@
 /* the light in the Rig is of a cue, and not of the output */
 .c-previewed { overflow: hidden; color: var(--paper); font-size: var(--text-md); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .c-first { padding: var(--pad); }
-.c-first > .k-btn { width: 100%; min-height: 5rem; border: var(--rule) dashed var(--edge); }
+.c-first > .k-btn { width: 100%; min-height: 5rem; border: var(--rule) dashed var(--edge); justify-content: center; text-align: center; }
+.c-first .k-btn-text { align-items: center; }
+.c-first > .c-none { padding: var(--sp-2) 0 0; }
 .c-first .k-label { font: 800 var(--display-md) / 1.1 var(--font-display); }
 .c-cues col:nth-child(1) { width: 2.5rem; }
 .c-cues col:nth-child(3) { width: 4.5rem; }
@@ -73,6 +75,8 @@
 .c-palettes { padding: var(--sp-1) var(--pad) var(--pad); }
 .c-palettes header { display: flex; align-items: center; gap: var(--sp-1); min-height: 2.5rem; }
 .c-palettes h4 { flex: 1; margin: 0; color: var(--mute); font-size: var(--text-sm); }
+/* the attribute that Channels shows */
+.c-palettes [data-now] h4 { color: var(--paper); text-decoration: underline 2px var(--layer-manual); text-underline-offset: 0.25rem; }
 .c-palettes header > .f-press { width: auto; height: auto; }
 .c-palettes section > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.3125rem; }
 .c-palettes section > div > p { grid-column: 1 / -1; padding: 0; }

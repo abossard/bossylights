@@ -47,8 +47,12 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await setIntensity("Mover", 100);
   await expectOutput(FULL, "the Mover at 100%");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 100");
-  // Record waits, and the page is there. Enter records on the first free cell.
+  // Record waits, and the page is there with the name from the values. Enter goes to the first free cell, where Enter records.
   await page.keyboard.press("r");
+  const newName = widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true });
+  await expect(newName).toBeFocused();
+  await expect(newName).toHaveValue("Intensity Mover");
+  await page.keyboard.press("Enter");
   await expect(widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(widgetOf(page, "Page")).toHaveCount(0);
@@ -267,6 +271,8 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
   await widgetOf(page, "FX").getByRole("button", { name: "Circle", exact: true }).click();
   await expect(values).toContainText("Circle");
   await page.keyboard.press("r");
+  await expect(widgetOf(page, "Page").getByRole("textbox", { name: "Name of the new cue", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(widgetOf(page, "Cue stack").getByRole("textbox", { name: "Name of cue 1", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");

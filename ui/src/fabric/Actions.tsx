@@ -46,7 +46,7 @@ export function Actions() {
     const { row } = props;
     return (
       <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
-        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : "plain"} filled={row.does === "add" ? subject() === "Type" : asked() !== undefined && (asked() === row.does || asked() === row)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? row.isOn?.(inside) : undefined} off={offOf(row)} onPress={() => run(row)} />
+        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : row.on === "own" ? row.colour ?? "plain" : "plain"} filled={row.does === "add" ? subject() === "Type" : (asked() !== undefined && (asked() === row.does || asked() === row)) || (row.on === "own" && row.isMain?.(inside) === true)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? (row.isMain ? row.isOn?.(inside) || undefined : row.isOn?.(inside)) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };

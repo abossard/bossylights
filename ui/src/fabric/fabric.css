@@ -255,6 +255,8 @@ body { overflow: hidden; background: var(--room); }
 .f-tools .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
 .f-tools .k-pick[data-kind="segments"] .k-pick-opt { min-width: 0; min-height: calc(var(--tool) - 2 * var(--rule)); padding: 0 var(--pad); }
 @container widget (width < 20rem) { .f-tools .k-pick[data-kind="segments"] .k-pick-opt { padding: 0 var(--sp-1); font-size: var(--text-xs); } }
+.f-tools > .f-attributes-list { display: none; }
+@container widget (width < 29rem) { .f-tools:has(> .k-btn) > .f-attributes-segments { display: none; } .f-tools:has(> .k-btn) > .f-attributes-list { display: block; min-width: 6.5rem; } }
 /* A low widget keeps room for what is under its heading */
 @container widget (height < 7rem) { .f-head { height: 1.75rem; } .f-head h2 { font-size: var(--text-md); } .f-head:not(:has(> .f-tools:not(:empty))) > :is(h2, span) { line-height: 1.75rem; } }
 .f-body { flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; }

@@ -1,10 +1,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { fileOf, isShape, keyOfPattern, LAYER, moveOf, type Pattern } from "../fabric/fx";
+import { Attributes } from "../fabric/SelectAll";
 import { useFabric } from "../fabric/store";
 import { createFx } from "../fabric/today-fx";
 import { type Attribute, coloursOf, createGive, layerOf, SHAPES } from "../fabric/today-give";
 import { View } from "../fabric/View";
-import { Fader, named, Picker } from "../kit/index";
+import { Button, Fader } from "../kit/index";
 import { FxChoice } from "./FxChoice";
 import { FxFilm } from "./FxFilm";
 import "./cues.css";
@@ -20,7 +21,7 @@ const FLASHES = numbered([1, 2, 4, 8]);
 
 /** The FX for the selected fixtures: the scripts that are favourites, and the shapes of each attribute. A press gives one to the selection, and a second press takes it away. */
 export function FxGive() {
-  const { isOpen, light, part, say, selected, targets } = useFabric();
+  const { goTo, isOpen, light, part, say, selected, targets } = useFabric();
   const { favourites, nameOf, scripts } = part(createFx);
   const give = part(createGive);
   const { bodies } = light();
@@ -55,8 +56,26 @@ export function FxGive() {
     const spread = () => move()?.spread ?? valueOf("spread");
     const setSize = (to: number) => { const now = move(); if (now) give.set(props.attribute, { draws: { Move: { ...now, width: Math.round((WIDEST[0] * to) / 100), height: Math.round((WIDEST[1] * to) / 100) } } }); else setOwn("size", to); };
     const setSpread = (to: number) => { const now = move(); if (now) give.set(props.attribute, { draws: { Move: { ...now, spread: Math.round(to) } } }); else setOwn("spread", to); };
+    const setBoth = (size: number, spread: number) => { const now = move(); give.set(props.attribute, now ? { draws: { Move: { ...now, width: Math.round((WIDEST[0] * size) / 100), height: Math.round((WIDEST[1] * size) / 100), spread } } } : { settings: { ...layer().settings, size: String(size), spread: String(spread) } }); };
+    /** A drag in the large picture: up and down sets the size, to the left and the right the spread. */
+    const drag = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+      if (event.button !== 0) return;
+      const box = event.currentTarget;
+      const [x, y, first, second] = [event.clientX, event.clientY, size() ?? 0, spread() ?? 0];
+      const fit = (value: number) => Math.round(Math.max(0, Math.min(100, value)));
+      box.setPointerCapture(event.pointerId);
+      box.onpointermove = (to) => setBoth(fit(first - ((to.clientY - y) / box.clientHeight) * 100), fit(second + ((to.clientX - x) / box.clientWidth) * 100));
+      box.onlostpointercapture = () => { box.onpointermove = null; };
+    };
+    /** The settings of the FX that he has just pressed come into view. Only the body of the widget scrolls. */
+    const show = (element: HTMLElement) => queueMicrotask(() => { const list = element.closest(".f-body"); if (list) list.scrollTop += Math.max(0, element.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom); });
     return (
-      <div class="x-given">
+      <div ref={show} class="x-given">
+        <Show when={size() !== undefined && spread() !== undefined}>
+          <div class="x-large" title="Drag up or down for the size, to the left or the right for the spread" onPointerDown={drag}>
+            <FxFilm layers={[layer()]} /><span>Drag: ↕ size {Math.round(size()!)}, ↔ spread {Math.round(spread()!)}</span>
+          </div>
+        </Show>
         <Show when={move() !== undefined}><FxChoice label="Beats for 1 cycle" of={BEATS} now={layer().round} onPick={(round) => give.set(props.attribute, { round })} /></Show>
         <Show when={valueOf("beats")}>{(beats) => <FxChoice label="Beats for 1 cycle" of={BEATS} now={beats()} onPick={(to) => setOwn("beats", to)} />}</Show>
         <Show when={valueOf("flashes")}>{(flashes) => <FxChoice label="Flashes in 1 beat" of={FLASHES} now={flashes()} onPick={(to) => setOwn("flashes", to)} />}</Show>
@@ -66,10 +85,13 @@ export function FxGive() {
     );
   };
   return (
-    <View name="FX" reading="" tools={<Picker kind="segments" label="FX that show" options={named([EVERY, ...ATTRIBUTES])} picked={only()} onPick={setOnly} />}>
+    <View name="FX" reading="" tools={<Attributes label="FX that show" of={[EVERY, ...ATTRIBUTES]} picked={only()} onPick={setOnly} />}>
       <div class="x-list">
-        <Show when={only() === EVERY && files().length > 0}>
-          <section aria-label="Scripts"><h3>Scripts</h3><div class="x-tiles"><For each={files()}>{(pattern) => <Tile attribute="Colour" of={pattern} />}</For></div></section>
+        <Show when={only() === EVERY}>
+          <section aria-label="Scripts">
+            <header><h3>Scripts</h3><Button local label="All FX…" title="All scripts and shapes, with a large preview, layers and settings" onPress={() => goTo("fxLibrary")} /></header>
+            <div class="x-tiles"><For each={files()}>{(pattern) => <Tile attribute="Colour" of={pattern} />}</For></div>
+          </section>
         </Show>
         <For each={ATTRIBUTES.filter((attribute) => only() === EVERY || only() === attribute)}>
           {(attribute) => (

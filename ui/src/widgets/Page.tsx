@@ -251,15 +251,33 @@ export function Page() {
   }, []);
   let grid: HTMLDivElement | undefined;
   // The arrows go through the cells, and Enter records.
-  createEffect(() => { if (desk.recording()) queueMicrotask(() => (grid?.querySelector<HTMLElement>('[aria-selected="true"]') ?? grid?.querySelector<HTMLElement>('[data-kind="free"]'))?.focus()); });
+  const toCell = () => (grid?.querySelector<HTMLElement>('[aria-selected="true"]') ?? grid?.querySelector<HTMLElement>('[data-kind="free"]'))?.focus();
+  // While Record waits for a cell, the letters go to the name of the new cue, and Enter leaves it for the cells. Replace has no name to type.
+  const { newName, setNewName } = part(createCues);
+  let named: HTMLInputElement | undefined;
+  let isTyped = false;
+  createEffect(() => { if (desk.recording() === "replace") queueMicrotask(toCell); });
+  // The engine says the name a moment after the field shows. A name that he has typed stays as it is.
+  createEffect(() => { if (desk.recording() === "add" && newName() !== "" && !isTyped) queueMicrotask(() => named?.select()); });
+  const nameKey = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return desk.setRecording(undefined);
+    const why = nameFault(newName().trim());
+    if (why === undefined) toCell(); else desk.say(why);
+  };
   return (
-    <View name={isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={desk.recording() === "replace" ? "Click the button to replace" : desk.recording() ? "Click a cell to record to" : isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">
             <div role="tablist" aria-label="Page"><For each={show.pages().map(({ id }) => id)}>{(_, at) => <Show when={show.pages()[at()]}>{(now) => <Tab of={now()} at={at() + 1} />}</Show>}</For></div>
             <Button local label="Add page" glyph="+" onPress={() => void show.addPage()} />
           </div>
+          <Show when={desk.recording() === "add"}>
+            <label class="s-new">Name<input ref={(element) => { named = element; isTyped = false; queueMicrotask(() => { element.focus(); element.select(); }); }} class="k-input" aria-label="Name of the new cue" value={newName()} onInput={(event) => { isTyped = true; setNewName(event.currentTarget.value); }} onKeyDown={nameKey} /></label>
+          </Show>
           <Show when={isEditing() && page()}>
             {(now) => (
               <div class="s-page-set">
@@ -270,7 +288,7 @@ export function Page() {
             )}
           </Show>
         </div>
-        <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
+        <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} data-recording={desk.recording() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.free()}>
