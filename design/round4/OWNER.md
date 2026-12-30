@@ -221,3 +221,4 @@ His words: "not sure a new show should start with a fixed list of colors". The l
 - A new show starts with no palettes. A show file that he opens gets no palettes from the desk.
 - While the show has no colour palette, the list of colours in Palettes has the button "Add 10 colours". 1 press adds the 10 colours of the mockup as normal palettes, in 1 step of Undo.
 - FX settings always shows some basic colours, also with no palette, because there he selects a colour and not a palette.
+- The owner, after that: "better: part of the tour should be: setup colors", "part of the starting guide". So the starter guide has the step "Set up your colours" in the ways "I have fixtures" and "I have an idea". It marks the button "Add 10 colours" in Palettes. He can also store a colour of his own, or skip the step. The step is done when the show has a colour palette.
