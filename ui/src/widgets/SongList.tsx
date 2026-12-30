@@ -8,6 +8,8 @@ import { songLength } from "../song-time";
 import { PhaseTones } from "./PhaseTones";
 import "./song.css";
 
+const NO_PATH = "The desk did not add the file, because a browser does not say where the file is. Drop it on the window of the app Bossylights, on the computer of the engine";
+
 /** The songs of the show. A press opens one. Add songs opens the selector of macOS, and a drop from the Finder does the same. */
 export function SongList() {
   const fabric = useFabric();
@@ -28,8 +30,13 @@ export function SongList() {
     event.preventDefault();
     song.addPaths((event as CustomEvent<{ paths: string[] }>).detail.paths);
   };
-  onMount(() => window.addEventListener("bossylights-drop", drop));
-  onCleanup(() => window.removeEventListener("bossylights-drop", drop));
+  const dropInBrowser = (event: DragEvent) => {
+    if (song.noSelector() === undefined || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    if (event.type === "drop") fabric.say(NO_PATH);
+  };
+  onMount(() => { window.addEventListener("bossylights-drop", drop); for (const name of ["dragover", "drop"] as const) window.addEventListener(name, dropInBrowser); });
+  onCleanup(() => { window.removeEventListener("bossylights-drop", drop); for (const name of ["dragover", "drop"] as const) window.removeEventListener(name, dropInBrowser); });
   createEffect(on(() => song.open()?.hash, () => list?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" })));
   const select = (folder: boolean) => () => { setAdding(false); song.select(folder); };
   return (
@@ -48,7 +55,7 @@ export function SongList() {
           <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
-          <For each={found()} fallback={<p>{song.list().length === 0 ? "No songs yet. Press Add songs, or drop files on this window." : `No song has "${text()}"`}</p>}>
+          <For each={found()} fallback={<p>{song.list().length === 0 ? song.noSelector() === undefined ? "No songs yet. Press Add songs, or drop files on this window." : "No songs yet. Add them in the app Bossylights, on the computer of the engine. Then they show here too." : `No song has "${text()}"`}</p>}>
             {(row) => (
               <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
                 <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
