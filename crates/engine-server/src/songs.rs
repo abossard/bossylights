@@ -417,9 +417,6 @@ pub(crate) async fn take(
     json_of(found)
 }
 
-/// The most times of a song in one answer: a waveform on a wide screen has fewer lines.
-const MOST_TIMES: u16 = 4096;
-
 /// `GET /song/<audio hash>/light/<from>/<to>/<count>`: the light of the song at `count` times between 2 of
 /// its times in ms, as JSON (`wire::SongLight`), as the show of the last picture gives it. Status 404 when
 /// no song has the hash.
@@ -438,7 +435,7 @@ pub(crate) async fn light(
                 patch: Arc::clone(&picture.patch),
                 state: picture.snapshot.performance(),
             };
-            let count = u64::from(count.min(MOST_TIMES));
+            let count = u64::from(count);
             let long = u64::from(to.saturating_sub(from));
             let times: Vec<Duration> = (0..count)
                 .map(|at| Duration::from_millis(u64::from(from) + long * at / count))
