@@ -37,7 +37,7 @@ const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
  * |                    | An action of its own widgets with the key Enter runs on a thing of a list, and also with no frame               |
  * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
- * | Space              | Go, also while a button has the frame. In a text it types a space                                              |
+ * | Space              | Go, also while a button has the frame. In a text it types a space, but not in a name that opened and has no new text |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
@@ -177,6 +177,8 @@ export function createKeys(desk: {
     return act !== undefined || row !== undefined;
   };
 
+  /** A name that opened with its whole text selected, and he did not type yet: after Record, Space is Go. */
+  const isNewName = (field: HTMLInputElement) => field.closest(".k-in-place") !== null && field.selectionStart === 0 && field.selectionEnd === field.value.length;
   const isDialogOpen = () => document.querySelector('[role="dialog"]') !== null;
   const press = (key: string, shift: boolean, field: HTMLInputElement | undefined): boolean => {
     const way = ARROWS[key];
@@ -188,7 +190,8 @@ export function createKeys(desk: {
     if (key === "Esc") return escape(field);
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
     if (key === ENTER) return enter(frame.at());
-    if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    if (field && key === KEYS.Go && isNewName(field)) field.blur();
+    else if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
     // A slider takes them itself.
     if (key.startsWith("Page ") && frame.at()?.matches('[role="slider"]')) return false;
     return /^\d$/.test(key) ? digit() : command(key, shift);
