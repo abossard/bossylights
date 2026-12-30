@@ -12,6 +12,7 @@
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
 use cue_stacks::light::FxFrame;
+use cue_stacks::preview::{At, Of, Topic};
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
@@ -294,6 +295,52 @@ fn a_new_order_of_the_group_reaches_an_fx_that_plays() {
         let found = frame_at(&mut engine, &wakes, start + run);
         assert_on_path(found, Shape::Circle, run, heads);
     }
+    wakes.run();
+}
+
+/// 2 topics get a new light before the client takes the next one. The client gets the light of each of
+/// them, and not only that of the lowest id.
+#[test]
+fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
+    let (mut engine, mut sender, wakes) = movers();
+    send_all(&mut sender, put(FxShape::Circle));
+    let previews = Previews::start(Universes::ONE).unwrap();
+    let [slow, fast] = [(); 2].map(|()| sender.hand());
+    let (tell, told) = mpsc::channel();
+    previews.open(slow, Arc::new(|| {}));
+    previews.open(fast, Arc::new(move || tell.send(()).unwrap_or_default()));
+    // 250 ms after the press the head is at another place of the circle with each tempo
+    let topic = |id| Topic {
+        id,
+        light: Of::Cue { stack: 1, cue: 1 },
+        at: At::After(vec![250]),
+    };
+    previews.watch(slow, vec![topic(1), topic(2)]);
+    previews.watch(fast, vec![topic(1)]);
+    let mut at = wakes.wake().unwrap();
+    let mut taken = Vec::new();
+    for _ in 0..4 {
+        // when `fast` has its light at the second tempo, each topic of `slow` got one at the first
+        for bpm in [60, 120] {
+            let bpm = Bpm::new(bpm).unwrap();
+            sender.send(Command::SetInternalTempo { bpm }).unwrap();
+            at += BEAT;
+            frame_at(&mut engine, &wakes, at);
+            previews.stage(|| Stage {
+                show: sender.show(),
+                patch: sender.patch(),
+                state: engine.latest().performance(),
+            });
+            while previews.light(fast).is_none() {
+                told.recv().unwrap();
+            }
+        }
+        taken.extend(previews.light(slow).map(|light| light.id));
+    }
+    assert!(
+        [1, 2].iter().all(|id| taken.contains(id)),
+        "4 lights are those of the topics {taken:?}"
+    );
     wakes.run();
 }
 

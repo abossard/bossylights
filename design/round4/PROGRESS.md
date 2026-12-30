@@ -30,7 +30,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass. The time of a frame is equal within the noise: 1.2 % more for the frame, 3.1 % less for the chase with its FX, and 2 runs of the same engine differ by 2.5 to 8.6 % (`node harness/out/b4/frame-time.mjs 3`, debug builds, 3 runs each).
 
 - **Preview of a cue at a fixed time:** a client watches a cue and gets its light, and each frame at the output stays the same. The light of the preview is the light at the output after the press. Test: `a_watched_cue_gives_its_light_and_changes_no_frame` in `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs`. It fails when the preview takes the Blackout of the stage, and when a cue of a chase takes the plan of the stage. The code is `crates/engine/src/preview.rs` and `crates/cue-stacks/src/preview.rs`.
-  - For the next slice: a new tempo starts no script again, and with a slow client a topic with a high id must also get its turn (`Previews::light` gives the lowest id first).
+  - For the slice with scripts: a new tempo starts no script again.
+- **Preview of a cue stack that moves:** a client watches a press on a cue stack. A chase changes its colour at each Hold, in seconds and in beats, a head goes along its Circle, and no frame at the output changes. The same id keeps its clock. Tests: `a_watched_chase_moves_keeps_its_clock_and_changes_no_frame` and `a_watched_circle_goes_along_its_path_and_changes_no_frame` in `who_wins_on_the_wire.rs`, and `a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic` in `crates/engine/tests/fx.rs`. 1 planted fault for each contract makes one of them fail.
 
 - **Keep a screen:** a client stores a screen (an id, a name and a text that the engine never reads). It is equal after Undo, after a save and after a new start, and no byte of an output changes. Test: `a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restart` in `crates/engine-server/tests/show.rs`. It fails when a quiet change makes a step of Undo, and when Undo gives back a screen that the step did not change.
   - A save never fails because of the screens: they do not count in the 64 MB of the file. The largest case is 50 removals and 50 times Undo, a file of 40 MB. It opens again with all screens.
@@ -106,8 +107,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Preview of a cue stack that moves. Brief: `harness/out/b4/brief-preview.md`, slice 2. Its tests are written.
-2. Preview of an FX with a script. The same brief, slice 3.
+1. Preview of an FX with a script. Brief: `harness/out/b4/brief-preview.md`, slice 3.
+2. Things, slice 1: the show file reserves no room.
 3. The fabric of the new window, beside the work on the engine: it changes only `ui/`.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
@@ -118,6 +119,7 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 
 | Decision | What proves it wrong |
 |---|---|
+| In a preview that runs, a new Hold, order or Time unit keeps the time since the press, so the preview can jump to another cue | He edits a chase, looks at its preview, and the jump disturbs him |
 | Blackout, the Grand Master and Release cannot be removed from the dock. In the mockup only Blackout stays | He wants to take the Grand Master out of the dock |
 | Command B is Blackout, and Space is Go or Play, as in the mockup. Today Space is Blackout. Tell the owner before the new window replaces the old one | His hand presses Space for Blackout in a show |
 | A press on an action that is off says why. The mockup says nothing at a press with the mouse | - |

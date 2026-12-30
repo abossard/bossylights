@@ -859,6 +859,13 @@ impl Plays {
         }
     }
 
+    /// The play in the slot of `last` started when `last` did.
+    pub fn start_as(&mut self, last: &Play) {
+        if let Some(Some(now)) = self.0.get_mut(last.play.slot()) {
+            (now.start, now.begun, now.beats) = (last.start, last.begun, last.beats);
+        }
+    }
+
     /// The beats of `play`, which started now, go to the beat, as with Start Beat (CHASE-BEATS).
     pub fn count_on_beat(&mut self, play: PlayId, clock: &Clock) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())

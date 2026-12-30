@@ -28,6 +28,18 @@ pub struct Topic {
 pub enum Of {
     /// The cue `cue` of the cue stack `stack`, from a dark stage. Each counts from 1.
     Cue { stack: u16, cue: u16 },
+    /// A press on the button of the cue stack `stack`.
+    Stack { stack: u16 },
+}
+
+impl Of {
+    /// The cue stack, and the cue that shows first, counted from 1.
+    pub const fn first(self) -> (u16, u16) {
+        match self {
+            Self::Cue { stack, cue } => (stack, cue),
+            Self::Stack { stack } => (stack, 1),
+        }
+    }
 }
 
 /// The times of a topic.
@@ -36,6 +48,8 @@ pub enum Of {
 pub enum At {
     /// Each time in ms after the press.
     After(Vec<u32>),
+    /// The time goes on from the press, which is the first light of a new id.
+    Now,
 }
 
 /// The light of the topic `id` at each of its times. `at` is empty when the show does not have the
@@ -60,6 +74,13 @@ pub struct LightAt {
     pub scripts: Vec<ScriptShown>,
 }
 
+impl LightAt {
+    /// What it shows, at any time.
+    pub fn shows(&self) -> (&[Light], &[ScriptShown]) {
+        (&self.fixtures, &self.scripts)
+    }
+}
+
 /// The FX `at` of the cue `cue` of the cue stack `stack`, each counted from 1, and what its script
 /// shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -82,7 +103,7 @@ pub enum ScriptShows {
 impl Show {
     /// Refused with `NoSuchCue` when the show does not have the cue of `of`.
     pub fn has(&self, of: Of) -> Result<(), Refusal> {
-        let Of::Cue { stack, cue } = of;
+        let (stack, cue) = of.first();
         let cues = self.saved.get(&stack).map_or(0, |rows| rows.len());
         if (1..=cues).contains(&cue.into()) {
             Ok(())
@@ -95,11 +116,14 @@ impl Show {
     /// from 0. In a chase the time selects the cue, so a cue of a chase gets a plan of its own.
     pub fn plan_alone(&self, of: Of, patch: &Patch) -> Result<(Arc<Plan>, [u16; LEVELS]), Refusal> {
         self.has(of)?;
-        let Of::Cue { stack, cue } = of;
+        let (stack, cue) = of.first();
         let mut cues = [0; LEVELS];
         let [first, ..] = &mut cues;
         *first = cue - 1;
-        let plan = if self.timing(stack) == StackTiming::Cue || self.cue_stack(stack)?.len() == 1 {
+        let plan = if matches!(of, Of::Stack { .. })
+            || self.timing(stack) == StackTiming::Cue
+            || self.cue_stack(stack)?.len() == 1
+        {
             self.plan(stack)?
         } else {
             let fade_out = self.fade_out(stack).duration();

@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Each topic is an [`Arc`]. It stays the same one in the next list while its values stay, so a light
-//! goes only to the topic for which it was calculated.
+//! goes only to the topic for which it was calculated. The number of its id stays while the id is in
+//! each list, so a topic with other values keeps its clock.
 
 #![expect(
     clippy::disallowed_types,
@@ -17,11 +18,11 @@
 use crate::front::Hand;
 use crate::tick::channels;
 use cue_stacks::light::{Frame, FxFrame, Live, Plans, ScriptOf, Scripts, Version, light};
-use cue_stacks::preview::{At, LightAt, Of, ScriptShown, ScriptShows, Topic, TopicLight};
+use cue_stacks::preview::{At, LightAt, ScriptShown, ScriptShows, Topic, TopicLight};
 use cue_stacks::{FxDrawing, Plan, Show};
 use engine_core::{
-    ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, PlayId, Priority, PriorityLevel, State,
-    Universes, When, update,
+    ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
+    State, Universes, When, update,
 };
 use rig::Patch;
 use std::collections::BTreeMap;
@@ -58,6 +59,8 @@ struct Inbox {
     /// The newest one. `None` before the first one that comes while somebody watches.
     stage: Option<Arc<Stage>>,
     clients: BTreeMap<Hand, Client>,
+    /// The last number that an id or a turn got.
+    count: u64,
     over: bool,
 }
 
@@ -71,6 +74,10 @@ struct Watched {
     topic: Arc<Topic>,
     /// The newest light that the client did not take yet.
     light: Option<TopicLight>,
+    /// The number of its id, which is a new one after a list without the id.
+    id: u64,
+    /// A new number each time that the client takes a light of it. The lowest one is the next.
+    turn: u64,
 }
 
 impl Inbox {
@@ -132,17 +139,30 @@ impl Previews {
     pub fn watch(&self, hand: Hand, topics: Vec<Topic>) {
         let topics: BTreeMap<u32, Topic> = topics.into_iter().map(|t| (t.id, t)).collect();
         let mut inbox = lock(&self.inbox);
-        let Some(client) = inbox.clients.get_mut(&hand) else {
+        let Inbox { clients, count, .. } = &mut *inbox;
+        let Some(client) = clients.get_mut(&hand) else {
             return;
         };
         let mut before = mem::take(&mut client.topics);
         let watched = topics.into_iter().map(|(id, topic)| {
-            let same = before.remove(&id).filter(|last| *last.topic == topic);
-            let new = || Watched {
-                topic: Arc::new(topic),
-                light: None,
+            let watched = match before.remove(&id) {
+                Some(last) if *last.topic == topic => last,
+                Some(last) => Watched {
+                    topic: Arc::new(topic),
+                    light: None,
+                    ..last
+                },
+                None => {
+                    *count += 1;
+                    Watched {
+                        topic: Arc::new(topic),
+                        light: None,
+                        id: *count,
+                        turn: *count,
+                    }
+                }
             };
-            (id, same.unwrap_or_else(new))
+            (id, watched)
         });
         client.topics = watched.collect();
         let old = inbox.old_stage();
@@ -151,11 +171,17 @@ impl Previews {
         self.unpark();
     }
 
-    /// A light that `hand` did not take yet, of a topic of its newest list.
+    /// A light that `hand` did not take yet, of the topic of its newest list that waits longest for
+    /// its turn.
     pub fn light(&self, hand: Hand) -> Option<TopicLight> {
         let mut inbox = lock(&self.inbox);
-        let client = inbox.clients.get_mut(&hand)?;
-        (client.topics.values_mut()).find_map(|watched| watched.light.take())
+        let Inbox { clients, count, .. } = &mut *inbox;
+        let next = (clients.get_mut(&hand)?.topics.values_mut())
+            .filter(|watched| watched.light.is_some())
+            .min_by_key(|watched| watched.turn)?;
+        *count += 1;
+        next.turn = *count;
+        next.light.take()
     }
 
     /// `hand` is gone.
@@ -211,7 +237,8 @@ struct Previewer {
     raw: (Vec<Levels>, Vec<ChannelSet>),
     /// The patch whose field table is in `plans`.
     patch: Option<Arc<Patch>>,
-    known: BTreeMap<(Hand, u32), Known>,
+    /// By the number of the id.
+    known: BTreeMap<u64, Known>,
 }
 
 /// A topic with its last light, and what this light was made from.
@@ -221,6 +248,15 @@ struct Known {
     /// The plan of its cue alone, with the cue of each row of Go and Back.
     alone: Option<(Arc<Plan>, [u16; LEVELS])>,
     light: Vec<LightAt>,
+    run: Option<Run>,
+}
+
+/// What a topic that moves keeps between 2 lights.
+struct Run {
+    play: Play,
+    places: FxPlaces,
+    /// The plan whose FX have the `places`.
+    plan: Arc<Plan>,
 }
 
 struct MadeFrom {
@@ -228,6 +264,7 @@ struct MadeFrom {
     saved: Option<Arc<Plan>>,
     patch: Arc<Patch>,
     bpm: f64,
+    frame: u64,
 }
 
 impl Previewer {
@@ -250,29 +287,31 @@ impl Previewer {
                 if inbox.over {
                     return;
                 }
-                let topics: Vec<(Hand, Arc<Topic>)> = (inbox.clients.iter())
+                let topics: Vec<(Hand, u64, Arc<Topic>)> = (inbox.clients.iter())
                     .flat_map(|(hand, client)| {
                         let topics = client.topics.values();
-                        topics.map(|watched| (*hand, Arc::clone(&watched.topic)))
+                        topics.map(|watched| (*hand, watched.id, Arc::clone(&watched.topic)))
                     })
                     .collect();
                 (inbox.stage.clone(), topics)
             };
             let mut before = mem::take(&mut self.known);
             if let Some(stage) = stage {
-                for (hand, topic) in topics {
-                    let mut known = (before.remove(&(hand, topic.id)))
-                        .filter(|known| Arc::ptr_eq(&known.topic, &topic))
-                        .unwrap_or_else(|| Known {
+                for (hand, id, topic) in topics {
+                    let mut known = match before.remove(&id) {
+                        Some(known) if Arc::ptr_eq(&known.topic, &topic) => known,
+                        last => Known {
                             topic: Arc::clone(&topic),
                             from: None,
                             alone: None,
                             light: Vec::new(),
-                        });
+                            run: last.and_then(|known| known.run),
+                        },
+                    };
                     if self.renews(&stage, &mut known) {
                         tell(inbox, hand, &topic, known.light.clone());
                     }
-                    self.known.insert((hand, topic.id), known);
+                    self.known.insert(id, known);
                 }
             }
             drop(before);
@@ -280,17 +319,21 @@ impl Previewer {
         }
     }
 
-    /// Calculates the light of `known` again when the stage has something else for it. Whether it is
-    /// another light. A topic that had no light yet and is not in the show has none: an edit can be
-    /// accepted before the stage has it.
+    /// Calculates the light of `known` again when the stage has something else for it. A topic that
+    /// moves has that in each frame. Whether it shows something else. A topic that had no light yet and
+    /// is not in the show has none: an edit can be accepted before the stage has it.
     fn renews(&mut self, stage: &Stage, known: &mut Known) -> bool {
-        let Of::Cue { stack, .. } = known.topic.light;
+        let (stack, _) = known.topic.light.first();
         let saved = stage.show.plan(stack).ok();
-        let bpm = stage.state.clock().reading().bpm;
+        let (bpm, frame) = (stage.state.clock().reading().bpm, stage.state.frame);
         let place = |plan: &Option<Arc<Plan>>| plan.as_ref().map(Arc::as_ptr);
         match &known.from {
             Some(from) if place(&from.saved) == place(&saved) => {
-                if Arc::ptr_eq(&from.patch, &stage.patch) && from.bpm == bpm {
+                let same_time = match known.topic.at {
+                    At::After(_) => from.bpm == bpm,
+                    At::Now => from.frame == frame,
+                };
+                if Arc::ptr_eq(&from.patch, &stage.patch) && same_time {
                     return false;
                 }
             }
@@ -300,22 +343,20 @@ impl Previewer {
             saved,
             patch: Arc::clone(&stage.patch),
             bpm,
+            frame,
         });
-        let light = (known.alone.as_ref())
-            .map(|alone| self.lights(stage, alone, &known.topic))
-            .unwrap_or_default();
-        let other = light != known.light;
+        let light = self.lights(stage, known);
+        let shows = light.iter().map(LightAt::shows);
+        let other = !shows.eq(known.light.iter().map(LightAt::shows));
         known.light = light;
         other
     }
 
-    /// The light of `plan` at each time of `topic`, from a start now with `cues`.
-    fn lights(
-        &mut self,
-        stage: &Stage,
-        (plan, cues): &(Arc<Plan>, [u16; LEVELS]),
-        topic: &Topic,
-    ) -> Vec<LightAt> {
+    /// The light of `known` at each of its times. Empty when the show does not have it.
+    fn lights(&mut self, stage: &Stage, known: &mut Known) -> Vec<LightAt> {
+        let Some((plan, cues)) = &known.alone else {
+            return Vec::new();
+        };
         let Some(stack) = plan.stack() else {
             return Vec::new();
         };
@@ -339,29 +380,58 @@ impl Previewer {
             cues: *cues,
         };
         let started = self.after(stage.state.beside(), [start, shows]);
-        let At::After(times) = &topic.at;
-        (times.iter())
-            .map(|&ms| {
-                let now = started.now + Duration::from_millis(ms.into());
-                let settle = EngineCommand::Settle { at: now };
-                self.live.state = self.after(started, [EngineCommand::Tick { now }, settle]);
-                self.live.places = FxPlaces::FREE;
-                let mut scripts = NoPictures(Vec::new());
-                let (levels, holds) = &self.raw;
-                light(
-                    &self.plans,
-                    &mut self.live,
-                    (levels, holds),
-                    (&mut scripts, &mut ()),
-                    &mut self.frame,
-                );
-                LightAt {
-                    ms,
-                    fixtures: stage.patch.lights(self.frame.channels.values()),
-                    scripts: scripts.0,
-                }
-            })
-            .collect()
+        match &known.topic.at {
+            At::After(times) => (times.iter())
+                .map(|&ms| {
+                    let now = started.now + Duration::from_millis(ms.into());
+                    let settle = EngineCommand::Settle { at: now };
+                    self.live.state = self.after(started, [EngineCommand::Tick { now }, settle]);
+                    self.live.places = FxPlaces::FREE;
+                    self.light_at(stage, ms)
+                })
+                .collect(),
+            At::Now => {
+                (self.live.state, self.live.places) = match &known.run {
+                    Some(run) => {
+                        let mut places = run.places;
+                        if !Arc::ptr_eq(&run.plan, plan) {
+                            places.moved(PLAY.slot(), |item| run.plan.fx_after(item, None, plan));
+                        }
+                        (started.with_start_of(&run.play), places)
+                    }
+                    None => (started, FxPlaces::FREE),
+                };
+                let Some(play) = self.live.state.play_at(PLAY.slot()) else {
+                    return Vec::new();
+                };
+                let ms = self.live.state.since(play.begun).as_millis();
+                let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX));
+                known.run = Some(Run {
+                    play,
+                    places: self.live.places,
+                    plan: Arc::clone(plan),
+                });
+                vec![light]
+            }
+        }
+    }
+
+    /// The light of the play in `live` at its time, which is `ms` after the press.
+    fn light_at(&mut self, stage: &Stage, ms: u32) -> LightAt {
+        let mut scripts = NoPictures(Vec::new());
+        let (levels, holds) = &self.raw;
+        light(
+            &self.plans,
+            &mut self.live,
+            (levels, holds),
+            (&mut scripts, &mut ()),
+            &mut self.frame,
+        );
+        LightAt {
+            ms,
+            fixtures: stage.patch.lights(self.frame.channels.values()),
+            scripts: scripts.0,
+        }
     }
 
     /// `state` after `commands`.

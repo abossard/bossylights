@@ -235,6 +235,14 @@ impl State {
         }
     }
 
+    /// The play in the slot of `last` goes on since the start of `last`, a play of another state, and
+    /// its beats go to the grid as it is now.
+    pub fn with_start_of(mut self, last: &Play) -> Self {
+        self.plays.start_as(last);
+        self.retempo();
+        self
+    }
+
     /// The attached output at `output`, as one immutable snapshot.
     pub fn attached_output(&self, output: OutputNumber) -> Option<Output> {
         self.outputs.get(output.slot()).copied().flatten()

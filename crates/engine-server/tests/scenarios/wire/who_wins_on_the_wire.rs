@@ -7,7 +7,8 @@
 //! `ReleaseAll`, the highest intensity, `Stay` and `Reveal`, stopped holds after a
 //! settings edit, and a direct grab over a playing High cue stack. A pad switched off under
 //! `Reveal` shows what is under it; a hand stays above every cue stack until released, whatever
-//! the settings (#416). A client that watches a cue gets its light, and none of these bytes changes.
+//! the settings (#416). A client that watches a cue, a chase or a circle gets its light, and none of
+//! these bytes changes.
 
 use crate::test_text::{PLAY_KEYS, PLAYING, text_of};
 use crate::wire_common as common;
@@ -19,6 +20,9 @@ use common::{
 use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
+use std::f64::consts::PI;
+use std::ops::Range;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -140,8 +144,17 @@ async fn two_pars() -> (Socket, Wire) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let opens = open_virtual(Some(Arc::clone(&heard)));
     let (engine, sender, clock) = Virtual::start_with(Universes::new(1).unwrap(), opens).unwrap();
-    let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../fixture-library/tests/definitions");
+    let definitions = common::new_folder("who-wins");
+    for (from, file) in [
+        (
+            "../fixture-library/tests/definitions",
+            "Generic-Generic-RGB.qxf",
+        ),
+        ("../rig/tests/definitions", "Ayrton-Mistral.qxf"),
+    ] {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join(from);
+        std::fs::copy(from.join(file), definitions.join(file)).unwrap();
+    }
     let address = common::serve_virtual(engine, sender, clock, Some(definitions)).await;
     let mut socket = connect(address).await;
     let s = &mut socket;
@@ -460,13 +473,18 @@ async fn watched(previews: &mut Socket, topic: Value) -> Value {
     light["Light"]["at"].clone()
 }
 
-/// PAR 1 and PAR 2 in each frame that the adapter got since the last call. The raw channel 8, with
-/// the new value `mark`, is in the last frame, so none of them is still on its way.
-async fn frames(socket: &mut Socket, wire: &Wire, mark: u8) -> Vec<[u8; 7]> {
+/// Each frame that the adapter got since the last call. The raw channel 8, with the new value `mark`,
+/// is in the last frame, so none of them is still on its way.
+async fn all_channels(socket: &mut Socket, wire: &Wire, mark: u8) -> Vec<[u8; 512]> {
     accepted(socket, raw(8, mark)).await;
     advance(wire.address, 4 * FRAME_TIME).await;
     wire.until(|c| c[7] == mark).await;
-    let heard = std::mem::take(&mut *wire.heard.lock().unwrap());
+    std::mem::take(&mut *wire.heard.lock().unwrap())
+}
+
+/// PAR 1 and PAR 2 in each frame of [`all_channels`].
+async fn frames(socket: &mut Socket, wire: &Wire, mark: u8) -> Vec<[u8; 7]> {
+    let heard = all_channels(socket, wire, mark).await;
     heard.iter().map(|c| c[..7].try_into().unwrap()).collect()
 }
 
@@ -593,6 +611,189 @@ async fn a_watched_cue_gives_its_light_and_changes_no_frame() {
     let waits = json!([{"stack": 2, "cue": 1, "at": 1, "shows": "Waits"}]);
     assert_eq!(preview[0]["scripts"], waits, "{preview}");
     assert_only(&frames(s, &wire, 13).await, nothing);
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// The topic `id` that shows `light` and moves.
+fn moving(id: u32, light: &Value) -> Value {
+    json!({"id": id, "light": light, "at": "Now"})
+}
+
+/// `ms` of the light `at` of a topic that moves.
+fn ms_of(at: &Value) -> u32 {
+    let ms = at[0]["ms"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no ms: {at}"));
+    ms.try_into().unwrap()
+}
+
+/// Both PARs with `colour` at full, `ms` after the press.
+fn both_at(ms: u32, colour: [u8; 3]) -> Value {
+    json!([light_at(ms, (colour, 100), (colour, 100))])
+}
+
+/// For each of `changes`: lets its number of [`FRAME_TIME`]s pass, one at a time. The next message is
+/// then the topic `id` with this colour on both PARs, at a time in this range. The time stands still
+/// while the test waits for it. The `ms` of the last one.
+async fn next_changes(
+    previews: &mut Socket,
+    wire: &Wire,
+    id: u32,
+    changes: &[(u32, [u8; 3], Range<u32>)],
+) -> u32 {
+    let mut last = 0;
+    for (steps, colour, range) in changes {
+        for _ in 0..*steps {
+            advance(wire.address, FRAME_TIME).await;
+        }
+        let light = message(previews).await;
+        last = ms_of(&light["Light"]["at"]);
+        assert!(range.contains(&last), "{light}, not in {range:?}");
+        let wanted = json!({"Light": {"id": id, "at": both_at(last, *colour)}});
+        assert!(holds(&light, &wanted), "{light}, not {wanted}");
+    }
+    last
+}
+
+/// A client watches the press on a chase of blue and red. Each change of the colour comes at its time,
+/// no message comes while the colour stays, and no frame changes.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_chase_moves_keeps_its_clock_and_changes_no_frame() {
+    let (mut socket, wire) = two_pars().await;
+    let mut previews = connect(wire.address).await;
+    let (s, p) = (&mut socket, &mut previews);
+    let hold =
+        |cue: u16, count: f64| json!({"SetHold": {"stack": 1, "cue": cue, "seconds": count}});
+    let tempo = |bpm: u16| json!({"SetInternalTempo": {"bpm": bpm}});
+    let (press, cue_2) = (
+        json!({"Stack": {"stack": 1}}),
+        json!({"Cue": {"stack": 1, "cue": 2}}),
+    );
+
+    // Cue 1 of cue stack 1 is blue at full on both, and Cue 2 is red
+    let both = json!({"Group": {"group": "both"}});
+    for value in [json!({"Intensity": 65535}), json!({"Colour": rgb(RED)})] {
+        grab(s, set(&both, value)).await;
+    }
+    accepted(s, json!({"RecordCue": {"stack": 1}})).await;
+    for cue in [1, 2] {
+        accepted(s, hold(cue, 0.5)).await;
+    }
+    until_bytes(&wire, [0; 7]).await;
+    frames(s, &wire, 1).await;
+
+    // each Hold is 500 ms, and the steps end in the middle of one
+    let first = watched(p, moving(1, &press)).await;
+    assert!(holds(&first, &both_at(0, BLUE)), "{first}");
+    let changes = [
+        (30, RED, 500..1000),
+        (20, BLUE, 1000..1500),
+        (20, RED, 1500..2000),
+        (20, BLUE, 2000..2500),
+    ];
+    let last = next_changes(p, &wire, 1, &changes).await;
+
+    // another cue with the same id keeps the clock, and a new id starts at 0
+    let same = watched(p, moving(1, &cue_2)).await;
+    let ms = ms_of(&same);
+    assert!(ms >= last, "{ms} ms after {last} ms");
+    assert!(holds(&same, &both_at(ms, RED)), "{same}");
+    let new = watched(p, moving(2, &cue_2)).await;
+    assert!(holds(&new, &both_at(0, RED)), "{new}");
+
+    // a Hold of 1 beat, which is 500 ms at 120 BPM and 1000 ms at 60 BPM
+    accepted(s, json!({"SetTimeUnit": {"stack": 1, "unit": "Beats"}})).await;
+    for cue in [1, 2] {
+        accepted(s, hold(cue, 1.0)).await;
+    }
+    accepted(s, tempo(120)).await;
+    assert_only(&frames(s, &wire, 2).await, [0; 7]);
+    let first = watched(p, moving(3, &press)).await;
+    assert!(holds(&first, &both_at(0, BLUE)), "{first}");
+    next_changes(p, &wire, 3, &[(30, RED, 500..800)]).await;
+    // The new tempo comes 750 to 796 ms after the press, so 1.5 to 1.592 beats after it. Beat 2 is
+    // then 1204 to 1250 ms after the press, and each other beat 1000 ms after the one before.
+    accepted(s, tempo(60)).await;
+    let changes = [
+        (24, BLUE, 1200..1400),
+        (40, RED, 2200..2400),
+        (40, BLUE, 3200..3400),
+    ];
+    next_changes(p, &wire, 3, &changes).await;
+    assert_only(&frames(s, &wire, 3).await, [0; 7]);
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// The first head of fixture 3 in the light `at` is on the first Circle of the engine at its `ms`: 60
+/// degrees of pan wide, 40 degrees of tilt high, and 4 beats of 500 ms for a cycle. It starts at the
+/// top and goes to a lower pan.
+fn assert_on_circle(at: &Value) {
+    let angle = 2.0 * PI * f64::from(ms_of(at)) / 2000.0;
+    let head = &at[0]["fixtures"][2]["heads"][0];
+    for (axis, wanted) in [("pan", -30.0 * angle.sin()), ("tilt", 20.0 * angle.cos())] {
+        let found = head[axis].as_f64();
+        // `ms` has no fraction, and the pan goes up to 0.094 degrees in 1 ms
+        let near = found.is_some_and(|found| (found - wanted).abs() < 0.11);
+        assert!(near, "{axis} {found:?}, not {wanted}: {at}");
+    }
+}
+
+/// A client watches the press on a Circle. The head goes along the path in the preview, and stays where
+/// it is at the output.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_circle_goes_along_its_path_and_changes_no_frame() {
+    let (mut socket, wire) = two_pars().await;
+    let mut previews = connect(wire.address).await;
+    let (s, p) = (&mut socket, &mut previews);
+    let mistral = json!({"Patch": {
+        "name": "mover", "maker": "Ayrton", "model": "Mistral",
+        "mode": "Standard", "at": {"universe": 1, "address": 101},
+    }});
+    assert_eq!(
+        once_read(s, &mistral).await,
+        json!({"Patched": {"fixture": 3}})
+    );
+    accepted(
+        s,
+        json!({"SetGroup": {"name": "mover", "members": [par(3)]}}),
+    )
+    .await;
+    // cue stack 7 holds the head at the middle of its travel
+    let middle = json!({"Position": {"pan": 0x8000, "tilt": 0x8000}});
+    cue(s, &par(3), &[middle]).await;
+    accepted(
+        s,
+        json!({"AddFx": {"stack": 7, "cue": 1, "group": "mover"}}),
+    )
+    .await;
+    accepted(s, json!({"SetInternalTempo": {"bpm": 120}})).await;
+    let rest = *all_channels(s, &wire, 1).await.last().unwrap();
+
+    let first = watched(p, moving(1, &json!({"Stack": {"stack": 7}}))).await;
+    let mut last = ms_of(&first);
+    assert_eq!(last, 0, "{first}");
+    assert_on_circle(&first);
+    // more than 1 cycle
+    for _ in 0..10 {
+        advance(wire.address, 9 * FRAME_TIME).await;
+        let light = message(p).await;
+        assert_eq!(light["Light"]["id"], 1, "{light}");
+        let at = &light["Light"]["at"];
+        let ms = ms_of(at);
+        assert!(ms > last, "{ms} ms after {last} ms");
+        assert_on_circle(at);
+        last = ms;
+    }
+    // channel 8 is the mark of `all_channels`
+    for frame in all_channels(s, &wire, 2).await {
+        assert_eq!((&frame[..7], &frame[8..]), (&rest[..7], &rest[8..]));
+    }
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
