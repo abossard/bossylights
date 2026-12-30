@@ -461,9 +461,11 @@ test.describe(() => {
       },
     ];
     const addresses: number[] = [];
+    /** The name of the fixture that he adds as number `nth`. */
+    const nameOfNew = (nth: number) => (nth === 1 ? DIMMER : `${DIMMER} ${nth}`);
     for (const { way, address, put } of ways) {
       await put();
-      const block = blockOf(page, DIMMER, address, 1);
+      const block = blockOf(page, nameOfNew(addresses.length + 1), address, 1);
       await expect(block, way).toHaveAttribute("aria-selected", "true");
       await expectCovers(page, block, address, way, 1);
       await expect(ghostOf(page, DIMMER), way).toHaveCount(0);
@@ -472,14 +474,16 @@ test.describe(() => {
       await expectLightAt([address], way);
       await releaseAll();
     }
+    const made = await patch();
+    expect(made.map(({ name, number }) => [name, number]), "each new one has the next name and the next number").toEqual(ways.map((_, at) => [nameOfNew(at + 1), at + 1]));
     // `first` is the number of its first light, and `runs` has its channels: both come from the number and the address.
-    const records = (await patch()).map(({ fixture: _, address: _at, first: _first, runs: _runs, ...record }) => record);
-    expect(records[0]).toMatchObject({ name: DIMMER, maker: "Proel", model: DIMMER, mode: "1Ch Group Mode", universe: 1, channels: 1 });
+    const records = made.map(({ fixture: _, name: _name, number: _number, address: _at, first: _first, runs: _runs, ...record }) => record);
+    expect(records[0]).toMatchObject({ maker: "Proel", model: DIMMER, mode: "1Ch Group Mode", universe: 1, channels: 1 });
     for (const record of records) expect(record, "each way gives the same record").toEqual(records[0]);
 
     // 3. 1/1 and 1/2 are used: the ghost stands at 1/3, and the drop goes there.
     await dragTo(1, () => expectGhost(3));
-    await expect(blockOf(page, DIMMER, 3, 1)).toHaveAttribute("aria-selected", "true");
+    await expect(blockOf(page, nameOfNew(6), 3, 1)).toHaveAttribute("aria-selected", "true");
     await expectPatched([...addresses, 3], "a drop on used channels");
     await expectLightAt([3], "a drop on used channels");
     await releaseAll();
@@ -489,13 +493,13 @@ test.describe(() => {
     await page.keyboard.press("Enter");
     await expectFrame(quantity, "after Enter in the search");
     await page.keyboard.press("Enter");
-    await expect(blockOf(page, DIMMER, 4, 1)).toHaveAttribute("aria-selected", "true");
+    await expect(blockOf(page, nameOfNew(7), 4, 1)).toHaveAttribute("aria-selected", "true");
     await expectFrame(quantity, "after Enter in Quantity");
     await quantity.evaluate((field) => {
       for (let enter = 0; enter < 2; enter++) for (const type of ["keydown", "keyup"]) field.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
     });
     const seven = [...addresses, 3, 4, 5, 6];
-    await expect(blockOf(page, DIMMER, 6, 1)).toHaveCount(1);
+    await expect(blockOf(page, nameOfNew(9), 6, 1)).toHaveCount(1);
     await expectPatched(seven, "3 times Enter in Quantity");
     await expectFrame(quantity, "after 3 times Enter");
     await expectLightAt([4, 5, 6], "3 times Enter in Quantity");
@@ -1230,11 +1234,11 @@ test.describe(() => {
     await expectOutput(Object.fromEntries(Array.from({ length: 64 }, (_, pixel) => [`4/${pixel * 4 + 1}`, 255])), "the second panel in red");
 
     // 5. With no address from the operator, Add puts each panel on an empty universe, where Fixture details said it.
-    for (const address of ["1/1", "3/1"]) {
+    for (const [name, address] of [["Pixel panel 2", "1/1"], ["Pixel panel 3", "3/1"]]) {
       await panel.click();
       await expect(details).toContainText(`Press Add to patch at ${address}`);
       await actionOf(page, "Add").click();
-      await expect(map.getByRole("option", { name: `Pixel panel, ${address}, 256 channels`, exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(map.getByRole("option", { name: `${name}, ${address}, 256 channels`, exact: true })).toHaveAttribute("aria-selected", "true");
     }
   });
 });
