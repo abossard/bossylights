@@ -22,8 +22,8 @@ use engine_core::{
     FxItem, FxJoin, FxKind, FxMove, FxScript, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell,
     Heard, Member, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
     Pixels, PlayId, Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting,
-    SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit,
-    Universes, Value, Wheel, When,
+    Side, SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text,
+    TimeUnit, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use std::ops::{Range, RangeInclusive};
