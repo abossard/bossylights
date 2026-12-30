@@ -176,7 +176,9 @@ impl Act {
             EngineCommand::Plan { .. } => Self::CueStack,
             EngineCommand::Priority { .. } => Self::PriorityLevel,
             EngineCommand::Rules { .. } => Self::Priority,
-            EngineCommand::Grab { .. } | EngineCommand::Grabs => Self::Programmer,
+            EngineCommand::Grab { .. } | EngineCommand::Grabs | EngineCommand::ProgrammerFx => {
+                Self::Programmer
+            }
             EngineCommand::SetChannel { .. } | EngineCommand::Raw(_) => Self::Channels,
             EngineCommand::ReleaseChannel { .. } | EngineCommand::ReleaseChannels => {
                 Self::ReleaseChannels

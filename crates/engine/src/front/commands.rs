@@ -276,10 +276,13 @@ pub(super) fn is_protected(edit: &Edit) -> bool {
             | Kind::Group
             | Kind::Input
             | Kind::Output
-            | Kind::Fx => false,
+            | Kind::Fx
+            | Kind::Hand => false,
         },
         Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
-        Edit::Order { .. } | Edit::Do(Deed::Copy(_)) | Edit::Saw { .. } => false,
+        Edit::Order { .. }
+        | Edit::Do(Deed::Copy(_) | Deed::Give { .. } | Deed::TakeFxOut { .. })
+        | Edit::Saw { .. } => false,
     }
 }
 

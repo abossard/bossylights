@@ -425,7 +425,7 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
             match back {
                 Retired::Probe(ready) => ready.store(true, Ordering::Release),
                 // the front does not count the memory that goes back when the show grew
-                Retired::Room(_) | Retired::Picture(_) => continue,
+                Retired::Room(_) | Retired::Picture(_) | Retired::ProgrammerFx(_) => continue,
                 Retired::Device(_)
                 | Retired::Plan(_)
                 | Retired::Fields(_)

@@ -80,6 +80,8 @@ pub enum ThingKind {
     Cell,
     /// An FX with a name, which cues use.
     Fx,
+    /// The values of the Programmer. There is 1, with the id 1, and it is not in the show file.
+    Hand,
 }
 
 /// A cue stack as the operator finds it.

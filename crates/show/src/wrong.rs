@@ -24,7 +24,8 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
             | Kind::Output
             | Kind::Page
             | Kind::Cell
-            | Kind::Fx => None,
+            | Kind::Fx
+            | Kind::Hand => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
                 Some(NamedStack { id, name })
@@ -62,7 +63,7 @@ fn name(fields: &Fields) -> Text {
 /// The first field that a record does not take when all its other fields are correct.
 fn wrong_field(kind: Kind, fields: &Fields) -> Option<&str> {
     let correct = match kind {
-        Kind::Stack | Kind::Input | Kind::Output | Kind::Page => Fields::new(),
+        Kind::Stack | Kind::Input | Kind::Output | Kind::Page | Kind::Hand => Fields::new(),
         // the only fields that a record must have
         Kind::Cue => Fields::from_iter([("stack".into(), 1.into())]),
         Kind::Cell => {

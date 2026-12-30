@@ -161,3 +161,61 @@ async fn a_cue_follows_the_stored_fx_that_it_uses() {
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
 }
+
+/// On stage. The Programmer has 1 FX for each place.
+#[tokio::test]
+async fn the_fx_of_the_programmer_goes_to_the_stage_and_leaves_it() {
+    let (mut socket, wire) = strip().await;
+    let s = &mut socket;
+    let none = json!({"Made": {"made": []}});
+    let (all, one) = (
+        json!({"kind": "Group", "id": 0}),
+        json!({"kind": "Fixture", "id": 1}),
+    );
+    let hand = json!({"kind": "Hand", "id": 1});
+    let give = |on: &Value, fx: Value| json!([{"Do": {"Give": {"to": hand, "values": {"fx": [{"on": [on], "fx": fx}]}}}}]);
+    let own = |rgb: [u8; 3]| json!({"Own": colour(rgb)});
+    let take_out = |on: Value| json!([{"Do": {"TakeFxOut": {"from": hand, "on": on}}}]);
+
+    assert_eq!(change(s, give(&all, own([100, 0, 0]))).await, none);
+    shows(&wire, [255, 0, 0], "On stage for All").await;
+    assert_eq!(change(s, give(&one, own([0, 0, 100]))).await, none);
+    shows(&wire, [0, 0, 255], "a fixture has priority over All").await;
+    assert_eq!(change(s, take_out(json!([one]))).await, none);
+    shows(&wire, [0; 3], "the fixture leaves each FX").await;
+    done(s, json!("Undo")).await;
+    shows(&wire, [0, 0, 255], "Undo").await;
+    assert_eq!(change(s, take_out(json!([]))).await, none);
+    shows(&wire, [0; 3], "no FX").await;
+
+    // the layer Normal at 50 % over red, and an intensity of the Programmer
+    let layer = |key: u8, rgb: Value, level: u8| json!({"key": key, "draws": "Colour", "colours": [rgb], "level": level});
+    let (red, blue) = (
+        json!({"red": 100, "green": 0, "blue": 0}),
+        json!({"red": 0, "green": 0, "blue": 100}),
+    );
+    let two = json!({"Own": {
+        "layers": [layer(1, red, 100), layer(2, blue, 100)], "drives": ["Colour"], "white": "Rgb",
+    }});
+    assert_eq!(change(s, give(&all, two)).await, none);
+    shows(&wire, [0, 0, 255], "the highest layer").await;
+    let intensity =
+        json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 32768}});
+    done(s, intensity).await;
+    shows(&wire, [0, 0, 128], "an intensity of the Programmer").await;
+
+    // Release takes all out, and a stored FX follows its new values
+    done(s, json!({"Release": {"target": null, "fade": 0}})).await;
+    shows(&wire, [0; 3], "Release").await;
+    let put =
+        json!([{"Put": {"new": 1, "is": {"Fx": {"name": "Mine", "fx": colour([100, 0, 0])}}}}]);
+    let id = made(&change(s, put).await, "Fx");
+    assert_eq!(change(s, give(&all, json!({"Stored": id}))).await, none);
+    shows(&wire, [255, 0, 0], "a stored FX").await;
+    let of = json!({"kind": "Fx", "id": id});
+    let set = json!([{"Set": {"of": of, "to": {"fx": colour([0, 100, 0])}}}]);
+    assert_eq!(change(s, set).await, none);
+    shows(&wire, [0, 255, 0], "Replace").await;
+    done(s, json!("ReleaseAll")).await;
+    shows(&wire, [0; 3], "Stop all").await;
+}

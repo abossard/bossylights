@@ -174,6 +174,7 @@ impl Show {
             .or_else(|| compare(Part::Output))
             .or_else(buttons)
             .or_else(|| compare(Part::Control))
+            .or_else(|| compare(Part::Values))
     }
 
     /// The record `is` without its name, and its name, when it is a `part`.
@@ -216,6 +217,7 @@ impl Show {
                 };
                 Some((Record::Fx(is), text(fx.name)))
             }
+            (Part::Values, Record::Hand(_)) => Some((is.clone(), String::new())),
             (Part::Page, Record::Page(page)) => {
                 let is = crate::Page {
                     name: None,

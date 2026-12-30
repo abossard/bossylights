@@ -10,11 +10,11 @@ use crate::lit::Lit;
 use crate::*;
 use ::show::{Edit, Fields, Ref};
 use cue_stacks::light::Version;
-use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, SongMaps};
+use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
-    HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind, PatchCommand,
+    HoldName, LEVELS, LONG_PRESS, Light, LightNumber, Member, NameChange, PaletteKind, PatchCommand,
     PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target,
     Transport, Wish, rows_after_back, rows_after_go,
 };
@@ -300,6 +300,8 @@ pub(crate) enum Brings {
     Probe(Arc<AtomicBool>),
     /// The field table of the patch, for `Fields`.
     Fields(FieldPlan),
+    /// For `ProgrammerFx`. `None`: the programmer has no FX.
+    ProgrammerFx(Option<Arc<ProgrammerFx>>),
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
     /// them until the tick applied them.
     Grabs(Changes),
@@ -316,6 +318,7 @@ pub(crate) enum Retired {
     Probe(Arc<AtomicBool>),
     Device(Box<Lane>),
     Fields(FieldPlan),
+    ProgrammerFx(Arc<ProgrammerFx>),
     Plan(Arc<Plan>),
     Universes(UniverseSet),
     Room(Box<crate::capacity::Room>),
@@ -2881,6 +2884,7 @@ impl Sender {
                     .collect();
                 self.push_all(commands, &[])?;
                 self.released_all();
+                self.show.set(Arc::new(self.show.without_programmer_fx()));
                 self.did(What::Did(Deed::ReleaseAll));
                 if performs {
                     self.did(What::Moved);
@@ -2899,6 +2903,11 @@ impl Sender {
                 Begun::Queued
             }
             Change::ReleaseHeld { fade } => {
+                if self.show.has_programmer_fx() {
+                    let show = self.show.without_programmer_fx();
+                    self.publish(Vec::new(), Some(&show), None, &[])?;
+                    self.show.set(Arc::new(show));
+                }
                 let runs = self.patch.light_runs();
                 // with no Fade also a channel that is in the fade of an earlier release ends
                 let raw = if fade.is_zero() {
@@ -4588,7 +4597,7 @@ impl Sender {
         let runs = (self.plays.iter().flatten()).map(|live| live.current.plan.fx_most());
         let count: usize = runs.sum();
         let more: usize = plans.into_iter().map(Plan::fx_most).sum();
-        self.show.reserve(count + more);
+        self.show.reserve(count + more + self.show.programmer_layers());
     }
 
     /// Sends `press`, a Go or a Back, to `play`. Refused, the active cue stays.
@@ -4824,7 +4833,12 @@ impl Sender {
                         | PatchEffect::Rebind { .. }
                 )
             });
-        let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
+        // the FX of the programmer follow the patch, the stored FX and the intensities of the programmer
+        let has_fx =
+            self.show.has_programmer_fx() || show.is_some_and(Show::has_programmer_fx);
+        let places = effects.iter().map(places).sum::<usize>()
+            + usize::from(grabbing)
+            + usize::from(has_fx);
         let mut changed = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
@@ -4906,6 +4920,9 @@ impl Sender {
         if let Some(sets) = &sets {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
+        if has_fx {
+            queued.push(programmer_fx(show.unwrap_or(&self.show), patch, &self.grabs));
+        }
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
             (plan, Brings::Plan(v.clone()))
@@ -4950,10 +4967,14 @@ impl Sender {
         cut: Option<GrabSet>,
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
-        let room = self.commands.places(raw.len() + 1, &self.shared)?;
+        let has_fx = self.show.has_programmer_fx();
+        let room = (self.commands).places(raw.len() + 1 + usize::from(has_fx), &self.shared)?;
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
-        let commands = raw.into_iter().map(raw_command).chain([grabs]);
+        let fx = has_fx.then(|| programmer_fx(&self.show, &self.patch, &self.grabs));
+        let commands = (raw.into_iter().map(raw_command))
+            .chain([grabs])
+            .chain(fx);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
         Ok(())
@@ -5389,6 +5410,7 @@ impl Sender {
             | EngineCommand::Lock { .. }
             | EngineCommand::RecordOption { .. }
             | EngineCommand::Fields
+            | EngineCommand::ProgrammerFx
             | EngineCommand::Grab { .. }
             | EngineCommand::Grabs
             | EngineCommand::Start { .. }
@@ -5596,4 +5618,11 @@ const fn first_row(at: u16) -> [u16; LEVELS] {
     let mut rows = [0; LEVELS];
     rows[0] = at;
     rows
+}
+
+/// The FX of the programmer of `show` on `patch`, for the output thread. `grabs` has its intensities.
+fn programmer_fx(show: &Show, patch: &Patch, grabs: &Grabs) -> (EngineCommand, Brings) {
+    let lit = |light: LightNumber| grabs.holds(light.index(), Property::Intensity);
+    let fx = show.programmer_fx(patch, lit).map(Arc::new);
+    (EngineCommand::ProgrammerFx, Brings::ProgrammerFx(fx))
 }

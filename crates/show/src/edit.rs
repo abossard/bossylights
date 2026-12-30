@@ -1,4 +1,4 @@
-use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Show, Which};
+use crate::{Add, Fill, Fx, Input, Kind, Next, Page, Record, Ref, Show, Values, Which};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -95,6 +95,19 @@ pub enum Deed {
     /// The crate that knows the fixtures makes edits of the next 2 before [`Show::after`].
     Add(#[cfg_attr(feature = "ts", ts(inline))] Add),
     Fill(#[cfg_attr(feature = "ts", ts(inline))] Fill),
+    /// Puts `values` over those of a cue or of the Programmer.
+    Give {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        to: Named,
+        values: Values,
+    },
+    /// Takes the FX at the places `on` out of a cue or of the Programmer. No place is all of them.
+    TakeFxOut {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        from: Named,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        on: Vec<Ref>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -205,7 +218,9 @@ impl Show {
                     next.order_cue(news.find(*of)?, before)?;
                 }
                 Edit::Do(Deed::Copy(of)) => made.push(next.copy(news.find(*of)?)?),
-                Edit::Do(Deed::Add(_) | Deed::Fill(_)) => return Err(Refusal::InvalidField),
+                Edit::Do(
+                    Deed::Add(_) | Deed::Fill(_) | Deed::Give { .. } | Deed::TakeFxOut { .. },
+                ) => return Err(Refusal::InvalidField),
             }
         }
         next.check(self)?;
@@ -319,6 +334,13 @@ impl Show {
     }
 
     fn set(&mut self, of: Ref, to: Map<String, Value>) -> Result<(), Refusal> {
+        if of == Ref::HAND {
+            let was = Record::Hand(self.hand().cloned().unwrap_or_default());
+            if let Record::Hand(values) = was.with(to)? {
+                *self = self.with_hand(values);
+            }
+            return Ok(());
+        }
         let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
         let mut is = was.with(to)?;
         if let (Record::Cue(was), Record::Cue(is)) = (&*was, &mut is) {
@@ -361,7 +383,7 @@ impl Show {
     fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
         let gone = self.things.remove(&of).ok_or(of.missing())?;
         match &*gone {
-            Record::Input(_) | Record::Output(_) | Record::Cell(_) => {}
+            Record::Input(_) | Record::Output(_) | Record::Cell(_) | Record::Hand(_) => {}
             Record::Page(_) => self.drop_cells(),
             Record::Fx(stored) => self.keep_fx(of.id, &stored.fx),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),

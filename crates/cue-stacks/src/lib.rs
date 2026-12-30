@@ -16,6 +16,7 @@ extern crate alloc;
 mod colour;
 mod compile;
 mod fx;
+mod hand;
 mod holds;
 mod layers;
 mod library;

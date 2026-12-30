@@ -153,6 +153,7 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
             ..Size::default()
         },
         Brings::Nothing
+        | Brings::ProgrammerFx(_)
         | Brings::Reroute(..)
         | Brings::Device(_)
         | Brings::Probe(_)

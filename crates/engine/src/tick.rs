@@ -9,12 +9,13 @@ use crate::publication::{BOXES, Hand};
 use crate::records::Writer;
 use crate::snapshot::{FxShown, LinkTimes, OutputHealth, Publication};
 use crate::*;
+use cue_stacks::ProgrammerFx;
 use cue_stacks::light::{
     Live, Measure, Next, Plans, Size, Version, Work, desk_of, light, scripts_next,
 };
 use engine_core::record::{Act, News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
-    Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress, SourceTag, StopWay,
+    Field, GrabChange, GrabEntry, Held, MODIFIERS, PROGRAMMER_FX, Play, RawChange, RowPress, SourceTag, StopWay,
     TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedTimes, Times};
@@ -161,6 +162,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::RemoveOutput { .. }
         | EngineCommand::Test { .. }
         | EngineCommand::Fields
+        | EngineCommand::ProgrammerFx
         | EngineCommand::Doctor(_)
         | EngineCommand::Shine { .. }
         | EngineCommand::Rules { .. }
@@ -754,6 +756,7 @@ impl Ticker {
                         | Brings::Reroute(_, _)
                         | Brings::Probe(_)
                         | Brings::Fields(_)
+                        | Brings::ProgrammerFx(_)
                         | Brings::Grabs(_)
                         | Brings::Plan(..) => {}
                     }
@@ -1158,6 +1161,18 @@ impl Ticker {
         }
     }
 
+    /// The programmer has the FX `next`. An FX that stays goes on, and the old ones go back.
+    fn programmer_fx(&mut self, next: Option<Arc<ProgrammerFx>>) {
+        let old = std::mem::replace(&mut self.room.plans.programmer, next);
+        let next = self.room.plans.programmer.as_ref();
+        self.room.live.places.moved(PROGRAMMER_FX, |item| {
+            old.as_ref()?.after(item, next?.as_ref())
+        });
+        if let Some(old) = old {
+            let _ = self.retired.push(Retired::ProgrammerFx(old));
+        }
+    }
+
     fn ended(&mut self, play: PlayId) {
         self.apply(EngineCommand::Release { play });
         self.replan(play.slot(), None);
@@ -1198,6 +1213,7 @@ impl Ticker {
             if matches!(command, EngineCommand::ReleaseAll) {
                 self.room.outputs.tests.fill(Levels::ZERO);
                 self.room.live.leaves.clear();
+                self.programmer_fx(None);
             }
             // Rules can clear a natural hold before the sender has observed it.
             for slot in 0..self.room.plans.plays.len() {
@@ -1317,6 +1333,10 @@ impl Ticker {
                 }
                 self.room.out.follow(&old, &self.room.plans.table);
                 let _ = self.retired.push(Retired::Fields(old));
+                return;
+            }
+            Brings::ProgrammerFx(next) => {
+                self.programmer_fx(next);
                 return;
             }
             Brings::Grabs(changes) => {

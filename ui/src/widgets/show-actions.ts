@@ -2,7 +2,6 @@
 import type { ActionRow } from "../fabric/tables";
 import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
-import { createFx } from "../fabric/today-fx";
 import { createShow, type Show, type Stack } from "../fabric/today-show";
 import { nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { nameOfCue } from "./CueStack";
@@ -26,9 +25,7 @@ function removeStack(desk: Fabric, { id, name }: Stack) {
   void remove(id);
 }
 
-/** The FX that Fill the page uses, by the names of their scripts. */
-const FILLS = ["Hue Rainbow", "Hue Gradient", "Hue Random Flash"];
-export const fillPage = (desk: Fabric) => { void of(desk).fill(desk.part(createFx).scripts().filter(({ name }) => FILLS.includes(name))); };
+export const fillPage = (desk: Fabric) => { void of(desk).fill(); };
 
 /** What the actions work on. */
 export const nameOfChosen = (desk: Fabric) => {

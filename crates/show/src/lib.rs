@@ -43,7 +43,7 @@ pub use page::{Cell, Page};
 pub use rows::{Row, Values};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-pub use source::{Add, Fill, Script, Source};
+pub use source::{Add, Fill, Source};
 pub use stack::Stack;
 pub use values::{Flash, Is, Of, Place, What};
 pub use wrong::wrong;
@@ -64,6 +64,9 @@ pub struct Ref {
 }
 
 impl Ref {
+    /// The values of the Programmer.
+    pub const HAND: Self = Self::new(Kind::Hand, 1);
+
     /// The whole thing.
     pub const fn new(kind: Kind, id: u32) -> Self {
         Self {
@@ -92,7 +95,8 @@ impl Ref {
             | Kind::Output
             | Kind::Page
             | Kind::Cell
-            | Kind::Fx => Refusal::NotInShow,
+            | Kind::Fx
+            | Kind::Hand => Refusal::NotInShow,
         }
     }
 }
@@ -107,6 +111,8 @@ pub enum Record {
     Page(#[cfg_attr(feature = "ts", ts(inline))] Page),
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
     Fx(#[cfg_attr(feature = "ts", ts(inline))] StoredFx),
+    /// It is not there when the Programmer is empty.
+    Hand(#[cfg_attr(feature = "ts", ts(inline))] Values),
 }
 
 impl Record {
@@ -119,6 +125,7 @@ impl Record {
             Self::Page(_) => Kind::Page,
             Self::Cell(_) => Kind::Cell,
             Self::Fx(_) => Kind::Fx,
+            Self::Hand(_) => Kind::Hand,
         }
     }
 
@@ -333,6 +340,28 @@ impl Show {
         self.things.get(&Ref::new(Kind::Fx, id))?.as_fx()
     }
 
+    /// The values of the Programmer. `None` when it is empty.
+    pub fn hand(&self) -> Option<&Values> {
+        if let Record::Hand(values) = &**self.things.get(&Ref::HAND)? {
+            Some(values)
+        } else {
+            None
+        }
+    }
+
+    /// This show with `values` in the Programmer.
+    #[must_use]
+    pub fn with_hand(&self, values: Values) -> Self {
+        let mut next = self.clone();
+        if values.is_empty() {
+            next.things.remove(&Ref::HAND);
+        } else {
+            next.things
+                .insert(Ref::HAND, Arc::new(Record::Hand(values)));
+        }
+        next
+    }
+
     fn of_kind(&self, kind: Kind) -> impl Iterator<Item = (u32, &Record)> {
         let ids = Ref::new(kind, 0)..=Ref {
             part: Some(u32::MAX),
@@ -362,7 +391,8 @@ impl Show {
             | Record::Output(_)
             | Record::Page(_)
             | Record::Cell(_)
-            | Record::Fx(_) => {}
+            | Record::Fx(_)
+            | Record::Hand(_) => {}
         }
         let next = self.next.entry(of.kind).or_insert(1);
         *next = (*next).max(id.saturating_add(1));
@@ -395,10 +425,12 @@ impl Show {
         Some(next)
     }
 
-    /// This show with the values of each cue as `change` gives them. A cue with the old form stays as it is.
+    /// This show with the values of each cue and of the Programmer as `change` gives them. A cue with the old
+    /// form stays as it is.
     #[must_use]
     pub fn with_values(&self, change: impl Fn(&Values) -> Values) -> Self {
-        let mut next = self.clone();
+        let hand = self.hand().map(&change).unwrap_or_default();
+        let mut next = self.with_hand(hand);
         for is in next.things.values_mut() {
             if let Record::Cue(cue) = &**is
                 && !cue.values.is_empty()

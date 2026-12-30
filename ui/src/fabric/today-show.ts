@@ -320,9 +320,9 @@ export function createShow(engine: Engine, desk: Fabric) {
     },
     isFull: () => freePlace({ columns: 1, rows: 1 }) === undefined,
     /** Puts buttons for the fixtures of the show on the free cells of the page: colours, movements, some FX and gobos. */
-    fill: async (scripts: readonly { file: string; name: string }[]) => {
+    fill: async () => {
       const now = page();
-      const made = now && (await change([{ Do: { Fill: { page: now.id, scripts: scripts.map(({ file, name }) => ({ file, name })) } } }]));
+      const made = now && (await change([{ Do: { Fill: { page: now.id } } }]));
       if (made) desk.say(made.length === 0 ? "The page already has all these buttons" : undefined);
     },
     /** Puts a cell on another place of the page that shows. */

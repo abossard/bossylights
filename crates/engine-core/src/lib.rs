@@ -2024,6 +2024,8 @@ pub enum EngineCommand {
     /// there, which goes back to be freed: each patched channel as its file says, and
     /// each light's fields. No offer changes.
     Fields,
+    /// The FX of the programmer arrive with this command and take the place of those there.
+    ProgrammerFx,
     /// The grab at `entry` takes `change`. Offers that start or replace a grab's arrive
     /// with this command.
     Grab {
@@ -2279,6 +2281,7 @@ impl State {
             EngineCommand::RecordOption { option } => self.record_option = option,
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields
+            | EngineCommand::ProgrammerFx
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }
             | EngineCommand::StopOnLaunch { .. } => {}

@@ -2,7 +2,6 @@
 //! crate that knows the fixtures makes the cue stack.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 use engine_core::{FxShape, GridCell, Text, Wheel};
 use serde::Deserialize;
 
@@ -52,25 +51,11 @@ pub struct Add {
     pub cell: Option<GridCell>,
 }
 
-/// An FX of the Library that Fill the page can use.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Script {
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub file: Text,
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub name: Text,
-}
-
-/// Fills the free places of a page with buttons for the fixtures of the show: colours, movements, the
-/// FX of `scripts` and gobos.
+/// Fills the free places of a page with buttons for the fixtures of the show: colours, movements, shapes
+/// and gobos.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Fill {
     pub page: u32,
-    #[serde(default)]
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub scripts: Vec<Script>,
 }

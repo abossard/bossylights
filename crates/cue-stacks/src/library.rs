@@ -8,15 +8,53 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
-    ChaseOrder, Cue, CueColour, CueEntry, CueFx, CueGroupEntry, CueValues, FxChange, FxShape,
-    GridCell, LightNumber, LightRun, Member, Property, Real, Refusal, Rgb, Target, Text, TimeUnit,
-    Value, Wheel,
+    ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CueValues, FxMove, FxShape, FxWhite,
+    GridCell, LightNumber, LightRun, Member, Patched, Press, Property, Real, Refusal, Rgb, Target, Text,
+    TimeUnit, Value, Wheel,
 };
 use rig::Patch;
 use rig::choices::Choices;
-use show::{Add, Deed, Edit, Fields, Fill, Id, Is, Kind, New, Next, Of, Ref, Source, What};
+use show::{
+    Add, Deed, Draws, Edit, Fields, Fill, Fx, FxRow, Id, Is, Kind, Layer, New, Next, Of, Ref, Row,
+    Source, Values, What, Which,
+};
 
 use crate::Show;
+
+/// What a cue that the desk makes gives: values by light, or values with a meaning for fixtures and groups.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Look {
+    light: Cue,
+    values: Values,
+}
+
+impl From<Cue> for Look {
+    fn from(light: Cue) -> Self {
+        Self {
+            light,
+            ..Self::default()
+        }
+    }
+}
+
+impl Look {
+    fn of_rows(on: &[Ref], what: impl IntoIterator<Item = What>) -> Self {
+        let row = |what| Row {
+            on: on.to_vec(),
+            what,
+            to: None,
+        };
+        let rows = what.into_iter().map(row).collect();
+        let values = Values {
+            rows,
+            ..Values::default()
+        };
+        Self {
+            values,
+            ..Self::default()
+        }
+    }
+}
 
 /// The fixtures that show a thing: those of a group, or all of them.
 #[derive(Clone, Copy)]
@@ -167,40 +205,73 @@ impl On<'_> {
         })
     }
 
-    /// The groups that show an FX: the one of the thing, or each group with a light that no group before
-    /// it has. An FX is always on a group. `NoSuchGroup` when the show has none.
-    fn groups(&self) -> Result<Vec<Text>, Refusal> {
-        if let Some(group) = self.group {
-            return Ok(vec![group]);
-        }
-        let mut seen = Vec::new();
-        let mut groups = Vec::new();
-        for group in self.patch.groups().iter().map(|each| Text::cut(each.name)) {
-            let on = On {
-                group: Some(group),
-                ..*self
-            };
-            let lights = on.lights()?;
-            if lights.iter().any(|light| !seen.contains(light)) {
-                seen.extend(lights);
-                groups.push(group);
-            }
-        }
-        if groups.is_empty() {
-            return Err(Refusal::NoSuchGroup);
-        }
-        Ok(groups)
+    /// The group as a place of a value. All fixtures are the group 0.
+    fn place(&self) -> Result<Ref, Refusal> {
+        let Some(group) = self.group else {
+            return Ok(Ref::new(Kind::Group, 0));
+        };
+        let groups = self.patch.groups();
+        let at = groups.iter().position(|each| each.name == group.as_str());
+        let id = at.and_then(|at| u32::try_from(at + 1).ok());
+        Ok(Ref::new(Kind::Group, id.ok_or(Refusal::NoSuchGroup)?))
     }
 
-    fn fx(&self, change: FxChange) -> Result<Cue, Refusal> {
-        let fx = (self.groups()?.into_iter())
-            .map(|group| CueFx::added(group).with(change))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(Refusal::InvalidField)?;
-        Ok(Cue::default().with_fx(fx))
+    /// An FX that draws `draws` and sets `drives`, over the values `below`. A movement needs no `drives`. A
+    /// fixture that comes later also shows it.
+    fn fx(
+        &self,
+        draws: Draws,
+        drives: Option<Of>,
+        below: impl IntoIterator<Item = What>,
+    ) -> Result<Look, Refusal> {
+        let on = vec![self.place()?];
+        let mut look = Look::of_rows(&on, below);
+        let layer = Layer {
+            key: 1,
+            draws,
+            ..Layer::default()
+        };
+        look.values.fx.push(FxRow {
+            key: 1,
+            on,
+            without: Vec::new(),
+            fx: Which::Own(Fx {
+                layers: vec![layer],
+                drives: drives.into_iter().collect(),
+                white: FxWhite::Rgbw,
+                grid: None,
+            }),
+        });
+        Ok(look)
     }
 
-    fn light(&self, what: &Source) -> Result<Cue, Refusal> {
+    /// The script with the file `file`: a shape of the desk that is only bright and dark sets the
+    /// intensity, and each other one sets the colour.
+    fn script(&self, file: &str) -> Result<Look, Refusal> {
+        let is_bright = BRIGHT.iter().any(|(_, own)| *own == file);
+        let drives = if is_bright { Of::Intensity } else { Of::Colour };
+        self.fx(Draws::Script(file.to_owned()), Some(drives), [])
+    }
+
+    /// All lights flash in white.
+    fn strobe(&self) -> Result<Look, Refusal> {
+        let full = Real::of(MOST, 100).unwrap_or_default();
+        let white = CueColour {
+            red: full,
+            green: full,
+            blue: full,
+        };
+        let below = [
+            What::Amount {
+                of: Of::Intensity,
+                at: full,
+            },
+            What::Colour(white),
+        ];
+        self.fx(Draws::Script(STROBE.to_owned()), Some(Of::Intensity), below)
+    }
+
+    fn light(&self, what: &Source) -> Result<Look, Refusal> {
         match what {
             Source::Colour(number) => {
                 let palettes = self.patch.palettes();
@@ -208,28 +279,70 @@ impl On<'_> {
                     .checked_sub(1)
                     .and_then(|at| palettes.get(at));
                 let colour = palette.ok_or(Refusal::NoSuchPalette)?.colour;
-                self.colour(colour, Some(*number))
+                self.colour(colour, Some(*number)).map(Look::from)
             }
-            Source::Position(number) => self.cue(Property::Position, |(_, at)| {
-                self.patch.position_in(*number, at)?;
-                self.shows(at, Property::Position).then_some(CueValues {
-                    position_palette: Some(*number),
-                    ..CueValues::default()
-                })
-            }),
+            Source::Position(number) => {
+                let cue = self.cue(Property::Position, |(_, at)| {
+                    self.patch.position_in(*number, at)?;
+                    self.shows(at, Property::Position).then_some(CueValues {
+                        position_palette: Some(*number),
+                        ..CueValues::default()
+                    })
+                });
+                cue.map(Look::from)
+            }
             Source::Gobo {
                 wheel,
                 picture,
                 slot,
-            } => self.gobo(*wheel, picture.as_deref(), *slot),
-            Source::Script(file) => self.fx(FxChange::Script(*file)),
-            Source::Shape(shape) => self.fx(FxChange::Shape(*shape)),
+            } => (self.gobo(*wheel, picture.as_deref(), *slot)).map(Look::from),
+            Source::Script(file) => self.script(file.as_str()),
+            Source::Shape(shape) => {
+                let of = FxMove {
+                    shape: *shape,
+                    ..FxMove::default()
+                };
+                self.fx(Draws::Move(of), None, [])
+            }
         }
     }
 
+    /// The colour with the light on. With no fixture yet it is a value of the group, so that a fixture that
+    /// comes later shows it.
+    fn lit(&self, colour: Rgb, palette: Option<u16>) -> Result<Look, Refusal> {
+        if !self.lights()?.is_empty() {
+            return self.colour(colour, palette).map(Look::from);
+        }
+        let part = |word| Real::of(word, 100).unwrap_or_default();
+        let full = What::Amount {
+            of: Of::Intensity,
+            at: part(MOST),
+        };
+        let colour = What::Colour(CueColour {
+            red: part(colour.red),
+            green: part(colour.green),
+            blue: part(colour.blue),
+        });
+        Ok(Look::of_rows(&[self.place()?], [full, colour]))
+    }
+
+    /// Whether it has only pixel panels.
+    fn is_wall(&self) -> bool {
+        let lights = self.lights().unwrap_or_default();
+        let fixtures = self.patch.fixtures();
+        let is_panel = |light: u32| {
+            fixtures.iter().any(|each| {
+                each.panel.is_some()
+                    && (each.first..each.first.saturating_add(each.lights)).contains(&light)
+            })
+        };
+        !lights.is_empty() && lights.iter().all(|&(light, _)| is_panel(light))
+    }
+
+    /// Whether a light of it can show `property`. With no fixture yet, each of them.
     fn has(&self, property: Property) -> bool {
         let lights = self.lights().unwrap_or_default();
-        lights.iter().any(|&(_, at)| self.shows(at, property))
+        lights.is_empty() || lights.iter().any(|&(_, at)| self.shows(at, property))
     }
 }
 
@@ -274,67 +387,87 @@ fn gobos(on: &[Ref], patch: &Patch) -> Vec<(Wheel, Option<String>, u8, String)> 
 /// A cue stack that Fill the page makes.
 struct Made {
     name: String,
-    cues: Vec<(String, Cue)>,
+    cues: Vec<(String, Look)>,
+    press: Press,
 }
 
 impl Made {
-    fn one(name: impl Into<String>, cue: Cue) -> Self {
+    fn one(name: impl Into<String>, look: impl Into<Look>) -> Self {
         let name = name.into();
         Self {
-            cues: vec![(name.clone(), cue)],
+            cues: vec![(name.clone(), look.into())],
             name,
+            press: Press::default(),
         }
     }
 }
 
-/// The colours of a show with no colour palette.
-const COLOURS: [(&str, [u16; 3]); 8] = [
-    ("Red", [MOST, 0, 0]),
-    ("Orange", [MOST, MOST / 5 * 2, 0]),
-    ("Yellow", [MOST, MOST / 5 * 4, 0]),
-    ("Green", [0, MOST, 0]),
-    ("Cyan", [0, MOST, MOST]),
-    ("Blue", [0, 0, MOST]),
-    ("Magenta", [MOST, 0, MOST]),
-    ("White", [MOST, MOST, MOST]),
+/// The colours of a show with no colour palette, in percent.
+const COLOURS: [(&str, [u32; 3]); 10] = [
+    ("Red", [100, 0, 0]),
+    ("Orange", [100, 36, 0]),
+    ("Amber", [100, 64, 10]),
+    ("Warm white", [100, 89, 72]),
+    ("White", [100, 100, 100]),
+    ("Cyan", [0, 100, 100]),
+    ("Blue", [0, 16, 100]),
+    ("Violet", [55, 10, 100]),
+    ("Magenta", [100, 5, 79]),
+    ("Green", [0, 100, 10]),
 ];
 const MOST: u16 = u16::MAX;
-/// How many cues the colour chase has, and how many colours each group gets.
+/// The shapes that are only bright and dark, by their files.
+const BRIGHT: [(&str, &str); 6] = [
+    ("Wave", "shapewave.js"),
+    ("Chase", "shapechase.js"),
+    ("Sparkle", "shapesparkle.js"),
+    ("Pulse", "shapepulse.js"),
+    ("Noise", "shapenoise.js"),
+    ("Strobe", STROBE),
+];
+const STROBE: &str = "shapestrobe.js";
+/// The colours of the row of a group, by their places in the colours that it can show.
+const OF_GROUP: [usize; 4] = [0, 4, 6, 8];
+/// How many cues the colour chase has.
 const FEW: usize = 4;
 
 /// The rows of buttons for the fixtures of `patch`, each one with at most `columns`: colours for all
-/// fixtures, then a colour chase, movements and scripts, then a row for each group, then 1 button for the
-/// fixtures of 1 name that have no colour, and a row of gobos.
-fn rows(patch: &Patch, scripts: &[show::Script], columns: usize) -> Vec<Vec<Made>> {
+/// fixtures, then a colour chase, movements and shapes, then a row for each group with other fixtures, then
+/// 1 button for the fixtures of 1 name that have no colour, and a row of gobos. With no fixture yet, the
+/// first rows have each button, and the fixtures that come later show it.
+fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
     let palettes: Vec<(String, Rgb, Option<u16>)> = (patch.palettes().iter().zip(1..))
         .map(|(palette, number)| (palette.name.to_owned(), palette.colour, Some(number)))
         .collect();
-    let own = COLOURS.map(|(name, [red, green, blue])| {
-        let colour = Rgb { red, green, blue };
-        (name.to_owned(), colour, None)
+    let own = COLOURS.map(|(name, parts)| {
+        let [red, green, blue] = parts.map(|part| {
+            u16::try_from(part * u32::from(MOST) / 100).unwrap_or(MOST)
+        });
+        (name.to_owned(), Rgb { red, green, blue }, None)
     });
     let palettes = if palettes.is_empty() {
         own.to_vec()
     } else {
         palettes
     };
-    let colours = |on: On<'_>| -> Vec<(String, Cue)> {
-        let cues = palettes.iter().filter_map(|(name, colour, number)| {
-            Some((name.clone(), on.colour(*colour, *number).ok()?))
+    let colours = |on: On<'_>| -> Vec<(String, Look)> {
+        let looks = palettes.iter().filter_map(|(name, colour, number)| {
+            Some((name.clone(), on.lit(*colour, *number).ok()?))
         });
-        cues.collect()
+        looks.collect()
     };
     let moves = |on: On<'_>, name: &dyn Fn(&str) -> String| -> Vec<Made> {
         let shapes = [("Circle", FxShape::Circle), ("Line", FxShape::Line)]
+            .map(|(shape, of)| (Property::Position, shape, Source::Shape(of)));
+        let script = |(name, file)| (Property::Colour, name, Source::Script(Text::cut(file)));
+        let colour = [("Rainbow", "shaperainbow.js"), ("Plasma", "shapeplasma.js")]
             .into_iter()
-            .filter(|_| on.has(Property::Position))
-            .map(|(shape, of)| (shape, Source::Shape(of)));
-        let scripts = (scripts.iter())
-            .filter(|_| on.has(Property::Colour))
-            .map(|script| (script.name.as_str(), Source::Script(script.file)));
-        shapes
-            .chain(scripts)
-            .filter_map(|(is, what)| Some(Made::one(name(is), on.light(&what).ok()?)))
+            .take(if on.is_wall() { 2 } else { 1 });
+        (colour.map(script))
+            .chain(shapes)
+            .chain(BRIGHT.into_iter().take(3).map(script))
+            .filter(|(needs, ..)| on.has(*needs))
+            .filter_map(|(_, is, what)| Some(Made::one(name(is), on.light(&what).ok()?)))
             .collect()
     };
     let all = On { patch, group: None };
@@ -342,23 +475,38 @@ fn rows(patch: &Patch, scripts: &[show::Script], columns: usize) -> Vec<Vec<Made
     let chase = (of_all.len() > 1).then(|| Made {
         name: "Colour chase".to_owned(),
         cues: of_all.iter().take(FEW).cloned().collect(),
+        press: Press::default(),
     });
+    let strobe = (all.has(Property::Colour) || all.has(Property::Intensity))
+        .then(|| all.strobe().ok())
+        .flatten()
+        .map(|look| Made {
+            press: Press::Flash,
+            ..Made::one("Strobe", look)
+        });
     let mut rows = vec![
         (of_all.into_iter())
-            .map(|(name, cue)| Made::one(name, cue))
+            .map(|(name, look)| Made::one(name, look))
             .collect(),
         (chase.into_iter())
             .chain(moves(all, &str::to_owned))
+            .chain(strobe)
             .collect(),
     ];
+    let lights = |on: On<'_>| on.lights().unwrap_or_default();
     for group in patch.groups() {
         let on = On {
             patch,
             group: Some(Text::cut(group.name)),
         };
+        let own = lights(on);
+        if !own.is_empty() && own == lights(all) || !on.has(Property::Colour) {
+            continue;
+        }
         let name = |is: &str| alloc::format!("{is} {}", group.name);
-        let colours = colours(on).into_iter().take(FEW);
-        let colours = colours.map(|(colour, cue)| Made::one(name(&colour), cue));
+        let colours = (colours(on).into_iter().enumerate())
+            .filter(|(at, _)| OF_GROUP.contains(at))
+            .map(|(_, (colour, look))| Made::one(name(&colour), look));
         rows.push(colours.chain(moves(on, &name)).collect());
     }
     rows.push(lamps(patch));
@@ -377,8 +525,8 @@ fn rows(patch: &Patch, scripts: &[show::Script], columns: usize) -> Vec<Vec<Made
     rows
 }
 
-/// 1 button for the fixtures of each name that have an intensity and no light with a colour: "UV 1" and
-/// "UV 2" are UV.
+/// 1 button for the fixtures of each name that have an intensity or haze, and no light with a colour: "UV 1"
+/// and "UV 2" are UV.
 fn lamps(patch: &Patch) -> Vec<Made> {
     let all = On { patch, group: None };
     let base = |name: &str| {
@@ -410,9 +558,33 @@ fn lamps(patch: &Patch) -> Vec<Made> {
         let cue = all.cue(Property::Intensity, |(light, at)| {
             (all.shows(at, Property::Intensity) && of(light)).then(CueValues::default)
         });
-        Some(Made::one(name.clone(), cue.ok()?))
+        let look = cue.map_or_else(
+            |_| haze(patch, fixtures.iter().filter(|each| base(each.name) == name)),
+            |cue| Some(cue.into()),
+        );
+        Some(Made::one(name.clone(), look?))
     };
     names.into_iter().filter_map(lamp).collect()
+}
+
+/// The haze of `fixtures` in full. `None` when they give none.
+fn haze<'a>(patch: &Patch, fixtures: impl Iterator<Item = &'a Patched<'a>>) -> Option<Look> {
+    let mut look = Look::default();
+    for each in fixtures {
+        let mode = patch.mode(each.fixture)?;
+        let on = [Ref::new(Kind::Fixture, each.fixture.into())];
+        let channels = (1..).zip(mode.channels.iter());
+        // its fan is in another group of the fixture file
+        let hazy = channels.filter(|(_, channel)| {
+            channel.runs_fog() && channel.declared.group.as_deref() == Some("Intensity")
+        });
+        let full = hazy.map(|(channel, _)| What::Raw {
+            channel,
+            value: u8::MAX,
+        });
+        look.values.rows.extend(Look::of_rows(&on, full).values.rows);
+    }
+    (!look.values.is_empty()).then_some(look)
 }
 
 /// The edits of a change so far, and the names of all cue stacks after them.
@@ -427,6 +599,7 @@ impl Show {
         patch: &Patch,
     ) -> Result<(Vec<Edit>, Vec<Ref>), Refusal> {
         let (mut all, mut had) = (Vec::new(), Vec::new());
+        let mut held = BTreeMap::new();
         let stacks = self.things.stacks();
         let mut names: Vec<String> = stacks
             .map(|(_, stack)| stack.name.as_str().into())
@@ -436,6 +609,8 @@ impl Show {
                 had.extend(self.add(add, patch, (&mut all, &mut names))?);
             } else if let Edit::Do(Deed::Fill(fill)) = edit {
                 self.fill(fill, patch, (&mut all, &mut names))?;
+            } else if let Some(edit) = self.with_values_of(edit, patch, &mut held)? {
+                all.push(edit);
             } else {
                 all.push(edit.clone());
             }
@@ -455,10 +630,11 @@ impl Show {
     }
 
     /// The cue stack whose cues have this light.
-    fn with_light(&self, cues: &[(String, Cue)]) -> Option<u16> {
+    fn with_light(&self, cues: &[(String, Look)]) -> Option<u16> {
         self.numbers().find(|&stack| {
-            let own = self.things.cues(stack).map(|(_, cue)| &*cue.light);
-            own.eq(cues.iter().map(|(_, cue)| cue))
+            let own = self.things.cues(stack);
+            own.map(|(_, cue)| (&*cue.light, &cue.values))
+                .eq(cues.iter().map(|(_, look)| (&look.light, &look.values)))
         })
     }
 
@@ -466,7 +642,7 @@ impl Show {
     /// page of `place`.
     fn put(
         &self,
-        Made { name, cues }: Made,
+        Made { name, cues, press }: Made,
         place: Option<(u32, Option<GridCell>)>,
         (edits, names): To<'_>,
     ) -> Result<(), Refusal> {
@@ -488,9 +664,10 @@ impl Show {
                 is: New::Stack(stack),
             });
             let id = Id::New { new };
-            for (at, (name, cue)) in cues.into_iter().enumerate() {
-                let light = Arc::new(cue);
-                let mut cue = Fields::one("stack", id)?.and("light", light)?;
+            for (at, (name, look)) in cues.into_iter().enumerate() {
+                let mut cue = Fields::one("stack", id)?
+                    .and("light", Arc::new(look.light))?
+                    .and("values", look.values)?;
                 if is_chase {
                     // 2 beats for each cue
                     cue = (cue.and("fade_in", 0.5)?.and("hold", 1.5)?).and("next", Next::Hold)?;
@@ -505,7 +682,7 @@ impl Show {
         let Some((page, cell)) = place else {
             return Ok(());
         };
-        let mut place = Fields::one("page", page)?.and("stack", of)?;
+        let mut place = (Fields::one("page", page)?.and("stack", of)?).and("press", press)?;
         if let Some(cell) = cell {
             place = place.and("cell", cell)?;
         }
@@ -525,11 +702,11 @@ impl Show {
             .filter(|(_, cell)| cell.page == fill.page)
             .filter_map(|(_, cell)| cell.stack)
             .collect();
-        let mut seen: Vec<Vec<Cue>> = Vec::new();
-        for mut row in rows(patch, &fill.scripts, page.columns.into()) {
+        let mut seen: Vec<Vec<Look>> = Vec::new();
+        for mut row in rows(patch, page.columns.into()) {
             row.retain(|made| {
                 let stack = self.with_light(&made.cues);
-                let cues: Vec<Cue> = made.cues.iter().map(|(_, cue)| cue.clone()).collect();
+                let cues: Vec<Look> = made.cues.iter().map(|(_, look)| look.clone()).collect();
                 let is_new =
                     stack.is_none_or(|stack| !here.contains(&stack)) && !seen.contains(&cues);
                 seen.push(cues);
