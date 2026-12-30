@@ -404,6 +404,7 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     // The engine says which MIDI profiles it does not use, and uses the other one: Blackout is on while the first button below the pads is down, and ends when the USB cable goes.
     await said(first, `the MIDI profile ${join(profiles, "broken.json")} is not used: a number does not fit in its MIDI message`);
     for (const file of ["copy.json", "other.json"]) await said(first, `the MIDI profile ${join(profiles, file)} is not used: `);
+    midi.adds((port, id) => api.addController(ADDRESS, port, id));
     const controller = await midi.plug();
     controller.press(lowerKey(1));
     await until("a DDP packet in Blackout", () => bytes, (rgbw) => rgbw[0] === 0, { engine: true });

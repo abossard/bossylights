@@ -1,11 +1,13 @@
 import { createMemo, For, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
 import type { Color, MappingAction } from "../engine-api";
 import { UNIVERSE, universeOf } from "../fabric/channels";
+import { createEngineDesk } from "../fabric/engine";
 import { useFabric } from "../fabric/store";
-import { addressRefused, shortAddress, type Control, type MappingNow, type OutputNow } from "../fabric/today-io";
+import { addressRefused, shortAddress, slides, type Control, type MappingNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
+import { ProfileChoice } from "./ProfileChoice";
 import { isLevel } from "../mapping";
 import { Button, Field, named, Picker } from "../kit/index";
 
@@ -62,7 +64,7 @@ function FoundAddresses(props: { onPick: (address: string) => void }) {
     <Show when={io.found().length > 0}>
       <div class="w-groups" role="group" aria-label="Devices found on the network">
         <span class="k-field-label">Found on the network</span>
-        <For each={io.found()}>{(address) => <Button label={`DDP, ${shortAddress(address)}`} onPress={() => props.onPick(address)} />}</For>
+        <For each={io.found()}>{({ address, name }) => <Button label={[...(name === "" ? [] : [name]), "DDP", shortAddress(address)].join(", ")} onPress={() => props.onPick(address)} />}</For>
       </div>
     </Show>
   );
@@ -82,7 +84,8 @@ function NewOutput() {
 }
 
 function Output(props: { of: OutputNow }) {
-  const { io } = useFabric();
+  const { io, part } = useFabric();
+  const { framesOf } = part(createEngineDesk);
   // The details keep the last output while its row goes.
   const now = createMemo<OutputNow>((was) => io.output() ?? was, props.of);
   const sent = io.createSent(() => now().key);
@@ -90,7 +93,8 @@ function Output(props: { of: OutputNow }) {
   const facts = () => [
     ["State", now().state],
     ["Universes", now().universes.join(", ") || "none"],
-    ["Frames per second", now().rate ?? "0"],
+    ["Frames in the last second", String(framesOf(now().number) ?? "Not known")],
+    ["Set rate", now().rate ?? "None"],
     ...(now().failed > 0 ? [["Failed frames", String(now().failed)] as const] : []),
   ] as const;
   return (
@@ -195,10 +199,10 @@ function Audio() {
 
 const NONE = "No mapping";
 /** The functions of a control that need no more choice, and those with one. */
-const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", group: "Group master" } as const;
+const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
-const WITH_NONE = { Pad: "With no mapping, the pad plays the button at its place on the page.", Fader: "With no mapping, the fader sets the first fader of its column on the page.", Key: "", Shift: "" } as const;
+const WITH_NONE = { Pad: "With no mapping, the pad plays the button at its place on the page.", Fader: "With no mapping, the fader sets the first fader of its column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
 const FOR_BUTTON: readonly Kind[] = ["stack", "cell", "page", "blackout", "tap"];
 const FOR_FADER: readonly Kind[] = ["master", "stack", "group"];
 function kindOf(action: MappingAction | undefined): Kind | undefined {
@@ -214,7 +218,9 @@ function kindOf(action: MappingAction | undefined): Kind | undefined {
 /** The function of the selected control. A change goes to the show at once. */
 function Function(props: { control: Control }) {
   const { io } = useFabric();
-  const isFader = () => props.control.kind === "Fader";
+  const isFader = () => slides(props.control);
+  /** A controller change of Generic MIDI can be a button or a fader: the function that he selects decides it. */
+  const isAny = () => props.control.kind === "Any";
   const now = createMemo(() => io.mappings().find(({ control, shift }) => control === props.control.name && shift === io.shift()));
   const learn = (action: MappingAction | undefined) => io.learn(props.control.name, action);
   const ofStack = (stack: number): MappingAction => (isFader() ? { Level: { Stack: { stack } } } : { Stack: { stack } });
@@ -224,6 +230,7 @@ function Function(props: { control: Control }) {
     const [group] = io.masters();
     switch (kind) {
       case "stack": return stack && ofStack(stack.stack);
+      case "level": return stack && { Level: { Stack: { stack: stack.stack } } };
       case "page": return { Page: { page: 1 } };
       case "cell": return { Cell: { page: 1, cell: [1, 1] } };
       case "blackout": return "Blackout";
@@ -232,24 +239,24 @@ function Function(props: { control: Control }) {
       case "group": return group === undefined ? undefined : { Level: { GroupMaster: { group } } };
     }
   };
-  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", group: "The show has no group master" };
-  const kinds = () => (isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
+  const kind = () => { const found = kindOf(now()?.action); return found === "stack" && isAny() && isLevel(now()!.action) ? "level" : found; };
+  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", level: "The show has no cue stack", group: "The show has no group master" };
+  const kinds = () => (isAny() ? [...FOR_BUTTON, "master", "level", "group"] as const : isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
   const pick = (name: string) => {
-    if (name === (kindOf(now()?.action) ? FUNCTIONS[kindOf(now()?.action)!] : NONE)) return;
-    const kind = kinds().find((each) => each.name === name)?.kind;
-    learn(kind && first(kind));
+    if (name === (kind() ? FUNCTIONS[kind()!] : NONE)) return;
+    const next = kinds().find((each) => each.name === name)?.kind;
+    learn(next && first(next));
   };
   // 2 cue stacks can have 1 name, so the number stands before it.
   const nameOf = ({ stack, name }: { stack: number; name: string }) => `${stack}. ${name}`;
   const stackNow = () => { const action = now()?.action; const id = typeof action !== "object" ? undefined : "Stack" in action ? action.Stack.stack : "Level" in action && typeof action.Level === "object" && "Stack" in action.Level ? action.Level.Stack.stack : undefined; const found = io.stacks().find(({ stack }) => stack === id); return found ? nameOf(found) : ""; };
   const place = () => { const action = now()?.action; return typeof action === "object" && "Cell" in action ? [action.Cell.page, ...action.Cell.cell].join(", ") : ""; };
   const isPlace = (text: string) => (/^\s*[1-9]\d*\s*,\s*[1-9]\d*\s*,\s*[1-9]\d*\s*$/.test(text) ? undefined : "For example 1, 2, 4 for page 1, column 2, row 4");
-  const kind = () => kindOf(now()?.action);
   return (
     <section class="w-learn" aria-label={props.control.name}>
       <h4>{io.shift() ? "Shift and " : ""}{props.control.name}</h4>
       <Picker kind="list" label="Function" options={[{ name: NONE }, ...kinds()]} picked={kind() ? FUNCTIONS[kind()!] : (now()?.does ?? NONE)} onPick={pick} />
-      <Show when={kind() === "stack"}><Picker kind="list" label="Cue stack" options={named(io.stacks().map(nameOf))} picked={stackNow()} onPick={(name) => { const found = io.stacks().find((each) => nameOf(each) === name); if (found) learn(ofStack(found.stack)); }} /></Show>
+      <Show when={kind() === "stack" || kind() === "level"}><Picker kind="list" label="Cue stack" options={named(io.stacks().map(nameOf))} picked={stackNow()} onPick={(name) => { const found = io.stacks().find((each) => nameOf(each) === name); if (found) learn(kind() === "level" ? { Level: { Stack: { stack: found.stack } } } : ofStack(found.stack)); }} /></Show>
       <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.masters())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
@@ -263,19 +270,33 @@ function ControllerDetails() {
   const desk = useFabric();
   const { io, isOpen } = desk;
   const control = createMemo(() => io.controls().find(({ name }) => name === io.control()));
+  /** The port that it has, and the ones that nothing uses. 2 controllers of the same kind have the same name, so then the number of the port stands behind it. */
+  const ports = createMemo(() => {
+    const free = io.foundControllers().map(({ port }) => port);
+    const all = [io.controller()?.port ?? null, ...free].filter((port) => port !== null);
+    return all.map((port) => ({ port, name: all.filter(({ name }) => name === port.name).length > 1 ? `${port.name}, port ${port.id}` : port.name }));
+  });
+  const portNow = () => { const now = io.controller()?.port; return ports().find(({ port }) => port.name === now?.name && port.id === now.id)?.name ?? ""; };
+  const OPEN_PAGE = "The open page";
+  const always = (page: string) => `Always ${page}`;
+  const pageNow = () => { const at = io.pageIds().indexOf(io.controller()?.page ?? -1); return at < 0 ? OPEN_PAGE : always(io.pages()[at]!); };
   const hasShift = () => io.controls().some(({ kind }) => kind === "Shift");
   const Remove = (props: { of: MappingNow }) => <Button glyph="×" label={`Remove the mapping of ${props.of.shift ? "Shift and " : ""}${props.of.control}`} onPress={() => io.learn(props.of.control, undefined, props.of.shift)} />;
   const press = (name: string, shift: boolean) => { io.setShift(shift); io.chooseControl(name); };
   const Row = (props: { control: string | undefined; shift?: boolean; children: JSX.Element }) => <tr aria-selected={props.control !== undefined && io.control() === props.control && (props.shift ?? io.shift()) === io.shift()} onPointerDown={(event) => { if (props.control !== undefined && !(event.target as Element).closest("button")) press(props.control, props.shift ?? io.shift()); }}>{props.children}</tr>;
   return (
     <>
-      <h3>{io.profile()}</h3>
+      <h3>{io.controller()?.name}</h3>
+      <Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.setController({ name })} />
+      <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
+      <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected.</b> The mappings stay, and work again when it comes back.</p></Show>
       <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a control on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
       <Show when={hasShift()}><Picker kind="segments" label="Function with" options={named(["No Shift", "Shift"])} picked={io.shift() ? "Shift" : "No Shift"} onPick={(name) => io.setShift(name === "Shift")} /></Show>
       <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
+      <Picker kind="list" label="Page" options={named([OPEN_PAGE, ...io.pages().map(always)])} picked={pageNow()} onPick={(name) => io.setController({ page: io.pageIds()[io.pages().findIndex((page) => always(page) === name)] ?? null })} />
       <Show when={io.isPlugged()}>
-        <Facts rows={[["Page", io.page() ?? ""], ["Received from", `${io.heard.arrived().size} of ${io.controls().length} controls`]]} />
+        <Facts rows={[["Received from", io.controller()?.profile === "Generic MIDI" ? `${io.heard.arrived().size} controls` : `${io.heard.arrived().size} of ${io.controls().length} controls`]]} />
         <Button label="Start again" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
       </Show>
       <Show when={io.mappings().length > 0}>

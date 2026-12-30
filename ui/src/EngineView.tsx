@@ -75,7 +75,7 @@ export function EngineView(props: { engine: Engine; shows: () => boolean; lights
     switch (kind) {
       case "engine": return "Engine";
       case "window": return "Desk window";
-      case "controller": return picture?.controller.name ?? picture?.mappings[0]?.profile ?? "MIDI controller";
+      case "controller": return picture?.controller.devices.find(({ input }) => input !== null)?.name ?? "MIDI controller";
       case "virtualdj": return "VirtualDJ";
       case "audio": return "Audio input";
       case "press": return "Presses";

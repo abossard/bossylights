@@ -1,5 +1,6 @@
-//! The MIDI controller of the desk (APC-MINI, Q37): it mirrors the page of Execute that the desk
-//! shows. Its presses and its moves are commands of a hand of its own, as those of a page of the
+//! The MIDI controllers of the desk (APC-MINI, Q37). The show has those that the operator added, and
+//! nothing uses another one. Each mirrors the page of Execute that the desk shows, or keeps a page of
+//! its own. Its presses and its moves are commands of a hand of its own, as those of a page of the
 //! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
 //! mapping does what Learn gave it, on each page. While the layout Programmer shows, the whole
 //! controller is the control surface of the programmer (APC-PROGRAMMER).
@@ -13,24 +14,30 @@
 use crate::programmer::{self, Change, Fader, Programmer};
 use crate::{Api, Picture, ServerLife, Taken, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
-use engine::{Arrived, Hand, Sender};
+use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
     CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction, PageSize, Play,
     Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
+use measure::Times;
 use midi::{
-    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Ports, Profile, ShiftUse, Shows,
+    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Port, Ports, Profile, Profiles,
+    ShiftUse, Shows, Want, assigned,
 };
 use rig::Part;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::VecDeque;
-use std::sync::Arc;
+use show::Edit;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
-use wire::{Attribute, Linear, Ring, Select, ShownPage};
+use wire::{
+    Attribute, ControllerLoad, Device, DeviceState, Linear, ProfileControl, ProfileKind,
+    ProfileName, Reply, Ring, Select, ShownPage,
+};
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
 /// at its end stop sends no message for the end stop.
@@ -44,8 +51,8 @@ const WHITE: [u8; 3] = [u8::MAX; 3];
 /// controller.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Place {
-    /// The name of the controller that has its cable.
-    name: Option<Arc<str>>,
+    /// The controllers that are there or in the show ([`devices`]).
+    devices: Arc<[Device]>,
     /// Goes up at each press on the controller that shows a layout or a page.
     turn: u32,
     layout: Text,
@@ -61,7 +68,7 @@ impl Default for Place {
     fn default() -> Self {
         let [first, ..] = StoredLayout::BUILT_IN;
         Self {
-            name: None,
+            devices: Arc::default(),
             turn: 0,
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
@@ -107,6 +114,11 @@ impl Place {
         self.learn.is_some_and(lost) && self.end_learn()
     }
 
+    /// The controllers of the show.
+    pub fn controllers(&self) -> impl Iterator<Item = &Device> {
+        self.devices.iter().filter(|each| each.input.is_some())
+    }
+
     pub const fn programmer(&self) -> &Arc<Programmer> {
         &self.programmer
     }
@@ -140,13 +152,217 @@ impl Place {
 
     pub fn shown(&self) -> wire::Controller<'_> {
         wire::Controller {
-            name: self.name.as_deref(),
+            name: (self.devices.iter())
+                .find(|each| each.state == DeviceState::Answers)
+                .map(|each| each.profile.as_str()),
+            devices: &self.devices,
             turn: self.turn,
             layout: self.layout,
             page: self.page,
             learn: self.learn.map(|(_, action)| action),
         }
     }
+}
+
+/// The controllers of the show, each with its profile.
+#[derive(Default)]
+struct Used {
+    things: Arc<show::Show>,
+    inputs: BTreeMap<u32, (show::Input, Arc<Profile>)>,
+}
+
+impl Used {
+    /// Follows the show `things`. Gives whether a controller of it is new or other.
+    fn follow(&mut self, things: &Arc<show::Show>, profiles: &Profiles) -> bool {
+        if Arc::ptr_eq(&self.things, things) {
+            return false;
+        }
+        self.things = Arc::clone(things);
+        let same = |id: &u32, input: &show::Input| {
+            let (was, profile) = self.inputs.get(id)?;
+            let same = (was.profile, &was.own) == (input.profile, &input.own);
+            same.then(|| Arc::clone(profile))
+        };
+        let inputs = things.inputs().map(|(id, input)| {
+            // the port stays open while the profile is the same
+            let profile = same(&id, input).unwrap_or_else(|| profile_of(input, profiles));
+            (id, (input.clone(), profile))
+        });
+        let inputs: BTreeMap<_, _> = inputs.collect();
+        let is_same = self.inputs.len() == inputs.len()
+            && (inputs.iter())
+                .all(|(id, (input, _))| (self.inputs.get(id)).is_some_and(|(was, _)| was == input));
+        self.inputs = inputs;
+        !is_same
+    }
+
+    fn wants(&self) -> Vec<Want> {
+        let wants = self.inputs.iter().map(|(id, (input, profile))| Want {
+            controller: *id,
+            port: input.port.map(|port| Port {
+                name: port.name.as_str().to_owned(),
+                id: port.id,
+            }),
+            profile: Arc::clone(profile),
+        });
+        wants.collect()
+    }
+}
+
+/// The profile of `input`. A name that the desk does not know is "Generic MIDI".
+fn profile_of(input: &show::Input, profiles: &Profiles) -> Arc<Profile> {
+    let own = input
+        .own
+        .as_deref()
+        .and_then(|text| Profile::read(text).ok());
+    own.map_or_else(
+        || Arc::clone(profiles.named(input.profile.as_str())),
+        Arc::new,
+    )
+}
+
+/// The change that `edits` make. When a controller gets another profile, each of its mappings goes to
+/// the same control of the new one ([`Profile::partner`]). `InvalidProfile` for a file that is none.
+pub(crate) fn change(
+    base: &Base,
+    profiles: &Profiles,
+    edits: &[Edit],
+) -> Result<Prepared, Refusal> {
+    base.prepare_change(edits, |mut next| {
+        let things = Arc::clone(next.things());
+        for (id, input) in things.inputs() {
+            let was =
+                (base.show().things().inputs()).find_map(|(of, was)| (of == id).then_some(was));
+            if was.is_some_and(|was| (was.profile, &was.own) == (input.profile, &input.own)) {
+                continue;
+            }
+            if let Some(Err(error)) = input.own.as_deref().map(Profile::read) {
+                let line = u32::try_from(error.line()).unwrap_or(0);
+                return Err(Refusal::InvalidProfile { line });
+            }
+            if let Some(was) = was {
+                let (from, to) = (profile_of(was, profiles), profile_of(input, profiles));
+                next = next.with_partners(id, |mapping| {
+                    let control = from.partner(mapping.control.as_str(), &to)?;
+                    let level = matches!(mapping.action, MappingAction::Level(_));
+                    Text::new(&control.name).filter(|_| control.kind.takes(level))
+                });
+            }
+        }
+        Ok(next)
+    })
+}
+
+pub(crate) fn profiles(api: &Api) -> Reply<'static> {
+    let name = |profile: &Arc<Profile>| ProfileName {
+        name: profile.name.clone(),
+        maker: profile.maker.clone(),
+    };
+    Reply::Profiles {
+        profiles: api.profiles.iter().map(name).collect(),
+    }
+}
+
+pub(crate) fn controls(api: &Api, input: u32) -> Reply<'static> {
+    let things = Arc::clone(&api.pictures.borrow().things);
+    let Some((_, input)) = things.inputs().find(|(id, _)| *id == input) else {
+        return Reply::Refused {
+            reason: Refusal::NotInShow,
+        };
+    };
+    let profile = profile_of(input, &api.profiles);
+    let control = |control: &Control| {
+        Some(ProfileControl {
+            name: control.name.clone(),
+            kind: match control.kind {
+                Kind::Pad => ProfileKind::Pad,
+                Kind::Key => ProfileKind::Key,
+                Kind::Shift => ProfileKind::Shift,
+                Kind::Fader => ProfileKind::Fader,
+                Kind::Knob => ProfileKind::Knob,
+                Kind::Any => return None,
+            },
+            place: control.place,
+            sends: control.sends(),
+            first: control.function.map(action_of),
+        })
+    };
+    let controls = || profile.controls.iter().filter_map(control).collect();
+    Reply::ProfileControls {
+        controls: (!profile.is_generic()).then(controls),
+    }
+}
+
+/// The latency of each controller of the show.
+pub(crate) fn loads(api: &Api) -> Vec<ControllerLoad> {
+    let times = api.controller_times.lock();
+    let times = times.unwrap_or_else(PoisonError::into_inner);
+    let place = api.place.borrow();
+    let load = |device: &Device| ControllerLoad {
+        name: device.name.clone(),
+        latency: (device.input.and_then(|id| times.get(&id))).and_then(Times::summary),
+    };
+    place.controllers().map(load).collect()
+}
+
+/// The controllers of the show with what each one has now, then the ports `found` that none of them has.
+fn devices(
+    used: &Used,
+    found: &[Port],
+    plugged: &BTreeMap<u32, Plugged>,
+    profiles: &Profiles,
+) -> Vec<Device> {
+    let shown = |port: &Port| show::Port {
+        name: Text::cut(&port.name),
+        id: port.id,
+    };
+    let wants = used.wants();
+    let closed = wants.iter().filter(|want| !plugged.contains_key(&want.controller));
+    let is_free = |port: &&Port| plugged.values().all(|open| open.port != **port);
+    let opening = found.iter().filter(is_free).cloned();
+    let opening: BTreeMap<u32, Port> = assigned(closed.collect(), opening.collect())
+        .into_iter()
+        .map(|(want, port)| (want.controller, port))
+        .collect();
+    let of_show = used.inputs.iter().map(|(id, (input, profile))| {
+        let open = plugged.get(id);
+        let port = open.map(|open| &open.port).or_else(|| opening.get(id));
+        Device {
+            port: port.map(shown).or(input.port),
+            state: match (open, port) {
+                (Some(_), _) => DeviceState::Answers,
+                (None, Some(_)) => DeviceState::Opening,
+                (None, None) => DeviceState::Lost,
+            },
+            input: Some(*id),
+            name: input.name.as_str().to_owned(),
+            profile: profile.name.clone(),
+            page: open.map_or(input.page, |open| open.page),
+        }
+    });
+    let has =
+        |device: &Device, port| device.state != DeviceState::Lost && device.port == Some(port);
+    let mut devices: Vec<Device> = of_show.collect();
+    let free: Vec<&Port> = (found.iter())
+        .filter(|port| !devices.iter().any(|device| has(device, shown(port))))
+        .collect();
+    devices.extend(free.into_iter().map(|port| {
+        let profile = profiles.proposed(&port.name);
+        let named = if profile.is_generic() {
+            port.name.clone()
+        } else {
+            profile.name.clone()
+        };
+        Device {
+            port: Some(shown(port)),
+            state: DeviceState::Found,
+            input: None,
+            name: named,
+            profile: profile.name.clone(),
+            page: None,
+        }
+    }));
+    devices
 }
 
 /// Runs until the engine stops. Then each LED is off.
@@ -157,66 +373,114 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
     let opened = ports.open(move |event| {
         let _ = tell.send((waits.now(), event));
     });
-    if let Err(error) = opened {
-        return eprintln!("bossylights-engine: no MIDI controller: {error}");
-    }
+    let opener = match opened {
+        Ok(opener) => opener,
+        Err(error) => return eprintln!("bossylights-engine: no MIDI controller: {error}"),
+    };
     let mut pictures = api.pictures.clone();
     let mut place = api.place.subscribe();
     let mut life = api.life.subscribe();
-    let mut plugged: Option<Plugged> = None;
+    let mut used = Used::default();
+    let mut found: Vec<Port> = Vec::new();
+    let mut plugged: BTreeMap<u32, Plugged> = BTreeMap::new();
     let mut trace = Trace::new(api.trace.clone());
     loop {
+        // Whether a controller, its state or its page can be other now.
+        let mut is_other = false;
         tokio::select! {
             biased;
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
             Some((arrived, event)) = events.recv() => {
                 let move_of_fader = matches!(event, Event::Input { input: Input::Position(_), .. });
-                if !move_of_fader && let Some(plugged) = &mut plugged {
-                    plugged.set_levels(&api, &mut trace).await;
-                }
+                is_other = !move_of_fader;
                 match event {
-                    Event::Plugged { profile, leds } => {
-                        let name = Some(Arc::from(profile.name.as_str()));
-                        plugged = Some(Plugged::new(profile, leds, api.hand().await));
-                        api.place.send_modify(|place| place.name = name);
+                    Event::Ports(ports) => found = ports,
+                    Event::Plugged { controller, port, profile, leds } => {
+                        let page = used.inputs.get(&controller).and_then(|(input, _)| input.page);
+                        let hand = api.hand().await;
+                        let new = Plugged::new(controller, port, profile, leds, hand, page);
+                        plugged.insert(controller, new);
                     }
-                    Event::Input { control, input, message } => if let Some(plugged) = &mut plugged {
-                        trace.heard(arrived, Some((control, &plugged.profile)), message);
-                        plugged.input(&api, &mut trace, arrived, control, input).await;
-                    },
-                    Event::Unknown { message } => trace.heard(arrived, None, message),
-                    Event::Unplugged => if let Some(gone) = plugged.take() {
-                        api.let_go(gone.hand).await;
-                        api.place.send_modify(|place| place.name = None);
-                    },
+                    Event::Input { controller, control, input, message } => {
+                        if let Some(plugged) = plugged.get_mut(&controller) {
+                            if !move_of_fader {
+                                plugged.set_levels(&api, &mut trace).await;
+                            }
+                            let from = Some((control, &*plugged.profile));
+                            trace.heard(arrived, controller, from, message);
+                            plugged.input(&api, &mut trace, arrived, control, input).await;
+                        }
+                    }
+                    Event::Unknown { controller, message } => {
+                        trace.heard(arrived, controller, None, message);
+                    }
+                    Event::Unplugged { controller } => {
+                        if let Some(mut gone) = plugged.remove(&controller) {
+                            gone.set_levels(&api, &mut trace).await;
+                            // it can be there still, when the operator removed it from the show
+                            gone.dark(&mut trace);
+                            gone.leds.close(|| {});
+                            api.let_go(gone.hand).await;
+                        }
+                    }
                 }
                 // Of the moves that wait, only the last level of each fader goes to the engine.
                 if move_of_fader && !events.is_empty() {
                     continue;
                 }
             }
-            Ok(()) = pictures.changed(), if plugged.is_some() || trace.waits() => {}
-            Ok(()) = place.changed(), if plugged.is_some() => {}
+            Ok(()) = pictures.changed() => {}
+            Ok(()) = place.changed(), if !plugged.is_empty() => {}
         }
-        if let Some(plugged) = &mut plugged {
+        for plugged in plugged.values_mut() {
             plugged.set_levels(&api, &mut trace).await;
         }
         let picture = Arc::clone(&pictures.borrow_and_update());
         trace.look(&picture);
-        if let Some(plugged) = &mut plugged {
-            let place = place.borrow_and_update().clone();
+        let pages: Vec<_> = (used.inputs.iter())
+            .map(|(id, (input, _))| (*id, input.page))
+            .collect();
+        if used.follow(&picture.things, &api.profiles) {
+            is_other = true;
+            opener.want(used.wants());
+            for (id, plugged) in &mut plugged {
+                let now = used.inputs.get(id).map(|(input, _)| input.page);
+                if let Some(page) = now.filter(|page| !pages.contains(&(*id, *page))) {
+                    plugged.page = page;
+                }
+            }
+        }
+        if is_other {
+            let now = devices(&used, &found, &plugged, &api.profiles);
+            api.place.send_if_modified(|place| {
+                let is_new = *place.devices != *now;
+                if is_new {
+                    place.devices = now.into();
+                }
+                is_new
+            });
+        }
+        let place = place.borrow_and_update().clone();
+        for plugged in plugged.values_mut() {
             plugged.paint(&picture, &place, &mut trace);
         }
         trace.tell();
     }
-    if let Some(mut plugged) = plugged {
+    let mut written = Vec::new();
+    for plugged in plugged.values_mut() {
         plugged.dark(&mut trace);
-        let (done, written) = oneshot::channel();
+        let (done, wrote) = oneshot::channel();
         plugged.leds.close(move || {
             let _ = done.send(());
         });
-        let _ = tokio::time::timeout(api.reply_wait, written).await;
+        written.push(wrote);
     }
+    let all = async {
+        for wrote in written {
+            let _ = wrote.await;
+        }
+    };
+    let _ = tokio::time::timeout(api.reply_wait, all).await;
 }
 
 /// A message between the engine and the controller, as the trace gets it.
@@ -225,6 +489,8 @@ enum Line {
     MidiIn {
         /// The engine time when it arrived, in ns. A press that it gives has the same time.
         at: u64,
+        /// The id of the controller in the show.
+        input: u32,
         message: [u8; 3],
         /// `None` for a message that no control of the profile sends.
         control: Option<String>,
@@ -239,6 +505,7 @@ enum Line {
         frame: Option<u64>,
     },
     MidiOut {
+        input: u32,
         message: Vec<u8>,
         control: String,
     },
@@ -290,16 +557,19 @@ impl Trace {
         self.to.receiver_count() > 0
     }
 
-    /// Whether a line waits for the frame of its command.
-    fn waits(&self) -> bool {
-        !self.lines.is_empty()
-    }
-
-    /// The control `from`, its place in its profile, sent `message`, and it came at `arrived`.
-    fn heard(&mut self, arrived: Duration, from: Option<(usize, &Profile)>, message: [u8; 3]) {
+    /// The control `from` of the controller `input`, its place in its profile, sent `message`, and it
+    /// came at `arrived`.
+    fn heard(
+        &mut self,
+        arrived: Duration,
+        input: u32,
+        from: Option<(usize, &Profile)>,
+        message: [u8; 3],
+    ) {
         if self.runs() {
             self.lines.push_back(Line::MidiIn {
                 at: u64::try_from(arrived.as_nanos()).unwrap_or(u64::MAX),
+                input,
                 message,
                 control: from.map(|(place, profile)| profile.controls[place].name.clone()),
                 place: from.map(|(place, _)| place),
@@ -310,17 +580,18 @@ impl Trace {
         }
     }
 
-    /// The last message of the control `from` gave `command`, with the number `number` in the
-    /// engine.
-    fn gave(&mut self, from: usize, command: Command, number: Option<u64>) {
+    /// The last message of the control `from`, of the controller `of`, gave `command`, with the number
+    /// `number` in the engine.
+    fn gave(&mut self, of: u32, from: usize, command: Command, number: Option<u64>) {
         for line in self.lines.iter_mut().rev() {
             if let Line::MidiIn {
+                input,
                 place,
                 commands,
                 sent,
                 ..
             } = line
-                && *place == Some(from)
+                && (*input, *place) == (of, Some(from))
             {
                 commands.push(command);
                 *sent = sent.or(number);
@@ -330,9 +601,10 @@ impl Trace {
     }
 
     /// The engine sets the LED of `control` with `message`.
-    fn led(&mut self, control: &Control, message: Vec<u8>) {
+    fn led(&mut self, input: u32, control: &Control, message: Vec<u8>) {
         if self.runs() {
             self.lines.push_back(Line::MidiOut {
+                input,
                 message,
                 control: control.name.clone(),
             });
@@ -396,6 +668,8 @@ pub(crate) async fn tell(
 enum Does {
     /// What Learn can give a control.
     Act(MappingAction),
+    /// A press on the button of this cell of a page, which plays this cue stack.
+    Button { cell: u32, stack: u16 },
     /// The button of an attribute, a fixture or a group in the programmer.
     Select(Select),
     /// Record of the programmer.
@@ -414,9 +688,12 @@ impl Does {
         match self {
             Self::Act(MappingAction::Level(level)) => Some(Fades::Level(level)),
             Self::Move(fader) => Some(Fades::Programmer(fader)),
-            Self::Act(_) | Self::Select(_) | Self::Record | Self::Paint(_) | Self::Show { .. } => {
-                None
-            }
+            Self::Act(_)
+            | Self::Button { .. }
+            | Self::Select(_)
+            | Self::Record
+            | Self::Paint(_)
+            | Self::Show { .. } => None,
         }
     }
 }
@@ -493,11 +770,16 @@ struct Guide {
     page: u16,
 }
 
-/// The controller that has its cable.
+/// A controller of the show with its open port.
 struct Plugged {
+    /// Its id in the show.
+    id: u32,
+    port: Port,
     profile: Arc<Profile>,
     leds: Leds,
     hand: Hand,
+    /// The id of the page that it shows. `None` for the page that the desk shows.
+    page: Option<u32>,
     shift: bool,
     /// For each control of the profile: its press that is down.
     held: Vec<Option<Held>>,
@@ -513,18 +795,62 @@ struct Plugged {
 }
 
 impl Plugged {
-    fn new(profile: Arc<Profile>, leds: Leds, hand: Hand) -> Self {
+    fn new(
+        id: u32,
+        port: Port,
+        profile: Arc<Profile>,
+        leds: Leds,
+        hand: Hand,
+        page: Option<u32>,
+    ) -> Self {
         let controls = profile.controls.len();
         Self {
+            id,
+            port,
             profile,
             leds,
             hand,
+            page,
             shift: false,
             held: (0..controls).map(|_| None).collect(),
             faders: vec![None; controls],
             ahead: Vec::new(),
             guide: None,
             lit: vec![None; controls],
+        }
+    }
+
+    /// The place of the desk as this controller shows it.
+    fn sees(&self, place: &Place) -> Place {
+        let mut place = place.clone();
+        place.page = self.page.unwrap_or(place.page);
+        place
+    }
+
+    /// What the control `at` does now.
+    fn face(&self, api: &Api, at: usize) -> Option<Face> {
+        let picture = Arc::clone(&api.pictures.borrow());
+        let place = self.sees(&api.place.borrow());
+        faces(self.id, &self.profile, &picture, &place, self.shift)(&self.profile.controls[at])
+    }
+
+    /// The use `input` of the control `at`. A controller change of Generic MIDI is a move when its
+    /// function, or the one that Learn gives it, sets a level. Else it is a press.
+    fn used(&self, api: &Api, at: usize, input: Input) -> Input {
+        let Input::Position(position) = input else {
+            return input;
+        };
+        let learn = api.place.borrow().learn;
+        let sets_level = || match learn {
+            Some((_, action)) => matches!(action, MappingAction::Level(_)),
+            None => (self.face(api, at)).is_some_and(|face| face.does.fades().is_some()),
+        };
+        if self.profile.controls[at].kind != Kind::Any || sets_level() {
+            input
+        } else if position > 0 {
+            Input::Down
+        } else {
+            Input::Up
         }
     }
 
@@ -538,6 +864,7 @@ impl Plugged {
         input: Input,
     ) {
         let shift = self.profile.controls[at].kind == Kind::Shift;
+        let input = self.used(api, at, input);
         if input != Input::Up || shift {
             self.guide = None;
         }
@@ -562,19 +889,18 @@ impl Plugged {
         let Some((_, action)) = api.place.borrow().learn else {
             return false;
         };
-        let (Some(profile), Some(name)) = (Text::new(&self.profile.name), Text::new(&control.name))
-        else {
+        let Some(name) = Text::new(&control.name) else {
             return false;
         };
         let picture = Arc::clone(&api.pictures.borrow());
-        if matches!(action, MappingAction::Level(_)) != (control.kind == Kind::Fader)
+        if !(control.kind).takes(matches!(action, MappingAction::Level(_)))
             || self.is_device(at)
             || picture.snapshot.performance().locked
         {
             return false;
         }
         let command = Command::MapControl(Mapping {
-            profile,
+            input: self.id,
             control: name,
             shift: self.shift,
             action,
@@ -598,7 +924,7 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) {
-        trace.gave(at, command, None);
+        trace.gave(self.id, at, command, None);
         let (api, hand) = (Arc::clone(api), self.hand);
         tokio::spawn(
             async move { send(&api, command, hand, show_id, by_controller(arrived)).await },
@@ -617,9 +943,8 @@ impl Plugged {
         let to = level_at(position);
         let before = self.faders[at].replace(to);
         let picture = Arc::clone(&api.pictures.borrow());
-        let place = api.place.borrow().clone();
-        let face = faces(&self.profile, &picture, &place, self.shift)[at];
-        let Some(fades) = face.and_then(|face| face.does.fades()) else {
+        let place = self.sees(&api.place.borrow());
+        let Some(fades) = self.face(api, at).and_then(|face| face.does.fades()) else {
             return;
         };
         let to = fades.nearest(to);
@@ -774,9 +1099,7 @@ impl Plugged {
             return;
         }
         let picture = Arc::clone(&api.pictures.borrow());
-        let place = api.place.borrow().clone();
-        let Some(Face { does, press, .. }) = faces(&self.profile, &picture, &place, self.shift)[at]
-        else {
+        let Some(Face { does, press, .. }) = self.face(api, at) else {
             return;
         };
         let first = self.held_as(does).map(|held| held.press);
@@ -791,6 +1114,12 @@ impl Plugged {
         }
         let action = match does {
             Does::Act(action) => action,
+            Does::Button { cell, .. } => {
+                let command = Command::PressCell { cell, press };
+                self.command(api, trace, at, command, picture.show_id, arrived)
+                    .await;
+                return api.program(|programmer, _| programmer.changed(Vec::new()));
+            }
             Does::Select(select) => {
                 return api.program(|programmer, patch| programmer.press(select, patch));
             }
@@ -816,9 +1145,13 @@ impl Plugged {
                 None
             }
             MappingAction::Page { page } => {
-                if let Some(ShownPage { id, .. }) = page_at(&picture, page) {
-                    api.place
-                        .send_modify(|place| place.turn(|place| place.page = *id));
+                match (page_at(&picture, page), &mut self.page) {
+                    (Some(shown), Some(own)) => *own = shown.id,
+                    (Some(shown), None) => {
+                        api.place
+                            .send_modify(|place| place.turn(|place| place.page = shown.id));
+                    }
+                    (None, _) => {}
                 }
                 None
             }
@@ -840,19 +1173,13 @@ impl Plugged {
         if self.held_as(held.does).is_some() {
             return;
         }
-        let Does::Act(action) = held.does else {
-            return;
-        };
-        let command = match action {
-            MappingAction::Stack { stack } => Some(Command::ReleaseButton { stack }),
-            MappingAction::Blackout => {
+        let command = match held.does {
+            Does::Button { cell, .. } => Some(Command::ReleaseCell { cell }),
+            Does::Act(MappingAction::Stack { stack }) => Some(Command::ReleaseButton { stack }),
+            Does::Act(MappingAction::Blackout) => {
                 (held.press).map(|press| Command::Blackout { on: false, press })
             }
-            MappingAction::TapTempo
-            | MappingAction::Layout { .. }
-            | MappingAction::Page { .. }
-            | MappingAction::Cell { .. }
-            | MappingAction::Level(_) => return,
+            _ => return,
         };
         if let Some(command) = command {
             self.command(api, trace, at, command, held.show_id, arrived)
@@ -873,7 +1200,8 @@ impl Plugged {
     ) -> Option<u64> {
         let pressed = press(api, command, self.hand, show_id, by_controller(arrived)).await;
         let sent = pressed.and_then(|pressed| pressed.ok()?.1);
-        trace.gave(at, command, sent);
+        self.took(api, arrived);
+        trace.gave(self.id, at, command, sent);
         trace.look(&api.pictures.borrow());
         sent
     }
@@ -888,22 +1216,31 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
-        let arrived = by_controller(arrived);
+        let from = by_controller(arrived);
         let Taken { change, sent } = hold(
             api,
             engine_core::Kind::Hold,
             change,
             self.hand,
             show_id,
-            arrived,
+            from,
         )
         .await?
         .ok()?;
+        self.took(api, arrived);
         for command in change.commands() {
-            trace.gave(at, command, sent);
+            trace.gave(self.id, at, command, sent);
         }
         trace.look(&api.pictures.borrow());
         sent
+    }
+
+    /// Counts the time from the message that came at `arrived` to its command.
+    fn took(&self, api: &Api, arrived: Duration) {
+        let times = api.controller_times.lock();
+        let mut times = times.unwrap_or_else(PoisonError::into_inner);
+        let time = api.waits.now().saturating_sub(arrived);
+        times.entry(self.id).or_insert(Times::ZERO).count(time);
     }
 
     /// The press of a control that is down and does `does`.
@@ -914,9 +1251,14 @@ impl Plugged {
 
     /// Sets each LED that shows something else now.
     fn paint(&mut self, picture: &Picture, place: &Place, trace: &mut Trace) {
+        if !self.profile.has_leds() {
+            return;
+        }
+        let place = &self.sees(place);
         let state = picture.snapshot.performance();
         let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
-        let faces = faces(&self.profile, picture, place, self.shift);
+        let face = faces(self.id, &self.profile, picture, place, self.shift);
+        let faces: Vec<_> = self.profile.controls.iter().map(face).collect();
         let mut leds: Vec<_> = faces
             .iter()
             .map(|face| {
@@ -960,7 +1302,10 @@ impl Plugged {
         };
         self.guide = Some(guide);
         let [columns, rows] = self.profile.pads();
-        let column = self.profile.controls[fader].place[0].min(columns);
+        let Some([column, _]) = self.profile.controls[fader].place else {
+            return;
+        };
+        let column = column.min(columns);
         let row = |level: u8| rows - steps(level, rows);
         let led = |shows, colour| LedPicture {
             shows,
@@ -969,11 +1314,13 @@ impl Plugged {
             running: None,
         };
         for (control, shown) in self.profile.controls.iter().zip(leds) {
-            if control.kind == Kind::Pad && control.place[0] == column {
-                *shown = if control.place[1] == row(value) {
+            if let (Kind::Pad, Some([of, on])) = (control.kind, control.place)
+                && of == column
+            {
+                *shown = if on == row(value) {
                     Some(led(Shows::Running, colour))
                 } else {
-                    (control.place[1] == row(at)).then_some(led(Shows::Ready, WHITE))
+                    (on == row(at)).then_some(led(Shows::Ready, WHITE))
                 };
             }
         }
@@ -998,7 +1345,7 @@ impl Plugged {
             if now != *lit {
                 lit.clone_from(&now);
                 if let Some(message) = now {
-                    trace.led(control, message.clone());
+                    trace.led(self.id, control, message.clone());
                     messages.push(message);
                 }
             }
@@ -1052,43 +1399,48 @@ fn page_at(picture: &Picture, page: u16) -> Option<&ShownPage> {
     (usize::from(page).checked_sub(1)).and_then(|at| picture.pages.get(at))
 }
 
-/// What each control of the profile does at `place`, with Shift or without: the function of its
+/// What a control of the controller `id` does at `place`, with Shift or without: the function of its
 /// mapping, else its default function. With Shift, a control that has no mapping with Shift does
 /// the same as without. The pads mirror a page that has their columns and their rows, and do
 /// nothing on another page. While the controller is the surface of the programmer, a mapping without
 /// Shift counts only on a profile that has no Shift: the operator has no other way to its function.
-fn faces(profile: &Profile, picture: &Picture, place: &Place, shift: bool) -> Vec<Option<Face>> {
+fn faces<'a>(
+    id: u32,
+    profile: &'a Profile,
+    picture: &'a Picture,
+    place: &'a Place,
+    shift: bool,
+) -> impl Fn(&Control) -> Option<Face> + 'a {
     let [columns, rows] = profile.pads();
     let page = place.page_of(picture);
     let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
     let needs_shift = programs.is_some() && profile.has_shift();
     let mirrors =
         page_at(picture, page).is_some_and(|shown| shown.page.size == PageSize(columns, rows));
-    let default = |control: &Control| match control.function {
-        Some(Function::Page(page)) => {
+    let default = move |control: &Control| match control.function.map(action_of) {
+        Some(MappingAction::Page { page }) => {
             page_at(picture, page).map(|_| Does::Act(MappingAction::Page { page }))
         }
-        Some(Function::Blackout) => Some(Does::Act(MappingAction::Blackout)),
-        Some(Function::GrandMaster) => Some(Does::Act(MappingAction::Level(Level::GrandMaster))),
+        Some(action) => Some(Does::Act(action)),
         None => {
-            let [column, row] = control.place;
+            let [column, row] = control.place?;
             match control.kind {
                 Kind::Pad if mirrors => cell(picture, page, GridCell(column, row)),
                 Kind::Fader => {
                     fader(picture, page, column).map(|level| Does::Act(MappingAction::Level(level)))
                 }
-                Kind::Pad | Kind::Key | Kind::Shift => None,
+                Kind::Pad | Kind::Key | Kind::Shift | Kind::Knob | Kind::Any => None,
             }
         }
     };
     let own: Vec<&Mapping> = (picture.mappings.iter())
-        .filter(|each| each.profile.as_str() == profile.name)
+        .filter(|each| each.input == id)
         .collect();
-    let mapping = |control: &Control, shift: bool| {
+    let mapping = move |control: &Control, shift: bool| {
         let is_it = |each: &&&Mapping| each.shift == shift && each.control.as_str() == control.name;
         own.iter().find(is_it).copied()
     };
-    let face = |control: &Control| {
+    move |control| {
         let with_shift = shift.then(|| mapping(control, true)).flatten();
         let without = || (!needs_shift).then(|| mapping(control, false)).flatten();
         let mapping = with_shift.or_else(without);
@@ -1112,8 +1464,16 @@ fn faces(profile: &Profile, picture: &Picture, place: &Place, shift: bool) -> Ve
                 .map(running_light)
                 .or_else(|| blackout.then_some(profile.blackout_on)),
         })
-    };
-    profile.controls.iter().map(face).collect()
+    }
+}
+
+/// The function of a control in its profile, as a mapping has it.
+const fn action_of(function: Function) -> MappingAction {
+    match function {
+        Function::Page(page) => MappingAction::Page { page },
+        Function::Blackout => MappingAction::Blackout,
+        Function::GrandMaster => MappingAction::Level(Level::GrandMaster),
+    }
 }
 
 /// What a control does while the controller is the surface of the programmer. The keys beside the
@@ -1149,14 +1509,14 @@ fn surface(
             Some(Function::Blackout) if keeps_blackout => return Some(blackout),
             _ => {}
         }
-        let [column, row] = control.place;
+        let [column, row] = control.place?;
         let nth = |place: u16| usize::from(place).checked_sub(1);
         match control.kind {
             Kind::Key if (1..=rows).contains(&row) => beside.get(nth(row)?).copied(),
             Kind::Key => below.get(nth(column)?).copied(),
             Kind::Fader => (programmer.faders().get(nth(column)?)).map(|each| Does::Move(*each)),
             Kind::Pad => (programmer.field([column, row], [columns, rows])).map(Does::Paint),
-            Kind::Shift => None,
+            Kind::Shift | Kind::Knob | Kind::Any => None,
         }
     }
 }
@@ -1183,19 +1543,23 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     if let Some(button) = button {
         let stack = button.stack;
         return Some(match button.playback {
-            Playback::Button => Does::Act(MappingAction::Stack { stack }),
+            Playback::Button => Does::Button {
+                cell: button.id,
+                stack,
+            },
             Playback::Fader => Does::Show {
                 level: Level::Stack { stack },
                 from: first_level(button.cell.1 + button.rows - cell.1, button.rows),
             },
         });
     }
-    let on = |each: &&ExecuteControl| each.page == page && each.cell == cell;
-    match picture.controls.iter().find(on)?.control {
+    let on = |each: &&ExecuteControl| each.fills(page, cell);
+    let control = picture.controls.iter().find(on)?;
+    match control.control {
         CellControl::TapTempo => Some(Does::Act(MappingAction::TapTempo)),
         CellControl::GroupMaster { group } => Some(Does::Show {
             level: Level::GroupMaster { group },
-            from: first_level(1, 1),
+            from: first_level(control.cell.1 + control.rows - cell.1, control.rows),
         }),
         CellControl::XyPad { .. }
         | CellControl::ColourPalettes { .. }
@@ -1237,6 +1601,7 @@ fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
         Does::Act(
             MappingAction::Stack { stack } | MappingAction::Level(Level::Stack { stack }),
         )
+        | Does::Button { stack, .. }
         | Does::Show {
             level: Level::Stack { stack },
             ..
@@ -1258,7 +1623,9 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
 fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
-        Does::Act(MappingAction::Stack { stack }) => return Some(stack_shows(picture, stack)),
+        Does::Act(MappingAction::Stack { stack }) | Does::Button { stack, .. } => {
+            return Some(stack_shows(picture, stack));
+        }
         Does::Act(MappingAction::TapTempo) => false,
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),

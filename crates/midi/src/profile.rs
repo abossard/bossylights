@@ -18,26 +18,39 @@ const END: u8 = 0xF7;
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub name: String,
+    #[serde(default)]
+    pub maker: String,
     /// Where its numbers come from.
     pub source: Option<String>,
-    /// The name of the MIDI port with its controls and its LEDs, or a part of that name.
-    pub port: String,
+    /// The name of the MIDI port with its controls and its LEDs, or a part of that name. With none
+    /// the desk proposes it for no port.
+    pub port: Option<String>,
     /// The message that the controller gets before the first LED, and the one after the last one.
     #[serde(default)]
     pub(crate) open: Message,
     #[serde(default)]
     pub(crate) close: Message,
     /// What a press on a mapping with no Press of its own does, and one on Blackout.
+    #[serde(default)]
     pub press: Press,
     /// What the LED of Blackout shows while Blackout is on, when its mapping does not say it.
+    #[serde(default = "beat")]
     pub blackout_on: Light,
-    pad_led: Led,
-    key_led: Led,
+    pad_led: Option<Led>,
+    key_led: Option<Led>,
     /// The colours of an LED with numbers for its colours. The place of a colour is its number,
     /// and the first one is off.
     #[serde(default)]
     palette: Vec<Colour>,
     pub controls: Vec<Control>,
+}
+
+const fn beat() -> Light {
+    Light::Beat
+}
+
+const fn first_channel() -> u8 {
+    1
 }
 
 /// How the controller takes what an LED shows.
@@ -107,9 +120,13 @@ pub struct Control {
     pub name: String,
     pub kind: Kind,
     /// Its column and its row on the controller. A pad mirrors the cell of a page of Execute at
-    /// this place, and a fader mirrors the topmost fader of this column.
-    pub place: [u16; 2],
+    /// this place, and a fader mirrors the topmost fader of this column. With none it has no place in
+    /// the drawing, and only a mapping gives it a function.
+    pub place: Option<[u16; 2]>,
     address: Address,
+    /// The MIDI channel of its messages, from 1.
+    #[serde(default = "first_channel")]
+    channel: u8,
     /// What it does while the operator gives it no other function.
     pub function: Option<Function>,
     pub shift: Option<ShiftUse>,
@@ -123,9 +140,39 @@ pub enum Kind {
     Key,
     Shift,
     Fader,
+    Knob,
+    /// A controller change of Generic MIDI. Its messages do not say if it is a button or a fader: its
+    /// function decides it.
+    Any,
 }
 
-/// The number of a control in its MIDI messages, on the first channel.
+impl Kind {
+    /// Whether a level can be its function, and whether a press can.
+    pub const fn takes(self, level: bool) -> bool {
+        match self {
+            Self::Fader | Self::Knob => level,
+            Self::Pad | Self::Key => !level,
+            Self::Any => true,
+            Self::Shift => false,
+        }
+    }
+}
+
+impl Control {
+    /// The message that it sends, for example "CC 7, channel 2".
+    pub fn sends(&self) -> String {
+        let (what, number) = match self.address {
+            Address::Note(number) => ("Note", number),
+            Address::Controller(number) => ("CC", number),
+        };
+        match self.channel {
+            1 => format!("{what} {number}"),
+            channel => format!("{what} {number}, channel {channel}"),
+        }
+    }
+}
+
+/// The number of a control in its MIDI messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 enum Address {
     Note(u8),
@@ -251,6 +298,78 @@ impl Profile {
         }
     }
 
+    /// The profile of a controller that has none: each control is a note or a controller change on a
+    /// channel, and its message is its name.
+    pub(crate) fn generic() -> Self {
+        let controls = (1..=CHANNELS).flat_map(|channel| {
+            let control = move |kind, address| {
+                let control = Control {
+                    name: String::new(),
+                    kind,
+                    place: None,
+                    address,
+                    channel,
+                    function: None,
+                    shift: None,
+                };
+                Control {
+                    name: control.sends(),
+                    ..control
+                }
+            };
+            let notes = (0..DATA).map(move |number| control(Kind::Key, Address::Note(number)));
+            let others =
+                (0..DATA).map(move |number| control(Kind::Any, Address::Controller(number)));
+            notes.chain(others)
+        });
+        Self {
+            name: Self::GENERIC.into(),
+            maker: String::new(),
+            source: None,
+            port: None,
+            open: Message::default(),
+            close: Message::default(),
+            press: Press::default(),
+            blackout_on: beat(),
+            pad_led: None,
+            key_led: None,
+            palette: Vec::new(),
+            controls: controls.collect(),
+        }
+    }
+
+    pub const GENERIC: &str = "Generic MIDI";
+
+    /// Whether its controls are all the messages that a controller can send.
+    pub fn is_generic(&self) -> bool {
+        self.name == Self::GENERIC
+    }
+
+    /// Whether the port `name` can be the one of this profile.
+    pub(crate) fn fits_port(&self, name: &str) -> bool {
+        let own = self.port.as_deref();
+        own.is_some_and(|own| plain(name).contains(&plain(own)))
+    }
+
+    /// Whether it has a drawing: each of its controls has a place.
+    pub fn is_drawn(&self) -> bool {
+        self.controls.iter().all(|each| each.place.is_some())
+    }
+
+    /// The control of `to` that takes the place of the control `name` of this profile: with 2 drawings
+    /// the one at the same place, else the one with the same message.
+    pub fn partner<'a>(&self, name: &str, to: &'a Self) -> Option<&'a Control> {
+        let from = self.controls.iter().find(|each| each.name == name)?;
+        let drawn = self.is_drawn() && to.is_drawn();
+        to.controls.iter().find(|each| {
+            if drawn {
+                (each.kind, each.place) == (from.kind, from.place)
+            } else {
+                (each.address, each.channel) == (from.address, from.channel)
+            }
+        })
+    }
+
     /// Whether each number has room at its place in a message.
     fn fits(&self) -> bool {
         let mut addresses = self.controls.iter().map(|each| match each.address {
@@ -259,8 +378,9 @@ impl Profile {
         let whole = |message: &Message| {
             message.0.is_empty() || message.0.strip_suffix(&[END]).is_some_and(starts_exclusive)
         };
-        self.pad_led.fits()
-            && self.key_led.fits()
+        let leds = [&self.pad_led, &self.key_led];
+        leds.into_iter().flatten().all(Led::fits)
+            && (self.controls.iter()).all(|each| (1..=CHANNELS).contains(&each.channel))
             && self.palette.len() <= usize::from(DATA)
             && whole(&self.open)
             && whole(&self.close)
@@ -268,17 +388,18 @@ impl Profile {
     }
 
     /// What the operator did with a control in `message`, with the place of the control in
-    /// `controls`. `None` for each other message, also for one on another channel.
+    /// `controls`. `None` for each other message.
     pub(crate) fn input(&self, [status, number, value]: [u8; 3]) -> Option<(usize, Input)> {
+        let (status, channel) = (status & !(CHANNELS - 1), status % CHANNELS + 1);
         let address = match status {
             NOTE_ON | NOTE_OFF => Address::Note(number),
             CONTROLLER => Address::Controller(number),
             _ => return None,
         };
-        let is_it = |control: &Control| control.address == address;
+        let is_it = |control: &Control| control.address == address && control.channel == channel;
         let at = self.controls.iter().position(is_it)?;
         let input = match status {
-            CONTROLLER if self.controls[at].kind == Kind::Fader => Input::Position(value),
+            CONTROLLER if self.controls[at].kind.takes(true) => Input::Position(value),
             NOTE_OFF => Input::Up,
             _ if value > 0 => Input::Down,
             _ => Input::Up,
@@ -289,9 +410,14 @@ impl Profile {
     /// The columns and the rows of the pads.
     pub fn pads(&self) -> [u16; 2] {
         let pads = self.controls.iter().filter(|each| each.kind == Kind::Pad);
-        pads.fold([0, 0], |[columns, rows], pad| {
-            [columns.max(pad.place[0]), rows.max(pad.place[1])]
+        (pads.filter_map(|pad| pad.place)).fold([0, 0], |[columns, rows], [column, row]| {
+            [columns.max(column), rows.max(row)]
         })
+    }
+
+    /// Whether the desk can set LEDs of the controller.
+    pub const fn has_leds(&self) -> bool {
+        self.pad_led.is_some() || self.key_led.is_some()
     }
 
     /// Whether a control of the controller is Shift.
@@ -321,10 +447,10 @@ impl Profile {
         first_half: bool,
     ) -> Option<Vec<u8>> {
         let led = match control.kind {
-            Kind::Pad => &self.pad_led,
-            Kind::Key => &self.key_led,
-            Kind::Shift | Kind::Fader => return None,
-        };
+            Kind::Pad => self.pad_led.as_ref(),
+            Kind::Key => self.key_led.as_ref(),
+            Kind::Shift | Kind::Fader | Kind::Knob | Kind::Any => None,
+        }?;
         let (status, number) = match control.address {
             Address::Note(number) => (NOTE_ON, number),
             Address::Controller(number) => (CONTROLLER, number),
@@ -372,4 +498,10 @@ impl Profile {
             }
         })
     }
+}
+
+/// The letters and the digits of the name of a port or a model.
+fn plain(name: &str) -> String {
+    let kept = name.chars().filter(char::is_ascii_alphanumeric);
+    kept.map(|letter| letter.to_ascii_lowercase()).collect()
 }

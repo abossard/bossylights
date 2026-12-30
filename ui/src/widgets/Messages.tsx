@@ -23,7 +23,7 @@ export function Messages() {
   const { io } = useFabric();
   io.listen();
   return (
-    <View name="Messages" reading={io.profile() ?? ""} tools={<Show when={io.profile() !== undefined && !io.isPlugged()}><small>Not connected</small></Show>}>
+    <View name="Messages" reading={io.controller()?.name ?? ""} tools={<Show when={io.controller() && !io.isPlugged()}><small>Not connected</small></Show>}>
       <MessageTable />
     </View>
   );

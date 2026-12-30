@@ -69,12 +69,12 @@ test("Tours: a new show opens with the ways to start, 2 of them give light at th
 
   // I have new devices: the light goes to a device. He leaves this way in the middle.
   await tour(page).getByRole("button", { name: "I have new devices", exact: true }).click();
-  for (const step of ["1 of 7", "2 of 7"]) await press(page, step);
-  await expect(tour(page)).toContainText("3 of 7");
+  for (const step of ["1 of 8", "2 of 8"]) await press(page, step);
+  await expect(tour(page)).toContainText("3 of 8");
   await drag(page, await markAt(page, "Drag this"), await markAt(page, "to here"));
   // A change of an output ends with its next frame.
   await afterEngine(async () => { await clock.advance(NEXT_FRAMES_MS); return (await query(ENGINE)).project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind.universes] : [])); }, "the drag").toEqual([[1]]);
-  await expect(tour(page)).toContainText("4 of 7");
+  await expect(tour(page)).toContainText("4 of 8");
   await afterFrames(frames.log, () => Object.values(litOf(1, strip.last()?.channels ?? [])).some((value) => value > 0), "the first light at the device").toBe(true);
   await expect(tour(page)).toContainText("Connect a MIDI controller");
   await tour(page).getByRole("button", { name: "Leave the tour", exact: true }).click();
@@ -84,7 +84,7 @@ test("Tours: a new show opens with the ways to start, 2 of them give light at th
   // He starts again from the line at the top, also in a show with content.
   await page.getByRole("button", { name: "Tours", exact: true }).click();
   await expect(start(page).getByRole("button", { name: "I have fixtures", exact: true })).toContainText("Done");
-  await expect(start(page).getByRole("button", { name: "I have new devices", exact: true })).toContainText("7 steps");
+  await expect(start(page).getByRole("button", { name: "I have new devices", exact: true })).toContainText("8 steps");
   await start(page).getByRole("button", { name: "I have a file", exact: true }).click();
   await tour(page).getByRole("button", { name: "Leave the tour", exact: true }).click();
   await showLayout(page, "Show");

@@ -1,44 +1,80 @@
 //! The ports of the MIDI controllers. Actions.
 //!
-//! One thread waits for the cable. The LEDs have a thread of their own, so a slow controller holds
-//! no other thread. The engine opens one controller at a time. The threads end with the process.
+//! ```text
+//! ports of the computer --> look() --> Event::Ports --> the server --> what the show uses
+//!                            ^  |                                              |
+//!                            |  +--> opens and closes the ports: Plugged, Unplugged
+//!                            +-------------------- Opener::want <--------------+
+//! ```
+//!
+//! One thread looks at the ports. The LEDs of each controller have a thread of their own, so a slow
+//! controller holds no other thread. The threads end with the process.
 
 use crate::profile::{Input, Profile};
+use crate::profiles::Profiles;
 use crate::stream::Stream;
 use measure::{Summary, Times};
-use std::io;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
-use std::{fs, thread};
-
-/// The profiles that are in the program.
-const BUILT_IN: [&str; 2] = [
-    include_str!("../profiles/apc-mini-mk2.json"),
-    include_str!("../profiles/launchpad-mini-mk3.json"),
-];
+use std::{io, thread};
 
 /// The folder of the MIDI ports of a test, for a debug build only.
 #[cfg(debug_assertions)]
 const TEST_MIDI: &str = "BOSSYLIGHTS_TEST_MIDI";
 
-/// How often a thread looks for a controller while the system tells it nothing.
+/// How often a thread looks at the ports while the system tells it nothing.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-/// What a port tells, on the thread that heard it.
+/// A MIDI port that is there now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Port {
+    pub name: String,
+    /// The number that the system gives it: 2 controllers of the same kind have the same name.
+    pub id: i32,
+}
+
+/// A controller that the show uses.
+#[derive(Clone, Debug)]
+pub struct Want {
+    /// Its id in the show.
+    pub controller: u32,
+    /// `None` for a port that fits the profile.
+    pub port: Option<Port>,
+    pub profile: Arc<Profile>,
+}
+
+impl PartialEq for Want {
+    fn eq(&self, other: &Self) -> bool {
+        self.controller == other.controller
+            && self.port == other.port
+            && Arc::ptr_eq(&self.profile, &other.profile)
+    }
+}
+
+/// What the ports tell, on the thread that heard it.
 pub enum Event {
-    /// The controller has its cable, and the engine can set its LEDs.
-    Plugged { profile: Arc<Profile>, leds: Leds },
+    /// These ports are there now.
+    Ports(Vec<Port>),
+    /// The port of the controller is open, and the engine can set its LEDs.
+    Plugged {
+        controller: u32,
+        port: Port,
+        profile: Arc<Profile>,
+        leds: Leds,
+    },
     /// The operator used the control at the place `control` of the profile, with `message`.
     Input {
+        controller: u32,
         control: usize,
         input: Input,
         message: [u8; 3],
     },
     /// The controller sent `message`, and no control of the profile sends it.
-    Unknown { message: [u8; 3] },
-    /// The cable went.
-    Unplugged,
+    Unknown { controller: u32, message: [u8; 3] },
+    /// The cable went, or the show does not use the controller any more.
+    Unplugged { controller: u32 },
 }
 
 type Tell = Arc<dyn Fn(Event) + Send + Sync>;
@@ -47,8 +83,7 @@ type Tell = Arc<dyn Fn(Event) + Send + Sync>;
 #[derive(Debug)]
 pub struct Ports {
     place: Place,
-    /// The folder with the profiles of the operator.
-    profiles: Option<PathBuf>,
+    profiles: Profiles,
     work: Work,
 }
 
@@ -72,9 +107,38 @@ impl Work {
 enum Place {
     /// The MIDI ports of the computer.
     System,
-    /// The ports of a test: each entry of this folder is a Unix socket with the name of its port.
+    /// The ports of a test: each entry of this folder is a Unix socket with the name of its port, and
+    /// with `#` and its number after it.
     #[cfg(debug_assertions)]
     Test(PathBuf),
+}
+
+/// Opens and closes the ports of the controllers.
+#[derive(Clone, Default)]
+pub struct Opener(Arc<Wanted>);
+
+#[derive(Default)]
+struct Wanted {
+    now: Mutex<Vec<Want>>,
+    /// Lets the thread look at once.
+    #[cfg(target_os = "macos")]
+    wake: std::sync::OnceLock<core_foundation::runloop::CFRunLoop>,
+}
+
+impl Opener {
+    /// The show uses these controllers from now on, and no other one.
+    pub fn want(&self, wants: Vec<Want>) {
+        *self.0.now.lock().unwrap_or_else(PoisonError::into_inner) = wants;
+        #[cfg(target_os = "macos")]
+        if let Some(wake) = self.0.wake.get() {
+            wake.stop();
+        }
+    }
+
+    fn wants(&self) -> Vec<Want> {
+        let now = self.0.now.lock();
+        now.unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 impl Ports {
@@ -82,22 +146,16 @@ impl Ports {
     /// controller. Else the ports of the computer, when the engine may open them. A profile in
     /// the folder `profiles` replaces the built-in profile with its name.
     pub fn new(system: bool, profiles: Option<PathBuf>) -> Option<Self> {
-        let work = Work::default();
+        let of = |place| Self {
+            place,
+            profiles: Profiles::new(profiles.as_deref()),
+            work: Work::default(),
+        };
         #[cfg(debug_assertions)]
         if let Some(folder) = std::env::var_os(TEST_MIDI) {
-            let place = Place::Test(folder.into());
-            return Some(Self {
-                place,
-                profiles,
-                work,
-            });
+            return Some(of(Place::Test(folder.into())));
         }
-        let place = Place::System;
-        system.then_some(Self {
-            place,
-            profiles,
-            work,
-        })
+        system.then(|| of(Place::System))
     }
 
     /// The work of the controllers that [`Ports::open`] opens.
@@ -105,71 +163,149 @@ impl Ports {
         self.work.clone()
     }
 
-    /// Opens each controller that has its cable, from now on. `tell` hears each event at once.
-    pub fn open(self, tell: impl Fn(Event) + Send + Sync + 'static) -> io::Result<()> {
-        let built_in = BUILT_IN.iter().map(|text| Profile::read(text));
-        let mut profiles = built_in.collect::<Result<Vec<_>, _>>()?;
-        if let Some(folder) = self.profiles {
-            own(&folder, &mut profiles);
-        }
-        let profiles: Vec<Arc<Profile>> = profiles.into_iter().map(Arc::new).collect();
-        let tell: Tell = Arc::new(tell);
-        let work = self.work;
+    pub fn profiles(&self) -> Profiles {
+        self.profiles.clone()
+    }
+
+    /// Looks at the ports from now on, and opens those that the [`Opener`] wants. `tell` hears each
+    /// event at once.
+    pub fn open(self, tell: impl Fn(Event) + Send + Sync + 'static) -> io::Result<Opener> {
+        let opener = Opener::default();
+        let wanted = opener.clone();
+        let hears = Hears {
+            tell: Arc::new(tell),
+            work: self.work,
+        };
         let wait = move || match self.place {
-            Place::System => system::wait(&profiles, &tell, &work),
+            Place::System => system::wait(&self.profiles, &wanted, &hears),
             #[cfg(debug_assertions)]
-            Place::Test(folder) => test::wait(&folder, &profiles, &tell, &work),
+            Place::Test(folder) => test::wait(&folder, &wanted, &hears),
         };
         thread::Builder::new().name("midi".into()).spawn(wait)?;
-        Ok(())
+        Ok(opener)
     }
 }
 
-/// Puts each profile of the operator in the place of the built-in profile with its name: of the
-/// JSON files in `folder`, the first one by the name of the file. The engine says which files it
-/// does not use.
-fn own(folder: &Path, profiles: &mut [Profile]) {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut files: Vec<PathBuf> = entries
-        .map(|entry| entry.path())
-        .filter(|file| file.extension().is_some_and(|kind| kind == "json"))
-        .collect();
-    files.sort();
-    let names: Vec<&str> = profiles.iter().map(|each| each.name.as_str()).collect();
-    let names = names.join(" or ");
-    let mut replaced = vec![false; profiles.len()];
-    for file in files {
-        let read = fs::read_to_string(&file).and_then(|text| Ok(Profile::read(&text)?));
-        let reason = match read {
-            Ok(profile) => match profiles.iter().position(|each| each.name == profile.name) {
-                None => format!("the engine uses only a profile with the name {names}"),
-                Some(at) if replaced[at] => "a file before it has a profile with this name".into(),
-                Some(at) => {
-                    (profiles[at], replaced[at]) = (profile, true);
-                    continue;
-                }
-            },
-            Err(error) => error.to_string(),
-        };
-        eprintln!("the MIDI profile {} is not used: {reason}", file.display());
-    }
+/// Who hears the controllers.
+#[derive(Clone)]
+struct Hears {
+    tell: Tell,
+    work: Work,
 }
 
-/// Tells what the operator did in `bytes`, and counts the time of this work.
-fn hear(profile: &Profile, stream: &mut Stream, bytes: &[u8], tell: &Tell, work: &Work) {
-    let begun = Instant::now();
-    for message in bytes.iter().filter_map(|byte| stream.next(*byte)) {
-        tell(match profile.input(message) {
-            Some((control, input)) => Event::Input {
-                control,
-                input,
-                message,
-            },
-            None => Event::Unknown { message },
+impl Hears {
+    /// Tells what the operator did in `bytes`, and counts the time of this work.
+    fn hear(&self, want: &Want, stream: &mut Stream, bytes: &[u8]) {
+        let begun = Instant::now();
+        let controller = want.controller;
+        for message in bytes.iter().filter_map(|byte| stream.next(*byte)) {
+            (self.tell)(match want.profile.input(message) {
+                Some((control, input)) => Event::Input {
+                    controller,
+                    control,
+                    input,
+                    message,
+                },
+                None => Event::Unknown {
+                    controller,
+                    message,
+                },
+            });
+        }
+        let time = begun.elapsed();
+        self.work.times().count(time);
+    }
+
+    fn plugged(&self, want: &Want, port: &Port, leds: Leds) {
+        (self.tell)(Event::Plugged {
+            controller: want.controller,
+            port: port.clone(),
+            profile: Arc::clone(&want.profile),
+            leds,
         });
     }
-    let time = begun.elapsed();
-    work.times().count(time);
+}
+
+/// The ports that are open. `L` closes its port when it drops.
+struct Desk<L> {
+    ports: Vec<Port>,
+    /// By the id of the controller in the show.
+    open: BTreeMap<u32, Open<L>>,
+}
+
+struct Open<L> {
+    want: Want,
+    port: Port,
+    line: L,
+}
+
+impl<L> Desk<L> {
+    const fn new() -> Self {
+        Self {
+            ports: Vec::new(),
+            open: BTreeMap::new(),
+        }
+    }
+
+    /// Follows the ports that are there now and what the show wants: a port stays open while its cable
+    /// is there and the show wants the same of it. `start` opens a port.
+    fn look(
+        &mut self,
+        ports: Vec<Port>,
+        wants: &[Want],
+        tell: &Tell,
+        lives: impl Fn(&L) -> bool,
+        start: impl Fn(&Want, &Port) -> io::Result<L>,
+    ) {
+        self.open.retain(|controller, open| {
+            let stays =
+                lives(&open.line) && ports.contains(&open.port) && wants.contains(&open.want);
+            if !stays {
+                tell(Event::Unplugged {
+                    controller: *controller,
+                });
+            }
+            stays
+        });
+        if ports != self.ports {
+            tell(Event::Ports(ports.clone()));
+            self.ports = ports;
+        }
+        let is_used = |port: &&Port| self.open.values().any(|open| open.port == **port);
+        let free = self.ports.iter().filter(|port| !is_used(port)).cloned();
+        let left = wants
+            .iter()
+            .filter(|want| !self.open.contains_key(&want.controller));
+        for (want, port) in assigned(left.collect(), free.collect()) {
+            match start(want, &port) {
+                Ok(line) => {
+                    let want = want.clone();
+                    self.open.insert(want.controller, Open { want, port, line });
+                }
+                Err(problem) => eprintln!("the MIDI port {} does not open: {problem}", port.name),
+            }
+        }
+    }
+}
+
+/// The port of `free` that each of `wants` gets, and no port goes to 2 of them. First its own port,
+/// then one with the same name, because a port can get a new number. A controller of an old show
+/// names no port, and gets one that fits its profile.
+pub fn assigned(mut wants: Vec<&Want>, mut free: Vec<Port>) -> Vec<(&Want, Port)> {
+    let rules: [fn(&Want, &Port) -> bool; 3] = [
+        |want, port| want.port.as_ref() == Some(port),
+        |want, port| (want.port.as_ref()).is_some_and(|own| own.name == port.name),
+        |want, port| want.port.is_none() && want.profile.fits_port(&port.name),
+    ];
+    let mut assigned = Vec::new();
+    for rule in rules {
+        wants.retain(|want| {
+            let at = free.iter().position(|port| rule(want, port));
+            assigned.extend(at.map(|at| (*want, free.remove(at))));
+            at.is_none()
+        });
+    }
+    assigned
 }
 
 /// The LEDs of a controller that has its cable.
@@ -229,158 +365,218 @@ impl Leds {
     }
 }
 
-/// The controller of a test: `e2e/controller.ts`.
+/// The controllers of a test: `e2e/controller.ts`.
 #[cfg(debug_assertions)]
 mod test {
-    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, Work, hear};
+    use super::{Desk, Hears, LOOK_EVERY, Leds, Opener, Port, Stream, Want};
     use std::io::{self, Read, Write};
+    use std::net::Shutdown;
     use std::os::unix::net::UnixStream;
     use std::path::Path;
     use std::sync::Arc;
-    use std::thread;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::{fs, thread};
 
-    /// Looks for the socket of each profile again and again: a test makes it when the operator
-    /// plugs the cable.
-    pub fn wait(folder: &Path, profiles: &[Arc<Profile>], tell: &Tell, work: &Work) {
+    /// The socket of a port. No more bytes come from it after the drop.
+    struct Line {
+        socket: UnixStream,
+        ended: Arc<AtomicBool>,
+    }
+
+    impl Drop for Line {
+        fn drop(&mut self) {
+            let _ = self.socket.shutdown(Shutdown::Read); // the cable went
+        }
+    }
+
+    /// Looks for the sockets again and again: a test makes one when the operator plugs the cable.
+    pub fn wait(folder: &Path, opener: &Opener, hears: &Hears) {
+        let mut desk = Desk::new();
         loop {
-            for profile in profiles {
-                let socket = UnixStream::connect(folder.join(&profile.port));
-                let _ = socket.and_then(|socket| play(socket, profile, tell, work));
-            }
+            desk.look(
+                ports(folder),
+                &opener.wants(),
+                &hears.tell,
+                |line: &Line| !line.ended.load(Ordering::Relaxed),
+                |want, port| play(&folder.join(entry(port)), want, port, hears),
+            );
             thread::sleep(LOOK_EVERY);
         }
     }
 
-    /// Hears the controller until its cable goes.
-    fn play(
-        mut socket: UnixStream,
-        profile: &Arc<Profile>,
-        tell: &Tell,
-        work: &Work,
-    ) -> io::Result<()> {
+    fn entry(port: &Port) -> String {
+        format!("{}#{}", port.name, port.id)
+    }
+
+    fn ports(folder: &Path) -> Vec<Port> {
+        let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+        let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+        let mut ports: Vec<Port> = names
+            .filter_map(|entry| {
+                let (name, id) = entry.rsplit_once('#')?;
+                let (name, id) = (name.to_owned(), id.parse().ok()?);
+                Some(Port { name, id })
+            })
+            .collect();
+        ports.sort_by_key(|port| port.id);
+        ports
+    }
+
+    /// Hears the controller on a thread of its own until its cable goes.
+    fn play(at: &Path, want: &Want, port: &Port, hears: &Hears) -> io::Result<Line> {
+        let mut socket = UnixStream::connect(at)?;
         let mut out = socket.try_clone()?;
-        let leds = Leds::new(profile, move |messages| {
+        let leds = Leds::new(&want.profile, move |messages| {
             out.write_all(&messages.concat()).is_ok()
         })?;
-        tell(Event::Plugged {
-            profile: Arc::clone(profile),
-            leds,
-        });
-        let mut stream = Stream::default();
-        let mut bytes = [0; 256];
-        while let Ok(read @ 1..) = socket.read(&mut bytes) {
-            hear(
-                profile,
-                &mut stream,
-                bytes.get(..read).unwrap_or_default(),
-                tell,
-                work,
-            );
-        }
-        tell(Event::Unplugged);
-        Ok(())
+        let ended = Arc::new(AtomicBool::new(false));
+        let line = Line {
+            socket: socket.try_clone()?,
+            ended: Arc::clone(&ended),
+        };
+        hears.plugged(want, port, leds);
+        let (want, hears) = (want.clone(), hears.clone());
+        let hear = move || {
+            let mut stream = Stream::default();
+            let mut bytes = [0; 256];
+            while let Ok(read @ 1..) = socket.read(&mut bytes) {
+                hears.hear(&want, &mut stream, bytes.get(..read).unwrap_or_default());
+            }
+            ended.store(true, Ordering::Relaxed);
+        };
+        thread::Builder::new()
+            .name("midi test".into())
+            .spawn(hear)?;
+        Ok(line)
     }
 }
 
 #[cfg(target_os = "macos")]
 mod system {
-    use super::{Event, LOOK_EVERY, Leds, Profile, Stream, Tell, Work, hear};
-    use core_foundation::runloop::CFRunLoop;
+    use super::{Desk, Hears, LOOK_EVERY, Leds, Opener, Port, Profiles, Stream, Want};
+    use core_foundation::base::TCFType;
+    use core_foundation::runloop::{CFRunLoop, CFRunLoopRunResult};
+    use core_foundation::string::CFString;
     use coremidi::{
         Client, Destination, Destinations, InputPort, Notification, Object, PacketBuffer,
         PacketList, Source, Sources,
     };
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
     use std::{io, thread};
+
+    /// The longest time before the thread looks at the ports again: [`Opener::want`] can come between 2
+    /// runs of the loop, and then it does not stop it.
+    const LOOK_AGAIN: Duration = Duration::from_millis(500);
 
     /// The system tells a process about a cable only on the run loop of the first thread that uses
     /// MIDI, and only while that loop runs. So no other thread asks for a port before, each news
     /// stops the loop, and this thread looks at the ports again.
-    pub fn wait(profiles: &[Arc<Profile>], tell: &Tell, work: &Work) {
-        let news = Arc::new(AtomicBool::new(false));
-        let told = Arc::clone(&news);
-        let client = Client::new_with_notifications("Bossylights", move |_: &Notification| {
-            told.store(true, Ordering::Relaxed);
+    pub fn wait(profiles: &Profiles, opener: &Opener, hears: &Hears) {
+        let _ = opener.0.wake.set(CFRunLoop::get_current());
+        let client = Client::new_with_notifications("Bossylights", |_: &Notification| {
             CFRunLoop::get_current().stop();
         });
         let client = match client {
             Ok(client) => client,
             Err(status) => return eprintln!("{}", failed(status)),
         };
-        let mut open: Option<(Source, InputPort)> = None;
+        let mode = CFString::from_static_string("kCFRunLoopDefaultMode");
+        let mut desk = Desk::new();
         loop {
-            if let Some((opened, _)) = &open
-                && !Sources
-                    .into_iter()
-                    .any(|source| source.unique_id() == opened.unique_id())
-            {
-                open = None; // the port hears nothing more
-                tell(Event::Unplugged);
-            }
-            // The first profile that has its ports.
-            if open.is_none()
-                && let Some((profile, source, destination)) = profiles.iter().find_map(|profile| {
-                    let source = Sources
-                        .into_iter()
-                        .find(|source| is_port(source, &profile.port))?;
-                    let destination = Destinations
-                        .into_iter()
-                        .find(|destination| is_port(destination, &profile.port))?;
-                    Some((profile, source, destination))
-                })
-            {
-                match play(&client, &source, destination, profile, tell, work) {
-                    Ok(input) => open = Some((source, input)),
-                    Err(problem) => eprintln!("{problem}"),
-                }
-            }
-            CFRunLoop::run_current();
-            if !news.swap(false, Ordering::Relaxed) {
-                thread::sleep(LOOK_EVERY); // the loop ended with no news: it has nothing to wait for
+            desk.look(
+                ports(profiles),
+                &opener.wants(),
+                &hears.tell,
+                |_: &InputPort| true,
+                |want, port| play(&client, want, port, hears),
+            );
+            let end = CFRunLoop::run_in_mode(mode.as_concrete_TypeRef(), LOOK_AGAIN, false);
+            if end == CFRunLoopRunResult::Finished {
+                thread::sleep(LOOK_EVERY); // the loop has nothing to wait for
             }
         }
     }
 
-    fn is_port(endpoint: &Object, name: &str) -> bool {
-        // macOS puts the name of the device before the name of a port, and can put In or Out after it.
-        endpoint
-            .display_name()
-            .is_some_and(|shown| shown.contains(name))
+    fn port_of(source: &Source) -> Option<Port> {
+        let name = source.display_name()?;
+        let id = source.get_property_integer("uniqueID").ok()?;
+        Some(Port { name, id })
+    }
+
+    /// The ports that send. A controller can have more than 1 port: when a profile names 1 of them, the
+    /// others of the same device are not in the list.
+    fn ports(profiles: &Profiles) -> Vec<Port> {
+        let found = Sources.into_iter().filter_map(|source| {
+            let port = port_of(&source)?;
+            // macOS puts the name of the device before the name of a port.
+            let own = source.name().unwrap_or_default();
+            let device = port.name.strip_suffix(own.as_str()).unwrap_or_default();
+            let fit = profiles.fit(&port.name);
+            Some((device.to_owned(), fit, port))
+        });
+        let found: Vec<_> = found.collect();
+        let best = |of: &str| {
+            let same = found.iter().filter(|(device, ..)| device == of);
+            same.map(|(_, fit, _)| *fit).max().unwrap_or(0)
+        };
+        let shown = found
+            .iter()
+            .filter(|(device, fit, _)| device.is_empty() || *fit == best(device));
+        shown.map(|(.., port)| port.clone()).collect()
+    }
+
+    /// The name of a port with no In or Out at its end: macOS can put it there.
+    fn bare(name: &str) -> &str {
+        let end = [" In", " Out", " IN", " OUT"];
+        end.iter()
+            .find_map(|end| name.strip_suffix(end))
+            .unwrap_or(name)
+    }
+
+    /// The destination of the LEDs of `source`. Of 2 controllers with the same name, the first source
+    /// belongs to the first destination.
+    fn destination(source: &Source) -> Option<Destination> {
+        let name = source.display_name()?;
+        let is_it = |object: &Object| {
+            object
+                .display_name()
+                .is_some_and(|shown| bare(&shown) == bare(&name))
+        };
+        let same = Sources.into_iter().filter(|each| is_it(each));
+        let at = same
+            .map(|each| each.unique_id())
+            .position(|id| id == source.unique_id())?;
+        Destinations.into_iter().filter(|each| is_it(each)).nth(at)
     }
 
     /// Hears the controller until the caller drops the port.
-    fn play(
-        client: &Client,
-        source: &Source,
-        destination: Destination,
-        profile: &Arc<Profile>,
-        tell: &Tell,
-        work: &Work,
-    ) -> io::Result<InputPort> {
+    fn play(client: &Client, want: &Want, port: &Port, hears: &Hears) -> io::Result<InputPort> {
+        let source = Sources
+            .into_iter()
+            .find(|each| port_of(each).as_ref() == Some(port));
+        let source = source.ok_or(io::ErrorKind::NotFound)?;
+        let destination = destination(&source);
         let output = client.output_port("LEDs").map_err(failed)?;
-        let leds = Leds::new(profile, move |messages| {
-            // A packet holds one system exclusive message only.
-            messages.iter().all(|message| {
-                let sent = output.send(&destination, &PacketBuffer::new(0, message));
-                sent.is_ok()
+        let leds = Leds::new(&want.profile, move |messages| {
+            // A controller can have no LEDs. A packet holds one system exclusive message only.
+            destination.as_ref().is_some_and(|destination| {
+                messages.iter().all(|message| {
+                    let sent = output.send(destination, &PacketBuffer::new(0, message));
+                    sent.is_ok()
+                })
             })
         })?;
         let mut stream = Stream::default();
-        let (heard, keys) = (Arc::clone(profile), Arc::clone(tell));
-        let work = work.clone();
+        let (heard, hearer) = (want.clone(), hears.clone());
         let input = client
             .input_port("Keys", move |packets: &PacketList| {
                 for packet in packets.iter() {
-                    hear(&heard, &mut stream, packet.data(), &keys, &work);
+                    hearer.hear(&heard, &mut stream, packet.data());
                 }
             })
             .map_err(failed)?;
-        input.connect_source(source).map_err(failed)?;
-        tell(Event::Plugged {
-            profile: Arc::clone(profile),
-            leds,
-        });
+        input.connect_source(&source).map_err(failed)?;
+        hears.plugged(want, port, leds);
         Ok(input)
     }
 
@@ -391,9 +587,8 @@ mod system {
 
 #[cfg(not(target_os = "macos"))]
 mod system {
-    use super::{Profile, Tell, Work};
-    use std::sync::Arc;
+    use super::{Hears, Opener, Profiles};
 
     /// Only macOS has a MIDI port here.
-    pub fn wait(_: &[Arc<Profile>], _: &Tell, _: &Work) {}
+    pub fn wait(_: &Profiles, _: &Opener, _: &Hears) {}
 }

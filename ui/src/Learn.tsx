@@ -77,8 +77,8 @@ export function createLearn(props: { engine: Engine; on: Accessor<boolean>; set:
       } else if (props.engine.picture()?.locked ?? false) setRefusal(MAPPINGS_LOCKED);
       else props.set(true);
     },
-    change: ({ profile, control, shift }: Mapping, change: Extract<Command, { SetMapping: unknown }>["SetMapping"]["change"]) => void hear(props.engine.command({ SetMapping: { profile, control, shift, change } })),
-    remove: ({ profile, control, shift }: Mapping) => void hear(props.engine.command({ UnmapControl: { profile, control, shift } })),
+    change: ({ input, control, shift }: Mapping, change: Extract<Command, { SetMapping: unknown }>["SetMapping"]["change"]) => void hear(props.engine.command({ SetMapping: { input, control, shift, change } })),
+    remove: ({ input, control, shift }: Mapping) => void hear(props.engine.command({ UnmapControl: { input, control, shift } })),
   };
 }
 

@@ -1,0 +1,42 @@
+use alloc::string::String;
+use engine_core::OutputNumber;
+use serde::Serialize;
+
+/// A device that an output can send to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OutputDevice {
+    pub kind: OutputDeviceKind,
+    /// The IP address with its port, or the USB serial number.
+    pub address: String,
+    /// The number of a DMX USB Pro, as an output has it.
+    pub adapter: Option<u8>,
+    /// The name that the device gives itself. Empty when it gives none.
+    pub name: String,
+    /// The number of its LEDs, when it says it.
+    pub leds: Option<u32>,
+    pub state: OutputDeviceState,
+    /// The output that uses it.
+    pub output: Option<OutputNumber>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum OutputDeviceKind {
+    Ddp,
+    DmxUsbPro,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum OutputDeviceState {
+    /// It is there, and no output uses it.
+    Found,
+    Opening,
+    /// It takes the frames of its output, or it answers on the network.
+    Answers,
+    /// Its output sends, and nothing answers at the address.
+    NoAnswer,
+    /// Its output has no connection to it.
+    Lost,
+}

@@ -1,5 +1,5 @@
 // A fake APC mini mk2 or Launchpad Mini MK3 for a test, on a Unix socket: the engine of the test never opens a real controller.
-// The engine finds each MIDI port in its folder of test ports (`engine.ts`): the name of an entry is the name of the port, and the entry is a Unix socket.
+// The engine finds each MIDI port in its folder of test ports (`engine.ts`): the name of an entry is the name of the port, then # and the number that macOS gives the port, and the entry is a Unix socket.
 // The bytes on the socket are MIDI in both directions, as a stream: one read can hold a part of a message or more than one message. The end of the stream is the USB cable that goes.
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -111,21 +111,28 @@ export type Controller = {
 };
 
 export type Midi = {
+  /** From now on `plug` adds each controller to the show with `add`, which gets the name and the number of its port. */
+  adds: (add: (port: string, id: number) => Promise<void>) => void;
   /** The folder of the MIDI ports of the test. */
   folder: string;
-  /** Plugs a controller of this model with each LED off. It ends when the engine opened its port. */
-  plug: (model?: Model) => Promise<Controller>;
+  /** The operator plugs a controller of this model with each LED off, and adds it when the show has none for it. It ends when the engine opened its port. */
+  plug: (model?: Model, id?: number) => Promise<Controller>;
+  /** Only plugs it: it ends when the port is there. The engine opens it when the show uses it. A name in place of a model is the name of a port of another maker, which works as an APC mini mk2. */
+  connect: (model?: string, id?: number) => Promise<Controller>;
   /** Unplugs each controller and removes the folder. It gives what each controller that was still plugged showed: "no engine opened the port", or the LEDs that were on. */
   close: () => Promise<string[]>;
 };
 
 /** Opens a folder of MIDI ports with no controller. It is in the folder for temporary files, because macOS takes at most 104 bytes for the path of a socket. */
 export function openMidi(): Midi {
+  let add = async (_port: string, _id: number) => {};
   const folder = mkdtempSync(join(tmpdir(), "midi-"));
   /** The stop of each controller that is plugged, and what it shows. */
   const plugged = new Map<() => Promise<void>, () => string>();
-  const plug = async (model: Model = "APC mini mk2"): Promise<Controller> => {
-    const device: Device = MODELS[model];
+  const connect = async (model: string = "APC mini mk2", id = 1): Promise<Controller & { opened: Promise<unknown> }> => {
+    const known: Device | undefined = MODELS[model as Model];
+    const device = known ?? { ...MODELS["APC mini mk2"], port: model };
+    const entry = join(folder, `${device.port}#${id}`);
     const leds = new EventEmitter();
     const states = new Map<number, string>();
     const log: Controller["log"] = { in: [], out: [] };
@@ -159,15 +166,14 @@ export function openMidi(): Midi {
     const unplug = async () => {
       if (!plugged.delete(unplug)) return;
       const closed = new Promise((closed) => server.close(closed));
-      rmSync(join(folder, device.port), { force: true });
+      rmSync(entry, { force: true });
       port?.destroy();
       await closed;
     };
     const lit = () => Object.fromEntries([...states].filter(([, state]) => state !== "off"));
     plugged.set(unplug, () => (port === undefined ? "no engine opened the port" : `the LEDs ${JSON.stringify(lit())}`));
     const opened = new Promise((opened) => leds.once("opened", opened));
-    server.listen(join(folder, device.port));
-    await opened;
+    await new Promise<void>((listens) => server.listen(entry, listens));
     const send = (...bytes: number[]) => void port!.write(Uint8Array.from(bytes));
     const tell = (...messages: number[][]) => {
       log.in.push(...messages.map((message) => hex(...message)));
@@ -176,6 +182,7 @@ export function openMidi(): Midi {
     const press = (note: number) => tell(device.key(note, true));
     const release = (note: number) => tell(device.key(note, false));
     return {
+      opened,
       lit,
       told: () => states.size,
       leds,
@@ -191,9 +198,17 @@ export function openMidi(): Midi {
       unplug,
     };
   };
+  const plug: Midi["plug"] = async (model = "APC mini mk2", id = 1) => {
+    const controller = await connect(model, id);
+    await add(MODELS[model].port, id);
+    await controller.opened;
+    return controller;
+  };
   return {
+    adds: (next) => { add = next; },
     folder,
     plug,
+    connect,
     close: async () => {
       const shows = [...plugged.values()].map((shows) => shows());
       for (const unplug of plugged.keys()) await unplug();

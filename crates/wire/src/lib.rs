@@ -115,7 +115,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
     ModeChannels, ModeSize, NamedChannel, Why, function,
 };
-pub use load::{AudioHash, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, ScriptLoad, VisualizerDrew, VisualizerLoad, UndoLoad};
+pub use load::{AudioHash, FxLoad, PictureLoad, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, ScriptLoad, VisualizerDrew, VisualizerLoad, UndoLoad};
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
     Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select,
@@ -136,7 +136,7 @@ use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
-    FxFault, FxJoin, FxLoad, FxPlaces, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
+    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
     InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
     ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
@@ -973,10 +973,9 @@ pub enum Reply<'a> {
         playhead: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         playhead_error: Option<Summary>,
-        #[cfg_attr(feature = "ts", ts(as = "Vec<Option<Summary>>", inline))]
-        fx: Box<[Option<Summary>; FxPlaces::MOST]>,
+        /// Each FX that runs, with its work and the pictures of its script.
         #[cfg_attr(feature = "ts", ts(inline))]
-        fx_places: FxLoad,
+        fx: &'a [FxLoad],
         /// The script of each FX that runs, and each script that does not answer a preview.
         #[cfg_attr(feature = "ts", ts(inline))]
         scripts: &'a [ScriptLoad],

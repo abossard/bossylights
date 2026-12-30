@@ -50,9 +50,9 @@ use rig::room::Venue;
 use show::{Cell, Edit, Fields, Id, New, Ref, Stack};
 
 use compile::StackSource;
-pub use compile::{Gives, Placed, Plan};
+pub use compile::{Gives, Plan};
 pub use fx::{FxDrawing, FxStart, LeafFx};
-pub use layers::{Layers, Pictures, Preview};
+pub use layers::{Layers, Picture, Preview};
 pub use line::{Line, Values};
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
 pub use screens::{Screen, Screens, ScreensChanged};

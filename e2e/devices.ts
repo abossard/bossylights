@@ -2,7 +2,7 @@
 // Output 1 is a DDP device with the 4 LED Matrix lines, universes 2 to 5. Output 2 is a DMX USB Pro with the other 5 fixtures, universe 1.
 import type { Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { send } from "./api";
+import { send, useApcMini } from "./api";
 import { record } from "./cue-stacks";
 import type { DdpDevice } from "./ddp";
 import { expect, test as base } from "./engine";
@@ -97,7 +97,8 @@ export const test = base.extend<{ extra: object; devices: { strips: DdpDevice; u
 
 /** The operator opens the desk. A button of the APC mini mk2 has a mapping, and no controller is plugged in. */
 export async function openDesk({ page, engine }: { page: Page; engine: string }) {
-  expect(await send(engine, { MapControl: { profile: "APC mini mk2", control: "Below 1", shift: false, action: { Layout: { name: "Outputs" } }, press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
+  await useApcMini(engine);
+  expect(await send(engine, { MapControl: { input: 1, control: "Below 1", shift: false, action: { Layout: { name: "Outputs" } }, press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 }

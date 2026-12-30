@@ -123,7 +123,7 @@ async function question(address: string, message: Request): Promise<Reply> {
 }
 
 /** What a `Picture` and each `Changed` always hold. The other fields of a `Changed` are `null` when they did not change. */
-type Seen = Pick<Picture, "state" | "project" | "show" | "library" | "adapters" | "ddp" | "visualizer_window"> & { load: Picture["load"] | null; controller: Picture["controller"] | null; programmer: Picture["programmer"] | null };
+type Seen = Pick<Picture, "state" | "project" | "show" | "library" | "adapters" | "ddp" | "visualizer_window"> & { load: Picture["load"] | null; controller: Picture["controller"] | null; programmer: Picture["programmer"] | null; devices?: Picture["devices"] };
 
 /**
  * The first picture of the engine at `address` for which `holds` is true. It opens a connection of its own and subscribes.
@@ -198,3 +198,18 @@ export async function controls(to: string | Connection, fixture: number): Promis
 
 /** `count` universes from `first` on, for `SetOutput`. */
 export const run = (first: number, count: number): number[] => Array.from({ length: count }, (_, n) => first + n);
+
+/** Adds the MIDI controller at this port to the show of the engine at `address`, when the show has none for it. The engine then opens its port. */
+export async function addController(address: string, name: string, id: number): Promise<void> {
+  const deviceIn = ({ controller }: Seen) => controller?.devices.find(({ port, state }) => port?.name === name && port.id === id && state !== "Lost");
+  const found = deviceIn(await pictureWhere(address, (seen) => deviceIn(seen) !== undefined));
+  if (found?.state !== "Found") return;
+  const reply = await request(address, { Change: { edits: [{ Put: { new: 1, is: { Input: { port: found.port, profile: found.profile } } } }] } });
+  if (typeof reply !== "object" || !("Made" in reply)) throw new Error(`the engine does not add the controller: ${JSON.stringify(reply)}`);
+}
+
+/** Puts an APC mini mk2 with no port into the show, as an old show with mappings has it: it gets the port of the controller that the test plugs. */
+export async function useApcMini(address: string): Promise<void> {
+  const reply = await request(address, { Change: { edits: [{ Put: { new: 1, is: { Input: { profile: "APC mini mk2" } } } }] } });
+  if (typeof reply !== "object" || !("Made" in reply)) throw new Error(`the engine does not add the controller: ${JSON.stringify(reply)}`);
+}

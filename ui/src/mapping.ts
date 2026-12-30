@@ -17,7 +17,7 @@ export const isLevel = (action: MappingAction): boolean => typeof action === "ob
 export const hasPress = (action: MappingAction): boolean => action === "Blackout" || (typeof action === "object" && ("Stack" in action || "Cell" in action));
 
 /** The control of a mapping, and whether it is the one with Shift. Two mappings never have the same. */
-export const controlOf = (mapping: Mapping): string => JSON.stringify([mapping.profile, mapping.control, mapping.shift]);
+export const controlOf = (mapping: Mapping): string => JSON.stringify([mapping.input, mapping.control, mapping.shift]);
 
 /** The name of the group master of `group`, in Masters, in a cell of Execute and in Learn (A 37, A 138). */
 export const masterName = (group: string): string => `Group master of ${group}`;

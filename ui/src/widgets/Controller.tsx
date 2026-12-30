@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { useInside } from "../fabric/store";
-import type { Control } from "../fabric/today-io";
+import { slides, type Control } from "../fabric/today-io";
+import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
 import { createCarried, type Taker } from "./carried";
 
@@ -9,47 +10,63 @@ export function Controller() {
   const { io, part } = useInside();
   io.listen();
   /** The control under the cue stack that the operator drags from the Library. */
-  const [over, setOver] = createSignal<{ control: Control; stack: number }>();
+  const [over, setOver] = createSignal<Control>();
   const { takers } = part(createCarried);
   const taker: Taker = {
-    over: (stack, { clientX, clientY }) => {
+    over: ({ clientX, clientY }) => {
       const name = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-control]")?.dataset.control;
-      const control = io.controls().find((each) => each.name === name && each.kind !== "Shift");
-      setOver(control && { control, stack });
+      setOver(io.controls().find((each) => each.name === name && each.kind !== "Shift"));
     },
-    end: (isDrop) => {
-      const at = over();
+    end: () => {
+      const control = over();
       setOver(undefined);
-      if (!isDrop || !at) return false;
-      const { control: { kind, name }, stack } = at;
-      io.chooseControl(name);
-      io.learn(name, kind === "Fader" ? { Level: { Stack: { stack } } } : { Stack: { stack } });
-      return true;
+      return control && ((stack) => {
+        io.chooseControl(control.name);
+        io.learn(control.name, slides(control) ? { Level: { Stack: { stack } } } : { Stack: { stack } });
+      });
     },
   };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
-  const rows = () => io.controls().map(({ place }) => place[1]);
+  const drawn = () => io.controls().every(({ place }) => place !== undefined);
+  const rows = () => io.controls().flatMap(({ place }) => place?.[1] ?? []);
   const top = () => Math.min(...rows());
   const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift());
   const does = (control: Control) => mapping(control)?.does ?? control.first;
   /** The last value of a fader, in percent. */
   const level = (control: Control) => { const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
+  const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);
+  const Cell = (props: { of: Control; area?: string }) => {
+    const control = props.of;
+    return (
+      <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined}
+        style={{ "grid-area": props.area, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
+        <b>{control.kind === "Shift" ? "Shift" : drawn() ? does(control) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
+      </div>
+    );
+  };
+  const columns = () => Math.max(...io.controls().map(({ place }) => place?.[0] ?? 0));
+  const lines = () => [...new Set(rows())].sort((a, b) => a - b).map((row) => (io.controls().some(({ kind, place }) => kind === "Fader" && place?.[1] === row) ? "minmax(0, 2.4fr)" : "minmax(0, 1fr)")).join(" ");
+  /** The controls with no drawing, by their kind. */
+  const KINDS = [["Pad", "Pads"], ["Key", "Buttons"], ["Fader", "Faders"], ["Knob", "Knobs"], ["Any", "Buttons and faders"]] as const;
+  const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
+  const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
+  const none = () => (io.controller() ? "Press a control on the controller. The desk shows it here." : io.foundControllers().length > 0 ? "No controller is in use. Add one in Inputs." : "No controller is in use. Plug one in, and the desk shows it in Inputs.");
   return (
-    <View name="Controller" reading={io.profile() ?? ""}>
-      <Show when={io.controls().length > 0} fallback={<p class="w-none w-inset">{io.profile() === undefined ? "No controller is connected. Connect one, and the desk shows it here." : "The desk has no drawing of this controller."}</p>}>
+    <View name="Controller" reading={all().length === 1 ? all()[0]!.name : ""}
+      tools={<Show when={all().length > 1}><Picker kind="list" label="Controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>
+      <Show when={io.controls().length > 0} fallback={<p class="w-none w-inset">{none()}</p>}>
         <div class="w-controller" data-gone={io.isPlugged() ? undefined : ""}>
           <Show when={!io.isPlugged()}><p><b>Not connected</b> The mappings stay, and work again when it comes back.</p></Show>
-          <div role="listbox" aria-label="Controls of the controller" style={{ "grid-template-columns": `repeat(${Math.max(...io.controls().map(({ place }) => place[0]))}, minmax(0, 1fr))`, "grid-template-rows": [...new Set(rows())].sort((a, b) => a - b).map((row) => (io.controls().some(({ kind, place }) => kind === "Fader" && place[1] === row) ? "minmax(0, 2.4fr)" : "minmax(0, 1fr)")).join(" ") }}>
-            <For each={io.controls()}>
-              {(control) => (
-                <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={control.kind} data-over={over()?.control === control ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined}
-                  style={{ "grid-area": `${control.place[1] - top() + 1} / ${control.place[0]}`, "--own": mapping(control)?.colour, "--at": control.kind === "Fader" ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
-                  <b>{control.kind === "Shift" ? "Shift" : does(control)}</b>
-                </div>
-              )}
-            </For>
-          </div>
+          <Show when={drawn()} fallback={
+            <div class="w-by-kind" role="listbox" aria-label="Controls of the controller">
+              <For each={groups()}>{({ name, list }) => <div role="group" aria-label={name}><h4>{name}</h4><div><For each={list}>{(control) => <Cell of={control} />}</For></div></div>}</For>
+            </div>
+          }>
+            <div role="listbox" aria-label="Controls of the controller" style={{ "grid-template-columns": `repeat(${columns()}, minmax(0, 1fr))`, "grid-template-rows": lines() }}>
+              <For each={io.controls()}>{(control) => <Cell of={control} area={control.place && `${control.place[1] - top() + 1} / ${control.place[0]}`} />}</For>
+            </div>
+          </Show>
         </div>
       </Show>
     </View>

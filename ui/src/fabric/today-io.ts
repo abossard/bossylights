@@ -1,6 +1,6 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
-import { createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
-import { engineAddress, type Engine } from "../engine";
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
+import { engineAddress, type Engine, type ShowEdits } from "../engine";
 import type { Color, Command, MappingAction, OutputKind, Reply, Rgb } from "../engine-api";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
@@ -27,21 +27,30 @@ export interface OutputNow {
 export type InputId = "controller" | "virtualdj" | "audio";
 export interface InputNow {
   id: InputId;
+  /** The id of a MIDI controller in the show. */
+  controller?: number;
   name: string;
   says: string;
   lamp: OutputNow["lamp"];
 }
-/** A control of a MIDI profile, with its place on the controller. */
+/** A MIDI controller that is plugged in, or that the show has. */
+export type ControllerNow = Picture["controller"]["devices"][number];
+type ProfileControls = Extract<Reply, { ProfileControls: unknown }>["ProfileControls"]["controls"];
+export type ProfileName = Extract<Reply, { Profiles: unknown }>["Profiles"]["profiles"][number];
+/** A control of a MIDI controller. `Any`: a controller change of Generic MIDI, which can be a button or a fader. */
 export interface Control {
   name: string;
-  kind: "Pad" | "Key" | "Shift" | "Fader";
-  place: readonly [column: number, row: number];
+  kind: NonNullable<ProfileControls>[number]["kind"] | "Any";
+  /** Its place in the drawing of the profile. */
+  place?: readonly [column: number, row: number];
   sends: string;
   /** What it does with no mapping, when its profile says it. */
   first?: string;
 }
 /** 1 row for each control that sent something, the newest first. More messages of the same control one after the other are 1 row. */
 export interface Heard {
+  /** The id of the controller in the show. */
+  controller: number;
   control: string | undefined;
   sends: string;
   value: string;
@@ -66,12 +75,11 @@ export const shortAddress = (address: string) => (address.endsWith(DDP_PORT) ? a
 const longAddress = (text: string) => (text.includes(":") ? text.trim() : `${text.trim()}${DDP_PORT}`);
 export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "Type an IP address, for example 192.168.1.50");
 
-interface Profile { name: string; controls: { name: string; kind: Control["kind"]; place: [number, number]; address: { Note: number } | { Controller: number }; function?: "Blackout" | "GrandMaster" | { Page: number } }[] }
-/** The profiles that are in the engine. The files are the same. */
-const PROFILES = Object.values(import.meta.glob<Profile>("../../../crates/midi/profiles/*.json", { eager: true, import: "default" }));
-const FIRST = { Blackout: "Blackout", GrandMaster: "Grand Master" } as const;
-const controlsOf = (profile: string | undefined): Control[] =>
-  (PROFILES.find(({ name }) => name === profile)?.controls ?? []).map(({ name, kind, place, address, function: first }) => ({ name, kind, place, sends: "Note" in address ? `Note ${address.Note}` : `CC ${address.Controller}`, ...(first === undefined ? {} : { first: typeof first === "string" ? FIRST[first] : `Page ${first.Page}` }) }));
+/** Whether a function of the control sets a level. */
+export const slides = ({ kind }: Control) => kind === "Fader" || kind === "Knob";
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+/** The controls of Generic MIDI are the ones that he used and the ones with a mapping. The name of each one is its message. */
+const genericControls = (names: Iterable<string>): Control[] => [...new Set(names)].sort(byName).map((name) => ({ name, kind: name.startsWith("CC") ? "Any" : "Key", sends: name }));
 
 const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
 const adapterKey = (adapter: number | string) => `usb ${adapter}`;
@@ -81,7 +89,7 @@ const adaptersOf = ({ adapters }: Picture) => Array.from({ length: adapters }, (
 const STATES = { Running: ["ok", "Connected"], Connecting: ["warn", "Connecting"], NotFound: ["danger", "Not found"], Reconnecting: ["danger", "No connection. The desk tries again"] } as const;
 
 function outputsOf(picture: Picture, ready: boolean): OutputNow[] {
-  const { adapters, ddp, project, state } = picture;
+  const { adapters, devices, project, state } = picture;
   const outputs = project.outputs.flatMap((output, at): OutputNow[] => {
     if (!output || !("Kind" in output)) return [];
     const { kind, universes } = output.Kind;
@@ -95,8 +103,8 @@ function outputsOf(picture: Picture, ready: boolean): OutputNow[] {
       return [{ ...base, ...seen, key: adapterKey(adapter), name: adapterName(adapter), plugged: status === "Running" || status === "Connecting", ...(ready && status === "NotFound" ? { state: "Not plugged in" } : {}) }];
     }
     const { address, color } = kind.Ddp;
-    // DDP has no answer to a frame, so only the search tells whether a device is there.
-    const answers = ddp.includes(address) || !ready || status !== "Running";
+    // DDP has no answer to a frame, so the engine searches for the device.
+    const answers = !ready || devices.find((device) => device.output === at + 1)?.state !== "NoAnswer";
     return [{ ...base, ...seen, key: `net ${at + 1}`, name: "LED controller", network: { address, color }, plugged: false, ...(answers ? {} : { lamp: "warn" as const, state: `No answer from ${shortAddress(address)}` }) }];
   });
   const free = ready && adapters > 0 ? adaptersOf(picture).filter((adapter) => !outputs.some(({ key }) => key === adapterKey(adapter))) : [];
@@ -118,22 +126,26 @@ function didOf(commands: readonly Command[], picture: Picture | undefined): stri
   return picture.cues.find(({ stack }) => stack === of.stack)?.name ?? "";
 }
 
-type Line = { MidiIn: { message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number };
+type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number };
 const MOST_ROWS = 40;
 const NOTE_OFF = 0x80;
 const CONTROLLER = 0xb0;
-/** The messages of the MIDI controller while `isUsed`. The engine sends each one on its own connection. */
+/** The messages of the MIDI controllers while `isUsed`. The engine sends each one on its own connection. */
 function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   const [rows, setRows] = createSignal<readonly Heard[]>([]);
-  const [arrived, setArrived] = createSignal<ReadonlySet<string>>(new Set());
-  const add = ({ message: [status, number, value], control, commands }: Extract<Line, { MidiIn: unknown }>["MidiIn"]) => {
+  /** The controls that sent something, by the id of their controller. */
+  const [arrived, setArrived] = createSignal<ReadonlyMap<number, ReadonlySet<string>>>(new Map());
+  const [last, setLast] = createSignal<Heard>();
+  const add = ({ input: controller, message: [status, number, value], control, commands }: Extract<Line, { MidiIn: unknown }>["MidiIn"]) => {
     const kind = status & 0xf0;
     const isCc = kind === CONTROLLER;
-    const now: Heard = { control: control ?? undefined, sends: `${isCc ? "CC" : "Note"} ${number}`, value: String(kind === NOTE_OFF ? 0 : value), did: didOf(commands, untrack(engine.picture)) };
-    if (control !== null) setArrived((was) => (was.has(control) ? was : new Set(was).add(control)));
+    const channel = (status & 0x0f) + 1;
+    const now: Heard = { controller, control: control ?? undefined, sends: `${isCc ? "CC" : "Note"} ${number}${channel === 1 ? "" : `, channel ${channel}`}`, value: String(kind === NOTE_OFF ? 0 : value), did: didOf(commands, untrack(engine.picture)) };
+    if (control !== null) setArrived((was) => (was.get(controller)?.has(control) ? was : new Map(was).set(controller, new Set(was.get(controller)).add(control))));
+    setLast(now);
     setRows(([last, ...rest]) => {
       if (last === undefined) return [now];
-      if (last.sends !== now.sends) return [now, last, ...rest].slice(0, MOST_ROWS);
+      if (last.sends !== now.sends || last.controller !== controller) return [now, last, ...rest].slice(0, MOST_ROWS);
       // The end of a press belongs to its press.
       const value = now.value === "0" && last.value !== "0" && !last.value.includes(",") ? `${last.value}, 0` : now.value;
       return [{ ...now, value, did: now.did || last.did }, ...rest];
@@ -146,12 +158,19 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
     socket.onmessage = ({ data }) => { const line = JSON.parse(String(data)) as Line; if ("MidiIn" in line) add(line.MidiIn); };
     onCleanup(() => socket.close());
   });
-  return { rows, arrived, clear: () => { setRows([]); setArrived(new Set<string>()); } };
+  /** What the controller `of` sent. */
+  const from = (of: Accessor<number | undefined>) => ({
+    rows: createMemo(() => rows().filter(({ controller }) => controller === of())),
+    arrived: createMemo((): ReadonlySet<string> => arrived().get(of() ?? 0) ?? new Set()),
+    clear: () => { const gone = untrack(of); setRows((was) => was.filter(({ controller }) => controller !== gone)); setArrived((was) => new Map([...was].filter(([id]) => id !== gone))); },
+  });
+  return { rows, last, from };
 }
 
 /** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. `isHeard`: a widget shows the messages of the controller. */
 export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const { picture, ready } = engine;
+  const isSearching = createMemo(() => picture()?.searching ?? false);
   const outputs = createMemo(() => { const now = picture(); return now ? outputsOf(now, ready()) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const of = (key: string) => untrack(outputs).find((output) => output.key === key);
   const setUpOf = (number: number) => { const output = untrack(picture)?.project.outputs[number - 1]; return output && "Kind" in output ? output.Kind : undefined; };
@@ -223,25 +242,66 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     return sent;
   };
 
-  const controllerName = createMemo(() => (ready() ? (picture()?.controller.name ?? undefined) : undefined));
-  const mappingList = createMemo(() => picture()?.mappings);
-  /** The profile of the controller, else the first one that has mappings: he can also work on them with no controller. */
-  const profile = createMemo(() => controllerName() ?? mappingList()?.[0]?.profile);
-  const controls = createMemo(() => controlsOf(profile()));
-  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? (mappingList() ?? []).filter((each) => each.profile === profile()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
-  const heard = createHeard(engine, isHeard);
+  const devices = createMemo((): ControllerNow[] => (ready() ? (picture()?.controller.devices ?? []) : []), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const controllers = createMemo(() => devices().flatMap((device) => (device.input === null ? [] : [{ ...device, input: device.input }])));
+  /** The controllers that are plugged in and that nothing uses. */
+  const foundControllers = createMemo(() => devices().filter(({ state }) => state === "Found"));
+  const [shown, setShown] = createSignal<number>();
+  /** The controller that the drawing and the details show: the one that he selected or used last. */
+  const controller = createMemo(() => controllers().find(({ input }) => input === shown()) ?? controllers()[0]);
+  const idNow = createMemo(() => controller()?.input);
+  const messages = createHeard(engine, isHeard);
+  const heard = messages.from(idNow);
+  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? now.mappings.filter((each) => each.input === idNow()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+
+  const [answered, setAnswered] = createSignal<{ of: number; controls: ProfileControls }>();
+  const [loads, setLoads] = createSignal(0);
+  createEffect(on([idNow, () => controller()?.profile, loads], ([of]) => {
+    if (of === undefined) return;
+    void engine.profileControls(of).then((reply) => { if (of === untrack(idNow) && typeof reply === "object" && "ProfileControls" in reply) setAnswered({ of, controls: reply.ProfileControls.controls }); });
+  }));
+  const controls = createMemo((): Control[] => {
+    const now = answered();
+    const names = picture();
+    if (now === undefined || now.of !== idNow() || !names) return [];
+    if (now.controls === null) return genericControls([...mappings().map(({ control }) => control), ...heard.arrived()]);
+    return now.controls.map(({ name, kind, place, sends, first }) => ({ name, kind, sends, ...(place === null ? {} : { place }), ...(first === null ? {} : { first: actionName(first, names) }) }));
+  }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+
+  const inShow = async (edits: ShowEdits) => { const reply = await engine.change(edits, engine.newStep()); return { why: commandError(reply), made: typeof reply === "object" && "Made" in reply ? reply.Made.made : [] }; };
+  const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
+  /** Puts the controllers into the show, each with the profile that the desk proposes, and shows the first one. */
+  const addControllers = async (found: readonly ControllerNow[]) => {
+    const { why, made } = await inShow(found.map(({ name, port, profile }, at) => ({ Put: { new: at + 1, is: { Input: { port, profile, ...(name === profile ? {} : { name }) } } } })));
+    const [first] = made;
+    if (first) { await until(() => !ready() || controllers().some(({ input }) => input === first.id)); setShown(first.id); }
+    return why;
+  };
+  /** Another profile, or the text of a profile file. It says how many mappings have a control in it. */
+  const setProfile = async (profile: string, own: string | null) => {
+    const had = untrack(mappings).length;
+    const was = untrack(controller)?.profile;
+    const why = await setController({ profile, own });
+    if (why !== undefined) return why;
+    if (was !== profile) await until(() => !ready() || controller()?.profile !== was);
+    setLoads((count) => count + 1);
+    return had === 0 ? undefined : `Kept ${untrack(mappings).length} of ${had} mappings`;
+  };
+  const profiles = async () => { const reply = await engine.profiles(); return typeof reply === "object" && "Profiles" in reply ? reply.Profiles.profiles : []; };
+
   const clock = () => picture()?.state.clock;
   const inputs = createMemo((): InputNow[] => {
     const now = picture();
     if (!now) return [];
-    const name = controllerName();
     const { selected } = now.state.clock;
     const tempo = `Tempo source, ${Math.round(now.state.clock.bpm)} BPM`;
     const [lamp, sound] = SOUND[now.audio_input.state];
-    const [last] = heard.rows();
-    const shown = profile();
     return [
-      ...(shown === undefined ? [] : [{ id: "controller" as const, name: shown, lamp: name === undefined ? ("warn" as const) : ("ok" as const), says: name === undefined ? "Not connected" : last ? `${last.control ?? last.sends}, value ${last.value}` : "MIDI controller" }]),
+      ...controllers().map(({ input, name, state }): InputNow => {
+        const last = messages.rows().find(({ controller: from }) => from === input);
+        const says = { Answers: last ? `${last.control ?? last.sends}, value ${last.value}` : "MIDI controller", Opening: "Connecting", Lost: "Not connected", Found: "" }[state];
+        return { id: "controller", controller: input, name, lamp: state === "Answers" ? "ok" : "warn", says };
+      }),
       { id: "virtualdj", name: "VirtualDJ", lamp: now.virtualdj.mixer ? "ok" : "off", says: selected === "VirtualDJ" ? tempo : now.virtualdj.mixer ? "Beat and song time" : "Not connected" },
       { id: "audio", name: "Audio input", lamp, says: selected === "Audio" ? tempo : sound },
     ];
@@ -253,21 +313,28 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const masters = createMemo(() => (picture()?.group_masters ?? []).map(({ group }) => group));
   const answer = async (reply: Promise<Reply | undefined>) => commandError(await reply, "mapping");
   const map = (control: string, shift: boolean, action: MappingAction | undefined) => {
-    const of = untrack(profile);
-    if (of === undefined) return Promise.resolve("No controller is there");
-    return answer(engine.command(action === undefined ? { UnmapControl: { profile: of, control, shift } } : { MapControl: { profile: of, control, shift, action, press: null, colour: null, ready: null, running: null } }));
+    const input = untrack(idNow);
+    if (input === undefined) return Promise.resolve("No controller is in the show");
+    return answer(engine.command(action === undefined ? { UnmapControl: { input, control, shift } } : { MapControl: { input, control, shift, action, press: null, colour: null, ready: null, running: null } }));
   };
 
   return {
     outputs, connect, disconnect, route, addNetwork, setNetwork, removeOutput, createSent,
-    /** The address of each device that answers on the network and that no output uses. */
-    found: createMemo(() => { const used = outputs().map(({ network }) => network?.address); return ready() ? (picture()?.ddp ?? []).filter((address) => !used.includes(address)) : []; }, [], { equals: (was, now) => was.join() === now.join() }),
+    /** The devices that answer on the network and that no output uses. A search that the operator starts hides them until it ends. */
+    found: createMemo(() => (ready() && !isSearching() ? (picture()?.devices ?? []).filter(({ kind, state }) => kind === "Ddp" && state === "Found") : []), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
+    isSearching, search: engine.searchNetwork,
     /** The levels of a universe in the last frame, from 0 to 255. */
     levels: (universe: number) => picture()?.frame[universe - 1] ?? [],
-    inputs, profile, controls, mappings, heard, map, stacks, pages, masters,
-    isPlugged: () => controllerName() !== undefined,
+    inputs, controls, mappings, heard, map, stacks, pages, masters,
+    /** The last message of all controllers. */
+    lastHeard: messages.last,
+    devices, controller, foundControllers, addControllers, setController, setProfile, profiles, showController: setShown,
+    removeController: async () => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Remove: { kind: "Input", id } }])).why; },
+    isPlugged: () => controller()?.state === "Answers",
     /** The page that the controller shows. */
-    page: createMemo(() => { const now = picture(); return now && pageNames(now.pages)[now.pages.findIndex(([, , id]) => id === now.controller.page)]; }),
+    page: createMemo(() => { const now = picture(); return now && pageNames(now.pages)[now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page))]; }),
+    /** The ids of the pages, in the order of `pages`. */
+    pageIds: createMemo(() => (picture()?.pages ?? []).map(([, , id]) => id)),
     clock, audio: createMemo(() => picture()?.audio_input), decks: createMemo(() => picture()?.virtualdj.mixer?.decks),
     setTempoSource: (source: "Number" | "Audio" | "VirtualDJ") => answer(engine.command({ SetTempoSource: { source } })),
     setAudioInput: (input: string | null) => answer(engine.command({ SetAudioInput: { input } })),

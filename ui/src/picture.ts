@@ -881,7 +881,7 @@ const RIG = {
   programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => isOneOf(VALUES.RecordOption, option),
-  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && Array.isArray(load.fx) && load.fx.every(isSummary) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.playhead_error) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights" | "recorded";
@@ -995,7 +995,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], fx_places: { used: 0, waiting: 0 }, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 } },
   adapters: 0,
   visualizer_window: false,
   ddp: [],

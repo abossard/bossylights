@@ -105,7 +105,7 @@ use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
-    ExecuteControl, FxItem, FxLoad, FxPlaces, GroupMaster, Grouped, HeldLight, Kind, Mapping,
+    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
     ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder,
     StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status,
@@ -139,6 +139,7 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
+    FxLoad, PictureLoad,
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
     DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
     NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, ScriptLoad,
@@ -776,9 +777,6 @@ struct Picture {
     playhead: Option<Summary>,
     /// The error of the Playhead at each song time of the deck that it follows.
     playhead_error: Option<Summary>,
-    /// The load of the FX at each place, summarised as the Playhead's.
-    fx: [Option<Summary>; FxPlaces::MOST],
-    fx_places: FxLoad,
     /// The load of the link to VirtualDJ, summarised as the Playhead's.
     link: LinkLoad,
     project: Project,
@@ -907,8 +905,6 @@ impl Picture {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
             playhead_error: found.sources.virtualdj.error_load(),
-            fx: snapshot.fx_load(),
-            fx_places: snapshot.fx_places_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
                 work: snapshot.link_work_load(),
@@ -1158,8 +1154,6 @@ impl Picture {
         Load {
             playhead: self.playhead,
             playhead_error: self.playhead_error,
-            fx: self.fx,
-            fx_places: self.fx_places,
             audio_hash,
             song_data: self.finds.facts.load,
             link: self.link,
@@ -3265,8 +3259,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         playhead_error: load.playhead_error,
-        fx: Box::new(load.fx),
-        fx_places: load.fx_places,
+        fx: &fx_loads(now),
         scripts: &scripts,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
@@ -3290,6 +3283,25 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
             .map(|(&(_, draws), &rate)| (draws, rate))
             .collect(),
     })
+}
+
+/// Each FX that runs in the frame of `now`, with its load.
+fn fx_loads(now: &Picture) -> Vec<FxLoad> {
+    let name = |item: FxItem| {
+        let of = |stack| now.cues.iter().find(|saved| Some(saved.stack) == stack);
+        let stack = of(item.stack).map_or("Song", |saved| saved.name.as_str());
+        format!("{stack}, cue {}, FX {}", item.cue + 1, item.at + 1)
+    };
+    let load = |fx: &engine::FxShown| FxLoad {
+        name: name(fx.item),
+        work: fx.work.summary(),
+        picture: (fx.picture.as_ref().zip(fx.script.as_ref())).map(|(picture, script)| PictureLoad {
+            took: script.took.summary(),
+            age: script.age.summary(),
+            missed: picture.missed,
+        }),
+    };
+    now.snapshot.fx().iter().map(load).collect()
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the

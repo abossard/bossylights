@@ -29,7 +29,7 @@
 //!
 //! In real time the engine lists the audio inputs of the system, and opens the one that the
 //! operator selects (`beat_input::listen`). In virtual time no code opens a device.
-//! With `--midi` the engine opens the MIDI controller that it knows (`midi::Ports`). Without it,
+//! With `--midi` the engine opens the MIDI controllers of the show (`midi::Ports`). Without it,
 //! no code opens a MIDI port. An end-to-end test has a MIDI port of its own. With
 //! `--midi-profiles <folder>` a MIDI profile in the folder, a JSON file as those in
 //! `crates/midi/profiles`, replaces the built-in profile with its name. While the file of

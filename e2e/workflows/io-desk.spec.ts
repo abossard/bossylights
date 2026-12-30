@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { query, send } from "../api";
-import { lowerKey } from "../controller";
+import { lowerKey, padAt, rightKey } from "../controller";
+import type { Network } from "../ddp";
 import { litOf } from "../delta";
 import { actionOf, drag, lineOf, middleOf, openDesk, widgetOf } from "../desk";
 import { type Clock, expect, test } from "../engine";
@@ -104,9 +105,16 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   const heard = page.waitForEvent("websocket", (socket) => socket.url().endsWith("/controller"));
   await openDesk(page, ENGINE, "I/O");
   await heard;
-  const controller = await midi.plug();
+  const controller = await midi.connect();
   const input = widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true });
-  await input.click();
+  const found = widgetOf(page, "Inputs").getByRole("region", { name: "Found", exact: true });
+  await expect(found, "the desk proposes the profile that fits the port").toContainText("APC mini mk2 Control");
+  await expect(input, "nothing uses the controller").toHaveCount(0);
+  await afterEngine(async () => (await query(ENGINE)).controller.devices.map(({ state, profile, input }) => ({ state, profile, input }))).toEqual([{ state: "Found", profile: "APC mini mk2", input: null }]);
+  expect(controller.told(), "the LEDs of a controller that nothing uses").toBe(0);
+  await found.getByRole("button", { name: "Add APC mini mk2", exact: true }).click();
+  await expect(input).toHaveAttribute("aria-selected", "true");
+  await afterEmitted(controller.leds, "led", () => controller.lit()[rightKey(1)]).toBe("on");
   await expectStrip(FULL, "before the press");
 
   controller.press(lowerKey(3));
@@ -149,4 +157,129 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   await widgetOf(page, "Controller").getByRole("option", { name: "Below 3", exact: true }).click();
   await actionOf(page, "Remove mapping").click();
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
+});
+
+/** The DMX values of the strip after the next frames. By hand from the garage show: Blackout takes the light away, and the Color macro stays at its rest. */
+async function stripWith(network: Network, ENGINE: string) {
+  const strip = await network.plug("Strip");
+  expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgb" } }, universes: [1] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  return strip;
+}
+
+test("I/O: 2 controllers of the same kind have their own functions and pages. One that is unplugged stays with its mappings, and works again when it comes back", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await stripWith(network, ENGINE);
+  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
+  await openDesk(page, ENGINE, "I/O");
+  const [left, right] = [await midi.connect("APC mini mk2", 11), await midi.connect("APC mini mk2", 12)];
+  const inputs = widgetOf(page, "Inputs");
+  const input = (name: string) => inputs.getByRole("option", { name, exact: true });
+  await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).first().click();
+  await inputs.getByRole("checkbox", { name: "Select APC mini mk2", exact: true }).last().click();
+  await inputs.getByRole("button", { name: "Add 2 selected", exact: true }).click();
+  await expect(input("APC mini mk2")).toContainText("MIDI controller");
+  await expect(input("APC mini mk2 2")).toContainText("MIDI controller");
+
+  // He gives the left one a name, and Blackout to its first button below the pads.
+  const details = widgetOf(page, "I/O details");
+  await input("APC mini mk2").click();
+  await details.getByRole("textbox", { name: "Name", exact: true }).fill("Left pads");
+  await details.getByRole("textbox", { name: "Name", exact: true }).press("Enter");
+  await expect(input("Left pads")).toHaveAttribute("aria-selected", "true");
+  left.tap(lowerKey(1));
+  await details.getByRole("combobox", { name: /^Function / }).click();
+  await page.getByRole("option", { name: "Blackout", exact: true }).click();
+  await expect(details.getByRole("table", { name: "Your mappings", exact: true })).toContainText("Below 1");
+  await expectStrip(FULL, "before the button");
+  right.tap(lowerKey(1));
+  await expect(input("APC mini mk2 2")).toContainText("Below 1");
+  await expectStrip(FULL, "the same button of the other controller has no function");
+  left.press(lowerKey(1));
+  await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
+  await expectStrip(DARK, "the button of the left controller");
+
+  // The right one keeps Page 1. A press on a page button of the left one turns only the page of the desk.
+  expect(await send(ENGINE, "AddPage")).toBe("Accepted");
+  await input("APC mini mk2 2").click();
+  await details.getByRole("combobox", { name: /^Page / }).click();
+  await page.getByRole("option", { name: /^Always .*1$/ }).click();
+  left.tap(rightKey(2));
+  await afterEmitted(left.leds, "led", () => [left.lit()[rightKey(1)], left.lit()[rightKey(2)]].join(), "the left one shows Page 2").toMatch(/on$/);
+  const pageOf = async () => (await query(ENGINE)).controller.devices.map(({ page }) => page);
+  await afterEngine(pageOf).toEqual([null, 1]);
+
+  // The cable of the left one goes: its record and its mapping stay.
+  await left.unplug();
+  await expect(input("Left pads")).toContainText("Not connected");
+  await afterPicture(ENGINE, ({ state }) => state.blackout, "the button that he held ends with the cable").toBe(false);
+  await expectStrip(FULL, "without the left controller");
+  expect((await query(ENGINE)).mappings.map(({ input, control }) => ({ input, control }))).toEqual([{ input: 1, control: "Below 1" }]);
+  const again = await midi.connect("APC mini mk2", 11);
+  await expect(input("Left pads")).toContainText("Right 2");
+  again.tap(lowerKey(1));
+  await afterPicture(ENGINE, ({ state }) => state.blackout).toBe(true);
+  await expectStrip(DARK, "the left controller works again");
+  expect(right.lit()[padAt(1, 1)]).toBeUndefined();
+});
+
+test("I/O: a controller that no profile fits works with Generic MIDI, and the operator selects another profile and loads a profile file", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await stripWith(network, ENGINE);
+  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
+  await openDesk(page, ENGINE, "I/O");
+  const box = await midi.connect("Foo Box");
+  const inputs = widgetOf(page, "Inputs");
+  await expect(inputs.getByRole("region", { name: "Found", exact: true })).toContainText("No profile fits");
+  await inputs.getByRole("button", { name: "Add Foo Box", exact: true }).click();
+  const input = inputs.getByRole("option", { name: "Foo Box", exact: true });
+  await expect(input).toContainText("MIDI controller");
+
+  // Note 36 on channel 2 gets Blackout, and the same note on channel 1 does nothing.
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  const details = widgetOf(page, "I/O details");
+  await expect(details.getByRole("heading", { name: "Note 36, channel 2", exact: true })).toBeVisible();
+  await details.getByRole("combobox", { name: /^Function / }).click();
+  await page.getByRole("option", { name: "Blackout", exact: true }).click();
+  const blackout = async (on: boolean) => afterPicture(ENGINE, ({ state }) => state.blackout).toBe(on);
+  await expect(details.getByRole("table", { name: "Your mappings", exact: true })).toContainText("Note 36, channel 2");
+  box.send(0x90, 36, 127, 0x80, 36, 0);
+  await expect(input).toContainText("Note 36, value 127, 0");
+  await expectStrip(FULL, "the note on the other channel");
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  await blackout(true);
+  await expectStrip(DARK, "the note with Blackout");
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  await blackout(false);
+
+  // A file with an error changes nothing. A correct one has a button for this message, and the mapping goes to it.
+  const profile = details.getByRole("button", { name: /^Profile: / });
+  const load = async (text: string) => { await profile.click(); await details.getByLabel("Profile file", { exact: true }).setInputFiles({ name: "foo.json", mimeType: "application/json", buffer: Buffer.from(text) }); };
+  await load('{ "name": "Foo Box",\n  "controls": 7 }');
+  await expect(page.getByRole("status").filter({ hasText: "line 2 has an error" })).toBeVisible();
+  await expect(profile).toHaveText("Generic MIDI");
+  /** The engine opens the port again for another profile. */
+  const opens = () => new Promise<void>((done) => box.leds.once("opened", () => done()));
+  let opened = opens();
+  await load(JSON.stringify({ name: "Foo Box", controls: [{ name: "Big button", kind: "Key", address: { Note: 36 }, channel: 2 }] }));
+  await expect(profile).toHaveText("Foo Box");
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ control }) => control)).toEqual(["Big button"]);
+  await opened;
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  await blackout(true);
+  await expectStrip(DARK, "the button of the loaded profile");
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  await blackout(false);
+
+  // The profile of a known model has no control for this message: the mapping goes, and Undo brings it back.
+  await profile.click();
+  await details.getByRole("searchbox", { name: "Search a maker or a model", exact: true }).fill("korg nanopad2");
+  await details.getByRole("option", { name: "KORG NanoPAD2", exact: true }).click();
+  await expect(profile).toHaveText("NanoPAD2");
+  await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
+  await expect(page.getByRole("status").filter({ hasText: "Kept 0 of 1 mappings" })).toBeVisible();
+  opened = opens();
+  expect(await send(ENGINE, "Undo")).toBe("Accepted");
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ control }) => control)).toEqual(["Big button"]);
+  await opened;
+  box.send(0x91, 36, 127, 0x81, 36, 0);
+  await blackout(true);
 });

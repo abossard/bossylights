@@ -1420,23 +1420,6 @@ playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs
  */
 playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
- * The last FX at each of the places of the FX that run at the same time: the work of each frame
- * of the engine since this FX or its script started (FX-ITEM).
- */
-fx: Array<{ count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null>, 
-/**
- * The places that the FX have now, and the FX that wait for one.
- */
-fx_places: { 
-/**
- * The places that are in use, of [`FxPlaces::MOST`].
- */
-used: number, 
-/**
- * The FX that wait for a place.
- */
-waiting: number, }, 
-/**
  * The time of each audio hash that the engine made. An answer from the cache adds none.
  */
 audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
@@ -2648,23 +2631,6 @@ playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs
  */
 playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
- * The last FX at each of the places of the FX that run at the same time: the work of each frame
- * of the engine since this FX or its script started (FX-ITEM).
- */
-fx: Array<{ count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null>, 
-/**
- * The places that the FX have now, and the FX that wait for one.
- */
-fx_places: { 
-/**
- * The places that are in use, of [`FxPlaces::MOST`].
- */
-used: number, 
-/**
- * The FX that wait for a place.
- */
-waiting: number, }, 
-/**
  * The time of each audio hash that the engine made. An answer from the cache adds none.
  */
 audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
@@ -2805,15 +2771,35 @@ row: number, why: "NotInShow" | "NoPart", }>, } } | { "Load": { outputs: Array<{
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
-last_press: { secs: number, nanos: number } | null, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, fx: Array<{ count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null>, fx_places: { 
+last_press: { secs: number, nanos: number } | null, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, playhead_error: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
- * The places that are in use, of [`FxPlaces::MOST`].
+ * Each FX that runs, with its work and the pictures of its script.
  */
-used: number, 
+fx: Array<{ 
 /**
- * The FX that wait for a place.
+ * The name of its cue stack, its cue and its place in the cue.
  */
-waiting: number, }, 
+name: string, 
+/**
+ * The work of each frame of the engine since it started, with the pictures that came for it.
+ */
+work: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * `None` for an FX with no script.
+ */
+picture?: { 
+/**
+ * How long each picture took.
+ */
+took: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * How old the picture was in each frame of the light that showed it.
+ */
+age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The frames that the script did not draw, because it was too slow.
+ */
+missed: number, }, }>, 
 /**
  * The script of each FX that runs, and each script that does not answer a preview.
  */
@@ -2849,7 +2835,7 @@ controllers: Array<{ name: string,
 /**
  * The time from its message to the command. `None` before its first command.
  */
-latency: Summary | null, }>, 
+latency: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, }>, 
 /**
  * The work of the midi thread on each read of bytes of a controller.
  */
@@ -3446,12 +3432,7 @@ level: number,
  * picture has them: the tick sets them from the plan of the play when it publishes the
  * state ([`Plays::with_rows`]).
  */
-rows: Array<{ stack: number, cue: number, next: number | null }>, 
-/**
- * No place is free for the FX of the cue that shows, so the cue gives its values without them. For
- * the show of a song, of one of its parts. Only a picture says it, as `rows`.
- */
-no_place: boolean, };
+rows: Array<{ stack: number, cue: number, next: number | null }>, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
 

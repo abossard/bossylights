@@ -16,7 +16,12 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
         .collect();
     rows().find_map(|(id, kind, fields)| {
         let stack = match kind {
-            Kind::Stack | Kind::Fixture | Kind::Group => None,
+            Kind::Stack
+            | Kind::Fixture
+            | Kind::Group
+            | Kind::Input
+            | Kind::Page
+            | Kind::Cell => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
                 Some(NamedStack { id, name })
@@ -54,12 +59,15 @@ fn name(fields: &Fields) -> Text {
 /// The first field that a record does not take when all its other fields are correct.
 fn wrong_field(kind: Kind, fields: &Fields) -> Option<&str> {
     let correct = match kind {
-        Kind::Stack => Fields::new(),
-        // the only field that a record must have
+        Kind::Stack | Kind::Input | Kind::Page => Fields::new(),
+        // the only fields that a record must have
         Kind::Cue => Fields::from_iter([("stack".into(), 1.into())]),
+        Kind::Cell => {
+            let cell = Value::from_iter([1, 1]);
+            Fields::from_iter([("page".into(), 1.into()), ("cell".into(), cell)])
+        }
         // the show has no record of it yet
         Kind::Fixture | Kind::Group => return None,
-        // the show has no record of it yet
     };
     let is_wrong = |(field, value): &(&String, &Value)| {
         let mut record = correct.clone();

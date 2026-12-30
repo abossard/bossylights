@@ -9,7 +9,7 @@ import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, re
 import { basename, delimiter, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
+import { addController, closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openMidi, type Midi } from "./controller";
 import { openNetwork, type Network } from "./ddp";
@@ -42,7 +42,7 @@ export type Clock = {
    * after them comes from a press or a close during the span, after the reply of the engine: the next advance gives it its engine time.
    * The browser clock runs by the span in one step, after the engine frames of the full span: a test that needs a timer of the UI
    * to fire before an engine frame inside the span splits the advance at the time of the timer.
-   * With `gone`, the advance goes on without the frames of that device, which the test unplugged: its name as the error of an advance gives it, for example "DMX USB Pro 1, not plugged".
+   * With `gone`, the advance goes on without the frames of that device, which the test unplugged: its name as the error of an advance gives it, for example "DMX USB Pro EN000001, not plugged".
    * With the real-time clock it waits `ms` milliseconds.
    */
   advance: (ms: number, gone?: string) => Promise<void>;
@@ -419,6 +419,7 @@ export const test = base.extend<
     const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, fixtures: library, midi: midi.folder, midiProfiles, songData, engineRules, controls: ownControls, sessionLogs, environment, ownFxScripts, doctor, doctorChecks, build, largestFile });
     let running = await launch();
     const { address } = running;
+    midi.adds((port, id) => addController(address, port, id));
     await use({
       address,
       pid: () => running.pid,

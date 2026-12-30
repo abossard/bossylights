@@ -93,6 +93,10 @@ export interface Engine {
   onThings: (hear: (things: ShowThings) => void) => void;
   /** Changes cue stacks and cues by their ids: all edits or none. Changes with one `step` are one change for Undo. */
   change: (edits: ShowEdits, step?: number) => Promise<Reply | undefined>;
+  /** The MIDI profiles that the operator can select. */
+  profiles: () => Promise<Reply | undefined>;
+  /** The controls of the MIDI controller with this id in the show. */
+  profileControls: (input: number) => Promise<Reply | undefined>;
   holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second in 2D or in 3D, for the load. With the rate `null` it does not show in this way. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
@@ -122,12 +126,12 @@ export interface Engine {
   sound: (hash: string) => string | undefined;
   /** The waveform of the song with this audio hash. `undefined` when the song has none. */
   waveform: (hash: string) => Promise<Waveform | undefined>;
+  /** The light of the song with this audio hash at `count` times from `from` to `to`, each in ms. */
+  songLight: (hash: string, from: number, to: number, count: number) => Promise<SongLight[] | undefined>;
   /** What each source says about the song with this audio hash. `undefined` when the desk has no data of it. */
   detail: (hash: string) => Promise<SongDetail | undefined>;
   /** The take with this number of the song with this audio hash, for Compare. `undefined` when the song has no such take. */
   take: (hash: string, number: number) => Promise<OtherTake | undefined>;
-  /** The light of the song with this audio hash at `count` times from `from` to `to`, each in ms. */
-  songLight: (hash: string, from: number, to: number, count: number) => Promise<SongLight[] | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -145,6 +149,8 @@ export interface Engine {
   /** Writes the own file of the rules of the view Engine, or removes it with `null`. */
   writeRules: (text: string | null) => Promise<Reply | undefined>;
   /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
+  /** Searches the network now. `searching` of the picture is true until the search ends. */
+  searchNetwork: () => Promise<Reply | undefined>;
   logSession: (setting: LogSetting) => Promise<Reply | undefined>;
   /** What the hand did in Doctor (DOCTOR). */
   doctor: (act: DoctorAct) => Promise<Reply | undefined>;
@@ -181,7 +187,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   /** The address of the file of the song with this audio hash. */
   const sound = (hash: string) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined);
   /** The JSON of `part` of a song, or `undefined` when the engine has none. */
-  const ofSong = async <T>(hash: string, part: "waveform" | "detail" | `take/${number}`) => {
+  const ofSong = async <T>(hash: string, part: "waveform" | "detail" | `take/${number}` | `light/${number}/${number}/${number}`) => {
     const at = sound(hash);
     const answer = at === undefined ? undefined : await fetch(`${at}/${part}`);
     return answer?.ok ? ((await answer.json()) as T) : undefined;
@@ -226,12 +232,11 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     for (const answer of pending.splice(0)) answer(undefined);
   };
 
-  /** An engine that works sends pictures all the time. After a look with no message, the page asks, because an engine whose clock stands still only answers. */
+  /** An engine that works sends pictures all the time. After a look with no message, the page asks whether it works: the engine answers this at once, also when an earlier answer takes long. A connection that does not open counts as silent too. */
   const looks = setInterval(() => {
-    if (!ready()) silent = 0;
-    else if (++silent === ASK_AT) {
+    if (++silent === ASK_AT) {
       askedAt = drawTime();
-      void answered("Load");
+      request("Alive");
     } else if (silent >= SILENT_AT && drawTime() - askedAt > LOOK_MS) send("silent");
   }, LOOK_MS);
 
@@ -252,6 +257,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     if (open === undefined) return;
     switch (effect) {
       case "open": {
+        silent = 0;
         const current = open({
           opened: () => {
             opened = true;
@@ -278,6 +284,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
             if (port !== current) return;
             silent = 0;
             const reply = decode(text);
+            if (reply === "Alive") return; // It answers no other request.
             if (reply === undefined) send("garbled");
             else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
               // Together, so that a view that asks at each new picture can also ask at the first one.
@@ -375,6 +382,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
     picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
+    searchNetwork: () => answered("SearchNetwork"),
     logSession: (SessionLog) => answered({ SessionLog }),
     doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
@@ -420,6 +428,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       createEffect(() => { if (ready()) request("Things"); });
     },
     change: (edits, step) => answered({ Change: { edits, show_id, step } }),
+    profiles: () => answered("Profiles"),
+    profileControls: (input) => answered({ ProfileControls: { input } }),
     holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
@@ -434,6 +444,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     recordLive: (on) => answered({ RecordLive: { on } }),
     sound,
     waveform: (hash) => ofSong<Waveform>(hash, "waveform"),
+    songLight: (hash, from, to, count) => ofSong<SongLight[]>(hash, `light/${from}/${to}/${count}`),
     detail: (hash) => ofSong<SongDetail>(hash, "detail"),
     take: (hash, number) => ofSong<OtherTake>(hash, `take/${number}`),
     playAgain: () => answered({ PlayAgain: { show_id } }),
@@ -443,7 +454,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => { clearInterval(looks); send("close"); },
-    songLight: (hash, from, to, count) => ofSong<SongLight[]>(hash, `light/${from}/${to}/${count}`),
   });
   return { ...controls(), forShow: controls };
 }

@@ -65,7 +65,7 @@ const show = (address) => {
     send({ SetButtonStart: { stack: 5, start: "Beat" } }), send({ SetSoloGroup: { stack: 5, group: "Solo" } }), send({ SetSoloGroup: { stack: 6, group: "Solo" } }), send({ SetSoloGroup: { stack: 1, group: "Solo" } }),
     send({ SetButtonPress: { stack: 6, press: "Flash" } }), send({ SetPriorityLevel: { stack: 6, priority: "Low" } }), send({ SetPriorityLevel: { stack: 3, priority: "High" } }),
     send({ SetHeldPress: { stack: 1, held: "FadeTimes" } }),
-    send({ MapControl: { profile: "APC mini mk2", control: "Below 1", shift: false, action: "Blackout", press: "Hybrid", colour: null, ready: null, running: null } }),
+    send({ MapControl: { input: 1, control: "Below 1", shift: false, action: "Blackout", press: "Hybrid", colour: null, ready: null, running: null } }),
     ms(300),
   ];
 };

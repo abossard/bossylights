@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
-use wire::{EngineView, LogChoice, LogSetting};
+use wire::{DeviceState, EngineView, LogChoice, LogSetting};
 
 /// How often the thread takes the records of the tick while no message comes. The ring has room
 /// for 26 s.
@@ -249,8 +249,10 @@ type Input = fn(&Picture, Condition) -> Option<(Condition, &'static [PartKind])>
 
 const INPUTS: [(PartKind, Input); 3] = [
     (PartKind::Controller, |picture, before| {
-        let connected = picture.finds.place.shown().name.is_some();
-        let used = connected || before != Condition::Absent || !picture.mappings.is_empty();
+        let used = picture.things.inputs().next().is_some();
+        let controllers = || picture.finds.place.controllers();
+        let connected = controllers().next().is_some()
+            && controllers().all(|each| each.state != DeviceState::Lost);
         let state = connected_or_lost(connected, before);
         used.then_some((state, &[PartKind::Press]))
     }),

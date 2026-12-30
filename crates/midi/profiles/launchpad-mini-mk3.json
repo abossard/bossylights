@@ -1,5 +1,6 @@
 {
   "name": "Launchpad Mini MK3",
+  "maker": "Novation",
   "source": "Novation, Launchpad Mini [MK3] Programmer's reference manual, pages 6, 7, 10 and 14",
   "port": "LPMiniMK3 MIDI",
   "open": "f0002029020d0e01f7",

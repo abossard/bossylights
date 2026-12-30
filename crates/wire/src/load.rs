@@ -1,9 +1,10 @@
 //! What the engine reports about the work of its running parts, and the audio hash that
 //! `AudioHash` answers.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
-use engine_core::{Draws, FxFault, FxLoad, FxPlaces, OutputNumber, Text, health::OutputWait};
+use engine_core::{Draws, FxFault, OutputNumber, Text, health::OutputWait};
 use measure::Summary;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -37,13 +38,6 @@ pub struct Load {
     /// too. These are times of the song, and not the work of a part.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub playhead_error: Option<Summary>,
-    /// The last FX at each of the places of the FX that run at the same time: the work of each frame
-    /// of the engine since this FX or its script started (FX-ITEM).
-    #[cfg_attr(feature = "ts", ts(as = "alloc::vec::Vec<Option<Summary>>", inline))]
-    pub fx: [Option<Summary>; FxPlaces::MOST],
-    /// The places that the FX have now, and the FX that wait for one.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub fx_places: FxLoad,
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,
@@ -64,6 +58,36 @@ pub struct UndoLoad {
     pub steps: usize,
     /// Their memory in bytes. The things that the show has too do not count.
     pub bytes: usize,
+}
+
+/// An FX that runs.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxLoad {
+    /// The name of its cue stack, its cue and its place in the cue.
+    pub name: String,
+    /// The work of each frame of the engine since it started, with the pictures that came for it.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub work: Option<Summary>,
+    /// `None` for an FX with no script.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(inline, optional))]
+    pub picture: Option<PictureLoad>,
+}
+
+/// The pictures of a script since its FX started.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PictureLoad {
+    /// How long each picture took.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub took: Option<Summary>,
+    /// How old the picture was in each frame of the light that showed it.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub age: Option<Summary>,
+    /// The frames that the script did not draw, because it was too slow.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub missed: u64,
 }
 
 /// The load of the link to VirtualDJ (VDJ-LINK-LATENCY, A 186). A `Summary` is `None` until

@@ -1,9 +1,9 @@
 // The state of the layout I/O: what is selected there, and the line that waits for its other end. Its widgets and its actions read it.
-import { createComputed, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import type { Engine } from "../engine";
 import type { Color, MappingAction } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
-import { createIoNow, type InputId } from "./today-io";
+import { createIoNow, type ControllerNow, type InputId } from "./today-io";
 
 /** What is selected in I/O: 1 kind of thing at a time. `new`: the operator types the address of a new network output. */
 export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: InputId } | { is: "output"; key: string } | { is: "universes"; list: Selection };
@@ -27,15 +27,37 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
 
   const universes = createMemo(() => { const at = chosen(); return at.is === "universes" ? at.list.ids : []; });
   const output = createMemo(() => { const at = chosen(); return at.is === "output" ? now.outputs().find(({ key }) => key === at.key) : undefined; });
-  const input = createMemo(() => { const at = chosen(); return at.is === "input" ? now.inputs().find(({ id }) => id === at.id) : undefined; });
+  const input = createMemo(() => { const at = chosen(); return at.is === "input" ? now.inputs().find(({ id, controller }) => id === at.id && controller === (id === "controller" ? now.controller()?.input : undefined)) : undefined; });
   const stop = () => { setWire("none"); setAim(undefined); };
   const choose = (next: Chosen) => { stop(); setChosen(next); };
   // An output or an input that goes is no longer selected.
   createComputed(() => { const at = chosen(); if ((at.is === "output" && !output()) || (at.is === "input" && !input())) choose({ is: "nothing" }); });
   // The control that he touched last is the selected one.
-  createComputed(() => { const [last] = now.heard.rows(); if (last?.control !== undefined) setControl(last.control); });
+  createComputed(() => { const last = now.lastHeard(); if (last?.control !== undefined) { now.showController(last.controller); setControl(last.control); } });
 
   const hear = (answer: Promise<string | undefined>) => answer.then((why) => { if (why !== undefined) desk.say(why); return why; }, (error: unknown) => { desk.failed(error); return undefined; });
+
+  /** What the line of actions offers while it says `say`: to add the controllers that he plugged in now. */
+  const [offer, setOffer] = createSignal<{ say: string; run: () => void }>();
+  const addControllers = async (found: readonly ControllerNow[]) => {
+    const names = found.map(({ name }) => name).join(", ");
+    const why = await hear(now.addControllers(found));
+    if (why !== undefined) return;
+    choose({ is: "input", id: "controller" });
+    desk.say(`In use: ${names}`);
+  };
+  const keyOf = ({ port }: ControllerNow) => `${port?.name}#${port?.id}`;
+  /** The ports that were there before. None while the engine is not connected: the first list is no news. */
+  let before: ReadonlySet<string> | undefined;
+  createEffect(() => {
+    const there = now.devices().filter(({ state }) => state !== "Lost");
+    const come = before ? there.filter((each) => each.state === "Found" && !before!.has(keyOf(each))) : [];
+    before = engine.ready() && engine.picture() ? new Set(there.map(keyOf)) : undefined;
+    if (come.length === 0) return;
+    const say = `${come.map(({ name }) => name).join(", ")} found`;
+    setOffer({ say, run: () => void addControllers(come) });
+    desk.say(say);
+  });
 
   /** The line gets its end at an output or at a universe. */
   const connect = (to: string | number) => {
@@ -60,6 +82,11 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
       const at = chosen();
       choose({ is: "universes", list: pressed(at.is === "universes" ? at.list : NOTHING, universe, how, Array.from({ length: count }, (_, each) => each + 1)) });
     },
+    offer, addControllers,
+    chooseController: (id: number) => { now.showController(id); choose({ is: "input", id: "controller" }); },
+    setController: (to: { name?: string; port?: ControllerNow["port"]; page?: number | null }) => void hear(now.setController(to)),
+    setProfile: (profile: string, own: string | null = null) => { setControl(undefined); return hear(now.setProfile(profile, own)); },
+    removeController: () => void hear(now.removeController()),
     chooseControl: (name: string) => { choose({ is: "input", id: "controller" }); setControl(name); },
     /** A thing gets the frame: it is selected, or while the line waits it is the end that Enter takes. */
     reach: (to: string | number, count: number) => {

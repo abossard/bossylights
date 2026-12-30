@@ -1,5 +1,6 @@
 {
   "name": "APC mini mk2",
+  "maker": "Akai",
   "port": "APC mini mk2 Control",
   "press": "Hybrid",
   "blackout_on": "Blink",

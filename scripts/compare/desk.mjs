@@ -51,7 +51,6 @@ export const until = async (what, holds) => {
 export async function desk(program, show, songData) {
   const [device, midi] = [await strip(), openMidi()];
   let controller;
-  void midi.plug().then((plugged) => { controller = plugged; });
   const adapters = mkdtempSync(join(tmpdir(), "adapters-"));
   const file = join(adapters, "..", `${adapters.split("/").at(-1)}.bossylights`);
   writeFileSync(file, show(device.address));
@@ -67,6 +66,13 @@ export async function desk(program, show, songData) {
   });
   const windows = [await windowAt(address), await windowAt(address)];
   const picture = async () => (await windows[0].ask("Query")).Picture;
+  midi.adds(async (name, id) => {
+    const found = async () => (await picture()).controller.devices.find(({ port }) => port?.name === name && port.id === id);
+    await until("the port of the controller", async () => (await found()) !== undefined);
+    const { port, profile, state } = await found();
+    if (state === "Found") await windows[0].ask({ Change: { edits: [{ Put: { new: 1, is: { Input: { port, profile } } } }] } });
+  });
+  void midi.plug().then((plugged) => { controller = plugged; });
   await until("the library and the controller", async () => (await picture()).library !== "Reading" && controller !== undefined);
 
   const times = [];

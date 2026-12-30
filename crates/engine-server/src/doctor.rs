@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
-use wire::{
+use wire::{DeviceState,
     Doctor as Shown, DoctorAct, DoctorAnswer, DoctorCheck, DoctorForm, DoctorFound, DoctorGroup,
     DoctorLater, DoctorLeft, DoctorLimit, DoctorNow, DoctorPart, DoctorPermit, DoctorQuestion,
     DoctorResult, DoctorRule, DoctorStep, DoctorStuck, DoctorTonight,
@@ -1303,9 +1303,10 @@ fn part_name(part: Part, picture: &Picture) -> String {
         return output.name();
     }
     if part.kind == PartKind::Controller {
-        let mapped = || Some(picture.mappings.first()?.profile.as_str().to_owned());
-        let name = picture.finds.place.shown().name.map(ToOwned::to_owned);
-        return name.or_else(mapped).unwrap_or("MIDI controller".to_owned());
+        let mut used = picture.finds.place.controllers();
+        let lost = picture.finds.place.controllers().find(|each| each.state == DeviceState::Lost);
+        let name = lost.or_else(|| used.next()).map(|each| each.name.clone());
+        return name.unwrap_or("MIDI controller".to_owned());
     }
     if part.kind == PartKind::VirtualDj {
         return "VirtualDJ".to_owned();

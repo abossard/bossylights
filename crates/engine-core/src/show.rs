@@ -74,6 +74,11 @@ pub enum ThingKind {
     Cue,
     Fixture,
     Group,
+    /// A MIDI controller.
+    Input,
+    Page,
+    /// A place on a page with a button, a fader or a control.
+    Cell,
 }
 
 /// A cue stack as the operator finds it.
