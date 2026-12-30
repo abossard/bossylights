@@ -21,7 +21,7 @@ use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
     ControlSet, HoldName, Light, LightNumber, LightRun, Lights, Member, PaletteKind, PatchCommand,
-    Property, Real, Target, Value,
+    Property, Real, Rgb, Target, Value,
 };
 use rig::{PaletteNumbers, Patch, PatchEffect};
 
@@ -104,6 +104,9 @@ impl Take {
                             own: (at, fade),
                         };
                         holds.set(property, &lights, &step, &layer);
+                        if step.light.colour.is_some_and(|colour| colour != Rgb::BLACK) {
+                            holds.light_again(&dimmers_of(&lights, patch), &step, &layer);
+                        }
                     }
                 }
                 Event::Release { target, property } => {
@@ -250,6 +253,21 @@ fn lights_of(target: &Target, patch: &Patch) -> Runs {
     joined(runs.iter().map(range_of).collect())
 }
 
+/// The lights whose intensity dims the colour of `lights`.
+fn dimmers_of(lights: &[Range<u32>], patch: &Patch) -> Runs {
+    let runs = patch.partners(&runs_in(lights), Property::Colour, Property::Intensity);
+    joined(runs.iter().flatten().map(range_of).collect())
+}
+
+fn runs_in(lights: &[Range<u32>]) -> Vec<LightRun> {
+    (lights.iter())
+        .filter_map(|run| {
+            let first = LightNumber::new(run.start, Lights::MOST)?;
+            LightRun::new(first, run.end.checked_sub(run.start)?, Lights::MOST)
+        })
+        .collect()
+}
+
 fn range_of(run: &LightRun) -> Range<u32> {
     let first = run.first().index();
     first..first.saturating_add(run.count())
@@ -305,6 +323,9 @@ struct Holds {
     parts: ControlSet,
     open: Vec<Hold>,
     closed: Vec<Hold>,
+    /// The intensities that a Release of a higher layer ended, each with its layer, its lights and its
+    /// last value.
+    dark: Vec<(PassLayer, Runs, Light)>,
     /// The layers up to this time came down.
     down: Duration,
 }
@@ -350,13 +371,58 @@ impl Holds {
         let layer = &layer.at(step.at);
         match property {
             Property::Colour => self.set_colour(lights, step, layer),
-            Property::Intensity | Property::Position | Property::Gobo(_) | Property::Control(_) => {
+            Property::Intensity => self.put_intensity(lights, (step, layer)),
+            Property::Position | Property::Gobo(_) | Property::Control(_) => {
                 self.put(property, lights, (step, layer), None);
             }
         }
         if is_in(self.parts, property) {
             self.join(property, lights, (step.at, layer), &step.light);
         }
+    }
+
+    /// The new colour of `step` on lights that `dimmers` dim also gives its layer the intensity again
+    /// that the hand let go, as a press on a dark fixture does. The other intensities get the value
+    /// that they have, because the engine turns a hold that the hand let go on again at its next value.
+    fn light_again(&mut self, dimmers: &[Range<u32>], step: &Step, layer: &PassLayer) {
+        let layer = &layer.at(step.at);
+        let is_of = |hold: &Hold| hold.is_of(Property::Intensity, (step.at, layer));
+        let held = (self.open.iter()).filter(|hold| is_of(hold));
+        let lit = held.filter_map(|hold| {
+            let last = hold.steps.last()?;
+            // a new value in a Fade would start the Fade again
+            let stays = last.at + ms(last.fade) <= step.at;
+            stays.then(|| (cut(&hold.lights, dimmers)[0].clone(), last.light))
+        });
+        let dark = (self.dark.iter())
+            .filter(|(of, ..)| of.at(step.at) == *layer)
+            .map(|(_, lights, light)| (cut(lights, dimmers)[0].clone(), *light));
+        let again: Vec<(Runs, Light)> = (lit.chain(dark))
+            .filter(|(lights, light)| !lights.is_empty() && light.intensity > Some(0))
+            .collect();
+        for (lights, light) in again {
+            let own = Step {
+                light,
+                palettes: PaletteNumbers::default(),
+                ..step.clone()
+            };
+            self.put_intensity(&lights, (&own, layer));
+        }
+    }
+
+    /// `lights` take the intensity of `step`, so the one that the hand let go does not come back.
+    fn put_intensity(&mut self, lights: &[Range<u32>], (step, layer): (&Step, &PassLayer)) {
+        self.forget_dark(lights, (step.at, layer));
+        self.put(Property::Intensity, lights, (step, layer), None);
+    }
+
+    fn forget_dark(&mut self, lights: &[Range<u32>], (at, layer): (Duration, &PassLayer)) {
+        for (of, dark, _) in &mut self.dark {
+            if of.at(at) == *layer {
+                *dark = cut(dark, lights)[1].clone();
+            }
+        }
+        self.dark.retain(|(_, lights, _)| !lights.is_empty());
     }
 
     /// The colour of `step`, and each part of it that a palette gives. The other parts end.
@@ -502,6 +568,16 @@ impl Holds {
             for (layer, lights) in goes {
                 self.join(part, &lights, (at, &layer), &Light::DARK);
             }
+        }
+        if property.is_none_or(|property| property == Property::Intensity) {
+            self.forget_dark(lights, (at, &layer));
+            let ends = (self.open.iter())
+                .filter(|hold| hold.name.property == Property::Intensity && below(hold));
+            let dark = ends.filter_map(|hold| {
+                let light = hold.steps.last()?.light;
+                Some((hold.layer.clone(), hold.lights.clone(), light))
+            });
+            self.dark.extend(dark);
         }
         self.close(at, below);
     }
@@ -689,12 +765,7 @@ impl Hold {
     }
 
     fn plan_of(&self, steps: impl Iterator<Item = Step>, patch: &Patch) -> Option<Plan> {
-        let runs: Vec<LightRun> = (self.lights.iter())
-            .filter_map(|run| {
-                let first = LightNumber::new(run.start, Lights::MOST)?;
-                LightRun::new(first, run.end.checked_sub(run.start)?, Lights::MOST)
-            })
-            .collect();
+        let runs = runs_in(&self.lights);
         let cues = steps.map(|step| {
             let held: Vec<_> = (runs.iter())
                 .map(|run| (*run, step.light, step.palettes))
