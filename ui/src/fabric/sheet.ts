@@ -73,15 +73,15 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
     ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, naming: cell("Name") === "" ? "Number" : "Keep", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
   if (isText(cell("Type"), PANEL)) {
     const panel: Panel | undefined = panelIn(cell("Mode"));
-    return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "The mode of a pixel panel must have the form 80 x 4 RGBW" };
+    return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "Type the mode of a pixel panel as 80 x 4 RGBW" };
   }
   if (name === "") return { why: "There is no type in this row" };
   const other = uses.get(name);
   const type = other ?? types.find(({ maker, model }) => (cell("Manufacturer") === "" || isText(maker, cell("Manufacturer"))) && [model, `${maker} ${model}`].some((each) => isText(each, cell("Type"))));
-  if (!type) return { why: `The library has no ${name}`, type: name };
+  if (!type) return { why: `The fixture library does not have this type: ${name}`, type: name };
   const [mode, channels] = [cell("Mode"), Number(cell("Channels"))];
   const found = type.modes.find((each) => isText(each.name, mode)) ?? type.modes.find((each) => each.channels === channels) ?? (other || (mode === "" && !channels) ? type.modes[type.mode] : undefined);
-  if (!found) return { why: `${type.model} has no mode ${mode || `with ${channels} channels`}` };
+  if (!found) return { why: `${type.model} does not have ${mode ? `the mode "${mode}"` : `a mode with ${channels} channels`}` };
   return made({ maker: type.maker, model: type.model, mode: found.name }, found.channels, type.model);
 }
 

@@ -27,9 +27,9 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
         <div role="group" aria-label="Recent shows"><h3>Recent shows</h3><Rows each={recent()} /></div>
       </Show>
       <Show when={copies().length > 0 || file.copyFailed()}>
-        <div role="group" aria-label="Copies" class="f-copies">
-          <h3>Copies</h3>
-          <p>{file.copyFailed() ? "Could not write a copy of the show. The show file is not affected." : `A copy opens as a new show. ${file.name()} stays as it is.`}</p>
+        <div role="group" aria-label="Backups" class="f-copies">
+          <h3>Backups</h3>
+          <p>{file.copyFailed() ? "Could not write a backup of the show. The show file is not affected." : `A backup opens as a new show. ${file.name()} stays as it is.`}</p>
           <Rows each={copies()} />
         </div>
       </Show>

@@ -37,11 +37,11 @@ const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 export function goesOf(plays: readonly string[], holds: boolean): string[] {
   const who = plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays);
   return [
-    ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "plays. It stops" : "play. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
+    ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "is running. It stops" : "are running. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
     ...(holds ? ["You set values that you did not record. You lose them when another show opens."] : []),
   ];
 }
-export const oldFileWords = (name: string) => `The old file stays beside the new one: ${name}`;
+export const oldFileWords = (name: string) => `The show is saved in the new format. The old file is ${name}`;
 
 export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => void }) {
   const { file } = desk;
@@ -79,7 +79,7 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
           refuse(`The file selector did not open. Try ${word} again.`);
           return null;
         });
-        waits = "The desk still opens or saves a show.";
+        waits = "The desk is still opening or saving a show.";
         if (path !== null) await then(path);
       },
     };
@@ -107,7 +107,7 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
           const isDouble = () => file.recent().some((other) => other !== path && fileOf(other) === fileOf(path));
           return { name: nameOf(path), tip: path, get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; }, does: () => open(path) };
         }),
-        copies: mapArray(file.copies, (time) => selects(copyTime(time), false, `New file for the copy of ${copyTime(time)}`, make((path) => file.openCopy(time, path)))),
+        copies: mapArray(file.copies, (time) => selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path)))),
       } satisfies Record<string, Accessor<readonly Row[]>>;
     },
   };

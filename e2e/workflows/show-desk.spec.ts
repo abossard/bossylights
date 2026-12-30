@@ -25,7 +25,7 @@ const MOVER_BLUE: Lit = { ...MOVER_FULL, "1/8": 72, "1/18": 255 };
 // The layout Show of the new window:
 // - region "Page": a list with an option for each button, with the name of its cue stack and its place in data-cell, which is checked while the cue stack plays, and for each free cell. In a button that is a fader there is a slider with the same name. A cue stack can have several buttons;
 // - region "Library": the list "Cue stacks and controls" with an option for each one;
-// - region "Running": an item for each cue stack that plays, with the slider "Level of NAME" and the button "Stop NAME";
+// - region "Running": an item for each cue stack that plays, with the slider "Intensity of NAME" and the button "Stop NAME";
 // - region "Button settings": the settings of the button that he selected with a right press, and of its cue stack;
 // - region "Preview": the picture "Preview of NAME" of the selected cue stack.
 test("the layout Show: the operator plays, fades and stops cue stacks from the page, has one on 2 buttons that work differently, and adds, renames, moves and removes buttons, pages and cue stacks", async ({ page, engine: ENGINE, network }) => {
@@ -127,7 +127,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await page.keyboard.press("Space");
   await expectOutput(UV_FULL, "Space with Cue stack 2 selected");
   const item = running!.getByRole("listitem", { name: "Cue stack 2", exact: true });
-  const level = item.getByRole("slider", { name: "Level of Cue stack 2", exact: true });
+  const level = item.getByRole("slider", { name: "Intensity of Cue stack 2", exact: true });
   const from = await middleOf(level);
   await drag(page, from, { x: from.x - Math.round((await level.boundingBox())!.width / 2), y: from.y });
   await expect(level).toHaveAttribute("aria-valuenow", "50");
@@ -238,10 +238,10 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await button("Cue stack 1").click({ button: "right" });
   const colourOf = async () => { const its = (await query(ENGINE)).colours?.find(({ stack }) => stack === 1); return its?.set ? its.colour : undefined; };
   const tints = settings!.getByRole("group", { name: "Colour", exact: true });
-  await tints.getByRole("button", { name: "Other", exact: true }).click();
+  await tints.getByRole("button", { name: "Custom", exact: true }).click();
   await tints.getByRole("button", { name: "Lime", exact: true }).click();
   await afterEngine(colourOf, "the colour Lime").toEqual({ red: 32768, green: 65535, blue: 0 });
-  await tints.getByRole("button", { name: "From the cue", exact: true }).click();
+  await tints.getByRole("button", { name: "Same as the cue", exact: true }).click();
   await afterEngine(colourOf, "the colour of the cue").toBeUndefined();
 
   // The note of a cue stack.
@@ -413,7 +413,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(fill).toBeVisible();
   const show = (part: string) => library.getByRole("radiogroup", { name: "Show", exact: true }).getByRole("radio", { name: part, exact: true }).click();
   const pickGroup = async (name: string) => {
-    await library.getByRole("combobox", { name: /^For the group / }).click();
+    await library.getByRole("combobox", { name: /^Group / }).click();
     // A group is also a thing of the Library, below the open list.
     await library.getByRole("option", { name, exact: true }).first().click();
   };

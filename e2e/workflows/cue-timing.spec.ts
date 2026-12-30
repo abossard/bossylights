@@ -696,7 +696,7 @@ const ROW_TARGET_CUES = TARGET_CUES.map((cue, at) => (at === 1 ? { ...cue, fadeI
 const TALL = "3";
 
 /** What the desk shows when the engine refuses a loop of references (A 61). */
-const LOOP = "A loop of cue stacks is not possible.";
+const LOOP = "A cue stack cannot use itself.";
 
 /** The region Execute. */
 const executeOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
@@ -778,7 +778,7 @@ async function pressRemove(page: Page, engine: string, name: string, done: () =>
  * Execute shows the refusal, Remove is not pressed, and the cue stack stays: when it `runs`, it keeps on. The press sends one command (REMOVE-ONE-STEP). It gives that command.
  */
 async function removeRefused(page: Page, engine: string, name: string, by: string, runs: boolean) {
-  const { commands } = await pressRemove(page, engine, name, () => expect(alertOf(page)).toHaveText(`${by} refers to ${name}.`));
+  const { commands } = await pressRemove(page, engine, name, () => expect(alertOf(page)).toHaveText(`A cue of ${by} uses ${name}. Remove that cue first.`));
   expectRemoveCommands(commands, `Remove of ${name}, which ${by} refers to`);
   await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
   await expect(buttonOf(page, name)).toHaveCount(1);
@@ -1087,8 +1087,8 @@ async function runsRows(page: Page, { engine, clock, recording }: Desk, debug: L
 // a cue after the last cue, and this cue refers to that cue stack, with the Fade in 0 s, the Hold 1 s and an empty note. The group of the cue shows the name of that cue stack.
 // (A 60) A cue that refers to a cue stack plays that cue stack, as a step of a QLC+ chaser plays its function. The cue stack starts with Cue 1 at the frame of the start of the cue,
 // and runs from cue to cue on time until the cue ends. In the Fade in of the cue, each fade channel goes in a straight line from its value at the output to the value of the cue stack.
-// (A 61) The engine refuses a loop of references: the desk shows "A loop of cue stacks is not possible.". It refuses Remove of a cue stack that a cue refers to: the desk shows,
-// for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
+// (A 61) The engine refuses a loop of references: the desk shows "A cue stack cannot use itself.". It refuses Remove of a cue stack that a cue refers to: the desk shows,
+// for example, "A cue of Cue stack 4 uses Cue stack 3. Remove that cue first.". The cue stack stays, and when it runs, it keeps on.
 // (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
 // that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
 // REFER-GO-ROWS (owner, 2026-12-14 and 2026-12-17, A 147): a cue that refers to a cue stack with Cue timing waits for Go and Back of its own row. After the show file opens again,

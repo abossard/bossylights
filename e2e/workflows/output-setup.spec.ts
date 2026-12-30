@@ -589,7 +589,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
       await expect(alert).toHaveCount(0);
       await againOf(secondLine, `DDP to ${third.address}`).click();
     };
-    const opensStill = "The desk still opens this output. Try again.";
+    const opensStill = "This output is not ready yet. Try again.";
     const keepsSending = async () => {
       const count = third.frames();
       await again.clock.advance(await framePeriod(again.engine));

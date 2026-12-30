@@ -19,7 +19,7 @@ const onCue = (off: (cue: Cue, cues: Cues) => string | undefined, does: (cue: Cu
   const one = (cues: Cues) => { const [cue, ...more] = cues.picked(); return more.length > 0 ? undefined : cue; };
   return onStack((cues) => { const cue = one(cues); return cue ? off(cue, cues) : ONE; }, (cues) => { const cue = one(cues); if (cue) return does(cue, cues); });
 };
-const move = (by: 1 | -1) => onCue((cue, { beside }) => (beside(cue, by) === undefined ? `It is the ${by < 0 ? "first" : "last"} cue` : undefined), (cue, { beside, order }) => order(cue.id, beside(cue, by) ?? null));
+const move = (by: 1 | -1) => onCue((cue, { beside }) => (beside(cue, by) === undefined ? `This cue is already ${by < 0 ? "first" : "last"}` : undefined), (cue, { beside, order }) => order(cue.id, beside(cue, by) ?? null));
 
 /** The selected cues, for the line of actions. Undefined: none is selected. */
 export const nameOfCues = (desk: Fabric) => {
@@ -35,22 +35,22 @@ const onCell = (way: Recording) => ({ on: "own" as const, off: offRecord, does: 
 const RECORD = [
   { name: "Record", key: "R", ...onCell("add") },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
-  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No cue plays" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
+  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No cue is active" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */
 export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow => ({ line: "values", ...row }));
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
-/** In the layout FX he records the FX that plays on the stage. */
-export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Click On stage first") };
+/** In the layout FX he records the FX that is live. */
+export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Click Play live first") };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
   { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onStack(() => undefined, ({ go }) => go()) },
-  { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ back }) => back()) },
-  { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ stop }) => stop()) },
+  { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ back }) => back()) },
+  { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "This cue stack is not running"), ({ stop }) => stop()) },
   { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];

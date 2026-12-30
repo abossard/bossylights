@@ -517,7 +517,7 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
                 }),
                 lib(PatchCommand::Patch {
                     name: text("A"),
-                    maker: text("Made here"),
+                    maker: text("User fixtures"),
                     model: text("Old wash"),
                     mode: text("Channels"),
                     at: ChannelNumbers {

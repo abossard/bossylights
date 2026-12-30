@@ -572,7 +572,7 @@ test.describe(() => {
   // - the list box "Fixture types" starts with all makers: a button "Proel 7" with `aria-expanded` for each one, in the order of a person (beamZ is after Ayrton). A press shows its types. With a text, all makers with a result are open.
   //   The option "Pixel panel" is the first one, and it is not in a kind. The group "Letters" has a button for each first letter, which brings its first maker into view. The types that he added are also under "Recently used" while the search is empty;
   // - the radio group "Kind": All, Moving head, Wash, Bar, Strobe, Effect, Laser, Haze, Dimmer and Other, from the kinds of `Types`: Color Changer is Wash, Scanner is Moving head, both kinds of LED Bar are Bar, Smoke and Hazer are Haze, Flower and Fan are Effect. A word as "6ch" finds the types with a mode of 6 channels.
-  //   With no result in a kind the list says `No type in Dimmer matches "rush mh6"`, and the button "1 result in All" selects All;
+  //   With no result in a kind the list says `No results for "rush mh6" in Dimmer`, and the button "1 result in All" selects All;
   // - Fixture details of a type, before Add: its name as a heading, "Martin · Moving head", "Click Add to patch at 1/1", the field "Address" ("First address" with a quantity above 1), which selects the place, the modes and the channels of the mode,
   //   and the list "Group for the new fixtures" when the show has a group: No group, and each group. A new fixture is then in this group, in the same step of Undo. "+ New group" with nothing selected makes an empty group;
   // - the actions Change type (Y), Copy (C), Close gaps (G) and Rename (W) between Place, Move and Remove. While a type is selected, only Add, Place and Change type work, and Change type shows the fixtures that it changes;
@@ -655,7 +655,7 @@ test.describe(() => {
     await expect(types).toHaveCount(2);
     for (const type of [typeOf("Botex", "DPX 620 III"), typeOf("Proel", DIMMER)]) await expect(type).toBeVisible();
     await search.fill("rush mh6");
-    await expect(library).toContainText('No type in Dimmer matches "rush mh6"');
+    await expect(library).toContainText('No results for "rush mh6" in Dimmer');
     await library.getByRole("button", { name: "1 result in All", exact: true }).click();
     await expect(choiceOf(library, "Kind", "All")).toBeChecked();
     await expect(typeOf("Martin", "Rush MH6 Wash")).toBeVisible();
@@ -714,7 +714,7 @@ test.describe(() => {
     await page.getByRole("option", { name: /^Front/ }).click();
     await actionOf(page, "Add").click();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
-    await expect(lineOf(page), "the line says where it is").toContainText(": 1/101");
+    await expect(lineOf(page), "the line says where it is").toContainText("Copied to 1/101 as");
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
     await pressUndo();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveCount(0);
@@ -933,7 +933,7 @@ test.describe(() => {
     };
     await copy("1/101");
     await afterEngine(rig, "2 copies").toEqual([...washes, "Wash 4, 1/101", "Wash 5, 1/107"]);
-    await expect(line).toContainText("The copies have the values of their fixtures in 1 cue");
+    await expect(line).toContainText("The copies are also in 1 cue, with the same values");
     for (const [name, number] of [["Wash 4", "4"], ["Wash 5", "5"]] as const) await expect(rowOf(name).getByRole("cell").first(), "the number of a copy").toHaveText(number);
     for (const name of ["Wash 4", "Wash 5"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
     expect(await groups()).toEqual({ Wash: [1, 2, 3, 4, 5], Front: [] });
@@ -953,7 +953,7 @@ test.describe(() => {
     await press("Wash 3", ["Shift"]);
     await fieldOf(page, "Names").fill("Wash 101");
     await key("Enter");
-    const alsoNumbers = detailsOf(page).getByRole("button", { name: "Also set the numbers 101 to 103", exact: true });
+    const alsoNumbers = detailsOf(page).getByRole("button", { name: "Use 101 to 103 as the fixture numbers", exact: true });
     await afterEngine(rig, "the names go on from 101").toEqual(["Wash 101, 1/1", "Wash 102, 1/7", "Wash 103, 1/13"]);
     expect(await groups(), "the group has the name without the number").toEqual({ Wash: [1, 2, 3], Front: [] });
     await alsoNumbers.click();
@@ -983,16 +983,16 @@ test.describe(() => {
 
   // A pixel panel, and a patch from a table. More that the window must have:
   // - the button "File" at the top opens the dialog "File" with the button "Import a patch from a CSV file…". It opens the file selector of the browser (`<input type="file">`), and in the app the web view of macOS opens its own selector for it;
-  // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Manufacturer, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels".
-  //   When the mode is not in the type, the first mode with this number of channels counts. Each correct row comes in, all in 1 step of Undo, and the line says "Imported 3 of 6 fixtures. See Details for the other 3";
+  // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Manufacturer, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels".
+  //   When the mode is not in the type, the first mode with this number of channels counts. Each correct row comes in, all in 1 step of Undo, and the line says "Imported 3 of 6 fixtures. Fixture details shows why for the other 3";
   // - then Fixture details has the heading "Import a patch", the button "Close" and a row for each other fixture: "Not imported. " with the reason. A type that is not in the library can be another one:
   //   the button says "Select a type in the library to use it", and after a press on a type "Use Generic RGBW". When the desk does not find the columns, he selects them in the lists "Column for Name", "Column for Address" and "Column for Type",
   //   and the button says "Import 1 row";
   // - the search finds the option "Pixel panel" with the words pixel, panel, LED, strip, matrix, wall and more, and with a size as "40x10", which also fills the fields. Fixture details then has the fields "Columns" and "Rows",
-  //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Zigzag) and
+  //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Same direction) and
   //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with RGBW, Full pixels, Top left, Snake and Rows. A panel of the show has the same;
   // - Add takes what is in the fields at the first press, also with no Enter before it. A wrong size stays in its field with the reason, and Add does nothing.
-  test("New type: he writes a name and says what each channel does, finds the type under Made here and adds a fixture of it. Its fader gives the DMX value, the fixture and its cue follow a change of the channels, the type gets another name, and Undo takes back a new type", async ({ page, engine: ENGINE, network }) => {
+  test("New type: he writes a name and says what each channel does, finds the type under User fixtures and adds a fixture of it. Its fader gives the DMX value, the fixture and its cue follow a change of the channels, the type gets another name, and Undo takes back a new type", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1]);
     const { library, typeOf } = libraryOf(page);
@@ -1019,8 +1019,8 @@ test.describe(() => {
     await afterEngine(async () => (await query(ENGINE)).types, "the type is in the show").toEqual([{ id: 1, name: "Old wash", kind: "Color Changer", channels: ["Dimmer", "Red", "Green", "Blue"].map((does) => ({ does })) }]);
 
     // 2. It is the first type of the library, and a fixture of it goes to 1/1.
-    await expect(library.getByRole("button", { name: /^Made here/ })).toHaveAttribute("aria-expanded", "true");
-    await typeOf("Made here", "Old wash").dblclick();
+    await expect(library.getByRole("button", { name: /^User fixtures/ })).toHaveAttribute("aria-expanded", "true");
+    await typeOf("User fixtures", "Old wash").dblclick();
     await afterEngine(async () => (await query(ENGINE)).patch.map(({ name, model, universe, address, channels }) => ({ name, model, universe, address, channels })), "the fixture").toEqual([{ name: "Old wash", model: "Old wash", universe: 1, address: 1, channels: 4 }]);
 
     // 3. Red, and the fader Intensity at full: the dimmer is the channel 1 and red is the channel 2.
@@ -1052,8 +1052,8 @@ test.describe(() => {
     // 6. Another name of the type. The library and the fixture have it, and the light stays.
     await name.fill("Club wash");
     await name.press("Enter");
-    await expect(typeOf("Made here", "Club wash")).toBeVisible();
-    await expect(typeOf("Made here", "Old wash")).toHaveCount(0);
+    await expect(typeOf("User fixtures", "Club wash")).toBeVisible();
+    await expect(typeOf("User fixtures", "Old wash")).toHaveCount(0);
     const models = async () => (await query(ENGINE)).patch.map(({ model }) => model);
     await afterEngine(models, "the type of the fixture").toEqual(["Club wash"]);
     await expectOutput({ "1/1": 255, "1/5": 255 }, "the cue after the new name");
@@ -1064,8 +1064,8 @@ test.describe(() => {
     await afterEngine(names, "a second new type").toEqual(["Club wash", "New type"]);
     await widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
     await afterEngine(names, "1 Undo of New type").toEqual(["Club wash"]);
-    await expect(typeOf("Made here", "New type")).toHaveCount(0);
-    await expect(typeOf("Made here", "Club wash")).toBeVisible();
+    await expect(typeOf("User fixtures", "New type")).toHaveCount(0);
+    await expect(typeOf("User fixtures", "Club wash")).toBeVisible();
   });
 
   test("a patch from a table, and a pixel panel: wrong rows of the table say why, Add takes the size of the panel at the first press, a size above the limit says why, and 1 pixel follows each change of the wire, of the split and of the colour order", async ({ page, engine: ENGINE, network }) => {
@@ -1106,12 +1106,12 @@ test.describe(() => {
       "Number,Name,Address,Manufacturer,Type,Mode,Channels,Groups",
       '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
-      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,",
+      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels,1280,",
       "4,Broken,1/700,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
       "5,Old PAR,1/200,NoName,Par 64,4ch,4,",
       "6,On top,1/103,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
     ]);
-    await expect(lineOf(page)).toContainText("Imported 3 of 6 fixtures. See Details for the other 3");
+    await expect(lineOf(page)).toContainText("Imported 3 of 6 fixtures. Fixture details shows why for the other 3");
     const imported = { "Front 1": "1/101, 6Ch Mode", "Front 2": "1/107, 1Ch Group Mode", "LED wall": "2/1, 32 columns, 10 rows" };
     await expectRig(imported, "the correct rows");
     // The engine gives each panel a group with its name.
@@ -1123,7 +1123,7 @@ test.describe(() => {
     await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toBeVisible();
     const lineIn = (name: string) => details.getByRole("row").filter({ hasText: name });
     await expect(lineIn("Broken")).toContainText("Not imported. 1/700 is not an address. Type it as 3/100");
-    await expect(lineIn("Old PAR")).toContainText("Not imported. The library has no NoName Par 64");
+    await expect(lineIn("Old PAR")).toContainText("Not imported. The fixture library does not have this type: NoName Par 64");
     await expect(lineIn("On top")).toContainText("Not imported. Front 1 uses these channels");
 
     // Another type for the one that the library does not have. A new fixture of it has 5 channels, but the row says 4: the first mode with 4 channels is RGBW, with red as its first channel and no dimmer.
@@ -1145,7 +1145,7 @@ test.describe(() => {
       "Number,Name,Address,Manufacturer,Type,Mode,Channels,Groups",
       '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
-      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,LED wall",
+      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels,1280,LED wall",
     ];
     const pressFile = async (name: string) => {
       await page.getByRole("button", { name: "File", exact: true }).click();
@@ -1205,7 +1205,7 @@ test.describe(() => {
 
     // Titles that the desk does not know: he selects the columns.
     await importTable("Lampen.csv", ["Lampe;Kanal;Modell", "Links;1/1;Analogue Dimmer 6Ch"]);
-    await expect(lineOf(page)).toContainText("Select the columns of the table in Details");
+    await expect(lineOf(page)).toContainText("Select the columns of the table in Fixture details");
     for (const [field, title] of [["Name", "Lampe"], ["Address", "Kanal"], ["Type", "Modell"]] as const) {
       await details.getByRole("combobox", { name: new RegExp(`^Column for ${field}`) }).click();
       await page.getByRole("option", { name: new RegExp(`^${title}`) }).click();
@@ -1262,7 +1262,7 @@ test.describe(() => {
     await redPixel(1);
     await expectOutput({ "3/213": 255 }, "the pixel on the wire as a snake");
     const changes: Array<[label: string, option: string, at: string, way: string, why: string]> = [
-      ["Wire", "Zigzag", "3/169", "1/1, 2/1, 32/10", "each row starts at the left: before = 170"],
+      ["Wire", "Same direction", "3/169", "1/1, 2/1, 32/10", "each row starts at the left: before = 170"],
       ["Start corner", "Top right", "3/213", "32/1, 31/1, 1/10", "each row starts at the right: before = 160 + 21"],
       ["Start corner", "Bottom right", "3/85", "32/10, 31/10, 1/1", "from the bottom it is in the fifth row: before = 128 + 21 = 149"],
       ["Start corner", "Bottom left", "3/41", "1/10, 2/10, 32/1", "before = 128 + 10 = 138"],
@@ -1910,7 +1910,7 @@ test.describe(() => {
       await press("Wash 4");
       await key("Backspace");
       await afterEngine(count, "Remove").toBe(3);
-      await expect(line).toContainText("Wash 4 is removed. 1 cue stack used it");
+      await expect(line).toContainText("Removed Wash 4. 1 cue stack used it");
       await press("Wash 1");
       await key("Backspace");
       await afterEngine(count, "Remove of a fixture that no cue uses").toBe(2);

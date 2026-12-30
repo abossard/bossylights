@@ -12,8 +12,8 @@ const placeOf = ([column, row, columns, rows]: Area) => ({ "grid-area": `${row +
 function Stopped(props: { again: () => void }) {
   return (
     <div class="f-stopped">
-      <p>This widget stopped. The others and the output work.</p>
-      <Button local label="Show it again" onPress={props.again} />
+      <p>This widget stopped. The other widgets and the DMX output continue.</p>
+      <Button local label="Reload the widget" onPress={props.again} />
     </div>
   );
 }

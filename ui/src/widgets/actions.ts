@@ -17,8 +17,8 @@ const remove: Change = {
   asks: (refs, { all }) => (refs.length > 1 && refs.length === all("Fixture").length ? "This removes all fixtures. Click Remove again" : undefined),
   did: (before) => {
     const used = new Set(before.flatMap(({ stacks }) => stacks)).size;
-    const [is, them] = before.length === 1 ? [`${before[0]!.name} is`, "it"] : [`${before.length} fixtures are`, "them"];
-    return used === 0 ? undefined : `${is} removed. ${used} ${used === 1 ? "cue stack" : "cue stacks"} used ${them}`;
+    const [what, them] = before.length === 1 ? [before[0]!.name, "it"] : [`${before.length} fixtures`, "them"];
+    return used === 0 ? undefined : `Removed ${what}. ${used} ${used === 1 ? "cue stack" : "cue stacks"} used ${them}`;
   },
 };
 

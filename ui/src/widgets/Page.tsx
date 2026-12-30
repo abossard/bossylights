@@ -256,7 +256,7 @@ export function Page() {
               <div class="s-page-set">
                 <Steps label="Columns" value={now().columns} onStep={(columns) => void show.setPageSize(columns, now().rows)} />
                 <Steps label="Rows" value={now().rows} onStep={(rows) => void show.setPageSize(now().columns, rows)} />
-                <Button local label="Remove page" off={show.pages().length < 2 ? "It is the only page" : undefined} onPress={() => void show.removePage()} />
+                <Button local label="Remove page" off={show.pages().length < 2 ? "You cannot remove the only page." : undefined} onPress={() => void show.removePage()} />
               </div>
             )}
           </Show>
@@ -265,7 +265,7 @@ export function Page() {
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.free()}>
-            <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag a thing from the Library to a cell.</p></div>
+            <div class="s-first"><Button label="Fill the page" says="Fill the page" onPress={() => fillPage(desk)} /><p>Adds buttons with the colours, movements, FX and gobos of your fixtures. Or drag an item from the Library to a cell.</p></div>
           </Show>
           <Show when={carried()?.to}>{(to) => <div class="s-drop" style={placeOf(to())} />}</Show>
         </div>

@@ -103,7 +103,7 @@ fn patch(heads: Range<usize>) -> Value {
         heads.start % HEADS_OF_A_UNIVERSE,
     );
     command(&json!({"PatchMany": {
-        "name": "Head", "maker": "Made here", "model": "Head", "mode": "Channels",
+        "name": "Head", "maker": "User fixtures", "model": "Head", "mode": "Channels",
         "at": {"universe": universe + 1, "address": place * CHANNELS.len() + 1},
         "quantity": heads.len(), "naming": "Keep",
     }}))
@@ -222,9 +222,11 @@ impl Records {
             self.sent.count(time(late));
             self.missed += u64::from(outcome != Outcome::Accepted);
         }
+        if let What::AllFx { ns } = record.what {
+            self.took[0] += time(ns);
+        }
         if let What::Took { part, ns } = record.what {
             if part.kind == PartKind::Fx {
-                self.took[0] += time(ns);
                 self.fx.insert(part.number);
             }
             if part.kind == PartKind::CueStack {

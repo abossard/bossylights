@@ -34,7 +34,7 @@ export function Actions() {
     const now = picked();
     const name = now && nameOfPicked(now);
     const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
-      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Click again" : undefined;
+      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Click again to confirm" : undefined;
     return more ? `${key} · ${more}` : key;
   };
   /** What the operator does next while an action waits. */

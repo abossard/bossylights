@@ -731,7 +731,7 @@ for (const refusal of REFUSALS) {
 }
 
 /** The refusal of a change of the layout while Lock is on (A 36). */
-const LOCKED = "Execute is locked.";
+const LOCKED = "The pages are locked.";
 
 /** The setting "Held press" of a button (A 42), and the choice "Playback" of a cue stack (A 44). */
 type Held = "At once" | "Fade times";
@@ -917,7 +917,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // Then the operator presses Lock again and does the same change: the desk accepts it.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 36) Execute has the toggle button "Lock", as the lock of the Execute window in MagicQ. While Lock is on, the desk refuses each change
-// of the layout with "Execute is locked.": a press on Move or Add page, a change of Columns or Rows, and a change of the setting "Press".
+// of the layout with "The pages are locked.": a press on Move or Add page, a change of Columns or Rows, and a change of the setting "Press".
 // After the refusal Move is not on, and the button keeps its page, cell, size and setting. A press on a button, on a tab of a page
 // and on "Cue stack options" still works. Press Lock again to end the lock.
 // LOCK-LIVE (FR9.1): Lock is live state, as the lock of the Execute window in MagicQ: the show file does not keep it.
@@ -1999,7 +1999,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
 });
 
 /** The refusals of Page options (PAGE-SIZE, A 149): a step that leaves the page no column or no row, and a step that leaves a control in a column or row that goes. */
-const NONE_LEFT = "This value does not fit.";
+const NONE_LEFT = "This value is out of range.";
 const LAST_COLUMN = "A control is in the last column. Move it first.";
 const LAST_ROW = "A control is in the last row. Move it first.";
 
@@ -2008,7 +2008,7 @@ const STROBES = "Strobes";
 const MOVERS = "Movers";
 const PAGE_NAME_TAKEN = "Type a name that no other page has.";
 /** CELL-REMOVE: why Remove page is off while Execute has only one page. */
-const ONLY_PAGE = "A show keeps its last page.";
+const ONLY_PAGE = "You cannot remove the only page.";
 
 /** The columns and the rows of a page. */
 type Size = [columns: number, rows: number];

@@ -31,8 +31,8 @@ function Page() {
   const stay = createStay("url" in address ? address.url.href : address.unusable);
   const fault = () => (
     <main class="f-desk">
-      <Note colour="danger" role="alert">The desk stopped again after each start. This does not stop the output.</Note>
-      <Button label="Show the desk again" onPress={stay.again} />
+      <Note colour="danger" role="alert">This window stopped several times. The DMX output continues.</Note>
+      <Button label="Reload the window" onPress={stay.again} />
     </main>
   );
   if (stay.stopped) return fault();

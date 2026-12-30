@@ -87,7 +87,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
         </Show>
       </header>
       <div role="group" aria-label={props.of.name} ref={(list) => createEffect(() => { const at = props.of.ranges.indexOf(picked()!); const button = list.children[at]; if (button instanceof HTMLElement) list.scrollTop = button.offsetTop - list.offsetTop; })}>
-        <For each={props.of.ranges} fallback={<p>These fixtures have no choice in common</p>}>
+        <For each={props.of.ranges} fallback={<p>The selected fixtures have no {props.of.name.toLowerCase()} in common</p>}>
           {(range) => {
             const look = Look({ of: range });
             return (

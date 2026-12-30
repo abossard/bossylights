@@ -4,7 +4,7 @@ import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/addres
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, channelIn, textOf, universeOf } from "../fabric/channels";
 import { kindOf as libraryKindOf } from "../fabric/library";
-import { channelOf, FUNCTIONS, MADE_HERE, wordOf } from "../fabric/made";
+import { channelOf, FUNCTIONS, MADE_HERE, typeText, wordOf } from "../fabric/made";
 import { numberFault, numberInName, numbersFrom } from "../fabric/numbers";
 import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "../fabric/panel";
 import { FIELDS } from "../fabric/sheet";
@@ -188,10 +188,10 @@ function Waits(props: { fixtures: readonly number[] }) {
   const all = createMemo(() => props.fixtures.flatMap((id) => of(id) ?? []));
   return (
     <Show when={all().length > 0}>
-      <section class="w-waits" aria-label="Changes to accept">
+      <section class="w-waits" aria-label="Changes to review">
         <Decide of={all()} name={namesOf(all().map(({ name }) => name))} />
-        <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost !== ""}><p>Used in cues, but not available now: {entry.lost}</p></Show></>}</For>
-        <p>Set the same on the real {all().length === 1 ? "fixture" : "fixtures"}, then accept.</p>
+        <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost !== ""}><p>{entry.lost}. The fixture has no channel for this now.</p></Show></>}</For>
+        <p>Set the new settings on the real {all().length === 1 ? "fixture" : "fixtures"}. Then click Accept.</p>
       </section>
     </Show>
   );
@@ -279,8 +279,8 @@ export function FixtureDetails() {
           <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
           <Field kind="text" saves="enter or leave" label={isOne ? "Number" : "First number"} value={String(Math.min(...list().map(({ number }) => number)))} refuse={(text) => numberFault(text, all("Fixture"), refs.length, refs.map(({ id }) => id))} onText={(text) => edit(numbersFrom(refs, text))} onRefused={say} />
         </div>
-        <Show when={numberInName(list(), all("Fixture"))}>{(first) => <Button label={isOne ? `Also set the number ${first()}` : `Also set the numbers ${first()} to ${first() + refs.length - 1}`} onPress={() => void edit(numbersFrom(refs, String(first())))} />}</Show>
-        <p>{(type() ? [`${type()!.maker} ${type()!.model}`] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
+        <Show when={numberInName(list(), all("Fixture"))}>{(first) => <Button label={isOne ? `Use ${first()} as the fixture number` : `Use ${first()} to ${first() + refs.length - 1} as the fixture numbers`} onPress={() => void edit(numbersFrom(refs, String(first())))} />}</Show>
+        <p>{(type() ? [typeText(type()!.maker, type()!.model)] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
         <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void setMode(refs, now(), mode)}><Groups /></Modes>}</Show>
         <Show when={overUniverses.edits(refs, { all, get }).length > 0}><Button label="Also close the gaps between universes" onPress={() => apply(overUniverses)} /></Show>
         <Show when={panels()[0]}>{(first) => <PanelFields panel={first().panel} at={startOf(first().of)} side={side} onChange={(to) => void changePanels(to)} />}</Show>

@@ -6,7 +6,7 @@ use engine_core::{MadeChannel, Work};
 use fixture_library::{Channel, Fixture, Kind};
 
 /// The maker of each type that the operator made.
-pub const MADE_HERE: &str = "Made here";
+pub const MADE_HERE: &str = "User fixtures";
 /// The name of the only mode of such a type.
 pub const MADE_MODE: &str = "Channels";
 

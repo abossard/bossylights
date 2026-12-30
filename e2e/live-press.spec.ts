@@ -471,7 +471,7 @@ test("a refused press is shown without moving the button, and a push of the engi
   const before = await stack(page).boundingBox();
   refuseNext = true;
   await stack(page).click();
-  await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
+  await expect(page.getByRole("alert")).toHaveText("The engine is busy. Try again.");
   expect(await stack(page).boundingBox(), "#433: the refusal line does not move the button").toEqual(before);
   await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
   await rig.frame(200);
@@ -506,13 +506,13 @@ test("#432 an off Blackout, an off cue stack button and an off Undo keep the foc
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await expect(control).toHaveAccessibleDescription("Engine not connected");
   };
-  // UNDO-GONE: with no change to take back, Undo gives the reason of the desk too, and not "No change to undo". The output of the rig is a change, so another engine has the show with no change.
+  // UNDO-GONE: with no change to take back, Undo gives the reason of the desk too, and not "Nothing to undo". The output of the rig is a change, so another engine has the show with no change.
   const show = testInfo.outputPath("unchanged.bossylights");
   copyFileSync(GARAGE, show);
   const unchanged = await openShow(show);
   await through(unchanged);
   await openDesk(unchanged, page);
-  await expect(undo).toHaveAccessibleDescription("No change to undo");
+  await expect(undo).toHaveAccessibleDescription("Nothing to undo");
   cut = true;
   await disconnect();
   await offWithNoEngine(undo);

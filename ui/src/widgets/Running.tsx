@@ -6,7 +6,7 @@ import { View } from "../fabric/View";
 import { Button, Fader } from "../kit/index";
 import { StackPicture } from "./StackPicture";
 
-/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its level and Stop, then the song that plays. A cue stack that waits under another one is in the line of that one. */
+/** What lights the rig: the cue stacks that play, the latest first, each one with its cue, its intensity and Stop, then the song that plays. A cue stack that waits under another one is in the line of that one. */
 export function Running() {
   const { part } = useFabric();
   const { controlledBy, levelOf, placesOf, running, runsOf, overriddenBy, setLevel, showStack, songPlays, stopSong, stackOf, stop } = part(createShow);
@@ -20,21 +20,21 @@ export function Running() {
       const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
       const left = now?.nextIn;
       const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
-      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), look.isDark() && "No light of its own", overriddenBy(props.id), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
+      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), look.isDark() && "No intensity", overriddenBy(props.id), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>
         <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><span><b>{stack()?.name}</b> <i>{controlledBy(props.id, runsOf(props.id)?.cue ?? 1)}</i></span><small title={says()} data-warn={overriddenBy(props.id) ? "" : undefined}>{says()}</small></span></button>
-        {/* Only Stop ends it: a drag to the left end keeps the lowest level. */}
-        <div class="s-level"><Fader across label={`Level of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
+        {/* Only Stop ends it: a drag to the left end keeps the lowest intensity. */}
+        <div class="s-level"><Fader across label={`Intensity of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />
       </li>
     );
   };
   return (
     <View name="Running" reading={String(ids().length + (songPlays() ? 1 : 0) || "")}>
-      <Show when={ids().length > 0 || songPlays()} fallback={<p class="s-none">No cue stack or song plays.</p>}>
-        <ul class="s-running" aria-label="Cue stacks that play">
+      <Show when={ids().length > 0 || songPlays()} fallback={<p class="s-none">No cue stack or song is running.</p>}>
+        <ul class="s-running" aria-label="Running cue stacks">
           <For each={ids()}>{(id) => <Row id={id} />}</For>
           <Show when={songPlays()}>
             {(now) => (

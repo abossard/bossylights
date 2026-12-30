@@ -210,7 +210,7 @@ export function createCues(engine: Engine, desk: Fabric) {
       const now = await sourcesNow();
       if (!now) return;
       const { sources, into } = now;
-      if (!into) return desk.say("Start a cue stack first: Update stores the values in the cue that shows");
+      if (!into) return desk.say("Start a cue stack first. Update stores the values in its active cue.");
       if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
         // No cue has the values of a group with no fixture, so they stay in the Programmer.
         const picture = untrack(engine.picture);
@@ -344,7 +344,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
   const change = async (edits: ShowEdits) => { const why = commandError(await engine.change(edits)); desk.say(why); return why === undefined; };
   /** Why the selected fixtures cannot take or give a palette of this kind. */
-  const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or a group first" : controlOf(kind) ? undefined : `The selected fixtures have no ${kind.toLowerCase()}`);
+  const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or a group first" : controlOf(kind) ? undefined : `The selected fixtures have no ${kind.toLowerCase()} channel`);
   const colourNow = (): PercentColour | undefined => { const control = controlOf("Colour"); const now = control && desk.values.shown(control).now; return now && "Colour" in now ? now.Colour : undefined; };
   const wide = (percent: number) => Math.round((percent * WIDE) / 100);
   /** The values of the beam in the Programmer for the selected fixtures, each with the name of its choice. */
@@ -364,7 +364,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   };
   const storeBeam = async (over?: Palette) => {
     const now = beamNow();
-    if (now.length === 0) return desk.say("Set a gobo, a prism or another value of the beam first");
+    if (now.length === 0) return desk.say("Set a beam value first, for example a gobo or a prism");
     const values = now.map((each) => each.now);
     if (over) { if (await change([{ Set: { of: { kind: "Palette", id: over.id! }, to: { values } } }])) await hold(over.id!); return; }
     const names = now.flatMap(({ name }) => name ?? []);
@@ -385,7 +385,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     apply: async (kind: PaletteKind, { id, name: palette, values }: Palette) => {
       if (id !== undefined && values) {
         const fits = values.some((what) => controls().some(({ of, group }) => group === "Beam" && isSame(of, setBy(what))));
-        return fits ? hold(id, engine.gesture()) : desk.say("The selected fixtures have no channel for this palette");
+        return fits ? hold(id, engine.gesture()) : desk.say("This palette does not fit the selected fixtures");
       }
       const step = engine.gesture();
       const now = untrack(picture);

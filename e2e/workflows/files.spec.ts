@@ -48,7 +48,7 @@ const LIT: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96, "
 /** Why New, Open, Save as and a copy do nothing in a browser that is not the app. */
 const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
 /** What the menu says before another show opens. */
-const PLAYS = `${VIOLET} plays. It stops when another show opens. A device that the new show does not use keeps its last DMX values.`;
+const PLAYS = `${VIOLET} is running. It stops when another show opens. A device that the new show does not use keeps its last DMX values.`;
 const HOLDS = "You set values that you did not record. You lose them when another show opens.";
 const NOT_WRITTEN = "Could not write the show. Choose a writable folder or check the disk space.";
 const EXISTS = "A file already exists there. Choose a new name.";
@@ -78,7 +78,7 @@ function fileOf(page: Page) {
     menu,
     entry: (name: string) => menu.getByRole("button", { name, exact: true }),
     recent: menu.getByRole("group", { name: "Recent shows", exact: true }).getByRole("button"),
-    copies: menu.getByRole("group", { name: "Copies", exact: true }).getByRole("button"),
+    copies: menu.getByRole("group", { name: "Backups", exact: true }).getByRole("button"),
     alert: menu.getByRole("alert"),
     open: async () => {
       await expect(button, "the button File at the top").toBeVisible();
@@ -159,7 +159,7 @@ async function expectNothingCut(page: Page, part: Locator, why: string) {
 
 // What the window must have. `showOf` and `fileOf` have the roles and the names.
 // - The top line: the button "File", then the group "Show" with a button that has the name of the show, and the status "Show file": "saved" or "changes are unsaved". A narrow window cuts none of them.
-// - The dialog "File", from the top to the bottom: "New…", "Open…", "Save as…", the group "Recent shows" with a button for each show, the group "Copies" with a button for each copy, and "Import a patch from a CSV file…" of slice 8.
+// - The dialog "File", from the top to the bottom: "New…", "Open…", "Save as…", the group "Recent shows" with a button for each show, the group "Backups" with a button for each copy, and "Import a patch from a CSV file…" of slice 8.
 //   The name of a recent show is its file without the extension, and its full path shows only in the tooltip (`title`). The name of a copy is its date and time.
 // - The dialog stays open while the file selector is open, after Cancel and after a refusal. A refusal is an alert in the dialog, until the next press there. It closes when a show opens.
 // - PLAYS and HOLDS show in the dialog only while they are true.
@@ -278,7 +278,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(recent).toHaveText(["Friday", "garage"]);
 });
 
-// The group "Copies" has the last 10 saved states of the show, the newest first. Above its buttons: "A copy opens as a new show. garage stays as it is." When the desk could not write the last copy, the group says "Could not write a copy of the show. The show file is not affected."
+// The group "Backups" has the last 10 saved states of the show, the newest first. Above its buttons: "A backup opens as a new show. garage stays as it is." When the desk could not write the last copy, the group says "Could not write a backup of the show. The show file is not affected."
 test("the copies: the operator removes a fixture by mistake, opens the copy from before it as a new show, and the show of now stays as it is", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
   const device = await network.plug("Garage");
   const folder = dirname(garage);
@@ -304,13 +304,13 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   const now = contents(garage);
   await open();
   await expect(copies).toHaveCount(kept().length);
-  await expect(menu).toContainText("A copy opens as a new show. garage stays as it is.");
+  await expect(menu).toContainText("A backup opens as a new show. garage stays as it is.");
   for (const time of await copies.allInnerTexts()) expect(time, "a date and a time").toMatch(/\d{4}.*\d\d:\d\d:\d\d/);
 
   // 2. A copy never goes over a file that exists. The menu stays open with the reason.
   const second = copies.nth(1);
   const time = await second.innerText();
-  expect(await select(() => second.click(), garage)).toEqual({ open: false, title: `New file for the copy of ${time}` });
+  expect(await select(() => second.click(), garage)).toEqual({ open: false, title: `Save the backup of ${time} as` });
   await expect(alert).toContainText(EXISTS);
   await expectShow(page, "garage", "after a refused copy");
   expect(contents(garage)).toBe(now);
@@ -334,7 +334,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await expect(recent).toHaveText(["Recovered"]);
 
   // 4. The desk cannot write a copy: it says so, and the show file has the change.
-  const failed = "Could not write a copy of the show. The show file is not affected.";
+  const failed = "Could not write a backup of the show. The show file is not affected.";
   await expect(menu).not.toContainText(failed);
   execFileSync("chmod", ["+a", "everyone deny add_file", history]);
   try {
@@ -505,7 +505,7 @@ test("an old show: after the first change, the window says that the old file sta
   const folder = dirname(garage);
   const club = join(folder, "Club.bossylights");
   const kept = join(folder, "Club (old format 2).bossylights");
-  const said = "The old file stays beside the new one: Club (old format 2).bossylights";
+  const said = "The show is saved in the new format. The old file is Club (old format 2).bossylights";
   const old = JSON.parse(contents("crates/show-file/tests/old_show.bossylights"));
   old.outputs = [{ id: GARAGE_OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "60", universes: { first: 1, count: 1 } }];
   const text = JSON.stringify(old);

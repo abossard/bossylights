@@ -5,6 +5,7 @@ import type { Rgb } from "../engine-api";
 import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
+import { nameOfScript } from "./fx-words";
 import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
@@ -43,7 +44,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   const positions = createMemo(() => picture()?.position_palettes ?? []);
   const stacks = list(() => show.stacks().map(({ id, name, cues }) => {
     const count = show.placesOf(id).length;
-    return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "On no page" : count === 1 ? "1 button" : `${count} buttons`}` };
+    return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "Not on a page" : count === 1 ? "1 button" : `${count} buttons`}` };
   }));
   const palettes = list(() => [
     ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name: named(name), on: on() }, text: "Colour", colour: cssOf(light ?? colour) })),
@@ -51,9 +52,9 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   ]);
   const fx = list(() => [
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
-    ...scripts().map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
+    ...scripts().map((script) => ({ file: script.file, name: nameOfScript(script) })).map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
   ]);
-  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
+  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
 
   return {

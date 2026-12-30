@@ -60,8 +60,8 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
     setSheet((now) => { const all = [...(now?.notes ?? []), ...notes.filter(isIn)]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
     const [first] = alone;
     desk.say([
-      `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
-      ...(left.length > 0 ? [`See Details for the other ${left.length}`] : []),
+      left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${rows.length} fixtures`,
+      ...(left.length === 0 ? [] : [left.length === rows.length ? "Fixture details shows why" : `Fixture details shows why for the other ${left.length}`]),
       ...(first ? [`${alone.length === 1 ? `${first.name} is not in its group` : `${alone.length} fixtures are not in their groups`}: ${first.why}`] : []),
     ].join(". "));
     if (sheet()) desk.showDetails();
@@ -81,7 +81,7 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
       if (knows(columns)) again();
       else {
         desk.showDetails();
-        desk.say("Select the columns of the table in Details");
+        desk.say("Select the columns of the table in Fixture details");
       }
     },
     close: () => { setSheet(undefined); },

@@ -123,7 +123,7 @@ async fn the_way_of_an_operator_gives_the_dmx_values() {
             "Values",
             vec![
                 command(&json!({"PatchMany": {
-                    "name": "Head", "maker": "Made here", "model": "Head", "mode": "Channels",
+                    "name": "Head", "maker": "User fixtures", "model": "Head", "mode": "Channels",
                     "at": {"universe": 1, "address": 1}, "quantity": 4,
                 }})),
                 make("Front", &[1, 2]),

@@ -3,7 +3,7 @@ import type { MadeChannel, MadeType, Work } from "../engine-api";
 import type { FixtureType } from "./things";
 
 /** The maker of each type that the operator made, as the engine names it. */
-export const MADE_HERE = "Made here";
+export const MADE_HERE = "User fixtures";
 
 /** What a channel can do, in words. */
 const WORDS: Record<Work, string> = {
@@ -11,6 +11,8 @@ const WORDS: Record<Work, string> = {
   ColourWheel: "Colour wheel", Pan: "Pan", PanFine: "Pan fine", Tilt: "Tilt", TiltFine: "Tilt fine", Speed: "Speed", Gobo: "Gobo", Prism: "Prism", Focus: "Focus", Zoom: "Zoom", Iris: "Iris", Frost: "Frost",
   Program: "Program", Haze: "Haze", Control: "Control", Unknown: "Unknown",
 };
+/** The type of a fixture as the operator reads it. */
+export const typeText = (maker: string, model: string) => (maker === MADE_HERE ? `${model} (user fixture)` : `${maker} ${model}`);
 export const FUNCTIONS = Object.values(WORDS);
 export const wordOf = ({ does }: MadeChannel) => WORDS[does];
 export const channelOf = (word: string): MadeChannel => ({ does: (Object.keys(WORDS) as Work[]).find((work) => WORDS[work] === word)! });

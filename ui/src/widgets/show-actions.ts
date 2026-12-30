@@ -66,7 +66,7 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "New cue", key: "N", wide: 1.3, on: "own", called: (desk) => (of(desk).stack() ? "New cue" : "New cue stack"), off: () => undefined, does: (desk) => void addNew(desk) },
   {
     line: "show", name: "Rename", key: "W", on: "own",
-    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).cell()?.control !== undefined ? "The name of a control does not change" : of(desk).stack() || desk.isOpen("page") ? undefined : NONE), does: rename,
+    off: (desk) => (cuesOf(desk).picked().length > 1 ? "Select 1 cue" : of(desk).cell()?.control !== undefined ? "You cannot rename a control" : of(desk).stack() || desk.isOpen("page") ? undefined : NONE), does: rename,
     sub: (desk) => { const [cue, ...more] = cuesOf(desk).picked(); return cue ? (more.length === 0 ? nameOfCue(cue) : undefined) : of(desk).stack() ? undefined : of(desk).page()?.name; },
   },
   ...ORDER_ACTIONS,
@@ -77,7 +77,7 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
   {
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     called: (desk) => (cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
-    off: (desk) => { const show = of(desk); return cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "You played this button. Right-click it first" : undefined; },
+    off: (desk) => { const show = of(desk); return cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
     does: removeChosen,
   },
 ];

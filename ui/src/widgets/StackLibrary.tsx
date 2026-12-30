@@ -65,7 +65,7 @@ export function StackLibrary() {
       <div role="option" aria-label={item().name} aria-selected={isChosen(item())} tabindex={-1} data-on={runsOf(stackIn(item()) ?? 0) ? "" : undefined} title={`${item().name}: drag it to a free cell of the page`} onFocus={() => select(item())} onPointerDown={(event) => !isNaming() && down(event, item())} onDblClick={() => !isNaming() && void add(item().what)} onKeyDown={(event) => event.key === "Enter" && !event.repeat && event.target === event.currentTarget && void add(item().what)}>
         <Look of={item()} />
         <span><b><Show when={isNaming()} fallback={item().name}><InPlace label="Name of the group" value={item().name} open onText={async (name) => (await change([{ Set: { of: item().group!, to: { name } } }])).why} onDone={() => setNaming(undefined)} /></Show></b><small>{item().text}</small></span>
-        <Show when={runsOf(stackIn(item()) ?? 0)}><i title="It plays">▶</i></Show>
+        <Show when={runsOf(stackIn(item()) ?? 0)}><i title="Running">▶</i></Show>
       </div>
     );
   };
@@ -75,10 +75,10 @@ export function StackLibrary() {
         <div class="s-search" data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" || event.key === "ArrowDown") toFirst(event); }}><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
           <Picker kind="segments" label="Show" options={named([EVERY, ...PARTS])} picked={only()} onPick={setOnly} />
-          <Picker kind="list" label="For the group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
+          <Picker kind="list" label="Group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
         </div>
         <div class="s-stacks" ref={(element) => { list = element; }} role="listbox" aria-label="Cue stacks and controls">
-          <For each={parts()} fallback={<p>{`Nothing has "${text()}" in its name.`}</p>}>
+          <For each={parts()} fallback={<p>{text().trim() === "" ? "This list is empty." : `No results for "${text()}"`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
               <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. Click a free cell on the page to add one.</p></Show>}>

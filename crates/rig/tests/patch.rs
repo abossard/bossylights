@@ -700,7 +700,7 @@ fn the_fixtures_follow_the_type_that_the_operator_made() {
     };
     let own = |name, model, address| PatchCommand::Patch {
         name: text(name),
-        maker: text("Made here"),
+        maker: text("User fixtures"),
         model: text(model),
         mode: text("Channels"),
         at: at(1, address),

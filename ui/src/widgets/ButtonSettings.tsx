@@ -6,9 +6,9 @@ import type { ChaseOrder, HeldPress, StackTiming } from "../engine-api";
 import { Button, Fader, Field, named, Picker } from "../kit/index";
 import { Steps } from "./Steps";
 
-const HELD: Record<HeldPress, string> = { AtOnce: "No fade", FadeTimes: "Fade times" };
-const TIMING: Record<StackTiming, string> = { Chase: "Chase", Cue: "Go" };
-const ORDER: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", PingPong: "Ping-pong", Random: "Random" };
+const HELD: Record<HeldPress, string> = { AtOnce: "Off", FadeTimes: "On" };
+const TIMING: Record<StackTiming, string> = { Chase: "Automatic", Cue: "Go" };
+const ORDER: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "Once", PingPong: "Ping-pong", Random: "Random" };
 const NO_SOLO = "None";
 const PARTS = ["Button", "Cue stack", "Priority", "Note"] as const;
 
@@ -21,8 +21,8 @@ function Colour(props: { of: Stack }) {
     <div class="s-tints" role="group" aria-label="Colour">
       <span>Colour</span>
       <div>
-        <Button local label="From the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
-        <Button local label="Other" filled={props.of.colour !== undefined} onPress={() => setOpen(!isOpen())} />
+        <Button local label="Same as the cue" filled={props.of.colour === undefined} onPress={() => { setOpen(false); void set(props.of, { colour: null }); }} />
+        <Button local label="Custom" filled={props.of.colour !== undefined} onPress={() => setOpen(!isOpen())} />
         <Show when={isOpen()}><For each={tints()}>{({ name, colour }) => <button type="button" title={name} aria-label={name} aria-pressed={isNow(colour)} style={{ background: cssOf(colour) }} onClick={() => void set(props.of, { colour })} />}</For></Show>
       </div>
     </div>
@@ -57,7 +57,7 @@ export function ButtonSettings() {
             <Part name="Button" title={button().control === undefined ? "Button" : "Control"}>
               <Show when={button().control === undefined}>
                 <Choice label="Press" options={["Hybrid", "Toggle", "Flash", "Go", "Fader"] as const} picked={button().playback === "Fader" ? "Fader" : button().press} to={(press) => setButton(button(), { press })} />
-                <Show when={button().playback === "Button" && (button().press === "Hybrid" || button().press === "Flash")}><Choice label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
+                <Show when={button().playback === "Button" && (button().press === "Hybrid" || button().press === "Flash")}><Choice label="Fade when held" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
                 <Show when={button().playback === "Button" && button().press !== "Go"}><Choice label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => setButton(button(), { start })} /></Show>
               </Show>
               <Show when={button().playback === "Button" && stack()}>{(of) => <Colour of={of()} />}</Show>
@@ -70,15 +70,15 @@ export function ButtonSettings() {
           <Show when={stack()}>
             {(of) => (<>
             <Part name="Cue stack" title="Cue stack">
-              <Show when={others(of().id) > 0}><p class="s-none">{`${cell() ? "Also on" : "On"} ${others(of().id)} ${cell() ? "other " : ""}${others(of().id) === 1 ? "button" : "buttons"}. These settings are for all of them.`}</p></Show>
-              <Show when={runsOf(of().id)}><div class="s-level"><Fader across label="Level" most={100} value={levelOf(of().id)} onChange={(percent) => void setLevel(of().id, Math.max(1, percent))} /></div></Show>
-              <Choice label="Next cue" options={["Chase", "Cue"] as const} says={TIMING} picked={of().timing} to={(timing) => set(of(), { timing })} />
+              <Show when={others(of().id) > 0}><p class="s-none">{`${others(of().id)} ${cell() ? "other " : ""}${others(of().id) === 1 ? "button plays" : "buttons play"} this cue stack. A change here also changes ${others(of().id) === 1 ? "it" : "them"}.`}</p></Show>
+              <Show when={runsOf(of().id)}><div class="s-level"><Fader across label="Intensity" most={100} value={levelOf(of().id)} onChange={(percent) => void setLevel(of().id, Math.max(1, percent))} /></div></Show>
+              <Choice label="Advance" options={["Chase", "Cue"] as const} says={TIMING} picked={of().timing} to={(timing) => set(of(), { timing })} />
               <Show when={of().cues > 1 && of().timing === "Chase"}><Choice label="Order" options={["Loop", "OneTime", "PingPong", "Random"] as const} says={ORDER} picked={of().order} to={(order) => set(of(), { order })} /></Show>
               <Choice label="Speed" options={["Half", "Normal", "Double"] as const} picked={of().speed} to={(speed) => set(of(), { speed })} />
               <Choice label="Time unit" options={["Seconds", "Beats"] as const} picked={of().unit} to={(unit) => set(of(), { unit })} />
               <Field kind="text" label="Fade out" value={String(of().fadeOut)} refuse={(text) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number, 0 or higher")} onText={(text) => void set(of(), { fadeOut: Number(text) })} />
             </Part>
-            <Part name="Priority" title="With other cue stacks">
+            <Part name="Priority" title="Priority over other cue stacks">
               <Choice label="Priority level" options={["Low", "Normal", "High"] as const} picked={of().priority} to={(priority) => set(of(), { priority })} />
               <Choice label="Solo group" options={solos()} picked={of().solo || NO_SOLO} to={(solo) => set(of(), { solo: solo === NO_SOLO ? "" : solo })} />
             </Part>

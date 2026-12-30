@@ -12,9 +12,9 @@ export function Changes() {
   /** A press selects the fixtures. What he removed is not there to select. */
   const fixtures = (entry: Entry) => entry.all.flatMap((change) => { const id = fixtureOf(change); return id !== undefined && get({ kind: "Fixture", id }) ? [id] : []; });
   return (
-    <View name="Changes" reading={entries().length > 0 ? `${entries().length} to accept` : ""} tools={<Show when={entries().length > 1}><Decide of={list()} name="all changes" /></Show>}>
-      <Show when={entries().length > 0} fallback={<p class="w-none">No changes to accept. This list shows only changes that can break the show, for example a new address of a fixture or a removed group that a cue uses. Undo works for all changes.</p>}>
-        <ul class="w-changes" aria-label="Changes to accept">
+    <View name="Changes" reading={entries().length > 0 ? `${entries().length} to review` : ""} tools={<Show when={entries().length > 1}><Decide of={list()} name="all changes" /></Show>}>
+      <Show when={entries().length > 0} fallback={<p class="w-none">No changes to review. This list shows only changes that can break the show, for example a new address of a fixture or a removed group that a cue uses. Undo works for all changes.</p>}>
+        <ul class="w-changes" aria-label="Changes to review">
           <For each={entries()}>
             {(entry) => (
               <li aria-label={`${entry.title} ${entry.name}`}>
@@ -23,7 +23,7 @@ export function Changes() {
                 </button>
                 <Decide of={entry.all} name={entry.name} />
                 <Show when={entry.rows.length > 0}><WasNow rows={entry.rows} /></Show>
-                <Show when={entry.lost !== ""}><p>Used in cues, but not available now: {entry.lost}</p></Show>
+                <Show when={entry.lost !== ""}><p>{entry.lost}. The fixture has no channel for this now.</p></Show>
               </li>
             )}
           </For>

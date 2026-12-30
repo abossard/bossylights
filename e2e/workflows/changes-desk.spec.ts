@@ -12,9 +12,9 @@ const UV_WASH = { Fixture: { fixture: 3 } };
 const uvAt = (address: number, level = 255): Lit => ({ "1/21": 5, ...(level > 0 && { [`1/${address}`]: level }) });
 
 // The changes that wait for Accept or Reject:
-// - the line at the top has the button "1 change to accept" only while a change waits. It opens the region "Changes";
-// - the region has the list "Changes to accept". Each item has a table with Was and Now, and the buttons "Accept NAME" and "Reject NAME";
-// - Fixture details has the region "Changes to accept" with the same table and the same buttons for the selected fixtures;
+// - the line at the top has the button "1 change to review" only while a change waits. It opens the region "Changes";
+// - the region has the list "Changes to review". Each item has a table with Was and Now, and the buttons "Accept NAME" and "Reject NAME";
+// - Fixture details has the region "Changes to review" with the same table and the same buttons for the selected fixtures;
 // - in the DMX map, the title of the block says the address of before.
 test("a new address waits in the list of changes: Reject gives the DMX values at the old address and keeps the new name, Undo brings the change back, it still waits after a restart of the engine, and Accept ends the wait with no change of the light", async ({ page, reopen, network }, testInfo) => {
   const file = testInfo.outputPath("changes.bossylights");
@@ -26,8 +26,8 @@ test("a new address waits in the list of changes: Reject gives the DMX values at
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
   await openDesk(page, ENGINE, "Patch");
   const [map, details, dock] = [widgetOf(page, "DMX map"), widgetOf(page, "Fixture details"), widgetOf(page, "Undo and Redo")];
-  const waiting = page.getByRole("button", { name: "1 change to accept", exact: true });
-  const inDetails = details.getByRole("region", { name: "Changes to accept", exact: true });
+  const waiting = page.getByRole("button", { name: "1 change to review", exact: true });
+  const inDetails = details.getByRole("region", { name: "Changes to review", exact: true });
   const field = (name: string) => details.getByRole("textbox", { name, exact: true });
   await expectOutput(uvAt(27), "the UV wash at full");
   await expect(waiting).toHaveCount(0);
@@ -55,12 +55,12 @@ test("a new address waits in the list of changes: Reject gives the DMX values at
   await list.getByRole("button", { name: "Reject Black light", exact: true }).click();
   await expectOutput(uvAt(27), "Reject: the old address");
   await expect(waiting).toHaveCount(0);
-  await expect(list).toContainText("No changes to accept");
+  await expect(list).toContainText("No changes to review");
   expect((await query(ENGINE)).patch.find(({ fixture }) => fixture === 3)?.name, "Reject keeps the new name").toBe("Black light");
   await page.keyboard.press("Escape");
 
   // Undo of Reject: the change waits again. Accept changes no light.
-  await expect(dock.getByRole("button", { name: "Undo", exact: true })).toContainText("Reject fixture Black light");
+  await expect(dock.getByRole("button", { name: "Undo", exact: true })).toContainText("Reject changes to Black light");
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput(uvAt(100), "Undo of Reject");
   await expect(waiting).toBeVisible();
@@ -98,7 +98,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   const undo = widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true });
   const slider = widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true });
   await widgetOf(page, "Selection").getByRole("option", { name: "UV wash", exact: true }).click();
-  await expect(undo).not.toContainText("Undo live");
+  await expect(undo).not.toContainText("Undo changes output");
   const level = async () => Number((await litAt(ENGINE, OUTPUT, [1])).lit["1/27"] ?? 0);
 
   // 1 drag with many values is 1 step.
@@ -108,7 +108,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   for (let by = 25; by >= -30; by -= 5) await page.mouse.move(x, y + by);
   await page.mouse.up();
   await afterEngine(async () => (await level()) > 0, "the drag gives light").toBe(true);
-  await expect(undo).toContainText("Undo live");
+  await expect(undo).toContainText("Undo changes output");
   await expect(undo).toContainText("Set Intensity");
   await expect(undo).toHaveAttribute("title", /This changes the DMX output now$/);
   // The dock has 5 of its 48 columns for the widget. A window of 1024 gives it the width of 4 columns at 1280, its least size.
@@ -118,7 +118,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   }
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput(uvAt(27, 0), "1 Undo takes the drag back");
-  await expect(undo).not.toContainText("Undo live");
+  await expect(undo).not.toContainText("Undo changes output");
   await page.keyboard.press("ControlOrMeta+Shift+z");
   await afterEngine(async () => (await level()) > 0, "Redo gives the light again").toBe(true);
 
@@ -151,7 +151,7 @@ test.describe(() => {
     expect(await send(ENGINE, "Record")).toHaveProperty("Started");
     await openDesk(page, ENGINE, "Patch");
     await expectOutput(uvAt(27), "the cue gives the light");
-    const waiting = page.getByRole("button", { name: "1 change to accept", exact: true });
+    const waiting = page.getByRole("button", { name: "1 change to review", exact: true });
     const list = widgetOf(page, "Changes");
 
     // From the fixture file: the mode "1 Channel 1" has only the strobe, which rests at 0.
@@ -159,7 +159,7 @@ test.describe(() => {
     await expectOutput(uvAt(27, 0), "the new mode has no dimmer");
     await waiting.click();
     await expect(list.getByRole("row", { name: "Mode 4 Channel 1 Channel 1" })).toBeVisible();
-    await expect(list.getByRole("listitem")).toContainText("Used in cues, but not available now: Intensity (1 cue)");
+    await expect(list.getByRole("listitem")).toContainText("1 cue sets Intensity. The fixture has no channel for this now.");
     await list.getByRole("button", { name: "Reject UV wash", exact: true }).click();
     await expectOutput(uvAt(27), "Reject: the cue gives the light again");
     await expect(waiting).toHaveCount(0);

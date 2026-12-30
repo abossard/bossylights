@@ -77,10 +77,10 @@ export function Selection() {
       </div>
     );
   };
-  /** All has no haze machine. */
+  /** All has no hazer. */
   const inAll = () => {
     const [lit, haze] = [fixturesOf(ALL.id).length, all("Fixture").filter(({ form }) => form === "Hazer")];
-    return haze.length === 0 ? plural(lit, "fixture") : `${lit}, not ${haze.length === 1 ? haze[0]!.name : "the haze machines"}`;
+    return haze.length === 0 ? plural(lit, "fixture") : `${plural(lit, "fixture")}, without ${haze.length === 1 ? haze[0]!.name : "hazers"}`;
   };
   const waiting = () => (groups.storing() ? ids().length : 0);
   const GroupCard = (props: { id: number }) => {

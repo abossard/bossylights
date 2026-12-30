@@ -25,7 +25,7 @@ function Dial(props: { dial: DialOf; value: number; says?: string | undefined; h
     </div>
   );
 }
-const titleOf = ({ has, from }: Control) => (has < from ? `${has} of ${from} fixtures have it` : undefined);
+const titleOf = ({ has, from }: Control) => (has < from ? `${has} of the ${from} selected fixtures have this channel` : undefined);
 
 /** The fader of an amount, or of a channel with no control of its own. */
 function Amount(props: { of: Control }) {

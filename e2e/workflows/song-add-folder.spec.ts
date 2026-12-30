@@ -5782,7 +5782,7 @@ test.describe("the song data", () => {
         await isSelected(cueOf(1).last(), "the copy");
         await select(cueOf(1).last(), "0:11.00");
         await page.keyboard.press("Control+d");
-        await expect(timeline.getByRole("alert")).toHaveText("The song has no later phase with this label.");
+        await expect(timeline.getByRole("alert")).toHaveText("There is no later phase with the same name.");
         await expect(cues).toHaveCount(3);
 
         // A cue belongs to its phase and not to the label: the first Drop gets the label Buildup, and each cue stays at its time.
@@ -7229,7 +7229,7 @@ test.describe("the song data", () => {
       const plays = started.map((reply) => (reply as { Started: { play: PlayId } }).Started.play);
       await pressPerform(page, true);
       await report({ "deck 1 play": "on", ...bothPlaces() });
-      const noRoom = (deck: number) => deckLineOf(page, deck).getByText("The show of the song does not play. All playback slots are in use.");
+      const noRoom = (deck: number) => deckLineOf(page, deck).getByText("The show of the song does not play. Too many cue stacks are running. Stop one first.");
       for (const deck of [1, 2]) await expect(noRoom(deck), `deck ${deck} while 31 cue stacks play`).toBeVisible();
       await ownLightsAre(REST, "while no show of a deck has room");
       await decksSayLevels(page, [null, null], "while no show of a deck has room");

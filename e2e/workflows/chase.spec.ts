@@ -1391,7 +1391,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   const only = await optionsOf(page, "Cue stack 1");
   await expectEdited(only, [0]);
   await expect(cueButton(only, 1, "Remove"), "Remove is off for the last cue").toHaveAttribute("aria-disabled", "true");
-  await expect(cueButton(only, 1, "Remove"), "Remove says why it is off").toHaveAccessibleDescription("Use Remove in Execute for the full cue stack.");
+  await expect(cueButton(only, 1, "Remove"), "Remove says why it is off").toHaveAccessibleDescription("A cue stack needs at least 1 cue. To remove the cue stack, select its button and click Remove.");
   await toggle(optionsButton(page), false);
   const { stack: look } = (await query(current.desk.engine)).cues.find(({ name }) => name === "Cue stack 1")!;
   expect(await send(current.desk.engine, { RemoveCue: { stack: look, cue: 1 } }), "the engine refuses the removal of the last cue").toEqual({ Refused: { reason: "LastCue" } });
@@ -1485,7 +1485,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await toggle(lock, true);
   const edited = await optionsOf(page, "Cue stack 1");
   await (await askRemove(edited, 2)).click();
-  await expect(page.getByRole("region", { name: "Execute", exact: true }).getByRole("alert")).toHaveText("Execute is locked.");
+  await expect(page.getByRole("region", { name: "Execute", exact: true }).getByRole("alert")).toHaveText("The pages are locked.");
   await expectEdited(edited, moved);
   await moveCue(edited, 1, "Later", [0, 1, 2]);
   await toggle(lock, false);

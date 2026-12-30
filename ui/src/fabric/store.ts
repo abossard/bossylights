@@ -256,7 +256,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     hand.end();
     edit.end();
     files.setOpen(false);
-    say(() => "This action stopped. The output works.");
+    say(() => "This action failed. The DMX output continues.");
   };
   /** An error border catches no fault in an event: this does, and the window says it. */
   const guarded = <A extends unknown[]>(handle: (...args: A) => void) => (...args: A) => {
@@ -275,8 +275,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     else if (fixtures.length > 0) {
       const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
       const [first, last] = [made[0], made.at(-1)];
-      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy has" : "The copies have"} the values of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`;
-      if (first && last) say(() => `${namesOf(made.map(({ name }) => name))}: ${first === last ? first.at : `${first.at} to ${last.at}`}${light}`);
+      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy is" : "The copies are"} also in ${cues} ${cues === 1 ? "cue" : "cues"}, with the same values`;
+      if (first && last) say(() => `Copied to ${first === last ? first.at : `${first.at} to ${last.at}`} as ${namesOf(made.map(({ name }) => name))}${light}`);
     }
     if (fixtures.length > 0) batch(() => {
       select("Fixture", { ids: fixtures });
@@ -512,7 +512,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
 
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed,
-    layoutName: (text) => layouts.ofText(text)?.name ?? "A layout that is gone",
+    layoutName: (text) => layouts.ofText(text)?.name ?? "Removed layout",
     selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);
@@ -547,7 +547,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
       const row = untrack(() => layouts.ofText(to.layout));
       show.followPage(to.page);
       if (row && row.key !== untrack(layouts.now).key) edit.show(row.key);
-      if (!row && to.layout !== "") say(() => "The layout of this control is gone");
+      if (!row && to.layout !== "") say(() => "The layout of this control was removed");
     }
     setSeen(turn);
   }));

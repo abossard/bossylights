@@ -770,7 +770,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
       const loads = window.loads();
       await endPage(shell);
       expect(await until("the window loads its page again", window.loads, (count) => count > loads)).toBe(loads + 1);
-      const lines = await until("the window shows the desk or its text", window.lines, (shown) => shown.includes("connected") || shown.includes("show the desk again"));
+      const lines = await until("the window shows the desk or its text", window.lines, (shown) => shown.includes("connected") || shown.includes("reload the window"));
       return lines.includes("connected");
     };
 
@@ -794,10 +794,10 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
     await test.step("The page process ends after each load: the window shows one button that loads the desk", async () => {
       let ends = 1;
       while (await pageEnds()) expect(ends++, "ends of the page with no press between them").toBeLessThan(3);
-      expect(window.lines()).toContain("the desk stopped again after each start. this does not stop the output.");
+      expect(window.lines()).toContain("this window stopped several times. the dmx output continues.");
       await device.drive(88);
       const loads = window.loads();
-      await window.press("Show the desk again");
+      await window.press("Reload the window");
       await until("the window shows the desk", window.lines, (lines) => lines.includes("connected"));
       expect(window.loads()).toBe(loads + 1);
     });

@@ -834,7 +834,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     const layoutButtons = layoutButtonsOf(page);
     const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
-    const MOST = "The desk has at most 16 stored layouts.";
+    const MOST = "The desk has at most 16 saved layouts.";
     expect(await plus.count(), "the bar has the button +").toBe(1);
     expect(await storeLayout.count(), "the line under the bar has the button Store layout").toBe(1);
 
@@ -2557,7 +2557,7 @@ const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Visualizer: [10, 1, 3, 1]
 /** Stage after "Fewer columns of Execute". */
 const STAGE_NARROW: Regions = { ...REGIONS.Stage, Execute: [1, 5, 8, 4] };
 
-const MOST_STORED = "The desk has at most 16 stored layouts.";
+const MOST_STORED = "The desk has at most 16 saved layouts.";
 /** A name that is wide: with it the 23 layout buttons are wider than the window, so 1 line is too short for them. */
 const LONG_NAME = "A layout of the operator with a long name";
 
@@ -3241,14 +3241,14 @@ for (const { state, scene } of SHOW_FILE_STATES) {
   });
 }
 
-/** "Undo" is a button in the line under the bar. While no change can be taken back it is off, and it says "No change to undo" (LAYOUT-UNDO, A 91, A 92). */
+/** "Undo" is a button in the line under the bar. While no change can be taken back it is off, and it says "Nothing to undo" (LAYOUT-UNDO, A 91, A 92). */
 const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
-const NO_CHANGE = "No change to undo";
+const NO_CHANGE = "Nothing to undo";
 /** So many changes of a layout in a row: Undo goes back over all of them. */
 const CHANGES = 51;
 
 /**
- * Undo is in the line under the bar and not in the bar. It is on, or it is off with the text "No change to undo" and the same words as its description.
+ * Undo is in the line under the bar and not in the bar. It is on, or it is off with the text "Nothing to undo" and the same words as its description.
  * Each control of the line under the bar shows in full on the screen, and no one covers another one, in both states. This is a check of readability and not of pixels (owner, 2026-12-15).
  */
 async function expectUndo(page: Page, on: boolean, where: string) {
@@ -3331,12 +3331,12 @@ function gridAfter(count: number): Grid {
 }
 
 // LAYOUT-UNDO (owner, 2026-12-14; desk layout round 3; A 91, A 92): "Undo" in the line under the bar takes back the last change of the layout that shows: a step of Arrange, and a press on a layout button that removed a change that was not stored.
-// With no change it is off with "No change to undo". The desk keeps all changes while it is open. Undo does not bring a removed layout back. Lock refuses Undo with "The layout is locked."
+// With no change it is off with "Nothing to undo". The desk keeps all changes while it is open. Undo does not bring a removed layout back. Lock refuses Undo with "The layout is locked."
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press.
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // The engine keeps the changes, so they are there when the page opens again (UNDO). Undo has one list for the layouts and the rest of the show: a new group between 2 changes of a layout goes in its order. Reset layout keeps the changes, and Rename gives them the new name. After 51 changes Undo goes back over all of them. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps all changes; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT", "@UNDO"] }, async ({ page, openShow }, testInfo) => {
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says Nothing to undo; a refusal and a press that changes nothing are no change; the desk keeps all changes; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT", "@UNDO"] }, async ({ page, openShow }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -4063,7 +4063,7 @@ test("the check that no control moves passes when a text lies over the controls 
 });
 
 /** The refusal of a command that finds no place in the queue of the engine. */
-const QUEUE_FULL = "The engine's command queue is full.";
+const QUEUE_FULL = "The engine is busy. Try again.";
 
 /** Makes the next command of the page, or its next choice for the session log, get the refusal QueueFull. With `after` the page hears nothing from the engine until then. */
 type RefuseNext = (after?: Promise<void>) => void;

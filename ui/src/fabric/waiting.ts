@@ -4,6 +4,7 @@ import type { Engine } from "../engine";
 import type { WaitingChange } from "../engine-api";
 import { commandError } from "../refusals";
 import { textOf, channelOf } from "./channels";
+import { typeText } from "./made";
 import { wayOf, WAYS, type Way } from "./panel";
 import type { Fabric } from "./store";
 import { baseOf, namesOf } from "./things";
@@ -15,13 +16,13 @@ export interface Entry { all: readonly WaitingChange[]; title: string; name: str
 
 const many = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 const kindOf = ({ of }: WaitingChange): string => Object.keys(of)[0] ?? "";
-const KINDS: Record<string, string> = { Fixture: "fixture", Group: "group", ColourPalette: "palette", PositionPalette: "palette", CueStack: "cue stack", Output: "output", Controller: "controller" };
+const KINDS: Record<string, string> = { Fixture: "fixture", Group: "group", ColourPalette: "palette", PositionPalette: "palette", CueStack: "cue stack", Output: "output", Controller: "MIDI controller" };
 export const fixtureOf = ({ of }: WaitingChange) => ("Fixture" in of ? of.Fixture : undefined);
 
 type Settings = Extract<WaitingChange["was"], { Fixture: unknown }>["Fixture"];
 const SETTINGS: readonly (readonly [string, (of: Settings) => string])[] = [
   ["Address", ({ universe, address }) => textOf(channelOf({ universe, address }))],
-  ["Type", ({ maker, model }) => `${maker} ${model}`],
+  ["Type", ({ maker, model }) => typeText(maker, model)],
   ["Mode", ({ mode }) => mode],
   ["Size", ({ panel }) => (panel ? `${panel.columns} x ${panel.rows}` : "")],
   ...(Object.keys(WAYS) as Way[]).map((way) => [WAYS[way].name, ({ panel }: Settings) => (panel ? wayOf(panel, way) : "")] as const),
@@ -43,7 +44,7 @@ function usedBy({ of, used, was, removed }: WaitingChange): string {
   return [
     used.stacks > 0 && (removed || !("Fixture" in of)) ? `used in ${many(used.stacks, "cue stack")}` : "",
     used.all_songs ? "used in all songs" : used.songs > 0 ? `used in ${many(used.songs, "song")}` : "",
-    used.controls > 0 ? `used by ${many(used.controls, "control")} of a controller` : "",
+    used.controls > 0 ? `used by ${many(used.controls, "control")} of a MIDI controller` : "",
   ].filter((text) => text !== "").join(", ");
 }
 
@@ -69,7 +70,7 @@ export function entriesOf(list: readonly WaitingChange[]): Entry[] {
       name: namesOf(names, `${kind}s`),
       used: usedBy(first),
       rows: (rows[0] ?? []).map((row, at) => ({ ...row, was: range(rows.map((each) => each[at]!.was)), now: range(rows.map((each) => each[at]!.now)) })),
-      lost: [...lost].map(([name, cues]) => `${name} (${many(cues, "cue")})`).join(", "),
+      lost: [...lost].map(([name, cues]) => `${many(cues, "cue")} ${cues === 1 ? "sets" : "set"} ${name}`).join(", "),
     };
   });
 }
@@ -79,7 +80,7 @@ export function createWaiting(engine: Engine, desk: Fabric) {
   const entries = createMemo(() => entriesOf(list()));
   const byFixture = createMemo(() => new Map(list().flatMap((change) => { const id = fixtureOf(change); return id === undefined ? [] : [[id, change] as const]; })));
   const decide = (how: "Accept" | "Reject") => async (all: readonly WaitingChange[]) => {
-    const why = commandError(await engine.command({ [how]: { changes: all.map(({ of }) => of) } } as Parameters<Engine["command"]>[0]));
+    const why = commandError(await engine.command({ [how]: { changes: all.map(({ of }) => of) } } as Parameters<Engine["command"]>[0]), undefined, { picture: engine.picture() });
     if (why !== undefined) desk.say(why);
   };
   return {

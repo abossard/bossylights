@@ -7,7 +7,7 @@ import { refusalWords } from "./refusals";
 /** Why the engine did not take a press on Play, Pause or PERFORM, or a time for Jump: a text, or `undefined` when it did. */
 export function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
   if (reply === "Accepted") return undefined;
-  return reply === undefined ? "The engine disconnected before answering." : refusalWords(reply) ?? `The engine did not take ${name}. Try again.`;
+  return reply === undefined ? "There is no connection to the engine." : refusalWords(reply) ?? `The engine did not take ${name}. Try again.`;
 }
 
 /** One for each page: only the page whose press on Play started the Playhead sounds, so 2 pages do not play the song twice. */

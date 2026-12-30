@@ -649,7 +649,7 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
       async () => {
         instead = "refuse";
         await again.click();
-        await expect(refusal).toHaveText("The engine's command queue is full.");
+        await expect(refusal).toHaveText("The engine is busy. Try again.");
       },
       "the engine refuses Play again",
       [size, SMALL_WINDOW],

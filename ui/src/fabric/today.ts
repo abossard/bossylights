@@ -33,7 +33,7 @@ const LATER = "What was changed later stays as it is.";
 const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Go: (live) => (live.stack === undefined ? WORDS.NothingToGo : undefined),
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
-  "Stop all": (live) => (live.runs ? undefined : "No cue stack plays"),
+  "Stop all": (live) => (live.runs ? undefined : "No cue stack is running"),
   Tap: (live) => (live.tempoFrom === undefined ? undefined : `The tempo comes from ${live.tempoFrom}`),
   Undo: (live) => (live.undo === undefined ? WORDS.NothingToUndo : undefined),
   Redo: (live) => (live.redo === undefined ? WORDS.NothingToRedo : undefined),

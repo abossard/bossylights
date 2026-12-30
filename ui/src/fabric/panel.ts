@@ -11,7 +11,7 @@ export const WAYS = {
   color: { name: "Colour order", words: { Rgb: "RGB", Grb: "GRB", Bgr: "BGR", Rgbw: "RGBW", Grbw: "GRBW" } },
   split: { name: "Split across universes", words: { FullRows: "Full rows", FullPixels: "Full pixels", Fill: "Fill each universe" } },
   corner: { name: "Start corner", words: { TopLeft: "Top left", TopRight: "Top right", BottomLeft: "Bottom left", BottomRight: "Bottom right" } },
-  wire: { name: "Wire", words: { Snake: "Snake", Zigzag: "Zigzag" } },
+  wire: { name: "Wire", words: { Snake: "Snake", Zigzag: "Same direction" } },
   along: { name: "Direction", words: { Rows: "Rows", Columns: "Columns" } },
 } as const;
 export type Way = keyof typeof WAYS;
@@ -35,7 +35,7 @@ export function sizeFault(columns: string, rows: string): { columns?: string; ro
   if (Number(columns) * Number(rows) <= MOST.pixels) return {};
   return { [Number(columns) >= Number(rows) ? "columns" : "rows"]: `At most ${MOST.pixels} pixels` };
 }
-/** The panel in the text of a table, as in "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels". */
+/** The panel in the text of a table, as in "32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels". */
 export function panelIn(text: string): Panel | undefined {
   const [size = "", ...ways] = text.split("/").map((part) => part.trim());
   const [, columns = "", rows = "", color = ""] = /^(\d+) ?x ?(\d+) (\w+)$/i.exec(size) ?? [];
