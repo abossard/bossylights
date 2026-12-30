@@ -1,0 +1,176 @@
+//! Takes a group out of values, and their light stays: its members get in its place what the group had.
+
+use crate::Patch;
+use crate::pictures::{FxOn, grid_of, lights_of, owners};
+use crate::places::{Places, Rank};
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
+use show::{FxRow, Kind, Of, Ref, Row, Show, Values, What, Which};
+
+/// `values` without the group `group` of `patch`. `show` has their palettes and their stored FX. The values of a group
+/// with no fixture go.
+pub fn ungrouped(values: &Values, group: u32, patch: &Patch, show: &Show) -> Values {
+    let is_gone = |on: &Ref| on.kind == Kind::Group && on.id == group;
+    let rows = values.rows.iter().flat_map(|row| &row.on);
+    let fx = (values.fx.iter()).flat_map(|row| row.on.iter().chain(&row.without));
+    if !rows.chain(fx).any(is_gone) {
+        return values.clone();
+    }
+    let places = Places::of(patch);
+    Values {
+        rows: rows_without(&values.rows, &is_gone, &places, patch, show),
+        fx: fx_without(&values.fx, group, &is_gone, &places, patch, show),
+    }
+}
+
+/// A fixture has priority over each group. So the new rows of the fixtures come first, where the rows that the
+/// fixtures already have win. A smaller group with priority over the group that goes gives its fixtures there a
+/// row behind these.
+fn rows_without(
+    rows: &[Row],
+    is_gone: &impl Fn(&Ref) -> bool,
+    places: &Places<'_>,
+    patch: &Patch,
+    show: &Show,
+) -> Vec<Row> {
+    let sets = |row: &Row| -> Vec<Option<Of>> {
+        let palette = if let What::Palette(id) = row.what {
+            show.palette(id).map(|palette| &*palette.values)
+        } else {
+            None
+        };
+        let parts = patch.controls().parts();
+        (palette.unwrap_or(core::slice::from_ref(&row.what)).iter())
+            .map(|what| match what.of() {
+                Some(Of::Control(part)) if parts.has(part) => Some(Of::Colour),
+                of => of,
+            })
+            .collect()
+    };
+    // a spread already gives its values to the fixtures
+    let mut groups: Vec<(Rank, &Row, Ref)> = (rows.iter())
+        .filter(|row| row.to.is_none())
+        .flat_map(|row| row.on.iter().map(move |on| (places.rank(*on), row, *on)))
+        .filter(|(_, _, on)| on.kind == Kind::Group)
+        .collect();
+    groups.sort_by_key(|(rank, ..)| *rank);
+    let mut all: Vec<Row> = Vec::new();
+    for (_, row, group) in groups {
+        let on = if is_gone(&group) {
+            places.inside(group)
+        } else {
+            let own = sets(row);
+            let below = (all.iter()).filter(|old| sets(old).iter().any(|of| own.contains(of)));
+            let below: BTreeSet<u32> = (below.flat_map(|old| &old.on))
+                .flat_map(|on| lights_of(places, *on))
+                .map(|(light, _)| light.index())
+                .collect();
+            (places.inside(group).into_iter())
+                .flat_map(|on| part_of(places, on, &|light| below.contains(&light)))
+                .collect()
+        };
+        if !on.is_empty() {
+            all.push(Row {
+                on,
+                what: row.what.clone(),
+                to: None,
+            });
+        }
+    }
+    let stay = rows.iter().map(|row| {
+        let on = if row.to.is_some() {
+            members(&row.on, is_gone, places)
+        } else {
+            row.on.iter().filter(|on| !is_gone(on)).copied().collect()
+        };
+        Row { on, ..row.clone() }
+    });
+    all.extend(stay.filter(|row| !row.on.is_empty()));
+    all
+}
+
+/// Each FX keeps its key, its picture and its lights. Where another FX had priority over it, the places leave it.
+fn fx_without(
+    rows: &[FxRow],
+    group: u32,
+    is_gone: &impl Fn(&Ref) -> bool,
+    places: &Places<'_>,
+    patch: &Patch,
+    show: &Show,
+) -> Vec<FxRow> {
+    let all: Vec<FxOn<'_>> = (rows.iter())
+        .map(|row| FxOn {
+            on: &row.on,
+            without: &row.without,
+            fx: None,
+        })
+        .collect();
+    let owners = owners(places, &all);
+    let rows = rows.iter().enumerate().filter_map(|(number, row)| {
+        let mut own = row.clone();
+        own.on = members(&row.on, is_gone, places);
+        own.without = members(&row.without, is_gone, places);
+        for on in row.on.iter().filter(|on| is_gone(on)) {
+            let lost = |light| owners.get(&light) != Some(&number);
+            for on in places.inside(*on) {
+                let lost = part_of(places, on, &lost).into_iter();
+                let new: Vec<Ref> = lost.filter(|on| !own.without.contains(on)).collect();
+                own.without.extend(new);
+            }
+        }
+        // the group gave the picture its rows and columns
+        if let [on] = row.on[..]
+            && is_gone(&on)
+            && on.part.is_none()
+            && let Some(grid) = grid_of(patch, places, group)
+        {
+            let fx = match &row.fx {
+                Which::Own(fx) => Some(fx),
+                Which::Stored(id) => show.fx(*id).map(|stored| &stored.fx),
+                Which::Off => None,
+            };
+            if let Some(fx) = fx.filter(|fx| fx.grid.is_none()) {
+                let mut fx = fx.clone();
+                fx.grid = Some(grid);
+                own.fx = Which::Own(fx);
+                // a movement goes from head to head in this order
+                own.on = places.in_their_order(group);
+            }
+        }
+        (!own.on.is_empty()).then_some(own)
+    });
+    rows.collect()
+}
+
+/// `on` with the members of the group in its place, each 1 time.
+fn members(on: &[Ref], is_gone: &impl Fn(&Ref) -> bool, places: &Places<'_>) -> Vec<Ref> {
+    let mut all = Vec::new();
+    for on in on {
+        let own = if is_gone(on) {
+            places.inside(*on)
+        } else {
+            [*on].into()
+        };
+        for on in own {
+            if !all.contains(&on) {
+                all.push(on);
+            }
+        }
+    }
+    all
+}
+
+/// The largest places in `on` with only lights that `is` names.
+fn part_of(places: &Places<'_>, on: Ref, is: &impl Fn(u32) -> bool) -> Vec<Ref> {
+    let lights = lights_of(places, on);
+    let named = lights.iter().filter(|(light, _)| is(light.index())).count();
+    if named == 0 {
+        Vec::new()
+    } else if named == lights.len() {
+        [on].into()
+    } else {
+        (places.inside(on).into_iter())
+            .flat_map(|on| part_of(places, on, is))
+            .collect()
+    }
+}

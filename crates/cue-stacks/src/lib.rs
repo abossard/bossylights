@@ -160,7 +160,7 @@ struct HoldKey {
 const ALL: &str = "All";
 
 /// The groups that `values` are for, each once.
-fn groups_of(values: &show::Values) -> Vec<u32> {
+pub fn groups_of(values: &show::Values) -> Vec<u32> {
     let rows = values.rows.iter().flat_map(|row| &row.on);
     let fx = values.fx.iter().flat_map(|fx| &fx.on);
     let mut groups: Vec<u32> = (rows.chain(fx))
@@ -1135,7 +1135,8 @@ impl Show {
 
     /// The whole graph after `change`, compiled against `patch`, the patch that the change made
     /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each cell
-    /// of Execute and each mapping follows the name of its group. A cell and a mapping go with
+    /// of Execute and each mapping follows the name of its group. The members of a group that goes take its place
+    /// in the cues and in the Programmer ([`rig::ungrouped`]). A cell and a mapping go with
     /// their group or their group master (A 38, A 143, A 145). A failed
     /// rebind as [`Self::without_lights`].
     pub fn after(
@@ -1146,6 +1147,12 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let mut named = self.clone();
         named.things = Arc::new(self.things.with_names(change));
+        if let NameChange::GroupRemoved { group } = change
+            && let Some(id) =
+                (before.groups().iter()).find_map(|of| (of.name == group.as_str()).then_some(of.id))
+        {
+            named = named.with_values(|values| rig::ungrouped(values, id, before, &self.things));
+        }
         named.mappings = (self.mappings.iter())
             .filter_map(|mapping| {
                 let action = mapping.action.after(change)?;

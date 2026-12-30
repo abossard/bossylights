@@ -310,7 +310,7 @@ pub(crate) fn with_under(values: Light, under: &Light, parts: ControlSet) -> Lig
 }
 
 /// The number of the FX that each light has.
-fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usize> {
+pub(crate) fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usize> {
     let mut owners: BTreeMap<u32, (Rank, usize)> = BTreeMap::new();
     for (number, place) in all.iter().enumerate() {
         let gone: BTreeSet<u32> = (place.without.iter())
@@ -334,7 +334,7 @@ fn owners(places: &Places<'_>, all: &[FxOn<'_>]) -> BTreeMap<u32, usize> {
 }
 
 /// Each light of `on`, with its fixture.
-fn lights_of<'a>(places: &Places<'a>, on: Ref) -> Vec<(LightNumber, &'a Entry)> {
+pub(crate) fn lights_of<'a>(places: &Places<'a>, on: Ref) -> Vec<(LightNumber, &'a Entry)> {
     let fixtures = places.fixtures(on).unwrap_or_default();
     (fixtures.into_iter())
         .filter_map(|of| places.fixture(of).ok())
@@ -376,6 +376,25 @@ fn board(patch: &Patch, places: &Places<'_>, on: &[Ref], fx: &Fx) -> Board {
         rows: cells.rows.into(),
         cells: lights.into_iter().filter_map(light).collect(),
     }
+}
+
+/// The grid that the operator gave the group `group`, for an FX of its own. `None` for a group with no grid: its
+/// members have the same board.
+pub(crate) fn grid_of(patch: &Patch, places: &Places<'_>, group: u32) -> Option<Grid> {
+    let (cells, lights) = patch.cells(patch.arranged_group(group)?).ok()?;
+    let lights: BTreeMap<u32, usize> = lights.into_iter().collect();
+    let tiles = tiles(patch, places, &[Ref::new(Kind::Group, group)]);
+    let cell = |(light, of): &(LightNumber, Ref)| {
+        let cell = lights.get(&light.index())?;
+        Some((*of, u32::try_from(*cell).ok()?))
+    };
+    Some(Grid {
+        columns: cells.columns,
+        rows: cells.rows,
+        cells: (tiles.iter().flat_map(|tile| &tile.lights))
+            .filter_map(cell)
+            .collect(),
+    })
 }
 
 fn tiles(patch: &Patch, places: &Places<'_>, on: &[Ref]) -> Vec<Tile> {

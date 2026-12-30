@@ -179,6 +179,14 @@ impl<'a> Places<'a> {
             .collect()
     }
 
+    /// The members of the group `id` in the order in which they came to it.
+    pub(crate) fn in_their_order(&self, id: u32) -> Vec<Ref> {
+        let members = self.group(id).map_or(&[][..], |group| group.members);
+        (members.iter())
+            .filter_map(|member| self.named(*member))
+            .collect()
+    }
+
     fn named(&self, member: Member) -> Option<Ref> {
         match member {
             Member::Fixture { fixture } => Some(Ref::new(Kind::Fixture, fixture.into())),

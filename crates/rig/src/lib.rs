@@ -66,6 +66,7 @@ pub mod room;
 pub mod stage;
 mod table;
 mod taken;
+mod ungroup;
 pub mod writer;
 
 pub use capabilities::{gobos, has_dimmer_and_colours, supports};
@@ -94,6 +95,7 @@ use engine_core::{
     Pair, Refusal, Universes,
 };
 use fixture_library::{Byte, Function, Mode};
+pub use ungroup::ungrouped;
 pub use writer::Part;
 use writer::{Less, Place, Scale, Sense, Take, Travel, Writer};
 

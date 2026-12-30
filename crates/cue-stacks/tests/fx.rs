@@ -3,10 +3,13 @@
 
 use cue_stacks::light::{Frame, FxFrame, Live, Plans, ScriptOf, Scripts, Size, light};
 use cue_stacks::{FxDrawing, ProgrammerFx, RowFx};
-use engine_core::{ChannelNumbers, FixtureOptions, Lights, Priority, RawHolds, Rows, Universes};
+use engine_core::{
+    ChannelNumbers, FixtureOptions, GridCell, Lights, Member, Members, PatchCommand, Priority,
+    RawHolds, Rows, Text, Universes,
+};
 use rig::{FieldPlan, Patch, Placed};
 use serde_json::{Value, json};
-use show::FxRow;
+use show::{FxRow, Show, Values};
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
@@ -350,5 +353,104 @@ fn each_light_is_a_cell_of_the_picture_and_has_1_fx() {
         let (bytes, sizes) = shown(&rows, &[("a.js", picture), ("b.js", vec![[100, 0, 0]])]);
         assert_eq!([bytes[0], bytes[6], bytes[12]], wanted, "{rows}");
         assert_eq!(sizes, wanted_sizes, "{rows}");
+    }
+}
+
+/// The groups "Three" and "Square" have the 3 lamps, and "Square" has lamp 1 in a second row. "Two" has the lamps 2 and 3.
+#[test]
+fn a_group_that_goes_leaves_its_light_on_its_fixtures() {
+    let change = |patch: Patch, command| patch.update(command, &[]).unwrap().0.unwrap();
+    let name = |name: &str| Text::new(name).unwrap();
+    let group = |patch, of: &str, fixtures: &[u16]| {
+        let members: Vec<_> = (fixtures.iter())
+            .map(|&fixture| Member::Fixture { fixture })
+            .collect();
+        let members = Members::new(&members);
+        change(
+            patch,
+            PatchCommand::SetGroup {
+                name: name(of),
+                members,
+            },
+        )
+    };
+    let patch = group(rig(&[]), "Three", &[3, 1, 2]);
+    let patch = group(group(patch, "Square", &[1, 2, 3]), "Two", &[2, 3]);
+    let square = name("Square");
+    let patch = [
+        PatchCommand::SetGroupGrid {
+            name: square,
+            columns: None,
+            rows: Some(2),
+        },
+        PatchCommand::MoveInGroup {
+            name: square,
+            member: Member::Fixture { fixture: 1 },
+            cell: GridCell(2, 2),
+        },
+    ]
+    .into_iter()
+    .fold(patch, change);
+    let of = |name: &str| {
+        let id = patch.groups().iter().find(|of| of.name == name).unwrap().id;
+        json!({"kind": "Group", "id": id})
+    };
+    let (three, square, two) = (of("Three"), of("Square"), of("Two"));
+    let paint = |on: &Value, file: &str| json!({"on": [on], "fx": fx(json!([script(1, file, json!({}))]), json!(["Colour"]), "Rgb")});
+    let red = |on: &Value, red: u8| json!({"on": [on], "what": {"Colour": {"red": red, "green": 0, "blue": 0}}});
+    let blue = |on: &Value, blue: u8| json!({"on": [on], "what": {"Colour": {"red": 0, "green": 0, "blue": blue}}});
+    let spread = json!({"on": [three], "what": {"Amount": {"of": "Intensity", "at": 0}}, "to": {"Amount": {"of": "Intensity", "at": 100}}});
+    let cases = [
+        ("Three", json!({"rows": [], "fx": [paint(&three, "a.js")]})),
+        (
+            "Square",
+            json!({"rows": [], "fx": [paint(&square, "a.js")]}),
+        ),
+        // the smaller group and the fixture have priority, also when their FX comes first
+        (
+            "Three",
+            json!({"rows": [], "fx": [paint(&two, "b.js"), paint(&three, "a.js")]}),
+        ),
+        (
+            "Three",
+            json!({"rows": [], "fx": [paint(&lamp(1), "b.js"), paint(&three, "a.js")]}),
+        ),
+        (
+            "Two",
+            json!({"rows": [], "fx": [paint(&two, "b.js"), paint(&three, "a.js")]}),
+        ),
+        (
+            "Three",
+            json!({"rows": [red(&lamp(1), 10), blue(&two, 20), red(&three, 30)]}),
+        ),
+        (
+            "Two",
+            json!({"rows": [red(&lamp(3), 10), blue(&two, 20), red(&three, 30)]}),
+        ),
+        ("Three", json!({"rows": [spread, red(&two, 20)]})),
+    ];
+    for (gone, values) in cases {
+        let before: Values = serde_json::from_value(values.clone()).unwrap();
+        let id = of(gone)["id"].as_u64().unwrap() as u32;
+        let after = rig::ungrouped(&before, id, &patch, &Show::default());
+        let without = change(
+            patch.clone(),
+            PatchCommand::RemoveGroup { name: name(gone) },
+        );
+        let light = |values: &Values, patch: &Patch| {
+            let fx = serde_json::to_value(&values.fx).unwrap();
+            let picture = [10, 20, 30, 40].map(|red| [red, 0, 0]).to_vec();
+            let pictures = [("a.js", picture), ("b.js", vec![[100, 0, 0], [110, 0, 0]])];
+            (
+                shown_on(patch, &fx, &pictures),
+                rig::lower(values, patch).all,
+            )
+        };
+        let wanted = light(&before, &patch);
+        assert!(
+            !wanted.1.is_empty() || wanted.0.0.iter().any(|byte| *byte > 0),
+            "{values}"
+        );
+        assert_eq!(light(&after, &without), wanted, "{gone} of {values}");
     }
 }

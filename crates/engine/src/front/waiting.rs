@@ -144,9 +144,15 @@ struct Stacks<'a>(&'a Show);
 
 impl Stacks<'_> {
     fn count(&self, uses: impl Fn(&Cue) -> bool) -> usize {
+        self.count_of(|_, light| uses(light))
+    }
+
+    /// `uses` gets each cue, and its values in the old form.
+    fn count_of(&self, uses: impl Fn(&::show::Cue, &Cue) -> bool) -> usize {
         let things = self.0.things();
-        let used =
-            |stack: &u16| (things.cues(*stack)).any(|(id, cue)| uses(self.0.light_of(id, cue)));
+        let used = |stack: &u16| {
+            (things.cues(*stack)).any(|(id, cue)| uses(cue, self.0.light_of(id, cue)))
+        };
         self.0.numbers().filter(used).count()
     }
 
@@ -164,7 +170,17 @@ impl Stacks<'_> {
     fn with_name(&self, patch: &Patch, of: &Changed) -> usize {
         let palette = |colour: bool, name: &str| patch.palette_number(colour, name);
         match of {
-            Changed::Group(name) => self.count(|cue| uses_group(cue, |group| group == name)),
+            Changed::Group(name) => {
+                let groups = patch.groups();
+                let id = groups
+                    .iter()
+                    .find(|group| group.name == name)
+                    .map(|group| group.id);
+                self.count_of(|cue, light| {
+                    id.is_some_and(|id| cue_stacks::groups_of(&cue.values).contains(&id))
+                        || uses_group(light, |group| group == name)
+                })
+            }
             Changed::ColourPalette(name) => {
                 let number = palette(true, name);
                 self.count(|cue| {
