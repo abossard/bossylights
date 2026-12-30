@@ -17,4 +17,4 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 
 Run it: `cargo run -p engine-server`, `npm run ui`. Tests: `npm test`. Browser tests with a finished engine: `harness/out/b4/browser-test-still.sh FILE`.
 
-`archive/` is history. Nobody reads it, and nothing in it is a rule.
+`archive/` is history. Nobody reads it, and nothing in it is a rule. In this project, the parts "Value and Trust" and "Long sessions" of the global instructions do not apply: no value levels, no decision marks, no handover at a fixed size.
