@@ -1,11 +1,13 @@
 import type { Locator, Page } from "@playwright/test";
-import { query, send } from "../api";
+import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
 import { actionOf, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { boxOf } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
+
+test.use({ sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")) });
 
 const OUTPUT = 12;
 /** All universes of the garage rig, so each fixture gets DMX. */
@@ -75,7 +77,7 @@ const commandsFor = async (page: Page, act: () => Promise<void>) =>
 // - it is the same selection as in the DMX map. No drag starts in the Rig;
 // - while Blackout is on, the Rig is dark and says "Blackout";
 // - the page asks for the light only while a layout shows an open Rig, 1 time for all of them. `data-frame` of the status is the frame of the light that the picture shows.
-test("the widget Rig in an own layout: it shows the light of the output, follows another client and Blackout, and a press selects a fixture here and in the DMX map with no change of a DMX value. With no Rig on the screen the page asks for no light", async ({ page, engine: ENGINE, network }) => {
+test("the widget Rig in an own layout: it shows the light of the output, follows another client and Blackout, and a press selects a fixture here and in the DMX map with no change of a DMX value. With no Rig on the screen the page asks for no light", async ({ page, engine: ENGINE, network, clock }) => {
   const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
   const questions = countLightQuestions(page);
   /** How many times the page asks for the light while `act` runs. */
@@ -200,11 +202,21 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
     await expectLight(each, onlyLit({ Mover: "blue" }), "each of 2 Rigs");
     await expectSelected(each, ["Strobe"], "each of 2 Rigs");
   }
+  // While the session log is on, the load has the pictures of a second and the time of 1 picture.
+  const pictureLoad = async () => {
+    await clock.advance(2000);
+    await settled(page);
+    const { Load } = (await (await fetch(`http://${ENGINE}/load`)).json()) as { Load: { visualizer: unknown } };
+    return Load.visualizer;
+  };
+  expect(await request(ENGINE, { SessionLog: { Choice: "Metrics" } })).toBe("Accepted");
+  expect(await pictureLoad(), "the load with 2 Rigs").toEqual({ two_d: { frames_per_second: expect.any(Number), frame_time: expect.anything() }, three_d: null });
 
   // 6. With no Rig on the screen the page asks for nothing: in another layout, and with a collapsed Rig. The Rig that comes back shows the light of now, and not the light from before.
   await layoutButton(page, "Patch").click();
   await expect(rigs).toHaveCount(0);
   expect(await questionsFor(() => stage.colour(MOVER, RED)), "the questions in another layout").toBe(0);
+  expect(await pictureLoad(), "the load with no Rig").toEqual({ two_d: null, three_d: null });
   await layoutButton(page, OWN).click();
   await expect(rigs).toHaveCount(2);
   await expectLight(rig, onlyLit({ Mover: "red" }), "back in the layout");
@@ -387,4 +399,85 @@ test("the Rig follows the patch of another client: a removed fixture, a new one 
     }
   }
   expect((await query(ENGINE)).patch.map(({ name }) => name).sort(), "the patch at the end").toEqual([...all].sort());
+});
+
+/** Opens the layout Programmer of the desk. It has the Rig, Channels and Selection. */
+async function openProgrammer(page: Page, engine: string) {
+  await openDesk(page, engine);
+  await widgetOf(page, "Layouts").getByRole("button", { name: "Programmer", exact: true }).click();
+  await expect(widgetOf(page, "Channels")).toBeVisible();
+  return { channels: widgetOf(page, "Channels"), selection: widgetOf(page, "Selection") };
+}
+const cardIn = (selection: Locator, list: "Groups" | "Fixtures", name: string) => selection.getByRole("listbox", { name: list, exact: true }).getByRole("option", { name, exact: true });
+const cardsOn = (selection: Locator, list: "Groups" | "Fixtures") => selection.getByRole("listbox", { name: list, exact: true }).locator('[aria-selected="true"]').evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label")));
+const groupsOf = async (engine: string) => (await query(engine)).groups.map(({ name, members }) => [name, members.length]);
+
+test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtures. The selected fixtures go into a new group with its name open, a group with no fixture can be made, renamed and removed. Each change is 1 Undo, and no DMX value changes", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  const { selection } = await openProgrammer(page, ENGINE);
+  const before = await stage.lit();
+  const fixtures = () => cardsOn(selection, "Fixtures");
+  const press = (name: string) => selection.getByRole("button", { name, exact: true }).click();
+  const numbers = selection.getByRole("textbox", { name: "Select fixtures by their numbers" });
+
+  await numbers.fill("1, 3 to 5");
+  await numbers.press("Enter");
+  await expect.poll(fixtures).toEqual(["Mover", "UV wash", "Ball", "Strobe"]);
+  await expect(selection).toContainText("4 of 9 fixtures");
+  await press("Odd");
+  await expect.poll(fixtures).toEqual(["Mover", "Ball"]);
+  await press("Invert");
+  await expect.poll(fixtures).toEqual(GARAGE.filter((name) => name !== "Mover" && name !== "Ball"));
+  await cardIn(selection, "Fixtures", "Mover").click();
+  await press("Next");
+  await expect.poll(fixtures).toEqual(["Haze"]);
+  await press("Previous");
+  await expect.poll(fixtures).toEqual(["Mover"]);
+
+  // 3 fixtures into a new group. Its name is open.
+  await cardIn(selection, "Fixtures", "UV wash").click({ modifiers: ["Meta"] });
+  await cardIn(selection, "Fixtures", "Strobe").click({ modifiers: ["Meta"] });
+  await actionOf(page, "Store group").click();
+  await press("New group");
+  const name = selection.getByRole("textbox", { name: "Name of the group" });
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Front");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 3]]);
+  await expect(cardIn(selection, "Groups", "Front")).toContainText("3 fixtures");
+  await expect.poll(fixtures).toEqual(["Mover", "UV wash", "Strobe"]);
+  await expect(selection).toContainText("1 group, 3 of 9 fixtures");
+
+  // 1 more fixture into the group, with the key and a press on its card.
+  await cardIn(selection, "Fixtures", "Ball").click();
+  await expect.poll(() => cardsOn(selection, "Groups")).toEqual([]);
+  await page.keyboard.press("g");
+  await expect(cardIn(selection, "Groups", "Front")).toContainText("Add 1 here");
+  await cardIn(selection, "Groups", "Front").click();
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 4]]);
+  await expect.poll(() => cardsOn(selection, "Groups")).toEqual(["Front"]);
+  await pressUndo(page);
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Front", 3]]);
+
+  // A new name keeps the group selected.
+  await page.keyboard.press("w");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Back");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3]]);
+  await expect.poll(() => cardsOn(selection, "Groups")).toEqual(["Back"]);
+
+  // With nothing that waits, New group makes an empty one.
+  await press("New group");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Movers");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3], ["Movers", 0]]);
+  await expect(cardIn(selection, "Groups", "Movers")).toContainText("no fixtures yet");
+  await actionOf(page, "Remove group").click();
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([["Back", 3]]);
+  await cardIn(selection, "Groups", "All").click();
+  await expect.poll(fixtures).toEqual(GARAGE);
+  await expect(actionOf(page, "Remove group")).toHaveAttribute("aria-disabled", "true");
+  expect(await stage.lit()).toEqual(before);
 });

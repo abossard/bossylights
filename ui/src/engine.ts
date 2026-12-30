@@ -5,17 +5,22 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, Waveform } from "./engine-api";
-import { decode, outputWaits, receive, type Picture, type RenameShow } from "./picture";
+import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
 import type { OtherTake } from "./take";
+import type { Choices } from "./fabric/things";
 import { watchPresses } from "./press-time";
 import { socketPort } from "./socket-port";
 
 /** What the operator changes of the session log. */
 export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
-export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }> | RenameShow;
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown } | { RenameShow: unknown }>;
+
+/** What a window watches, and the message for 1 of its topics (`Watch`). `Choices` is a local type until the engine has it (harness/out/b4/values/slice2/CONTRACT.md). */
+export type Topics = (Extract<Request, { Watch: unknown }>["Watch"]["topics"][number] | { id: number; choices: { kind: "Fixture" | "Group"; id: number }[] })[];
+export type TopicAnswer = Extract<Reply, { Light: unknown }> | { Choices: Choices };
 
 /** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
 export type Act = Extract<Request, { Program: unknown }>["Program"]["act"];
@@ -70,6 +75,12 @@ export interface Engine {
   bodies: () => Promise<Reply | undefined>;
   /** The light of each fixture in the newest frame. Ask only for a view that shows light (`createLights`). */
   lights: () => Promise<Reply | undefined>;
+  /** What a script draws to an example of music: 3 bytes with the columns, the rows and the pictures of 1 second, then red, green and blue of each cell of each picture. */
+  fxFilm: (file: string) => Promise<Uint8Array | undefined>;
+  /** What this window watches from now on, in place of the topics before. Each answer comes to `onTopic`, and again when it changes. In the new window only fabric/watch.ts calls it: it joins the topics of all widgets. */
+  watch: (topics: Topics) => Promise<Reply | undefined>;
+  /** Hears each answer to a topic until the owner of the call goes. */
+  onTopic: (hear: (answer: TopicAnswer) => void) => void;
   /** This connection draws the Visualizer in its own window until it ends. The engine refuses it while another one does. */
   holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second, for the load. `null`: it does not show. */
@@ -158,6 +169,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     return answer?.ok ? ((await answer.json()) as T) : undefined;
   };
   const presses = watchPresses();
+  const topicEars = new Set<(answer: TopicAnswer) => void>();
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -244,6 +256,9 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
                 }
               });
               if ("Changed" in reply) drawn(reply.Changed.at);
+            } else if (typeof reply === "object" && ("Light" in reply || "Choices" in reply)) {
+              // It answers no request.
+              batch(() => topicEars.forEach((hear) => hear(reply as TopicAnswer)));
             } else {
               pending.shift()?.(reply);
             }
@@ -335,7 +350,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
       if ("NewShow" in request) return answered({ NewShow: { ...request.NewShow, show_id } });
       if ("RecoverCopy" in request) return answered({ RecoverCopy: { ...request.RecoverCopy, show_id } });
-      if ("RenameShow" in request) return answered({ RenameShow: { ...request.RenameShow, show_id } } as unknown as Request);
+      if ("RenameShow" in request) return answered({ RenameShow: { ...request.RenameShow, show_id } });
       return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
     },
     quit: () => answered("Stop"),
@@ -352,6 +367,16 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     fxPicture: (fx) => answered({ FxPicture: fx }),
     bodies: () => answered("Bodies"),
     lights: () => answered("Lights"),
+    fxFilm: async (file) => {
+      if (!("url" in address)) return undefined;
+      const answer = await fetch(new URL(`/fx/${encodeURIComponent(file)}/film`, address.url.href.replace(/^ws/, "http")));
+      return answer.ok ? new Uint8Array(await answer.arrayBuffer()) : undefined;
+    },
+    watch: (topics) => answered({ Watch: { topics } } as Request),
+    onTopic: (hear) => {
+      topicEars.add(hear);
+      onCleanup(() => topicEars.delete(hear));
+    },
     holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),

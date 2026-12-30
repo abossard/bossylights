@@ -257,11 +257,12 @@ body { overflow: hidden; background: var(--room); }
 /* the name of the control that he used last, and the field for its value */
 .f-value { flex: 0 1 14rem; min-width: 6rem; height: var(--press); display: flex; align-items: center; gap: var(--gap); padding-left: var(--pad); background: var(--room); border: var(--rule) solid var(--edge); }
 .f-value > span { flex: none; max-width: 45%; overflow: hidden; color: var(--mute); font-size: var(--text-sm); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.f-value > .k-field { flex: 1; min-width: 0; height: 100%; }
+.f-entry { flex: 1; min-width: 0; height: 100%; display: flex; }
+.f-entry > .k-field { width: 100%; min-width: 0; height: 100%; }
+.f-entry .k-unsaved { display: none; }
 .f-value .k-field-label { position: absolute; clip-path: inset(50%); }
 .f-value .k-input { width: 100%; min-width: 0; height: 100%; padding: 0 var(--sp-1); background: none; border: 0; }
 .f-value .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
-.f-value .k-sub { display: none; }
 /* the field over a slider stays in the window, and its reason stands over it */
 .f-slider-number { left: min(100% * var(--left), 100% - 14rem); top: calc(100% * var(--top)); width: 13rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); overflow: visible; }
 .f-slider-number .k-input { background: var(--room); }

@@ -335,6 +335,7 @@ button.k-fader-value[aria-disabled="true"] { cursor: default; }
 .k-pick-opt { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--paper); white-space: nowrap; cursor: pointer; transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
 .k-pick-opt[aria-disabled="true"] { cursor: default; color: var(--mute); }
 .k-pick-mark { width: 9px; height: 9px; background: var(--danger); }
+.k-pick-held { width: 10px; height: 10px; margin-left: auto; border-radius: 50%; background: var(--layer-manual); }
 /* tabs */
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }

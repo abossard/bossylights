@@ -1,15 +1,15 @@
 // The messages of today: the things and the state of the desk from the picture, and the commands for what the operator does. No other file of the fabric knows a message.
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
-import type { Engine, SaveRequest } from "../engine";
+import type { Engine, SaveRequest, Topics } from "../engine";
 import { createStore } from "solid-js/store";
-import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Play, Reply } from "../engine-api";
+import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Play, Property, Reply, Target as Taker, Value } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { addressOf } from "./channels";
 import { changed } from "./panel";
-import { baseOf } from "./things";
-import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
+import { ALL, baseOf } from "./things";
+import type { Act, Answer, Control, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Of, Ref, Things, TypeName, What } from "./things";
 
 /** The cue stack that Go works on. An action Go on the line works on the selected cue stack and comes before it. A play with chase timing has no rows. */
 const stackOf = (state: Picture["state"] | undefined) =>
@@ -358,4 +358,58 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     Output: createMemo(() => (picture()?.project.outputs ?? []).flatMap((output, at) => (output ? [{ id: at + 1, name: outputName(output), universes: [...universesOf(output)], works: engine.ready() && picture()?.state.outputs[at]?.status === "Running" }] : []))),
     Screen: createMemo(() => (screens() ?? []).map((screen) => ({ ...screen }))),
   };
+}
+
+/** What a widget shows with no question for each change: the light of a cue or of a cue stack, or what some fixtures and groups can do. */
+export type Topic = { choices: readonly Ref<"Fixture" | "Group">[] } | Omit<Extract<Topics[number], { light: unknown }>, "id">;
+/** The topic as the engine takes it. Today the number of a group there is its place in the show. Undefined: the group is gone. */
+export function wireTopic(topic: Topic, groups: readonly Grouped[], nameOf: Now["nameOf"]) {
+  if (!("choices" in topic)) return topic;
+  const choices = topic.choices.map(({ kind, id }) => ({ kind, id: kind === "Group" && id !== ALL.id ? groups.findIndex(({ name }) => name === nameOf({ kind, id })) + 1 || -1 : id }));
+  return choices.some(({ id }) => id < 0) ? undefined : { choices };
+}
+
+/** Where a value goes. */
+const takerOf = ({ kind, id }: Ref<"Fixture" | "Group">, { picture: { patch }, nameOf }: Now): Taker => {
+  if (kind === "Fixture") return { Fixture: { fixture: id } };
+  return id === ALL.id ? { Members: { members: patch.map(({ fixture }) => memberOf(fixture)) } } : { Group: { group: nameOf({ kind, id }) } };
+};
+/** Whether the desk can set an amount for this control today. */
+export const takesAmount = ({ of, ranges, travel }: Control) => ranges.length === 0 && !travel && (of === "Intensity" || (typeof of === "object" && "Control" in of));
+/** A part of `most` as the engine takes it today: from 0 to 65535. */
+const wide = (at: number, most = 100) => Math.round((at * 65535) / most);
+function valueOf(what: What, most: number | undefined): Value {
+  if ("Colour" in what) { const { red, green, blue } = what.Colour; return { Colour: { red: wide(red), green: wide(green), blue: wide(blue) } }; }
+  const { of, at } = what.Amount;
+  return typeof of === "object" && "Control" in of ? { Control: { control: of.Control, setting: { Amount: wide(at, most) } } } : { Intensity: wide(at, most) };
+}
+/** 1 change of the values of the programmer: a value for these fixtures and groups, or with no value they release the control. */
+export interface Giving {
+  to: readonly Ref<"Fixture" | "Group">[];
+  control: Pick<Control, "of" | "most">;
+  what?: What | undefined;
+}
+/** Sends it. A fixture that does not have the control refuses it. The answer says why only when each one refused it. */
+export async function give(engine: Engine, { to, control: { of, most }, what }: Giving, nameOf: Now["nameOf"]): Promise<string | undefined> {
+  const picture = untrack(engine.picture);
+  if (!picture) return undefined;
+  const now = { picture, nameOf };
+  const replies = await Promise.all(to.map((ref) => {
+    const target = takerOf(ref, now);
+    return engine.command(what ? { SetProperty: { target, value: valueOf(what, most) } } : { ReleaseProperty: { target, property: of as Exclude<Of, { Raw: number }> satisfies Property } });
+  }));
+  const whys = replies.map((reply) => commandError(reply));
+  return whys.includes(undefined) ? undefined : whys[0];
+}
+
+/** What the programmer has a value for: the ids of the fixtures, and the names of the groups with a value of their own. */
+export function createHeld(engine: Engine): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
+  return createMemo(() => {
+    const picture = engine.picture();
+    const lights = (picture?.lights ?? []).map(({ light }) => light);
+    return {
+      fixtures: new Set((picture?.patch ?? []).filter(({ first, lights: count }) => lights.some((light) => light >= first && light < first + count)).map(({ fixture }) => fixture)),
+      groups: new Set((picture?.programmer.groups ?? []).map(({ group }) => group)),
+    };
+  });
 }

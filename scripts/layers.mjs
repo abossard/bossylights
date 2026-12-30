@@ -22,7 +22,7 @@ export const CRATES = {
   "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
   show: { kind: "calc", deps: ["engine-core", "serde", "serde_json", "ts-rs"] }, // the records of the show, and the show after an edit or why not. No light, no plan, no channel. serde: a record has one form in the show, in the show file and in the API. serde_json: an edit has only the fields that it changes. ts-rs: optional, feature `ts`, as in engine-core
-  rig: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "ts-rs"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture. serde: the body and the light of a fixture have one form here and in the API
+  rig: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "show", "ts-rs"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture. serde: the body and the light of a fixture have one form here and in the API
   "cue-stacks": { kind: "calc", deps: ["engine-core", "fx-move", "rig", "serde", "show", "ts-rs"] }, // saved cue stacks: checked against the patch, compiled into plans for the core. serde: a take has one form in the show file and in the API. ts-rs: optional, feature `ts`, as in engine-core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "cue-stacks", "serde", "serde_json", "show"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "cue-stacks", "measure", "projection", "rig", "serde", "show", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
@@ -128,6 +128,7 @@ export const UI_FILES = {
   "widgets/": "widget", // 1 file for each widget. It does not know another widget
   "widgets/index.ts": "table",
   "widgets/actions.ts": "table",
+  "widgets/programmer-actions.ts": "table",
   "widgets/layouts.ts": "table",
   "connection.test.mjs": "test",
   "kit.test.mjs": "test",

@@ -1,0 +1,113 @@
+import { createMemo, For, Show, type JSX } from "solid-js";
+import { Entry } from "../fabric/Entry";
+import { Press } from "../fabric/Press";
+import { useFabric } from "../fabric/store";
+import { ALL, type Ref } from "../fabric/things";
+import { beside, idsIn } from "../fabric/selection";
+import { View } from "../fabric/View";
+import { Button, InPlace } from "../kit/index";
+
+type CardRef = Ref<"Fixture" | "Group">;
+const ODD_OFF = "Select 2 or more fixtures first";
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** The groups and the fixtures as cards with the light that they give. A press selects one, Shift and Command select more. */
+export function Selection() {
+  const { all, change, fixturesOf, get, groups, hold, isHeld, light, naming, offer, reach, say, select, selected, setNaming, target } = useFabric();
+  const { lights } = light();
+  let groupList: HTMLDivElement | undefined;
+  let fixtureList: HTMLDivElement | undefined;
+  const fixtureRow = () => all("Fixture").map(({ id }) => ({ kind: "Fixture" as const, id }));
+  const groupRow = () => [ALL, ...all("Group").map(({ id }) => ({ kind: "Group" as const, id }))];
+  offer({ kind: "Fixture", element: () => fixtureList, row: fixtureRow });
+  target({
+    place: groups.place,
+    element: () => groupList,
+    spotAt: (x, y) => { const id = Number(document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-id]")?.dataset.id ?? ALL.id); return id === ALL.id ? undefined : id; },
+  });
+
+  const ids = () => selected("Fixture").map(({ id }) => id);
+  const everyId = () => all("Fixture").map(({ id }) => id);
+  const pick = (list: readonly number[]) => select("Fixture", list);
+  const step = (by: 1 | -1) => { const id = beside(ids(), everyId(), by); if (id !== undefined) pick([id]); };
+  const pickNumbers = (text: string) => {
+    const found = idsIn(text, everyId());
+    pick(found);
+    if (found.length === 0) say(`No fixture has the number ${text}`);
+    return true;
+  };
+
+  const reading = () => {
+    const [groupCount, fixtureCount] = [selected("Group").length, ids().length];
+    return [groupCount > 0 && plural(groupCount, "group"), fixtureCount > 0 && `${fixtureCount} of ${plural(all("Fixture").length, "fixture")}`].filter(Boolean).join(", ");
+  };
+
+  /** The highest red, green and blue of all heads of a fixture. */
+  const colourOf = (id: number | undefined) => {
+    const rgb = id === undefined ? [] : (lights().get(id)?.stage.rgb ?? []);
+    const highest = [0, 0, 0];
+    rgb.forEach((value, at) => { highest[at % 3] = Math.max(highest[at % 3]!, value); });
+    return `rgb(${highest.join(" ")})`;
+  };
+  const Card = (props: { of: CardRef; name: string; sub: string; light: number | undefined; empty?: boolean; off?: boolean; waits?: boolean; children: JSX.Element }) => {
+    const { of } = props;
+    const isSelected = createMemo(() => selected(of.kind).some(({ id }) => id === of.id));
+    const colour = createMemo(() => colourOf(props.light));
+    return (
+      <div role="option" class="w-pick-card" aria-label={props.name} aria-selected={isSelected()} aria-disabled={props.off ? "true" : undefined} tabindex={-1} data-id={of.id} data-empty={props.empty ? "" : undefined} data-waits={props.waits ? "" : undefined} onFocus={() => reach(of)} onPointerDown={(event) => { if (!props.off) hold(of, event, { row: of.kind === "Group" ? groupRow() : fixtureRow() }); }}>
+        <Show when={isHeld(of)}><i class="k-held" data-testid="held" /></Show>
+        <i class="w-pick-light" style={{ background: colour() }} />
+        <b>{props.children}</b>
+        <small>{props.sub}</small>
+      </div>
+    );
+  };
+  const waiting = () => (groups.storing() ? ids().length : 0);
+  const GroupCard = (props: { id: number }) => {
+    const of = { kind: "Group" as const, id: props.id };
+    const group = () => get(of);
+    const isNaming = () => { const open = naming(); return open?.kind === "Group" && open.id === of.id; };
+    const members = () => fixturesOf(of.id);
+    const rename = async (name: string) => (await change([{ Set: { of, to: { name } } }])).why;
+    return (
+      <Card of={of} name={group()?.name ?? ""} light={members()[0]} empty={members().length === 0} waits={waiting() > 0} sub={waiting() > 0 ? `Add ${waiting()} here` : members().length === 0 ? "no fixtures yet" : plural(members().length, "fixture")}>
+        <InPlace label="Name of the group" value={group()?.name ?? ""} open={isNaming()} onText={rename} onDone={() => { if (isNaming()) setNaming(undefined); }} />
+      </Card>
+    );
+  };
+
+  return (
+    <View name="Selection" reading={reading()} tools={
+      <Show when={all("Fixture").length > 0}>
+        <div class="w-pick-numbers" data-goal="search"><Entry label="Select fixtures by their numbers" placeholder="Numbers: 1 to 4, 9" onText={pickNumbers} /></div>
+        <Button local label="Previous" onPress={() => step(-1)} />
+        <Button local label="Next" onPress={() => step(1)} />
+        <span class="w-pick-more">
+          <Press label="Odd" title="Keeps the first, the third, the fifth and so on" off={ids().length < 2 ? ODD_OFF : undefined} onPress={() => (ids().length < 2 ? say(ODD_OFF) : pick(ids().filter((_, at) => at % 2 === 0)))} />
+          <Button local label="Invert" onPress={() => pick(everyId().filter((id) => !ids().includes(id)))} />
+        </span>
+      </Show>
+    }>
+      <div class="w-selection">
+        <h4>Groups</h4>
+        <div class="w-pick-cards">
+          <div role="listbox" aria-label="Groups" aria-multiselectable="true" ref={(element) => { groupList = element; }}>
+            <Card of={ALL} name="All" light={everyId()[0]} off={waiting() > 0} sub={plural(all("Fixture").length, "fixture")}>All</Card>
+            <For each={all("Group").map(({ id }) => id)}>{(id) => <GroupCard id={id} />}</For>
+          </div>
+          <span class="w-pick-new" data-waits={waiting() > 0 ? "" : undefined}><Button local label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} /></span>
+        </div>
+        <Show when={all("Fixture").length > 0}>
+          <h4>Fixtures</h4>
+          <div class="w-pick-cards">
+            <div role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { fixtureList = element; }}>
+              <For each={all("Fixture")}>
+                {(fixture) => <Card of={{ kind: "Fixture", id: fixture.id }} name={fixture.name} light={fixture.id} sub={`No. ${fixture.id} · ${lights().get(fixture.id)?.percent ?? 0}%`}>{fixture.name}</Card>}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </div>
+    </View>
+  );
+}

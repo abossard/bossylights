@@ -54,7 +54,7 @@ const idOf = ({ key, widget }: Placed) => `${key} ${widget}`;
 
 /** The widgets of the layout that shows, or of the dock. */
 export function Widgets(props: { where: Where }) {
-  const { edit, layouts, tables } = useInside();
+  const { edit, layouts, tables, use } = useInside();
   const { where } = untrack(() => props);
   const layout = createMemo(() => edit.layoutOf(where));
   const ids = createMemo(() => opened(layout()).map(idOf), [], { equals: (was, now) => was.join() === now.join() });
@@ -69,7 +69,7 @@ export function Widgets(props: { where: Where }) {
           const side = () => (edit.editing() ? undefined : sideOf(layout(), placed()));
           return (
             <section class="f-widget" data-widget={widget} data-side={side()} aria-label={edit.nameOf(widget)} style={placeOf(placed().at)}>
-              <div class="f-inside" inert={edit.editing()}>
+              <div class="f-inside" inert={edit.editing()} onPointerDown={() => where === "layout" && use(key, widget)} onFocusIn={() => where === "layout" && use(key, widget)}>
                 <Show when={row} fallback={<p class="f-stopped">{widget}</p>}>
                   <ErrorBoundary fallback={(error, again) => {
                     console.error(error);

@@ -14,12 +14,46 @@ export interface Things {
 export type Kind = keyof Things;
 export type Ref<K extends Kind = Kind> = { kind: K; id: number };
 
+/** The group of all fixtures. The desk has it always, so it is in no list of groups. */
+export const ALL: Ref<"Group"> = { kind: "Group", id: 0 };
+
+/** What a control of the selected fixtures changes. */
+export type Of = "Intensity" | "Colour" | "Position" | { Gobo: number } | { Control: number } | { Raw: number };
+/** A value for fixtures or groups. The parts of a colour are in percent. */
+export type What = { Amount: { of: Of; at: number } } | { Colour: { red: number; green: number; blue: number } };
+/** A control that the selected fixtures have, as the engine says it. `has` of the `from` selected fixtures have it. `now` is null when the light has no value of this control. `held`: the programmer has a value for it. */
+export interface Control {
+  of: Of;
+  name: string;
+  group: string;
+  unit?: string;
+  most?: number;
+  ranges: readonly { name: string }[];
+  travel?: { pan: number; tilt: number };
+  has: number;
+  from: number;
+  now: What | { Choice: unknown } | { Raw: unknown } | { Angles: unknown } | null;
+  mixed: boolean;
+  held: boolean;
+}
+export interface Choices {
+  id: number;
+  controls: readonly Control[];
+}
+
 /** The word for each kind of thing that the operator can select and hold. */
-export const WORD_OF = { Fixture: "fixture" } as const satisfies Partial<Record<Kind, string>>;
+export const WORD_OF = { Fixture: "fixture", Group: "group" } as const satisfies Partial<Record<Kind, string>>;
 export type Holdable = keyof typeof WORD_OF;
 
 /** A name without its number: "Mover" for "Mover 2". */
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
+
+/** The first name for a new group that no group has. */
+export function freeName(groups: readonly { name: string }[]) {
+  let number = groups.length + 1;
+  while (groups.some(({ name }) => name === `Group ${number}`)) number++;
+  return `Group ${number}`;
+}
 
 /** What names a fixture type. */
 export interface TypeName {
@@ -48,7 +82,7 @@ export interface NewFixtures {
   into: readonly string[];
 }
 /** What the operator can hold and put down: things of the show, a number of copies of them, or new ones. */
-export type Items = { refs: readonly Ref<Holdable>[] } | { copies: readonly Ref<Holdable>[]; quantity: number } | { new: NewFixtures };
+export type Items = { refs: readonly Ref<"Fixture">[] } | { copies: readonly Ref<"Fixture">[]; quantity: number } | { new: NewFixtures };
 /** The things of the show that he holds or copies. */
 export const refsOf = (items: Items) => ("refs" in items ? items.refs : "copies" in items ? items.copies : undefined);
 

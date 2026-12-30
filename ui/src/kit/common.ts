@@ -187,6 +187,26 @@ export function wheelSpot(around: number, out: number): { left: number; top: num
 /** The colour of a place on the colour wheel: the hue around, white in the middle, full at the rim. */
 export const wheelColour = (around: number, out: number): string => `hsl(${Math.round(around * 3.6)} 100% ${Math.round(100 - out / 2)}%)`;
 
+/** A colour with its parts in percent. */
+export interface PercentColour {
+  red: number;
+  green: number;
+  blue: number;
+}
+/** The colour at a place of the colour wheel, in percent: the full colour at the rim, white in the middle. */
+export function colourAt(around: number, out: number): PercentColour {
+  const part = (offset: number) => { const k = (offset + around * 0.06) % 6; return level(100 - out * Math.max(0, Math.min(k, 4 - k, 1))); };
+  return { red: part(5), green: part(3), blue: part(1) };
+}
+/** Where a colour is on the wheel. White and black have no hue, so they keep the hue of `was`. */
+export function spotOf({ red, green, blue }: PercentColour, was: { around: number; out: number }): { around: number; out: number } {
+  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)];
+  const wide = most - least;
+  if (wide <= 0) return { around: was.around, out: 0 };
+  const sixth = most === red ? ((green - blue) / wide + 6) % 6 : most === green ? (blue - red) / wide + 2 : (red - green) / wide + 4;
+  return { around: level((sixth / 6) * 100) % 100, out: level((wide / most) * 100) };
+}
+
 /**
  * Where a drag puts a fader: the value it had when the finger went down, moved by the distance (#435).
  * `dy`: px moved, down is +. `travel`: how far the thumb can go, so it stays under the finger.

@@ -13,6 +13,8 @@ export interface PickOption {
   learn?: string;
   /** Something behind it has trouble: a red mark. */
   marked?: boolean;
+  /** Tabs only: the programmer has a value for something behind it. A pink dot is at its right end. */
+  programmed?: boolean;
   /** What it looks like, drawn above its name: a gobo, a slot of a colour wheel (`Disc`), an FX (`Preview`), a model. Pictures show it, cards and segments too where it is given. */
   picture?: () => JSX.Element;
 }
@@ -145,6 +147,9 @@ function Group(props: Inner) {
                       </span>
                     )
                   }
+                </Show>
+                <Show when={option.programmed}>
+                  <i class="k-pick-held" data-testid="held" aria-hidden="true" />
                 </Show>
                 <Show when={option.marked}>
                   <i class="k-pick-mark" role="img" aria-label="has trouble" />

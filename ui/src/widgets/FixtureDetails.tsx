@@ -8,7 +8,7 @@ import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "
 import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
-import { baseOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
+import { baseOf, freeName, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
 import { Button, Field, InPlace, named, Picker } from "../kit/index";
 
@@ -26,12 +26,6 @@ const channelsOf = ({ channels }: Mode) =>
 
 /** The value that all of them have, or nothing. */
 const same = <T,>(values: readonly T[]) => (values.every((value) => value === values[0]) ? values[0] : undefined);
-/** The first name for a new group that no group has. */
-function freeName(groups: readonly Group[]) {
-  let number = groups.length + 1;
-  while (groups.some(({ name }) => name === `Group ${number}`)) number++;
-  return `Group ${number}`;
-}
 
 /** The modes of a type and `children` under them, then the channels of the mode that is picked. */
 function Modes(props: { type: TypeName; picked: string | undefined; onPick: (mode: string) => void; children?: JSX.Element }) {
