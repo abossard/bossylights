@@ -79,6 +79,7 @@ impl Copies {
         let Some((from, to)) = self.folders(to) else {
             return Ok(());
         };
+        set_aside(&to)?;
         let times = times_in(&from).map_err(|_| SaveFailure::CannotWrite)?;
         if !times.is_empty() {
             fs::create_dir_all(&to).map_err(|_| SaveFailure::CannotWrite)?;
@@ -92,22 +93,23 @@ impl Copies {
         Ok(())
     }
 
-    /// After [`Self::share`], `to` has only these copies, and the old name has none. Copies that `to` had
-    /// before are of a show file that is no longer there. Blocks on the disk.
+    /// After [`Self::share`], the old name has no copies. Blocks on the disk.
     pub(crate) fn leave(&self, to: &Self) {
         let Some((from, to)) = self.folders(to) else {
             return;
         };
-        let (Ok(shared), Ok(all)) = (times_in(&from), times_in(&to)) else {
-            return;
-        };
-        for time in all.iter().filter(|time| !shared.contains(time)) {
-            let _ = fs::remove_file(file(&to, *time));
-        }
-        for time in shared {
-            let _ = fs::remove_file(file(&from, time));
+        let shared = times_in(&from).unwrap_or_default();
+        for old in shared.into_iter().map(|time| file(&from, time)) {
+            let _ = fs::remove_file(old);
         }
         let _ = fs::remove_dir(&from);
+    }
+
+    /// The show file is new, so copies with its name are of an earlier show: see [`set_aside`]. Blocks on
+    /// the disk.
+    pub(crate) fn begin(&self) -> Result<(), SaveFailure> {
+        self.place()
+            .map_or(Ok(()), |(_, folder)| set_aside(&folder))
     }
 
     /// The folders of the copies of this show and of `to`. None when they are 1 folder.
@@ -120,6 +122,28 @@ impl Copies {
     fn place(&self) -> Option<(&Path, PathBuf)> {
         let show = self.show.as_deref()?;
         Some((show, folder(self.root.as_deref()?, show)))
+    }
+}
+
+/// Moves the copies in `folder` to `<name of the show file> (earlier)` beside it, or to `(earlier 2)` and so
+/// on, because they can be the last ones of a show whose file is gone.
+fn set_aside(folder: &Path) -> Result<(), SaveFailure> {
+    let times = times_in(folder).map_err(|_| SaveFailure::CannotWrite)?;
+    if times.is_empty() {
+        return Ok(());
+    }
+    let mut number = 1;
+    loop {
+        let mut name = folder.file_name().unwrap_or_default().to_owned();
+        name.push(match number {
+            1 => " (earlier)".to_owned(),
+            _ => format!(" (earlier {number})"),
+        });
+        let aside = folder.with_file_name(name);
+        if aside.symlink_metadata().is_err() {
+            return fs::rename(folder, aside).map_err(|_| SaveFailure::CannotWrite);
+        }
+        number += 1;
     }
 }
 

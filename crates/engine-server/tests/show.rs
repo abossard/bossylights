@@ -3734,7 +3734,8 @@ type Refused<'a> = (&'a str, &'a str, &'a str, &'a dyn Fn(), &'a dyn Fn());
 
 /// The new name of a show is the new name of its file. Its copies go with it, the locator names the new
 /// file, the old name is no recent show, and what plays goes on in the same show. A refused name changes
-/// nothing on the disk, in the picture and at the output.
+/// nothing on the disk, in the picture and at the output. The copies of an earlier show with the new name stay
+/// on the disk beside them, also for a new file of Save as.
 #[tokio::test]
 async fn a_new_name_of_the_show_renames_its_file_and_its_copies_or_changes_nothing() {
     let root = common::new_folder("rename-show").canonicalize().unwrap();
@@ -3752,6 +3753,16 @@ async fn a_new_name_of_the_show_renames_its_file_and_its_copies_or_changes_nothi
         &locator,
         format!("{}\n", file("Garage").display()).as_bytes(),
     );
+
+    // The last copy of 2 shows whose files are gone.
+    let earlier = ["Friday", "Club night"].map(|name| {
+        std::fs::create_dir_all(history(name)).unwrap();
+        std::fs::write(history(name).join("1.copy"), name).unwrap();
+        (
+            name,
+            history(name).with_file_name(format!("{name}.bossylights (earlier)")),
+        )
+    });
 
     // Friday is a recent show. Garage has a red strip in a cue stack that plays, and 2 or more copies.
     let (mut first, listen) = start();
@@ -3857,6 +3868,16 @@ async fn a_new_name_of_the_show_renames_its_file_and_its_copies_or_changes_nothi
         !history("Garage").exists(),
         "a new show Garage starts with no copies"
     );
+
+    for (name, folder) in &earlier {
+        assert_eq!(names_in(folder), ["1.copy"], "{name}");
+        assert_eq!(
+            bytes_of(&folder.join("1.copy")).unwrap(),
+            name.as_bytes(),
+            "{name}"
+        );
+        assert!(!history(name).join("1.copy").exists(), "{name}");
+    }
 
     // The next edit runs 1 more frame, with the same light. It goes into the new file.
     assert_eq!(

@@ -901,9 +901,14 @@ impl Disk {
             if switch.is_none() {
                 write_snapshot(&target, &now, true)?;
             }
-            let result = location.select(&target, &recent, || match switch {
-                Some(switch) => switch.publish(&api, &now),
-                None => Ok(now),
+            let result = location.select(&target, &recent, || {
+                if new {
+                    location.copies.of_show(&target).begin()?;
+                }
+                match switch {
+                    Some(switch) => switch.publish(&api, &now),
+                    None => Ok(now),
+                }
             });
             let saved = result.inspect_err(|_| {
                 if new {
