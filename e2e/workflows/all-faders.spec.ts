@@ -1144,10 +1144,12 @@ const LIGHT: Record<string, (desk: Desk) => Promise<void>> = {
       return lit;
     };
     const free = await beams("free");
+    // A quarter of the room: from the top, the light before the wall is then large enough to see in each room.
+    const stop = Math.round((front - back) / 4);
     for (const [at, kind] of (["Wall", "Booth"] as const).entries()) {
       await edit({ EditRoom: { Add: kind } });
       await edit({ EditRoom: { Put: { thing: at + 1, to: { Size: [20_000, 4000, 200] } } } });
-      await edit({ EditRoom: { Put: { thing: at + 1, to: { At: [x, z + (at === 0 ? 1400 : -1400)] } } } });
+      await edit({ EditRoom: { Put: { thing: at + 1, to: { At: [x, z + (at === 0 ? stop : -stop)] } } } });
     }
     const stopped = await beams("stopped");
     for (const [name, points] of Object.entries(stopped)) {
