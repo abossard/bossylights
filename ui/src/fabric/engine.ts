@@ -76,7 +76,8 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const without = new Map<number, string[]>();
     for (const { name, first, last } of now.patched()) for (let universe = first; universe <= last; universe++) if (!sent.has(universe)) without.set(universe, [...(without.get(universe) ?? []), name]);
     const universes = [...without.keys()].sort((a, b) => a - b);
-    if (universes.length === 0) return [];
+    // Before the first output, he did not start with the outputs yet: this is no fault.
+    if (universes.length === 0 || sent.size === 0) return [];
     const names = [...new Set([...without.values()].flat())];
     const words = universesText(universes);
     return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: `Show ${words}`, press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
@@ -192,11 +193,11 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       return worst ? { lamp: worst.lamp, words: worst.name } : { lamp: "ok", words: "Good" };
     },
     /** What the dock says of the rig: the first fault. */
-    rig: createMemo((): { lamp: Lamp | "ok"; says: string } => {
+    rig: createMemo((): { lamp: Lamp | "ok" | "plain"; says: string } => {
       if (!now.ready()) return { lamp: "danger", says: "Not connected" };
       const [first] = faults();
       if (first) return { lamp: first.lamp, says: first.name };
-      return io.outputs().some(({ universes }) => universes.length > 0) ? { lamp: "ok", says: "OK" } : { lamp: "warn", says: "No output" };
+      return io.outputs().some(({ universes }) => universes.length > 0) ? { lamp: "ok", says: "OK" } : { lamp: "plain", says: "No output in use" };
     }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp }),
     /** A widget shows the numbers until it goes. */
     look: () => { setLooks((count) => count + 1); onCleanup(() => setLooks((count) => count - 1)); },
