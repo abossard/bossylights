@@ -144,6 +144,8 @@ export interface Picture {
   old_file?: string | null;
   /** The copies of the show file: the time of each in ms since 1970, the newest first. `failed` while the last saved state has no copy. Null as `show_name`, and when the engine keeps no copies. */
   copies?: { times: number[]; failed: boolean } | null;
+  /** The files and the folders that the engine waits for, because macOS asks the operator about them or a disk is slow or gone. The oldest wait is first. */
+  file_waits?: string[];
   /** The cue stacks that Play again starts, in the order of their starts. */
   play_again?: number[];
   /** The cue stacks of the show of the open song that sound now (SONG-SHOW). */
@@ -1104,12 +1106,13 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
   const { state, project } = body;
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
+  const waits = Array.isArray(body.file_waits) && body.file_waits.every(isText) ? body.file_waits : picture.file_waits;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
   const covered = Array.isArray(body.covered) && body.covered.every(isCovered) ? (body.covered as CoveredStack[]) : picture.covered;
@@ -1133,6 +1136,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((copies || "copies" in body) && { copies }),
       devices,
       searching,
+      ...((waits || "file_waits" in body) && { file_waits: waits }),
       ...((again || "play_again" in body) && { play_again: again }),
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
       ...((covered || "covered" in body) && { covered }),

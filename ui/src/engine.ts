@@ -221,6 +221,10 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   const open: OpenPort | undefined = "url" in address ? socketPort(address.url) : undefined;
   let port: Port | undefined;
   let opened = false;
+  /** The newest request with an answer. Each request before it has its answer when this one has it. */
+  let newest: Promise<unknown> = Promise.resolve();
+  /** Each request that uses a file and has no answer yet, by what ends it. */
+  const filing = new Set<() => void>();
   let retry: ReturnType<typeof setTimeout> | undefined;
   /** The looks since the last message of the engine, and when the page asked. This time is that of the drawing: a test that moves the timers of the page does not move it. */
   let silent = 0;
@@ -237,9 +241,26 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     if (!ready() || !opened) return Promise.resolve(undefined);
     // The time in the window is only for the traces.
     const ago = untrack(picture)?.session_log.choice === "Traces" ? presses.since() : undefined;
-    return new Promise((resolve) => {
+    const answer = new Promise<Reply | undefined>((resolve) => {
       pending.push(resolve);
       request(ago === undefined ? message : { Pressed: { ago, request: message } });
+    });
+    newest = answer;
+    return answer;
+  };
+
+  /** A request that uses a file has a connection of its own, because a connection gives its answers in the order of its requests, and macOS can ask the operator about the file for minutes. The changes of the show before it come first. */
+  const answeredOfFile = async (message: Request): Promise<Reply | undefined> => {
+    await newest;
+    if (!ready() || !open) return undefined;
+    return new Promise((resolve) => {
+      const end = (reply?: Reply) => {
+        filing.delete(end);
+        files.close();
+        resolve(reply);
+      };
+      const files = open({ opened: () => files.send(message), lost: () => end(), reply: (text) => end(decode(text)) });
+      filing.add(end);
     });
   };
 
@@ -247,6 +268,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     opened = false;
     setReady(false);
     for (const answer of pending.splice(0)) answer(undefined);
+    for (const end of filing) end();
   };
 
   /** An engine that works sends pictures all the time. After a look with no message, the page asks whether it works: the engine answers this at once, also when an earlier answer takes long. A connection that does not open counts as silent too. */
@@ -416,12 +438,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     gesture,
     keepPress: presses.keep,
     save: (request) => {
-      if (request === "RetrySave") return answered(request);
-      if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
-      if ("NewShow" in request) return answered({ NewShow: { ...request.NewShow, show_id } });
-      if ("RecoverCopy" in request) return answered({ RecoverCopy: { ...request.RecoverCopy, show_id } });
-      if ("RenameShow" in request) return answered({ RenameShow: { ...request.RenameShow, show_id } });
-      return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
+      if (request === "RetrySave") return answeredOfFile(request);
+      if ("OpenShow" in request) return answeredOfFile({ OpenShow: { ...request.OpenShow, show_id } });
+      if ("NewShow" in request) return answeredOfFile({ NewShow: { ...request.NewShow, show_id } });
+      if ("RecoverCopy" in request) return answeredOfFile({ RecoverCopy: { ...request.RecoverCopy, show_id } });
+      if ("RenameShow" in request) return answeredOfFile({ RenameShow: { ...request.RenameShow, show_id } });
+      return answeredOfFile({ SaveShowAs: { ...request.SaveShowAs, show_id } });
     },
     quit: () => answered("Stop"),
     sent: (output) => answered({ Sent: { output } }),
@@ -461,7 +483,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
-    addFolder: (path) => answered({ AddFolder: { path, show_id } }),
+    addFolder: (path) => answeredOfFile({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
     saveCorrections: () => answered("SaveCorrections"),
     newRecording: () => answered({ NewRecording: { show_id } }),

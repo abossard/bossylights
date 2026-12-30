@@ -211,7 +211,7 @@ async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
 /// Row W of docs/history/process/plans/530.md: a save that waits for the writer of the
 /// show holds no turn. A press of a second client is in the very next frame, and its edit
 /// is accepted. The client of the save itself hears that the engine works, and its presses
-/// work too, also Play of a song.
+/// work too, also Play of a song. The picture has the file that the engine waits for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     let folder = tempfile::tempdir().unwrap();
@@ -238,7 +238,10 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     assert_eq!(answer(&mut saver).await, "Alive");
     loop {
         let picture = next_picture(&mut other, &wakes).await;
-        if picture["frame"][0][4] == 78 && picture["open_song"]["runs"] == true {
+        if picture["frame"][0][4] == 78
+            && picture["open_song"]["runs"] == true
+            && picture["file_waits"] == json!([file])
+        {
             break;
         }
     }
@@ -248,5 +251,9 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
         assert_eq!(answer(&mut saver).await, "Accepted", "{reply}");
     }
     assert!(file.exists());
+    assert_eq!(
+        next_picture(&mut other, &wakes).await["file_waits"],
+        json!([])
+    );
     block_in_place(|| wakes.run());
 }

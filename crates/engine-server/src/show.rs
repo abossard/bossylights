@@ -2,10 +2,11 @@
 //! one save at a time on the blocking pool, never on the tick thread. What the file
 //! holds: the `show-file` crate.
 
-use crate::Api;
 use crate::copies::{Copies, holds};
+use crate::file_waits::FileWaits;
 use crate::library;
 use crate::played;
+use crate::{Api, PREPARES};
 use cue_stacks::{Pass, Show, Waiting};
 use engine::{Opened, Opening, Sender, Unsent};
 use engine_core::{GROUP_MASTERS, Refusal, ShowFile, Unopened};
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::{Builder, NamedTempFile, TempPath};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 use wire::SaveFailure;
 
 /// Where the show comes from at start.
@@ -484,7 +485,7 @@ impl Kept {
 
 /// All file choices pass through the same writer, including the last save of the
 /// old show. A new file becomes active only after the write.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
     Current,
     /// The show file gets this name, in its folder.
@@ -497,6 +498,35 @@ pub(crate) enum Destination {
         copy: u64,
         path: PathBuf,
     },
+}
+
+impl Destination {
+    /// The file that the operator chose. None for the file of the show, which the desk uses already.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Current | Self::Rename(_) => None,
+            Self::SaveAs(path)
+            | Self::New(path)
+            | Self::Open(path)
+            | Self::Recover { path, .. } => Some(path),
+        }
+    }
+
+    /// Reads the file, or opens the folder of a new one, before the one writer uses it. The first use
+    /// of a folder can take minutes, because macOS asks the operator, and the show of now needs its
+    /// saves in this time. A fault is left to the request.
+    pub(crate) fn reach(&self) {
+        match self {
+            Self::Current | Self::Rename(_) => {}
+            Self::Open(path) if path.is_file() => {
+                let _ = File::open(path).and_then(text_of);
+            }
+            Self::Open(_) => {}
+            Self::SaveAs(path) | Self::New(path) | Self::Recover { path, .. } => {
+                let _ = File::open(folder_of(path));
+            }
+        }
+    }
 }
 
 /// The show that another file choice than Save as starts with. Save as has none: the
@@ -662,7 +692,16 @@ pub fn keep(
     state: watch::Sender<ShowFile>,
     stopped: watch::Receiver<bool>,
 ) -> (Saves, impl Future<Output = ()>) {
-    keep_at(path, Location::default(), saved, patches, state, stopped)
+    let waits = FileWaits::new();
+    keep_at(
+        path,
+        Location::default(),
+        saved,
+        patches,
+        state,
+        stopped,
+        waits,
+    )
 }
 
 /// Make the single writer of this desk's show. Its last flush includes every edit and
@@ -674,6 +713,7 @@ pub(crate) fn keep_at(
     mut patches: watch::Receiver<Kept>,
     state: watch::Sender<ShowFile>,
     mut stopped: watch::Receiver<bool>,
+    waits: FileWaits,
 ) -> (Saves, impl Future<Output = ()>) {
     let (jobs, mut requests) = mpsc::unbounded_channel::<Request>();
     // A file that is left alone is not copied, and its copies stay in the list.
@@ -696,6 +736,7 @@ pub(crate) fn keep_at(
         state,
         files: tell,
         active: activate,
+        waits,
     };
     let keeper = async move {
         #[cfg(feature = "test-support")]
@@ -737,8 +778,24 @@ pub(crate) fn keep_at(
                         | Destination::Open(_)
                         | Destination::Recover { .. } => Some(api.record_live.leave().await),
                     };
-                    let now = patches.borrow().clone();
-                    let result = disk.request(destination, api, now).await;
+                    let mut tries = PREPARES;
+                    let result = loop {
+                        let now = patches.borrow().clone();
+                        let destination = destination.clone();
+                        let result = disk.request(destination, Arc::clone(&api), now).await;
+                        tries -= 1;
+                        // An edit came after the last save of the show that the desk leaves: its
+                        // file gets the edit too.
+                        let edited = matches!(
+                            result,
+                            Err(Trouble::Open(Unopened::Refused {
+                                reason: Refusal::Stale
+                            }))
+                        );
+                        if !edited || tries == 0 {
+                            break result;
+                        }
+                    };
                     let _ = done.send(result);
                 }
                 #[cfg(feature = "test-support")]
@@ -778,7 +835,7 @@ pub(crate) fn keep_at(
 /// A copy that the blocking pool makes, and the saved state that it is for.
 struct Copying {
     of: Kept,
-    list: JoinHandle<Option<wire::ShowCopies>>,
+    list: JoinHandle<Result<Option<wire::ShowCopies>, JoinError>>,
 }
 
 /// The active path, its last saved state, and its list of previous files have one owner.
@@ -794,6 +851,7 @@ struct Disk {
     state: watch::Sender<ShowFile>,
     files: watch::Sender<Arc<Files>>,
     active: watch::Sender<Option<Active>>,
+    waits: FileWaits,
 }
 
 impl Disk {
@@ -837,7 +895,8 @@ impl Disk {
     async fn write(&mut self, now: Kept) -> Result<(), SaveFailure> {
         let path = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
         let old_format = self.location.old_format;
-        let result = tokio::task::spawn_blocking(move || {
+        let file = path.clone();
+        let write = self.waits.run(&file, move || {
             #[cfg(feature = "test-support")]
             held_write(&path);
             let old_file = if old_format {
@@ -847,9 +906,8 @@ impl Disk {
             };
             write_snapshot(&path, &now, false)?;
             Ok((now, old_file))
-        })
-        .await
-        .unwrap_or(Err(SaveFailure::CannotWrite));
+        });
+        let result = write.await.unwrap_or(Err(SaveFailure::CannotWrite));
         let (saved, old_file) = match result {
             Ok(written) => written,
             Err(why) => {
@@ -883,10 +941,13 @@ impl Disk {
         if self.copying.is_some() {
             return;
         }
-        if let Some(copies) = self.due() {
+        if let Some(copies) = self.due()
+            && let Some(path) = self.path.clone()
+        {
+            let waits = self.waits.clone();
             self.copying = Some(Copying {
                 of: self.saved.clone(),
-                list: tokio::task::spawn_blocking(move || copies.keep()),
+                list: tokio::spawn(async move { waits.run(&path, move || copies.keep()).await }),
             });
         }
     }
@@ -954,7 +1015,8 @@ impl Disk {
         };
         let location = self.location.clone();
         let previous = self.path.clone();
-        let (path, recent, saved, old_format) = tokio::task::spawn_blocking(move || {
+        let (file, keeps_show) = (path.clone(), base.is_none());
+        let work = move || {
             #[cfg(feature = "test-support")]
             if new {
                 held_write(&path);
@@ -990,9 +1052,14 @@ impl Disk {
                 }
             })?;
             Ok::<_, Trouble>((target, recent, saved, old_format))
-        })
-        .await
-        .map_err(|_| SaveFailure::CannotWrite)??;
+        };
+        // Another show also opens its devices here, and that is no wait for a file.
+        let done = if keeps_show {
+            self.waits.run(&file, work).await
+        } else {
+            tokio::task::spawn_blocking(work).await
+        };
+        let (path, recent, saved, old_format) = done.map_err(|_| SaveFailure::CannotWrite)??;
         // A copy can take the place of an old one. So the last save of the show from before gets
         // its copy only now: a refusal above leaves each copy for another try.
         let left = self.due();
@@ -1020,8 +1087,9 @@ impl Disk {
         let from = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
         self.flush(now).await?;
         let (location, saved) = (self.location.clone(), self.saved.clone());
-        let renamed =
-            tokio::task::spawn_blocking(move || location.rename(&from, &name, &saved)).await;
+        let file = from.clone();
+        let rename = move || location.rename(&from, &name, &saved);
+        let renamed = self.waits.run(&file, rename).await;
         let (path, recent) = renamed.map_err(|_| SaveFailure::CannotWrite)??;
         self.active
             .send_replace(Some((self.saved.show_id, path.as_path().into())));
@@ -1050,7 +1118,8 @@ async fn ended(copying: &mut Option<Copying>) -> Option<wire::ShowCopies> {
     let Some(copy) = copying else {
         return std::future::pending().await;
     };
-    (&mut copy.list).await.unwrap_or(Some(wire::ShowCopies {
+    let list = (&mut copy.list).await.and_then(|list| list);
+    list.unwrap_or(Some(wire::ShowCopies {
         times: Vec::new(),
         failed: true,
     }))

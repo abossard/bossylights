@@ -532,6 +532,7 @@ async fn open_garage(folder: &Path) -> (Socket, Server) {
 
 /// @SHOW-OPEN @SHOW-NEW: Add folder waits for New. A press after Add folder must
 /// not pass it. Both belong to the old show, but the operator can still release Blackout.
+/// An edit of another window while New waits does not refuse New: the old show keeps it.
 #[tokio::test]
 async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
     use futures_util::{SinkExt, StreamExt};
@@ -570,9 +571,14 @@ async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
         desk.next().await.unwrap().unwrap(),
         Message::Pong(Default::default())
     );
+    let address = desk.get_ref().get_ref().peer_addr().unwrap();
+    let edit = json!({"SetGroup": {"name": "While New waits", "members": []}});
+    assert_eq!(command(&mut connect(address).await, edit).await, "Accepted");
     release.send(()).unwrap();
 
     assert_eq!(answer(&mut desk).await, "Accepted", "New");
+    let garage = fs::read_to_string(folder.path().join("Garage.bossylights")).unwrap();
+    assert!(garage.contains("While New waits"));
     let stale = json!({"Refused": {"reason": "Stale"}});
     assert_eq!(answer(&mut desk).await, stale, "Add folder");
     assert_eq!(answer(&mut desk).await, stale, "channel 1/100");

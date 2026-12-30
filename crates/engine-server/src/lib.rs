@@ -55,6 +55,7 @@ mod doctor_work;
 mod end;
 mod engine_history;
 mod engine_view;
+mod file_waits;
 mod follow;
 mod found;
 mod functions;
@@ -115,6 +116,7 @@ use engine_core::{
     StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
     Text, UniverseSet,
 };
+use file_waits::FileWaits;
 use library::Shelf;
 use measure::{Summary, Times};
 use programmer::{Change, Now, Programmer};
@@ -130,7 +132,7 @@ use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::num::{NonZeroU16, NonZeroU64};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, Weak};
@@ -138,7 +140,7 @@ use std::task::Poll;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, MutexGuard, Notify, broadcast, mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
@@ -410,6 +412,7 @@ where
     let preview_ways = broadcast::channel(PREVIEW_WAYS).0;
     let session_log = watch::channel(Arc::default()).0;
     let shown_doctor = watch::channel(None).0;
+    let file_waits = FileWaits::new();
     let (doctor_acts, acted) = mpsc::unbounded_channel();
     let (facts, shown_facts) = watch::channel(SongFacts::before_reading(song_data.is_some()));
     let read_facts = song_facts::watch(
@@ -430,6 +433,7 @@ where
             visualizer_window: visualizer_window.subscribe(),
             no_room: shown_no_room,
             session_log: session_log.subscribe(),
+            file_waits: file_waits.watch(),
             doctor: shown_doctor.subscribe(),
         },
         shown_facts,
@@ -451,6 +455,7 @@ where
         patch.subscribe(),
         file_state.clone(),
         keeper_stop.clone(),
+        file_waits.clone(),
     );
     let first = Moment::of(&sender, show_id);
     found.sources.follow(&first.show);
@@ -513,6 +518,7 @@ where
         lights: watch::channel(controller::Lights::new()).0,
         no_room,
         session_log,
+        file_waits,
         doctor: shown_doctor,
         doctor_acts,
         engine_view: questions,
@@ -726,6 +732,7 @@ struct Api {
     no_room: watch::Sender<engine::NoRoom>,
     /// The choice for the session log. The log owns it (`session_log.rs`).
     session_log: watch::Sender<Arc<wire::SessionLog>>,
+    file_waits: FileWaits,
     /// What the desk windows show of Doctor. `None` with no Doctor (`doctor.rs`).
     doctor: watch::Sender<Option<Arc<wire::Doctor>>>,
     /// What the connections tell Doctor.
@@ -1115,6 +1122,8 @@ struct Finds {
     visualizer_window: bool,
     /// The choice for the session log, and its file.
     session_log: Arc<wire::SessionLog>,
+    /// The files that the engine waits for.
+    file_waits: Vec<Arc<str>>,
     /// Doctor, when the desk has it.
     doctor: Option<Arc<wire::Doctor>>,
     /// The audio inputs that the engine finds, and the state of the selected one.
@@ -1141,12 +1150,18 @@ impl Finds {
             place: found.asked.place.borrow().clone(),
             visualizer_window: found.asked.visualizer_window.borrow().is_some(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
+            file_waits: found.asked.file_waits.borrow().clone(),
             doctor: found.asked.doctor.borrow().clone(),
             input: found.sources.input.view(),
             mixer: found.sources.virtualdj.view(),
             deck_songs: Arc::clone(&found.deck_songs.borrow()),
             no_room: *found.asked.no_room.borrow(),
         }
+    }
+
+    /// The files that the engine waits for, the oldest wait first.
+    fn file_waits(&self) -> Vec<&str> {
+        self.file_waits.iter().map(AsRef::as_ref).collect()
     }
 
     /// The cue stacks that Play again starts, in the order of their starts.
@@ -2726,8 +2741,7 @@ fn worker(
                                 said(move || std::future::ready(replied(watch(&api, hand, topics))))
                             }
                             Job::Save(target) => {
-                                let saved = boxed(|| api.begin_save(target, show_id)).await;
-                                said(move || saved)
+                                said(move || async move { api.save(target, show_id).await })
                             }
                             Job::AudioHash(path) => said(move || audio_hash(api, path)),
                             Job::FxScripts(new) => boxed(move || fx_scripts(api, new)),
@@ -4011,34 +4025,52 @@ async fn admit(
 }
 
 impl Api {
-    /// Admits a save at the front. Then it gives the rest of its work: the show write.
-    async fn begin_save(
-        self: &Arc<Self>,
+    /// Reaches the new file, admits the save at the front and waits for the show write.
+    async fn save(
+        self: Arc<Self>,
         destination: Result<show::Destination, SaveFailure>,
         show_id: u32,
-    ) -> Rest<Reply<'static>> {
+    ) -> Reply<'static> {
+        if let Ok(file) = &destination
+            && let Some(path) = file.path()
+        {
+            let file = file.clone();
+            let _ = self.with_file(path, move || file.reach()).await;
+        }
         let reply = {
             let _turn = self.turn(Turn::Edit).await;
             if !self.running() {
-                return Box::pin(std::future::ready(Reply::Stopping));
+                return Reply::Stopping;
             }
             match destination {
-                Ok(file) => self.saves.queue(file, show_id, Arc::clone(self)),
-                Err(why) => return Box::pin(std::future::ready(Reply::SaveFailed { why })),
+                Ok(file) => self.saves.queue(file, show_id, Arc::clone(&self)),
+                Err(why) => return Reply::SaveFailed { why },
             }
         };
-        Box::pin(async move {
-            match reply.await {
-                Ok(Ok(())) => Reply::Accepted,
-                Ok(Err(show::Trouble::Save(why))) => Reply::SaveFailed { why },
-                Ok(Err(show::Trouble::Open(why))) => Reply::OpenFailed { why },
-                Ok(Err(show::Trouble::Stale)) => Reply::Refused {
-                    reason: Refusal::Stale,
-                },
-                Ok(Err(show::Trouble::Stopping)) => Reply::Stopping,
-                Err(_) => Reply::Failed,
-            }
-        })
+        match reply.await {
+            Ok(Ok(())) => Reply::Accepted,
+            Ok(Err(show::Trouble::Save(why))) => Reply::SaveFailed { why },
+            Ok(Err(show::Trouble::Open(why))) => Reply::OpenFailed { why },
+            Ok(Err(show::Trouble::Stale)) => Reply::Refused {
+                reason: Refusal::Stale,
+            },
+            Ok(Err(show::Trouble::Stopping)) => Reply::Stopping,
+            Err(_) => Reply::Failed,
+        }
+    }
+
+    /// Does `work`, which reads the file or the folder `path`, on the blocking pool. `None` once the
+    /// engine stops: a quit does not wait for a file that the operator only wanted to read.
+    async fn with_file<T: Send + 'static>(
+        &self,
+        path: &Path,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<Result<T, JoinError>> {
+        let mut life = self.life.subscribe();
+        tokio::select! {
+            _ = life.wait_for(|life| life.ending()) => None,
+            done = self.file_waits.run(path, work) => Some(done),
+        }
     }
 
     fn advance(&self, to: ServerLife) {
@@ -4500,6 +4532,7 @@ fn picture(
         recent_files: &files.recent,
         copies: files.copies(now.show_id),
         old_file: files.old_file(now.show_id),
+        file_waits: now.finds.file_waits(),
         play_again: &now.finds.play_again(),
         universes: held.into_iter().map(wire::Row).collect(),
         frame: frame.into_iter().map(wire::Row).collect(),
@@ -4747,6 +4780,7 @@ fn changed(
         recent_files: files.map(|files| files.recent.as_ref()),
         copies: files.and_then(|files| files.copies(now.show_id)),
         old_file: files.and_then(|files| files.old_file(now.show_id)),
+        file_waits: (last.finds.file_waits != now.finds.file_waits).then(|| now.finds.file_waits()),
         play_again: play_again.as_deref(),
         channels: &channels,
         frame: frame.into_iter().map(wire::Row).collect(),

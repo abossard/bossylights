@@ -117,6 +117,9 @@ async fn main() {
         exit(2);
     });
     run(settings).await;
+    // The runtime would wait for its threads, and one of them can wait for a file that macOS or a lost
+    // disk does not give.
+    exit(0);
 }
 
 /// The own lines of the controls. `None` when there is no such file.

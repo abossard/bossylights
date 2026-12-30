@@ -79,6 +79,8 @@ pub(crate) struct Asked {
     pub no_room: watch::Receiver<engine::NoRoom>,
     /// The choice for the session log (`session_log.rs`).
     pub session_log: watch::Receiver<Arc<wire::SessionLog>>,
+    /// The files that the engine waits for (`file_waits.rs`).
+    pub file_waits: watch::Receiver<Vec<Arc<str>>>,
     /// Doctor (`doctor.rs`).
     pub doctor: watch::Receiver<Option<Arc<wire::Doctor>>>,
 }

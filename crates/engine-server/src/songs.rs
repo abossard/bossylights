@@ -240,10 +240,13 @@ pub(crate) async fn keep_grids(api: Arc<Api>, mut decks: watch::Receiver<Arc<Dec
 /// [`Songs::add`] say. The files are read on the blocking pool.
 pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Outcome {
     let reading = Arc::clone(api);
-    let read =
-        tokio::task::spawn_blocking(move || read_path(&reading.hashes, Path::new(&path))).await;
-    let Ok((found, unread)) = read else {
-        return Outcome::Failed;
+    let path = PathBuf::from(path);
+    let folder = path.clone();
+    let read = api.with_file(&path, move || read_path(&reading.hashes, &folder));
+    let (found, unread) = match read.await {
+        Some(Ok(read)) => read,
+        Some(Err(_)) => return Outcome::Failed,
+        None => return Outcome::Stopping,
     };
     match changed(api, show_id, |songs| songs.add(found)).await {
         Ok(_) => unread.map_or(Outcome::Added, Outcome::Unread),

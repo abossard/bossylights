@@ -785,6 +785,9 @@ pub enum Reply<'a> {
         /// The name of the file that the first save of a show from an older desk kept beside the show
         /// file. `None` without one.
         old_file: Option<&'a str>,
+        /// The files and the folders that the engine waits for: macOS asks the operator whether the
+        /// app may use a folder, or a disk is slow or gone. The oldest wait is first.
+        file_waits: Vec<&'a str>,
         /// The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
@@ -986,6 +989,8 @@ pub enum Reply<'a> {
         copies: Option<&'a ShowCopies>,
         /// As in the picture, when the files of the show changed since the last message, else `None`.
         old_file: Option<&'a str>,
+        /// As in the picture, when they changed since the last message, else `None`.
+        file_waits: Option<Vec<&'a str>>,
         /// The cue stacks that `PlayAgain` starts when they changed since the last message,
         /// else `None`.
         play_again: Option<&'a [u16]>,
