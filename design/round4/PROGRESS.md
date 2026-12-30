@@ -19,6 +19,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **Lines of code are no gate (30 December 2026):** "what matters is that it's simple, easy and very good to maintain". A step is judged by its design and by the rules that we agreed on. The words are at the end of `OWNER.md`.
 
+- **Several agents at the same time (30 December 2026):** "Why don't you swarm implement all open changes with rubber duck and small test directly on main and then verify end to end?" Agents build independent changes in parallel, each with a small test, and commit directly on `main`. Another agent reviews each commit. The full verification comes when all changes are on `main`. The rules for the agents: `harness/out/b4/SWARM.md`.
+
 ## State
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
@@ -155,7 +157,7 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next slices
 
-2 lines of work at the same time. Only 1 agent uses cargo.
+Independent steps run at the same time, with the rules in `harness/out/b4/SWARM.md`.
 
 **Engine, in this order.** The tests of 2 to 7 are written, but no compiler has seen them. Apply the diffs, read the CONTRACT.md beside them, then start the build.
 1. Things 3 is done.
