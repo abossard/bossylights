@@ -190,6 +190,11 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
         Act::Set
     };
     let of = if after.is_empty() { before } else { after };
+    // a line of values can have the same first value as before, and then only its row is new
+    let new_spreads = own.into_iter().flat_map(|[was, now]| {
+        let new = now.rows.iter().filter(|row| !was.rows.contains(row));
+        new.filter_map(|row| Some(rig::choices::first_of(row, patch)?.value.property()))
+    });
     let mut properties: Vec<(Option<Property>, String)> = (of.iter())
         .map(|effect| {
             let property = match effect {
@@ -206,6 +211,7 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
             let name = property.map_or_else(|| "Channels".to_owned(), |of| patch.name_of(of));
             (property, name)
         })
+        .chain(new_spreads.map(|of| (Some(of), patch.name_of(of))))
         .collect();
     properties.sort_unstable();
     properties.dedup();

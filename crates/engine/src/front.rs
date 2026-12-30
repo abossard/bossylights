@@ -18,7 +18,7 @@ use engine_core::{
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, Wish, rows_after_back, rows_after_go,
 };
-use rig::{ControlLines, Copied, FieldPlan, PaletteNumbers, Part, PatchEffect};
+use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commands;
@@ -4429,7 +4429,8 @@ impl Sender {
         let mut held = self.patch.held_of(&light)?;
         let raw = self.raw_of(&light)?;
         if held.is_empty() && raw.is_empty() {
-            return Err(Refusal::EmptyGroup);
+            let of_group = rig::choices::first_of(&row, &self.patch).ok_or(Refusal::EmptyGroup)?;
+            held.push(PatchEffect::GroupValue(of_group));
         }
         let show = (self.show).with_programmer(self.show.with_row(row, &self.patch));
         let show = self.with_new_colour(&show, &held).unwrap_or(show);
@@ -4478,8 +4479,20 @@ impl Sender {
             let values = self.show.lowered(vec![row.clone()], &self.patch);
             (row.clone(), values)
         })
-        .filter(|(_, of)| !(of.all.is_empty() && of.raw.is_empty()) && holds(of))
+        .filter(|(row, of)| {
+            if of.all.is_empty() && of.raw.is_empty() {
+                let mut groups = self.grabs.group_values().iter();
+                groups.any(|own| self.is_first_of(row, own))
+            } else {
+                holds(of)
+            }
+        })
         .collect()
+    }
+
+    /// Whether a group with no light for the spread `row` holds it with the value `own`.
+    fn is_first_of(&self, row: &Row, own: &GroupValue) -> bool {
+        rig::choices::first_of(row, &self.patch).is_some_and(|first| first == *own)
     }
 
     /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
@@ -4488,6 +4501,12 @@ impl Sender {
         let light = self.show.light_of(cue, of);
         let mut held = self.patch.held_of(light)?;
         held.extend(self.raw_of(light)?);
+        let of_groups = of.values.rows.iter().filter(|row| {
+            let own = self.show.lowered(vec![(*row).clone()], &self.patch);
+            own.all.is_empty() && own.raw.is_empty()
+        });
+        let of_groups = of_groups.filter_map(|row| rig::choices::first_of(row, &self.patch));
+        held.extend(of_groups.map(PatchEffect::GroupValue));
         let show = self.show.with_programmer(of.values.clone());
         let back = self.values_back(&[held, self.held_values()]);
         self.take_own(show)?;
@@ -4770,7 +4789,10 @@ impl Sender {
                     let of_runs: BTreeSet<u32> = grabs::lights(&runs).collect();
                     let spreads = self.held_rows().into_iter();
                     let spreads: Vec<_> = spreads
-                        .filter(|(_, of)| {
+                        .filter(|(row, of)| {
+                            if of.all.is_empty() && of.raw.is_empty() {
+                                return values.iter().any(|own| self.is_first_of(row, own));
+                            }
                             of.raw.is_empty()
                                 && of.all.iter().all(|(at, light)| {
                                     let mut has = Property::ALL.into_iter();
@@ -4781,6 +4803,7 @@ impl Sender {
                         .collect();
                     let held = without_rows(held, &spreads);
                     rows = spreads.into_iter().map(|(row, ..)| row).collect();
+                    values.retain(|own| !rows.iter().any(|row| self.is_first_of(row, own)));
                     (cue, self.patch.cue(&held, &[], &values)?)
                 }
                 Store::UpdateCueChannels { cue, sets } => {
@@ -4899,14 +4922,17 @@ impl Sender {
             RecordOption::TouchedFixtures => shown(&touched),
             RecordOption::FullOutput => shown(&|_| true),
         };
-        let groups = self.grabs.group_values();
+        let mut groups = self.grabs.group_values().to_vec();
+        groups.retain(|own| !rows.iter().any(|row| self.is_first_of(row, own)));
         let has_fx = self.show.has_programmer_fx();
         let is_empty = values.is_empty() && channels.is_empty() && groups.is_empty();
         if is_empty && rows.is_empty() && !has_fx {
             return Err(Refusal::EmptyProgrammer);
         }
-        let cue =
-            (self.patch.cue(&values, &self.grabs.group_holds(), groups)?).with_channels(channels);
+        let cue = (self
+            .patch
+            .cue(&values, &self.grabs.group_holds(), &groups)?)
+        .with_channels(channels);
         let bound = self.patch.bind_channels(&cue)?;
         let bound = bound.iter().map(|(at, _)| *at as usize);
         let raw = grabs::leave(&self.commands.desk().raw, bound, Duration::ZERO);

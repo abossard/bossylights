@@ -103,6 +103,10 @@ impl Sender {
                 let target = self.patch.target_of(None, runs)?;
                 let value = *value;
                 Some(Deed::Value { target, value })
+            } else if let PatchEffect::GroupValue(of) = effect {
+                let target = Target::Group { group: of.group };
+                let value = of.value;
+                Some(Deed::Value { target, value })
             } else {
                 None
             }

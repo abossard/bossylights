@@ -27,7 +27,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
     CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Position,
-    Property, Real, Refusal, Rgb, Setting, Wheel,
+    Property, Real, Refusal, Rgb, Setting, Text, Wheel,
 };
 use fixture_library::{Byte, Channel, Does, Function, Range, Step};
 use serde::Serialize;
@@ -644,6 +644,49 @@ fn angles(at: Position, (pan, tilt): (u16, u16)) -> What {
         pan: Real::of(at.pan, pan).unwrap_or_default(),
         tilt: Real::of(at.tilt, tilt).unwrap_or_default(),
     }))
+}
+
+/// What the group of the spread `row` holds while no light of it has the value: that of its first head.
+pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
+    row.to.as_ref()?;
+    let on = row.on.iter().find(|on| on.kind == Kind::Group)?;
+    let groups = patch.groups();
+    let group = groups.iter().find(|of| of.id == on.id)?;
+    let value = match &row.what {
+        What::Amount {
+            of: Of::Intensity,
+            at,
+        } => engine_core::Value::Intensity(at.word(100)?),
+        What::Amount {
+            of: Of::Control(control),
+            at,
+        } => {
+            let mut lines = patch.controls().lines().iter();
+            let line = lines.find(|line| line.control == *control);
+            engine_core::Value::Control(engine_core::ControlValue {
+                control: *control,
+                setting: Setting::Amount(at.word(line.map_or(100, |line| line.most))?),
+            })
+        }
+        What::Colour(own) => engine_core::Value::Colour(Rgb {
+            red: own.red.word(100)?,
+            green: own.green.word(100)?,
+            blue: own.blue.word(100)?,
+        }),
+        What::Position(Place::Angles(own)) => {
+            let (pan, tilt) = GroupValue::TRAVEL;
+            engine_core::Value::Position(Position {
+                pan: own.pan.word(pan)?,
+                tilt: own.tilt.word(tilt)?,
+            })
+        }
+        _ => return None,
+    };
+    Some(GroupValue {
+        group: Text::new(&group.name)?,
+        value,
+        palette: None,
+    })
 }
 
 /// The control `of`, which `line` of the configuration describes when it is one of its controls. `None` when

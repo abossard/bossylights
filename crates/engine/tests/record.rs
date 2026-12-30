@@ -179,19 +179,21 @@ fn edit_cue_and_record_into_it_change_nothing() {
 
 /// A spread over a group stays a spread in the cue: a fixture that leaves the group changes the values of the others.
 /// Edit cue, and Record with another value on top, keep it. A newer value on 1 light ends it, and the light stays.
+/// Fixtures that come into the empty group after Record take the spread.
 #[test]
 fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
     let light = |light| Target::Light { light };
     let row_of_3 = Target::Group {
         group: Text::new("Row").unwrap(),
     };
-    for (newer, ends) in [
-        (None, None),
-        (Some(light(4)), None),
-        (Some(light(2)), Some([0, 64, 255])),
-        (Some(row_of_3), Some([64, 64, 64])),
+    for (is_empty, newer, ends) in [
+        (false, None, None),
+        (true, None, None),
+        (false, Some(light(4)), None),
+        (false, Some(light(2)), Some([0, 64, 255])),
+        (false, Some(row_of_3), Some([64, 64, 64])),
     ] {
-        let case = format!("newer: {newer:?}");
+        let case = format!("empty: {is_empty}, newer: {newer:?}");
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
@@ -229,7 +231,8 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
             from: Value::Intensity(0),
             to: Value::Intensity(u16::MAX),
         };
-        for command in [strip, of(&[1, 2, 3]), colour, spread] {
+        let first: &[u32] = if is_empty { &[] } else { &[1, 2, 3] };
+        for command in [strip, of(first), colour, spread] {
             sender.send(command).unwrap();
         }
         let mut at = wakes.wake().unwrap();
@@ -241,12 +244,15 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
             [1, 4, 7].map(|address| frame.sent(1, address))
         };
         let row = [0, 128, 255];
-        assert_eq!(reds(), row, "{case}: the programmer");
+        assert_eq!(reds() == row, !is_empty, "{case}: the programmer");
         sender.send(Command::Record).unwrap();
-        assert_eq!(reds(), row, "{case}: the cue");
+        assert_eq!(reds() == row, !is_empty, "{case}: the cue");
         let record = |cue| Command::RecordAndGo { stack: 1, cue };
         sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
         sender.send(record(Some(1))).unwrap();
+        if is_empty {
+            sender.send(of(&[1, 2, 3])).unwrap();
+        }
         assert_eq!(reds(), row, "{case}: Edit cue");
         let shown = ends.unwrap_or(row);
         if let Some(target) = newer {

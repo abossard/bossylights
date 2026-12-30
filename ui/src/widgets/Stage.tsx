@@ -96,7 +96,9 @@ export function Stage() {
   /** A group stands for more than 1 head, so it can also look along a line. */
   const isRow = () => count() > 1 || heads().groups.length > 0;
   /** The groups with no fixture: 1 head stands for each of them. */
-  const standIns = createMemo(() => all("Group").flatMap(({ id, name }) => { const at = stage.standInOf(id)?.at; const point = at && seen(at); return point ? [{ id, name, at, ...point }] : []; }));
+  const standIns = createMemo(() => all("Group").flatMap(({ id, name }) => { const at = stage.standInOf(id)?.at; const point = at && seen(at); return point ? [{ id, name: `${name}, no fixtures yet`, at, ...point }] : []; }));
+  /** How far the name of each of these groups goes down or up, so that no name covers another one. */
+  const standInNames = createMemo(() => new Map(apart(standIns().map(({ id, name, x, y }) => ({ id, x, y, wide: wideOf(name) })), NAME.high, box().high).map(({ id, y }) => [id, y - (standIns().find((each) => each.id === id)?.y ?? y)])));
   const chosenGroups = createMemo(() => new Set(selected("Group").map(({ id }) => id)));
   /** The point that the heads look at: on the floor, he can set how high it is. */
   const lightAt = (at: At) => { const point = picture()?.lightAt(at); return point && (point[1] === 0 ? ([point[0], stage.high(), point[2]] as const) : point); };
@@ -205,7 +207,7 @@ export function Stage() {
         <div class="w-stand-ins">
           <For each={standIns().map(({ id }) => id)}>{(id) => {
             const of = () => standIns().find((each) => each.id === id)!;
-            return <button type="button" aria-pressed={chosenGroups().has(id)} aria-label={`${of().name}, no fixtures yet`} style={{ left: `${of().x}px`, top: `${of().y}px` }} onClick={() => select("Group", [id])}><i /><span>{of().name}, no fixtures yet</span></button>;
+            return <button type="button" aria-pressed={chosenGroups().has(id)} aria-label={of().name} style={{ left: `${of().x}px`, top: `${of().y}px` }} onClick={() => select("Group", [id])}><i /><Show when={standInNames().has(id)}><span style={{ transform: `translateY(${standInNames().get(id)}px)` }}>{of().name}</span></Show></button>;
           }}</For>
         </div>
         <div class="w-stage-over" aria-hidden="true">
