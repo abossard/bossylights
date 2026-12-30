@@ -216,3 +216,9 @@ The owner, 30 December 2026: "Same with lines of code. It's not a gate, okay? Of
 
 - The lead judges a step by its design. The code must be simple, easy to change and easy to maintain, and it must follow `AGENTS.md` and `design/RULES.md`.
 - The number of lines does not decide if a step is accepted. Nobody shortens code when the short version is harder to read. This replaces "count lines" in `PROMPT.md`.
+
+# No limit for FX
+
+The owner, 30 December 2026: "What do you mean by all places of FX? There should be no limit, but eg the engine page and telemetry would show where latebcy comes from"
+
+- The desk refuses nothing and leaves nothing out because too many FX run. When much runs, the Engine page and the telemetry show which FX or script needs the time.
