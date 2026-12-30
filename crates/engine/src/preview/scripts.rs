@@ -57,6 +57,8 @@ struct Painter {
     /// The start of the script ([`Ask::start`]).
     start: u64,
     asked: Option<FxFrame>,
+    /// The rest of the ask of a still picture, which comes in parts ([`Ask::parts`]).
+    rest: Option<Ask>,
     /// The engine time of the ask that it did not answer yet.
     open: Option<Duration>,
     /// `None` when nobody needs its picture any more.
@@ -116,6 +118,11 @@ impl Painters {
             let Some(view) = view else {
                 continue;
             };
+            if let Some(rest) = painter.rest.take() {
+                painter.send(rest, false, self.now);
+                self.painters.insert(number, painter);
+                continue;
+            }
             if view.is == Asked::Open {
                 view.is = Asked::Answered;
             }
@@ -146,13 +153,18 @@ impl Painters {
         }
     }
 
-    /// The scripts of the time `at` of `topic`, which does not move when it is `still`.
-    pub(super) fn at(&mut self, topic: u64, at: usize, still: bool) -> Painting<'_> {
+    /// The scripts of the time `at` of `topic`. A topic that does not move has their `starts`.
+    pub(super) fn at<'a>(
+        &'a mut self,
+        topic: u64,
+        at: usize,
+        starts: Option<&'a Starts>,
+    ) -> Painting<'a> {
         Painting {
             painters: self,
             topic,
             at,
-            still,
+            starts,
             says: Vec::new(),
         }
     }
@@ -252,6 +264,7 @@ impl Painters {
             file: view.ask.drawing.script.file,
             start: view.ask.start,
             asked: None,
+            rest: None,
             open: None,
             serves: Some(key),
         };
@@ -266,17 +279,29 @@ impl Painter {
     /// Asks for the picture of `view`, at the engine time `now`.
     fn draw(&mut self, view: &mut View, now: Duration) {
         let Ask {
-            start, item, to, ..
+            start,
+            item,
+            from,
+            to,
+            ..
         } = view.ask;
         let ask = Ask {
             start,
             item,
             drawing: Arc::clone(&view.ask.drawing),
-            from: self.asked.replace(to),
+            from: self.asked.replace(to).or(from),
             // a still picture can be later than the stage, and no sound is there yet
             to: FxFrame { sound: now, ..to },
         };
         view.is = Asked::Open;
+        self.send(ask, view.still, now);
+    }
+
+    /// Sends `ask`. A script that `begins` with it draws each frame since its start, a part at a time: so its
+    /// thread is free again soon after the topic is gone.
+    fn send(&mut self, ask: Ask, begins: bool, now: Duration) {
+        let (ask, rest) = ask.parts(begins);
+        self.rest = rest;
         self.open = Some(now);
         // a thread that is gone gives no answer
         drop(self.asks.send(ask));
@@ -309,12 +334,28 @@ fn start(
     Ok(asks)
 }
 
+/// The first frame of each script in the frames that a still topic goes through, by the place and the run of
+/// its FX.
+#[derive(Default)]
+pub(super) struct Starts(BTreeMap<(usize, u64), FxFrame>);
+
+impl Scripts for Starts {
+    fn ask(&mut self, at: (usize, u64), _: ScriptOf, _: &Arc<FxDrawing>, frame: FxFrame) {
+        self.0.entry(at).or_insert(frame);
+    }
+
+    fn shown(&self, _: usize) -> &[[u8; 3]] {
+        &[]
+    }
+}
+
 /// The scripts of a topic at one of its times.
 pub(super) struct Painting<'a> {
     painters: &'a mut Painters,
     topic: u64,
     at: usize,
-    still: bool,
+    /// For a topic that does not move.
+    starts: Option<&'a Starts>,
     /// Each FX whose script gives no good picture.
     pub(super) says: Vec<ScriptShown>,
 }
@@ -328,15 +369,16 @@ impl Scripts for Painting<'_> {
         frame: FxFrame,
     ) {
         let Self {
-            painters, still, ..
+            painters, starts, ..
         } = self;
+        let still = starts.is_some();
         let key = (self.topic, self.at, place);
         let item = of.item();
         let ask = Ask {
             start: run,
             item,
             drawing: Arc::clone(drawing),
-            from: None,
+            from: starts.and_then(|starts| starts.0.get(&(place, run)).copied()),
             to: frame,
         };
         let is_same = |last: &Ask| {
@@ -354,7 +396,7 @@ impl Scripts for Painting<'_> {
                 View {
                     ask,
                     is: Asked::Waits,
-                    still: *still,
+                    still,
                     turn: painters.count,
                     shown: None,
                     is_new: false,
@@ -369,7 +411,7 @@ impl Scripts for Painting<'_> {
                 painter.serves = None;
             }
         }
-        view.still = *still;
+        view.still = still;
         view.is_new = false;
         view.is_lit = true;
         view.said = painters.says(key, &view);

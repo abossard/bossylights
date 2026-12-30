@@ -23,7 +23,7 @@ use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
 use crate::output_wait::OutputWaits;
 use crate::tick::channels;
-use cue_stacks::light::{Frame, Live, Next, Plans, Version, light};
+use cue_stacks::light::{Frame, Live, Next, Plans, Version, light, run_all_fx};
 use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
@@ -32,7 +32,7 @@ use engine_core::{
 };
 use measure::{Summary, Times};
 use rig::Patch;
-use scripts::Painters;
+use scripts::{Painters, Starts};
 use std::collections::BTreeMap;
 use std::io;
 use std::mem;
@@ -520,16 +520,15 @@ impl Previewer {
                 let mut times: Vec<(u32, usize)> = times.iter().copied().zip(0..).collect();
                 times.sort_unstable();
                 let last = times.last().map_or(0, |(ms, _)| *ms);
-                let step = if plan.needs_frames() {
-                    FRAME.max(Duration::from_millis(last.into()) / FRAMES)
-                } else {
-                    Duration::MAX
-                };
+                let step = (plan.needs_frames())
+                    .then(|| FRAME.max(Duration::from_millis(last.into()) / FRAMES));
+                let mut starts = Starts::default();
+                self.live.places = FxPlaces::FREE;
+                run_all_fx(&self.plans, &mut self.live, &mut starts);
                 let mut lights: Vec<(usize, LightAt)> = (times.into_iter())
                     .map(|(ms, at)| {
-                        self.go_to(press + Duration::from_millis(ms.into()), step);
-                        self.live.places = FxPlaces::FREE;
-                        (at, self.light_at(stage, ms, (id, at, true)))
+                        self.go_to(press + Duration::from_millis(ms.into()), step, &mut starts);
+                        (at, self.light_at(stage, ms, (id, at, Some(&starts))))
                     })
                     .collect();
                 lights.sort_unstable_by_key(|(at, _)| *at);
@@ -556,7 +555,7 @@ impl Previewer {
                 };
                 self.settle();
                 let ms = self.live.state.since(play.begun).as_millis();
-                let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, false));
+                let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, None));
                 let [frozen, ..] = self.live.frozen;
                 known.run = Some(Run {
                     play: self.live.state.play_at(PLAY.slot()).unwrap_or(play),
@@ -569,13 +568,21 @@ impl Previewer {
         }
     }
 
-    /// The play in `live` goes on to `to`, in frames that are `step` apart.
-    fn go_to(&mut self, to: Duration, step: Duration) {
+    /// The play in `live` goes on to `to`, in frames that are `step` apart: `starts` gets the first frame of
+    /// each script that starts. With no `step` it goes there at once, and its FX go on since the press.
+    fn go_to(&mut self, to: Duration, step: Option<Duration>, starts: &mut Starts) {
         loop {
-            let now = self.live.state.now.saturating_add(step).min(to);
+            let next = step.map(|step| self.live.state.now.saturating_add(step));
+            let now = next.map_or(to, |next| next.min(to));
             self.apply(EngineCommand::Tick { now });
             self.apply(EngineCommand::Settle { at: now });
             self.settle();
+            if step.is_some() {
+                run_all_fx(&self.plans, &mut self.live, starts);
+            } else {
+                // the FX get the places and the runs that they got at the press
+                self.live.places = FxPlaces::FREE;
+            }
             if now >= to {
                 return;
             }
@@ -604,9 +611,14 @@ impl Previewer {
     }
 
     /// The light of the play in `live` at its time, which is `ms` after the press. It is the time `at` of
-    /// the topic `id`, which does not move when it is `still`.
-    fn light_at(&mut self, stage: &Stage, ms: u32, (id, at, still): (u64, usize, bool)) -> LightAt {
-        let mut scripts = self.painters.at(id, at, still);
+    /// the topic `id`. A topic that does not move has the `starts` of its scripts.
+    fn light_at(
+        &mut self,
+        stage: &Stage,
+        ms: u32,
+        (id, at, starts): (u64, usize, Option<&Starts>),
+    ) -> LightAt {
+        let mut scripts = self.painters.at(id, at, starts);
         let (levels, holds) = &self.raw;
         light(
             &self.plans,

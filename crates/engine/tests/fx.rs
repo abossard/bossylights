@@ -3410,8 +3410,8 @@ fn shows(light: &TopicLight) -> Vec<Vec<ScriptShows>> {
 }
 
 /// A preview of an FX with a script shows its picture, and each setting changes the picture at once. A
-/// topic that moves draws 60 pictures in a second, and its script goes on with the new setting. A still
-/// one has the first picture of its script, which starts again. A new tempo starts no script again.
+/// topic that moves draws 60 pictures in a second, and its script goes on with the new setting. The script of
+/// a still one starts again and draws each picture up to the time of the topic. A new tempo starts no script again.
 #[test]
 fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let step = BEAT / 5;
@@ -3443,23 +3443,25 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
         (vec![waits], vec![&[0; 6][..]])
     );
     drop(held);
-    let at = |run| pixels((1, 1), 1, press, run);
-    assert_eq!(strip(&still.drawn()), [at(Duration::ZERO), at(late)]);
-    assert_eq!(strip(&moving.drawn()), [at(Duration::ZERO)]);
+    // 66 pictures after the first one in 1100 ms
+    let first = pixels((1, 1), 1, press, Duration::ZERO);
+    let last = pixels((1, 67), 1, press, late);
+    assert_eq!(strip(&still.drawn()), [&first[..], &last]);
+    assert_eq!(strip(&moving.drawn()), [first]);
 
     // the pictures of the script that moves: 6 in each step of 100 ms
     stage_at((&mut engine, &sender, &wakes), &previews, press + step);
     let picture = pixels((1, 7), 1, press, step);
     assert_eq!(strip(&moving.drawn()), [picture]);
     still.watch(vec![after(2, &[late])]);
-    let picture = pixels((1, 1), 1, press + step, late);
+    let picture = pixels((1, 67), 1, press + step, late);
     assert_eq!(strip(&still.drawn()), [picture]);
 
     // a setting, then another file
     let white = set((2, 1, 1), FxChange::White(FxWhite::Rgbw));
     let file = set((2, 1, 1), FxChange::Script(text("2.js")));
     for (steps, change, still_shows, moving_shows) in
-        [(2, white, (1, 1), (1, 13)), (3, file, (2, 1), (2, 1))]
+        [(2, white, (1, 67), (1, 13)), (3, file, (2, 67), (2, 1))]
     {
         sender.send(change).unwrap();
         stage_at(
@@ -3490,6 +3492,29 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     assert_eq!(still.lights(), [], "after a new tempo");
     assert_eq!(scripts.loads[1].load(SeqCst), loads, "after a new tempo");
     drop(held);
+    wakes.run();
+}
+
+/// A still preview of a chase shows Cue 2 at 2 times. Its script started with its cue, and drew each picture
+/// since then.
+#[test]
+fn a_still_preview_starts_each_script_with_its_cue() {
+    let (mut engine, mut sender, wakes) = movers();
+    let (_scripts, load, _draws) = scripts(2);
+    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
+    for cue in [1, 2] {
+        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+    }
+    let still = Client::new(&previews, &mut sender);
+    let light = Of::Stack { stack: 2 };
+    let at = At::After(vec![350, 100, 250]);
+    still.watch(vec![Topic { id: 1, light, at }]);
+    stage_at((&mut engine, &sender, &wakes), &previews, BEAT * 8);
+    let light = still.drawn();
+    let drawn: Vec<_> = (strip(&light).iter()).map(|rgb| (rgb[0], rgb[2])).collect();
+    // Cue 1 starts with the press, and Cue 2 in the first frame after 200 ms
+    assert_eq!(drawn, [(2, 10), (1, 7), (2, 4)]);
     wakes.run();
 }
 

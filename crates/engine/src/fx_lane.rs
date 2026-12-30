@@ -46,6 +46,8 @@ const SECOND: u128 = 1_000_000_000;
 /// The most frames that a script draws for one ask, the newest ones: a second of them. The tick asks
 /// in each frame, so this is for a computer that slept.
 const MOST: u64 = RATE as u64;
+/// The most frames that a script draws for a picture with no run before it: a minute of them.
+const LONGEST: u64 = 60 * RATE as u64;
 /// The asks that wait while a script draws. With no room the frame is missed.
 const ASKS: usize = 16;
 
@@ -96,6 +98,40 @@ pub(crate) struct Ask {
     pub(crate) drawing: Arc<FxDrawing>,
     pub(crate) from: Option<FxFrame>,
     pub(crate) to: FxFrame,
+}
+
+impl Ask {
+    /// The next part of this ask for a picture that needs each frame since `from`, and the rest of it. The
+    /// script draws the frame `from` first when it did not `begin` yet. Of a long time it draws only the
+    /// last [`LONGEST`] frames.
+    pub(crate) fn parts(self, begins: bool) -> (Self, Option<Self>) {
+        let Some(from) = self.from else {
+            return (self, None);
+        };
+        let last = number(self.to.time);
+        let next = (number(from.time) + MOST).max(last.saturating_sub(LONGEST));
+        let (part, to) = if begins {
+            (None, from)
+        } else if next < last {
+            (Some(from), between(from, self.to, next))
+        } else {
+            return (self, None);
+        };
+        let part = Self {
+            from: part,
+            to: FxFrame {
+                sound: self.to.sound,
+                ..to
+            },
+            drawing: Arc::clone(&self.drawing),
+            ..self
+        };
+        let rest = Self {
+            from: Some(to),
+            ..self
+        };
+        (part, Some(rest))
+    }
 }
 
 /// The tick's end of a thread, which has one script at a time.
@@ -757,7 +793,7 @@ fn between(from: FxFrame, to: FxFrame, number: u64) -> FxFrame {
         beat: on_line(from.beat, to.beat),
         count: on_line(from.count, to.count),
         bpm: to.bpm,
-        sound: time,
+        sound: time.min(to.sound),
     }
 }
 

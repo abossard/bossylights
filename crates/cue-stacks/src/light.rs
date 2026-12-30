@@ -249,6 +249,38 @@ pub fn light(
     });
 }
 
+/// Runs the FX of the frame `live` as [`light`] does, with no light: each cue gets the places for its FX, and
+/// each script is asked for its frame.
+pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
+    let Live {
+        state,
+        frozen,
+        places,
+        needs,
+        pressed,
+        ..
+    } = live;
+    let state = &*state;
+    let desk = desk_of(state);
+    let presses = (&*frozen, &*pressed);
+    share_places(plans, state, presses, (places, needs), &mut ());
+    for play in state.sounding_plays() {
+        let slot = play.play.slot();
+        let side = state.side_of(&play);
+        let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
+        if let (Some(moment), Some(plan), Some(pressed)) =
+            (moment, plans.of(slot), pressed.get(slot))
+        {
+            for sounding in plan.sounding_with(moment.since, state.hands_of(&play)) {
+                let sounding = moment.sounding(&play, sounding);
+                let own = Own::of(&play, pressed, &sounding);
+                let of = ((slot, side), &sounding, &own);
+                run_fx(desk, of, (&mut *places, &mut *scripts), &mut []);
+            }
+        }
+    }
+}
+
 /// Gives the places of the FX to the cues that `state` shows in this frame ([`FxPlaces::share`]), and
 /// writes these cues into `needs`.
 fn share_places(
