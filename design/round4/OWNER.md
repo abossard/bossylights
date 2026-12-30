@@ -222,3 +222,10 @@ His words: "not sure a new show should start with a fixed list of colors". The l
 - While the show has no colour palette, the list of colours in Palettes has the button "Add 10 colours". 1 press adds the 10 colours of the mockup as normal palettes, in 1 step of Undo.
 - FX settings always shows some basic colours, also with no palette, because there he selects a colour and not a palette.
 - The owner, after that: "better: part of the tour should be: setup colors", "part of the starting guide". So the starter guide has the step "Set up your colours" in the ways "I have fixtures" and "I have an idea". It marks the button "Add 10 colours" in Palettes. He can also store a colour of his own, or skip the step. The step is done when the show has a colour palette.
+
+# The names of the tours, the owner, 30 December 2026
+
+His words: "All the 7 tour options sound very stupid: "I have a room" are you kidding me?"
+
+- No name starts with "I have" or "I want". Each name is the task that the operator does. These names replace the examples in "Start from scratch".
+- The lead selected these names, and the owner has not confirmed them: "Patch your first fixture", "Program without fixtures", "Connect outputs and controllers", "Program a song", "Aim a moving head", "Build your own FX", "Open a show or import a patch".
