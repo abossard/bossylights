@@ -74,19 +74,18 @@ type Device = { name: string; plugged: boolean };
 
 /**
  * The fake device of `kind` (`ddp.ts`, `widget.ts`), or undefined when a DDP output sends to an address that is not
- * a device of `network`. A DMX USB Pro is the adapter of that number in the folder `adapters`. `serials` keeps the serial number that an output
- * had first, because the engine keeps that adapter: when another adapter is pulled, the numbers in the folder change.
+ * a device of `network`. A DMX USB Pro is the adapter with that serial number in the folder `adapters`, or the one at that place in it.
  */
-function deviceOf(kind: OutputKind, adapters: string, network: Network, serials = new Map<string, string>(), output = 0): Device | undefined {
+function deviceOf(kind: OutputKind, adapters: string, network: Network): Device | undefined {
   if ("Ddp" in kind) {
     const name = network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
     return name === undefined ? undefined : { name, plugged: network.plugged().includes(name) };
   }
-  const key = `${output}:${kind.DmxUsbPro.adapter}`;
+  // The picture has the number of the adapter. The answer of `/test/advance` has the kind as the show has it, with the serial number.
+  const adapter = kind.DmxUsbPro.adapter as number | string;
   const listed = readdirSync(adapters).sort();
-  const serial = serials.get(key) ?? listed[kind.DmxUsbPro.adapter - 1];
-  if (serial !== undefined) serials.set(key, serial);
-  return serial === undefined || !listed.includes(serial) ? { name: `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged`, plugged: false } : { name: `usb-pro ${serial}`, plugged: true };
+  const serial = typeof adapter === "string" ? adapter : listed[adapter - 1];
+  return serial === undefined || !listed.includes(serial) ? { name: `DMX USB Pro ${adapter}, not plugged`, plugged: false } : { name: `usb-pro ${serial}`, plugged: true };
 }
 
 /** For each device in the frame log `log`: the count of its frames. */
@@ -126,7 +125,6 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   /** For each device: how many of its frames have their engine time, or came from another engine. */
   const timed = new Map(before);
   const counted = frameCounter(log);
-  const serials = new Map<string, string>();
   const run = async (ms: number, gone?: string) => {
     const reply = await waited("answer", () => fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) }));
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
@@ -135,7 +133,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     const sent = new Map<string, { plugged: boolean; outputs: number[]; times: number[] }>();
     for (const { output, kind, times } of outputs) {
       if (kind === null) throw new Error(`output ${output} got ${times.length} frames, but it has no device`);
-      const device = deviceOf(kind, adapters, network, serials, output);
+      const device = deviceOf(kind, adapters, network);
       if (device === undefined) continue;
       const to = sent.get(device.name) ?? { plugged: device.plugged, outputs: [], times: [] };
       sent.set(device.name, { plugged: device.plugged, outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });

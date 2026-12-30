@@ -6,21 +6,27 @@ use core::fmt;
 use serde::de::{Deserializer, Error, Visitor};
 use serde::{Deserialize, Serialize};
 
-/// A text a client sends: a search, a maker, a model. At most [`Text::MOST`] bytes of
-/// UTF-8, kept in place so a request needs no heap.
+/// A text a client sends: a search, a maker, a model. Longer than any maker, model or mode name of
+/// the QLC+ library (66 at most).
+pub type Text = Short<128>;
+
+/// The USB serial number of an adapter. That of a DMX USB Pro has 8 characters. It is short, because
+/// each copy of the project has several of them for each output.
+pub type Serial = Short<15>;
+
+/// At most `N` bytes of UTF-8, kept in place so a request needs no heap.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Text {
+pub struct Short<const N: usize> {
     len: u8,
-    bytes: [u8; Text::MOST],
+    bytes: [u8; N],
 }
 
-impl Text {
-    /// Longer than any maker, model or mode name of the QLC+ library (66 at most).
-    pub const MOST: usize = 128;
+impl<const N: usize> Short<N> {
+    pub const MOST: usize = N;
 
-    /// `None` when `text` is longer than [`Text::MOST`] bytes.
+    /// `None` when `text` is longer than [`Self::MOST`] bytes.
     pub fn new(text: &str) -> Option<Self> {
-        let mut bytes = [0; Self::MOST];
+        let mut bytes = [0; N];
         bytes
             .get_mut(..text.len())?
             .copy_from_slice(text.as_bytes());
@@ -54,40 +60,40 @@ impl Text {
     }
 }
 
-impl Default for Text {
+impl<const N: usize> Default for Short<N> {
     /// The empty text.
     fn default() -> Self {
         Self {
             len: 0,
-            bytes: [0; Self::MOST],
+            bytes: [0; N],
         }
     }
 }
 
-impl fmt::Debug for Text {
+impl<const N: usize> fmt::Debug for Short<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl Serialize for Text {
+impl<const N: usize> Serialize for Short<N> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-impl<'de> Deserialize<'de> for Text {
+impl<'de, const N: usize> Deserialize<'de> for Short<N> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Short;
-        impl Visitor<'_> for Short {
-            type Value = Text;
+        struct Bytes<const N: usize>;
+        impl<const N: usize> Visitor<'_> for Bytes<N> {
+            type Value = Short<N>;
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "a string of at most {} bytes", Text::MOST)
+                write!(f, "a string of at most {N} bytes")
             }
-            fn visit_str<E: Error>(self, text: &str) -> Result<Text, E> {
-                Text::new(text).ok_or_else(|| E::invalid_length(text.len(), &self))
+            fn visit_str<E: Error>(self, text: &str) -> Result<Self::Value, E> {
+                Short::new(text).ok_or_else(|| E::invalid_length(text.len(), &self))
             }
         }
-        deserializer.deserialize_str(Short)
+        deserializer.deserialize_str(Bytes)
     }
 }

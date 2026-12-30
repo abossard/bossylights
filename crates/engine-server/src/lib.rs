@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+mod adapters;
 mod arrival;
 mod awake;
 mod channel_history;
@@ -77,6 +78,7 @@ pub use fx_scripts::FxFolders;
 pub use way::Way;
 
 use ::show::Edit;
+use adapters::Adapters;
 use arrival::{Arrival, Arrivals};
 use axum::Router;
 use axum::extract::State;
@@ -767,6 +769,8 @@ struct Picture {
     /// The load of the link to VirtualDJ, summarised as the Playhead's.
     link: LinkLoad,
     project: Project,
+    /// The number of each DMX USB Pro in the old window.
+    adapters: Adapters,
     patch: Arc<Patch>,
     /// Whether Undo has a change to take back.
     undo: bool,
@@ -834,6 +838,7 @@ impl Picture {
     ) -> Self {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
+        let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(&project));
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
@@ -893,6 +898,7 @@ impl Picture {
             deck_levels,
             take,
             takes,
+            adapters,
             project,
             patch: Arc::clone(&moment.patch),
             undo: moment.undo,
@@ -1028,8 +1034,8 @@ impl PartialEq for SongList {
 #[derive(PartialEq)]
 struct Finds {
     library: Library,
-    /// How many DMX USB Pro adapters the engine finds.
-    adapters: u8,
+    /// The USB serial number of each DMX USB Pro that the engine finds.
+    adapters: Arc<[engine_core::Serial]>,
     /// The IP address of each DDP device that the engine finds.
     ddp: Arc<[SocketAddrV4]>,
     /// The summary of the time of each audio hash that the engine made.
@@ -1063,7 +1069,7 @@ impl Finds {
     fn of(shelf: &watch::Receiver<Arc<Shelf>>, found: &found::Found) -> Self {
         Self {
             library: shelf.borrow().library(),
-            adapters: *found.adapters.borrow(),
+            adapters: Arc::clone(&found.adapters.borrow()),
             ddp: Arc::clone(&found.ddp.borrow()),
             load: *found.load.borrow(),
             songs: SongList(Arc::clone(&found.asked.songs.borrow())),
@@ -3477,11 +3483,19 @@ type Rest<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 /// of its work.
 async fn begin(
     api: &Arc<Api>,
-    (command, step): (Command, Option<u32>),
+    (mut command, step): (Command, Option<u32>),
     hand: Hand,
     show_id: u32,
     arrived: Arrived,
 ) -> Rest<Result<Reply<'static>, Refusal>> {
+    if let Command::SetOutput { kind, .. } | Command::AddOutput { kind, .. } = &mut command
+        && adapters::numbered(kind)
+    {
+        let numbered = vec![*kind];
+        let show = adapters::outputs_of(&api.pictures.borrow().project).collect();
+        let named = tokio::task::spawn_blocking(|| adapters::named(numbered, show)).await;
+        *kind = named.map_or(*kind, |named| named.first().copied().unwrap_or(*kind));
+    }
     let mut credit = None;
     let begun = if is_edit(command.kind()) {
         let shelf = Arc::clone(&api.shelf.borrow());
@@ -4344,9 +4358,9 @@ fn picture(
 ) -> Option<String> {
     json(&Reply::Picture {
         state: now.snapshot.performance(),
-        project: now.project,
+        project: now.project.with_kinds(|kind| now.adapters.by_number(kind)),
         library: now.finds.library,
-        adapters: now.finds.adapters,
+        adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),
@@ -4568,9 +4582,9 @@ fn changed(
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
         state: now.snapshot.performance(),
-        project: now.project,
+        project: now.project.with_kinds(|kind| now.adapters.by_number(kind)),
         library: now.finds.library,
-        adapters: now.finds.adapters,
+        adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.ddp,
         audio_input: audio_input(now),

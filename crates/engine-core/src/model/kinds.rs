@@ -2,8 +2,9 @@
 //! Nothing in the engine acts on a kind: `crates/outputs` opens it and knows its bytes. A
 //! new kind is a new row here and its code there.
 
-use crate::Rate;
+use crate::{Rate, Serial};
 use core::net::SocketAddrV4;
+use core::num::NonZeroU8;
 use serde::{Deserialize, Serialize};
 
 /// What kind of output, and where it sends.
@@ -41,30 +42,29 @@ impl OutputKind {
     }
 }
 
-/// Which DMX USB Pro: 1 is the first such adapter in the order of their USB serial
-/// numbers. 0 does not parse.
+/// Which DMX USB Pro. A client always gets the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "u8")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
-pub struct Adapter(u8);
+#[serde(untagged)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Adapter {
+    /// The place in the order of the USB serial numbers, counted from 1: as the old window and an
+    /// old show file name it, and an adapter with no serial number.
+    Place(NonZeroU8),
+    /// The USB serial number: always the same adapter.
+    #[cfg_attr(feature = "ts", ts(skip))]
+    Serial(Serial),
+}
 
 impl Adapter {
-    pub const FIRST: Self = Self(1);
-
-    /// Counted from 1.
-    pub const fn number(self) -> u8 {
-        self.0
-    }
+    pub const FIRST: Self = Self::Place(NonZeroU8::MIN);
 }
 
 impl TryFrom<u8> for Adapter {
     type Error = &'static str;
-    fn try_from(number: u8) -> Result<Self, Self::Error> {
-        if number >= 1 {
-            Ok(Self(number))
-        } else {
-            Err("adapters are counted from 1")
-        }
+    fn try_from(place: u8) -> Result<Self, Self::Error> {
+        NonZeroU8::new(place)
+            .map(Self::Place)
+            .ok_or("adapters are counted from 1")
     }
 }
 

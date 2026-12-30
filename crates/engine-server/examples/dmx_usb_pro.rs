@@ -110,8 +110,7 @@ fn run(port: &str, check: &str) -> Result<bool, String> {
     sender
         .attach(number(2)?, Box::new(Nowhere), run, Rate::Sixty)
         .map_err(|r| format!("refused: {r:?}"))?;
-    let number = adapter.number();
-    println!("adapter {number} at 44 a second, a second output at 60 a second.");
+    println!("the adapter at {port} at 44 a second, a second output at 60 a second.");
 
     let mut watch = Watch {
         engine: &mut engine,

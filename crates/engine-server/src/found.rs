@@ -2,7 +2,7 @@
 //! lists them.
 //!
 //! ```text
-//! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
+//! start() --> thread "adapters": the serial numbers in the list, each LOOK_EVERY -> watch<[Serial]>
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "deck songs" (`deck_songs.rs`): the song on each deck ------> watch<DeckSongs>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
@@ -22,6 +22,7 @@ use crate::played::Played;
 use crate::record_live::View;
 use crate::song_facts::SongFacts;
 use engine::Hand;
+use engine_core::Serial;
 use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -40,8 +41,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(2);
 
 /// What the engine finds, each looked at again on its own thread.
 pub(crate) struct Found {
-    /// How many DMX USB Pro adapters the system lists. None until the first look.
-    pub adapters: watch::Receiver<u8>,
+    /// The USB serial number of each DMX USB Pro that the system lists. None until the first look.
+    pub adapters: watch::Receiver<Arc<[Serial]>>,
     /// The IP address of each DDP device that answers, in order. None until the first
     /// replies.
     pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
@@ -92,7 +93,9 @@ pub(crate) fn start(
         asked,
         facts,
         sources,
-        adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
+        adapters: look("adapters", LOOK_EVERY, Arc::from([]), || {
+            outputs::dmx_usb_pro::found().into()
+        }),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()
         }),

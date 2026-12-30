@@ -97,7 +97,7 @@ pub use model_song_show::{
     CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongCueEdit, SongScope,
     TakeEdit,
 };
-pub use model_text::Text;
+pub use model_text::{Serial, Text};
 pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,

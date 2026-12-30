@@ -82,7 +82,7 @@ fn open(heard: Heard, devices: Arc<Devices>, answers: Option<[u8; 3]>) -> Open {
         }
         Ok(Box::new(Flaky {
             port,
-            slot: usize::from(adapter.number() - 1),
+            slot: usize::from(adapter != Adapter::FIRST),
             devices: Arc::clone(&devices),
         }) as Box<dyn Device>)
     })

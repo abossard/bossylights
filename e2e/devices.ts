@@ -18,9 +18,9 @@ export const DMX_LIGHTS = ["Mover", "Haze", "UV wash", "Ball", "Strobe"];
 export const STRIPS = [1, 2, 3, 4].map((line) => `LED Matrix line ${line}`);
 export const LIGHTS = [...DMX_LIGHTS, ...STRIPS];
 
-/** The DMX USB Pro that the test unplugged, as the clock names it. */
-export const USB_GONE = "DMX USB Pro 1, not plugged";
 export const USB_SERIAL = "EN000001";
+/** The DMX USB Pro that the test unplugged, as the clock names it. */
+export const USB_GONE = `DMX USB Pro ${USB_SERIAL}, not plugged`;
 
 /** Each channel that is not 0, with its value. Address 1 of the first universe is channel 1. */
 export const lit = (channels: number[]) => channels.flatMap((value, at) => (value > 0 ? [[at + 1, value]] : []));

@@ -10,10 +10,11 @@
 
 use crate::Picture;
 use engine::Sends;
-use engine_core::{MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
+use engine_core::{Adapter, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
 use projection::check::{Check, Event, Expects, Fact, Seen, Turn};
 use rig::LitFixture;
 use std::collections::BTreeMap;
+use std::num::NonZeroU8;
 use std::time::Duration;
 
 /// The frames of an output from a change until its device has the change for sure.
@@ -24,15 +25,20 @@ const FRAMES: u64 = 2;
 pub(crate) struct Named {
     pub number: OutputNumber,
     kind: OutputKind,
+    /// The kind as the old window names it, with the number of its adapter.
+    shown: OutputKind,
 }
 
 impl Named {
     pub(crate) fn name(self) -> String {
-        match self.kind {
+        match self.shown {
             OutputKind::Ddp { address, .. } => format!("{} to {address}", kind_name(DDP)),
-            OutputKind::DmxUsbPro { adapter } => match adapter.number() {
-                1 => kind_name(DMX_USB_PRO).to_owned(),
-                adapter => format!("{} {adapter}", kind_name(DMX_USB_PRO)),
+            OutputKind::DmxUsbPro { adapter } => match adapter {
+                Adapter::Place(NonZeroU8::MIN) => kind_name(DMX_USB_PRO).to_owned(),
+                Adapter::Place(place) => format!("{} {place}", kind_name(DMX_USB_PRO)),
+                Adapter::Serial(serial) => {
+                    format!("{} {}", kind_name(DMX_USB_PRO), serial.as_str())
+                }
             },
         }
     }
@@ -87,7 +93,11 @@ pub(crate) fn outputs(picture: &Picture) -> impl Iterator<Item = Named> + '_ {
     (0..MAX_OUTPUTS).filter_map(|slot| {
         let number = OutputNumber::from_slot(slot)?;
         match picture.project.output(number)? {
-            ProjectOutput::Kind { kind, .. } => Some(Named { number, kind }),
+            ProjectOutput::Kind { kind, .. } => Some(Named {
+                number,
+                kind,
+                shown: picture.adapters.by_number(kind),
+            }),
             ProjectOutput::Attached { .. } => None,
         }
     })
@@ -197,7 +207,7 @@ struct Device {
     /// step.
     any_end: bool,
     /// The most adapters that the computer had while the device was there. The fewest since it went.
-    adapters: u8,
+    adapters: usize,
     /// When it went, and when the computer had the adapter again.
     lost: Option<Duration>,
     back: Option<Duration>,
@@ -245,7 +255,7 @@ impl Watch {
             output,
             connected: output.runs(picture),
             any_end: false,
-            adapters: picture.finds.adapters,
+            adapters: picture.finds.adapters.len(),
             lost: None,
             back: None,
         };
@@ -422,7 +432,7 @@ impl Watch {
 impl Device {
     /// The device went or came back.
     fn see(&mut self, picture: &Picture) -> Option<Event> {
-        let (now, adapters) = (picture.snapshot.now(), picture.finds.adapters);
+        let (now, adapters) = (picture.snapshot.now(), picture.finds.adapters.len());
         let usb = matches!(self.output.kind, OutputKind::DmxUsbPro { .. });
         let runs = self.output.runs(picture);
         if self.connected {

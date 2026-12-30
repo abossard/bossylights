@@ -24,7 +24,7 @@ pub mod dmx_usb_pro;
 mod udp;
 
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::{Adapter, Color, Outcome, OutputKind, Rate, Refusal, UniverseSet};
+use engine_core::{Adapter, Color, Outcome, OutputKind, Rate, Refusal, Serial, UniverseSet};
 
 use std::io;
 use std::num::NonZeroU16;

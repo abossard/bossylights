@@ -775,6 +775,17 @@ impl Project {
         &self.outputs
     }
 
+    /// The same outputs, with what `shown` makes of the kind of each one: for a client.
+    #[must_use]
+    pub fn with_kinds(mut self, shown: impl Fn(OutputKind) -> OutputKind) -> Self {
+        for output in self.outputs.iter_mut().flatten() {
+            if let ProjectOutput::Kind { kind, .. } = output {
+                *kind = shown(*kind);
+            }
+        }
+        self
+    }
+
     /// Each output the engine opened, as a show file keeps it: its number, kind,
     /// universes and rate. While one switches, what it switches from. A test's own device is not kept.
     pub fn kept_outputs(

@@ -279,6 +279,14 @@ fn start(
     }
 }
 
+/// The command of each output of a file, with the USB serial number of its adapter.
+fn commands(outputs: &[SavedOutput]) -> Vec<Command> {
+    let kinds = outputs.iter().map(|output| output.kind).collect();
+    let named = crate::adapters::named(kinds, Vec::new());
+    let with = |(kind, output): (_, &SavedOutput)| SavedOutput { kind, ..*output }.command();
+    named.into_iter().zip(outputs).map(with).collect()
+}
+
 fn begin_and_open(
     sender: &mut Sender,
     patch: Patch,
@@ -286,7 +294,7 @@ fn begin_and_open(
     outputs: &[SavedOutput],
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<(), Unsent> {
-    let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
+    let commands = commands(outputs);
     sender.check_show(&commands)?;
     let mut openings = Vec::with_capacity(commands.len());
     for command in commands {
@@ -1052,7 +1060,7 @@ impl Switch {
                 (shown, Some(text))
             }
         };
-        let commands: Vec<_> = shown.outputs.iter().map(SavedOutput::command).collect();
+        let commands = commands(&shown.outputs);
         let show = base.prepare(&commands, shown.patch, shown.show, shown.group_masters)?;
         if let Some(text) = text {
             write_file(target, &text, true)?;

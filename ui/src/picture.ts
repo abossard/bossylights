@@ -226,7 +226,7 @@ export interface Picture {
   record_option: RecordOption;
   /** The work of the running parts of the engine. */
   load: Load;
-  /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
+  /** The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in the order of the USB serial numbers of all adapters that are found or in the show. */
   adapters: number;
   /** Another window draws the Visualizer. */
   visualizer_window: boolean;

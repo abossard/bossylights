@@ -1,13 +1,13 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, programmerOf, selectFixture, showFader, SMALL_WINDOW, toolsOf, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterPicture, afterRequests, fitted, settled } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterPicture, afterRequests, fitted, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -390,7 +390,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       const period = await framePeriod(ENGINE);
       const goOn = async () => {
         const before = onWire.length;
-        await expect(clock.advance(period)).rejects.toThrow(`output ${usbOutput} (DMX USB Pro 1, not plugged) got 0 of `);
+        await expect(clock.advance(period)).rejects.toThrow(`output ${usbOutput} (DMX USB Pro EN000001, not plugged) got 0 of `);
         await afterEmitted(udp, "message", () => onWire.length, "the DDP device gets frames while the DMX USB Pro is unplugged").toBeGreaterThan(before);
         return levelsOf(onWire.at(-1)!);
       };
@@ -759,4 +759,54 @@ test.describe("Output Load with the engine clock held between frames", () => {
     expect(after.open_song).toEqual(paused.open_song);
     expect(after.load.playhead).toEqual(paused.load.playhead);
   });
+});
+
+// SAME-ADAPTER: an output with a DMX USB Pro always uses the same adapter, by its USB serial number. When this adapter is not plugged in, no other adapter gets the values.
+test("an output uses only its own DMX USB Pro: with this adapter unplugged, the second adapter gets no frame after Undo and after a new start", { tag: ["@SAME-ADAPTER"] }, async ({ engine, adapters, show, clock, reopen }, testInfo) => {
+  const [OUTPUT, FIRST, SECOND] = [5, "EN000001", "EN000002"];
+  const GONE = `DMX USB Pro ${FIRST}, not plugged`;
+  const other = await plugWidget(adapters, SECOND);
+  let own = await plugWidget(adapters, FIRST);
+  const set = async (desk: string) => expect(await send(desk, { SetChannel: { channel: { universe: 1, address: 1 }, value: 200 } })).toBe("Accepted");
+  const statusOf = async (desk: string) => (await query(desk)).state.outputs[OUTPUT - 1]?.status;
+  type Row = { id: number; kind: { DmxUsbPro?: { adapter: number | string } } };
+  const rowsOf = (file: string): Row[] => (JSON.parse(readFileSync(file, "utf8")) as { outputs: Row[] }).outputs;
+  const adaptersOf = (file: string) => rowsOf(file).flatMap(({ kind }) => (kind.DmxUsbPro ? [kind.DmxUsbPro.adapter] : []));
+
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { DmxUsbPro: { adapter: 1 } }, universes: [1], rate: null } })).toBe("Accepted");
+  await set(engine);
+  await clock.advance(100);
+  expect(own.last(6)?.[1], "the first adapter gets the value").toBe(200);
+  await afterFile(show, () => adaptersOf(show), "the show file has the serial number").toEqual([FIRST]);
+  const [saved, old] = [testInfo.outputPath("saved.bossylights"), testInfo.outputPath("old.bossylights")];
+  copyFileSync(show, saved);
+  writeFileSync(old, readFileSync(show, "utf8").replace(`"adapter":"${FIRST}"`, '"adapter":1').replace(`"adapter": "${FIRST}"`, '"adapter": 1'));
+  expect(adaptersOf(old), "the file of an older desk has the number of the adapter").toEqual([1]);
+
+  expect(await send(engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+  await own.unplug();
+  expect(await send(engine, "Undo")).toBe("Accepted");
+  await set(engine);
+  await clock.advance(100, GONE);
+  expect(await statusOf(engine), "after Undo").toBe("NotFound");
+  expect(other.count(6), "the second adapter gets no frame after Undo").toBe(0);
+
+  const again = await reopen(saved);
+  await set(again.engine);
+  await again.clock.advance(100, GONE);
+  expect(await statusOf(again.engine), "after a new start").toBe("NotFound");
+  expect(other.count(6), "the second adapter gets no frame after a new start").toBe(0);
+  own = await plugWidget(adapters, FIRST);
+  await afterEmitted(own.messages, "message", () => own.count(3), "the desk opens the adapter that is plugged in again").toBeGreaterThan(0);
+  await again.clock.advance(100);
+  expect(own.last(6)?.[1], "the first adapter gets the value again").toBe(200);
+  expect(other.count(6)).toBe(0);
+
+  const older = await reopen(old);
+  await set(older.engine);
+  await older.clock.advance(100);
+  expect(own.last(6)?.[1], "the show of an older desk uses the first adapter").toBe(200);
+  expect(other.count(6)).toBe(0);
+  expect(await send(older.engine, { AddOutput: { kind: { DmxUsbPro: { adapter: 2 } }, universes: [2] } })).toBe("Accepted");
+  await afterFile(old, () => adaptersOf(old).sort(), "the next save writes the serial numbers").toEqual([FIRST, SECOND]);
 });

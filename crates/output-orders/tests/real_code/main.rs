@@ -147,9 +147,9 @@ use engine_core::{
     End, EngineCommand, GROUP_MASTERS, GrabId, Heard, HeldPress, Levels, LightRun, Lights,
     MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
     PLAYS, PlayEvent, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
-    ProjectEffect, ProjectEvent, ProjectOutput, Property, Rate, Refusal, SavedCue, SourceBeat,
-    State, Status, Stop, Text, UniverseSet, Universes, Value, Watch, When, changes, due, stops,
-    unkept, update, wait,
+    ProjectEffect, ProjectEvent, ProjectOutput, Property, Rate, Refusal, SavedCue, Serial,
+    SourceBeat, State, Status, Stop, Text, UniverseSet, Universes, Value, Watch, When, changes,
+    due, stops, unkept, update, wait,
 };
 use engine_src::{
     before, blackout, cutover, doctor_light, front, fx_lane, grabs, lane, life, output_wait,

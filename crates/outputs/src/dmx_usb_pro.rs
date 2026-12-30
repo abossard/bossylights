@@ -17,7 +17,7 @@
 //! | output thread | [`DmxUsbPro::take`]: puts the message in a one-slot wait-free queue and wakes the port thread. Never calls the serial driver: a vanishing device holds the driver up for many milliseconds |
 //! | port thread, one per adapter | owns the port: at each new port asks the widget its settings (label 3), then writes each message, never more often than the link drains. It closes the port when a write fails, the port takes no byte for [`STALLED_FOR`] or the widget does not answer. With no port it looks for the adapter, at most every [`LOOK_EVERY`], so at once after a port that worked for longer. When the widget answers, it throws away the frames from before |
 
-use crate::{Adapter, Device, Limits, Outcome, Reading};
+use crate::{Adapter, Device, Limits, Outcome, Reading, Serial};
 use engine_core::ADDRESSES;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use nix::errno::Errno;
@@ -1196,64 +1196,49 @@ const fn next_life(life: Life, heard: Heard, has_port: bool) -> (Life, Option<u3
     }
 }
 
-/// The finder for real adapters: the `adapter`th DMX USB Pro by USB identity when it
-/// first finds one, from then on that same adapter by its serial.
+/// The finder for real adapters: always the adapter with this USB serial number. For a place, the
+/// adapter that is there when it first finds one, from then on that same adapter.
 /// Opened at [`BAUD`], 8 data bits, 2 stop bits, writes that never wait.
-pub fn find(adapter: Adapter) -> Find {
-    let mut wanted = None;
+pub fn find(mut adapter: Adapter) -> Find {
     Box::new(move || {
         let listed = adapters()?;
-        let not_found = || io::Error::new(ErrorKind::NotFound, "no such DMX USB Pro");
-        let wanted = match &mut wanted {
-            Some(wanted) => wanted,
-            empty @ None => empty.insert(pick(&listed, adapter).ok_or_else(not_found)?),
+        let own = match adapter {
+            Adapter::Serial(serial) => listed.iter().find(|listed| listed.serial == serial),
+            Adapter::Place(place) => listed.get(usize::from(place.get() - 1)),
         };
-        open_port(wanted_in(&listed, wanted).ok_or_else(not_found)?)
+        let own = own.ok_or_else(|| io::Error::new(ErrorKind::NotFound, "no such DMX USB Pro"))?;
+        if own.serial != Serial::default() {
+            adapter = Adapter::Serial(own.serial);
+        }
+        open_port(own)
     })
 }
 
-/// How many DMX USB Pro adapters the system lists now: adapters 1 to this number, as
-/// [`find`] counts them. None when the system cannot list its ports.
-pub fn found() -> u8 {
-    adapters().map_or(0, |listed| u8::try_from(listed.len()).unwrap_or(u8::MAX))
+/// The USB serial number of each DMX USB Pro that the system lists now, in their order. An empty
+/// text for an adapter that has none. None when the system cannot list its ports.
+pub fn found() -> Vec<Serial> {
+    adapters().map_or_else(
+        |_| Vec::new(),
+        |listed| listed.into_iter().map(|listed| listed.serial).collect(),
+    )
 }
 
 /// A DMX USB Pro as the system lists it now.
 #[derive(Clone)]
 struct Listed {
-    serial: String,
+    serial: Serial,
     port: String,
     /// The baud rate its port opens at: 0 for a pseudo terminal, which has none.
     baud: u32,
 }
 
-/// The adapter an output drives: its USB serial, fixed when its finder first ran, so a
-/// lost adapter never comes back as another. Kept in memory only: never logged, printed
-/// or put in the state.
-struct Wanted(String);
-
-/// The `adapter`th in the list.
-fn pick(listed: &[Listed], adapter: Adapter) -> Option<Wanted> {
-    listed
-        .get(usize::from(adapter.number() - 1))
-        .map(|listed| Wanted(listed.serial.clone()))
-}
-
-/// The wanted adapter in the list as it is now, wherever it is in it.
-fn wanted_in<'a>(listed: &'a [Listed], wanted: &Wanted) -> Option<&'a Listed> {
-    listed.iter().find(|listed| listed.serial == wanted.0)
-}
-
-/// The adapter number of the port with this name, as [`find`] counts.
+/// The adapter of the port with this name.
 pub fn adapter_of(port: &str) -> io::Result<Adapter> {
-    let at = adapters()?
+    adapters()?
         .iter()
-        .position(|listed| listed.port == port)
-        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "that port is no DMX USB Pro"))?;
-    u8::try_from(at + 1)
-        .ok()
-        .and_then(|number| Adapter::try_from(number).ok())
-        .ok_or_else(|| io::Error::other("too many adapters"))
+        .find(|listed| listed.port == port)
+        .map(|listed| Adapter::Serial(listed.serial))
+        .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "that port is no DMX USB Pro"))
 }
 
 /// Every DMX USB Pro, in the order of their USB serial numbers. A debug build with
@@ -1281,8 +1266,8 @@ fn adapters() -> io::Result<Vec<Listed>> {
         })
         .collect();
     ports.sort();
-    let listed = |(serial, port)| Listed {
-        serial,
+    let listed = |(serial, port): (String, _)| Listed {
+        serial: Serial::new(&serial).unwrap_or_default(),
         port,
         baud: BAUD,
     };
@@ -1302,13 +1287,13 @@ fn test_adapters(folder: &Path) -> io::Result<Vec<Listed>> {
         .map(|entry| {
             let entry = entry?;
             Ok(Listed {
-                serial: entry.file_name().to_string_lossy().into_owned(),
+                serial: Serial::new(&entry.file_name().to_string_lossy()).unwrap_or_default(),
                 port: entry.path().to_string_lossy().into_owned(),
                 baud: 0,
             })
         })
         .collect::<io::Result<Vec<_>>>()?;
-    listed.sort_by(|a, b| a.serial.cmp(&b.serial));
+    listed.sort_by(|a, b| a.serial.as_str().cmp(b.serial.as_str()));
     Ok(listed)
 }
 

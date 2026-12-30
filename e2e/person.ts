@@ -162,8 +162,8 @@ export function personAt(rig: Rig, trouble: Trouble = {}) {
   const pullOut = async (adapter = "DMX USB Pro") => {
     remembered = looks();
     await widgets[adapter].unplug();
-    // The clock names an adapter that is not plugged in by its number.
-    [out, gone, cut] = [adapter, `${adapter === "DMX USB Pro" ? "DMX USB Pro 1" : adapter}, not plugged`, true];
+    // The clock names an adapter that is not plugged in by its serial number.
+    [out, gone, cut] = [adapter, `DMX USB Pro ${widgets[adapter].name.slice("usb-pro ".length)}, not plugged`, true];
   };
   /** The person puts the cable of the adapter `out` in again, with no fault. */
   const plugBack = () => plugAgain(rig, widgets[out].name.slice("usb-pro ".length));
