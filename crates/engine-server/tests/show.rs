@@ -312,7 +312,7 @@ fn place_x(fixtures: &[u16], mm: i32) -> Value {
 /// The place of a lamp on the floor: its number, its X and Z in mm, and whether it is its own
 /// place. A lamp starts with its light 30 degrees from the vertical.
 fn lamp((fixture, x, z, own): (u16, i32, i32, bool)) -> Value {
-    json!({"fixture": fixture, "at": [x, 0, z], "turn": [300, 0, 0], "own": own})
+    json!({"fixture": fixture, "at": [x, 0, z], "turn": [300, 0, 0], "own": own, "on": "Floor"})
 }
 
 /// Each event of the table of a place (VISUALIZER-ROOM): a fixture has its start place in the row
@@ -684,7 +684,8 @@ async fn each_act_on_the_places_of_many_fixtures_is_one_step_and_a_refused_one_c
         got.sort_by_key(|place| place["fixture"].as_u64());
         let wanted: Vec<_> = (all.iter().zip(places))
             .map(|(fixture, (at, turn, own))| {
-                json!({"fixture": fixture, "at": at, "turn": turn, "own": own})
+                let on = (at[1] <= 0).then_some("Floor");
+                json!({"fixture": fixture, "at": at, "turn": turn, "own": own, "on": on})
             })
             .collect();
         assert_eq!(got, wanted, "{event}");
@@ -1486,7 +1487,11 @@ async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_
         if patches {
             places = now["places"].clone();
         }
-        assert_eq!(now["places"], places, "{event}: no fixture moves");
+        places[0]["at"][1] = size["height"].clone();
+        assert_eq!(
+            now["places"], places,
+            "{event}: the lower room takes the lamp at its top down, and no fixture moves in another way"
+        );
     }
 
     for _ in 2..16 {
