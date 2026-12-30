@@ -97,15 +97,20 @@ const createStops = () => ({
 });
 
 /**
+ * The brightest light wins in each point, as in the mockup. The sum of many dim beams would be 1 white area, and that of orange on orange would be yellow.
+ * This rule ignores the alpha, so the colour has it already.
+ */
+const BRIGHTEST = { transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation } as const;
+/** The light comes on top of the colour of the room, so dim light shows too. */
+const ON_ROOM = `gl_FragColor.rgb += min(1.0, 20.0 * max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b)) * vec3(${new THREE.Color().setHex(ROOM, THREE.LinearSRGBColorSpace).toArray().map((part) => part.toFixed(4)).join(", ")});`;
+
+/**
  * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A frost makes its edge soft.
  * It stops at the first side of the room, wall or booth between the lens and the point. A side stops only the light of a lens in the room, and a wall or booth only that of a lens outside it.
  */
 const beamMaterial = (stops: ReturnType<typeof createStops>) =>
   new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
+    ...BRIGHTEST,
     uniforms: { ...stops },
     vertexShader: `
       attribute vec3 shape;
@@ -152,6 +157,7 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
         if (stops()) discard;
         float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5 + 3.0 * soft);
         gl_FragColor = vec4(1.6 * colour * middle * pow(1.0 - along, 1.4), 1.0);
+        ${ON_ROOM}
       }`,
   });
 
@@ -164,7 +170,9 @@ function createSpots(scene: THREE.Scene, stops: ReturnType<typeof createStops>) 
   const [from, way, start, by] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const add = (): Spot => {
     const map = new THREE.CanvasTexture(document.createElement("canvas"));
-    const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, CELLS, CELLS), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    const material = new THREE.MeshBasicMaterial({ ...BRIGHTEST, map });
+    material.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <premultiplied_alpha_fragment>", `#include <premultiplied_alpha_fragment>\n${ON_ROOM}`); };
+    const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, CELLS, CELLS), material);
     spot.frustumCulled = false;
     scene.add(spot);
     spots.push(spot);
