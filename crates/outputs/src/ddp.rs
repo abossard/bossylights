@@ -10,14 +10,15 @@
 //! | 4 to 7 | offset of this packet's data in the frame, bytes, big endian |
 //! | 8 to 9 | length of this packet's data, bytes, big endian |
 //!
-//! [`found`] asks the network for its DDP devices: a query (`0x02`) for the JSON status
+//! [`answered`] asks the network for its DDP devices: a query (`0x02`) for the JSON status
 //! (destination 251). Each device answers with a reply (`0x04`) from its IP address.
 
 use crate::udp::{Protocol, Udp};
 use crate::{Color, Limits};
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
-use std::collections::BTreeSet;
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::num::NonZeroU16;
@@ -36,8 +37,8 @@ const DESTINATION: u8 = 1;
 /// The destination of the JSON status of a device.
 const STATUS: u8 = 251;
 /// The port that a DDP device listens on.
-const PORT: u16 = 4048;
-/// How long [`found`] waits for the replies to its query.
+pub(crate) const PORT: u16 = 4048;
+/// How long [`answered`] waits for the replies to its query.
 const ANSWER_WITHIN: Duration = Duration::from_secs(1);
 
 /// A DDP output: the UDP lane with DDP's packets.
@@ -130,16 +131,16 @@ fn header(sequence: u8, color: Color, offset: usize, length: usize, last: bool) 
     [flags, sequence, kind, DESTINATION, o0, o1, o2, o3, l0, l1]
 }
 
-/// The DDP devices that answer a status query within [`ANSWER_WITHIN`]: the IP address of
-/// each reply, in order. The query goes to the broadcast address of each network interface.
-/// None when the network cannot be asked.
-pub fn found() -> Vec<SocketAddrV4> {
+/// The DDP devices that answer a status query within [`ANSWER_WITHIN`]: the IP address of each reply
+/// with the model of the device, and with no number of LEDs. The query goes to the broadcast address
+/// of each network interface. None when the network cannot be asked.
+pub(crate) fn answered() -> BTreeMap<SocketAddrV4, (String, Option<u32>)> {
     asked().unwrap_or_default()
 }
 
 /// Sends the status query, then keeps the source of each status reply until
 /// [`ANSWER_WITHIN`] ends or the socket fails.
-fn asked() -> io::Result<Vec<SocketAddrV4>> {
+fn asked() -> io::Result<BTreeMap<SocketAddrV4, (String, Option<u32>)>> {
     let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))?;
     socket.set_broadcast(true)?;
     let query = [VERSION | QUERY, 0, 0, STATUS, 0, 0, 0, 0, 0, 0];
@@ -148,8 +149,8 @@ fn asked() -> io::Result<Vec<SocketAddrV4>> {
         let _ = socket.send_to(&query, to);
     }
     let until = Instant::now() + ANSWER_WITHIN;
-    let mut devices = BTreeSet::new();
-    let mut reply = [0; HEADER];
+    let mut devices = BTreeMap::new();
+    let mut reply = [0; HEADER + MAX_DATA];
     while let Some(left) = until
         .checked_duration_since(Instant::now())
         .filter(|left| !left.is_zero())
@@ -158,13 +159,28 @@ fn asked() -> io::Result<Vec<SocketAddrV4>> {
         let Ok((size, from)) = socket.recv_from(&mut reply) else {
             break;
         };
-        if let (Some(header), SocketAddr::V4(from)) = (reply.get(..size), from)
-            && is_status(header)
+        if let (Some(packet), SocketAddr::V4(from)) = (reply.get(..size), from)
+            && is_status(packet)
         {
-            devices.insert(from);
+            devices.insert(from, (model(packet).unwrap_or_default(), None));
         }
     }
-    Ok(devices.into_iter().collect())
+    Ok(devices)
+}
+
+/// The model in a status reply: `{"status": {"mod": "LED Matrix"}}`.
+fn model(packet: &[u8]) -> Option<String> {
+    let status: Value = serde_json::from_slice(packet.get(HEADER..)?).ok()?;
+    Some(status.pointer("/status/mod")?.as_str()?.to_owned())
+}
+
+/// Whether the engine can connect to the devices of the network: not in a test with [`TEST_BROADCAST`].
+pub(crate) fn is_real_network() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os(TEST_BROADCAST).is_some() {
+        return false;
+    }
+    true
 }
 
 /// Whether a packet is the status reply of a device: version 1, Reply, destination 251.

@@ -5,7 +5,7 @@
 //! start() --> thread "adapters": the serial numbers in the list, each LOOK_EVERY -> watch<[Serial]>
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "deck songs" (`deck_songs.rs`): the song on each deck ------> watch<DeckSongs>
-//!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
+//!         --> thread "network": the devices on the network, each ASK_AGAIN --------> watch<Network>
 //!                                                                                  --> each picture
 //!         the audio inputs come from the threads of `beat_input::listen`, and the decks of VirtualDJ from `beat_input::Link`, or from a debug route
 //!         the audio hashes of the list, the Song list, Play again, Record live, the place of the MIDI controller and the session log come from a request, not from a thread
@@ -24,8 +24,10 @@ use crate::song_facts::SongFacts;
 use engine::Hand;
 use engine_core::Serial;
 use measure::Summary;
+use outputs::network;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -34,18 +36,17 @@ use tokio::sync::watch;
 /// output setup within this time.
 pub(crate) const LOOK_EVERY: Duration = Duration::from_millis(500);
 
-/// How long the engine waits after the replies to one DDP query before it asks again. A
-/// device that comes on the network shows in output setup within this time and the wait
-/// for the replies.
+/// How long the engine waits after a search of the network before the next one.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
 /// What the engine finds, each looked at again on its own thread.
 pub(crate) struct Found {
     /// The USB serial number of each DMX USB Pro that the system lists. None until the first look.
     pub adapters: watch::Receiver<Arc<[Serial]>>,
-    /// The IP address of each DDP device that answers, in order. None until the first
-    /// replies.
-    pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
+    /// The devices on the network. None until the first replies.
+    pub network: watch::Receiver<Network>,
+    /// The address of each output, for the next search.
+    pub used: watch::Sender<Vec<SocketAddrV4>>,
     /// The summary of the time of each audio hash that the engine made. A request makes it,
     /// not a thread of this file (`hashes.rs`).
     pub load: watch::Receiver<Option<Summary>>,
@@ -86,7 +87,9 @@ pub(crate) fn start(
     asked: Asked,
     facts: watch::Receiver<SongFacts>,
     sources: Sources,
+    searches: mpsc::Receiver<()>,
 ) -> Found {
+    let (used, addresses) = watch::channel(Vec::new());
     Found {
         load: hashes.load(),
         deck_songs: deck_songs::watch(sources.virtualdj.clone(), asked.songs.clone(), hashes),
@@ -96,10 +99,62 @@ pub(crate) fn start(
         adapters: look("adapters", LOOK_EVERY, Arc::from([]), || {
             outputs::dmx_usb_pro::found().into()
         }),
-        ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
-            outputs::ddp::found().into()
-        }),
+        network: network(searches, addresses),
+        used,
     }
+}
+
+/// The devices on the network.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Network {
+    /// Those that answer, in the order of their addresses.
+    pub devices: Arc<[network::Found]>,
+    /// The addresses of the outputs that the last search asked.
+    pub asked: Arc<[SocketAddrV4]>,
+    /// A client asked for a search, and it runs.
+    pub searching: bool,
+}
+
+impl Network {
+    pub fn addresses(&self) -> Vec<SocketAddrV4> {
+        self.devices.iter().map(|device| device.address).collect()
+    }
+}
+
+/// Searches again [`ASK_AGAIN`] after each search, and at once for each message of `searches`. `used`
+/// has the addresses of the outputs.
+fn network(
+    searches: mpsc::Receiver<()>,
+    used: watch::Receiver<Vec<SocketAddrV4>>,
+) -> watch::Receiver<Network> {
+    let (tell, found) = watch::channel(Network::default());
+    let _ = thread::Builder::new()
+        .name("network".into())
+        .spawn(move || {
+            let mut search = network::Search::default();
+            while !tell.is_closed() {
+                let asked = used.borrow().clone();
+                let next = Network {
+                    devices: search.look(&asked).into(),
+                    asked: asked.into(),
+                    searching: false,
+                };
+                tell.send_if_modified(|was| {
+                    let changed = *was != next;
+                    *was = next;
+                    changed
+                });
+                match searches.recv_timeout(ASK_AGAIN) {
+                    Ok(()) => {
+                        while searches.try_recv().is_ok() {}
+                        tell.send_modify(|now| now.searching = true);
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
+    found
 }
 
 /// What `now` gives, again after each `every`, from `none` until the first look.

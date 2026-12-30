@@ -1,0 +1,251 @@
+//! The devices on the network that can show pixels. [`Search::look`] finds them in 3 ways, because no
+//! single one finds all of them:
+//!
+//! | Who | How it is found | Its name |
+//! |---|---|---|
+//! | WLED | it announces `_wled._tcp`, and it does not answer the status query of DDP | from its page `/json/info` |
+//! | another DDP device | it answers the status query ([`crate::ddp`]) | from its answer |
+//! | an address that the operator typed | it opens or refuses a TCP connection | from its page `/json/info`, if it has one |
+//!
+//! The system still lists a WLED for some minutes after its cable is out, so an announced one counts
+//! only while it takes a connection.
+
+use crate::ddp;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+/// How long a search waits for each device.
+const ANSWER_WITHIN: Duration = Duration::from_secs(1);
+/// The port of the page of a WLED.
+const PAGE: u16 = 80;
+/// More bytes than the page `/json/info` of a WLED has.
+const MOST_READ: u64 = 64 * 1024;
+/// A device goes from the list after this many searches with no answer: a wireless network loses packets.
+const MISSES: u8 = 2;
+
+/// A device that answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub address: SocketAddrV4,
+    /// Empty when it does not say its name.
+    pub name: String,
+    pub leds: Option<u32>,
+}
+
+/// What a device says about itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Facts {
+    name: String,
+    leds: Option<u32>,
+}
+
+#[derive(Default)]
+pub struct Search {
+    /// The devices that answered, each with its searches since then.
+    known: BTreeMap<SocketAddrV4, (Facts, u8)>,
+    announced: Option<Announced>,
+}
+
+impl Search {
+    /// 1 search: the devices that answer now, in the order of their addresses. `used`: the addresses
+    /// of the outputs. Needs about 1 second, and 1 more when a device does not answer.
+    pub fn look(&mut self, used: &[SocketAddrV4]) -> Vec<Found> {
+        if self.announced.as_ref().is_none_or(Announced::ended) {
+            self.announced = Announced::start().ok();
+        }
+        let mut answers = ddp::answered();
+        let mut ask: BTreeMap<SocketAddrV4, (u16, String)> = BTreeMap::new();
+        if ddp::is_real_network() {
+            ask.extend(used.iter().map(|at| (*at, (PAGE, String::new()))));
+        }
+        ask.extend(self.announced.iter().flat_map(Announced::devices));
+        ask.retain(|at, _| !answers.contains_key(at));
+        let known = &self.known;
+        thread::scope(|scope| {
+            let asked: Vec<_> = (ask.into_iter())
+                .map(|(at, (page, name))| {
+                    let facts = known.get(&at).map(|(facts, _)| facts);
+                    (at, scope.spawn(move || reached(at, page, name, facts)))
+                })
+                .collect();
+            for (at, asked) in asked {
+                if let Ok(Some(facts)) = asked.join() {
+                    answers.insert(at, facts.into());
+                }
+            }
+        });
+        for (_, misses) in self.known.values_mut() {
+            *misses += 1;
+        }
+        for (at, (name, leds)) in answers {
+            self.known.insert(at, (Facts { name, leds }, 0));
+        }
+        self.known.retain(|_, (_, misses)| *misses < MISSES);
+        (self.known.iter())
+            .map(|(address, (facts, _))| Found {
+                address: *address,
+                name: facts.name.clone(),
+                leds: facts.leds,
+            })
+            .collect()
+    }
+}
+
+impl From<Facts> for (String, Option<u32>) {
+    fn from(Facts { name, leds }: Facts) -> Self {
+        (name, leds)
+    }
+}
+
+/// Connects to the device at `at`. `None` when nothing is there. It reads the page only the first time,
+/// so a WLED that shows frames has almost no work with it.
+fn reached(at: SocketAddrV4, page: u16, name: String, known: Option<&Facts>) -> Option<Facts> {
+    let to = SocketAddr::from((*at.ip(), page));
+    let mut stream = match TcpStream::connect_timeout(&to, ANSWER_WITHIN) {
+        Ok(stream) => stream,
+        // A device that announced no page is there and has none. A WLED always has its page.
+        Err(error) if error.kind() == ErrorKind::ConnectionRefused && name.is_empty() => {
+            return Some(Facts::default());
+        }
+        Err(_) => return None,
+    };
+    let facts = known.filter(|facts| facts.leds.is_some()).cloned();
+    Some(facts.unwrap_or_else(|| {
+        let page = info(&mut stream).unwrap_or(Value::Null);
+        let leds = page.pointer("/leds/count").and_then(Value::as_u64);
+        Facts {
+            name: (page.get("name").and_then(Value::as_str)).map_or(name, str::to_owned),
+            leds: leds.and_then(|leds| u32::try_from(leds).ok()),
+        }
+    }))
+}
+
+/// The page `/json/info` of a WLED.
+fn info(stream: &mut TcpStream) -> io::Result<Value> {
+    stream.set_read_timeout(Some(ANSWER_WITHIN))?;
+    stream.set_write_timeout(Some(ANSWER_WITHIN))?;
+    stream.write_all(b"GET /json/info HTTP/1.0\r\nHost: wled\r\n\r\n")?;
+    let mut answer = Vec::new();
+    stream.take(MOST_READ).read_to_end(&mut answer)?;
+    let text = String::from_utf8_lossy(&answer);
+    let (_, body) = text.split_once("\r\n\r\n").ok_or(ErrorKind::InvalidData)?;
+    Ok(serde_json::from_str(body)?)
+}
+
+/// The shell that runs `dns-sd`, and that ends it when its own input closes: so it also ends with an
+/// engine that crashes.
+const WATCH: &str = r#"dns-sd -Z _wled._tcp local & lists=$!; read -r line; kill "$lists""#;
+
+/// The WLED devices that the system hears. `dns-sd` runs as long as the search, and prints each new one.
+struct Announced {
+    shell: Child,
+    services: Arc<Mutex<BTreeSet<Service>>>,
+    reader: JoinHandle<()>,
+}
+
+/// The name of a WLED, the port of its page and the name of its computer in the network.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Service {
+    name: String,
+    page: u16,
+    host: String,
+}
+
+impl Announced {
+    fn start() -> io::Result<Self> {
+        let mut shell = Command::new("sh")
+            .args(["-c", WATCH])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let output = shell.stdout.take().ok_or(ErrorKind::BrokenPipe)?;
+        let services = Arc::default();
+        let found: Arc<Mutex<BTreeSet<Service>>> = Arc::clone(&services);
+        let reader = thread::Builder::new()
+            .name("wled names".into())
+            .spawn(move || {
+                let lines = BufReader::new(output).lines().map_while(Result::ok);
+                for service in lines.filter_map(|line| service(&line)) {
+                    lock(&found).insert(service);
+                }
+            })?;
+        Ok(Self {
+            shell,
+            services,
+            reader,
+        })
+    }
+
+    /// `dns-sd` ended by itself.
+    fn ended(&self) -> bool {
+        self.reader.is_finished()
+    }
+
+    /// Each device: its address for DDP, the port of its page and its name. The system looks up the
+    /// address each time, because the network can give a device another one.
+    fn devices(&self) -> Vec<(SocketAddrV4, (u16, String))> {
+        let services = lock(&self.services).clone();
+        let device = |Service { name, page, host }| {
+            let mut addresses = (host.as_str(), ddp::PORT).to_socket_addrs().ok()?;
+            let address = addresses.find_map(|address| match address {
+                SocketAddr::V4(address) => Some(address),
+                SocketAddr::V6(_) => None,
+            })?;
+            Some((address, (page, name)))
+        };
+        services.into_iter().filter_map(device).collect()
+    }
+}
+
+impl Drop for Announced {
+    fn drop(&mut self) {
+        drop(self.shell.stdin.take()); // the shell ends `dns-sd`
+        let _ = self.shell.wait();
+    }
+}
+
+fn lock(services: &Mutex<BTreeSet<Service>>) -> MutexGuard<'_, BTreeSet<Service>> {
+    services.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The service of a line `WLED\032Bar._wled._tcp   SRV   0 0 80 wled-bar.local. ; ...`.
+fn service(line: &str) -> Option<Service> {
+    let mut words = line.split_whitespace();
+    let name = words.next()?.strip_suffix("._wled._tcp")?;
+    let mut words = words.skip_while(|word| *word != "SRV").skip(3);
+    Some(Service {
+        name: unescaped(name),
+        page: words.next()?.parse().ok()?,
+        host: words.next()?.trim_end_matches('.').to_owned(),
+    })
+}
+
+/// The name in a line of `dns-sd`: `\032` is the byte 32, and `\.` is a point.
+fn unescaped(name: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = name;
+    while let Some((before, after)) = rest.split_once('\\') {
+        bytes.extend(before.bytes());
+        let code = after.get(..3).and_then(|code| code.parse().ok());
+        let taken = if code.is_some() {
+            3
+        } else {
+            after.chars().next().map_or(0, char::len_utf8)
+        };
+        let (own, next) = after.split_at(taken);
+        match code {
+            Some(byte) => bytes.push(byte),
+            None => bytes.extend(own.bytes()),
+        }
+        rest = next;
+    }
+    bytes.extend(rest.bytes());
+    String::from_utf8_lossy(&bytes).into_owned()
+}

@@ -21,6 +21,7 @@
 
 pub mod ddp;
 pub mod dmx_usb_pro;
+pub mod network;
 mod udp;
 
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};

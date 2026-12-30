@@ -2990,6 +2990,7 @@ dependencies = [
  "engine-core",
  "nix",
  "rtrb",
+ "serde_json",
  "serialport",
 ]
 
