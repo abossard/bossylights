@@ -5,8 +5,8 @@ import type { Fabric } from "./store";
 import type { Edit, Holdable, Ref, Things } from "./things";
 import type { Way } from "./tour";
 
-/** A field that a key goes to: the search, or the name or the address of the selected things. The widget marks the box of the field with `data-goal`. */
-export type Goal = "search" | "name" | "address";
+/** A field that a key goes to: the search, the name or the address of the selected things, or the name of what is selected in I/O. The widget marks the box of the field with `data-goal`. */
+export type Goal = "search" | "name" | "address" | "device name";
 
 /** What joins a widget with its actions. */
 export type Line = "song" | "patch" | "io" | "stage" | "show" | "values" | "fx" | "engine";
@@ -53,15 +53,19 @@ export type ActionRow = {
   name: string;
   /** As the desk shows it, for example "M" or "⌫". */
   key: string;
+  /** Its key in a layout where the leading widget uses `key`. */
+  besideLead?: string;
   /** It takes much away: it is alone at the right end, with a red edge. */
   last?: true;
+  /** Its width, where 1 is the width of the others. */
+  wide?: number;
 } & (
   // What it does: it changes the show, it goes to a field, it adds new things or changes the type of the selected ones, or the operator holds the things or copies of them until he presses a place. It is off while nothing of `on` is selected.
   | { on: "Fixture"; least?: number; does: Change | { goal: Goal } | "hold" | "copy"; hint?: string }
   | { on: "Type"; does: "add" | "hold" | "change type" }
   // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then. `asks`: the window asks this, and the second press does it.
-  // `called`: its name, when it changes with the selection. `sub`: what it works on, after the key. `keyOnly`: it has no button on the line, because a widget has one. `wide`: its width, where 1 is the width of the others.
-  | { on: "own"; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; wide?: number; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string }
+  // `called`: its name, when it changes with the selection. `sub`: what it works on, after the key. `keyOnly`: it has no button on the line, because a widget has one.
+  | { on: "own"; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string }
 );
 /** A field on the line of actions, between the actions. */
 export interface FieldRow {

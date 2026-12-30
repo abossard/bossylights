@@ -81,7 +81,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], line: "values", what: selectedNames },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], ...IO },
   connections: { name: "Connections", view: Connections, least: [4, 2], ...IO },
-  ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO },
+  ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO, goals: ["device name"] },
   controller: { name: "Controller", view: Controller, least: [3, 3], ...IO },
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], line: "stage", goals: ["search"] },
   stage: { name: "Stage", view: Stage, least: [3, 3], line: "stage" },

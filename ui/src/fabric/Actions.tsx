@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { nameOfPicked } from "./adding";
 import { textOf } from "./channels";
+import { keyOf } from "./keys";
 import { Press } from "./Press";
 import { Said } from "./Said";
 import { useInside } from "./store";
@@ -13,7 +14,7 @@ const hintOf = (row: ActionRow | undefined) => (row && "hint" in row ? row.hint 
 /** The line of actions: what they work on, what the window says, and the actions of the widget in use. Each action keeps its place while it is off. */
 export function Actions() {
   const inside = useInside();
-  const { actions, asked, edit, get, line, main, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
+  const { actions, asked, edit, get, leading, line, main, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
   showsSaid();
   /** The name of the selected thing, or how many there are. */
   const chosen = (of: Holdable) => { const [first, ...more] = selected(of); return more.length > 0 ? `${more.length + 1} ${WORD_OF[of]}s` : first && get(first)?.name; };
@@ -26,7 +27,8 @@ export function Actions() {
   };
   /** The key of an action, and what it works on when the line does not say it: the next address of Add or its type, the fixtures that get another type, and how many copies. */
   const sub = (row: ActionRow) => {
-    const { does, key } = row;
+    const { does } = row;
+    const key = keyOf(row, leading());
     if (row.on === "own") { const more = row.sub?.(inside); return more ? `${key} · ${more}` : key; }
     const next = planned();
     const now = picked();
@@ -43,7 +45,7 @@ export function Actions() {
   const Action = (props: { row: ActionRow }) => {
     const { row } = props;
     return (
-      <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.on === "own" ? row.wide : undefined }}>
+      <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.wide }}>
         <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : "plain"} filled={row.does === "add" ? subject() === "Type" : asked() !== undefined && (asked() === row.does || asked() === row)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? row.isOn?.(inside) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );

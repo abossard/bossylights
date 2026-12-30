@@ -17,14 +17,14 @@ export function StackLibrary() {
   const { all, guarded, part } = useInside();
   const { add, cell, chosen, choose, runsOf, stackFor } = part(createShow);
   const library = part(createLibrary);
-  const { setCarried, takers } = part(createCarried);
+  const { carry, land } = part(createCarried);
   const drag = createDrag(guarded);
   onCleanup(drag.cancel);
   const [text, setText] = createSignal("");
   const [only, setOnly] = createSignal<string>(EVERY);
   const words = createMemo(() => text().trim().toLowerCase().split(/\s+/));
   const fitting = (items: () => readonly Item[]) => createMemo(() => items().filter((item) => words().every((word) => `${item.name} ${item.text}`.toLowerCase().includes(word))));
-  const found: Record<Part, () => readonly Item[]> = { "Cue stacks": fitting(library.stacks), Palettes: fitting(library.palettes), Gobos: fitting(library.gobos()), FX: fitting(library.fx), Controls: fitting(library.controls) };
+  const found: Record<Part, () => readonly Item[]> = { "Cue stacks": fitting(library.stacks), Palettes: fitting(library.palettes), Gobos: fitting(library.gobos()), FX: fitting(library.fx), Groups: fitting(library.groups), Functions: fitting(library.functions) };
   /** The parts that show. With no cue stack, its part says how to add one. */
   const parts = createMemo(() => PARTS.filter((name) => (only() === EVERY || only() === name) && (found[name]().length > 0 || (name === "Cue stacks" && text().trim() === ""))), [], { equals: (was, now) => was.join() === now.join() });
   const count = () => parts().reduce((sum, name) => sum + found[name]().length, 0);
@@ -36,16 +36,15 @@ export function StackLibrary() {
     const stack = stackIn(item);
     if (stack !== undefined) choose({ stack });
     let last = event;
-    const end = () => { setCarried(undefined); return [...takers].map((taker) => taker.end()).find((take) => take); };
     drag.start(event, {
-      onMove: (now) => { last = now; setCarried({ name, stack, x: now.clientX, y: now.clientY, to: cellUnder(now) }); for (const taker of takers) if (!("control" in what) || taker.controls) taker.over(now); },
+      onMove: (now) => { last = now; carry(now, { name, stack, to: cellUnder(now) }, "control" in what); },
       onDrop: () => {
-        const [to, take] = [cellUnder(last), end()];
+        const [to, take] = [cellUnder(last), land()];
         if (take && "control" in what) take(what);
         else if (take) void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
         else if (to) void add(what, to);
       },
-      onCancel: () => { end(); },
+      onCancel: () => { land(); },
     });
   };
   const Look = (props: { of: Item }) => (

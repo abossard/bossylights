@@ -181,7 +181,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     return now && ((what: Dropped) => { if ("stack" in what) dropAt(now, what.stack); });
   };
   const dropAt = (now: NonNullable<ReturnType<typeof held>>, stack: number) => { void (now.row !== undefined ? addToRow(now.row, [stack]) : addCues([stack], now.at)); };
-  const taker = { over, end };
+  const taker = { over, end, isOpen: () => document.querySelector("[data-drop-row], [data-drop-time]") !== null };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
   const drag = createDrag((handle) => handle);

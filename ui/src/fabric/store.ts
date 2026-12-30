@@ -18,8 +18,8 @@ import { createKeys } from "./keys";
 import { createLayouts } from "./layouts";
 import { isSame } from "./library";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
-import type { ActionRow, Change, Subject, Tables } from "./tables";
-import { ALL, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
+import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
+import { ALL, namesOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
 import { createTour } from "./tour";
@@ -63,6 +63,8 @@ export interface Fabric {
   setMode: (fixtures: readonly Ref<"Fixture">[], type: TypeName, mode: string) => Promise<Answer>;
   /** The part of the desk that `make` makes, for example what the layout Show asks the engine. It is made 1 time, and all widgets and actions share it. */
   part: <T>(make: (engine: Engine, desk: Fabric) => T) => T;
+  /** Goes to a field, and opens its widget. */
+  openField: (goal: Goal) => void;
   /** The window says this. Nothing says nothing. */
   say: (text: string | undefined) => void;
   selected: <K extends Holdable>(kind: K) => readonly Ref<K>[];
@@ -237,7 +239,12 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const made = (kind: Kind) => (answer.made ?? []).filter((ref) => ref.kind === kind).map(({ id }) => id);
     const fixtures = made("Fixture");
     if (why !== undefined) say(() => why);
-    else if (cues > 0) say(() => `${fixtures.length === 1 ? "The copy has" : "The copies have"} the light of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`);
+    else if (fixtures.length > 0) {
+      const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
+      const [first, last] = [made[0], made.at(-1)];
+      const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy has" : "The copies have"} the light of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`;
+      if (first && last) say(() => `${namesOf(made.map(({ name }) => name))}: ${first === last ? first.at : `${first.at} to ${last.at}`}${light}`);
+    }
     if (fixtures.length > 0) batch(() => {
       select("Fixture", { ids: fixtures });
       adding.added();
@@ -486,9 +493,9 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
-  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
+  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

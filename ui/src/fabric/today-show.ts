@@ -50,8 +50,8 @@ export interface Running {
   waits: boolean;
   cue: number | undefined;
 }
-/** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `played`: he played the button, and did not only select it. */
-export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell };
+/** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `isNaming`: the name of a new cue stack is open on it. `played`: he played the button, and did not only select it. */
+export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell; isNaming?: true };
 /** 1 setting of a button that gets another value. Fader is a kind of button on the screen. */
 export type ButtonSetting = { press: Press | "Fader" } | { held: HeldPress } | { start: When } | { columns: number } | { rows: number };
 /** 1 setting of a cue stack that gets another value. */
@@ -250,10 +250,18 @@ export function createShow(engine: Engine, desk: Fabric) {
     },
 
     choose: setChosen,
+    /** The name of a new cue stack is open on the selected free cell. */
+    isNamingFree: () => { const now = chosen(); return now !== undefined && "at" in now && now.isNaming === true; },
     /** Selects a cue stack with its button: the one on this page, else the first one. */
     showStack: (id: number) => { const places = placesOf(id); const to = places.find((each) => each.page === number()) ?? places[0]; if (to) chooseCell(to); else setChosen({ stack: id }); },
     /** The press on the button goes down. The engine says what it does, with the settings of the button. A Flash leaves the selection as it is. */
     press: ({ id, press }: Cell) => { down.add(id); if (press !== "Flash") setChosen({ cell: id, played: true }); void send({ PressCell: { cell: id } }); },
+    /** Takes a press of a button back, because he drags the button to another place. `was`: what its cue stack played before the press. */
+    takeBack: ({ id, press, stack }: Cell, was: Running | undefined) => {
+      if (!down.delete(id) || stack === undefined) return;
+      const before: Command = was === undefined ? { StopStack: { stack } } : was.cue === undefined ? { StartStack: { stack } } : { GoToCue: { stack, cue: was.cue } };
+      void send({ ReleaseCell: { cell: id } }, ...(press === "Flash" ? [] : [before]));
+    },
     release: (id: number) => { if (down.delete(id)) void send({ ReleaseCell: { cell: id } }); },
     /** Does a function of a button. The window has its own page and its own selected fixtures. */
     run: async (deed: ButtonFunction) => {
@@ -292,7 +300,6 @@ export function createShow(engine: Engine, desk: Fabric) {
       ...(picture()?.groups ?? []).map(({ name }): Offered => ({ name: `Master of ${name}`, control: { GroupMaster: { group: name } } })),
       ...(now ? [{ name: `Speed of ${now.name}`, control: { Speed: { stack: now.id } } }] : []),
       ...(Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[]).map((deed): Offered => ({ name: FUNCTION_NAMES[deed], control: { Do: deed } })),
-      ...desk.all("Group").map(({ name }): Offered => ({ name: `Select ${name}`, control: { Do: { Group: { group: name } } } })),
     ]; }),
     /** Puts a thing of the Library on the cell `at`, or on the next free one. A cue stack that is on the page gets 1 more button. */
     add: (what: Added, at?: GridCell) => addCell((place) => ["source" in what ? { Do: { Add: { what: what.source, name: what.name, on: what.on, ...place } } } : { Put: { new: 1, is: { Cell: { ...place, ...what } } } }], at),

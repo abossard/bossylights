@@ -83,7 +83,10 @@ function StackCell(props: { of: Cell; stack: Stack }) {
   const spot = () => show.spotOf(props.of);
   const runs = () => show.runsOf(props.stack.id);
   const isFader = () => props.of.playback === "Fader";
-  const release = () => { isDown = false; show.release(id()); };
+  const { carry, hasTaker, land } = part(createCarried);
+  const drag = createDrag(guarded);
+  onCleanup(drag.cancel);
+  const release = () => show.release(id());
   onCleanup(release);
   const down = guarded((event: PointerEvent & { currentTarget: HTMLElement }) => {
     const moved = show.moving();
@@ -94,22 +97,29 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     }
     if (event.button !== 0 || isFader()) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    isDown = true;
+    const [was, { left, right, top, bottom }] = [runs(), event.currentTarget.getBoundingClientRect()];
     show.press(props.of);
+    /** It is out of the button: a place beside the page takes the cue stack, and the press does not count. */
+    let isOut: "carried" | "says" | undefined;
+    drag.start(event, {
+      onMove: (now) => {
+        if (!isOut) {
+          if (now.clientX >= left && now.clientX <= right && now.clientY >= top && now.clientY <= bottom) return;
+          isOut = hasTaker() ? "carried" : "says";
+          if (isOut === "says") return say("To move a button, press Edit page, or drag it with the right mouse button");
+          show.takeBack(props.of, was);
+        }
+        if (isOut === "carried") carry(now, { name: props.stack.name, stack: props.stack.id });
+      },
+      onDrop: () => { if (isOut === "carried") land()?.({ stack: props.stack.id }); },
+      onCancel: () => { land(); },
+    });
   });
-  let isDown = false;
-  /** He tries to move the button as in Edit page. */
-  const move = ({ clientX, clientY, currentTarget }: PointerEvent & { currentTarget: HTMLElement }) => {
-    const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
-    if (!isDown || (clientX >= left && clientX <= right && clientY >= top && clientY <= bottom)) return;
-    isDown = false;
-    say("To move a button, press Edit page, or drag it with the right mouse button");
-  };
   // The keys: Enter goes down and comes up as the mouse does.
   const key = (event: KeyboardEvent) => { if (event.key === "Enter" && !event.repeat && !show.isEditing() && !isFader()) show.press(props.of); };
   return (
     <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() ? "" : undefined} data-waits={runs()?.waits ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
-      style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
+      style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} />
       <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label"><b>{props.stack.name}</b><small>{show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
         <div class="s-fader" inert={show.isEditing()}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
@@ -157,7 +167,8 @@ function ControlCell(props: { of: Cell }) {
 function FreeCell(props: { cell: GridCell }) {
   const show = useInside().part(createShow);
   const isChosen = () => { const at = show.free(); return at !== undefined && isAt(at, props.cell); };
-  const choose = () => show.choose({ page: show.page()!.id, at: props.cell });
+  const choose = () => show.choose({ page: show.page()!.id, at: props.cell, isNaming: true });
+  const follow = () => { if (!isChosen()) show.choose({ page: show.page()!.id, at: props.cell }); };
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -166,8 +177,8 @@ function FreeCell(props: { cell: GridCell }) {
     else void show.move(moved, props.cell);
   };
   return (
-    <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onKeyDown={(event) => event.key === "Enter" && choose()}>
-      <Show when={isChosen() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => void show.addStack(name, props.cell)} onEnd={() => isChosen() && show.choose(undefined)} /></Show>
+    <div class="s-cell" role="option" aria-label={`Free cell, column ${props.cell[0]}, row ${props.cell[1]}`} aria-selected={isChosen()} tabindex={-1} data-cell={keyOf(props.cell)} data-kind="free" style={placeOf(props.cell)} onPointerDown={down} onFocus={follow} onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); choose(); } }}>
+      <Show when={isChosen() && show.isNamingFree() && !show.isEditing()}><Name label="Name of a new cue stack" value="" onName={(name) => void show.addStack(name, props.cell)} onEnd={() => isChosen() && show.choose(undefined)} /></Show>
     </div>
   );
 }

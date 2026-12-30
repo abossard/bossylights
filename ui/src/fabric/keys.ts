@@ -18,6 +18,8 @@ const ENTER = "⏎";
 const DIGITS = "[data-digits]";
 const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home", PageUp: "Page Up", PageDown: "Page Down" };
 /** The name of a pressed key, for example "⌘B" or "M". Shift is in it only with Command and a letter. */
+/** The key of an action now: the widget that leads the layout has its keys first. */
+export const keyOf = (row: ActionRow, leading: readonly ActionRow[]) => (row.besideLead !== undefined && leading.some((each) => each !== row && each.key === row.key) ? row.besideLead : row.key);
 const nameOf = ({ key, metaKey, shiftKey }: KeyboardEvent): string => `${metaKey && shiftKey && /^[a-z]$/i.test(key) ? "⇧" : ""}${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
 const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→", ARROWUP: "↑", ARROWDOWN: "↓" };
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
@@ -167,7 +169,7 @@ export function createKeys(desk: {
     if (key === "⌘A") { desk.selectAll(); return true; }
     const inLead = desk.leading().find((each) => each.key === key);
     // With Shift, the action with Shift in its key comes first.
-    const [act, inLine] = [ACT_OF.get(key), (shift ? ownWith(`⇧${key}`) : undefined) ?? desk.actions().find((each) => each.key === key)];
+    const [act, inLine] = [ACT_OF.get(key), (shift ? ownWith(`⇧${key}`) : undefined) ?? desk.actions().find((each) => keyOf(each, desk.leading()) === key)];
     const row = key === KEYS.Go ? inLead ?? inLine : inLine ?? (act ? undefined : inLead);
     // An action Go on the line knows the selected cue stack, so it comes first.
     if (row) run(row);

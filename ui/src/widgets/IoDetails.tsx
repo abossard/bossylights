@@ -101,7 +101,7 @@ function Output(props: { of: OutputNow }) {
   return (
     <>
       <Show when={now().id !== undefined} fallback={<h3>{now().name}</h3>}>
-        <Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.nameOutput(now().key, name)} />
+        <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.nameOutput(now().key, name)} /></div>
       </Show>
       <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
         {(network) => (
@@ -299,7 +299,7 @@ function ControllerDetails() {
   return (
     <>
       <h3>{io.controller()?.name}</h3>
-      <Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.setController({ name })} />
+      <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={io.controller()?.name ?? ""} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.setController({ name })} /></div>
       <Picker kind="list" label="Port" options={named(ports().map(({ name }) => name))} picked={portNow()} onPick={(name) => { const found = ports().find((each) => each.name === name); if (found) io.setController({ port: found.port }); }} />
       <ProfileChoice />
       <Show when={!io.isPlugged()}><p><b>Not connected.</b> The mappings stay, and work again when it comes back.</p></Show>

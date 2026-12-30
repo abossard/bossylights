@@ -20,12 +20,21 @@ export interface Taker {
   end: () => ((what: Dropped) => void) | undefined;
   /** It also takes controls. */
   controls?: true;
+  /** Whether it is on the screen now. */
+  isOpen: () => boolean;
 }
 
 export function createCarried() {
   const [carried, setCarried] = createSignal<Carried>();
   const takers = new Set<Taker>();
-  return { carried, setCarried, takers };
+  /** The thing goes with the mouse, and each place that can take it hears where it is. */
+  const carry = (event: PointerEvent, thing: { name: string; stack?: number | undefined; to?: GridCell | undefined }, isControl = false) => {
+    setCarried({ to: undefined, ...thing, x: event.clientX, y: event.clientY });
+    for (const taker of takers) if (!isControl || taker.controls) taker.over(event);
+  };
+  /** The drag ends. It gives what a drop does at the place under the mouse, when a place takes the thing. */
+  const land = () => { setCarried(undefined); return [...takers].map((taker) => taker.end()).find((take) => take); };
+  return { carried, setCarried, takers, carry, land, hasTaker: () => [...takers].some((taker) => taker.isOpen()) };
 }
 
 /** The cell of the page under the mouse. The page marks each cell with its column and its row. */

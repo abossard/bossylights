@@ -119,12 +119,13 @@ function didOf(commands: readonly Command[], picture: Picture | undefined): stri
   const [command] = commands;
   if (command === undefined || !picture) return "";
   if (typeof command === "string") return command === "TapTempo" ? "Tap" : "";
-  const [[name, of]] = Object.entries(command) as [[string, { stack?: number; play?: { slot?: number }; group?: string; action?: MappingAction }]];
+  const [[name, of]] = Object.entries(command) as [[string, { stack?: number; cell?: number; play?: { slot?: number }; group?: string; action?: MappingAction }]];
   if (name === "MapControl" && of.action !== undefined) return `New mapping: ${actionName(of.action, picture)}`;
   if (name === "Blackout") return "Blackout";
   if (name === "SetMaster") return "Grand Master";
   if (of.group !== undefined) return masterName(of.group);
-  return picture.cues.find(({ stack }) => stack === of.stack)?.name ?? "";
+  const id = name === "PressCell" || name === "ReleaseCell" ? picture.buttons.find((button) => button.id === of.cell)?.stack : of.stack;
+  return picture.cues.find(({ stack }) => stack === id)?.name ?? "";
 }
 
 type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } };
@@ -282,6 +283,19 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     return now.controls.map(({ name, kind, place, sends, first }) => ({ name, kind, sends, ...(place === null ? {} : { place }), ...(first === null ? {} : { first: actionName(first, names) }) }));
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
+  /** The button of the page under a pad with no mapping, as the engine finds it: the pads show a page of their own size, and a mapping can name 1 cell. */
+  const buttonOf = ({ kind, name, place }: Control, shift: boolean) => {
+    const now = picture();
+    if (!now) return undefined;
+    const action = mappings().find((each) => each.control === name && each.shift === shift)?.action;
+    const pads = controls().flatMap((each) => (each.kind === "Pad" && each.place ? [each.place] : []));
+    const shown = now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page));
+    const [columns, rows] = now.pages[shown] ?? [];
+    const own = action === undefined && kind === "Pad" && place && columns === Math.max(...pads.map(([column]) => column)) && rows === Math.max(...pads.map(([, row]) => row));
+    const at = typeof action === "object" && "Cell" in action ? action.Cell : own ? { page: shown + 1, cell: place } : undefined;
+    return at && now.buttons.find(({ page, cell: [column, row], columns: across, rows: down }) => page === at.page && column <= at.cell[0] && at.cell[0] < column + across && row <= at.cell[1] && at.cell[1] < row + down);
+  };
+
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
   /** Puts the controllers into the show, each with the profile that the desk proposes, and shows the first one. */
   const addControllers = async (found: readonly ControllerNow[]) => {
@@ -341,6 +355,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     inputs, controls, mappings, heard, map, stacks, pages, masters,
     /** The last message of all controllers. */
     lastHeard: messages.last,
+    buttonOf,
     /** What the LED of this control shows now, as on the controller. */
     led: (control: string) => messages.leds().get(idNow() ?? 0)?.get(control),
     test: createMemo(() => controller()?.test ?? NO_TEST),

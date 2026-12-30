@@ -84,6 +84,8 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
   await cueRow(2).locator("td").first().click();
   await expect(lineOf(page)).toContainText("Cue stack 1, cue 2");
+  await expect(preview!.getByRole("img", { name: "Preview of Cue stack 1, cue 2", exact: true })).toBeVisible();
+  await expect(widgetOf(page, "Rig"), "the Rig shows the stage").not.toContainText("Preview");
   await expectOutput(MOVER_FULL, "a selected cue plays nothing");
   await actionOf(page, "Go to cue").click();
   await expectOutput(UV_FULL, "Go to cue 2");
@@ -103,7 +105,9 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(cueRow(4)).toHaveCount(0);
   await button("Cue stack 2").click({ button: "right" });
   await expect(actionOf(page, "Go to cue")).toHaveAttribute("aria-disabled", "true");
-  await button("Cue stack 1").click({ button: "right" });
+  // An arrow also selects the next button, so the actions work on the button that Enter plays.
+  await page.keyboard.press("ArrowLeft");
+  await expect(button("Cue stack 1")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("x");
   await expectOutput(REST, "Stop on the line of actions");
   await button("Cue stack 2").click({ button: "right" });
@@ -303,7 +307,8 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(fill).toBeVisible();
   const pick = async (label: string, name: string) => {
     await library.getByRole("combobox", { name: new RegExp(`^${label} `) }).click();
-    await library.getByRole("option", { name, exact: true }).click();
+    // A group is also a thing of the Library, below the open list.
+    await library.getByRole("option", { name, exact: true }).first().click();
   };
   await pick("For", "Front");
   for (const [part, name, column] of [["Palettes", "Night", 2], ["FX", "Circle", 3]] as const) {

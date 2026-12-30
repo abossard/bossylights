@@ -1,4 +1,4 @@
-// The things of the Library that can go on a page and on a control of the controller: cue stacks, palettes, gobos, FX and controls. No widget knows the messages behind them.
+// The things of the Library that can go on a page and on a control of the controller: cue stacks, palettes, gobos, FX, groups and functions. No widget knows the messages behind them.
 import { createMemo, createSignal } from "solid-js";
 import type { Engine } from "../engine";
 import type { Rgb } from "../engine-api";
@@ -7,7 +7,7 @@ import { ALL, type Ref } from "./things";
 import { createFx, MOVEMENTS } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
-export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Controls"] as const;
+export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Groups", "Functions"] as const;
 export type Part = (typeof PARTS)[number];
 /** A thing of the Library. `colour` is a colour of CSS, and `picture` is the file of a gobo. */
 export interface Item {
@@ -51,10 +51,11 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
     ...scripts().map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
   ]);
-  const controls = list(() => show.offered().map(({ name, control }) => ({ part: "Controls", name, what: { control }, text: "Control" })));
+  const groups = list(() => desk.all("Group").map(({ name, fixtures }) => ({ part: "Groups", name, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
+  const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
 
   return {
-    group, setFor, stacks, palettes, fx, controls,
+    group, setFor, stacks, palettes, fx, groups, functions,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));

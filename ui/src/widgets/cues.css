@@ -28,6 +28,9 @@
 .c-next { display: flex; align-items: center; gap: var(--sp-1); }
 .c-cues :is(.c-next > button, .k-in-place > button) { min-width: 2rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c-cues .c-next > button { cursor: pointer; }
+.c-after { color: var(--mute); font-size: var(--text-xs); }
+.c-cues tr[aria-current] .c-after { color: inherit; }
+.c-cues th { white-space: normal; }
 .c-cues .k-in-place > button { cursor: text; }
 .c-cues .c-next > button[aria-pressed="true"] { border: var(--rule) solid currentcolor; }
 .c-cues .k-in-place .k-input { max-width: 100%; min-width: 0; }
@@ -38,7 +41,7 @@
   .c-cues col:nth-child(1) { width: 2.25rem; }
   .c-cues col:nth-child(3) { width: 3.75rem; }
   .c-cues col:nth-child(4) { width: 7.75rem; }
-  .c-cues:not([data-waits]) col:nth-child(4) { width: 5rem; }
+  .c-cues:not([data-waits]) col:nth-child(4) { width: 6.75rem; }
   .c-cues :is(th, td) { padding-right: 2px; padding-left: 0.25rem; }
   .c-cues th { font-size: var(--text-xs); }
 }
@@ -49,6 +52,7 @@
   .c-cues col:nth-child(3) { width: 3.75rem; }
   .c-cues col:nth-child(4) { width: 6.5rem; }
   .c-cues :is(.c-next > button, .k-in-place > button) { min-width: 1.75rem; padding: 0 var(--sp-1); font-size: var(--text-xs); }
+  .c-after { display: none; }
   .c-name { gap: var(--sp-1); }
   .c-picture { flex-basis: 1.75rem; }
 }

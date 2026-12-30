@@ -72,7 +72,7 @@ export function CueStack() {
           <div class="c-next">
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
             <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue comes after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
-              <InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
+              <span class="c-after">after</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
             </Show>
           </div>
         </td>

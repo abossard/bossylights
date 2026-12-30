@@ -5,10 +5,12 @@ import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
 import { actionOf } from "../mapping";
 import { createCarried, type Taker } from "./carried";
+import { createShow } from "../fabric/today-show";
+import { StackPicture } from "./StackPicture";
 
 /** The MIDI controller as its profile draws it. A press selects a control, and I/O details then has its function. A control that the operator uses on the controller is also selected. */
 export function Controller() {
-  const { io, part } = useInside();
+  const { io, live, part } = useInside();
   io.listen();
   /** The control under the thing that the operator drags from the Library. */
   const [over, setOver] = createSignal<Control>();
@@ -27,6 +29,7 @@ export function Controller() {
       });
     },
     controls: true,
+    isOpen: () => true,
   };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
@@ -34,9 +37,11 @@ export function Controller() {
   const rows = () => io.controls().flatMap(({ place }) => place?.[1] ?? []);
   const top = () => Math.min(...rows());
   const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift());
-  const does = (control: Control) => mapping(control)?.does ?? control.first;
-  /** The last value of a fader, in percent. */
-  const level = (control: Control) => { const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
+  /** The cue stack that the control plays: its own mapping, or the button of the page under a pad. */
+  const stackOf = (control: Control) => { const action = mapping(control)?.action; return typeof action === "object" && "Stack" in action ? action.Stack.stack : io.buttonOf(control, io.shift())?.stack; };
+  const does = (control: Control) => { const stack = io.buttonOf(control, io.shift())?.stack; return stack === undefined ? mapping(control)?.does ?? control.first : part(createShow).stackOf(stack)?.name; };
+  /** The last value of a fader, in percent. The Grand Master shows its value of now, because the mouse moves it too. */
+  const level = (control: Control) => { if (does(control) === "Grand Master") return live().master; const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
   const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);
   const Cell = (props: { of: Control; area?: string }) => {
     const control = props.of;
@@ -44,6 +49,7 @@ export function Controller() {
     return (
       <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined} data-lit={led() ? "" : undefined} data-blinks={led()?.blinks ? "" : undefined}
         style={{ "grid-area": props.area, "--led": led() && `rgb(${led()!.colour.join(" ")})`, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
+        <Show when={!isFader(control) && stackOf(control)}>{(stack) => <StackPicture stack={stack()} />}</Show>
         <b>{control.kind === "Shift" ? "Shift" : drawn() ? does(control) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
       </div>
     );
