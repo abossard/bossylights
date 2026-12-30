@@ -151,6 +151,15 @@ fn one_question_and_many_give_the_same_incidents_and_read_each_record_once() {
     assert_eq!(read, once.read.records);
 }
 
+/// The incidents of an engine that is late by [`LATE_NS`], 40 ms, with `end` after the usual value
+/// in its rule.
+fn told_with(end: &str) -> Vec<(Vec<String>, bool, Vec<String>)> {
+    let rule = BUSY.replace("usual", &format!("usual {end}"));
+    let mut projection = projection(Rules::parse(&format!("{rule}\n{VIEW}")));
+    projection.add(&wakes(spans(&[(20, USUAL_NS), (5, LATE_NS)])));
+    told(&ask(&mut projection))
+}
+
 #[test]
 fn usual_is_the_middle_reading_from_before_and_stays_while_the_finding_is_open() {
     const READINGS: usize = 1_001;
@@ -186,6 +195,12 @@ fn usual_is_the_middle_reading_from_before_and_stays_while_the_finding_is_open()
             "the middle is {middle} ms, and usual is {usual} ms"
         );
     }
+    assert_eq!(told_with("and > 39").len(), 1);
+    assert_eq!(
+        told_with("and > 41"),
+        [],
+        "a time below this one is no fault"
+    );
 }
 
 #[test]
@@ -209,6 +224,10 @@ fn a_wrong_line_names_its_number_and_its_reason_and_the_other_lines_count() {
             r#"No part at "light" has late."#,
         ),
         (r#"rule E says "x""#, RULE),
+        (
+            r#"rule F at engine when late > 2 x usual and 5 says "x""#,
+            RULE,
+        ),
         (
             "view V",
             "A view is: view NAME parts PARTS lines data shows measure",
@@ -269,7 +288,7 @@ fn names_each_press(output: Part, state: Condition, waits: &[Part]) {
         press(Act::GrandMaster, 100_000_001),
         press(Act::Start, 900_000_001),
         press(Act::HeldPress, 900_000_001),
-        press(Act::Blackout, 1_000_000_001),
+        press(Act::BlackoutOn, 1_000_000_001),
     ];
     records.extend(presses);
     records.sort_by_key(|record| record.at);
@@ -277,7 +296,7 @@ fn names_each_press(output: Part, state: Condition, waits: &[Part]) {
     one.add(&records);
     let answer = ask(&mut one);
     let acts: Vec<_> = answer.presses.iter().map(|press| press.act).collect();
-    assert_eq!(acts, ["Blackout", "Start", "Grand Master"]);
+    assert_eq!(acts, ["Blackout on", "Start", "Grand Master"]);
     assert_eq!(answer.commands, 2);
     assert!(answer.presses.iter().all(|press| press.waits == waits));
 }

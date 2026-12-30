@@ -480,8 +480,8 @@ fn check_rule(line: &str) -> Option<CheckRule> {
         Some(at) => (line.get(..=at)?, line.get(at + OPEN.len()..)),
         None => (line, None),
     };
-    // A check has no readings to count.
-    let words = words(rule).filter(|words| words.count == 1)?;
+    // A check has no readings to count, and its limits have names.
+    let words = words(rule).filter(|words| words.count == 1 && words.floor.is_none())?;
     let at = match words.at {
         "light" => Place::Light,
         "it" => Place::It,

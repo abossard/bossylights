@@ -225,8 +225,8 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (VERBS.has(act)) return `${act} ${play.kind === "song" ? "song" : name}`;
     return `${name}: ${act !== "Cue stack" ? act : play.kind === "song" ? "cue stacks changed" : "changed"}`;
   };
-  /** The time of a press to the light, or the outputs that have no frame with it yet. */
-  const tookText = (press: Press) => { const { total } = wayOf(press, now.parts()); return total === null ? `waits for ${press.waits.map(nameOf).join(", ") || "an output"}` : timeText(total); };
+  /** The time of a press to the light, or the outputs that have no frame with it yet. While no output sends, there is no time. */
+  const tookText = (press: Press) => { const { total } = wayOf(press, now.parts()); return total !== null ? timeText(total) : press.waits.length > 0 ? `waits for ${press.waits.map(nameOf).join(", ")}` : "not sent"; };
   /** The last press with the time of each step to the light. */
   const last = createMemo(() => {
     const [press] = now.presses();

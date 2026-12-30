@@ -81,7 +81,7 @@ export function createFrame(main: () => string | undefined) {
   const partOf = (thing: Element) => thing.closest(PART) ?? undefined;
   const usedPart = () => (used?.isConnected ? used : document.querySelector(`${LAYOUT_PART}[data-widget="${main()}"]`) ?? parts()[0]);
   const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
-  /** The choice that he pressed last with the mouse, for example 1 speed of a group. The next arrow goes on from there. */
+  /** The choice that he pressed last with the mouse, for example 1 speed of a group, or a thing with the attribute `data-choice`. The next arrow goes on from there. */
   let pressed: HTMLElement | undefined;
 
   /** The control with the frame. A control that got the keyboard with the mouse has none. */
@@ -128,7 +128,7 @@ export function createFrame(main: () => string | undefined) {
 
   return {
     at, go,
-    press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"]') ?? undefined; },
+    press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"], [data-choice]') ?? undefined; },
     /** He works in the widget with this element now, also when a control of another one has the frame. */
     workIn: (element: Element | undefined) => { if (element) use(element); },
     /** The part where he worked last has this element. */

@@ -34,7 +34,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await doctorOf(page).getByRole("button", { name: "End Blackout", exact: true }).click();
   await clock.advance(SPAN_MS);
   await expect(map.getByRole("group", { name: "Last press" }).getByRole("listitem")).toHaveText([/^Read.*s$/, /^Wait for the next frame.*s$/, /^Engine frame.*s$/, /^Wait for the output.*s$/, /^DMX cable.*s$/]);
-  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("Blackout (window)");
+  await expect(widgetOf(page, "Session log").getByRole("row").nth(1)).toContainText("Blackout off (window)");
 
   // Each summary of the load that the engine has for the outputs shows in the details.
   const details = widgetOf(page, "Engine details");

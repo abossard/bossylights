@@ -58,6 +58,8 @@ pub(crate) struct Rule {
     limit: f64,
     /// The limit is a number of times the usual value.
     pub relative: bool,
+    /// The value has to be over this one too: a short time is no fault, however short the usual one is.
+    floor: f64,
     /// The readings that have to have the value.
     pub count: u32,
     pub says: Arc<str>,
@@ -91,7 +93,7 @@ impl Is {
 impl Rule {
     /// Whether `value` gives a finding. `usual` is there for a relative limit.
     pub(crate) fn finds(&self, value: f64, usual: Option<f64>) -> bool {
-        self.is.finds(&value, &(self.limit * usual.unwrap_or(1.0)))
+        value > self.floor && self.is.finds(&value, &(self.limit * usual.unwrap_or(1.0)))
     }
 
     /// The value that is more wrong for this rule.
@@ -151,6 +153,7 @@ fn rule(text: &str) -> Result<Rule, String> {
         is,
         value,
         relative,
+        floor,
         count,
         except: None,
         says,
@@ -184,6 +187,7 @@ fn rule(text: &str) -> Result<Rule, String> {
         is,
         limit,
         relative,
+        floor: floor.unwrap_or(f64::NEG_INFINITY),
         count,
         says: says.into(),
     })
@@ -205,6 +209,7 @@ pub(crate) struct Words<'a> {
     pub is: Is,
     pub value: &'a str,
     pub relative: bool,
+    pub floor: Option<f64>,
     pub count: u32,
     /// Only a check of Doctor has it.
     pub except: Option<Except<'a>>,
@@ -231,7 +236,7 @@ pub(crate) fn words(text: &str) -> Option<Words<'_>> {
     if is == Is::Equal && value == "not" {
         (is, value) = (Is::Not, test.next()?);
     }
-    let (relative, count, except) = ending(test)?;
+    let (relative, floor, count, except) = ending(test)?;
     let (name, at) = (name.trim(), at.trim());
     let whole = !name.is_empty() && !at.is_empty() && !says.is_empty() && !says.contains('"');
     whole.then_some(Words {
@@ -241,19 +246,27 @@ pub(crate) fn words(text: &str) -> Option<Words<'_>> {
         is,
         value,
         relative,
+        floor,
         count,
         except,
         says,
     })
 }
 
-/// The end of the test of a rule: `x usual`, then `for` with the number of readings, or `except`
-/// with the name of a limit, `of` and a number of values. Each part can be left out.
-fn ending(mut words: SplitWhitespace<'_>) -> Option<(bool, u32, Option<Except<'_>>)> {
+/// The end of the test of a rule: `x usual`, which can have `and >` with a number, then `for` with
+/// the number of readings, or `except` with the name of a limit, `of` and a number of values. Each
+/// part can be left out.
+fn ending(mut words: SplitWhitespace<'_>) -> Option<(bool, Option<f64>, u32, Option<Except<'_>>)> {
     let mut next = words.next();
     let relative = next == Some("x");
     if relative {
         words.next().filter(|word| *word == "usual")?;
+        next = words.next();
+    }
+    let mut floor = None;
+    if relative && next == Some("and") {
+        words.next().filter(|word| *word == ">")?;
+        floor = Some(words.next()?.parse().ok()?);
         next = words.next();
     }
     let (count, except) = match next {
@@ -269,7 +282,7 @@ fn ending(mut words: SplitWhitespace<'_>) -> Option<(bool, u32, Option<Except<'_
         }
         Some(_) => return None,
     };
-    (words.next().is_none()).then_some((relative, count, except))
+    (words.next().is_none()).then_some((relative, floor, count, except))
 }
 
 fn view(text: &str) -> Result<View, String> {

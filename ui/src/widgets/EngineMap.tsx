@@ -92,7 +92,7 @@ export function EngineMap() {
               const state = createMemo(() => engine.stateOf(at));
               const isWrong = () => state().lamp === "danger" || state().lamp === "warn";
               return (
-                <button type="button" class="e-part" data-part={at} data-lamp={state().lamp} aria-pressed={engine.part() === at} aria-label={`${ABOUT[at].name}: ${state().words}`} style={boxOf(PLACES[at])} onClick={() => press(at)} onKeyDown={(event) => key(at, event)}>
+                <button type="button" class="e-part" data-choice data-part={at} data-lamp={state().lamp} aria-pressed={engine.part() === at} aria-label={`${ABOUT[at].name}: ${state().words}`} style={boxOf(PLACES[at])} onClick={() => press(at)} onKeyDown={(event) => key(at, event)}>
                   <b>{ABOUT[at].name}</b>
                   <Show when={at === "devices" && outputs().length > 0} fallback={<strong>{says().main}<small>{says().unit}</small></strong>}>
                     <span class="e-outputs">

@@ -322,6 +322,7 @@ body { overflow: hidden; background: var(--room); }
 /* A long name in the line under a name does not make its button wider */
 .f-action .k-btn-text { max-width: 100%; }
 .f-action :is(.k-sub, .k-reason) { overflow: hidden; max-width: 12ch; text-overflow: ellipsis; white-space: nowrap; }
+.f-action[data-line="engine"] :is(.k-sub, .k-reason) { max-width: 100%; }
 /* a narrow line of actions has 2 lines, with each name whole and no key */
 @container widget (width < 66rem) {
   .f-actions { --press: calc(50cqh - 0.375rem); flex-wrap: wrap; align-content: center; gap: var(--sp-1); padding-left: 7rem; }
