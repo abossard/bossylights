@@ -1,6 +1,6 @@
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { useFabric } from "../fabric/store";
-import { createShow, type Setting, type Stack } from "../fabric/today-show";
+import { createShow } from "../fabric/today-show";
 import { View } from "../fabric/View";
 import type { ChaseOrder, HeldPress, StackTiming } from "../engine-api";
 import { Fader, Field, named, Picker } from "../kit/index";
@@ -15,47 +15,53 @@ const PARTS = ["Button", "Cue stack", "Priority"] as const;
 /** How the selected button and its cue stack work. */
 export function ButtonSettings() {
   const { part } = useFabric();
-  const { controlAt, cell, levelOf, runsOf, set, setLevel, stack, stacks } = part(createShow);
+  const { cell, levelOf, nameOf, placesOf, runsOf, set, setButton, setLevel, stack, stacks } = part(createShow);
   /** The part that shows where the widget has no room for all of them. */
   const [shown, setShown] = createSignal<string>(PARTS[0]);
-  const Choice = <T extends string>(props: { of: Stack; label: string; options: readonly T[]; says?: Record<T, string>; picked: T; to: (value: T) => Setting }) => {
+  const Choice = <T extends string>(props: { label: string; options: readonly T[]; says?: Record<T, string>; picked: T; to: (value: T) => unknown }) => {
     const nameOf = (value: T) => props.says?.[value] ?? value;
-    return <Picker kind="list" label={props.label} options={named(props.options.map(nameOf))} picked={nameOf(props.picked)} onPick={(name) => { const value = props.options.find((each) => nameOf(each) === name); if (value !== undefined) void set(props.of, props.to(value)); }} />;
+    return <Picker kind="list" label={props.label} options={named(props.options.map(nameOf))} picked={nameOf(props.picked)} onPick={(name) => { const value = props.options.find((each) => nameOf(each) === name); if (value !== undefined) void props.to(value); }} />;
   };
   const Part = (props: { name: (typeof PARTS)[number]; title: string; children: JSX.Element }) => <section data-shows={shown() === props.name ? "" : undefined}><h3>{props.title}</h3>{props.children}</section>;
   const solos = createMemo(() => [NO_SOLO, ...new Set(["A", "B", "C", "D", ...stacks().flatMap(({ solo }) => (solo === "" ? [] : [solo]))])]);
-  const none = () => { const at = cell(); return at && controlAt(at) ? "This control has no settings." : "Right-click a button of the page to change what a press on it does."; };
+  /** The cue stack has other buttons, and the settings of the part Button are only for the selected one. */
+  const others = (id: number) => placesOf(id).length - (cell()?.stack === id ? 1 : 0);
   return (
-    <View name="Button settings" reading={stack()?.name ?? ""}>
-      <Show when={stack()} fallback={<p class="s-none">{none()}</p>}>
-        {(of) => (
-          <div class="s-set">
-            <div class="s-parts"><Picker kind="segments" label="Settings" options={named(PARTS)} picked={shown()} onPick={setShown} /></div>
-            <Show when={of().button}>
-              {(button) => (
-                <Part name="Button" title="Button">
-                  <Choice of={of()} label="Press" options={["Hybrid", "Toggle", "Flash", "Fader"] as const} picked={button().playback === "Fader" ? "Fader" : button().press} to={(press) => ({ press })} />
-                  <Show when={button().playback === "Button" && button().press !== "Toggle"}><Choice of={of()} label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => ({ held })} /></Show>
-                  <Show when={button().playback === "Button"}><Choice of={of()} label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => ({ start })} /></Show>
-                  <Steps label="Columns" value={button().columns} onStep={(columns) => void set(of(), { columns })} />
-                  <Steps label="Rows" value={button().rows} onStep={(rows) => void set(of(), { rows })} />
-                </Part>
-              )}
-            </Show>
+    <View name="Button settings" reading={cell() ? nameOf(cell()!) : (stack()?.name ?? "")}>
+      <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button of the page to change what a press on it does.</p>}>
+        <div class="s-set">
+          <div class="s-parts"><Picker kind="segments" label="Settings" options={named(PARTS)} picked={shown()} onPick={setShown} /></div>
+          <Show when={cell()}>
+            {(button) => (
+              <Part name="Button" title={button().control === undefined ? "Button" : "Control"}>
+                <Show when={button().control === undefined}>
+                  <Choice label="Press" options={["Hybrid", "Toggle", "Flash", "Fader"] as const} picked={button().playback === "Fader" ? "Fader" : button().press} to={(press) => setButton(button(), { press })} />
+                  <Show when={button().playback === "Button" && button().press !== "Toggle"}><Choice label="Held press" options={["AtOnce", "FadeTimes"] as const} says={HELD} picked={button().held} to={(held) => setButton(button(), { held })} /></Show>
+                  <Show when={button().playback === "Button"}><Choice label="Start" options={["Now", "Beat", "Bar"] as const} picked={button().start} to={(start) => setButton(button(), { start })} /></Show>
+                </Show>
+                <Steps label="Columns" value={button().columns} onStep={(columns) => void setButton(button(), { columns })} />
+                <Steps label="Rows" value={button().rows} onStep={(rows) => void setButton(button(), { rows })} />
+              </Part>
+            )}
+          </Show>
+          <Show when={stack()}>
+            {(of) => (<>
             <Part name="Cue stack" title="Cue stack">
+              <Show when={others(of().id) > 0}><p class="s-none">{`${cell() ? "Also on" : "On"} ${others(of().id)} ${cell() ? "other " : ""}${others(of().id) === 1 ? "button" : "buttons"}. These settings are for all of them.`}</p></Show>
               <Show when={runsOf(of().id)}><div class="s-level"><Fader across label="Level" most={100} value={levelOf(of().id)} onChange={(percent) => void setLevel(of().id, Math.max(1, percent))} /></div></Show>
-              <Choice of={of()} label="Next cue" options={["Chase", "Cue"] as const} says={TIMING} picked={of().timing} to={(timing) => ({ timing })} />
-              <Show when={of().cues > 1 && of().timing === "Chase"}><Choice of={of()} label="Order" options={["Loop", "OneTime", "PingPong", "Random"] as const} says={ORDER} picked={of().order} to={(order) => ({ order })} /></Show>
-              <Choice of={of()} label="Speed" options={["Half", "Normal", "Double"] as const} picked={of().speed} to={(speed) => ({ speed })} />
-              <Choice of={of()} label="Time unit" options={["Seconds", "Beats"] as const} picked={of().unit} to={(unit) => ({ unit })} />
+              <Choice label="Next cue" options={["Chase", "Cue"] as const} says={TIMING} picked={of().timing} to={(timing) => set(of(), { timing })} />
+              <Show when={of().cues > 1 && of().timing === "Chase"}><Choice label="Order" options={["Loop", "OneTime", "PingPong", "Random"] as const} says={ORDER} picked={of().order} to={(order) => set(of(), { order })} /></Show>
+              <Choice label="Speed" options={["Half", "Normal", "Double"] as const} picked={of().speed} to={(speed) => set(of(), { speed })} />
+              <Choice label="Time unit" options={["Seconds", "Beats"] as const} picked={of().unit} to={(unit) => set(of(), { unit })} />
               <Field kind="text" label="Fade out" value={String(of().fadeOut)} refuse={(text) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number, 0 or higher")} onText={(text) => void set(of(), { fadeOut: Number(text) })} />
             </Part>
             <Part name="Priority" title="With other cue stacks">
-              <Choice of={of()} label="Priority level" options={["Low", "Normal", "High"] as const} picked={of().priority} to={(priority) => ({ priority })} />
-              <Choice of={of()} label="Solo group" options={solos()} picked={of().solo || NO_SOLO} to={(solo) => ({ solo: solo === NO_SOLO ? "" : solo })} />
+              <Choice label="Priority level" options={["Low", "Normal", "High"] as const} picked={of().priority} to={(priority) => set(of(), { priority })} />
+              <Choice label="Solo group" options={solos()} picked={of().solo || NO_SOLO} to={(solo) => set(of(), { solo: solo === NO_SOLO ? "" : solo })} />
             </Part>
-          </div>
-        )}
+            </>)}
+          </Show>
+        </div>
       </Show>
     </View>
   );

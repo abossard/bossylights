@@ -156,9 +156,8 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       const values = new Set([...colours.flat(), ...(colours.length < has ? [0] : [])]);
       return values.size === 1 ? [...values][0] : undefined;
     },
-    /** Sends the commands of 1 gesture. A fixture that does not have the control refuses it. The answer says why only when the engine refused each command. */
-    send: async (commands: readonly Command[]): Promise<string | undefined> => {
-      const step = engine.newStep();
+    /** Sends the commands of the gesture `step`. A fixture that does not have the control refuses it. The answer says why only when the engine refused each command. */
+    send: async (commands: readonly Command[], step: number): Promise<string | undefined> => {
       const whys = (await Promise.all(commands.map((command) => engine.command(command, step)))).map((reply) => commandError(reply));
       return whys.includes(undefined) ? undefined : whys[0];
     },

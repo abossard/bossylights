@@ -89,7 +89,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let fixture = send(&mut sender, patch, &library)?.ok_or("no fixture number")?;
     let target = Target::Fixture { fixture };
     let full = Command::SetIntensity {
-        target,
+        target: target.clone(),
         intensity: u16::MAX,
     };
     send(&mut sender, full, &library)?;
@@ -100,7 +100,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     ];
     for (name, [red, green, blue]) in colours {
         let colour = Command::SetColour {
-            target,
+            target: target.clone(),
             red,
             green,
             blue,
@@ -112,7 +112,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     send(
         &mut sender,
         Command::Unpatch {
-            fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+            fixtures: engine_core::Fixtures::new(&[fixture]),
         },
         &library,
     )?;
@@ -128,9 +128,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
 
 /// Sends `command` as any client does. The fixture number of a patch.
 fn send(sender: &mut Sender, command: Command, library: &[Fixture]) -> Result<Option<u16>, String> {
-    match sender.begin(command, library) {
+    match sender.begin(command.clone(), library) {
         Ok(
             Begun::Queued
+            | Begun::Added(_)
+            | Begun::Copied { .. }
+            | Begun::Kept
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
             | Begun::Layout(_)

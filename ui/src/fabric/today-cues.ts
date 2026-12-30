@@ -102,12 +102,13 @@ export function createCues(engine: Engine, desk: Fabric) {
     replace: async ({ number }: Cue) => { const into = stack(); if (into) say(await engine.command({ RecordAndGo: { stack: into.id, cue: number } })); },
     /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
+      const step = engine.gesture();
       const reply = await engine.updateSources();
       if (typeof reply !== "object" || !("UpdateSources" in reply)) return void say(reply);
       const { sources, active: shown } = reply.UpdateSources;
       const into = shown.find((each) => each.stack === id()) ?? shown.at(-1);
       if (!into) return desk.say("Start a cue stack first: Update stores the values in the cue that shows");
-      if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }))) say(await engine.command({ Release: { target: null, fade: 0 } }));
+      if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) say(await engine.command({ Release: { target: null, fade: 0 } }, step));
     },
     /** A cue with the light and the times of this one, after it. */
     copy: async (cue: Cue) => { const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? []; if (made) open(made.id); },
@@ -179,11 +180,12 @@ export function createProgrammerRows(engine: Engine, desk: Fabric) {
   return {
     rows,
     release: async ({ refs }: HeldRow) => {
+      const step = engine.gesture();
       const [first] = refs;
       const picture = untrack(engine.picture);
       if (!first || !picture) return;
       const target = first.kind === "Group" ? takerOf(first, { picture, nameOf: (group) => desk.get(group)?.name ?? "" }) : { Members: { members: refs.map(({ id }) => memberOf(id)) } };
-      desk.say(commandError(await engine.command({ Release: { target, fade: 0 } })));
+      desk.say(commandError(await engine.command({ Release: { target, fade: 0 } }, step)));
     },
   };
 }
@@ -212,11 +214,12 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     off, naming, setNaming,
     /** The selected fixtures and groups take the palette. */
     apply: async (kind: PaletteKind, palette: string) => {
+      const step = engine.gesture();
       const now = untrack(picture);
       if (!now) return;
       const replies = await Promise.all(desk.targets().map((ref) => {
         const to = { target: takerOf(ref, { picture: now, nameOf: (group) => desk.get(group)?.name ?? "" }), palette, fade: 0 };
-        return engine.command(kind === "Colour" ? { ApplyPalette: to } : { ApplyPositionPalette: to });
+        return engine.command(kind === "Colour" ? { ApplyPalette: to } : { ApplyPositionPalette: to }, step);
       }));
       const whys = replies.map((reply) => commandError(reply));
       if (!whys.includes(undefined)) desk.say(whys[0]);

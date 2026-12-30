@@ -380,7 +380,7 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
 
     // A caller sharing a front can retry Opening after T9. A removal which
     // already got Ok must also be reflected by the very next snapshot.
-    let removed = sender.send(remove);
+    let removed = sender.send(remove.clone());
     engine.latest();
     wakes.wake().unwrap();
     if removed == Err(Unsent::Refused(Refusal::Opening)) {

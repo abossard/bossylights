@@ -1,4 +1,4 @@
-import { send, query } from "../api";
+import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { middleOf, openDesk, showLayout, spotOf, widgetOf } from "../desk";
 import { expect, test } from "../engine";
@@ -101,7 +101,7 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   await page.mouse.move(x, y - 10);
   const steps = async () => (await query(ENGINE)).steps.undo?.name;
   await afterEngine(steps, "the drag is a step").toBe("Intensity");
-  expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
+  expect(await request(ENGINE, { Send: { command: { SetIntensity: { target: UV_WASH, intensity: FULL } }, step: 1 } })).toHaveProperty("Grabbed");
   await expectOutput(uvAt(27), "the value of the other client");
   await page.mouse.move(x, y + 20);
   await page.mouse.up();

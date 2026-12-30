@@ -77,7 +77,7 @@ fn a_command_reaches_the_frame_and_the_state() {
         let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
         desk.step(&sender); // Attach before the commands.
         for command in &commands {
-            assert_eq!(sender.send(*command), Ok(()), "{command:?}");
+            assert_eq!(sender.send(command.clone()), Ok(()), "{command:?}");
         }
         let frame = desk.step(&sender);
         assert_eq!(frame.dmx.level(universe, address), out, "{commands:?} out");
@@ -103,7 +103,7 @@ fn a_command_that_cannot_be_right_is_refused_and_changes_nothing() {
     let before = desk.step(&sender).picture.performance();
     for (command, reason) in cases {
         assert_eq!(
-            sender.send(command),
+            sender.send(command.clone()),
             Err(Unsent::Refused(reason)),
             "{command:?}"
         );

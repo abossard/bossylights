@@ -192,7 +192,7 @@ export function Timeline() {
     return held.part === "end" ? { at: held.to.end, says: `${song.lengthText(held.to.end - held.to.start)}, to ${song.placeText(held.to.end)}` } : { at: held.to.start, says: song.placeText(held.to.start) };
   };
   /** The new cue of the cue stack that he drags. */
-  const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: song.nameOf(now.stack), time: song.timeFor(now.at) }; };
+  const ghost = () => { const now = song.held(); return now?.at === undefined ? undefined : { name: now.name, time: song.timeFor(now.at) }; };
 
   const phaseLeft = () => { const now = song.phaseNow(); return now ? `${song.lengthText(Math.ceil((now.end - song.playhead()) / (song.bars()?.every ?? 1000) - 0.02) * (song.bars()?.every ?? 1000))} left` : ""; };
   const beat = () => { const now = song.grid(); return now && startBeat(now, song.playhead()); };

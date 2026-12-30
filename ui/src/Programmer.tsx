@@ -470,7 +470,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       to,
       follow: () => props.programmer.grid[1]((now) => (now === from ? to : now)),
     });
-  const removeGroup = async (group: string) => setReason(commandError(await props.engine.command({ RemoveGroup: { name: group } }), "cues") ?? "");
+  const removeGroup = async (group: string) => setReason(commandError(await props.engine.command({ RemoveGroup: { name: group } })) ?? "");
   const renamePalette = ({ kind, name }: PaletteOf, to: string) =>
     rename({ RenamePalette: { kind: PALETTE_KINDS[kind], from: name, to } }, {
       of: kind === "colour_palette" ? palettes : positionPalettes,
@@ -479,7 +479,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
       follow: () => setUsing((now) => (typeof now === "object" && now.kind === kind && now.name === name ? { kind, name: to } : now)),
     });
   const removePalette = async ({ kind, name }: PaletteOf) => {
-    const why = commandError(await props.engine.command({ RemovePalette: { kind: PALETTE_KINDS[kind], name } }), "cues");
+    const why = commandError(await props.engine.command({ RemovePalette: { kind: PALETTE_KINDS[kind], name } }));
     setReason(why ?? "");
     if (why === undefined) setUsing("on");
   };

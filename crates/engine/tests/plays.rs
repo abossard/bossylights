@@ -11,9 +11,9 @@ use cue_stacks::{Deed, Pass, PhaseMap, SongMaps};
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
-    Kind, LONG_PRESS, Member, MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
-    PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, SongScope,
-    StackRuns, StackTiming, Target, Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
+    Kind, LONG_PRESS, Member, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel, PlayId, Press,
+    Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns, StackTiming, Target,
+    Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
 use std::time::Duration;
@@ -65,7 +65,7 @@ fn start(stack: u16) -> Command {
 }
 
 fn begun(sender: &mut Sender, command: Command) -> PlayId {
-    let Ok(Begun::Started { play }) = sender.begin(command, &[]) else {
+    let Ok(Begun::Started { play }) = sender.begin(command.clone(), &[]) else {
         panic!("{command:?} starts no play");
     };
     play
@@ -78,7 +78,7 @@ fn once_drained(
     sender: &mut Sender,
     command: Command,
 ) -> Result<Begun, Refusal> {
-    let first = sender.begin(command, &[]);
+    let first = sender.begin(command.clone(), &[]);
     if !matches!(first, Err(Refusal::QueueFull)) {
         return first;
     }
@@ -112,23 +112,23 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     // Under Reveal a stopped play leaves nothing, a grab stays until released (#416).
     let cases: [(_, _, _, _, &[u16]); 5] = [
         (
-            one,
+            one.clone(),
             Gesture::ReleaseHold,
             frame([green, dark, dark]),
             0,
             &[1],
         ),
-        (one, Gesture::StopPlay, frame([green, dark, dark]), 0, &[1]),
+        (one.clone(), Gesture::StopPlay, frame([green, dark, dark]), 0, &[1]),
         (
-            one,
+            one.clone(),
             Gesture::ReleaseProperty(Box::new(one)),
             frame([dark, red, dark]),
             PLAYS,
             &[],
         ),
         (
-            ends,
-            Gesture::ReleaseProperty(Box::new(ends)),
+            ends.clone(),
+            Gesture::ReleaseProperty(Box::new(ends.clone())),
             frame([dark, red, dark]),
             PLAYS,
             &[],
@@ -141,14 +141,12 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         assert!(sender.begin(strip("strip", 3), &[]).is_ok(), "{case}");
         let group = Command::SetGroup {
             name: Text::new("ends").unwrap(),
-            members: MemberList::Fits(
-                Members::new(&[Member::Light { light: 1 }, Member::Light { light: 3 }]).unwrap(),
-            ),
+            members: Members::new(&[Member::Light { light: 1 }, Member::Light { light: 3 }]),
         };
         sender.send(group).unwrap();
         let middle = Target::Light { light: 2 };
         let mut plays: Vec<PlayId> = (0..PLAYS)
-            .map(|_| red_cue(&mut sender, middle, Some(u16::MAX)))
+            .map(|_| red_cue(&mut sender, middle.clone(), Some(u16::MAX)))
             .collect();
         // Record takes each value of the programmer into its cue: the full intensity comes
         // after the cues.
@@ -158,7 +156,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         };
         sender.send(full).unwrap();
         let grab = Command::SetColour {
-            target: grabbed,
+            target: grabbed.clone(),
             red: 0,
             green: u16::MAX,
             blue: 0,
@@ -175,7 +173,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         let restart = start(1);
         let refused = loop {
             assert!(sender.sent() < 10_000, "{case}: the returns never filled"); // guard
-            match once_drained(&mut desk, &mut sender, restart) {
+            match once_drained(&mut desk, &mut sender, restart.clone()) {
                 Ok(Begun::Started { play }) => plays[0] = play,
                 Ok(_) => panic!("{case}: the restart starts no play"),
                 Err(refusal) => break refusal,
@@ -200,7 +198,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         };
         for command in commands {
             assert!(
-                once_drained(&mut desk, &mut sender, command).is_ok(),
+                once_drained(&mut desk, &mut sender, command.clone()).is_ok(),
                 "{case}: {command:?}"
             );
         }
@@ -259,7 +257,7 @@ fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
     sender
         .send(Command::SetGroup {
             name,
-            members: MemberList::Fits(Members::new(&members).unwrap()),
+            members: Members::new(&members),
         })
         .unwrap();
     mock::full_stack(&mut sender, &wakes, 1, 1);
@@ -268,25 +266,11 @@ fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
     (engine, sender, wakes)
 }
 
-/// A cue stack plays alone at the room of the cue stacks (`WorkLimit`);
-/// a stop under `Stay` samples it at the stop. The reserve of the programmer, a palette
-/// store and Record comes out of the work limit (WORK-RESERVE), so a cue stack over the full
-/// panel does not start.
+/// Cue stacks on each pixel of the panel play beside each other and take a new cue while they play.
+/// A stop under `Stay` samples the cue stack at the stop.
 #[test]
-fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
-    let edge = mock::room_of_one_stack(PANEL, |pixels| {
-        let (_engine, mut sender, wakes) = wall(pixels);
-        let started = match sender.send(start(1)) {
-            Ok(()) => true,
-            Err(refused) => {
-                assert_eq!(refused, Unsent::Refused(Refusal::WorkLimit), "{pixels}");
-                false
-            }
-        };
-        wakes.run();
-        started
-    });
-    let (mut engine, mut sender, wakes) = wall(edge);
+fn cue_stacks_on_each_pixel_of_the_panel_play_beside_each_other() {
+    let (mut engine, mut sender, wakes) = wall(PANEL);
     let name = Text::new("wall").unwrap();
     // One more cue in cue stack 1, with the red that the programmer holds on the wall.
     let grown = Command::RecordCue { stack: 1 };
@@ -304,7 +288,7 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
     };
     sender.send(hold).unwrap();
     // The red of the last pixel of cue stack 1.
-    let last = 3 * (edge - 1);
+    let last = 3 * (PANEL - 1);
     let applying_frame = |engine: &mut Engine| {
         engine.latest();
         wakes.wake_at(clock).unwrap();
@@ -319,23 +303,23 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
     };
     let before = applying_frame(&mut engine);
     assert_eq!(before, (vec![play], 255));
-    let saved = sender.show().all();
-    let tail = sender.sent();
-    for command in [start(2), grown] {
-        assert_eq!(
-            sender.send(command),
-            Err(Unsent::Refused(Refusal::WorkLimit)),
-            "{command:?}"
-        );
-        assert_eq!(sender.sent(), tail, "{command:?}");
-        assert_eq!(sender.show().all(), saved, "{command:?}");
-        assert_eq!(applying_frame(&mut engine), before, "{command:?}");
-    }
+    let beside = begun(&mut sender, start(2));
+    sender.send(grown).unwrap();
+    assert_eq!(
+        sender
+            .show()
+            .all()
+            .iter()
+            .filter(|cue| cue.stack == 1)
+            .count(),
+        2
+    );
+    assert_eq!(applying_frame(&mut engine), (vec![play, beside], 255));
+    sender.send(Command::ReleaseHold { play: beside }).unwrap();
     let target = Target::Group { group: name };
     sender.send(Command::ReleaseColour { target }).unwrap();
     assert_eq!(applying_frame(&mut engine), before);
     sender.send(Command::ReleaseHold { play }).unwrap();
-    // release frees the loop's frame reservation
     let next = begun(&mut sender, start(2));
     assert_eq!(applying_frame(&mut engine), (vec![next], 0));
 
@@ -348,116 +332,14 @@ fn a_cue_stack_can_start_alone_at_the_room_of_the_cue_stacks() {
         target: Target::Light { light: 1 },
         intensity: u16::MAX,
     };
-    sender.send(intensity).unwrap();
+    sender.send(intensity.clone()).unwrap();
     assert_eq!(applying_frame(&mut engine).0, [play]);
     sender.send(Command::StopPlay { play }).unwrap();
-    // Moving a sample from the live cue stack into the stop event preserves
-    // the headroom to write the same light property again.
     assert_eq!(sender.send(intensity), Ok(()));
     sender.send(Command::ReleaseHold { play }).unwrap();
-    assert_eq!(
-        sender.send(start(1)),
-        Err(Unsent::Refused(Refusal::WorkLimit))
-    );
     assert_eq!(applying_frame(&mut engine), (vec![], 0));
     sender.send(start(1)).unwrap();
     assert_eq!(applying_frame(&mut engine).0.len(), 1);
-    wakes.run();
-}
-
-/// A removal of a cue stack that the engine refuses changes nothing (SONG-SHOW): a cue
-/// stack that runs keeps its light. A song that the engine refuses to open changes nothing
-/// too. The cue stack is also the hit of This song. Without it the hit of the show file
-/// comes back in the show of the open song, and this hit is over the room of the cue
-/// stacks.
-#[test]
-fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
-    let (mut engine, mut sender, wakes) = wall(1);
-    let clock = wakes.wake().unwrap();
-    let frame = |engine: &mut Engine| {
-        engine.latest();
-        wakes.wake_at(clock).unwrap();
-        let snapshot = engine.latest();
-        let plays: Vec<_> = snapshot.active_plays().map(|row| row.play).collect();
-        (plays, snapshot.sent(25, 1))
-    };
-    let phase = |label, start, end| {
-        (
-            label,
-            Duration::from_millis(start)..Duration::from_millis(end),
-        )
-    };
-    let open = PhaseMap {
-        phases: vec![
-            phase(PhaseLabel::Intro, 0, 500),
-            phase(PhaseLabel::Drop, 500, 1000),
-        ],
-        bars: [0, 500, 1000].map(Duration::from_millis).into(),
-        beat: Duration::from_millis(500),
-        saved: Vec::new(),
-    };
-    let maps = |map| SongMaps(vec![(SelectedGrid::Analysis, map)]);
-    sender.open_song([7; 32], maps(open.clone())).unwrap();
-    let label = PhaseLabel::Drop;
-    let hit = |cell, stack| Command::PutPhaseStack {
-        cell,
-        stack,
-        alone: false,
-    };
-    let of = SongScope::Each { label };
-    let small = 3;
-    let play = red_cue(&mut sender, Target::Fixture { fixture: 2 }, Some(u16::MAX));
-    let own = hit(PhaseCell::Song { of, hit: true }, small);
-    sender.send(own).unwrap();
-    // Each cue stack of the hit of the show file is on each light of the wall.
-    let name = Text::new("wall").unwrap();
-    for stack in small + 1..small + 9 {
-        let wide = red_cue(&mut sender, Target::Group { group: name }, Some(u16::MAX));
-        sender.send(Command::ReleaseHold { play: wide }).unwrap();
-        let show = hit(PhaseCell::Show { label, hit: true }, stack);
-        sender.send(show).unwrap();
-        frame(&mut engine);
-    }
-    sender.play_song().unwrap();
-    let before = frame(&mut engine);
-    assert_eq!((before.0.len(), before.1), (2, 255), "the song and the cue");
-    assert!(before.0.contains(&play));
-    // Only the server knows the Playhead: without it no bar gets the label.
-    assert!(sender.send(Command::LabelPlayhead { label }).is_err());
-
-    let (saved, tail) = (sender.show().all(), sender.sent());
-    assert_eq!(
-        sender.send(Command::RemoveStack { stack: small }),
-        Err(Unsent::Refused(Refusal::WorkLimit))
-    );
-    assert_eq!(frame(&mut engine), before);
-    assert_eq!(sender.show().all(), saved);
-    assert_eq!(sender.sent(), tail);
-
-    // While PERFORM is on, a song that opens starts its show (SONG-FOLLOW). This song has no hit
-    // of its own, so its show is over the room too: the first song stays open and keeps its light.
-    sender.perform_song(true).unwrap();
-    let (phases, tail) = (sender.phases().cloned(), sender.sent());
-    let next = maps(PhaseMap {
-        beat: Duration::from_millis(400),
-        ..open
-    });
-    assert_eq!(
-        sender.open_song([8; 32], next.clone()),
-        Err(Refusal::WorkLimit)
-    );
-    assert_eq!(frame(&mut engine), before);
-    assert_eq!((sender.phases().cloned(), sender.sent()), (phases, tail));
-    // With fewer cue stacks its show fits, and only just. Another song with the same show then
-    // opens in its place: the show that ends gives its room.
-    let fits = (small + 1..small + 9).any(|stack| {
-        sender.send(Command::RemoveStack { stack }).unwrap();
-        frame(&mut engine);
-        sender.open_song([8; 32], next.clone()).is_ok()
-    });
-    assert!(fits, "the show of the song fits with fewer cue stacks");
-    frame(&mut engine);
-    sender.open_song([9; 32], next).unwrap();
     wakes.run();
 }
 
@@ -626,7 +508,7 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
         assert_eq!(reds(held), [255, 255], "{case}: held");
         let filler = Command::SetMaster { level: 255 };
         loop {
-            match sender.send(filler) {
+            match sender.send(filler.clone()) {
                 Ok(()) => {}
                 Err(Unsent::Refused(Refusal::QueueFull)) => break,
                 Err(other) => panic!("{case}: {other:?}"),
@@ -707,12 +589,12 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
     };
     let half = control(0x8000);
     let [full, amber] = [Value::Intensity(u16::MAX), control(u16::MAX)].map(|value| Deed::Value {
-        target: flat,
+        target: flat.clone(),
         value,
     });
     let in_channels = Command::SetChannels {
-        target: flat,
-        channels: ChannelRuns::new(&[(5, 5)]).unwrap(),
+        target: flat.clone(),
+        channels: ChannelRuns::new(&[(5, 5)]),
         value: 10,
     };
     let cue_timing = Command::SetTiming {
@@ -740,7 +622,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| Command::StopStack { stack: 1 },
             1,
             [255, 0, 0, 0],
@@ -749,7 +631,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 102",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| fader(102),
             1,
             [255, 0, 0, 0],
@@ -758,7 +640,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 0",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| fader(0),
             1,
             [255, 0, 0, 0],
@@ -768,7 +650,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a press on Toggle",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| Command::PressButton { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -777,7 +659,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the Grand Master",
             &[],
-            &[on, master],
+            &[on.clone(), master],
             &|_| Command::SetMaster { level: 51 },
             2,
             [204, 0, 0, 0],
@@ -786,8 +668,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a group master",
             &[],
-            &[on, group],
-            &|_| to_51,
+            &[on.clone(), group],
+            &|_| to_51.clone(),
             2,
             [204, 0, 0, 0],
             [51, 0, 0, 0],
@@ -796,7 +678,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Release of 1 value",
             &[],
             &[blue(2)],
-            &|_| release,
+            &|_| release.clone(),
             3,
             [0, 0, 255, 0],
             [0; 4],
@@ -805,7 +687,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Release of 2 values",
             &[],
             &[blue(1), blue(2)],
-            &|_| release,
+            &|_| release.clone(),
             4,
             [0, 255, 255, 0],
             [0; 4],
@@ -813,7 +695,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Start",
             &[],
-            &[on, at_102],
+            &[on.clone(), at_102],
             &|_| start(1),
             2,
             [102, 0, 0, 0],
@@ -823,7 +705,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Release of 40 values",
             &[],
             &each,
-            &|_| release,
+            &|_| release.clone(),
             42,
             [0, 255, 255, 0],
             [0; 4],
@@ -832,7 +714,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             "Release of an amber and its intensity",
             &[],
             &[full, amber],
-            &|_| release,
+            &|_| release.clone(),
             4,
             [0, 0, 0, 255],
             [0; 4],
@@ -841,9 +723,9 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader Amber over a value of Channels",
             &[in_channels],
-            &[on],
+            &[on.clone()],
             &|_| Command::SetProperty {
-                target: flat,
+                target: flat.clone(),
                 value: half,
             },
             2,
@@ -854,7 +736,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Release all",
             &[],
-            &[on, blue(2)],
+            &[on.clone(), blue(2)],
             &|_| Command::ReleaseAll,
             1,
             [255, 0, 255, 0],
@@ -863,7 +745,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop of a cue stack that is off",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| Command::StopStack { stack: 2 },
             0,
             [255, 0, 0, 0],
@@ -872,7 +754,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the Grand Master that the hand has",
             &[],
-            &[on],
+            &[on.clone()],
             &|_| Command::SetMaster { level: 51 },
             1,
             [255, 0, 0, 0],
@@ -882,7 +764,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop, on in both",
             &[start(1)],
-            &[on],
+            &[on.clone()],
             &|_| Command::StopStack { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -891,7 +773,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 0, on in both",
             &[start(1)],
-            &[on],
+            &[on.clone()],
             &|_| fader(0),
             2,
             [255, 0, 0, 0],
@@ -900,7 +782,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a press on Toggle, on in both",
             &[start(1)],
-            &[on],
+            &[on.clone()],
             &|_| Command::PressButton { stack: 1 },
             3,
             [255, 0, 0, 0],
@@ -909,7 +791,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the end of the play, on in both",
             &[start(1)],
-            &[on],
+            &[on.clone()],
             &|play| Command::ReleaseHold {
                 play: play.unwrap(),
             },
@@ -919,8 +801,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         ),
         (
             "Go, on in both",
-            &[cue_timing, start(1)],
-            &[on],
+            &[cue_timing.clone(), start(1)],
+            &[on.clone()],
             &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -928,8 +810,8 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         ),
         (
             "Back, on in both",
-            &[cue_timing, start(1), Command::Go { stack: 1 }],
-            &[on],
+            &[cue_timing.clone(), start(1), Command::Go { stack: 1 }],
+            &[on.clone()],
             &|play| Command::Back {
                 play: play.unwrap(),
             },
@@ -940,7 +822,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Go of a cue stack that only the take has on",
             &[cue_timing],
-            &[on],
+            &[on.clone()],
             &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -950,7 +832,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Start in a solo group",
             &solo,
-            &[on],
+            &[on.clone()],
             &|_| start(2),
             2,
             [255, 0, 0, 0],
@@ -959,7 +841,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader of a cue stack in a solo group",
             &solo,
-            &[on],
+            &[on.clone()],
             &|_| Command::SetFader {
                 stack: 2,
                 level: 102,
@@ -998,8 +880,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             let (mut engine, mut sender, wakes) =
                 Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
             wakes.hold().unwrap();
-            let member =
-                |light| MemberList::Fits(Members::new(&[Member::Light { light }]).unwrap());
+            let member = |light| Members::new(&[Member::Light { light }]);
             let edits = [
                 strip("take", 40),
                 Command::SetGroup {
@@ -1024,10 +905,10 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                     .send(Command::SetButtonPress { stack, press })
                     .unwrap();
             }
-            sender.begin(flat_pro, &library).unwrap();
+            sender.begin(flat_pro.clone(), &library).unwrap();
             let mut play = None;
             for command in before_play {
-                let begun = sender.begin(*command, &[]).unwrap();
+                let begun = sender.begin(command.clone(), &[]).unwrap();
                 if let Begun::Started { play: started } = begun {
                     play = Some(started);
                 }
@@ -1052,7 +933,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             sender.open_song(SONG, maps).unwrap();
             let mut pass = Pass::starting(Duration::ZERO, []);
             for deed in take {
-                pass.press(Duration::ZERO, *deed, |_| Text::new("stack").unwrap());
+                pass.press(Duration::ZERO, deed.clone(), |_| Text::new("stack").unwrap());
             }
             pass.end(20 * beat);
             let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
@@ -1083,7 +964,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                     Err(Unsent::Refused(Refusal::QueueFull)) => true,
                     Err(other) => panic!("{case}: {other:?}"),
                 };
-                let filled = (0..).take_while(|_| !refused(sender.send(filler))).count();
+                let filled = (0..).take_while(|_| !refused(sender.send(filler.clone()))).count();
                 sender.take_done();
                 filled
             };
@@ -1091,11 +972,11 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             lights(&wakes);
             let free = needs - usize::from(short);
             for _ in free..places {
-                sender.send(filler).unwrap();
+                sender.send(filler.clone()).unwrap();
             }
             sender.take_done();
             let hand = sender.hand();
-            let pressed = sender.begin_as(hand, command, &[]).map(drop);
+            let pressed = sender.begin_as(hand, command.clone(), &[]).map(drop);
             if short {
                 let refused = Err(Refusal::QueueFull);
                 assert_eq!(pressed, refused, "{case}, {free} free places");
@@ -1110,7 +991,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                     "{case}: the places after a refused press"
                 );
                 assert_eq!(lights(&wakes), before, "{case}: after a refused press");
-                let again = sender.begin_as(hand, command, &[]).map(drop);
+                let again = sender.begin_as(hand, command.clone(), &[]).map(drop);
                 assert_eq!(again, Ok(()), "{case}: the same press after a frame");
             } else {
                 assert_eq!(pressed, Ok(()), "{case}, {free} free places");
@@ -1254,7 +1135,7 @@ fn release_takes_all_values_of_the_take_or_none() {
         let mut released = Ok(());
         for (part, target) in (1..).zip(parts) {
             released = sender.send(Command::Release {
-                target: *target,
+                target: target.clone(),
                 fade: Real::default(),
             });
             // the desk has room for the values of all heads up to the limit of its reports, and 1
@@ -1569,9 +1450,10 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
             chunk.send(At::Chunk).unwrap();
             wait.send(()).unwrap();
         });
+        let sends = press.clone();
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                let begun = sender.begin(press, &[]).map(drop);
+                let begun = sender.begin(sends, &[]).map(drop);
                 at.send(At::End).unwrap();
                 begun.unwrap();
             });
@@ -1706,7 +1588,7 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
     for (light, [red, green, blue]) in [(1, [u16::MAX, 0, 0]), (2, [0, u16::MAX, 0])] {
         let target = Target::Light { light };
         let colour = Command::SetColour {
-            target,
+            target: target.clone(),
             red,
             green,
             blue,
@@ -1736,7 +1618,7 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
     };
     let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
     sender.open_song(song, maps).unwrap();
-    let stacks = StackRuns::new(&[(1, 1)]).unwrap();
+    let stacks = StackRuns::new(&[(1, 1)]);
     let edits = [
         SongCueEdit::Add {
             stacks,
@@ -1823,7 +1705,7 @@ fn the_front_says_what_each_accepted_press_did() {
     let heads = Text::new("Heads").unwrap();
     let group = Target::Group { group: heads };
     let palette = Text::new("Red").unwrap();
-    let on_light = |light: Option<u16>| light.map_or(group, |light| Target::Light { light });
+    let on_light = |light: Option<u16>| light.map_or(group.clone(), |light| Target::Light { light });
     let value = |light, level| {
         let (target, value) = (on_light(light), Value::Intensity(level));
         Some(Deed::Value { target, value })
@@ -2054,7 +1936,7 @@ fn the_front_says_what_each_accepted_press_did() {
                     Some(Deed::Palette {
                         kind: PaletteKind::Colour,
                         palette,
-                        target: group,
+                        target: group.clone(),
                         fade: Duration::from_secs(1),
                     }),
                 ),
@@ -2062,7 +1944,7 @@ fn the_front_says_what_each_accepted_press_did() {
                 (200, value(None, 200)),
                 (300, value(Some(2), 50)),
                 (400, value(Some(2), 60)),
-                (500, release(Some(group), Some(Property::Intensity))),
+                (500, release(Some(group.clone()), Some(Property::Intensity))),
                 (800, release(None, None)),
             ],
         ),
@@ -2120,7 +2002,7 @@ fn the_front_says_what_each_accepted_press_did() {
         }
         // Cue stack 3 has 2 cues, cue timing and a Fade out.
         let light = Target::Light { light: 1 };
-        red_cue(&mut sender, light, Some(u16::MAX));
+        red_cue(&mut sender, light.clone(), Some(u16::MAX));
         let red = Command::SetColour {
             target: light,
             red: u16::MAX,
@@ -2141,7 +2023,7 @@ fn the_front_says_what_each_accepted_press_did() {
             },
             Command::SetGroup {
                 name: heads,
-                members: MemberList::Fits(Members::new(&strip).unwrap()),
+                members: Members::new(&strip),
             },
             Command::AddGroupMaster { group: heads },
             Command::SetColourPalette {
@@ -2221,7 +2103,7 @@ fn the_front_says_what_each_accepted_press_did() {
                     continue;
                 }
                 Palette(palette) => Command::ApplyPalette {
-                    target: group,
+                    target: group.clone(),
                     palette,
                     fade: Real::of(u16::MAX, 1).unwrap(),
                 },
@@ -2229,7 +2111,7 @@ fn the_front_says_what_each_accepted_press_did() {
                     target: on_light(light),
                     intensity,
                 },
-                ReleaseIntensity => Command::ReleaseIntensity { target: group },
+                ReleaseIntensity => Command::ReleaseIntensity { target: group.clone() },
                 Release => Command::Release {
                     target: None,
                     fade: Real::default(),
@@ -2238,7 +2120,7 @@ fn the_front_says_what_each_accepted_press_did() {
                 RecordCue => Command::RecordCue { stack: 3 },
                 Hold(level) => {
                     let gone = Target::Fixture { fixture: 9 };
-                    let values = [gone, group].map(|target| (target, Value::Intensity(level)));
+                    let values = [gone, group.clone()].map(|target| (target, Value::Intensity(level)));
                     sender.hold(&values).unwrap();
                     continue;
                 }

@@ -259,7 +259,7 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 /// What a press did, as the desk accepted it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deed {
     /// The cue stack started. Its Fade in ends `full` after the press, or at its own end. From
     /// `holds` after the press the release of the button stops the cue stack: `None` when it does
@@ -343,11 +343,11 @@ impl Deed {
     /// because Execute has it from then on. `runs` says that Execute has it already, and `group` gives
     /// the solo group of a cue stack.
     pub fn takes(
-        self,
+        &self,
         (of, runs): (u16, bool),
         group: impl Fn(u16) -> Option<Text>,
     ) -> Option<Option<u8>> {
-        match self {
+        match *self {
             Self::On { stack, .. } if stack != of => {
                 // a start stops the others of its solo group
                 let same = group(of).is_some() && group(of) == group(stack);
@@ -376,8 +376,8 @@ impl Deed {
     }
 
     /// The master, or Blackout, that it changes, and its level: Blackout is on at 0.
-    pub const fn master(self) -> Option<(Thing, u8)> {
-        match self {
+    pub fn master(&self) -> Option<(Thing, u8)> {
+        match *self {
             Self::Master { level } => Some((Thing::GrandMaster, level)),
             Self::GroupMaster { group, level } => Some((Thing::GroupMaster(group), level)),
             Self::Blackout { on } => Some((Thing::Blackout, if on { 0 } else { u8::MAX })),
@@ -472,7 +472,7 @@ impl Pass {
     /// The pass with what a press did at `at`. `name` gives the name of a cue stack.
     pub fn press(&mut self, at: Duration, deed: Deed, name: impl Fn(u16) -> Text) {
         let (start, masters) = &mut self.masters;
-        let of = |deed: &Deed| deed.master().map(|(thing, _)| thing);
+        let of = |deed: &Deed| deed.clone().master().map(|(thing, _)| thing);
         if let Some(thing) = of(&deed)
             && let Some(was) =
                 (masters.iter()).position(|was| of(was).is_some_and(|was| was == thing))

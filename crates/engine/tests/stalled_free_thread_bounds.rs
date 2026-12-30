@@ -8,7 +8,6 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
-use cue_stacks::PLAN_BYTES;
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::{
@@ -85,7 +84,6 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         // that the setup took. A wake after each 32 swaps empties the command queue, so the
         // refusal comes from the return entries.
         let returns = engine::QUEUE + engine_core::MAX_OUTPUTS;
-        assert!(sender.show().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
         let mut swaps: u16 = 0;
         loop {
             match sender.send(palette(swaps + 1)) {
@@ -110,7 +108,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
             at_once: false,
             level: u8::MAX,
         };
-        for refused in [palette(u16::MAX), restart] {
+        for refused in [palette(u16::MAX), restart.clone()] {
             assert_eq!(
                 sender.send(refused),
                 Err(Unsent::Refused(Refusal::QueueFull))
@@ -120,7 +118,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         }
 
         let release = release(play);
-        sender.send(release).unwrap();
+        sender.send(release.clone()).unwrap();
         engine.latest();
         wakes.wake_at(at).unwrap();
         let idle = engine.latest();
@@ -128,12 +126,12 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         assert_eq!(shown(idle), 0);
         // The released plan still occupies its return entry until the free thread runs.
         assert_eq!(
-            sender.send(restart),
+            sender.send(restart.clone()),
             Err(Unsent::Refused(Refusal::QueueFull)),
             "after {release:?}"
         );
         engine.stall_reclamation(false);
-        mock::wait_until(|| match sender.send(restart) {
+        mock::wait_until(|| match sender.send(restart.clone()) {
             Ok(()) => true,
             Err(Unsent::Refused(Refusal::QueueFull)) => false,
             Err(other) => panic!("restart: {other:?}"),

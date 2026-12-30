@@ -207,8 +207,8 @@ pub enum Request {
     /// Change the state. Answered at once, before the frame that carries it.
     /// A view names its show so a late edit cannot affect another show. The edits that a
     /// connection sends one after the other with one number in `step` are one change for `Undo`:
-    /// the stores of one Confirm, one take or one drag. A value of the programmer with no number is
-    /// no step.
+    /// the stores of one Confirm, one take or one drag. Values of the programmer with no number are 1
+    /// step while they change the same property of the same lights.
     Send {
         command: Command,
         #[cfg_attr(feature = "ts", ts(optional))]

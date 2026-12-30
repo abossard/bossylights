@@ -86,7 +86,7 @@ fn a_fresh_picture_carries_every_command_sent_before() {
     for (commands, held, on) in cases {
         let (mut engine, mut sender) = Engine::start(Universes::ONE).unwrap();
         for command in &commands {
-            assert_eq!(sender.send(*command), Ok(()), "{commands:?}");
+            assert_eq!(sender.send(command.clone()), Ok(()), "{commands:?}");
         }
         let picture = engine.fresh().unwrap();
         assert_eq!(picture.universes()[0].0[0], held, "{commands:?}");

@@ -232,7 +232,7 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                 };
                 for command in [
                     Command::SetColour {
-                        target,
+                        target: target.clone(),
                         red: u16::MAX,
                         green: u16::MAX,
                         blue: u16::MAX,

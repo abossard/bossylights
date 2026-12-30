@@ -635,12 +635,12 @@ pub async fn on_one_base<const N: usize>(
 }
 
 /// The most bytes of one message or frame on `/api` (#550).
-pub const MOST_MESSAGE: usize = 1_048_576;
+pub const MOST_MESSAGE: usize = 64 * 1024 * 1024;
 
 /// The close of a connection that sent a message or a frame above [`MOST_MESSAGE`]: code
 /// 1009, "Message Too Big" (RFC 6455 section 7.4.1), and the reason.
 pub fn closed_for_size() -> (u16, String) {
-    (1009, "a message above 1048576 bytes".to_owned())
+    (1009, "a message above 67108864 bytes".to_owned())
 }
 
 /// The JSON of `value`, padded with spaces to `size` bytes.

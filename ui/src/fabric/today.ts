@@ -250,7 +250,7 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
-    const replies = await Promise.all(ACTS[act](percent).map((command) => engine.command(command)));
+    const replies = await Promise.all(ACTS[act](percent).map((command) => engine.command(command, engine.gesture())));
     if (replies.includes("Kept")) return LATER;
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);
   };

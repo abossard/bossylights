@@ -17,6 +17,7 @@ engine-core = { path = "../engine-core" }
 
 [dev-dependencies]
 rtrb = "0.4.1"
+serde_json = "1.0.154"
 serialport = { version = "4.10.1", default-features = false }
 nix = { version = "0.26.4", default-features = false, features = ["fs", "net"] }
 fixture-library = { path = "../fixture-library" }

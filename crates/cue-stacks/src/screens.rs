@@ -20,7 +20,7 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// What it counts of [`Screens::MOST`]: also a screen with no text takes some room.
+    /// What it keeps in memory: also a screen with no text takes some room.
     fn bytes(&self) -> usize {
         self.name.len() + self.data.len() + 64
     }
@@ -35,10 +35,7 @@ pub struct Screens {
 }
 
 impl Screens {
-    /// The most bytes of all screens together after a Put that makes them larger.
-    pub const MOST: usize = 128 * 1024;
-
-    /// The screens of a show file, also above the limit. `None` when 2 of them have one id.
+    /// The screens of a show file. `None` when 2 of them have one id.
     pub fn restored(rows: Vec<Screen>) -> Option<Self> {
         let count = rows.len();
         let list: BTreeMap<_, _> = (rows.into_iter())
@@ -68,9 +65,6 @@ impl Screens {
         name: &str,
         data: &str,
     ) -> Result<(u32, Option<Self>), Refusal> {
-        let full = Refusal::ScreensFull {
-            most: Self::MOST as u32,
-        };
         let id = if let Some(id) = id {
             let now = self.list.get(&id).ok_or(Refusal::NoSuchScreen)?;
             if now.name == name && now.data == data {
@@ -78,7 +72,7 @@ impl Screens {
             }
             id
         } else {
-            self.last.checked_add(1).ok_or(full)?
+            self.last.checked_add(1).ok_or(Refusal::NoSuchScreen)?
         };
         let screen = Screen {
             id,
@@ -88,10 +82,6 @@ impl Screens {
         let mut next = self.clone();
         next.last = next.last.max(id);
         next.list.insert(id, Arc::new(screen));
-        let bytes = next.bytes();
-        if bytes > Self::MOST && bytes > self.bytes() {
-            return Err(full);
-        }
         Ok((id, Some(next)))
     }
 

@@ -168,7 +168,7 @@ async fn give(api: &Api, sides: SideSongs) -> Result<(), Refusal> {
         sides.map(|side| side.map(|song| (song, facts.maps_of(&song))))
     };
     let before = turn.publisher.sender.sent();
-    let given = api.publish(&mut turn.publisher, &mut None, |sender| {
+    let given = api.publish(&mut turn.publisher, |sender| {
         sender.deck_songs(songs)
     });
     if turn.publisher.sender.sent() != before

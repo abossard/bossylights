@@ -323,12 +323,12 @@ fn the_patch_gives_each_light_its_fields() {
     let cases: [(Patch, [&str; 3], &str); 6] = [
         (by(vec![par(1, 37)]), ["37 38 39", "-", "-"], ""),
         (
-            by(vec![par(1, 37), mac]),
+            by(vec![par(1, 37), mac.clone()]),
             ["37 38 39", mac_fields, "-"],
             "102",
         ),
         (
-            by(vec![par(1, 37), mac, moved]),
+            by(vec![par(1, 37), mac.clone(), moved]),
             ["2.1 2.2 2.3", mac_fields, "-"],
             "102",
         ),

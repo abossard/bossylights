@@ -106,8 +106,22 @@ pub fn start<T: Send + 'static>(
     handle
 }
 
-/// Only the opening of a show uses scoped threads, and no run opens a show: one after the other.
+/// Only the opening of a show and the search for devices use scoped threads, and no run has one of
+/// them: one after the other.
 pub struct Scope;
+pub struct Scoped<T>(T);
+
+impl Scope {
+    pub fn spawn<T>(&self, run: impl FnOnce() -> T) -> Scoped<T> {
+        Scoped(run())
+    }
+}
+
+impl<T> Scoped<T> {
+    pub fn join(self) -> real::thread::Result<T> {
+        Ok(self.0)
+    }
+}
 
 pub fn scope<T>(run: impl FnOnce(&Scope) -> T) -> T {
     run(&Scope)
@@ -130,8 +144,8 @@ impl Builder {
         self
     }
 
-    pub fn spawn_scoped<T>(self, _: &Scope, run: impl FnOnce() -> T) -> io::Result<T> {
-        Ok(run())
+    pub fn spawn_scoped<T>(self, scope: &Scope, run: impl FnOnce() -> T) -> io::Result<Scoped<T>> {
+        Ok(scope.spawn(run))
     }
 
     pub fn spawn<T: Send + 'static>(

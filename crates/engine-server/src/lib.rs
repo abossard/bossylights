@@ -3582,7 +3582,7 @@ async fn begin(
         };
         boxed(|| edit(api, edits, &shelf, hand, show_id, arrived)).await
     } else {
-        let pressed = boxed(|| press(api, (command, step.into()), hand, show_id, arrived)).await;
+        let pressed = boxed(|| press(api, (command, step), hand, show_id, arrived)).await;
         pressed.map_or(Edited::Stopped, |pressed| {
             Edited::from_result(pressed.map(|(begun, _)| begun))
         })
@@ -3631,39 +3631,12 @@ fn after_outputs(
     })
 }
 
-/// How a client numbers the changes that belong together, for Undo.
-#[derive(Clone, Copy, Debug)]
-enum Gesture {
-    /// It gives no number, so a value of the Programmer is no step: a drag would fill the list.
-    None,
-    Step(u32),
-    /// A fader or a knob of a controller, which has no end: it is 1 step while it moves the same values.
-    Control,
-}
-
-impl From<Option<u32>> for Gesture {
-    fn from(step: Option<u32>) -> Self {
-        step.map_or(Self::None, Self::Step)
-    }
-}
-
-impl Gesture {
-    /// Does `press` of `hand`, and keeps what it changes in the Programmer for Undo.
-    fn values<T>(self, sender: &mut Sender, hand: Hand, press: impl FnOnce(&mut Sender) -> T) -> T {
-        match self {
-            Self::None => press(sender),
-            Self::Step(step) => sender.values_by(hand, Some(step), press),
-            Self::Control => sender.values_by(hand, None, press),
-        }
-    }
-}
-
 /// Admits `command`, which is no edit, as [`send`] does. Gives with it the number of the last
 /// command that it queued ([`Sender::sent`]), `None` when it queued none. `None` in place of both
 /// when the engine stops first.
 async fn press(
     api: &Api,
-    (command, gesture): (Command, Gesture),
+    (command, step): (Command, Option<u32>),
     hand: Hand,
     show_id: u32,
     arrived: Arrived,
@@ -3686,7 +3659,7 @@ async fn press(
     api.pressing(arrived, (!desk).then_some(show_id), |sender| {
         let before = sender.sent();
         let begun = if values {
-            gesture.values(sender, hand, |sender| {
+            sender.values_by(hand, step, |sender| {
                 sender.begin_as(hand, command, shelf.fixtures())
             })
         } else {
@@ -3715,7 +3688,7 @@ async fn program(
         let change = |programmer: &Programmer, sender: &Sender| {
             programmer.act(act, &Now { sender, picture })
         };
-        return match hold(api, change, (hand, step.into()), show_id, arrived).await {
+        return match hold(api, change, (hand, step), show_id, arrived).await {
             Some(taken) => {
                 taken?;
                 api.program(|programmer, _| programmer.changed(Vec::new()));
@@ -3769,7 +3742,7 @@ struct Taken {
 async fn hold(
     api: &Api,
     change: impl FnOnce(&Programmer, &Sender) -> Result<Change, Refusal>,
-    (hand, gesture): (Hand, Gesture),
+    (hand, step): (Hand, Option<u32>),
     show_id: u32,
     arrived: Arrived,
 ) -> Option<Result<Taken, Refusal>> {
@@ -3778,7 +3751,7 @@ async fn hold(
         let before = sender.sent();
         let programmer = Arc::clone(api.place.borrow().programmer());
         let change = change(&programmer, sender)?;
-        gesture.values(sender, hand, |sender| match &change {
+        sender.values_by(hand, step, |sender| match &change {
             Change::Values(values) => sender.hold(values),
             Change::Moved(part, values) => sender.hold_moved(values, Some(*part)),
             Change::Commands(commands) => commands.iter().try_for_each(|command| {

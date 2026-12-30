@@ -218,7 +218,7 @@ impl Front {
             value: 0,
         };
         for _ in 0..=QUEUE {
-            if self.sender.send(press) == Err(Unsent::Refused(Refusal::QueueFull)) {
+            if self.sender.send(press.clone()) == Err(Unsent::Refused(Refusal::QueueFull)) {
                 return;
             }
         }
@@ -246,7 +246,7 @@ type Case = (
 #[test]
 fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
     let rename = || Command::Rename {
-        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[1]),
         name: text("renamed"),
     };
     let record_cue = || Command::Record;
@@ -283,7 +283,7 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
         (
             "a move over new cue stacks",
             |_| Command::Move {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: engine_core::Fixtures::new(&[1]),
                 at: ChannelNumbers {
                     universe: 1,
                     address: 4,
@@ -1325,8 +1325,6 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
 /// into the new show. 1 Undo takes back all that Confirm stored.
 #[test]
 fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
-    /// The most entries of a cue: 1 light with its own colour is 1 entry.
-    const ENTRIES: u16 = 64;
     /// When the other client makes its edit.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum At {
@@ -1340,37 +1338,29 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
     let gone = json!({"RemoveStack": {"stack": 2}});
     let first_cue = json!({"RemoveCue": {"stack": 2, "cue": 1}});
     let let_go = json!({"ReleaseColour": {"target": {"Light": {"light": 2}}}});
-    // (the edit of the other client, when, why Confirm is refused). With `TooManyEntries` the cue of cue
-    // stack 2 is full, and Confirm stores 1 more light into it.
+    // (the edit of the other client, when, why Confirm is refused).
     let cases = [
         (group.clone(), At::Before, None),
-        (group.clone(), At::Between, None),
+        (group, At::Between, None),
         (gone.clone(), At::Before, Some("NoSuchStack")),
         (gone, At::Between, Some("NoSuchStack")),
         (first_cue, At::Between, Some("NotInShow")),
         (let_go, At::Before, Some("EmptyProgrammer")),
-        (group, At::Before, Some("TooManyEntries")),
     ];
     let runtime = in_order();
     let mut wrong = Vec::new();
     for (meanwhile, at, refused) in cases {
         let case = format!("Confirm, {at:?}: {meanwhile}");
-        let full = refused == Some("TooManyEntries");
         runtime.block_on(async {
-            let (address, mut desk) = pixels(if full { 1 + ENTRIES + 1 } else { 2 }).await;
+            let (address, mut desk) = pixels(2).await;
             let mut edits = vec![
                 json!({"SetColourPalette": {"name": "Ruby", "red": red[0], "green": 0, "blue": 0}}),
                 json!({"ApplyPalette": {"target": {"Light": {"light": 1}}, "palette": "Ruby", "fade": 0}}),
                 json!("Record"),
             ];
-            if full {
-                edits.extend((1..=ENTRIES).map(|at| colour(1 + at, [1_000 * at, 0, 0])));
-                edits.extend([json!("Record"), colour(1 + ENTRIES + 1, BLUE)]);
-            } else {
-                edits.extend([colour(2, green), json!("Record")]);
-                edits.extend([colour(2, red), json!({"RecordCue": {"stack": 2}})]);
-                edits.push(colour(2, BLUE));
-            }
+            edits.extend([colour(2, green), json!("Record")]);
+            edits.extend([colour(2, red), json!({"RecordCue": {"stack": 2}})]);
+            edits.push(colour(2, BLUE));
             edits.push(colour(1, BLUE));
             for edit in edits {
                 let reply = command(&mut desk, edit).await;
@@ -1381,7 +1371,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
             assert_eq!(sources.as_array().unwrap().len(), 2, "{case}: {sources}");
             let confirm = json!({"Program": {"step": 101, "act": {"Confirm": {
                 "lines": [{"sources": sources, "palette": true}],
-                "cue": full.then(|| json!({"stack": 2, "cue": 1}))}}}});
+                "cue": null}}}});
             let mut before = picture(&mut desk).await;
             let [other, reply] = if at == At::Before {
                 let other = command(&mut connect(address).await, meanwhile).await;
@@ -1406,11 +1396,7 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
                 Some(_) => stays && released[..3] == [255, 0, 0] && released[5] == 0,
                 None => released == [0, 0, 255, 0, 0, 255],
             };
-            let mut answers = reply_of(refused);
-            if full {
-                answers["Refused"]["reason"] = json!({"TooManyEntries": {"most": ENTRIES}});
-            }
-            if reply != answers || !all_or_nothing {
+            if reply != reply_of(refused) || !all_or_nothing {
                 wrong.push(format!("{case}: {reply}, after Release {released:?}"));
             } else if refused.is_none() {
                 assert_eq!(command(&mut desk, json!("Undo")).await, "Accepted");

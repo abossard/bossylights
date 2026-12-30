@@ -1,6 +1,6 @@
 [package]
 name = "engine-core"
-description = "The real-time core: state, commands, update and the frame schedule. No std, no alloc."
+description = "The real-time core: state, commands, update and the frame schedule. No std."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 measure = { path = "../measure" } # the counts of times and their summary: the health record keeps them
-serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 ts-rs = { version = "12.0.1", optional = true } # only the generator test of `crates/wire` turns it on
 
 [dev-dependencies]

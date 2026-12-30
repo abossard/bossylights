@@ -1,4 +1,4 @@
-import { query, send } from "../api";
+import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
@@ -13,14 +13,22 @@ const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
 /** 50% is the level round(50 × 255 / 100) = 128. */
 const UV_HALF: Lit = { ...REST, "1/27": 128 };
+// Red at full on each fixture with a colour. Red of the colour wheel of the Mover is 14 to 22 at its channel 8, so 18, and its red is the channel 16. The Ball starts at 1/31: its dimmer is the channel 6, and its 10 LEDs have their red at the channels 8, 12, 16 .. 44. The red of the Strobe is at 1/81. The UV wash has no colour.
+const RED: Lit = { ...MOVER_FULL, "1/8": 18, "1/16": 255, "1/36": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, led) => [`1/${38 + 4 * led}`, 255])), "1/81": 255 };
+/** Gobo 2 of the static gobos of the Mover is 16 to 23 at its channel 9, so 19. Only its Spot has gobos, with the dimmer at the channel 6. */
+const GOBO: Lit = { ...REST, "1/6": 255, "1/9": 19 };
+/** Gobo 2 of its second gobo wheel is 18 to 27 at the channel 10, so 22. */
+const SECOND_GOBO: Lit = { ...REST, "1/6": 255, "1/10": 22 };
+/** Blue at full on the Mover: 68 to 76 on its colour wheel, so 72, and its blue is the channel 18. */
+const MOVER_BLUE: Lit = { ...MOVER_FULL, "1/8": 72, "1/18": 255 };
 
 // The layout Show of the new window:
-// - region "Page": a list with an option for each button, which is checked while its cue stack plays, and for each free cell. A cue stack that has a fader is a slider with its name;
+// - region "Page": a list with an option for each button, with the name of its cue stack and its place in data-cell, which is checked while the cue stack plays, and for each free cell. In a button that is a fader there is a slider with the same name. A cue stack can have several buttons;
 // - region "Library": the list "Cue stacks and controls" with an option for each one;
 // - region "Running": an item for each cue stack that plays, with the slider "Level of NAME" and the button "Stop NAME";
-// - region "Button settings": the settings of the cue stack that he selected with a right press;
+// - region "Button settings": the settings of the button that he selected with a right press, and of its cue stack;
 // - region "Preview": the picture "Preview of NAME" of the selected cue stack.
-test("the layout Show: the operator plays, fades and stops cue stacks from the page, puts one on another cell, sets how its button works, and adds, renames and removes one", async ({ page, engine: ENGINE, network }) => {
+test("the layout Show: the operator plays, fades and stops cue stacks from the page, has one on 2 buttons that work differently, and adds, renames, moves and removes buttons, pages and cue stacks", async ({ page, engine: ENGINE, network }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   // 2 cue stacks: "Cue stack 1" with the Mover at full, and "Cue stack 2" with the UV wash at full.
@@ -35,7 +43,15 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   const [board, library, running, settings, preview] = ["Page", "Library", "Running", "Button settings", "Preview"].map((name) => widgetOf(page, name)) as [ReturnType<typeof widgetOf>, ...ReturnType<typeof widgetOf>[]] as ReturnType<typeof widgetOf>[];
   const button = (name: string) => board!.getByRole("option", { name, exact: true });
   const cell = (column: number, row: number) => button(`Free cell, column ${column}, row ${row}`);
-  const buttonOf = async (stack: number) => (await query(ENGINE)).buttons.find((each) => each.stack === stack);
+  /** The button on the cell with this place, for example "4 3". */
+  const buttonAt = (name: string, place: string) => button(name).and(page.locator(`[data-cell="${place}"]`));
+  const row = (name: string) => library!.getByRole("option", { name, exact: true });
+  /** Each button of the cue stack in the engine: its cell, and what a press on it does. */
+  const buttonsOf = async (stack: number) => (await query(ENGINE)).buttons.filter((each) => each.stack === stack).map(({ cell: [column, line], press, playback }) => `${column} ${line} ${playback === "Fader" ? playback : press}`).sort();
+  const setPress = async (to: string) => {
+    await settings!.getByRole("combobox", { name: /^Press/ }).click();
+    await settings!.getByRole("option", { name: to, exact: true }).click();
+  };
 
   // A press plays, and the next one stops. A right press plays nothing.
   await button("Cue stack 1").click();
@@ -79,40 +95,62 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await expect(item).toHaveCount(0);
   await expectOutput(REST, "Stop in Running");
 
-  // A drag from the Library puts the button on another cell, and the press there plays it.
-  await drag(page, await middleOf(library!.getByRole("option", { name: "Cue stack 2", exact: true })), await middleOf(cell(4, 3)));
-  await afterEngine(async () => (await buttonOf(2))?.cell, "the button of Cue stack 2 after the drag").toEqual([4, 3]);
+  // A drag from the Library makes a second button, and the first one stays. The setting Press is only for the selected one.
+  await drag(page, await middleOf(row("Cue stack 2")), await middleOf(cell(4, 3)));
+  await afterEngine(() => buttonsOf(2), "the buttons of Cue stack 2 after the drag").toEqual(["2 1 Hybrid", "4 3 Hybrid"]);
+  await expect(buttonAt("Cue stack 2", "4 3")).toHaveAttribute("aria-selected", "true");
+  await setPress("Flash");
+  await afterEngine(() => buttonsOf(2), "Flash on the new button").toEqual(["2 1 Hybrid", "4 3 Flash"]);
+  await buttonAt("Cue stack 2", "2 1").click({ button: "right" });
+  await setPress("Fader");
+  await afterEngine(() => buttonsOf(2), "Fader on the first button").toEqual(["2 1 Fader", "4 3 Flash"]);
 
-  // With Flash, it plays only while he holds the button.
-  await settings!.getByRole("combobox", { name: /^Press/ }).click();
-  await settings!.getByRole("option", { name: "Flash", exact: true }).click();
-  await afterEngine(async () => (await buttonOf(2))?.press, "the setting Press").toBe("Flash");
-  const at = await middleOf(button("Cue stack 2"));
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await expectOutput(UV_FULL, "while he holds a Flash button");
-  await page.mouse.up();
-  await expectOutput(REST, "after he lets the Flash button go");
-
-  // As a fader, it sets the level.
-  await button("Cue stack 2").click({ button: "right" });
-  await settings!.getByRole("combobox", { name: /^Press/ }).click();
-  await settings!.getByRole("option", { name: "Fader", exact: true }).click();
+  // Flash plays only while he holds the button. Over the fader it gives the full level, and then the light has the level of the fader again.
   const fader = board!.getByRole("slider", { name: "Cue stack 2", exact: true });
+  const holdFlash = async (after: Lit, why: string) => {
+    const at = await middleOf(buttonAt("Cue stack 2", "4 3"));
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await expectOutput(UV_FULL, `while he holds the Flash button ${why}`);
+    await page.mouse.up();
+    await expectOutput(after, `after he lets the Flash button go ${why}`);
+  };
+  await holdFlash(REST, "with the fader at 0%");
   await fader.press("End");
   await expectOutput(UV_FULL, "the fader at 100%");
+  for (let step = 0; step < 5; step += 1) await fader.press("PageDown");
+  await expectOutput(UV_HALF, "the fader at 50%");
+  await holdFlash(UV_HALF, "with the fader at 50%");
   await fader.press("Home");
   await expectOutput(REST, "the fader at 0%");
 
+  // Enter in the Library puts it on the next free cell, and Remove takes only this button away.
+  await row("Cue stack 2").press("Enter");
+  await afterEngine(() => buttonsOf(2), "Enter in the Library").toEqual(["2 1 Fader", "3 1 Hybrid", "4 3 Flash"]);
+  await expect(buttonAt("Cue stack 2", "3 1")).toHaveAttribute("aria-selected", "true");
+  await actionOf(page, "Remove").click();
+  await afterEngine(() => buttonsOf(2), "Remove on the third button").toEqual(["2 1 Fader", "4 3 Flash"]);
+  await expect(row("Cue stack 2")).toBeVisible();
+
+  // Move onto another button of the same size: both change their places, and each works there as before.
+  await buttonAt("Cue stack 2", "4 3").click({ button: "right" });
+  await actionOf(page, "Move").click();
+  await buttonAt("Cue stack 1", "1 1").click();
+  await afterEngine(async () => [await buttonsOf(1), await buttonsOf(2)], "Move onto Cue stack 1").toEqual([["4 3 Hybrid"], ["1 1 Flash", "2 1 Fader"]]);
+  await buttonAt("Cue stack 1", "4 3").click();
+  await expectOutput(MOVER_FULL, "a press on Cue stack 1 at its new place");
+  await buttonAt("Cue stack 1", "4 3").click();
+  await expectOutput(REST, "the second press on Cue stack 1 at its new place");
+
   // A control from the Library goes on a free cell, and Remove takes it away. The light stays.
-  await drag(page, await middleOf(library!.getByRole("option", { name: "Tap tempo", exact: true })), await middleOf(cell(8, 1)));
+  await drag(page, await middleOf(row("Tap tempo")), await middleOf(cell(8, 1)));
   const tap = board!.getByRole("button", { name: "Tap", exact: true });
   await tap.click({ button: "right" });
   await actionOf(page, "Remove").click();
   await expect(tap).toHaveCount(0);
   await expectOutput(REST, "after the control");
 
-  // A new cue stack on a free cell, its new name, Move to another cell, and Remove.
+  // A new cue stack on a free cell, its new name, Move to another cell, and Remove: the cue stack stays in the Library until he removes it there.
   await cell(1, 5).click();
   await page.keyboard.type("Blinder");
   await page.keyboard.press("Enter");
@@ -127,10 +165,102 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await actionOf(page, "Remove").click();
   await expect(button("Front")).toHaveCount(0);
   await expect(cell(2, 6)).toBeVisible();
+  await row("Front").click();
+  await actionOf(page, "Remove").click();
+  await expect(row("Front")).toHaveCount(0);
+
+  // The key N makes a cue stack on the next free cell of a new page. Remove page takes only its buttons.
+  await board!.getByRole("button", { name: "Add page", exact: true }).click();
+  await expect(cell(1, 1)).toBeVisible();
+  await page.keyboard.press("n");
+  await page.keyboard.type("Strobe");
+  await page.keyboard.press("Enter");
+  await expect(buttonAt("Strobe", "1 1")).toBeVisible();
+  await board!.getByRole("button", { name: "Edit page", exact: true }).click();
+  await board!.getByRole("button", { name: "Remove page", exact: true }).click();
+  await board!.getByRole("button", { name: "Done", exact: true }).click();
+  await afterEngine(async () => (await query(ENGINE)).buttons.map(({ page: number }) => number), "the buttons after Remove page").toEqual([1, 1, 1]);
+  await expect(row("Strobe")).toBeVisible();
+
+  // Remove in the Library asks 1 time for a cue stack that is on a page. Then it goes with all its buttons.
+  await row("Cue stack 2").click();
+  await actionOf(page, "Remove").click();
+  await expect(page.getByRole("status").filter({ hasText: "Cue stack 2 is on 2 buttons of the pages. Press Remove again" })).toBeVisible();
+  expect(await buttonsOf(2)).toHaveLength(2);
+  await actionOf(page, "Remove").click();
+  await expect(row("Cue stack 2")).toHaveCount(0);
+  await afterEngine(() => buttonsOf(2), "Remove in the Library").toEqual([]);
 
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await showLayout(page, "Show");
     await page.screenshot({ path: `harness/out/b4/show/show-${size.width}.png` });
   }
+});
+
+test("Fill the page and the Library: the operator gets buttons for the colours, the lamps and the gobos of his fixtures, and puts a palette and a movement of a group on the page", async ({ page, engine: ENGINE, network, clock }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  const lit = async () => (await litAt(ENGINE, OUTPUT, [1])).lit;
+  await openDesk(page, ENGINE, "Show");
+  const [board, library] = [widgetOf(page, "Page"), widgetOf(page, "Library")];
+  const button = (name: string) => board.getByRole("option", { name, exact: true });
+  const fill = board.getByRole("button", { name: "Fill the page", exact: true });
+  const count = async () => (await query(ENGINE)).buttons.length;
+  /** A press plays the button, and the next one stops it. */
+  const plays = async (name: string, light: Lit) => {
+    await button(name).click();
+    await afterEngine(lit, `a press on ${name}`).toEqual(light);
+    await button(name).click();
+    await afterEngine(lit, `the second press on ${name}`).toEqual(REST);
+  };
+
+  // An empty page offers Fill the page. 1 Undo takes all its buttons away.
+  await fill.click();
+  await expect(fill).toHaveCount(0);
+  await plays("Red", RED);
+  await plays("UV wash", UV_FULL);
+  await plays("Gobo 2", GOBO);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(fill).toBeVisible();
+  expect(await count()).toBe(0);
+
+  // A page of 24 columns has room for both gobo wheels, whose gobos have the same names. A second Fill has nothing to add.
+  expect(await request(ENGINE, { Change: { edits: [{ Set: { of: { kind: "Page", id: 1 }, to: { columns: 24 } } }] } })).toHaveProperty("Made");
+  await fill.click();
+  await plays("Gobo 2", GOBO);
+  await plays("Gobo 2 2", SECOND_GOBO);
+  const filled = await count();
+  await actionOf(page, "Fill the page").click();
+  await expect(page.getByRole("status").filter({ hasText: "The page already has all these buttons" })).toBeVisible();
+  expect(await count()).toBe(filled);
+
+  // A palette and a movement go from the Library to a cell of a new page, only for the group Front.
+  expect(await send(ENGINE, { SetGroup: { name: "Front", members: [MOVER, UV].map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetColourPalette: { name: "Night", red: 0, green: 0, blue: 65535 } })).toBe("Accepted");
+  await board.getByRole("button", { name: "Add page", exact: true }).click();
+  await expect(fill).toBeVisible();
+  const pick = async (label: string, name: string) => {
+    await library.getByRole("combobox", { name: new RegExp(`^${label} `) }).click();
+    await library.getByRole("option", { name, exact: true }).click();
+  };
+  await pick("For", "Front");
+  for (const [part, name, column] of [["Palettes", "Night", 2], ["FX", "Circle", 3]] as const) {
+    await pick("Show", part);
+    await drag(page, await middleOf(library.getByRole("option", { name, exact: true })), await middleOf(button(`Free cell, column ${column}, row 1`)));
+    await expect(button(`${name} Front`)).toHaveAttribute("data-cell", `${column} 1`);
+  }
+  await plays("Night Front", MOVER_BLUE);
+
+  // The movement turns only the Mover: its pan is at 1/1 and 1/2, its tilt at 1/3 and 1/4. Each other channel stays.
+  await button("Circle Front").click();
+  await expect(button("Circle Front")).toHaveAttribute("aria-checked", "true");
+  const pans = new Set<number | undefined>();
+  for (let step = 0; step < 4; step += 1) {
+    await clock.advance(250);
+    const { "1/1": pan, "1/2": _panFine, "1/3": _tilt, "1/4": _tiltFine, ...others } = await lit();
+    expect(others, "the channels that do not turn the Mover").toEqual(REST);
+    pans.add(pan);
+  }
+  expect(pans.size, "the places of the pan").toBeGreaterThan(1);
 });

@@ -2979,6 +2979,7 @@ dependencies = [
  "nix",
  "rig",
  "rtrb",
+ "serde_json",
  "serialport",
  "show",
 ]

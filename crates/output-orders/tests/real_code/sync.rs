@@ -81,7 +81,7 @@ pub mod atomic {
             }
         )*};
     }
-    atomics!(AtomicBool bool, AtomicU8 u8, AtomicU32 u32, AtomicU64 u64, AtomicUsize usize, AtomicI32 i32);
+    atomics!(AtomicBool bool, AtomicU8 u8, AtomicU16 u16, AtomicU32 u32, AtomicU64 u64, AtomicUsize usize, AtomicI32 i32);
 
     impl AtomicU64 {
         #[track_caller]

@@ -2,7 +2,7 @@
 //! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
 //! light over that the programmer holds for it.
 
-use super::{Api, Finds, Picture, Press, Turn, cue_of};
+use super::{Api, Finds, Picture, Turn, cue_of};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
 use engine_core::{ActiveCues, Cue, Hands, Lit, Play, Since, SongPart, State};
@@ -30,12 +30,8 @@ pub(super) async fn hand_over(api: Arc<Api>) {
             }
             (picture.show_id, song, playhead)
         };
-        // With no room, the light stays up to the next picture.
-        let Ok(mut credit) = Press::Releases.credit(&api) else {
-            continue;
-        };
         let change = |sender: &mut Sender| sender.hand_over(song, playhead);
-        let _ = (api.changing(Turn::Press, Some(show_id), &mut credit, change)).await;
+        let _ = (api.changing(Turn::Press, Some(show_id), change)).await;
     }
 }
 

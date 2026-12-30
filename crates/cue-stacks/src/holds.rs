@@ -15,12 +15,13 @@ use crate::song_show::millis;
 use crate::take::{Did, PassLayer, Take, Thing, ms};
 use crate::trail::TRAIL;
 use alloc::collections::BTreeSet;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 use core::time::Duration;
 use engine_core::{
-    ControlSet, Cue, HoldName, Light, LightNumber, LightRun, Lights, Member, PaletteKind,
-    PatchCommand, Property, Real, Refusal, Target, Value,
+    ControlSet, HoldName, Light, LightNumber, LightRun, Lights, Member, PaletteKind,
+    PatchCommand, Property, Real, Target, Value,
 };
 use rig::{PaletteNumbers, Patch, PatchEffect};
 
@@ -230,7 +231,7 @@ fn taken(
 /// What `of` gives `target`. When it gives nothing, a list gives what `of` gives each of its members:
 /// a fixture that is not in the patch does nothing.
 fn each_of<T>(target: &Target, of: impl Fn(Target) -> Option<Vec<T>>) -> Vec<T> {
-    of(*target).unwrap_or_else(|| {
+    of(target.clone()).unwrap_or_else(|| {
         let members = match target {
             Target::Members { members } => members.as_slice(),
             Target::Light { .. } | Target::Fixture { .. } | Target::Group { .. } => &[],
@@ -412,11 +413,8 @@ impl Holds {
                 ..step.clone()
             };
             self.let_go(step.at, lights, |hold| hold.is_of(part, when));
-            for lights in lights.chunks(Cue::MOST) {
-                let steps = Vec::from([own.clone()]);
-                let new = self.hold((part, lights.to_vec()), (step.at, layer.clone()), steps);
-                self.open.push(new);
-            }
+            let new = self.hold((part, lights.to_vec()), (step.at, layer.clone()), vec![own]);
+            self.open.push(new);
             self.join(part, lights, when, &light);
         }
     }
@@ -473,10 +471,9 @@ impl Holds {
             let [_, outside] = cut(&rest, &hold.lights);
             rest = outside;
         }
-        // a cue has room for so many runs
-        for lights in rest.chunks(Cue::MOST) {
+        if !rest.is_empty() {
             let steps = before.iter().chain([step]).cloned().collect();
-            let new = self.hold((property, lights.to_vec()), (step.at, layer.clone()), steps);
+            let new = self.hold((property, rest), (step.at, layer.clone()), steps);
             self.open.push(new);
         }
     }
@@ -663,17 +660,17 @@ impl Hold {
             && (self.steps.iter()).any(|step| !step.light.controls.held().is_empty())
     }
 
-    /// Its plan, which fits `room`: a cue for each of its values. `None` when its lights cannot show
+    /// Its plan: a cue for each of its values. `None` when its lights cannot show
     /// one of them any more.
-    pub(crate) fn plan(&self, patch: &Patch, room: usize) -> Result<Option<Plan>, Refusal> {
-        self.plan_of(self.steps.iter().cloned(), patch, room)
+    pub(crate) fn plan(&self, patch: &Patch) -> Option<Plan> {
+        self.plan_of(self.steps.iter().cloned(), patch)
     }
 
     /// The plan of a colour without the values of its parts, for the time after the hand let one of
     /// them go: each part has the rest that the colour gives it, or its own hold. `None` for a hold with no such value.
-    pub(crate) fn plan_alone(&self, patch: &Patch, room: usize) -> Result<Option<Plan>, Refusal> {
+    pub(crate) fn plan_alone(&self, patch: &Patch) -> Option<Plan> {
         if !self.has_parts() {
-            return Ok(None);
+            return None;
         }
         let mut steps: Vec<Step> = Vec::new();
         for step in (self.steps.iter()).filter(|step| step.light.colour.is_some()) {
@@ -687,40 +684,24 @@ impl Hold {
                 });
             }
         }
-        self.plan_of(steps.into_iter(), patch, room)
+        self.plan_of(steps.into_iter(), patch)
     }
 
-    fn plan_of(
-        &self,
-        steps: impl Iterator<Item = Step>,
-        patch: &Patch,
-        room: usize,
-    ) -> Result<Option<Plan>, Refusal> {
+    fn plan_of(&self, steps: impl Iterator<Item = Step>, patch: &Patch) -> Option<Plan> {
         let runs: Vec<LightRun> = (self.lights.iter())
             .filter_map(|run| {
                 let first = LightNumber::new(run.start, Lights::MOST)?;
                 LightRun::new(first, run.end.checked_sub(run.start)?, Lights::MOST)
             })
             .collect();
-        let mut refused = None;
-        // a cue is large, so only one at a time is in memory
-        let cues = steps.map_while(|step| {
+        let cues = steps.map(|step| {
             let held: Vec<_> = (runs.iter())
                 .map(|run| (*run, step.light, step.palettes))
                 .collect();
-            match patch.cue(&held, &[], &[]) {
-                Ok(cue) => Some((step.at, cue.with_fade_in(Real::of_millis(step.fade)))),
-                Err(reason) => {
-                    refused = Some(reason);
-                    None
-                }
-            }
+            let cue = patch.cue(&held, &[], &[]).ok()?;
+            Some((step.at, cue.with_fade_in(Real::of_millis(step.fade))))
         });
-        let plan = Plan::song(cues, patch, room);
-        match refused.map_or(plan, Err) {
-            Ok(plan) => Ok(Some(plan)),
-            Err(Refusal::WorkLimit) => Err(Refusal::WorkLimit),
-            Err(_) => Ok(None),
-        }
+        let cues: Vec<_> = cues.collect::<Option<_>>()?;
+        Plan::song(cues.into_iter(), patch).ok()
     }
 }

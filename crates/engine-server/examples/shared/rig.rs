@@ -3,7 +3,7 @@
 
 use engine::{Begun, Sender};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, MemberList, Members, PriorityLevel, Rgb, Target, Text,
+    ChannelNumbers, Color, Command, Member, Members, PriorityLevel, Rgb, Target, Text,
     TimeUnit, When,
 };
 use engine_core::{Pixels, Real};
@@ -77,7 +77,7 @@ fn text(value: &str) -> Text {
 fn group(name: &str, members: &[Member]) -> Command {
     Command::SetGroup {
         name: text(name),
-        members: MemberList::Fits(Members::new(members).expect("small benchmark group")),
+        members: Members::new(members),
     }
 }
 
@@ -104,7 +104,7 @@ pub(crate) fn colour(target: Target, rgb: Rgb) -> Command {
 
 pub(crate) fn send(sender: &mut Sender, command: Command) -> Result<(), String> {
     sender
-        .send(command)
+        .send(command.clone())
         .map_err(|r| format!("{command:?}: {r:?}"))
 }
 
@@ -115,7 +115,7 @@ fn begin(sender: &mut Sender, command: Command) -> Result<Begun, String> {
         .wait_applied()
         .map_err(|r| format!("{command:?}: {r}"))?;
     sender
-        .begin(command, &[])
+        .begin(command.clone(), &[])
         .map_err(|r| format!("{command:?}: {r:?}"))
 }
 
@@ -128,7 +128,7 @@ fn cue(
     intensity: Option<u16>,
 ) -> Result<(), String> {
     if let Some(intensity) = intensity {
-        send(sender, Command::SetIntensity { target, intensity })?;
+        send(sender, Command::SetIntensity { target: target.clone(), intensity })?;
     }
     record(sender, colour(target, rgb))
 }
@@ -211,7 +211,7 @@ pub(crate) fn prepare_strips(
     cue(sender, all, BACKGROUND, Some(u16::MAX))?;
     cue(
         sender,
-        target,
+        target.clone(),
         Rgb {
             green: u16::MAX,
             ..Rgb::BLACK
@@ -235,12 +235,12 @@ pub(crate) fn prepare_strips(
     let roots = 3..3 + workload.beats() as u16;
     for stack in roots.clone() {
         let pulse = Command::ApplyPalette {
-            target: strips,
+            target: strips.clone(),
             palette: text(PULSE),
             fade: Real::default(),
         };
         record(sender, pulse)?;
-        send(sender, colour(strips, BACKGROUND))?;
+        send(sender, colour(strips.clone(), BACKGROUND))?;
         begin(sender, Command::RecordCue { stack })?;
         let unit = TimeUnit::Beats;
         send(sender, Command::SetTimeUnit { stack, unit })?;
@@ -270,13 +270,8 @@ pub(crate) fn prepare_strips(
             },
         )?;
     }
-    if matches!(workload, Workload::Biggest | Workload::Burst) {
-        // Prove that the roots are at the admitted edge before measuring it: they fill the
-        // room of the plays, and the reserve of the programmer stays free.
-        check_worst(visits, usize::from(beats + chase + background))?;
-    }
     eprintln!(
-        "{} RGB pixels, {} roots ({} chases in beats on {beats} pixels, chase on {chase}, background), {visits} reserved visits",
+        "{} RGB pixels, {} roots ({} chases in beats on {beats} pixels, chase on {chase}, background), {visits} visits",
         channels / 3,
         if workload.plays() {
             workload.beats() + 2
@@ -285,16 +280,5 @@ pub(crate) fn prepare_strips(
         },
         workload.beats()
     );
-    Ok(())
-}
-
-/// The roots book `visits`: all the room of the plays on a rig of `lights`.
-pub(crate) fn check_worst(visits: usize, lights: usize) -> Result<(), String> {
-    let room = engine::play_room(lights);
-    if visits != room {
-        return Err(format!(
-            "expected the room of the plays, {room} visits, booked {visits}"
-        ));
-    }
     Ok(())
 }

@@ -6,7 +6,6 @@ mod mock;
 mod test_waits;
 
 use engine::Engine;
-use engine::Unsent;
 use engine_core::Pixels;
 use engine_core::{
     ChannelNumbers, Color, Command, Rate, Target, Text, UniverseSet, Universes, When,
@@ -53,8 +52,7 @@ fn green_11(target: Target) -> Command {
     }
 }
 
-/// The pixels of the panel: 24 universes. The cue stack of `full_stack` over all of them
-/// needs more than the room of the cue stacks.
+/// The pixels of the panel: 24 universes.
 const PANEL: u16 = 4096;
 
 /// The same rig of 4096 lights for each `pixels`: the strip of `strip` with `pixels`
@@ -88,29 +86,6 @@ fn start() -> Command {
     }
 }
 
-/// The most pixels of the first strip of `panel` whose `full_stack` starts alone. The reserve
-/// of the programmer, a palette store and Record comes out of the work limit, so a cue stack
-/// over the full panel does not start.
-fn room() -> u16 {
-    mock::room_of_one_stack(PANEL, |pixels| {
-        let (_engine, mut sender, wakes, _) = panel(pixels);
-        mock::full_stack(&mut sender, &wakes, 1, 1);
-        let started = match sender.send(start()) {
-            Ok(()) => true,
-            Err(refused) => {
-                assert_eq!(
-                    refused,
-                    Unsent::Refused(engine_core::Refusal::WorkLimit),
-                    "{pixels}"
-                );
-                false
-            }
-        };
-        wakes.run();
-        started
-    })
-}
-
 #[test]
 fn a_saved_cue_stack_leaves_room_to_light_its_first_pixel() {
     let start = start();
@@ -118,14 +93,12 @@ fn a_saved_cue_stack_leaves_room_to_light_its_first_pixel() {
         target: Target::Light { light: 1 },
         intensity: u16::MAX,
     };
-    // The most pixels whose cue stack starts alone, and one pixel less.
-    let edge = room();
     let mut replies = Vec::new();
     for (pixels, first, second) in [
-        (edge - 1, intensity, start),
-        (edge - 1, start, intensity),
-        (edge, intensity, start),
-        (edge, start, intensity),
+        (1, intensity.clone(), start.clone()),
+        (1, start.clone(), intensity.clone()),
+        (PANEL, intensity.clone(), start.clone()),
+        (PANEL, start, intensity),
     ] {
         let (_engine, mut sender, wakes, heard) = panel(pixels);
         mock::full_stack(&mut sender, &wakes, 1, 1);
@@ -141,18 +114,8 @@ fn a_saved_cue_stack_leaves_room_to_light_its_first_pixel() {
         // A second later the first pixel is red for either start order.
         let second_at = first_at + second_later;
         wakes.set_time(second_at);
-        // The brightness hold offers nothing on a strip without a dimmer, but books its
-        // write, end and release.
+        // The brightness hold offers nothing on a strip without a dimmer.
         replies.push(sender.send(second));
-        if pixels == edge {
-            // The cue stack fills the room of the cue stacks. The reserve of the programmer
-            // still has room for another light's write, end and release (WORK-RESERVE).
-            let another = Command::SetIntensity {
-                target: Target::Light { light: 2 },
-                intensity: u16::MAX,
-            };
-            assert_eq!(sender.send(another), Ok(()));
-        }
         wakes.wake_at(second_at).unwrap();
         wakes.written().unwrap();
         // Each of the 3 wakes wrote its frame: the levels below are those of the third.
@@ -169,10 +132,9 @@ fn a_saved_cue_stack_leaves_room_to_light_its_first_pixel() {
     assert_eq!(replies, [Ok(()); 4]);
 }
 
-/// The panel with its cue stack in red at the room of the cue stacks: on the most pixels with
-/// which it starts alone (WORK-RESERVE).
+/// The panel with its cue stack in red on each pixel.
 fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
-    let (mut engine, mut sender, wakes, _) = panel(room());
+    let (mut engine, mut sender, wakes, _) = panel(PANEL);
     mock::full_stack(&mut sender, &wakes, 1, 1);
     sender.send(start()).unwrap();
     engine.latest();
@@ -181,12 +143,8 @@ fn playing_strip() -> (Engine, engine::Sender, engine::Wakes) {
     (engine, sender, wakes)
 }
 
-/// Holds more lights of the panel, all in this wake, until the work limit refuses one more
-/// light. Each hold books its write and its final release, 2 visits for each light
-/// (WORK-RESERVE), so a colour on lights 13 to 4096 and full intensity on each light fit.
-/// The strip has no dimmer, but an intensity hold still books its 2 visits. The holds keep
-/// the colour of lights 1 to 12 as it is. A light that is held already books only the write
-/// of its new value, so the same intensity on single lights then takes the rest. Each run has a
+/// Holds a colour on lights 13 to 4096 and full intensity on each light, all in this wake. The holds
+/// keep the colour of lights 1 to 12 as it is. Each hold has a
 /// group of its own, because a light that comes into a group takes the values of the group.
 fn hold_lights(sender: &mut engine::Sender) {
     let full = |target| Command::SetIntensity {
@@ -195,62 +153,42 @@ fn hold_lights(sender: &mut engine::Sender) {
     };
     let lights: Vec<_> = (1..=PANEL).collect();
     for (lights, colour) in [(&lights[12..], true), (&lights[..], false)] {
-        for (at, run) in lights.chunks(engine_core::Members::MOST).enumerate() {
-            let group = Text::new(&format!("{colour} {at}")).unwrap();
-            let members: Vec<_> = run
-                .iter()
-                .map(|&light| engine_core::Member::Light { light })
-                .collect();
-            sender
-                .send(Command::SetGroup {
-                    name: group,
-                    members: engine_core::MemberList::Fits(
-                        engine_core::Members::new(&members).unwrap(),
-                    ),
-                })
-                .unwrap();
-            let target = Target::Group { group };
-            let hold = if colour {
-                green_11(target)
-            } else {
-                full(target)
-            };
-            assert_eq!(sender.send(hold), Ok(()), "{} lights", run.len());
-        }
+        let group = Text::new(&format!("{colour}")).unwrap();
+        let members: Vec<_> = lights
+            .iter()
+            .map(|&light| engine_core::Member::Light { light })
+            .collect();
+        sender
+            .send(Command::SetGroup {
+                name: group,
+                members: engine_core::Members::new(&members),
+            })
+            .unwrap();
+        let target = Target::Group { group };
+        let hold = if colour {
+            green_11(target)
+        } else {
+            full(target)
+        };
+        assert_eq!(sender.send(hold), Ok(()), "{} lights", lights.len());
     }
-    let refused = lights
-        .iter()
-        .find_map(|&light| sender.send(full(Target::Light { light })).err());
-    assert_eq!(
-        refused,
-        Some(Unsent::Refused(engine_core::Refusal::WorkLimit))
-    );
 }
 
 #[test]
-fn direct_grabs_beside_a_cue_stack_at_the_room_of_the_cue_stacks_end_and_release() {
+fn direct_grabs_beside_a_large_cue_stack_end_and_release() {
     let (mut engine, mut sender, wakes) = playing_strip();
     let press = |light| green_11(Target::Light { light });
-    // The playing cue stack fills the room of the cue stacks. The programmer has the rest of
-    // the work limit (WORK-RESERVE). Five distinct grabs each book their write and their
-    // final release: 2 visits. More holds take the rest, and one more light does not fit.
     for light in [1, 3, 5, 7, 9] {
         sender.send(press(light)).unwrap();
     }
     hold_lights(&mut sender);
-    let tail = sender.sent();
-    assert_eq!(
-        sender.send(press(11)),
-        Err(Unsent::Refused(engine_core::Refusal::WorkLimit))
-    );
-    assert_eq!(sender.sent(), tail);
 
     // Releasing the whole fixture clears the colour of each light. The second release finds
     // nothing held: it changes no light.
     let release = Command::ReleaseColour {
         target: Target::Fixture { fixture: 1 },
     };
-    sender.send(release).unwrap();
+    sender.send(release.clone()).unwrap();
     sender.send(release).unwrap();
     sender.send(press(11)).unwrap();
     engine.latest();
@@ -263,11 +201,11 @@ fn direct_grabs_beside_a_cue_stack_at_the_room_of_the_cue_stacks_end_and_release
 }
 
 #[test]
-fn a_fragmented_fixture_release_fits_in_one_wake() {
+fn a_fragmented_fixture_release_takes_one_wake() {
     let pixels = 3200;
     let (mut engine, mut sender, wakes, _) = strip(pixels, 19);
     let target = Target::Fixture { fixture: 1 };
-    sender.send(green_11(target)).unwrap();
+    sender.send(green_11(target.clone())).unwrap();
 
     // Leave 1,600 single-light runs held in one fixture.
     let group = Text::new("evens").unwrap();
@@ -275,21 +213,19 @@ fn a_fragmented_fixture_release_fits_in_one_wake() {
         .step_by(2)
         .map(|light| engine_core::Member::Light { light })
         .collect();
-    for members in evens.chunks(engine_core::Members::MOST) {
-        sender
-            .send(Command::SetGroup {
-                name: group,
-                members: engine_core::MemberList::Fits(engine_core::Members::new(members).unwrap()),
-            })
-            .unwrap();
-        sender
-            .send(Command::ReleaseColour {
-                target: Target::Group { group },
-            })
-            .unwrap();
-        engine.latest();
-        wakes.wake().unwrap();
-    }
+    sender
+        .send(Command::SetGroup {
+            name: group,
+            members: engine_core::Members::new(&evens),
+        })
+        .unwrap();
+    sender
+        .send(Command::ReleaseColour {
+            target: Target::Group { group },
+        })
+        .unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
     let greens = |engine: &mut Engine| {
         let picture = engine.latest();
         (1..=pixels)

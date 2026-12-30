@@ -2,11 +2,12 @@
 //! last byte is with the widget.
 
 use super::computer::{cable, point, wait};
-use super::sync::Arc;
+use super::sync::{Arc, Weak};
 use output_orders::follow::Event;
 use output_orders::light::Light;
 use output_orders::path::PRO;
 use output_orders::words::Seen;
+use real::any::Any;
 use real::collections::VecDeque;
 use real::hash::{DefaultHasher, Hash, Hasher};
 use real::io;
@@ -53,6 +54,10 @@ struct State {
     pulled: bool,
     /// The devices that the engine opened for this adapter.
     opened: usize,
+    /// The colour of the FX in the last frame.
+    fx: [u8; 3],
+    /// What must be freed at the end of the run.
+    lent: Vec<Weak<dyn Any + Send + Sync>>,
 }
 
 impl State {
@@ -105,6 +110,38 @@ impl Cable {
     /// What happened so far, as a number. A frame that is offered or taken again changes nothing.
     pub fn past(&self) -> u64 {
         self.0.lock().unwrap().past
+    }
+
+    pub fn shows(&self, fx: [u8; 3]) {
+        self.0.lock().unwrap().fx = fx;
+    }
+
+    /// Waits until the FX have this colour in a frame, or the engine stops.
+    #[track_caller]
+    pub fn until_fx(&self, fx: [u8; 3]) {
+        let state = Arc::clone(&self.0);
+        let stops = Event::Begins(Seen::Stopped);
+        wait(
+            move || {
+                let state = state.lock().unwrap();
+                state.fx == fx || state.seen.contains(&stops)
+            },
+            None,
+        );
+    }
+
+    /// The engine has a part of this memory.
+    pub fn lends(&self, memory: &Arc<impl Any + Send + Sync>) {
+        let memory: Weak<dyn Any + Send + Sync> = Arc::downgrade(memory) as _;
+        self.0.lock().unwrap().lent.push(memory);
+    }
+
+    /// How many parts of the lent memory nobody freed.
+    pub fn not_freed(&self) -> usize {
+        let state = self.0.lock().unwrap();
+        (state.lent.iter())
+            .filter(|memory| memory.strong_count() > 0)
+            .count()
     }
 
     pub fn opened(&self) -> usize {

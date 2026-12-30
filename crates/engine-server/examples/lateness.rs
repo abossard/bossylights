@@ -181,12 +181,15 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
             .map_err(|e| format!("{e:?}"))?,
     ];
     let text = |text| Text::new(text).ok_or("a short text");
-    let mut send = |command, n| {
+    let mut send = |command: Command, n| {
         // A full queue empties within a wake: send again.
         loop {
-            match sender.begin(command, &library) {
+            match sender.begin(command.clone(), &library) {
                 Ok(
                     Begun::Queued
+                    | Begun::Added(_)
+                    | Begun::Copied { .. }
+                    | Begun::Kept
                     | Begun::Patched { .. }
                     | Begun::Started { .. }
                     | Begun::Grabbed { .. }
@@ -225,7 +228,7 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
                         address: 1 + 3 * (n % 170),
                     },
                 };
-                for command in [par, full(target), colour(target, n)] {
+                for command in [par, full(target.clone()), colour(target, n)] {
                     send(command, n)?;
                 }
             }

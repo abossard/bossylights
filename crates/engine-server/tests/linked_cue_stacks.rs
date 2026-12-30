@@ -192,36 +192,3 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
-    let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
-    saved_cue(&mut socket, RED).await;
-    saved_cue(&mut socket, BLUE).await;
-    let rename = |name: &str| json!({"SetName": {"stack":2, "name":name}});
-    let playing = start(&mut socket, 1).await;
-    shows(&wakes, &heard, zero, RED).await;
-    picture_at(&mut socket, &wakes, zero).await;
-
-    // Renaming shares the compiled plan and queues no work on the tick.
-    let mut refused = false;
-    for n in 0..=engine::QUEUE {
-        let reply = command(&mut socket, rename(&n.to_string())).await;
-        if reply == json!({"Refused":{"reason":"WorkLimit"}})
-            || reply == json!({"Refused":{"reason":"QueueFull"}})
-        {
-            refused = true;
-            break;
-        }
-        assert_eq!(reply, json!("Accepted"));
-    }
-    accepted(&mut socket, json!({"ReleaseHold":{"play":playing}})).await;
-    let now = zero + Duration::from_secs(1);
-    shows(&wakes, &heard, now, [0, 0, 0]).await;
-    picture_at(&mut socket, &wakes, now).await;
-    accepted(&mut socket, rename("last")).await;
-    send(&mut socket, &json!("Stop")).await;
-    wakes.run();
-    assert!(refused, "tiny edits also need a finite revision count");
-}

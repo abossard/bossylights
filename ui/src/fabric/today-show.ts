@@ -1,21 +1,33 @@
 // The messages of today for the layout Show: the pages, their buttons and controls, the cue stacks, what plays, and the commands for each press. No widget of the layout knows a message.
-import { batch, createComputed, createMemo, createSignal } from "solid-js";
+import { createComputed, createMemo, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { Engine } from "../engine";
-import type { Button, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Speed, StackTiming, When } from "../engine-api";
+import type { Engine, ShowEdits } from "../engine";
+import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Speed, StackTiming, When } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { pageNames } from "../mapping";
+import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
 import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, type KeptPage, keptPage } from "../picture";
 import { commandError } from "../refusals";
+import { nextFree, placed, regridded, type Size, type Spot } from "./page-grid";
 import type { Fabric } from "./store";
 
-/** A cue stack with its settings and its button. */
+type Control = ExecuteControl["control"];
+/** A place on a page: a button or a fader of a cue stack, or a control. A cue stack can have several, and each one works in its own way. */
+export interface Cell extends Spot {
+  /** The number of its page, from 1. */
+  page: number;
+  stack: number | undefined;
+  control: Control | undefined;
+  press: Press;
+  held: HeldPress;
+  playback: Button["playback"];
+  start: When;
+}
+/** A cue stack with its settings. */
 export interface Stack {
   id: number;
   name: string;
   /** How many cues it has. */
   cues: number;
-  button: Omit<Button, "stack"> | undefined;
   timing: StackTiming;
   order: ChaseOrder;
   speed: Speed;
@@ -36,38 +48,37 @@ export interface Running {
   waits: boolean;
   cue: number | undefined;
 }
-/** What he selected: a cue stack, or a cell of the page with a control or with nothing. `played`: he played the cue stack, and did not only select it. */
-export type Chosen = { stack: number; played?: boolean } | { page: number; cell: GridCell };
-/** 1 setting of a cue stack or of its button that gets another value. */
+/** What he selected: a cell of the page with something on it, a cue stack of the Library, or a free cell. `played`: he played the button, and did not only select it. */
+export type Chosen = { cell: number; played?: boolean } | { stack: number } | { page: number; at: GridCell };
+/** 1 setting of a button that gets another value. Fader is a kind of button on the screen. */
+export type ButtonSetting = { press: Press | "Fader" } | { held: HeldPress } | { start: When } | { columns: number } | { rows: number };
+/** 1 setting of a cue stack that gets another value. */
 export type Setting =
-  | { press: Press | "Fader" } | { held: HeldPress } | { start: When } | { columns: number } | { rows: number }
   | { timing: StackTiming } | { order: ChaseOrder } | { speed: Speed } | { unit: Stack["unit"] } | { fadeOut: number } | { priority: PriorityLevel } | { solo: string };
 
 /** A control that he can put on a cell of the page. */
 export interface Offered {
   name: string;
-  control: ExecuteControl["control"];
+  control: Control;
 }
+type Source = Extract<Extract<ShowEdits[number], { Do: unknown }>["Do"], { Add: unknown }>["Add"]["what"];
+/** What goes from the Library to the page. A source is a palette, a gobo or an FX: the engine makes a cue stack of it for the group `on`, or for each fixture that can show it. */
+export type Added = { stack: number } | { control: Control } | { source: Source; name: string; on: string | null };
 
 export const isAt = (a: GridCell, b: GridCell) => a[0] === b[0] && a[1] === b[1];
 
-/** The commands of a setting. Fader is a kind of button on the screen, and in the engine it is the control of the cue stack. */
-function commandsOf({ id: stack, button }: Stack, to: Setting): Command[] {
-  if ("press" in to) {
-    if (to.press === "Fader") return [{ SetPlayback: { stack, playback: "Fader" } }];
-    return [...(button?.playback === "Fader" ? [{ SetPlayback: { stack, playback: "Button" as const } }] : []), { SetButtonPress: { stack, press: to.press } }];
-  }
-  if ("held" in to) return [{ SetHeldPress: { stack, held: to.held } }];
-  if ("start" in to) return [{ SetButtonStart: { stack, start: to.start } }];
-  if ("columns" in to) return [{ SetButtonSize: { stack, columns: to.columns, rows: null } }];
-  if ("rows" in to) return [{ SetButtonSize: { stack, columns: null, rows: to.rows } }];
-  if ("timing" in to) return [{ SetTiming: { stack, timing: to.timing } }];
-  if ("order" in to) return [{ SetChaseOrder: { stack, order: to.order } }];
-  if ("speed" in to) return [{ SetSpeed: { stack, speed: to.speed } }];
-  if ("unit" in to) return [{ SetTimeUnit: { stack, unit: to.unit } }];
-  if ("fadeOut" in to) return [{ SetFadeOut: { stack, seconds: to.fadeOut } }];
-  if ("priority" in to) return [{ SetPriorityLevel: { stack, priority: to.priority } }];
-  return [{ SetSoloGroup: { stack, group: to.solo } }];
+const FULL = "There is not enough space on the page";
+const refOf = (kind: "Cell" | "Page", id: number) => ({ kind, id });
+
+/** The command of a setting. */
+function commandOf({ id: stack }: Stack, to: Setting): Command {
+  if ("timing" in to) return { SetTiming: { stack, timing: to.timing } };
+  if ("order" in to) return { SetChaseOrder: { stack, order: to.order } };
+  if ("speed" in to) return { SetSpeed: { stack, speed: to.speed } };
+  if ("unit" in to) return { SetTimeUnit: { stack, unit: to.unit } };
+  if ("fadeOut" in to) return { SetFadeOut: { stack, seconds: to.fadeOut } };
+  if ("priority" in to) return { SetPriorityLevel: { stack, priority: to.priority } };
+  return { SetSoloGroup: { stack, group: to.solo } };
 }
 
 /** The levels that he sets with faders: each one shows the value of the hand until the picture has it. */
@@ -101,22 +112,38 @@ export function createShow(engine: Engine, desk: Fabric) {
     return why === undefined;
   };
 
+  /** Changes things of the show: all edits or none, as 1 step of Undo. It answers what the edits made, or nothing when the engine refused them. */
+  const change = async (edits: ShowEdits): Promise<Extract<Reply, { Made: unknown }>["Made"]["made"] | undefined> => {
+    const reply = await engine.change(edits, engine.newStep());
+    desk.say(commandError(reply));
+    return typeof reply === "object" && "Made" in reply ? reply.Made.made : undefined;
+  };
+
   const cues = createMemo(() => picture()?.cues ?? []);
-  const buttons = createMemo(() => picture()?.buttons ?? []);
   const settings = createMemo(() => { const now = picture(); return now && ([now.timings, now.chase_orders, now.speeds, now.time_units, now.fade_outs, now.priorities, now.solo_groups] as const); }, undefined, { equals: (was, now) => was !== undefined && now !== undefined && was.every((each, at) => each === now[at]) });
-  const [stored, setStored] = createStore<{ stacks: Stack[] }>({ stacks: [] });
-  // Each cue stack stays the same object, so a drag or a picture on it goes on while another one changes.
+  const [stored, setStored] = createStore<{ stacks: Stack[]; cells: Cell[] }>({ stacks: [], cells: [] });
+  // Each cue stack and each cell stays the same object, so a drag or a picture on it goes on while another one changes.
+  const buttons = createMemo(() => picture()?.buttons ?? []);
+  const controls = createMemo(() => picture()?.controls ?? []);
+  createComputed(() => setStored("cells", reconcile([
+    ...buttons().map((button): Cell => ({ ...button, control: undefined })),
+    ...controls().map((control): Cell => ({ ...control, stack: undefined, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" })),
+  ], { key: "id" })));
   createComputed(() => {
     const [timings, orders, speeds, units, fades, priorities, solos] = settings() ?? [[], [], [], [], [], [], []];
     const of = <T extends { stack: number }>(list: readonly T[], id: number) => list.find(({ stack }) => stack === id);
     setStored("stacks", reconcile(stacksOf(cues()).map(({ stack: id, name }): Stack => ({
-      id, name, cues: cues().filter(({ stack }) => stack === id).length, button: of(buttons(), id),
+      id, name, cues: cues().filter(({ stack }) => stack === id).length,
       timing: of(timings, id)?.timing ?? "Chase", order: of(orders, id)?.order ?? "Loop", speed: of(speeds, id)?.speed ?? "Normal", unit: of(units, id)?.unit ?? "Seconds",
       fadeOut: of(fades, id)?.seconds ?? 0, priority: of(priorities, id)?.priority ?? "Normal", solo: of(solos, id)?.group ?? "",
     })), { key: "id" }));
   });
   const stacks = () => stored.stacks;
   const stackOf = (id: number | undefined) => stacks().find((stack) => stack.id === id);
+  const cells = () => stored.cells;
+  const cellOf = (id: number | undefined) => cells().find((cell) => cell.id === id);
+  /** The places of a cue stack on all pages. */
+  const placesOf = (stack: number) => cells().filter((cell) => cell.stack === stack);
 
   const [kept, setKept] = createSignal<KeptPage>({ number: 1 });
   const known = createMemo(() => picture()?.pages ?? []);
@@ -125,7 +152,8 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The number of the page that shows, from 1. */
   const number = createMemo(() => shownPage(kept(), known()));
   const page = createMemo(() => pages()[number() - 1]);
-  const controls = createMemo(() => (picture()?.controls ?? []).filter((each) => each.page === number()));
+  /** What is on the page that shows. */
+  const here = createMemo(() => cells().filter((cell) => cell.page === number()));
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
   const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, rows }) => ({ id: stack, waits, cue: rows[0]?.cue })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
@@ -134,42 +162,83 @@ export function createShow(engine: Engine, desk: Fabric) {
 
   const [selected, setChosen] = createSignal<Chosen>();
   /** What he selected, while it is there. */
-  const chosen = createMemo(() => { const now = selected(); return now && ("stack" in now ? stackOf(now.stack) : now.page === page()?.id) ? now : undefined; });
-  const stack = createMemo(() => { const now = chosen(); return now && "stack" in now ? stackOf(now.stack) : undefined; });
-  /** The free cell or the control that he selected. */
-  const cell = createMemo(() => { const now = chosen(); return now && "cell" in now ? now.cell : undefined; });
-  const controlAt = (at: GridCell): ExecuteControl | undefined => controls().find((each) => isAt(each.cell, at));
-  const stackAt = (at: GridCell) => stacks().find(({ button }) => button?.page === number() && isAt(button.cell, at));
+  const chosen = createMemo(() => { const now = selected(); return now && ("cell" in now ? cellOf(now.cell) : "stack" in now ? stackOf(now.stack) : now.page === page()?.id) ? now : undefined; });
+  /** The button, the fader or the control that he selected. */
+  const cell = createMemo(() => { const now = chosen(); return now && "cell" in now ? cellOf(now.cell) : undefined; });
+  /** The cue stack that he selected: the one of the selected button, or one of the Library. */
+  const stack = createMemo(() => { const now = chosen(); return stackOf(now && "stack" in now ? now.stack : cell()?.stack); });
+  /** The free cell that he selected. */
+  const free = createMemo(() => { const now = chosen(); return now && "at" in now ? now.at : undefined; });
+  const nameOf = ({ stack: id, control }: Pick<Cell, "stack" | "control">): string => {
+    if (control === undefined) return stackOf(id)?.name ?? "";
+    if (typeof control !== "object") return "Tap tempo";
+    if ("Do" in control) return functionName(control.Do);
+    if ("GroupMaster" in control) return `Master of ${control.GroupMaster.group}`;
+    if ("XyPad" in control) return `XY pad of ${control.XyPad.group}`;
+    return "Speed" in control ? `Speed of ${stackOf(control.Speed.stack)?.name ?? ""}` : `Colour palettes of ${control.ColourPalettes.group}`;
+  };
 
-  /** The cue stacks from before he added one: the new one is selected as soon as the picture has it. */
-  const [before, setBefore] = createSignal<ReadonlySet<number>>();
-  createComputed(() => {
-    const made = before() && stacks().find(({ id }) => !before()!.has(id));
-    if (made) batch(() => { setBefore(undefined); setChosen({ stack: made.id }); });
-  });
+  /** Selects a cell, and shows its page. */
+  const chooseCell = ({ id, page: at }: Cell) => { setChosen({ cell: id }); const to = pages()[at - 1]; if (to && at !== number()) setKept({ id: to.id }); };
+  /** The edits for the cells that are at another place in `spots`. */
+  const moved = (spots: readonly Spot[]): ShowEdits => spots.flatMap(({ id, cell: at, columns, rows }) => { const was = cellOf(id); return was && isAt(was.cell, at) && was.columns === columns && was.rows === rows ? [] : [{ Set: { of: refOf("Cell", id), to: { cell: at, columns, rows } } }]; });
+  /** Puts a cell of the page to its new place, and the others make room. */
+  const place = async (spot: Spot) => {
+    const spots = placed(spot, here(), page() ?? { columns: 0, rows: 0 });
+    if (!spots) return desk.say(FULL);
+    const edits = moved(spots);
+    if (edits.length > 0) await change(edits);
+  };
+  /** The first free place on the page, from the cell `from` on. */
+  const freePlace = (need: Size, from?: GridCell) => { const now = page(); return now && nextFree(here(), now, need, from); };
+  /** Makes a new cell with the edits for a place, on the cell `at` or on the next free one, and selects it. */
+  const addCell = async (edits: (place: { page: number; cell: GridCell }) => ShowEdits, at = freePlace({ columns: 1, rows: 1 })) => {
+    const now = page();
+    if (!now) return undefined;
+    if (!at) { desk.say("The page is full"); return undefined; }
+    const made = await change(edits({ page: now.id, cell: at }));
+    const id = made?.at(-1)?.id;
+    if (id !== undefined) setChosen({ cell: id });
+    return id;
+  };
 
   /** The buttons whose press went to the engine and did not come up. */
   const down = new Set<number>();
   const [isEditing, setEditing] = createSignal(false);
-  /** The cue stack that he holds after Move: the next press on a cell puts it there. */
-  const [moving, setMoving] = createSignal<number>();
-  /** The cue stack whose name is open on its button. */
+  /** The cell that he holds after Move: the next press on a cell puts it there. */
+  const [moving, setMoving] = createSignal<Cell>();
+  /** The cell on which the name of its cue stack is open. */
   const [naming, setNaming] = createSignal<number>();
 
   return {
     stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
-    pages, page, number, controls, controlAt, stackAt, running, runsOf, chosen, stack, cell,
+    cells, placesOf, here, nameOf, pages, page, number, running, runsOf, chosen, stack, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) setKept({ id: to.id }); },
-    addPage: async () => { const above = Math.max(0, ...pages().map(({ id }) => id)); if (await send("AddPage")) setKept((now) => ("id" in now ? { ...now, above } : now)); },
+    addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) setKept({ id }); },
     renamePage: (name: string) => send({ SetPageName: { page: number(), name } }),
     removePage: () => send({ RemovePage: { page: number() } }),
-    setPageSize: (columns: number, rows: number) => send({ SetPageSize: { page: number(), columns, rows } }),
+    /** The buttons outside of the new size go to the nearest free cells. */
+    setPageSize: async (columns: number, rows: number) => {
+      const now = page();
+      if (!now) return;
+      const spots = regridded(here(), { columns, rows });
+      if (!spots) return desk.say(`The buttons need more than ${columns} x ${rows} cells`);
+      await change([{ Set: { of: refOf("Page", now.id), to: { columns, rows } } }, ...moved(spots)]);
+    },
 
-    choose: (next: Chosen | undefined) => { setChosen(next); if (next && "stack" in next) { const at = stackOf(next.stack)?.button?.page; const to = at !== undefined && pages()[at - 1]; if (to && at !== number() && !next.played) setKept({ id: to.id }); } },
-    /** The press on the button goes down. The engine says what it does, with the settings of the button. */
-    press: (id: number) => { down.add(id); setChosen({ stack: id, played: true }); void send({ PressButton: { stack: id } }); },
-    release: (id: number) => { if (down.delete(id)) void send({ ReleaseButton: { stack: id } }); },
+    choose: setChosen,
+    /** Selects a cue stack with its button: the one on this page, else the first one. */
+    showStack: (id: number) => { const places = placesOf(id); const to = places.find((each) => each.page === number()) ?? places[0]; if (to) chooseCell(to); else setChosen({ stack: id }); },
+    /** The press on the button goes down. The engine says what it does, with the settings of the button. A Flash leaves the selection as it is. */
+    press: ({ id, press }: Cell) => { down.add(id); if (press !== "Flash") setChosen({ cell: id, played: true }); void send({ PressCell: { cell: id } }); },
+    release: (id: number) => { if (down.delete(id)) void send({ ReleaseCell: { cell: id } }); },
+    /** Does a function of a button. The window has its own page and its own selected fixtures. */
+    run: async (deed: ButtonFunction) => {
+      if (deed === "NextPage" || deed === "PreviousPage") { const to = pages()[number() - 1 + (deed === "NextPage" ? 1 : -1)]; if (to) setKept({ id: to.id }); return; }
+      if (typeof deed === "object") { const group = desk.all("Group").find(({ name }) => name === deed.Group.group); if (group) desk.select("Group", [group.id]); return; }
+      desk.say(commandError(await engine.doFunction(deed)));
+    },
     /** With cue timing the next cue starts. A cue stack with chase timing starts. */
     go: ({ id, timing }: Stack) => send(timing === "Cue" ? { Go: { stack: id } } : { StartStack: { stack: id } }),
     back: ({ id }: Stack) => send({ BackStack: { stack: id } }),
@@ -180,22 +249,46 @@ export function createShow(engine: Engine, desk: Fabric) {
     masterOf: (group: string) => levels.read(`group ${group}`, masterPercent(picture()?.group_masters.find((each) => each.group === group)?.level ?? 255)),
     setMaster: (group: string, percent: number) => levels.set(`group ${group}`, percent, { SetGroupMaster: { group, level: masterLevel(percent) } }),
 
-    addStack: async (at: GridCell, name: string) => {
-      setBefore(new Set(stacks().map(({ id }) => id)));
-      if (!(await send({ AddStack: { page: number(), cell: at, name } }))) setBefore(undefined);
+    /** Makes a cue stack with 1 empty cue and its button on the cell `at`, or on the next free one. */
+    addStack: (name: string, at?: GridCell) => {
+      const of = { New: 1 };
+      return addCell((place) => [{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: { stack: of } } } }, { Put: { new: 3, is: { Cell: { ...place, stack: of } } } }], at);
     },
-    set: (of: Stack, to: Setting) => send(...commandsOf(of, to)),
+    set: (of: Stack, to: Setting) => send(commandOf(of, to)),
+    /** Changes a button, and no other button of its cue stack. */
+    setButton: async (of: Cell, to: ButtonSetting) => {
+      if ("columns" in to || "rows" in to) return place({ ...of, ...to });
+      const fields = "press" in to ? (to.press === "Fader" ? { playback: "Fader" } : { playback: "Button", press: to.press }) : to;
+      await change([{ Set: { of: refOf("Cell", of.id), to: fields } }]);
+    },
     rename: (id: number, name: string) => send({ SetName: { stack: id, name } }),
     /** What can go on the page beside the buttons: the tap of the tempo, a master for each group, and the speed of the selected cue stack. */
     offered: createMemo<readonly Offered[]>(() => { const now = stack(); return [
       { name: "Tap tempo", control: "TapTempo" },
       ...(picture()?.groups ?? []).map(({ name }): Offered => ({ name: `Master of ${name}`, control: { GroupMaster: { group: name } } })),
       ...(now ? [{ name: `Speed of ${now.name}`, control: { Speed: { stack: now.id } } }] : []),
+      ...(Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[]).map((deed): Offered => ({ name: FUNCTION_NAMES[deed], control: { Do: deed } })),
+      ...desk.all("Group").map(({ name }): Offered => ({ name: `Select ${name}`, control: { Do: { Group: { group: name } } } })),
     ]; }),
-    move: async (id: number, to: GridCell) => { setMoving(undefined); if (await send({ MoveButton: { stack: id, page: number(), cell: to } })) setChosen({ stack: id }); },
-    remove: (id: number) => send({ RemoveStack: { stack: id } }),
-    putControl: (at: GridCell, control: ExecuteControl["control"]) => send({ PutControl: { page: number(), cell: at, control } }),
-    removeControl: (at: GridCell) => send({ RemoveControl: { page: number(), cell: at } }),
+    /** Puts a thing of the Library on the cell `at`, or on the next free one. A cue stack that is on the page gets 1 more button. */
+    add: (what: Added, at?: GridCell) => addCell((place) => ["source" in what ? { Do: { Add: { what: what.source, name: what.name, on: what.on, ...place } } } : { Put: { new: 1, is: { Cell: { ...place, ...what } } } }], at),
+    /** The cue stack for a thing of the Library. It makes one with no button for a palette, a gobo or an FX when the show has none. */
+    stackFor: async (what: Added) => {
+      if ("stack" in what) return what.stack;
+      return "source" in what ? (await change([{ Do: { Add: { what: what.source, name: what.name, on: what.on, page: null, cell: null } } }]))?.[0]?.id : undefined;
+    },
+    isFull: () => freePlace({ columns: 1, rows: 1 }) === undefined,
+    /** Puts buttons for the fixtures of the show on the free cells of the page: colours, movements, some FX and gobos. */
+    fill: async (scripts: readonly { file: string; name: string }[]) => {
+      const now = page();
+      const made = now && (await change([{ Do: { Fill: { page: now.id, scripts: scripts.map(({ file, name }) => ({ file, name })) } } }]));
+      if (made) desk.say(made.length === 0 ? "The page already has all these buttons" : undefined);
+    },
+    /** Puts a cell on another place of the page that shows. */
+    move: async (of: Cell, to: GridCell) => { setMoving(undefined); await place({ ...of, cell: to }); },
+    /** Takes a button, a fader or a control off its page. The cue stack stays in the show. */
+    remove: async (of: Cell) => { const name = nameOf(of); if ((await change([{ Remove: refOf("Cell", of.id) }])) && of.stack !== undefined) desk.say(`${name} is still in the Library`); },
+    removeStack: (id: number) => send({ RemoveStack: { stack: id } }),
   };
 }
 export type Show = ReturnType<typeof createShow>;

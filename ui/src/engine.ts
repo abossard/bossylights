@@ -47,6 +47,8 @@ export interface Engine {
   removeScreen: (screen: number) => Promise<Reply | undefined>;
   /** A number for the `step` of the edits that are one change for Undo. */
   newStep: () => number;
+  /** The number of the drag, the press or the held key of now: the values of 1 gesture are 1 step. */
+  gesture: () => number;
   /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
   keepPress: () => () => void;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
@@ -145,7 +147,7 @@ export interface Engine {
   /** Selects an attribute, a fixture, a group or a page of Channels in the programmer. */
   select: (press: SelectPress) => Promise<Reply | undefined>;
   /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
-  program: (act: Act) => Promise<Reply | undefined>;
+  program: (act: Act, step?: number) => Promise<Reply | undefined>;
   /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
   learn: (action: MappingAction | null) => Promise<Reply | undefined>;
   /** Asks the view Engine once, for example about an earlier time. */
@@ -400,6 +402,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     putScreen: (screen) => answered({ PutScreen: { ...screen, show_id } }),
     removeScreen: (screen) => answered({ RemoveScreen: { screen, show_id } }),
     newStep: () => ++steps,
+    gesture,
     keepPress: presses.keep,
     save: (request) => {
       if (request === "RetrySave") return answered(request);
@@ -464,7 +467,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
     select: (press) => answered({ Select: { press, show_id } }),
-    program: (act) => answered({ Program: { act, show_id, step: gesture() } }),
+    program: (act, step = gesture()) => answered({ Program: { act, show_id, step } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => { clearInterval(looks); send("close"); },
   });

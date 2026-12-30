@@ -108,7 +108,7 @@ fn send_all(sender: &mut Sender, commands: &[Command]) -> Vec<Result<(), Refusal
     commands
         .iter()
         .map(|command| {
-            sender.send(*command).map_err(|unsent| match unsent {
+            sender.send(command.clone()).map_err(|unsent| match unsent {
                 engine::Unsent::Refused(reason) => reason,
                 engine::Unsent::Stopping => panic!("the outputs never stop here"),
             })

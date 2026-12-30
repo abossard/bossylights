@@ -19,7 +19,7 @@ use common::{
     FRAME_TIME, Heard, Socket, Wire, advance, answer, command, connect, connect_unread,
     heard_until, holds, message, open_virtual, reply_started, send,
 };
-use engine_core::{Cue, Universes};
+use engine_core::Universes;
 use engine_server::{FxFolders, Virtual};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -2529,7 +2529,13 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
 async fn colours(wire: &Wire, spans: &[u64]) -> String {
     let mut film = String::new();
     for span in spans {
-        film.push(letter(*passes(wire, *span).await.last().unwrap()));
+        // the adapter does not get each frame of a long span that runs at once
+        let (seconds, rest) = (span / 1000, span % 1000);
+        let mut last = None;
+        for part in (0..seconds).map(|_| 1000).chain((rest > 0).then_some(rest)) {
+            last = passes(wire, part).await.last().copied().or(last);
+        }
+        film.push(letter(last.unwrap()));
     }
     film
 }

@@ -508,15 +508,8 @@ fn startup_leaves_an_unreadable_or_oversized_show_alone() {
         assert!(link.is_symlink());
         assert!(!file.exists());
     }
-    // Both the full JSON and the prefix up to the limit describe the garage rig.
-    let mut out = fs::File::create(&file).unwrap();
-    out.write_all(GARAGE).unwrap();
-    let padding = (show_file::MOST_BYTES + 1 - GARAGE.len()) as u64;
-    std::io::copy(&mut std::io::repeat(b' ').take(padding), &mut out).unwrap();
-    drop(out);
-    let why = Unopened::TooBig {
-        most: show_file::MOST_BYTES as u32,
-    };
+    fs::write(&file, "no show").unwrap();
+    let why = Unopened::Broken { line: 1, column: 2 };
     assert_eq!(
         show::open(&file, &mut sender).unwrap(),
         ShowFile::LeftAlone { why }

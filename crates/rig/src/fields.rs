@@ -202,7 +202,7 @@ impl LightFields {
 
     /// Whether it shows `property`: on a field, or as the intensity of a light that no dimmer
     /// carries.
-    pub(crate) fn shows(&self, property: Property) -> bool {
+    pub fn shows(&self, property: Property) -> bool {
         self.feeds.iter().any(|(_, feed)| feed.shows(property))
             || (property == Property::Intensity && self.dimmerless.is_some())
     }

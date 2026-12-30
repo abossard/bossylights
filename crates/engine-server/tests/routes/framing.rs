@@ -51,6 +51,7 @@ fn a_panel_with_full_pixels_forms_one_packet_without_padding() {
             address: 1,
         },
         quantity: std::num::NonZeroU16::MIN,
+        into: None,
     };
     sender.send(panel).unwrap();
     // The last pixel of universe 1 ends at channel 510. Channels 511 and 512 are free.

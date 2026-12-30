@@ -2,8 +2,8 @@ use crate::{Kind, Record, Ref, Show};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, CellControl, ExecuteControl, GridCell, HeldPress, NameChange, PageSize, Playback, Press,
-    Refusal, Text, When,
+    Button, CellControl, ExecuteControl, GridCell, HeldPress, NameChange, PageSize, Playback,
+    Press, Refusal, Text, When,
 };
 use serde::{Deserialize, Serialize};
 
@@ -99,9 +99,10 @@ impl Cell {
 
     /// The cue stack that it plays, or whose speed it sets.
     const fn uses(&self) -> Option<u16> {
-        match self.control {
-            Some(CellControl::Speed { stack }) => Some(stack),
-            _ => self.stack,
+        if let Some(CellControl::Speed { stack }) = self.control {
+            Some(stack)
+        } else {
+            self.stack
         }
     }
 
@@ -134,17 +135,12 @@ impl Cell {
 impl Show {
     /// Each page with its id, page 1 first: at least one.
     pub fn pages(&self) -> impl Iterator<Item = (u32, &Page)> {
-        self.of_kind(Kind::Page).filter_map(|(id, is)| match is {
-            Record::Page(page) => Some((id, page)),
-            _ => None,
-        })
+        self.of_kind(Kind::Page)
+            .filter_map(|(id, is)| Some((id, is.as_page()?)))
     }
 
     pub fn page(&self, id: u32) -> Option<&Page> {
-        match &**self.things.get(&Ref::new(Kind::Page, id))? {
-            Record::Page(page) => Some(page),
-            _ => None,
-        }
+        self.things.get(&Ref::new(Kind::Page, id))?.as_page()
     }
 
     /// The id of the page with the number `number`, from 1. `OutsideGrid` when there is none.
@@ -167,17 +163,12 @@ impl Show {
 
     /// Each cell of the pages with its id.
     pub fn cells(&self) -> impl Iterator<Item = (u32, &Cell)> {
-        self.of_kind(Kind::Cell).filter_map(|(id, is)| match is {
-            Record::Cell(cell) => Some((id, cell)),
-            _ => None,
-        })
+        self.of_kind(Kind::Cell)
+            .filter_map(|(id, is)| Some((id, is.as_cell()?)))
     }
 
     pub fn cell(&self, id: u32) -> Option<&Cell> {
-        match &**self.things.get(&Ref::new(Kind::Cell, id))? {
-            Record::Cell(cell) => Some(cell),
-            _ => None,
-        }
+        self.things.get(&Ref::new(Kind::Cell, id))?.as_cell()
     }
 
     /// The button or the fader of the cue stack `stack` for a client that names only the cue stack: the
@@ -215,7 +206,9 @@ impl Show {
 
     /// The first free place: on the page `page`, or with `None` on each page.
     pub fn free_place(&self, page: Option<u32>) -> Option<(u32, GridCell)> {
-        let mut pages = self.pages().filter(|(id, _)| page.is_none_or(|page| page == *id));
+        let mut pages = self
+            .pages()
+            .filter(|(id, _)| page.is_none_or(|page| page == *id));
         pages.find_map(|(id, _)| Some((id, self.free_places(id).next()?)))
     }
 
@@ -255,7 +248,10 @@ impl Show {
 
     /// The name of the page `id`: none for an empty one and for its own number.
     pub(crate) fn page_name(&self, id: u32, name: Option<Text>) -> Result<Option<Text>, Refusal> {
-        let Some(name) = name.map(Text::trimmed).filter(|name| *name != Text::default()) else {
+        let Some(name) = name
+            .map(Text::trimmed)
+            .filter(|name| *name != Text::default())
+        else {
             return Ok(None);
         };
         let number = name.as_str().strip_prefix("Page ");
@@ -376,8 +372,8 @@ impl Show {
             start: button.start,
             ..Cell::of_stack(button.page.into(), button.cell, button.stack)
         });
-        let controls = (controls.into_iter())
-            .map(|at| Cell::of_control(at.page.into(), at.cell, at.control));
+        let controls =
+            (controls.into_iter()).map(|at| Cell::of_control(at.page.into(), at.cell, at.control));
         for (id, cell) in (1..).zip(buttons.chain(controls)) {
             self.add(id, Record::Cell(cell).into());
         }

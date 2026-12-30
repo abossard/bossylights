@@ -57,7 +57,7 @@ export function Phases() {
                   </header>
                   <div class="w-pieces">
                     <For each={stacks()}>{(stack) => <Stack row={row} stack={stack} />}</For>
-                    <Show when={song.held()?.row === row}><span class="w-piece" data-ghost=""><b>{song.nameOf(song.held()!.stack)}</b></span></Show>
+                    <Show when={song.held()?.row === row}><span class="w-piece" data-ghost=""><b>{song.held()!.name}</b></span></Show>
                     <Show when={stacks().length === 0 && row !== WHOLE && song.held()?.row !== row}><small>No cue stack</small></Show>
                   </div>
                 </div>

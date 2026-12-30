@@ -1,0 +1,72 @@
+// The things of the Library that can go on a page and on a control of the controller: cue stacks, palettes, gobos, FX and controls. No widget knows the messages behind them.
+import { createMemo, createSignal } from "solid-js";
+import type { Engine } from "../engine";
+import type { Rgb } from "../engine-api";
+import type { Fabric } from "./store";
+import { ALL, type Ref } from "./things";
+import { createFx, MOVEMENTS } from "./today-fx";
+import { createShow, type Added } from "./today-show";
+
+export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Controls"] as const;
+export type Part = (typeof PARTS)[number];
+/** A thing of the Library. `colour` is a colour of CSS, and `picture` is the file of a gobo. */
+export interface Item {
+  part: Part;
+  name: string;
+  what: Added;
+  text: string;
+  colour?: string | undefined;
+  picture?: string | undefined;
+}
+
+/** A list whose items stay the same objects while nothing in them is other, so a row and a drag on it stay. */
+const list = (of: () => readonly Item[]) => createMemo<readonly Item[]>((was) => {
+  const known = new Map(was.map((item) => [JSON.stringify(item), item]));
+  return of().map((item) => known.get(JSON.stringify(item)) ?? item);
+}, []);
+const cssOf = ({ red, green, blue }: Rgb) => `rgb(${[red, green, blue].map((part) => (part * 100) / 65535).join("% ")}%)`;
+
+export function createLibrary(engine: Engine, desk: Fabric) {
+  const { picture } = engine;
+  const show = desk.part(createShow);
+  const { scripts } = desk.part(createFx);
+  /** The group that shows a palette, a gobo and an FX. */
+  const [chosen, setFor] = createSignal<Ref<"Group">>(ALL);
+  const group = createMemo(() => desk.all("Group").find(({ id }) => id === chosen().id));
+  const on = () => group()?.name ?? null;
+  /** The name of a new cue stack for a thing. */
+  const named = (name: string) => (group() ? `${name} ${group()!.name}` : name);
+
+  const colours = createMemo(() => picture()?.palettes ?? []);
+  const positions = createMemo(() => picture()?.position_palettes ?? []);
+  const stacks = list(() => show.stacks().map(({ id, name, cues }) => {
+    const count = show.placesOf(id).length;
+    return { part: "Cue stacks", name, what: { stack: id }, text: `${cues} ${cues === 1 ? "cue" : "cues"} · ${count === 0 ? "On no page" : count === 1 ? "1 button" : `${count} buttons`}` };
+  }));
+  const palettes = list(() => [
+    ...colours().map(({ name, colour, light }, at): Item => ({ part: "Palettes", name, what: { source: { Colour: at + 1 }, name: named(name), on: on() }, text: "Colour", colour: cssOf(light ?? colour) })),
+    ...positions().map(({ name }, at): Item => ({ part: "Palettes", name, what: { source: { Position: at + 1 }, name: named(name), on: on() }, text: "Position" })),
+  ]);
+  const fx = list(() => [
+    ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
+    ...scripts().map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
+  ]);
+  const controls = list(() => show.offered().map(({ name, control }) => ({ part: "Controls", name, what: { control }, text: "Control" })));
+
+  return {
+    group, setFor, stacks, palettes, fx, controls,
+    /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
+    gobos: () => {
+      const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));
+      return list(() => {
+        const now = answer();
+        return (now && "Choices" in now ? now.Choices.controls : []).flatMap(({ of, name: wheel, ranges }) => (typeof of === "object" && "Gobo" in of ? ranges : []).flatMap(({ what, name, picture: file }): Item[] => {
+          if (typeof of !== "object" || !("Gobo" in of) || !("Choice" in what)) return [];
+          const { is } = what.Choice;
+          if (typeof is !== "object" || !("Gobo" in is)) return [];
+          return [{ part: "Gobos", name, what: { source: { Gobo: { wheel: of.Gobo, picture: is.Gobo.picture ?? null, slot: is.Gobo.slot } }, name: named(name), on: on() }, text: wheel, picture: file }];
+        }));
+      });
+    },
+  };
+}

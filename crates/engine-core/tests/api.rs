@@ -9,8 +9,7 @@ fn a_saved_row_holds_a_cue_and_no_wave() {
         light: 1,
         count: 1,
         values: CueValues::default(),
-    }])
-    .unwrap();
+    }]);
     // the key `pattern` is from a build that had the Wave
     let wave = json!({"Wave": {"target": {"Matrix": {"fixture": 1}}, "period": 1, "palette": {"Cue": {"stack": 1}}}});
     let keys = [("cue", json!(cue)), ("pattern", wave)];
@@ -23,7 +22,7 @@ fn a_saved_row_holds_a_cue_and_no_wave() {
             }
         }
         let read = serde_json::from_value::<SavedCue>(row).ok();
-        let expected = (present == 1).then_some(cue);
+        let expected = (present == 1).then_some(cue.clone());
         assert_eq!(read.map(|stack| stack.cue), expected, "keys {present:02b}");
     }
 }

@@ -28,7 +28,7 @@ use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
     ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
-    Since, State, Universes, When, update, Text,
+    Since, State, Text, Universes, When, update,
 };
 use measure::{Summary, Times};
 use rig::Patch;

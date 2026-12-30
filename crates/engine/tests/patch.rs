@@ -16,8 +16,8 @@ use engine_core::room::{
 };
 use engine_core::{
     ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
-    Member, MemberList, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb,
-    Setting, Target, Text, UniverseSet, Universes, Value,
+    Member, Members, PaletteKind, Position, Press, Property, Rate, Refusal, Rgb, Setting, Target,
+    Text, UniverseSet, Universes, Value,
 };
 use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
@@ -88,7 +88,7 @@ fn red(fixture: u16) -> [Command; 2] {
     let target = Target::Fixture { fixture };
     [
         Command::SetIntensity {
-            target,
+            target: target.clone(),
             intensity: u16::MAX,
         },
         Command::SetColour {
@@ -111,12 +111,15 @@ fn start() -> (Engine, Sender, Arc<Heard>) {
 
 /// Sends `command` with the library: the fixture number for a patch.
 fn send(sender: &mut Sender, command: Command) -> Result<Option<u16>, Refusal> {
-    match sender.begin(command, &library())? {
+    match sender.begin(command.clone(), &library())? {
         Begun::Queued
+        | Begun::Kept
         | Begun::Started { .. }
         | Begun::Grabbed { .. }
         | Begun::Layout(_)
         | Begun::Made(_)
+        | Begun::Added(_)
+        | Begun::Copied { .. }
         | Begun::Screen(_) => Ok(None),
         Begun::Patched { fixture } => Ok(Some(fixture)),
         Begun::Opening(_) => panic!("{command:?} opens nothing"),
@@ -130,15 +133,15 @@ fn bytes(heard: &Heard, universe: u16, first: u16) -> [u8; 3] {
 #[test]
 fn a_patched_fixture_shows_its_light_and_keeps_it_through_any_change_of_the_patch() {
     let unpatch = |fixture| Command::Unpatch {
-        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[fixture]),
     };
     let moved = |fixture, universe, address| Command::Move {
-        fixtures: engine_core::Fixtures::new(&[fixture]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[fixture]),
         at: at(universe, address),
         in_line: false,
     };
     let rename = Command::Rename {
-        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[2]),
         name: text("PAR 4, now left"),
     };
     // PAR 3 (1) at 1.37 and PAR 4 (2) at 1.50, PAR 4 red by the hand. Then a change, and where PAR 4 is: (change,
@@ -172,7 +175,7 @@ fn a_patched_fixture_shows_its_light_and_keeps_it_through_any_change_of_the_patc
             assert_eq!(send(&mut sender, command), Ok(None));
         }
         for command in change {
-            assert!(send(&mut sender, *command).is_ok(), "{command:?}");
+            assert!(send(&mut sender, command.clone()).is_ok(), "{command:?}");
         }
         heard.took_everything_sent(&mut engine, &sender);
         let case = format!("{change:?}");
@@ -205,7 +208,7 @@ fn a_patch_the_front_refuses_changes_nothing() {
         send(
             &mut sender,
             Command::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[9]).unwrap()
+                fixtures: engine_core::Fixtures::new(&[9])
             }
         ),
         Err(Refusal::NotPatched)
@@ -304,7 +307,7 @@ fn an_open_takes_patch_and_show_whole_on_a_front_as_it_starts_or_changes_nothing
                     assert_eq!(send(&mut sender, command), Ok(None), "{case}");
                 }
                 let unpatch = Command::Unpatch {
-                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                    fixtures: engine_core::Fixtures::new(&[1]),
                 };
                 assert_eq!(send(&mut sender, unpatch), Ok(None), "{case}");
             }
@@ -370,15 +373,15 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         }
     };
     let unpatch = Command::Unpatch {
-        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[2]),
     };
     let moved = Command::Move {
-        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[2]),
         at: at(1, 53),
         in_line: false,
     };
     let rename = Command::Rename {
-        fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+        fixtures: engine_core::Fixtures::new(&[2]),
         name: text("PAR 4, now left"),
     };
     let colour = Some(Property::Colour);
@@ -398,7 +401,7 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         values: [1, 2]
             .map(|fixture| Command::SetChannels {
                 target: Target::Fixture { fixture },
-                channels: ChannelRuns::new(&[(1, 1)]).unwrap(),
+                channels: ChannelRuns::new(&[(1, 1)]),
                 value: u8::MAX,
             })
             .to_vec(),
@@ -417,29 +420,29 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
             cob("2 Channel", "White 1", 37),
             cob("2 Channel", "White 2", 50),
         ],
-        values: [1, 2].map(|fixture| red(fixture)[0]).to_vec(),
+        values: [1, 2].map(|fixture| red(fixture)[0].clone()).to_vec(),
         lit: [255, 255, 0],
         ..pars.clone()
     };
     let flat = |name, address| patch("Cameo", "FLAT PRO 7", "5 Channel RGBWA", name, address);
     let both = Target::Members {
-        members: Members::new(&[1, 2].map(|fixture| Member::Fixture { fixture })).unwrap(),
+        members: Members::new(&[1, 2].map(|fixture| Member::Fixture { fixture })),
     };
     let ambers = Held {
         fixtures: vec![flat("Flat 1", 37), flat("Flat 2", 50)],
         values: vec![
             Command::SetIntensity {
-                target: both,
+                target: both.clone(),
                 intensity: u16::MAX,
             },
             Command::SetColour {
-                target: both,
+                target: both.clone(),
                 red: u16::MAX,
                 green: u16::MAX,
                 blue: u16::MAX,
             },
             Command::SetProperty {
-                target: both,
+                target: both.clone(),
                 value: Value::Control(ControlValue {
                     control: amber(),
                     setting: Setting::Amount(u16::MAX),
@@ -467,15 +470,14 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
                 &(numbers.iter())
                     .map(|fixture| Member::Fixture { fixture: *fixture })
                     .collect::<Vec<_>>(),
-            )
-            .unwrap(),
+            ),
         };
         let level = |intensity| Command::SetIntensity {
-            target: group,
+            target: group.clone(),
             intensity,
         };
         Held {
-            values: (numbers.iter().map(|fixture| red(*fixture)[1]))
+            values: (numbers.iter().map(|fixture| red(*fixture)[1].clone()))
                 .chain([level(0), Command::Record, level(u16::MAX)])
                 .collect(),
             release: Command::ReleaseProperty {
@@ -503,7 +505,7 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         (vec![release(colour, 0)], false),
         (vec![release(None, 0)], false),
         (vec![moved], false),
-        (vec![unpatch, par("PAR 4", 1, 50)], false),
+        (vec![unpatch.clone(), par("PAR 4", 1, 50)], false),
         (vec![unpatch, par_in("BGR", "PAR 4", 1, 50)], false),
     ];
     let cases = (of_pars.into_iter())
@@ -517,7 +519,7 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
             ("the whites", &whites, vec![release(colour, 0)], true),
             ("the amber", &ambers, vec![], true),
             ("the amber", &ambers, vec![half], true),
-            ("the amber", &ambers, vec![red(2)[1]], false),
+            ("the amber", &ambers, vec![red(2)[1].clone()], false),
             ("the lamp first", &lamp_first, vec![to(0)], false),
             ("the lamp last", &lamp_last, vec![], true),
             ("the lamp last", &lamp_last, vec![to(0)], false),
@@ -526,21 +528,21 @@ fn a_value_in_the_fade_of_its_release_stops_only_at_an_event_for_its_own_light()
         let case = format!("{what}: {events:?}");
         let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
         for command in &held.fixtures {
-            assert!(send(&mut sender, *command).is_ok(), "{case}");
+            assert!(send(&mut sender, command.clone()).is_ok(), "{case}");
         }
         for command in &held.values {
-            assert_eq!(send(&mut sender, *command), Ok(None), "{case}");
+            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}");
         }
         let before = desk.step(&sender);
         let lit = held.channels.map(|channel| bytes(before.dmx, 1, channel));
         assert_eq!(lit, [held.lit; 2], "{case}: held");
         let begun = before.picture.now();
-        assert_eq!(send(&mut sender, held.release), Ok(None), "{case}");
+        assert_eq!(send(&mut sender, held.release.clone()), Ok(None), "{case}");
         desk.step(&sender);
         let mut shown = |ms, events: &[Command], sender: &mut Sender| {
             desk.time_to(begun + Duration::from_millis(ms));
             for event in events {
-                assert!(send(sender, *event).is_ok(), "{case}: {event:?}");
+                assert!(send(sender, event.clone()).is_ok(), "{case}: {event:?}");
             }
             let frame = desk.step(sender);
             held.channels.map(|address| bytes(frame.dmx, 1, address))
@@ -583,13 +585,13 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
     let par_4 = Target::Fixture { fixture: 2 };
     let now = Real::default();
     let green = Command::SetColour {
-        target: par_4,
+        target: par_4.clone(),
         red: 0,
         green: u16::MAX,
         blue: 0,
     };
     let release = Command::Release {
-        target: Some(par_4),
+        target: Some(par_4.clone()),
         fade: now,
     };
     let gone = Command::RemovePalette {
@@ -609,14 +611,14 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
         for command in [par("PAR 3", 1, 37), par("PAR 4", 1, 50)] {
             assert!(send(&mut sender, command).is_ok(), "{case}");
         }
-        let full = red(2)[0];
+        let [full, _] = red(2);
         let apply = Command::ApplyPalette {
-            target: par_4,
+            target: par_4.clone(),
             palette: warm,
             fade: now,
         };
         for command in red(1).into_iter().chain([full, store(u16::MAX, 0), apply]) {
-            assert_eq!(send(&mut sender, command), Ok(None), "{case}: {command:?}");
+            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
         }
         heard.took_everything_sent(&mut engine, &sender);
         assert_eq!(bytes(&heard, 1, 50), [255, 0, 0], "{case}: the palette");
@@ -624,7 +626,7 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
             kind: PaletteKind::Colour,
             palette: warm,
             target: Target::Members {
-                members: Members::new(&[Member::Fixture { fixture: 2 }]).unwrap(),
+                members: Members::new(&[Member::Fixture { fixture: 2 }]),
             },
             fade: Duration::ZERO,
         };
@@ -633,7 +635,7 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
             "{case}: a take starts with the palette"
         );
         for command in between.into_iter().chain([store(0, u16::MAX)]) {
-            assert_eq!(send(&mut sender, command), Ok(None), "{case}: {command:?}");
+            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
         }
         for when in ["after the new value", "after Record"] {
             heard.took_everything_sent(&mut engine, &sender);
@@ -671,7 +673,7 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
             .collect();
         Command::SetPositionPalette {
             name: side,
-            members: MemberList::Fits(Members::new(&members).unwrap()),
+            members: Members::new(&members),
             group: None,
         }
     };
@@ -717,7 +719,7 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
             ("after Record", &[Command::Record], expected),
         ] {
             for command in commands {
-                assert_eq!(send(&mut sender, *command), Ok(None), "{case}: {command:?}");
+                assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
             }
             heard.took_everything_sent(&mut engine, &sender);
             assert_eq!(places(), shown, "{case}: {step}");
@@ -763,11 +765,11 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
     for command in [
         Command::SetChannels {
             target: Target::Fixture { fixture: 2 },
-            channels: ChannelRuns::new(&[(1, 1), (7, 7)]).unwrap(),
+            channels: ChannelRuns::new(&[(1, 1), (7, 7)]),
             value: 30,
         },
         Command::SetOption {
-            fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+            fixtures: engine_core::Fixtures::new(&[2]),
             option: FixtureOption::ExcludeBlackout(true),
         },
         uv,
@@ -780,14 +782,14 @@ fn a_place_an_edit_of_the_room_and_their_undo_queue_nothing_for_the_output() {
     };
     assert_eq!(lights(&heard), [255, 30, 255, 30]);
     let place = |fixture, mm| Command::Place {
-        members: Members::new(&[Member::Fixture { fixture }]).unwrap(),
+        members: Members::new(&[Member::Fixture { fixture }]),
         act: PlaceAct::To {
             axis: RoomAxis::X,
             mm,
         },
     };
     let form = |fixture, act| Command::ShapeStrip {
-        members: Members::new(&[Member::Fixture { fixture }]).unwrap(),
+        members: Members::new(&[Member::Fixture { fixture }]),
         act,
     };
     let length = |fixture, mm| form(fixture, StripAct::Length(mm));

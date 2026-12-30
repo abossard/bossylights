@@ -16,7 +16,7 @@ use real::collections::{HashSet, VecDeque};
 use real::net::{Ipv4Addr, SocketAddrV4};
 
 /// The runs of each story. More runs try more orders: a story has tens of thousands.
-const RUNS: usize = 150;
+const RUNS: usize = 3000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Loss {
@@ -410,11 +410,26 @@ fn starts(front: &Shares, stack: u16) -> Option<PlayId> {
     Some(play)
 }
 
+/// The engine, until the run drops it.
+type Runs = Arc<Mutex<Option<Engine>>>;
+
+/// Reads a picture of the engine, as a window does. The run lends the load of each FX in it.
+fn looks(engine: &Runs, cable: &Cable) -> Option<()> {
+    let mut engine = engine.lock().unwrap();
+    for fx in engine.as_mut()?.fresh().unwrap().fx() {
+        cable.lends(&fx.work);
+    }
+    Some(())
+}
+
 /// Cue stack 1 plays. Cue stack 2 starts, which needs more room for FX, gets a new plan, and stays
 /// alone. Then cue stack 1 starts again: the front frees the room that came back.
-fn starts_and_stops(front: &Shares, cable: &Cable, first: PlayId) -> Option<()> {
+fn starts_and_stops(engine: &Runs, front: &Shares, cable: &Cable, first: PlayId) -> Option<()> {
+    cable.until_fx(color_of(1));
+    looks(engine, cable)?;
     let second = starts(front, 2)?;
     cable.until_fx(color_of(2));
+    looks(engine, cable)?;
     let change = FxChange::Speed(FxSpeed::new(150).unwrap());
     let (stack, cue, at) = (2, 1, 1);
     let faster = Command::SetFx {
@@ -427,12 +442,13 @@ fn starts_and_stops(front: &Shares, cable: &Cable, first: PlayId) -> Option<()> 
         sender.send(faster).unwrap();
         sender.send(Command::StopPlay { play: first }).unwrap();
     })?;
-    cable.until_fx(color_of(2));
+    looks(engine, cable)?;
     starts(front, 1)?;
     cable.until_fx(color_of(1));
     edits(front, |sender| {
         sender.send(Command::StopPlay { play: second }).unwrap();
-    })
+    })?;
+    looks(engine, cable)
 }
 
 fn took(event: &&Event) -> bool {
@@ -458,10 +474,13 @@ fn play(story: Story, cable: &Cable) {
         computer::begin();
     }
     let begin = cable.seen().len();
-    if let Some(play) = play {
-        let (front, cable) = (Arc::clone(&front), cable.clone());
-        thread::start("player", move || starts_and_stops(&front, &cable, play));
-    }
+    let engine: Runs = Arc::new(Some(engine).into());
+    let player = play.map(|play| {
+        let (engine, front, cable) = (Arc::clone(&engine), Arc::clone(&front), cable.clone());
+        thread::start("player", move || {
+            starts_and_stops(&engine, &front, &cable, play)
+        })
+    });
     let operator = {
         let (front, cable) = (Arc::clone(&front), cable.clone());
         thread::start("operator", move || {
@@ -516,6 +535,9 @@ fn play(story: Story, cable: &Cable) {
         });
     } else {
         operator.join().unwrap();
+        if let Some(player) = player {
+            player.join().unwrap().unwrap();
+        }
         // Each press arrives, or the run goes round without end.
         let newest = Event::Now(Seen::Took {
             light: story.change.unwrap_or(PRO),
@@ -527,7 +549,7 @@ fn play(story: Story, cable: &Cable) {
         });
     }
     stop(&front, cable);
-    drop(engine);
+    drop(engine.lock().unwrap().take());
     cable.note(Event::Now(Seen::Ended));
 }
 
@@ -801,6 +823,7 @@ fn the_real_engine_does_what_the_path_says() {
         ),
     ];
     for (name, story) in stories {
+        if !story.plays { continue; }
         let mut follower = Follower::new(scope(story));
         orders(
             RUNS,

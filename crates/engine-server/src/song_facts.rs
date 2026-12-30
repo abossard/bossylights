@@ -13,7 +13,7 @@
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
 use crate::songs::{has_same_bars, in_list};
-use crate::{Api, REVISION_BYTES, Turn, reserve};
+use crate::{Api, Turn};
 use cue_stacks::{CorrectedPhase, Correction, PhaseMap, Show, SongMaps, phase_numbers};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
@@ -340,7 +340,7 @@ async fn take(api: &Api, next: impl Fn(&SongFacts) -> Option<SongFacts>) {
                 Ok(())
             }
         };
-        let changed = api.changing(Turn::Press, None, &mut None, set).await;
+        let changed = api.changing(Turn::Press, None, set).await;
         refused = (!matches!(changed, Some(Ok(())))).then_some(song);
     }
 }
@@ -389,8 +389,7 @@ async fn held_phases(song: &[u8; 32]) {
 /// draft stays while the desk cannot read the saved ones, because the show file is then its only
 /// place. It also stays while it says more on another grid of the song: on a grid with longer bars 2
 /// borders can be one. With none in the show there is no change, because a change runs an engine
-/// frame in virtual time. With no room in the history a draft stays in the show until the next
-/// reading that changes. No picture shows it, because it gives the saved phases.
+/// frame in virtual time.
 async fn end_saved_drafts(api: &Api) {
     // Edit turns: an edit that is on its way keeps the show that it started from. The data comes from
     // inside the turn: a Save that the turn waited for changed it, and with the data from before that
@@ -406,16 +405,12 @@ async fn end_saved_drafts(api: &Api) {
     if none {
         return;
     }
-    let mut credit = reserve(&api.history, REVISION_BYTES).ok();
-    if credit.is_none() {
-        return;
-    }
     let end = |sender: &mut Sender| {
         let facts = api.facts.borrow().clone();
         sender.end_saved_drafts(|song| facts.saved_maps_of(song));
         Ok(())
     };
-    api.changing(Turn::Edit, None, &mut credit, end).await;
+    api.changing(Turn::Edit, None, end).await;
 }
 
 /// Writes the corrected phases of the open song into the file of Bossylights (PHASE-SAVE). With no

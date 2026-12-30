@@ -16,6 +16,7 @@ extern crate rtrb as real_rtrb;
 extern crate serialport as real_serialport;
 extern crate std as real;
 
+extern crate self as engine_slot;
 extern crate self as nix;
 extern crate self as outputs;
 extern crate self as rt_thread;
@@ -24,6 +25,7 @@ extern crate self as serialport;
 extern crate self as std;
 
 mod computer;
+mod memory;
 mod port;
 mod queue;
 mod sync;
@@ -32,7 +34,7 @@ mod thread;
 // `std`
 pub use real::{
     any, array, cmp, collections, env, error, fmt, fs, io, iter, mem, num, ops, os, panic, path,
-    slice,
+    process, slice,
 };
 /// `std::net` and `nix::net`.
 pub mod net {
@@ -96,7 +98,21 @@ pub fn spawn<T: Send + 'static>(
     run: impl FnOnce(engine_core::Priority) -> T + Send + 'static,
 ) -> io::Result<(thread::JoinHandle<T>, engine_core::Priority)> {
     let priority = engine_core::Priority::RealTime;
-    Ok((thread::start(name, move || run(priority)), priority))
+    let watched = name == "tick";
+    let run = move || {
+        if watched {
+            memory::watch(|| run(priority))
+        } else {
+            run(priority)
+        }
+    };
+    Ok((thread::start(name, run), priority))
+}
+
+/// `engine_slot`: the time of a run is not the time of the machine, so runs go side by side.
+pub struct Slot;
+pub fn take() -> io::Result<Slot> {
+    Ok(Slot)
 }
 
 // The product: `crates/outputs`.
@@ -104,9 +120,9 @@ pub fn spawn<T: Send + 'static>(
 mod product;
 #[path = "../../../outputs/src/udp.rs"]
 mod udp;
-use product::dmx_usb_pro;
+use product::ddp;
 pub use product::{
-    Device, Limits, Reading, after_handoff, exclusive, limits, open, same_destination,
+    Device, Limits, Reading, after_handoff, dmx_usb_pro, exclusive, limits, open, same_destination,
 };
 
 /// `outputs::Reading` of a device in this test: nobody reads it.
@@ -115,17 +131,18 @@ fn Reading(_: sync::Weak<dmx_usb_pro::Shared>) -> Reading {
     Reading::default()
 }
 
-fn computed(_: Duration, _: Duration, _: &'static str) -> engine_core::health::HandoffSpan {
-    engine_core::health::HandoffSpan::NotKnown
+fn computed(_: Duration, _: Duration, _: &'static str) -> health::HandoffSpan {
+    health::HandoffSpan::NotKnown
 }
 
-// The product: `crates/engine`, with the names of its `lib.rs`.
+// The product: `crates/engine`. A new file of it that a file here uses comes into this list.
 #[path = "../../../engine/src"]
 mod engine_src {
     pub mod before;
     pub mod blackout;
     pub mod cutover;
     pub mod doctor_light;
+    pub mod engine;
     pub mod front;
     pub mod fx_lane;
     pub mod grabs;
@@ -133,57 +150,30 @@ mod engine_src {
     pub mod life;
     pub mod output_wait;
     pub mod publication;
+    pub mod readings;
     pub mod records;
     pub mod recovery;
+    pub mod sends;
     pub mod shared;
     pub mod snapshot;
     pub mod tick;
     pub mod wake;
 }
+// The names of its `lib.rs`.
 use cue_stacks::Show;
 use cutover::{Effect as CutoverEffect, Event as CutoverEvent, State as CutoverState};
-use engine_core::{
-    ADDRESSES, Adapter, Button, ChannelLevel, ChannelNumbers, Channels, Color, Command, Decoded,
-    End, EngineCommand, GROUP_MASTERS, GrabId, Heard, HeldPress, Levels, LightRun, Lights,
-    MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
-    PLAYS, PlayEvent, PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project,
-    ProjectEffect, ProjectEvent, ProjectOutput, Property, Rate, Refusal, SavedCue, Serial,
-    SourceBeat, State, Status, Stop, Text, UniverseSet, Universes, Value, Watch, When, changes,
-    due, stops, unkept, update, wait,
-};
+use engine_core::*;
 use engine_src::{
-    before, blackout, cutover, doctor_light, front, fx_lane, grabs, lane, life, output_wait,
-    publication, records, recovery, shared, snapshot, tick, wake,
+    before::*, engine::*, front::*, fx_lane::*, life::*, output_wait::*, readings::*, records::*,
+    sends::*, shared::*, snapshot::*, wake::*, *,
 };
 use fixture_library::Fixture;
-use front::{
-    Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Replacement, Sender, Unsent,
-};
-use fx_lane::FxPicture;
 use lane::Route;
-use life::{EngineLife, LifeEvent, TickFailed};
 use rig::Patch;
-use shared::Shared;
-use snapshot::{Lateness, Origin, Snapshot};
 use sync::Arc;
-use sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use thread::Thread;
 use time::Duration;
-use wake::{Clock, Trace};
+use wake::Clock;
 
-mod constants {
-    //! The numbers of `lib.rs`.
-    use super::*;
-    pub const QUEUE: usize = 256;
-    pub const LIGHTS: Lights = Lights::MOST;
-    pub const RETIRED: usize = QUEUE + MAX_OUTPUTS;
-    pub const FREE_EVERY: Duration = Duration::from_millis(100);
-    pub const FREE_WITHIN: Duration = Duration::from_secs(1);
-    pub const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
-        why: OpenFailure::Device { with: None },
-    };
-}
-use constants::*;
-
-mod engine;
 mod orders;

@@ -413,9 +413,4 @@ impl Words {
             .map(|(run, _)| usize::from(run.count()))
             .sum()
     }
-
-    /// What it keeps in memory.
-    pub fn bytes(&self) -> usize {
-        core::mem::size_of_val(self.runs.as_slice()) + core::mem::size_of_val(self.pool.as_slice())
-    }
 }

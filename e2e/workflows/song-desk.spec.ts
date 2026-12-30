@@ -80,7 +80,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   writeNew(join(analysis, "0000000000000001.json"), {
     schema: "qlcplus-edm-analysis/1", title: song!.title,
     bars: { start: Array.from({ length: bars }, (_, bar) => 1.012 + 2 * bar), levels: Object.fromEntries(["kick", "bass", "instruments", "vocal", "hihat", "loud"].map((stem) => [stem, Array.from({ length: bars }, () => 1)])) },
-    peaks: { rate: 20, values: Array.from({ length: Math.floor(song!.length / 50) }, (_, at) => { const bar = (at / 20 - 1) / 2; const isDrop = PHASES.findLast(([, start]) => start <= Math.max(0, bar))![0] === "drop"; return (isDrop ? 0.8 : 0.35) + 0.2 * Math.abs(Math.sin(at)); }) },
+    peaks: { rate: 20, values: Array.from({ length: Math.floor(song!.length / 50) }, (_, at) => { const bar = (at / 20 - 1) / 2; const isDrop = PHASES.filter(([, start]) => start <= Math.max(0, bar)).at(-1)![0] === "drop"; return (isDrop ? 0.8 : 0.35) + 0.2 * Math.abs(Math.sin(at)); }) },
   });
   writeNew(join(analysis, "index.json"), { "0000000000000001": { path: join(resolve(".music"), SONG), title: song!.title, duration: song!.length / 1000 } });
   const phase = (name: string) => timeline.getByRole("button", { name, exact: true });
@@ -120,14 +120,14 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   // The song plays its show: no light in the Intro, and Cue stack 1 from the start of the Drop.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Space");
-  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Space plays the song").toBe(true);
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "Space plays the song").toBe(true);
   await expectOutput(REST, "in the Intro");
   await phase("Drop 1").dblclick({ position: { x: 40, y: 8 } });
   await afterEngine(playhead, "a double press on Drop 1 moves the Playhead to its start").toBeGreaterThanOrEqual(DROP_1);
   await clock.advance(100);
   await expectOutput(MOVER_FULL, "in the Drop");
   await page.keyboard.press("Space");
-  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Space holds the song").toBe(false);
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "Space holds the song").toBe(false);
 
   // Add as cue puts Cue stack 2 at the Playhead, to the end of the Drop. A drag of it goes to a bar.
   await page.keyboard.press("Escape");
@@ -212,7 +212,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   // Stop all also stops the song, and Play starts its light again.
   await page.keyboard.press("Meta+.");
   await expectOutput(REST, "after Stop all");
-  await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Stop all holds the song").toBe(false);
+  await afterPicture(ENGINE, (picture) => picture.open_song?.runs, "Stop all holds the song").toBe(false);
   await actionOf(page, "Play").click();
   await expectOutput(UV_FULL, "Play after Stop all");
 
@@ -224,7 +224,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   const others = list.getByRole("group", { name: "Songs" }).getByRole("button", { pressed: false });
   await expect(others).toHaveCount(1);
   await others.click();
-  await afterPicture(ENGINE, (picture) => picture.open_song.song, "the other song is open").toBe(1);
+  await afterPicture(ENGINE, (picture) => picture.open_song?.song, "the other song is open").toBe(1);
   await expectOutput(UV_FULL, "while another song is open");
   await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
   await page.keyboard.press("a");

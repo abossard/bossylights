@@ -8,18 +8,18 @@ import { StackPicture } from "./StackPicture";
 /** The cue stacks that play, the latest first: each one with its cue, its level and Stop. */
 export function Running() {
   const { part } = useFabric();
-  const { choose, levelOf, running, runsOf, setLevel, stackOf, stop } = part(createShow);
+  const { levelOf, placesOf, running, runsOf, setLevel, showStack, stackOf, stop } = part(createShow);
   const ids = createMemo(() => running().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const Row = (props: { id: number }) => {
     const stack = () => stackOf(props.id);
     const says = () => {
       const [now, of] = [runsOf(props.id), stack()];
-      if (now?.waits) return `Starts on the next ${of?.button?.start === "Bar" ? "bar" : "beat"}`;
+      if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
       return of && of.cues > 1 ? (now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`) : "";
     };
     return (
       <li aria-label={stack()?.name}>
-        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => choose({ stack: props.id })}><StackPicture stack={props.id} /><span><b>{stack()?.name}</b><small>{says()}</small></span></button>
+        <button type="button" class="s-run" aria-label={`Select ${stack()?.name}`} onClick={() => showStack(props.id)}><StackPicture stack={props.id} /><span><b>{stack()?.name}</b><small>{says()}</small></span></button>
         {/* Only Stop ends it: a drag to the left end keeps the lowest level. */}
         <div class="s-level"><Fader across label={`Level of ${stack()?.name}`} most={100} value={levelOf(props.id)} onChange={(percent) => void setLevel(props.id, Math.max(1, percent))} /></div>
         <Button local label="Stop" says={`Stop ${stack()?.name}`} onPress={() => void stop(props.id)} />

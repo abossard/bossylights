@@ -7,8 +7,8 @@ use super::song_show::SongShow;
 use super::{HeldLights, Picture, shown_cue};
 use engine::Origin;
 use engine_core::{
-    ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, MemberList,
-    Members, Property, Rgb, SongPart, Target, Text, Wheel,
+    ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, Members,
+    Property, Rgb, SongPart, Target, Text, Wheel,
 };
 use rig::Patch;
 use std::collections::{BTreeMap, BTreeSet};
@@ -183,7 +183,7 @@ pub(super) fn stores<Place: Ord>(
                 let members: Vec<_> = (lights.into_iter())
                     .map(|light| Member::Light { light })
                     .collect();
-                let members = Members::new(&members).map_or(MemberList::TooMany, MemberList::Fits);
+                let members = Members::new(&members);
                 return Some(Command::SetPositionPalette {
                     name,
                     members,
@@ -209,25 +209,21 @@ pub(super) fn stores<Place: Ord>(
                 parts,
             })
         });
-    // a command carries a part of the lights or of the channels when they are too many for it
-    let lights = lights.iter().flat_map(|((at, property), members)| {
-        let parts = members.chunks(Members::MOST).filter_map(Members::new);
-        parts.map(|members| Command::UpdateCue {
-            stack: at.stack,
-            cue: at.cue,
-            property: *property,
-            target: Target::Members { members },
-        })
+    let lights = (lights.iter()).map(|((at, property), members)| Command::UpdateCue {
+        stack: at.stack,
+        cue: at.cue,
+        property: *property,
+        target: Target::Members {
+            members: Members::new(members),
+        },
     });
-    let channels = channels.iter().flat_map(|((at, fixture), runs)| {
-        let parts = runs.chunks(ChannelRuns::MOST).filter_map(ChannelRuns::new);
-        parts.map(|channels| Command::UpdateCueChannels {
+    let channels =
+        (channels.iter()).map(|((at, fixture), runs)| Command::UpdateCueChannels {
             stack: at.stack,
             cue: at.cue,
             fixture: *fixture,
-            channels,
-        })
-    });
+            channels: ChannelRuns::new(runs),
+        });
     palettes.chain(lights).chain(channels).collect()
 }
 

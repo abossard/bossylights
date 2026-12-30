@@ -122,7 +122,7 @@ pub enum PhaseChange {
 /// One edit of a take (RECORD-LIVE). An action has its number in the take, and a point its number in
 /// the line of its action, both counted from 0. `NotACommand` when the take does not have them, and
 /// when an action would come before the start of the song or a point beside its neighbours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TakeEdit {
@@ -159,7 +159,7 @@ pub enum TakeEdit {
 /// counted from 0, and an edit gives no other cue another number, except that the cues after a
 /// deleted one move up. `NotACommand` when the song does not have the cue. All times are in ms from
 /// the start of the song.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[expect(

@@ -61,13 +61,13 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   }), { defer: true }));
 
   /** What waits while 1 change is on its way. Only the newest value of a control waits, so a slow engine gets no queue from a drag. */
-  const waiting: { to: ReturnType<typeof targets>; key: string; sent: number; commands: () => Promise<Command[]> }[] = [];
+  const waiting: { to: ReturnType<typeof targets>; key: string; sent: number; step: number; commands: () => Promise<Command[]> }[] = [];
   let isSending = false;
   const run = async () => {
     isSending = true;
     try {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        const why = await orders.send(await next.commands());
+        const why = await orders.send(await next.commands(), next.step);
         const { sent: reply } = next;
         setHand((before) => targetStep(before, { reply, accepted: why === undefined, frame: untrack(frame) }));
         if (why !== undefined) desk.say(why);
@@ -82,7 +82,8 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     const { sent } = setHand((before) => targetStep(before, { send: what === undefined ? undefined : { key, what } }));
     const older = waiting.at(-1);
     if (older?.key === key && older.to === to) waiting.pop();
-    waiting.push({ to, key, sent, commands: () => commands(to) });
+    // The step is the one of the gesture that gives the value, also when the value goes out after its end.
+    waiting.push({ to, key, sent, step: engine.gesture(), commands: () => commands(to) });
     if (!isSending) run().catch(desk.failed);
   };
 

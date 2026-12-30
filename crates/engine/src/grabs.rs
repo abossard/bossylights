@@ -1,8 +1,7 @@
 //! The grab book: direct holds after all admitted commands, by source-table entry
 //! (`docs/design/who-wins.md`). Each grab has an entry of the tick's source table and a
 //! box of words on its lights; a newer grab of a property takes those lights from older
-//! ones, so releasing it never brings an older grab back. Each held light property reserves
-//! work for its release.
+//! ones, so releasing it never brings an older grab back.
 //!
 //! | State \ event | Grab (newer, its lights) | Release, Gone | Rebind, a new value of its palette | ReleaseAll |
 //! |---|---|---|---|---|
@@ -28,10 +27,6 @@ use rig::{GroupHold, GroupValue, PaletteNumbers, Patch, PatchEffect, Words};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
-
-/// The most runs the grabs keep: every property of every light held by a grab of its
-/// own fits. A grab that would keep more is refused [`Refusal::GrabFull`].
-pub const RUNS: usize = MAX_LIGHTS as usize * Property::ALL.len();
 
 /// What one grab entry takes in a frame, and the box of words it brings.
 pub(crate) struct Change {
@@ -118,8 +113,6 @@ pub struct Grabs {
     entries: Box<[Option<Grab>]>,
     /// The values of the hand for groups that have no light for them.
     groups: Vec<GroupValue>,
-    /// The runs the grabs keep, all together.
-    runs: usize,
     /// Boxes let go by the changes made since the last [`Grabs::sent`].
     dropped: Vec<Kept>,
     /// Boxes the tick may still hold, with the count of commands sent once it held them
@@ -148,13 +141,6 @@ pub(crate) struct News {
 }
 
 impl News {
-    /// The lights that it changes.
-    pub fn visits(&self) -> usize {
-        let set = self.set.iter().map(|held| &held.runs);
-        let runs = set.chain(self.gone.iter().map(|(_, runs)| runs));
-        runs.map(|runs| lights(runs).count()).sum()
-    }
-
     /// Whether it changes nothing.
     pub const fn is_empty(&self) -> bool {
         self.set.is_empty() && self.gone.is_empty()
@@ -177,7 +163,6 @@ impl Grabs {
             holders: vec![[None; Property::ALL.len()]; usize::from(MAX_LIGHTS)].into_boxed_slice(),
             entries: std::iter::repeat_with(|| None).take(GRABS).collect(),
             groups: Vec::new(),
-            runs: 0,
             dropped: Vec::new(),
             retiring: VecDeque::new(),
             revision: 0,
@@ -211,15 +196,6 @@ impl Grabs {
         self.holder(light, property).is_some()
     }
 
-    /// Visits already promised to release the holds.
-    pub fn reserved(&self) -> usize {
-        self.entries
-            .iter()
-            .flatten()
-            .map(|grab| grab.holds as usize)
-            .sum()
-    }
-
     /// The entries holding `property` on a light of `runs`, and how many of those
     /// lights each holds.
     fn holding(&self, property: Property, runs: &[LightRun]) -> HashMap<GrabEntry, u32> {
@@ -232,30 +208,18 @@ impl Grabs {
         holding
     }
 
-    /// Checks the run limit and that an entry is free once the older grabs let the
-    /// lights go, and returns the additional visits needed to release the grab.
-    pub fn fits(&self, property: Property, runs: &[LightRun]) -> Result<usize, Refusal> {
+    /// Checks that an entry is free once the older grabs let the lights go.
+    pub fn fits(&self, property: Property, runs: &[LightRun]) -> Result<(), Refusal> {
         let taken = self.holding(property, runs);
         let emptied = |entry: &GrabEntry, count: &u32| {
             self.grab(*entry).is_some_and(|grab| grab.holds == *count)
         };
-        let freed: usize = taken
-            .iter()
-            .filter(|(entry, count)| emptied(entry, count))
-            .filter_map(|(entry, _)| self.grab(*entry))
-            .map(|grab| grab.runs.len())
-            .sum();
-        if self.runs - freed + runs.len() > RUNS {
-            return Err(Refusal::GrabFull { most: RUNS as u32 });
-        }
         let free = self.entries.iter().any(Option::is_none)
             || taken.iter().any(|(entry, count)| emptied(entry, count));
         if !free {
             return Err(Refusal::GrabFull { most: GRABS as u32 });
         }
-        Ok(lights(runs)
-            .filter(|light| !self.holds(*light, property))
-            .count())
+        Ok(())
     }
 
     /// A new grab of `held.value` on its lights, the latest: the grabs it takes the lights from no
@@ -301,7 +265,6 @@ impl Grabs {
             holds += 1;
         }
         let words = Arc::new(self.words(&runs, value, patch));
-        self.runs += runs.len();
         changes.push(Change {
             entry,
             change: GrabChange::Start { fade },
@@ -492,7 +455,6 @@ impl Grabs {
     /// The entry is free: its box goes once the tick passed the command.
     fn free(&mut self, entry: GrabEntry) -> Change {
         if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::take) {
-            self.runs -= grab.runs.len();
             self.dropped.push(Kept::Words(grab.words));
         }
         Change {
@@ -686,7 +648,6 @@ impl Grabs {
         if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
             let old = std::mem::replace(&mut grab.words, Arc::clone(&words));
             self.dropped.push(Kept::Words(old));
-            self.runs = self.runs + held.len() - grab.runs.len();
             grab.runs = held;
         }
         Change {
@@ -995,7 +956,6 @@ impl Grabs {
         for grab in self.entries.iter_mut().filter_map(Option::take) {
             self.dropped.push(Kept::Words(grab.words));
         }
-        self.runs = 0;
         self.groups.clear();
     }
 

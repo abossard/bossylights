@@ -62,7 +62,7 @@ fn a_new_value_can_fill_the_last_place_left_by_an_output_resize() {
     engine.latest();
     wakes.wake().unwrap();
     loop {
-        match sender.send(filler) {
+        match sender.send(filler.clone()) {
             Ok(()) => room += 1,
             Err(Unsent::Refused(Refusal::QueueFull)) => break,
             Err(other) => panic!("unexpected refusal: {other:?}"),
@@ -71,7 +71,7 @@ fn a_new_value_can_fill_the_last_place_left_by_an_output_resize() {
     engine.latest();
     wakes.wake().unwrap();
     for _ in 1..room {
-        sender.send(filler).unwrap();
+        sender.send(filler.clone()).unwrap();
     }
     assert_eq!(sender.send(update(0x1234)), Ok(()));
     // Neither another chunk nor a single command may take finish's place.

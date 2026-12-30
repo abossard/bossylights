@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 /// The fixtures of a command that changes many.
 pub fn these(fixtures: &[u16]) -> Fixtures {
-    Fixtures::new(fixtures).unwrap()
+    Fixtures::new(fixtures)
 }
 
 /// The folders of real QLC+ definitions: the fixture library's and the rig's own.

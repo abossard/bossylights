@@ -9,6 +9,7 @@ use real::sync::atomic::{AtomicBool, Ordering};
 use real::sync::{Arc, Mutex};
 use real::time::Duration;
 
+use super::memory::aside;
 use super::port::Cable;
 
 type Ready = Box<dyn Fn() -> bool + Send>;
@@ -181,14 +182,15 @@ impl Computer {
     #[track_caller]
     fn point(&self, me: usize, ready: Option<Ready>, until: Option<Duration>, last: bool) {
         let events = self.cable.past();
-        let (next, turn) = {
+        let at = Location::caller();
+        let (next, turn) = aside(|| {
             let mut state = self.state.lock().unwrap();
             state.events = events;
-            state.tasks[me].at = Some(Location::caller());
+            state.tasks[me].at = Some(at);
             state.tasks[me].ready = ready;
             state.tasks[me].until = until;
             (state.choose(me, last), Arc::clone(&state.tasks[me].turn))
-        };
+        });
         match next {
             Some(next) if next == me => return,
             Some(next) => self.wake(next),
@@ -364,7 +366,8 @@ pub fn wait(ready: impl Fn() -> bool + Send + 'static, limit: Option<Duration>) 
         if limit.is_some_and(|limit| limit >= HEALTHY) {
             computer.state.lock().unwrap().tasks[me].whole = true;
         }
-        computer.point(me, Some(Box::new(ready)), until, false);
+        let ready: Ready = aside(|| Box::new(ready) as _);
+        computer.point(me, Some(ready), until, false);
     }
 }
 
