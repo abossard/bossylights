@@ -1,0 +1,113 @@
+import { send, query } from "../api";
+import { type Lit, litAt } from "../delta";
+import { middleOf, openDesk, showLayout, spotOf, widgetOf } from "../desk";
+import { expect, test } from "../engine";
+import { afterEngine } from "../settled";
+
+const OUTPUT = 12;
+const FULL = 65535;
+// By hand from the show file of the garage rig: the UV wash is the fixture 3, at 1/27 with 4 channels, and its dimmer is the first one. The Color macro of the Mover rests at 5 at 1/21.
+const UV_WASH = { Fixture: { fixture: 3 } };
+const uvAt = (address: number, level = 255): Lit => ({ "1/21": 5, ...(level > 0 && { [`1/${address}`]: level }) });
+
+// The changes that wait for Accept or Reject:
+// - the line at the top has the button "1 change to accept" only while a change waits. It opens the region "Changes";
+// - the region has the list "Changes to accept". Each item has a table with Was and Now, and the buttons "Accept NAME" and "Reject NAME";
+// - Fixture details has the region "Changes to accept" with the same table and the same buttons for the selected fixtures;
+// - in the DMX map, the title of the block says the address of before.
+test("a new address waits in the list of changes: Reject gives the DMX values at the old address and keeps the new name, Undo brings the change back, and Accept ends the wait with no change of the light", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  await openDesk(page, ENGINE, "Patch");
+  const [map, details, dock] = [widgetOf(page, "DMX map"), widgetOf(page, "Fixture details"), widgetOf(page, "Undo and Redo")];
+  const waiting = page.getByRole("button", { name: "1 change to accept", exact: true });
+  const inDetails = details.getByRole("region", { name: "Changes to accept", exact: true });
+  const field = (name: string) => details.getByRole("textbox", { name, exact: true });
+  await expectOutput(uvAt(27), "the UV wash at full");
+  await expect(waiting).toHaveCount(0);
+
+  // A new name needs only Undo.
+  const { x, y } = await spotOf(page, 1, 27);
+  await page.mouse.click(x, y);
+  await field("Name").fill("Black light");
+  await page.keyboard.press("Enter");
+  await expect(details.getByRole("heading", { name: "Black light" })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+
+  // The real lamp must have the new address too, so this change waits.
+  await field("Address").fill("1/100");
+  await page.keyboard.press("Enter");
+  await expectOutput(uvAt(100), "the light is at the new address at once");
+  await expect(waiting).toBeVisible();
+  await expect(inDetails.getByRole("row", { name: "Address 1/27 1/100" })).toBeVisible();
+  await expect(map.getByRole("option", { name: "Black light, 1/100, 4 channels", exact: true })).toHaveAttribute("title", "Black light, 1/100, 4 channels, was 1/27");
+
+  await waiting.click();
+  const list = widgetOf(page, "Changes");
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("row", { name: "Address 1/27 1/100" })).toBeVisible();
+  await list.getByRole("button", { name: "Reject Black light", exact: true }).click();
+  await expectOutput(uvAt(27), "Reject: the old address");
+  await expect(waiting).toHaveCount(0);
+  await expect(list).toContainText("No changes to accept");
+  expect((await query(ENGINE)).patch.find(({ fixture }) => fixture === 3)?.name, "Reject keeps the new name").toBe("Black light");
+  await page.keyboard.press("Escape");
+
+  // Undo of Reject: the change waits again. Accept changes no light.
+  await expect(dock.getByRole("button", { name: "Undo", exact: true })).toContainText("Reject fixture Black light");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectOutput(uvAt(100), "Undo of Reject");
+  await expect(waiting).toBeVisible();
+  await inDetails.getByRole("button", { name: "Accept Black light", exact: true }).click();
+  await expect(waiting).toHaveCount(0);
+  await expect(inDetails).toHaveCount(0);
+  await expectOutput(uvAt(100), "Accept changes no light");
+});
+
+test("Undo live: a drag of a value goes back with 1 press, and the dock says when Undo changes the light now and when a later value stays", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  await openDesk(page, ENGINE, "Programmer");
+  await showLayout(page, "Programmer");
+  const undo = widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true });
+  const slider = widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true });
+  await widgetOf(page, "Selection").getByRole("option", { name: "UV wash", exact: true }).click();
+  await expect(undo).not.toContainText("Undo live");
+  const level = async () => Number((await litAt(ENGINE, OUTPUT, [1])).lit["1/27"] ?? 0);
+
+  // 1 drag with many values is 1 step.
+  const { x, y } = await middleOf(slider);
+  await page.mouse.move(x, y + 30);
+  await page.mouse.down();
+  for (let by = 25; by >= -30; by -= 5) await page.mouse.move(x, y + by);
+  await page.mouse.up();
+  await afterEngine(async () => (await level()) > 0, "the drag gives light").toBe(true);
+  await expect(undo).toContainText("Undo live");
+  await expect(undo).toContainText("Set Intensity");
+  await expect(undo).toHaveAttribute("title", /This changes the light now$/);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectOutput(uvAt(27, 0), "1 Undo takes the drag back");
+  await expect(undo).not.toContainText("Undo live");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await afterEngine(async () => (await level()) > 0, "Redo gives the light again").toBe(true);
+
+  // Another client sets the same light while he drags. His drag is 1 step from before that, so the step of the other client is the last one, and its value has a newer one.
+  await slider.focus();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 10);
+  const steps = async () => (await query(ENGINE)).steps.undo?.name;
+  await afterEngine(steps, "the drag is a step").toBe("Intensity");
+  expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
+  await expectOutput(uvAt(27), "the value of the other client");
+  await page.mouse.move(x, y + 20);
+  await page.mouse.up();
+  await afterEngine(async () => (await level()) < 255, "his hand has the light again").toBe(true);
+  const his = await level();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByRole("status").filter({ hasText: "What was changed later stays as it is." })).toBeVisible();
+  expect(await level(), "his newer value stays").toBe(his);
+});

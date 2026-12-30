@@ -218,3 +218,20 @@
 .w-fixtures [data-at="left"] { top: 50%; right: calc(100% + var(--sp-2)); max-width: calc(var(--room) - var(--sp-2)); transform: translateY(-50%); }
 .w-fixtures > :is([aria-selected="true"], :hover) > span { color: var(--paper); }
 [data-widget="rig"] .f-head > span { color: var(--danger); font: 800 var(--display-md) / 1 var(--font-display); }
+
+/* The changes that wait for Accept or Reject. */
+.w-decide { display: flex; gap: var(--gap); }
+.w-changes { display: grid; gap: var(--sp-2); }
+.w-changes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap) var(--sp-2); align-items: center; padding: var(--sp-2); background: var(--s1); border-left: 0.3125rem solid var(--warn); }
+.w-changes > li > :is(table, p) { grid-column: 1 / -1; }
+.w-change-name { display: grid; min-width: 0; padding: 0; color: inherit; text-align: left; background: none; border: 0; }
+.w-change-name b { overflow-wrap: anywhere; }
+.w-change-name small { color: var(--mute); font-size: var(--text-xs); }
+.w-change-name:hover:not(:disabled) b { text-decoration: underline; }
+.w-was-now { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-sm); }
+.w-was-now :is(th, td) { padding: 2px var(--sp-2) 2px 0; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+.w-was-now th { color: var(--mute); font-weight: 600; }
+.w-was-now i { display: block; width: 2.5rem; height: 1rem; }
+.w-waits { display: grid; gap: var(--gap); padding: var(--sp-2); background: var(--s1); border-left: 0.3125rem solid var(--warn); }
+.w-block[data-waits] { border-left: 0.25rem solid var(--warn); }
+.w-was { display: block; color: var(--warn); font-size: var(--text-xs); font-weight: 700; }

@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use core::mem::{size_of, size_of_val};
 use core::ops::Range;
 use engine_core::{Changed, GridCell, Member, Property, Refusal};
-use show::{Did, How, Part, trim_list};
+use show::{Act, Did, How, Part, trim_list};
 
 impl Entry {
     fn merge(how: How, of: [&Arc<Self>; 4]) -> Arc<Self> {
@@ -191,7 +191,15 @@ impl Patch {
             (patch.group_masters.iter()).map(|group| (group, group.clone(), ()))
         });
         let [a, b] = fixtures;
-        let fixtures = Did::compare(Part::Fixture, a, b);
+        let mut fixtures = Did::compare(Part::Fixture, a, b);
+        let has_new_type = self.fixtures.iter().any(|now| {
+            let old = was.fixtures.iter().find(|entry| entry.number == now.number);
+            old.is_some_and(|old| old.mode != now.mode || old.wiring != now.wiring)
+        });
+        let moves = was.severe(self).any(|(_, removed)| !removed) && !has_new_type;
+        if let Some(did) = fixtures.as_mut().filter(|did| did.act == Act::Change && moves) {
+            did.act = Act::Move;
+        }
         let [a, b] = groups;
         let groups = || Did::compare(Part::Group, a, b);
         let [a, b] = palettes;

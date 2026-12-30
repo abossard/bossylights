@@ -20,6 +20,7 @@ import { Palettes } from "./Palettes";
 import { ProgrammerValues } from "./ProgrammerValues";
 import { Release } from "./Release";
 import { Rig } from "./Rig";
+import { Changes } from "./Changes";
 import { Doctor } from "./Doctor";
 import { EngineDetails } from "./EngineDetails";
 import { EngineMap } from "./EngineMap";
@@ -103,6 +104,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   log: { name: "Session log", view: SessionLog, least: [2, 1], ...ENGINE },
   messages: { name: "Messages", view: Messages, least: [2, 1], ...ENGINE },
   doctor: { name: "Doctor", view: Doctor, least: [2, 2] },
+  changes: { name: "Changes", view: Changes, least: [3, 2] },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true, stays: true },

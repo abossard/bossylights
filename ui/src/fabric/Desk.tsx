@@ -8,6 +8,7 @@ import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { Said } from "./Said";
 import { SliderNumber } from "./SliderNumber";
+import { ToAccept } from "./ToAccept";
 import { SongSound } from "./SongSound";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
@@ -27,6 +28,8 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
   const live = fabric.live();
   const { edit } = fabric;
   const isMenu = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === undefined; };
+  /** The list of changes opens under its button at the top. */
+  const isTop = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === "changes"; };
   /** The widget that a button of the dock opened, over that button. */
   const opened = createMemo(() => { const mode = edit.mode(); const row = mode.is === "menu" && mode.widget !== undefined ? props.tables.widgets[mode.widget] : undefined; return mode.is === "menu" && row ? { at: mode.at, row } : undefined; });
   return (
@@ -39,6 +42,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
                 <b>Bossylights</b>
                 <Caught><FileMenu /></Caught>
                 <Caught><ShowName /></Caught>
+                <Caught><ToAccept /></Caught>
                 <span class="f-tours"><Button local label="Tours" onPress={fabric.tour.open} /></span>
                 <Show when={fabric.places() === 0}><Said /></Show>
               </>
@@ -62,7 +66,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
           <SliderNumber />
           <Caught><SongSound /></Caught>
           <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
-          <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
+          <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" data-top={isTop() ? "" : undefined} aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
           <Caught><TourMarks /></Caught>
         </main>
       </FabricContext.Provider>

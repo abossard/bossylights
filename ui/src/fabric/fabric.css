@@ -118,6 +118,8 @@ body { overflow: hidden; background: var(--room); }
 
 /* a list over the layout: Add widget and Layouts */
 .f-over { position: absolute; z-index: 8; padding: var(--pad); overflow: auto; background: var(--s1); border: var(--rule) solid var(--edge); box-shadow: 0 0.75rem 2.5rem var(--room); }
+.f-opened[data-top] { top: calc(var(--tool) + var(--gap)); bottom: auto; width: min(34rem, 60vw); max-height: 70vh; padding: 0; }
+.f-accept .k-btn { color: var(--warn); }
 .f-over h3 { font: 800 var(--display-md) / 1.2 var(--font-display); }
 .f-over .k-btn { min-height: var(--target); }
 .f-add { top: calc(var(--press) - 2px); left: var(--sp-3); width: min(78rem, 100% - 2 * var(--sp-3)); max-height: 82vh; }

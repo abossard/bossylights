@@ -3630,6 +3630,9 @@ async fn press(
     show_id: u32,
     arrived: Arrived,
 ) -> Option<Result<(Begun, Option<u64>), Refusal>> {
+    if matches!(command, Command::StopAll) {
+        api.place.send_if_modified(controller::Place::end_tests);
+    }
     let shelf = Arc::clone(&api.shelf.borrow());
     // These controls belong to the desk. A release after Open still ends the hold.
     let desk = matches!(

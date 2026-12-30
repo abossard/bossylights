@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 /** What a client stored in the show for its own use. */
@@ -189,6 +189,8 @@ export interface Picture {
   room: RoomPicture;
   /** What the operator gave the controls of the MIDI controllers with Learn (Q37). */
   mappings: Mapping[];
+  /** The changes that wait until he accepts or rejects them. */
+  waiting: WaitingChange[];
   /** The cues of the show of each song that has one. */
   song_cues: SongCues[];
   /** The corrected phases of each song that says Not saved. The phases in `songs` have the saved corrections. */
@@ -337,7 +339,7 @@ const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && butto
 const isControl = (control: unknown): boolean =>
   isObject(control) && isPage(control.page) && Array.isArray(control.cell) && control.cell.length === 2 && control.cell.every(Number.isSafeInteger) &&
   (control.control === "TapTempo" || (singleTag(control.control) && ([control.control.GroupMaster, control.control.XyPad, control.control.ColourPalettes].some((kind) => isObject(kind) && typeof kind.group === "string") ||
-    (isObject(control.control.Speed) && Number.isSafeInteger(control.control.Speed.stack)))));
+    (isObject(control.control.Speed) && Number.isSafeInteger(control.control.Speed.stack)) || typeof control.control.Do === "string" || isObject(control.control.Do))));
 
 const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
 
@@ -523,10 +525,12 @@ const isMappedLevel = (level: unknown): boolean =>
   level === "GrandMaster" || (isObject(level) && ((isObject(level.Stack) && number16(level.Stack.stack)) || (isObject(level.GroupMaster) && isText(level.GroupMaster.group))));
 
 /** The function of a mapping: its name, or its name with the layout, the page, the cue stack or the level. */
+/** A function of a button: its name, or a group. */
+const isButtonFunction = (deed: unknown): boolean => typeof deed === "string" || (isObject(deed) && isObject(deed.Group) && isText(deed.Group.group));
 const isMappingAction = (action: unknown): boolean => {
-  if (!isObject(action)) return action === "Blackout" || action === "TapTempo";
-  const { Layout, Page, Stack, Cell, Level } = action;
-  return (isObject(Layout) && isText(Layout.name)) || [Page, Cell].some((on) => isObject(on) && number16(on.page)) || (isObject(Stack) && number16(Stack.stack)) || isMappedLevel(Level);
+  if (!isObject(action)) return action === "Blackout" || action === "TapTempo" || action === "Nothing";
+  const { Layout, Page, Stack, Cell, Level, Do } = action;
+  return isButtonFunction(Do) || (isObject(Layout) && isText(Layout.name)) || [Page, Cell].some((on) => isObject(on) && number16(on.page)) || (isObject(Stack) && number16(Stack.stack)) || isMappedLevel(Level);
 };
 
 /** Learn shows each mapping with its settings. */
@@ -868,6 +872,7 @@ const RIG = {
   layouts: isLayouts,
   room: isRoom,
   mappings: isMappings,
+  waiting: (waiting: unknown): boolean => Array.isArray(waiting) && waiting.every((each) => isObject(each) && isObject(each.of) && typeof each.name === "string" && typeof each.removed === "boolean" && isObject(each.used) && Array.isArray(each.lost)),
   song_cues: isSongCues,
   song_phases: isSongPhases,
   songs: isSongs,
@@ -918,6 +923,7 @@ const READERS: Record<Part, Place[]> = {
   layouts: ["Bar"],
   room: ["Visualizer"],
   mappings: [],
+  waiting: [],
   song_cues: ["Timeline"],
   song_phases: ["Song list", "Timeline"],
   songs: ["Song list", "Timeline"],
@@ -975,12 +981,13 @@ const blank = (library: Library): Picture => ({
   layouts: [],
   room: NO_ROOM,
   mappings: [],
+  waiting: [],
   song_cues: [],
   song_phases: [],
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null },
   record_live: { on: false, take: null, refused: null, tail: [] },
-  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, learn: null },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, learn: null, picked: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   doctor: null,
   virtualdj: { report_period: 10, mixer: null },

@@ -86,6 +86,7 @@ mod controls;
 mod doctor;
 mod engine_view;
 mod library;
+mod changes;
 mod load;
 mod output_device;
 pub use output_device::{OutputDevice, OutputDeviceKind, OutputDeviceState};
@@ -115,6 +116,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
     ModeChannels, ModeSize, NamedChannel, Why, function,
 };
+pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use load::{AudioHash, FxLoad, PictureLoad, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, ScriptLoad, VisualizerDrew, VisualizerLoad, UndoLoad};
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
@@ -137,7 +139,7 @@ use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
-    Function, NewFixture,
+    ButtonFunction, NewFixture,
     FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
     InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
@@ -429,7 +431,7 @@ pub enum Request {
     /// A press on a button with this function, as a control of a MIDI controller does it.
     Do {
         #[cfg_attr(feature = "ts", ts(inline))]
-        function: Function,
+        function: ButtonFunction,
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
@@ -687,6 +689,8 @@ pub enum Reply<'a> {
         room: &'a RoomPicture,
         /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
         mappings: &'a [Mapping],
+        /// The changes that wait until the operator accepts or rejects them.
+        waiting: &'a [WaitingChange],
         /// The cues of the show of each song that has one.
         #[cfg_attr(feature = "ts", ts(inline))]
         song_cues: &'a [SongCues],
@@ -868,6 +872,8 @@ pub enum Reply<'a> {
         room: Option<&'a RoomPicture>,
         /// The mappings when the show changed since the last message, else `None` (Q37).
         mappings: Option<&'a [Mapping]>,
+        /// The changes that wait when the list changed since the last message, else `None`.
+        waiting: Option<&'a [WaitingChange]>,
         /// The cues of the show of each song when the show changed since the last message,
         /// else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]

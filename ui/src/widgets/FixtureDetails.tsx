@@ -10,7 +10,10 @@ import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
 import { baseOf, freeName, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
+import { createWaiting, entriesOf } from "../fabric/waiting";
 import { Button, Field, InPlace, named, Picker } from "../kit/index";
+import { Decide } from "./Decide";
+import { WasNow } from "./WasNow";
 
 type Group = Things["Group"];
 type Does = Mode["channels"][number]["does"];
@@ -146,6 +149,22 @@ function Import() {
   );
 }
 
+/** What the real lamps of these fixtures must have now, as it was and as it is, with Accept and Reject. */
+function Waits(props: { fixtures: readonly number[] }) {
+  const { part } = useFabric();
+  const { of } = part(createWaiting);
+  const all = createMemo(() => props.fixtures.flatMap((id) => of(id) ?? []));
+  return (
+    <Show when={all().length > 0}>
+      <section class="w-waits" aria-label="Changes to accept">
+        <Decide of={all()} name={all().map(({ name }) => name).join(", ")} />
+        <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost !== ""}><p>Used in cues, but not available now: {entry.lost}</p></Show></>}</For>
+        <p>Set the same on the real {all().length === 1 ? "fixture" : "fixtures"}, then accept.</p>
+      </section>
+    </Show>
+  );
+}
+
 /** The fixture details: the selected type of the library or the selected fixtures, and with nothing selected what the rig has and its groups. */
 export function FixtureDetails() {
   const { all, apply, change, get, importing, say, select, selected, setMode, subject } = useFabric();
@@ -222,6 +241,7 @@ export function FixtureDetails() {
     return (
       <>
         <h3>{list().map(({ name }) => name).join(", ")}</h3>
+        <Waits fixtures={refs.map(({ id }) => id)} />
         <div class="w-fields">
           <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
           <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
