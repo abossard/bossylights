@@ -8,7 +8,8 @@ import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
 import { freeName, type Of, type PercentColour, type Ref, type What } from "./things";
 import { memberOf, until } from "./today";
-import { createShow, cssOf } from "./today-show";
+import type { GridCell } from "../engine-api";
+import { createShow, cssOf, type Stack } from "./today-show";
 import { takerOf } from "./today-values";
 
 type CueRecord = Extract<ShowThings["things"][number]["is"], { Cue: unknown }>["Cue"];
@@ -82,6 +83,56 @@ export function createCues(engine: Engine, desk: Fabric) {
     return untrack(made);
   };
 
+  // The values went into a cue or were released, so nothing waits for a cell.
+  createComputed(() => { if (!desk.live().holds) desk.setRecording(undefined); });
+  /** The name of a new cue stack: the fixtures and the groups with values, and a number when a cue stack has this name. */
+  const nameOfValues = () => {
+    const name = desk.part(createProgrammerRows).rows().slice(0, 2).map(({ refs }) => desk.named(refs)).join(", ");
+    const isFree = (text: string) => !show.stacks().some((each) => each.name === text);
+    let [text, number] = [name, 1];
+    while (!isFree(text)) text = `${name} ${++number}`;
+    return text;
+  };
+  /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
+  const recordInto = async (into: Stack | undefined, at?: GridCell) => {
+    const [step, name, page] = [engine.newStep(), untrack(nameOfValues), untrack(show.page)];
+    const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
+    const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
+    if (made === undefined || of === undefined) return;
+    if (!into) {
+      // A chase goes on by itself, so 2 recorded cues would run away.
+      say(await engine.command({ SetTiming: { stack: of, timing: "Cue" } }, step));
+      const [cell] = untrack(() => show.placesOf(of));
+      await change([{ Set: { of: { kind: "Stack", id: of }, to: { name } } }, ...(at && cell && page ? [{ Set: { of: { kind: "Cell" as const, id: cell.id }, to: { page: page.id, cell: at } } }] : [])], step);
+      show.showStack(of);
+    }
+    open(made);
+  };
+  const replaceIn = async (into: number, cue: number) => { say(await engine.command({ RecordAndGo: { stack: into, cue } })); };
+  /** The values of the programmer, each with the cue that gives it until now, and the cue that takes a value that no cue gives. */
+  const sourcesNow = async () => {
+    const reply = await engine.updateSources();
+    if (typeof reply !== "object" || !("UpdateSources" in reply)) return void say(reply);
+    const { sources, active: shown } = reply.UpdateSources;
+    return { sources, into: shown.find((each) => each.stack === id()) ?? shown.at(-1) };
+  };
+  /** Which values the programmer has, and which cues play. While he only changes a value, it stays the same. */
+  const goalKey = createMemo(() => {
+    const now = engine.picture();
+    if (!now || !desk.live().holds) return "";
+    const kinds = (held: HeldLight) => Object.entries(held).map(([key, value]) => (key === "light" ? value : key === "controls" ? Object.keys(value as object) : value !== null));
+    return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
+  });
+  const [goals, setGoals] = createSignal<readonly { stack: number; cue: number }[]>([]);
+  createEffect(on(goalKey, async (key) => {
+    const now = key === "" ? undefined : await sourcesNow();
+    if (key !== untrack(goalKey)) return;
+    const all = (now?.sources ?? []).flatMap(({ cue }) => cue ?? now?.into ?? []);
+    setGoals([...new Map(all.map(({ stack: of, cue }) => [`${of} ${cue}`, { stack: of, cue }])).values()]);
+  }));
+  /** The cue that Replace gives new values: the one that plays, else the last one. */
+  const replaced = ({ id: of, cues: count }: Stack) => show.runsOf(of)?.cue ?? count;
+
   return {
     stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
@@ -89,30 +140,34 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** The cue stack that the table shows. With none, Record makes a new one. */
     open: (to: number | undefined) => batch(() => { show.choose(to === undefined ? undefined : { stack: to }); setSelection(NOTHING); setPreviewed(undefined); }),
     pick: (cue: number, how: How) => batch(() => { setSelection((was) => pressed(was, cue, how, ids())); setPreviewed(cue); }),
-    /** The values of the programmer become the next cue of the open cue stack, or the first cue of a new one. The light on the stage stays: the cue stack goes to the new cue at once. */
-    record: async () => {
-      const [step, into] = [engine.newStep(), stack()];
-      const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
-      const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
-      if (made === undefined || of === undefined) return;
-      if (!into) {
-        // A chase goes on by itself, so 2 recorded cues would run away.
-        say(await engine.command({ SetTiming: { stack: of, timing: "Cue" } }, step));
-        show.choose({ stack: of });
-      }
-      open(made);
+    /** Records into the open cue stack, or into a new one on the next free cell. */
+    record: () => recordInto(stack()),
+    /** What Record does on this cue stack while it waits for a cell. */
+    recordSays: (of: Stack) => (desk.recording() === "replace" ? `Replace cue ${replaced(of)}` : `Add cue ${of.cues + 1}`),
+    /** Records on a cell of the page: into its cue stack, or into a new one on a free cell. */
+    recordOn: (at: GridCell, of?: Stack) => {
+      const way = desk.recording();
+      desk.setRecording(undefined);
+      if (of) show.showStack(of.id);
+      return of && way === "replace" ? replaceIn(of.id, replaced(of)) : recordInto(of, at);
     },
     /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
-    replace: async ({ number }: Cue) => { const into = stack(); if (into) say(await engine.command({ RecordAndGo: { stack: into.id, cue: number } })); },
+    replace: async ({ number }: Cue) => { const into = stack(); if (into) await replaceIn(into.id, number); },
+    /** Where Update stores the values: the cue stack and the cue, or how many cues. */
+    updateGoal: () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; },
     /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const step = engine.gesture();
-      const reply = await engine.updateSources();
-      if (typeof reply !== "object" || !("UpdateSources" in reply)) return void say(reply);
-      const { sources, active: shown } = reply.UpdateSources;
-      const into = shown.find((each) => each.stack === id()) ?? shown.at(-1);
+      const now = await sourcesNow();
+      if (!now) return;
+      const { sources, into } = now;
       if (!into) return desk.say("Start a cue stack first: Update stores the values in the cue that shows");
-      if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) say(await engine.command({ Release: { target: null, fade: 0 } }, step));
+      if (say(await engine.program({ Confirm: { lines: [{ sources, palette: false }], cue: into } }, step))) {
+        // No cue has the values of a group with no fixture, so they stay in the Programmer.
+        const picture = untrack(engine.picture);
+        const target = picture?.programmer.groups.length ? { Members: { members: desk.part(createProgrammerRows).rows().flatMap(({ refs }) => refs.flatMap(({ kind, id: of }) => (kind === "Fixture" ? [memberOf(of)] : []))) } } : null;
+        say(await engine.command({ Release: { target, fade: 0 } }, step));
+      }
     },
     /** A cue with the light and the times of this one, after it. */
     copy: async (cue: Cue) => { const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? []; if (made) open(made.id); },

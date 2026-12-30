@@ -1,5 +1,5 @@
 // The actions on the open cue stack and its cues. Page, Library, Running, Button settings and Cue stack have them in 1 line, `show-actions.ts`, and Programmer values has the 3 for its values.
-import type { Fabric } from "../fabric/store";
+import type { Fabric, Recording } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 import { createCues, type Cue } from "../fabric/today-cues";
 
@@ -27,19 +27,21 @@ export const nameOfCues = (desk: Fabric) => {
   return cue && (more.length > 0 ? `${more.length + 1} cues` : `cue ${cue.number}`);
 };
 
+const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); return more.length > 0 ? undefined : cue; };
+/** The next press on a cell of the page records there. A second press ends it. */
+const wait = (desk: Fabric, way: Recording) => desk.setRecording(desk.recording() === way ? undefined : way);
 const offRecord = (desk: Fabric) => (of(desk).holds() ? undefined : EMPTY);
+const onCell = (way: Recording) => ({ on: "own" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Press a cell of the page" });
 const RECORD = [
-  { name: "Record", key: "R", on: "own", off: offRecord, does: (desk) => void of(desk).record(), sub: (desk) => { const { cues, stack } = of(desk); return stack() ? `Cue ${cues().length + 1}` : undefined; } },
-  { name: "Replace", key: "⇧R", ...onCue((_, { holds }) => (holds() ? undefined : EMPTY), (cue, { replace }) => replace(cue)), sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
-  { name: "Update", key: "⌘U", on: "own", off: offRecord, does: (desk) => void of(desk).update() },
+  { name: "Record", key: "R", ...onCell("add") },
+  { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
+  { name: "Update", key: "⌘U", wide: 1.8, on: "own", off: (desk) => offRecord(desk) ?? (of(desk).updateGoal() === undefined ? "No cue plays" : undefined), sub: (desk) => of(desk).updateGoal(), does: (desk) => void of(desk).update() },
 ] as const satisfies readonly Omit<Extract<ActionRow, { on: "own" }>, "line">[];
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */
 export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow => ({ line: "values", ...row }));
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
-
-const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); return more.length > 0 ? undefined : cue; };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [

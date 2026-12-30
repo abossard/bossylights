@@ -47,7 +47,16 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await setIntensity("Mover", 100);
   await expectOutput(FULL, "the Mover at 100%");
   await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 100");
+  // Record waits, and the page is there. Enter records on the first free cell.
   await page.keyboard.press("r");
+  await expect(widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(widgetOf(page, "Page")).toHaveCount(0);
+  await page.keyboard.press("r");
+  await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 2, row 1", exact: true }).click();
+  await expect(widgetOf(page, "Page")).toHaveCount(0);
+  await expect.poll(async () => (await query(ENGINE)).buttons.map(({ cell }) => cell), "the button is on the cell").toEqual([[2, 1]]);
+  await expect(stack.getByRole("combobox")).toContainText("Mover");
   await name(1, "Intro");
   await expectOutput(FULL, "Record changes no light");
   await expect(values.getByRole("listitem")).toHaveCount(0);
@@ -58,7 +67,9 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expect(row(2)).toHaveAttribute("aria-current", "true");
   await expectOutput(HALF, "the light of cue 2 is the light of the values");
   await setIntensity("Mover", 20);
+  await expect(actionOf(page, "Update")).toContainText("Mover, cue 2");
   await actionOf(page, "Record").click();
+  await widgetOf(page, "Page").getByRole("option", { name: "Mover", exact: true }).click();
   await name(3, "End");
   await expect(row(3)).toHaveAttribute("aria-current", "true");
   await expectOutput(FIFTH, "cue 3 shows");
@@ -116,7 +127,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
   await row(3).locator("td").first().click();
-  await expect(rig).toContainText("Preview of Cue stack 1, cue 3");
+  await expect(rig).toContainText("Preview of Mover, cue 3");
   await expectOutput(FULL, "a preview changes no light");
   await page.keyboard.press("Escape");
   await expect(rig).not.toContainText("Preview");
@@ -174,7 +185,7 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   // Rename with no selected cue is for the cue stack.
   await card("Mover").click();
   await stack.getByRole("combobox").click();
-  await page.getByRole("option", { name: "Cue stack 1", exact: true }).last().click();
+  await page.getByRole("option", { name: "Mover", exact: true }).last().click();
   await actionOf(page, "Rename").click();
   await expect(field("Name of the cue stack")).toBeFocused();
   await page.keyboard.type("Opening");

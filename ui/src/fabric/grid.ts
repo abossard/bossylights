@@ -93,6 +93,11 @@ const allOf = ({ columns, rows }: Layout): Area => [0, 0, columns, rows];
 
 /** The widgets that have cells of the grid. */
 export const opened = ({ widgets }: Layout) => widgets.filter(({ closed }) => !closed);
+/** The place of the largest widget and of what is below it. */
+export const below = (layout: Layout): Area => {
+  const [column, row, columns] = opened(layout).sort(largestFirst)[0]?.at ?? [0, 0, layout.columns, 0];
+  return [column, row, columns, layout.rows - row];
+};
 /** The collapsed widgets at 1 side of the grid. */
 export const closedAt = ({ widgets }: Layout, side: "left" | "right") => widgets.filter(({ closed, at }) => closed && (at[0] === 0 ? "left" : "right") === side);
 

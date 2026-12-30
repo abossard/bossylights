@@ -3,7 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { Button } from "../kit/index";
 import type { Where } from "./edit";
 import { Caught, Cover } from "./EditLayout";
-import { closedAt, opened, sideOf, type Area, type Placed } from "./grid";
+import { below, closedAt, opened, sideOf, type Area, type Placed } from "./grid";
 import { useInside } from "./store";
 
 const placeOf = ([column, row, columns, rows]: Area) => ({ "grid-area": `${row + 1} / ${column + 1} / span ${rows} / span ${columns}` });
@@ -54,7 +54,7 @@ const idOf = ({ key, widget }: Placed) => `${key} ${widget}`;
 
 /** The widgets of the layout that shows, or of the dock. */
 export function Widgets(props: { where: Where }) {
-  const { edit, layouts, tables, use } = useInside();
+  const { edit, isOpen, layouts, recording, tables, use } = useInside();
   const { where } = untrack(() => props);
   const layout = createMemo(() => edit.layoutOf(where));
   const ids = createMemo(() => opened(layout()).map(idOf), [], { equals: (was, now) => was.join() === now.join() });
@@ -86,6 +86,9 @@ export function Widgets(props: { where: Where }) {
         }}
       </For>
       <Show when={where === "layout"}><Caught><Borders /></Caught></Show>
+      <Show when={where === "layout" && recording() && !isOpen("page")}>
+        <section class="f-widget f-over" data-widget="page" aria-label="Page" style={placeOf(below(layout()))}><div class="f-inside"><Dynamic component={tables.widgets.page?.view} /></div></section>
+      </Show>
       <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This layout is empty. Press Add widget.</p></Show>
       <Show when={edit.stopIn(where)}>{(stop) => <div class="f-stop" style={placeOf(stop().at)}><b>{stop().words}</b></div>}</Show>
     </div>
