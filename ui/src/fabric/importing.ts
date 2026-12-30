@@ -33,13 +33,14 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
   /** Brings each correct row in, in 1 step of Undo. The engine says which channels are not free. */
   const read = async ({ columns, rows, uses }: Sheet) => {
     const used = new Set(desk.fixtures().map(({ number }) => number));
-    const notes: Note[] = [];
+    /** The number of a row that another fixture has, by the line of the row. */
+    const taken = new Map<number, number>();
     /** Another fixture can have the number of a row. This row then gets the next free one. */
     const numbered = (line: number, found: ReturnType<typeof readRow>): typeof found => {
       if ("why" in found || found.fixtures.number === undefined) return found;
       const { number, ...others } = found.fixtures;
       if (!used.has(number)) { used.add(number); return found; }
-      notes.push({ line, name: others.name, why: `Another fixture has the number ${number}, so this one got the next free number` });
+      taken.set(line, number);
       return { ...found, fixtures: others };
     };
     // The rows with a number go first, so no row with none takes the number of a later one.
@@ -49,15 +50,19 @@ export function createImporting(desk: { types: Accessor<readonly FixtureType[]>;
     const edits = tried.flatMap(({ found }): Edit[] => ("why" in found ? [] : [{ Do: { Patch: { fixtures: found.fixtures, at: addressOf(found.at) } } }]));
     const answer = await desk.change(edits);
     const whys = [...(answer.whys ?? [])];
+    const made = [...(answer.made ?? [])];
+    const notes: Note[] = [];
     /** The fixtures that are in the show, but not in their group. */
     const alone = tried.flatMap(({ found }) => ("why" in found ? [] : [found.fixtures.name])).flatMap((name, at) => { const why = answer.groupWhys?.[at]; return why === undefined ? [] : [{ name, why }]; });
     const left = tried.flatMap(({ line, cells, found }): Row[] => {
       if ("why" in found) return [{ line, cells, why: found.why, type: found.type }];
       const why = whys.shift();
-      return why === undefined ? [] : [{ line, cells, why }];
+      if (why !== undefined) return [{ line, cells, why }];
+      const id = made.shift()?.id;
+      if (taken.has(line)) notes.push({ line, name: found.fixtures.name, why: `Another fixture has the number ${taken.get(line)}, so this one has the number ${desk.fixtures().find((each) => each.id === id)?.number}` });
+      return [];
     }).sort((a, b) => a.line - b.line);
-    const isIn = ({ line }: Note) => left.every((row) => row.line !== line);
-    setSheet((now) => { const all = [...(now?.notes ?? []), ...notes.filter(isIn)]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
+    setSheet((now) => { const all = [...(now?.notes ?? []), ...notes]; return now && left.length + all.length > 0 ? { ...now, rows: left, notes: all } : undefined; });
     const [first] = alone;
     desk.say([
       left.length === rows.length ? "No fixtures imported" : `Imported ${rows.length - left.length} of ${rows.length} fixtures`,

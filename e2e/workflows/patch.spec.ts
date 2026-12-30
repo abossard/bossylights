@@ -1181,7 +1181,7 @@ test.describe(() => {
     // The numbers. A row with a number that is in use comes in with the next free one. He then types another number, and selects the fixture by it.
     const numbers = async () => Object.fromEntries((await query(ENGINE)).patch.map(({ name, number }) => [name, number]));
     await importTable("More.csv", ["Number,Name,Address,Type,Mode", "1,Front 3,1/120,Analogue Dimmer 6Ch,1Ch Group Mode"]);
-    await expect(details).toContainText("Another fixture has the number 1, so this one got the next free number");
+    await expect(details).toContainText("Another fixture has the number 1, so this one has the number 4");
     await details.getByRole("button", { name: "Close", exact: true }).click();
     await afterEngine(numbers, "a number that is in use").toEqual({ "Front 1": 1, "Front 2": 2, "LED wall": 3, "Front 3": 4 });
     await fieldOf(page, "Number").fill("1");
