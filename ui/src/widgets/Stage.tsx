@@ -32,7 +32,7 @@ export function Stage() {
   const stage = part(createStage);
   const { bodies, lights } = light();
   const foreground = createForeground();
-  const { drew } = stage.drawRate(foreground);
+  const drew = stage.draws();
   const [eye, setEye] = createSignal<Eye>("Front");
   const [picture, setPicture] = createSignal<Picture3D>();
   const [box, setBox] = createSignal({ wide: 0, high: 0 });

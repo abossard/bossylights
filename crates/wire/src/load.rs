@@ -1,6 +1,7 @@
 //! What the engine reports about the work of its running parts, and the audio hash that
 //! `AudioHash` answers.
 
+use alloc::vec::Vec;
 use core::{fmt, time::Duration};
 use engine_core::{Cue, Draws, OutputNumber, health::OutputWait};
 use measure::Summary;
@@ -85,31 +86,41 @@ pub struct PreviewLoad {
     pub no_answer: usize,
 }
 
-/// How a window drew the Visualizer in the last second (VISUALIZER-LIVE).
+/// How a window drew the Visualizer, or the pictures of the rig, in one way (VISUALIZER-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
-pub struct Drew {
+pub struct VisualizerDrew {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub draws: Draws,
+    /// `None`: the window shows nothing in this way any more.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub rate: Option<DrawRate>,
+}
+
+/// How fast a window drew in the last second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct DrawRate {
     pub frames_per_second: u32,
     /// The mean time of one draw, in ns.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub frame_time: u64,
 }
 
-/// The load of the Visualizer in the window (VISUALIZER-LIVE): only the way that it draws now has
-/// numbers, and a Visualizer that does not show has none.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+/// The load of the pictures of the rig in the windows (VISUALIZER-LIVE): for each way the numbers of
+/// each window that shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct VisualizerLoad {
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub two_d: Option<Drawing>,
+    pub two_d: Vec<Drawing>,
     #[cfg_attr(feature = "ts", ts(inline))]
-    pub three_d: Option<Drawing>,
+    pub three_d: Vec<Drawing>,
 }
 
-/// The frames of a Visualizer in the last second, and the mean time of one.
+/// The frames of a window in the last second, and the mean time of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Drawing {
@@ -118,18 +129,20 @@ pub struct Drawing {
     pub frame_time: Duration,
 }
 
-impl From<Option<Drew>> for VisualizerLoad {
-    fn from(drew: Option<Drew>) -> Self {
-        let in_way = |draws| {
-            drew.filter(|drew| drew.draws == draws).map(|drew| Drawing {
-                frames_per_second: drew.frames_per_second,
-                frame_time: Duration::from_nanos(drew.frame_time),
-            })
-        };
-        Self {
-            two_d: in_way(Draws::TwoD),
-            three_d: in_way(Draws::ThreeD),
+impl FromIterator<(Draws, DrawRate)> for VisualizerLoad {
+    fn from_iter<T: IntoIterator<Item = (Draws, DrawRate)>>(rates: T) -> Self {
+        let mut load = Self::default();
+        for (draws, rate) in rates {
+            let windows = match draws {
+                Draws::TwoD => &mut load.two_d,
+                Draws::ThreeD => &mut load.three_d,
+            };
+            windows.push(Drawing {
+                frames_per_second: rate.frames_per_second,
+                frame_time: Duration::from_nanos(rate.frame_time),
+            });
         }
+        load
     }
 }
 

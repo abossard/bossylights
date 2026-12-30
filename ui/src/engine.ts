@@ -83,7 +83,7 @@ export interface Engine {
   onTopic: (hear: (answer: TopicAnswer) => void) => void;
   /** This connection draws the Visualizer in its own window until it ends. The engine refuses it while another one does. */
   holdVisualizer: () => Promise<Reply | undefined>;
-  /** How this window drew the Visualizer in the last second, for the load. `null`: it does not show. */
+  /** How this window drew the Visualizer in the last second in 2D or in 3D, for the load. With the rate `null` it does not show in this way. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
   /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
   fxPicture: (fx: { stack: number; cue: number; at: number }) => Promise<Reply | undefined>;

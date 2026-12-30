@@ -1,6 +1,6 @@
 // The room of the layout Stage: the place of each fixture, the size of the room, and its walls and booths, with the requests of today that change them.
 // Lengths are in mm and angles in tenths of a degree, as the engine has them. X goes to the right, Y up and Z to the viewer.
-import { createEffect, createMemo, createSignal, on, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, on } from "solid-js";
 import type { Engine } from "../engine";
 import type { Command, PlaceAct, RoomEdit, RoomPicture, StripAct } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
@@ -8,6 +8,7 @@ import { NO_ROOM } from "../picture";
 import { commandError } from "../refusals";
 import { edited, ROOM_SIDES, shifted } from "../stage-text";
 import type { HandAct } from "../Visualizer3D";
+import { createUses } from "./uses";
 
 type Place = RoomPicture["places"][number];
 type Point = Place["at"];
@@ -19,6 +20,8 @@ const sum = (one: Point, other: Point, times = 1): Point => [one[0] + other[0] *
 export const heightOf = ({ rows, row_step, width }: PanelForm) => (rows - 1) * row_step + width;
 
 export function createStage(engine: Engine) {
+  const { count, use } = createUses();
+  const { drew } = createDrawRate(engine, () => "3D", () => count() > 0);
   const room = createMemo(() => engine.picture()?.room ?? NO_ROOM);
   /** What the hand drags now: these fixtures, or a part of the room. */
   const [dragged, setDragged] = createSignal<{ ids: readonly number[]; act: HandAct }>();
@@ -106,8 +109,8 @@ export function createStage(engine: Engine) {
     setWidth: (mm: number) => { const [left, right] = room().size.sides; const from = Math.round((left + right - mm) / 2); return send(sidesTo([[0, from], [1, from + mm]])); },
     setDepth: (mm: number) => { const [, , back, front] = room().size.sides; const from = Math.round((back + front - mm) / 2); return send(sidesTo([[2, from], [3, from + mm]])); },
     newStep: engine.newStep,
-    /** Hears the time of each draw of the 3D picture in ms, for the load that the engine reports. */
-    drawRate: (shows: Accessor<boolean>) => createDrawRate(engine, () => "3D", shows),
+    /** For a widget with the 3D picture: what it gets hears the time of each draw in ms, for the load that the engine reports. All 3D pictures of the window count together. */
+    draws: () => { use(); return drew; },
   };
 }
 export type Stage = ReturnType<typeof createStage>;

@@ -1076,8 +1076,26 @@ async fn one_connection_holds_the_visualizer_until_it_ends() {
     until_changed(&mut stream, holders, &json!(0)).await;
     assert_eq!(answer_to(&mut desk, &hold).await, refused, "still held");
 
-    let drew = json!({"VisualizerDrew": null});
-    assert_eq!(answer_to(&mut desk, &drew).await, accepted);
+    // Each window has its own numbers in the load, and those of 2D stay when 3D goes.
+    let drawn = |frames: &[u32]| -> Vec<Value> {
+        let drawing =
+            |rate| json!({"frames_per_second": rate, "frame_time": {"secs": 0, "nanos": 7}});
+        frames.iter().map(drawing).collect()
+    };
+    let windows = [&mut desk, &mut holder];
+    for (window, draws, frames, [two_d, three_d]) in [
+        (1, "3D", Some(1), [&[][..], &[1]]),
+        (0, "3D", Some(2), [&[], &[2, 1]]),
+        (0, "2D", Some(3), [&[3], &[2, 1]]),
+        (0, "3D", None, [&[3], &[1]]),
+    ] {
+        let rate = frames.map(|rate: u32| json!({"frames_per_second": rate, "frame_time": 7}));
+        let drew = json!({"VisualizerDrew": {"draws": draws, "rate": rate}});
+        assert_eq!(answer_to(windows[window], &drew).await, accepted);
+        let load = answer_to(windows[window], &json!("Load")).await;
+        let wanted = json!({"two_d": drawn(two_d), "three_d": drawn(three_d)});
+        assert_eq!(load["Load"]["visualizer"], wanted, "after {drew}");
+    }
     for event in [
         json!({"Blackout": {"on": true}}),
         json!({"Blackout": {"on": false}}),

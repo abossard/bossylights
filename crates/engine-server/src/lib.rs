@@ -92,13 +92,14 @@ use channel_history::ChannelHistory;
 use cue_stacks::preview::{Topic, TopicLight};
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
-    Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared, Previews,
-    ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus, ValuesBefore,
+    Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared,
+    Previews, ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus,
+    ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue,
+    ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
     ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping, OutputNumber, Patched,
     Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod, Rgb,
     SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour, StackFadeOut,
@@ -133,9 +134,9 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
-    Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake,
-    OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks,
-    Select, ShownPage, SongCues, SongPhases, SongStack,
+    DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
+    NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture,
+    SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongPhases, SongStack, VisualizerDrew,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -495,7 +496,7 @@ where
         fixtures,
         offer,
         record_live,
-        visualizer: watch::channel(None).0,
+        visualizer: watch::channel(BTreeMap::new()).0,
         visualizer_window,
         place,
         no_room,
@@ -694,8 +695,8 @@ struct Api {
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
     record_live: RecordLive,
-    /// How the last window that sent it draws the Visualizer, for the load.
-    visualizer: watch::Sender<Option<(Hand, wire::Drew)>>,
+    /// How fast each window draws the Visualizer in each way, for the load.
+    visualizer: watch::Sender<BTreeMap<(Hand, Draws), DrawRate>>,
     /// The connection that draws the Visualizer in its own window. No desk draws it then.
     visualizer_window: watch::Sender<Option<Hand>>,
     /// What the MIDI controller mirrors.
@@ -3147,7 +3148,9 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
             age: previews.age,
             no_answer: previews.no_answer,
         },
-        visualizer: api.visualizer.borrow().map(|(_, drew)| drew).into(),
+        visualizer: (api.visualizer.borrow().iter())
+            .map(|(&(_, draws), &rate)| (draws, rate))
+            .collect(),
     })
 }
 
@@ -4147,15 +4150,13 @@ impl Api {
         });
     }
 
-    /// `hand` draws the Visualizer as `drew` says. The last window wins, and a window that does not
-    /// draw it takes only its own numbers away.
-    fn visualizer_drew(&self, hand: Hand, drew: Option<wire::Drew>) {
-        self.visualizer.send_if_modified(|last| {
-            let changes = drew.is_some() || last.is_some_and(|(of, _)| of == hand);
-            if changes {
-                *last = drew.map(|drew| (hand, drew));
-            }
-            changes
+    /// `hand` draws the Visualizer as `drew` says. What it draws in the other way stays.
+    fn visualizer_drew(&self, hand: Hand, VisualizerDrew { draws, rate }: VisualizerDrew) {
+        self.visualizer.send_modify(|drawn| {
+            match rate {
+                Some(rate) => drawn.insert((hand, draws), rate),
+                None => drawn.remove(&(hand, draws)),
+            };
         });
     }
 
@@ -4179,7 +4180,8 @@ impl Api {
     /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
         self.place.send_if_modified(|place| place.learn(hand, None));
-        self.visualizer_drew(hand, None);
+        self.visualizer
+            .send_modify(|drawn| drawn.retain(|(of, _), _| *of != hand));
         self.visualizer_window
             .send_if_modified(|held| held.take_if(|holder| *holder == hand).is_some());
         // never refused for room: its let-go kept a place in the queue

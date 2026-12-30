@@ -1,13 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
-import { query, request, send } from "../api";
+import { query, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
 import { actionOf, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { boxOf } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
-
-test.use({ sessionLogs: async ({}, use, testInfo) => use(testInfo.outputPath("session-logs")) });
 
 const OUTPUT = 12;
 /** All universes of the garage rig, so each fixture gets DMX. */
@@ -202,21 +200,20 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
     await expectLight(each, onlyLit({ Mover: "blue" }), "each of 2 Rigs");
     await expectSelected(each, ["Strobe"], "each of 2 Rigs");
   }
-  // While the session log is on, the load has the pictures of a second and the time of 1 picture.
+  // The load has the pictures of a second and the time of 1 picture, also while the session log is off.
   const pictureLoad = async () => {
     await clock.advance(2000);
     await settled(page);
     const { Load } = (await (await fetch(`http://${ENGINE}/load`)).json()) as { Load: { visualizer: unknown } };
     return Load.visualizer;
   };
-  expect(await request(ENGINE, { SessionLog: { Choice: "Metrics" } })).toBe("Accepted");
-  expect(await pictureLoad(), "the load with 2 Rigs").toEqual({ two_d: { frames_per_second: expect.any(Number), frame_time: expect.anything() }, three_d: null });
+  expect(await pictureLoad(), "the load with 2 Rigs").toEqual({ two_d: [{ frames_per_second: expect.any(Number), frame_time: expect.anything() }], three_d: [] });
 
   // 6. With no Rig on the screen the page asks for nothing: in another layout, and with a collapsed Rig. The Rig that comes back shows the light of now, and not the light from before.
   await layoutButton(page, "Patch").click();
   await expect(rigs).toHaveCount(0);
   expect(await questionsFor(() => stage.colour(MOVER, RED)), "the questions in another layout").toBe(0);
-  expect(await pictureLoad(), "the load with no Rig").toEqual({ two_d: null, three_d: null });
+  expect(await pictureLoad(), "the load with no Rig").toEqual({ two_d: [], three_d: [] });
   await layoutButton(page, OWN).click();
   await expect(rigs).toHaveCount(2);
   await expectLight(rig, onlyLit({ Mover: "red" }), "back in the layout");

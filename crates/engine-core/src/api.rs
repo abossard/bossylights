@@ -2042,7 +2042,7 @@ impl<'de> Deserialize<'de> for LayoutViews {
 }
 
 /// How the Visualizer draws the rig.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Draws {
     #[default]
