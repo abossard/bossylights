@@ -272,3 +272,11 @@ His words:
 On the question where he sees which FX is part of a cue: "yes, it needs to be very visible, which fixtures in the cue are affected by what. E.g. fix values, or fx and could in theory one cue have two set of fixtures with different FX?" And: "can I also nest cues? e.g. have a cue that contains other cues?"
 
 - Each cue shows its contents where he sees the cue: which fixtures, and for each set of fixtures its values or its FX. 1 cue can have several sets, each with its own FX.
+
+# Cues inside a cue, and the design of the contents of a cue, the owner, 31 December 2026
+
+The lead proposed: he drags a cue stack from the Library onto a cue, and the cue plays it. The cue can also have its own values, and these win. A change of the cue stack changes each cue that plays it. His answer:
+
+> yes, important is that it's clear whats in the cue and it's easy to edit it. First we have to NAIL the UX for that in the Calude artifact. So try out 4-5 versions and we have to strike a blaance etween precision and clairy. Think about fluid keyboard controls as well.
+
+- First 5 versions in the mockup, which he can try in the Claude artifact. The real desk gets the contents of a cue and the cues inside a cue only after he selects a version.
