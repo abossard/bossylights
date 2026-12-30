@@ -14,9 +14,9 @@ use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongM
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
-    HoldName, LEVELS, LONG_PRESS, Light, LightNumber, Member, NameChange, PaletteKind, PatchCommand,
-    PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target,
-    Transport, Wish, rows_after_back, rows_after_go,
+    HoldName, LEVELS, LONG_PRESS, Light, LightNumber, Member, NameChange, PaletteKind,
+    PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
+    Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -4597,7 +4597,8 @@ impl Sender {
         let runs = (self.plays.iter().flatten()).map(|live| live.current.plan.fx_most());
         let count: usize = runs.sum();
         let more: usize = plans.into_iter().map(Plan::fx_most).sum();
-        self.show.reserve(count + more + self.show.programmer_layers());
+        self.show
+            .reserve(count + more + self.show.programmer_layers());
     }
 
     /// Sends `press`, a Go or a Back, to `play`. Refused, the active cue stays.
@@ -4834,11 +4835,9 @@ impl Sender {
                 )
             });
         // the FX of the programmer follow the patch, the stored FX and the intensities of the programmer
-        let has_fx =
-            self.show.has_programmer_fx() || show.is_some_and(Show::has_programmer_fx);
-        let places = effects.iter().map(places).sum::<usize>()
-            + usize::from(grabbing)
-            + usize::from(has_fx);
+        let has_fx = self.show.has_programmer_fx() || show.is_some_and(Show::has_programmer_fx);
+        let places =
+            effects.iter().map(places).sum::<usize>() + usize::from(grabbing) + usize::from(has_fx);
         let mut changed = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
@@ -4921,7 +4920,11 @@ impl Sender {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
         if has_fx {
-            queued.push(programmer_fx(show.unwrap_or(&self.show), patch, &self.grabs));
+            queued.push(programmer_fx(
+                show.unwrap_or(&self.show),
+                patch,
+                &self.grabs,
+            ));
         }
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
@@ -4972,9 +4975,7 @@ impl Sender {
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
         let fx = has_fx.then(|| programmer_fx(&self.show, &self.patch, &self.grabs));
-        let commands = (raw.into_iter().map(raw_command))
-            .chain([grabs])
-            .chain(fx);
+        let commands = (raw.into_iter().map(raw_command)).chain([grabs]).chain(fx);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
         Ok(())

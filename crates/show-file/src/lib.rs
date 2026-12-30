@@ -137,12 +137,12 @@ use cue_stacks::{
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, Changed, ChannelNumbers, Controls, Cue, CuePhase,
-    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannel, MadeChannels,
-    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
-    PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb,
-    RunningLed, SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut,
-    StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
-    TempoSource, Text, UniverseSet, Unopened, Wiring,
+    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, MadeChannel,
+    MadeChannels, Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind,
+    OutputNumber, PatchCommand, PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal,
+    ReportPeriod, Rgb, RunningLed, SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder,
+    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming,
+    StoredLayout, TempoSource, Text, UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;

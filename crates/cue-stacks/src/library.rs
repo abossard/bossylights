@@ -9,8 +9,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
     ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CueValues, FxMove, FxShape, FxWhite,
-    GridCell, LightNumber, LightRun, Member, Patched, Press, Property, Real, Refusal, Rgb, Target, Text,
-    TimeUnit, Value, Wheel,
+    GridCell, LightNumber, LightRun, Member, Patched, Press, Property, Real, Refusal, Rgb, Target,
+    Text, TimeUnit, Value, Wheel,
 };
 use rig::Patch;
 use rig::choices::Choices;
@@ -440,9 +440,8 @@ fn rows(patch: &Patch, columns: usize) -> Vec<Vec<Made>> {
         .map(|(palette, number)| (palette.name.to_owned(), palette.colour, Some(number)))
         .collect();
     let own = COLOURS.map(|(name, parts)| {
-        let [red, green, blue] = parts.map(|part| {
-            u16::try_from(part * u32::from(MOST) / 100).unwrap_or(MOST)
-        });
+        let [red, green, blue] =
+            parts.map(|part| u16::try_from(part * u32::from(MOST) / 100).unwrap_or(MOST));
         (name.to_owned(), Rgb { red, green, blue }, None)
     });
     let palettes = if palettes.is_empty() {
@@ -559,7 +558,12 @@ fn lamps(patch: &Patch) -> Vec<Made> {
             (all.shows(at, Property::Intensity) && of(light)).then(CueValues::default)
         });
         let look = cue.map_or_else(
-            |_| haze(patch, fixtures.iter().filter(|each| base(each.name) == name)),
+            |_| {
+                haze(
+                    patch,
+                    fixtures.iter().filter(|each| base(each.name) == name),
+                )
+            },
             |cue| Some(cue.into()),
         );
         Some(Made::one(name.clone(), look?))
@@ -582,7 +586,9 @@ fn haze<'a>(patch: &Patch, fixtures: impl Iterator<Item = &'a Patched<'a>>) -> O
             channel,
             value: u8::MAX,
         });
-        look.values.rows.extend(Look::of_rows(&on, full).values.rows);
+        look.values
+            .rows
+            .extend(Look::of_rows(&on, full).values.rows);
     }
     (!look.values.is_empty()).then_some(look)
 }
