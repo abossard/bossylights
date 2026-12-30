@@ -2010,7 +2010,7 @@ test("each script of the script folder runs from the desk: with the sound of the
   await clock.advance(4 * CLICK_GAP_MS);
 
   const files = readdirSync("fx-scripts").filter((file) => file.endsWith(".js") && file !== "hsvutil.js").sort();
-  expect(files.length, "the FX scripts of the desk").toBe(70);
+  expect(files.length, "the FX scripts and the shapes of the desk").toBe(78);
   const moves: string[] = [];
   await inOptions(page, 1, async (options) => {
     const fx = await fxOf(options, 1);

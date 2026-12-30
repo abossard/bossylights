@@ -186,7 +186,7 @@ pub struct Frame<'a> {
     pub time: Duration,
     /// The beat grid of the desk. A whole number is a beat, a multiple of 4 is a bar. A tap
     /// or a heard beat moves it, forward or a little back. A value that is not finite
-    /// counts as 0.
+    /// counts as 0. A script that hears no sound reads it as `algo.beat`: the shapes stay on it.
     pub beat: f64,
     /// The beats for motion. This count never jumps: the script gets the difference between
     /// 2 frames as `audio.dt`. The script goes 1 step for each whole beat of this count, in
@@ -385,6 +385,8 @@ impl Script {
                 algo.set("displayWidth", columns)?;
                 algo.set("displayHeight", rows)?;
                 arguments.push_arg(audio_view::object(ctx, &keep, frame, since, bands)?)?;
+            } else {
+                algo.set("beat", audio_view::finite(frame.beat))?;
             }
             let drawn: Value = arguments.apply(&map.clone().restore(ctx)?)?;
 

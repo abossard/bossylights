@@ -1340,6 +1340,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-layer"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "fx-move"
 version = "0.0.0"
 dependencies = [

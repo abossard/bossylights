@@ -907,3 +907,58 @@ HSVUtil.noiseFieldRenderer = function(algo, noise) {
         return HSVUtil.applyStripTransforms(map, width, height, readOutputControls());
     };
 };
+
+// Copyright (c) 2026 Andre Bossard.
+// The shapes of the desk (the files shape*.js). A shape has no sound: the host gives it the beat of the desk in `algo.beat`,
+// so it stays on the beat at each speed.
+(function () {
+    var SETTINGS = {
+        beats: ["list", "Beats for 1 cycle", "1,2,4,8,16", "4"],
+        flashes: ["list", "Flashes in 1 beat", "1,2,4,8", "4"],
+        along: ["list", "Along", "Columns,Rows,Both", "Columns"],
+        spread: ["range", "Spread", "0,100", 100],
+        size: ["range", "Size", "0,100", 100]
+    };
+    /** The part of `value` after the last whole number. */
+    HSVUtil.part = function (value) { return value - Math.floor(value); };
+    HSVUtil.wave = function (turns) { return Math.sin(turns * 2 * Math.PI); };
+    /** A number from 0 to 1 that looks random, and is the same for the same `n`. */
+    HSVUtil.chance = function (n) { return HSVUtil.part(Math.sin(n * 127.1 + 3.7) * 43758.5); };
+    /**
+     * A shape. `first`: its settings, with the value that each one starts with, or null for the usual one.
+     * `draw(at, beats, now)` gives 1 light: its brightness, from 0 to 1, or its hue, its saturation and its brightness.
+     * `at`: its place along the shape and across it, from 0 to 1. `beats`: the beats in cycles.
+     * `now`: `go`, the part of the cycle that the light is in, `size` from 0 to 1, `light` and `lights`.
+     */
+    HSVUtil.shape = function (name, first, draw) {
+        var algo = { apiVersion: 3, name: name, author: "Andre Bossard", shape: true, usesAudio: false, properties: [], beat: 0 }, now = {};
+        Object.keys(first).forEach(function (key) {
+            var is = SETTINGS[key], values = is[2].split(",");
+            now[key] = first[key] === null ? is[3] : first[key];
+            algo["set_" + key] = function (value) {
+                if (is[0] === "range") now[key] = Math.max(0, Math.min(100, Number(value) || 0));
+                else if (values.indexOf(String(value)) >= 0) now[key] = String(value);
+            };
+            algo["get_" + key] = function () { return now[key]; };
+            algo.properties.push("name:" + key + "|type:" + is[0] + "|display:" + is[1] + "|values:" + is[2] + "|write:set_" + key + "|read:get_" + key);
+        });
+        algo.rgbMapStepCount = function () { return 1; };
+        algo.rgbMapSetColors = function () {};
+        algo.rgbMap = function (columns, rows) {
+            var map = HSVUtil.createMap(columns, rows), lights = columns * rows, size = now.size / 100, colour = algo.colors[0];
+            var beats = algo.beat * (now.flashes ? Number(now.flashes) : 1 / Number(now.beats));
+            for (var light = 0; light < lights; light++) {
+                var x = (light % columns + 0.5) / columns, y = (Math.floor(light / columns) + 0.5) / rows;
+                var at = now.along === "Rows" ? [y, x] : now.along === "Both" ? [(x * columns + y * rows) / (columns + rows), y] : [x, y];
+                var go = HSVUtil.part(beats - at[0] * (now.spread === undefined ? 0 : now.spread / 100));
+                var is = draw(at, beats, { go: go, size: size, light: light, lights: lights });
+                if (typeof is === "number") is = [colour.h, colour.s, colour.v * (1 - size * (1 - Math.min(1, is)))];
+                map.set(is, light * 3);
+            }
+            return map;
+        };
+        return algo;
+    };
+    /** Slow clouds, from 0 to 1. */
+    HSVUtil.clouds = function (at, beats) { return 0.5 + 0.25 * (HSVUtil.wave(at[0] * 1.7 + beats) + HSVUtil.wave(at[1] * 0.8 - beats * 0.7 + at[0])); };
+})();

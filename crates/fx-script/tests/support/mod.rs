@@ -36,7 +36,8 @@ pub fn library() -> String {
     text(LIBRARY)
 }
 
-/// The file name and the text of each FX script, in the order of the names.
+/// The file name and the text of each FX script of the fork, in the order of the names. The shapes are not of
+/// the fork.
 pub fn scripts() -> Vec<(String, String)> {
     let scripts = fork_scripts();
     let folder = std::fs::read_dir(&scripts).unwrap_or_else(|error| panic!("{scripts}: {error}"));
@@ -48,7 +49,7 @@ pub fn scripts() -> Vec<(String, String)> {
                 .to_string_lossy()
                 .into_owned()
         })
-        .filter(|name| name.ends_with(".js") && name != LIBRARY)
+        .filter(|name| name.ends_with(".js") && name != LIBRARY && !name.starts_with("shape"))
         .collect();
     names.sort();
     names
@@ -57,7 +58,7 @@ pub fn scripts() -> Vec<(String, String)> {
         .collect()
 }
 
-fn text(name: &str) -> String {
+pub fn text(name: &str) -> String {
     let path = Path::new(&fork_scripts()).join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }

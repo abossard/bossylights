@@ -1,0 +1,13 @@
+[package]
+name = "fx-layer"
+description = "1 layer of an FX in time: the clock of its script, and the order, the hold, the fades, the offset and the background of its pictures. A calculation: no std."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1.0" # the reference test reads reference/pictures.json

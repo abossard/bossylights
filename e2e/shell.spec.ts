@@ -378,14 +378,14 @@ test("the engine the shell starts reads the fixtures and the FX scripts shipped 
     expect(execFileSync("ps", ["-ww", "-o", "args=", "-p", String(engine)], { encoding: "utf8" })).toContain(`--os2l 127.0.0.1:0 --os2l-name Bossylights-test-${ADDRESS.split(":")[1]}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
     expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
-    // The 70 FX scripts of fx-scripts/, then 2 files that the operator puts in the data folder while the app runs: a new script, and one in place of a shipped script.
+    // The 70 FX scripts of fx-scripts/ and its 8 shapes, then 2 files that the operator puts in the data folder while the app runs: a new script, and one in place of a shipped script.
     const fxScripts = () => request(ADDRESS, "FxScripts");
-    expect(await fxScripts()).toHaveProperty("FxScripts.scripts.length", 70);
+    expect(await fxScripts()).toHaveProperty("FxScripts.scripts.length", 78);
     await mkdir(join(data, "fx-scripts"));
     const own = [{ file: "audiofire.js", name: "Operator fire" }, { file: "operator.js", name: "Operator wave" }];
     for (const { file, name } of own) await writeFile(join(data, "fx-scripts", file), `(function () { return { apiVersion: 3, name: "${name}", usesAudio: false, acceptColors: 1, properties: [], rgbMapStepCount: function () { return 1; }, rgbMapSetColors: function () {}, rgbMap: function (width, height) { return new Float32Array(width * height * 3); } }; })();`);
     const added = await fxScripts();
-    expect(added).toHaveProperty("FxScripts.scripts.length", 71);
+    expect(added).toHaveProperty("FxScripts.scripts.length", 79);
     expect(added).toHaveProperty("FxScripts.failures", []);
     expect(added).toMatchObject({ FxScripts: { scripts: expect.arrayContaining(own.map((script) => expect.objectContaining(script))) } });
     const projection = await fetch(`http://${ADDRESS}/engine/projection`);

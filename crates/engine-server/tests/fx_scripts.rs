@@ -198,7 +198,7 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
     let (_running, mut socket) =
         engine(&[("--fx-scripts", &shipped), ("--own-fx-scripts", &own)]).await;
     let (first, failures) = scripts(&mut socket).await;
-    assert_eq!(first.len(), 70, "70 less audiosoap.js, and 1 new script");
+    assert_eq!(first.len(), 78, "70 less audiosoap.js, 8 shapes, and 1 new script");
     assert!(first.is_sorted_by_key(|(file, _)| file), "{first:?}");
     assert_eq!(name(&first, "operator.js"), Some("Operator wave"));
     assert_eq!(name(&first, "audiofire.js"), Some("Operator fire"));

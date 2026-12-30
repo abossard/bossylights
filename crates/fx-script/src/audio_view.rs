@@ -178,7 +178,7 @@ impl Bands {
 }
 
 /// A value that is not finite counts as 0.
-fn finite(value: f64) -> f64 {
+pub(crate) fn finite(value: f64) -> f64 {
     if value.is_finite() { value } else { 0.0 }
 }
 
