@@ -178,11 +178,16 @@ function Text(props: TextProps) {
   /**
    * The input shows each new value. The same value in a new picture of the engine is not a new one, so a text that is not saved stays.
    * A text that gives the new value stays as the operator typed it, with a space at its end too: the next word can come after it. Spaces with no word go.
+   * A text that is selected stays selected when the value changes: the desk gives a new cue its name after the field opens, and the operator types over it.
    */
   const shows = (input: HTMLInputElement) =>
     createRenderEffect<string | undefined>((shown) => {
       const { value } = props;
-      if (value !== shown && (value === "" || input.value.trim() !== value)) input.value = value;
+      if (value !== shown && (value === "" || input.value.trim() !== value)) {
+        const isSelected = document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+        input.value = value;
+        if (isSelected) input.select();
+      }
       return value;
     });
   return (
