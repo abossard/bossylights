@@ -8,7 +8,7 @@ import { NO_ROOM } from "../picture";
 import { commandError } from "../refusals";
 import { edited, shifted } from "../stage-text";
 import type { HandAct } from "../Visualizer3D";
-import type { Stand } from "./drawn";
+import type { Stand, Stands } from "./drawn";
 import { createUses } from "./uses";
 
 type Place = RoomPicture["places"][number];
@@ -27,9 +27,14 @@ export const heightOf = ({ rows, row_step, width }: PanelForm) => (rows - 1) * r
 
 /** So near to a truss or to the floor, as a part of the height of the room, a fixture goes to it. */
 const NEAR = 0.15;
-/** The places that the operator gave, and those of `also`, seen from the front. */
-const standsIn = ({ size: { sides: [left, right], height }, places }: RoomPicture, also: readonly number[]): ReadonlyMap<number, Stand> =>
-  new Map(places.filter(({ fixture, own }) => own || also.includes(fixture)).map(({ fixture, at: [x, y] }) => [fixture, [(x - left) / (right - left), y / height]]));
+/** The room for the picture of the rig, seen from the front, with the places that the operator gave and those of `also`. */
+const standsIn = ({ size: { sides: [left, right], height }, places }: RoomPicture, also: readonly number[]): Stands => ({
+  shape: (right - left) / height,
+  at: new Map(places.filter(({ fixture, own }) => own || also.includes(fixture)).map(({ fixture, at: [x, y] }) => [fixture, [(x - left) / (right - left), y / height]])),
+  turns: new Map(places.map(({ fixture, turn }) => [fixture, turn])),
+});
+/** The same places as text, to compare them. */
+const textOf = ({ shape, at, turns }: Stands) => JSON.stringify([shape, [...at], [...turns]]);
 
 export function createStage(engine: Engine) {
   const { count, use } = createUses();
@@ -116,7 +121,7 @@ export function createStage(engine: Engine) {
     /** The operator gave it a place, so it is on the stage. */
     isPlaced: (id: number) => places().get(id)?.own === true,
     /** The places in the picture of the rig. While he drags there, `standsNow` has the fixture at the mouse. */
-    stands: createMemo(() => standsIn(room(), []), undefined, { equals: (was, now) => JSON.stringify([...was]) === JSON.stringify([...now]) }),
+    stands: createMemo(() => standsIn(room(), []), undefined, { equals: (was, now) => textOf(was) === textOf(now) }),
     standsNow: () => standsIn(shown(), dragged()?.ids ?? []),
     /** What takes a fixture to a place in the picture of the rig: a truss or the floor when it is near, else the back wall. A panel and a bar always go to the back wall. */
     standing: (id: number, [across, up]: Stand, isFlat: boolean): HandAct => {

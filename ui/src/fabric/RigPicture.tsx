@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
-import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand } from "./drawn";
+import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
 import { useFabric } from "./store";
 import { createStage } from "./today-stage";
 
@@ -121,7 +121,7 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
  * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it, and it can ask which place on the stage a point of the picture is.
  * `stands`: the places while the operator drags a fixture, else those of the show.
  */
-export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: ReadonlyMap<number, Stand>; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
+export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: Stands; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
   let box: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });

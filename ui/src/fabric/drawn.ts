@@ -15,16 +15,27 @@ export interface Place extends Size {
   y: number;
   columns: number;
   rows: number;
+  turn: Turn;
   /** Where its name has room, and how wide it can be. */
   name: { at: "below" | "left"; room: number } | undefined;
 }
 /** Where the operator put a fixture, seen from the front of the stage: from the left side to the right side, and from the floor to the top, each from 0 to 1. */
 export type Stand = readonly [across: number, up: number];
+/** The angles of a foot around X, Y and Z, in tenths of a degree, as the room has them. */
+export type Turn = readonly [x: number, y: number, z: number];
+/** What the picture needs of the room: its width as a part of its height, the places that the operator gave, and how the foot of each fixture turns. */
+export interface Stands {
+  shape: number;
+  at: ReadonlyMap<number, Stand>;
+  turns: ReadonlyMap<number, Turn>;
+}
 /** Where all fixtures stand. The truss is at the top, and the floor starts at `floor`. */
 export interface Places extends Size {
   /** The middle of a body on the truss. */
   top: number;
   floor: number;
+  /** How much wider than high the picture shows a length of the room. */
+  stretch: number;
   of: ReadonlyMap<number, Place>;
 }
 
@@ -42,8 +53,10 @@ function gridOf({ form, heads, columns }: Body) {
   return { columns: across, rows: Math.max(1, Math.ceil(heads / across)) };
 }
 
+/** A place before the room says how its foot turns. */
+type Bare = Omit<Place, "turn">;
 /** Bodies of 1 size from the left to the right, in as many lines as they need. The first line is at `y`, and each next one `step` lower. */
-function inLines(bodies: readonly Body[], { wide }: Size, unit: number, y: number, step: number, hasNames: boolean): Place[] {
+function inLines(bodies: readonly Body[], { wide }: Size, unit: number, y: number, step: number, hasNames: boolean): Bare[] {
   const most = Math.max(1, Math.floor((wide * USED) / (unit * 1.3)));
   return bodies.map((body, at) => {
     const line = Math.floor(at / most);
@@ -53,7 +66,7 @@ function inLines(bodies: readonly Body[], { wide }: Size, unit: number, y: numbe
 }
 
 /** Panels and bars between `top` and `bottom`, each with its own form. They get the number of columns with the largest pixels. */
-function inBlocks(bodies: readonly Body[], { wide }: Size, largest: number, top: number, bottom: number): Place[] {
+function inBlocks(bodies: readonly Body[], { wide }: Size, largest: number, top: number, bottom: number): Bare[] {
   const grids = bodies.map((body) => ({ body, ...gridOf(body) }));
   const blocksOf = (across: number) => {
     const slot = { wide: (wide * USED) / across, high: (bottom - top) / Math.ceil(bodies.length / across) };
@@ -79,7 +92,7 @@ export function standAt({ wide, top, floor }: Places, [x, y]: Point): Stand {
 }
 
 /** Where each fixture stands: at its place on the stage, else by its form: heads on the truss, lamps and hazers on the floor, and panels and bars between them. */
-export function placesOf(bodies: readonly Body[], size: Size, stands: ReadonlyMap<number, Stand>): Places {
+export function placesOf(bodies: readonly Body[], size: Size, { shape, at: stands, turns }: Stands): Places {
   const { wide, high } = size;
   const [top, middle, low]: [Body[], Body[], Body[]] = [[], [], []];
   for (const body of bodies) (body.form === "Mover" ? top : body.form === "Panel" || body.form === "Bar" ? middle : low).push(body);
@@ -94,14 +107,15 @@ export function placesOf(bodies: readonly Body[], size: Size, stands: ReadonlyMa
   const above = Math.max(first + lines(top) * step, last - 2 - high * 0.42);
   const places = [...inLines(top, size, unit, first, step, hasNames), ...(middle.length > 0 ? inBlocks(middle, size, unit * 1.5, above, last - 2) : []), ...inLines(low, size, unit, last, step, hasNames)];
   const [trussAt, floor] = [first + unit / 2, last + unit * 0.6];
-  const settled = places.map((place): Place => {
+  const settled = places.map((bare): Place => {
+    const place = { ...bare, turn: turns.get(bare.body.fixture) ?? [0, 0, bare.body.form === "Mover" ? 1800 : 0] as const };
     const stand = stands.get(place.body.fixture);
     if (!stand) return place;
     const [across, up] = stand;
     const [x, y] = [wide * ((1 - USED) / 2 + across * USED), floor - up * (floor - trussAt)];
     return { ...place, x: clamp(x - place.wide / 2, 0, wide - place.wide), y: clamp(y - place.high / 2, 0, high - place.high) };
   });
-  return { ...size, top: trussAt, floor, of: new Map(settled.map((place) => [place.body.fixture, place])) };
+  return { ...size, top: trussAt, floor, stretch: (wide * USED) / shape / Math.max(1, floor - trussAt), of: new Map(settled.map((place) => [place.body.fixture, place])) };
 }
 
 /** A beam in the haze from the lens to its end, and the spot of its light there. */
@@ -146,22 +160,32 @@ interface Around {
   now: number;
 }
 
-/**
- * The beams of a head at `from`: one, or one for each facet of its prism. A head on the truss shines down to the floor, and a lamp on the floor shines up.
- * Pan goes to the side that the 3D view shows for a fixture at its first place.
- */
-function beamsOf({ form }: Body, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor }: Places, { air, crowd, now }: Around): Beam[] {
+/** `[x, y]` turned by `angle` tenths of a degree, from the first axis to the second one. */
+function turned([x, y]: Point, angle: number): Point {
+  const [sin, cos] = [Math.sin(radians(angle / 10)), Math.cos(radians(angle / 10))];
+  return [x * cos - y * sin, x * sin + y * cos];
+}
+/** Where a head looks in the room: X to the right, Y up and Z to the viewer. Pan, then tilt, and the foot around Z, X and Y, as `rig::room::aim` and the 3D view have it. */
+export function wayOf({ pan, tilt }: Pick<Aim, "pan" | "tilt">, [aroundX, aroundY, aroundZ]: Turn): readonly [x: number, y: number, z: number] {
+  const [p, t] = [radians(pan), radians(tilt)];
+  const [x1, y1] = turned([Math.sin(p) * Math.sin(t), Math.cos(t)], aroundZ);
+  const [y, z1] = turned([y1, Math.cos(p) * Math.sin(t)], aroundX);
+  const [z, x] = turned([z1, x1], aroundY);
+  return [x, y, z];
+}
+
+/** The beams of a head at `from`: one, or one for each facet of its prism. A beam goes down to the floor or up, as the head looks in the room. */
+function beamsOf(turn: Turn, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
   const level = Math.max(...rgb) / 255;
   if (level === 0) return [];
-  const hangs = form === "Mover";
-  const [pan, tilt] = [radians(aim.pan), radians(aim.tilt)];
-  const [side, away, near] = [Math.sin(pan) * Math.sin(tilt), Math.cos(tilt), Math.cos(pan) * Math.sin(tilt)];
+  const [side, up, near] = wayOf(aim, turn);
   const strip = high - floor;
-  const room = hangs ? floor + strip / 2 - from[1] : from[1];
+  const away = Math.abs(up);
+  const room = up < 0 ? Math.max(1, floor + strip / 2 - from[1]) : from[1];
   const isSteep = away > 1 / 3;
-  const lands = hangs && isSteep;
+  const lands = up < 0 && isSteep;
   const length = isSteep ? room / away : 3 * room;
-  const to: Point = [from[0] + side * length, from[1] + (hangs ? 1 : -1) * away * length + (lands ? near * strip * 0.3 : 0)];
+  const to: Point = [from[0] + side * length * stretch, from[1] - up * length + (lands ? near * strip * 0.3 : 0)];
   const width = radians(aim.width) * (0.25 + 0.75 * (aim.iris / 100));
   const soft = aim.soft / 100;
   // The picture is low: a narrow beam is wider in it than on the stage, and a wide one narrower.
@@ -209,7 +233,7 @@ export function drawn(places: Places, lights: ReadonlyMap<number, { stage: Stage
       const mean = (part: number) => parts.reduce((sum, value, at) => (at % 3 === part ? sum + value : sum), 0) / Math.max(1, parts.length / 3);
       const from: Point = own > 1 ? [place.x + (((head % columns) + 0.5) / columns) * place.wide, place.y + ((Math.floor(head / columns) + 0.5) / rows) * place.high] : [place.x + place.wide / 2, place.y + place.high / 2];
       const aim = aimOf(head);
-      return aim ? beamsOf(body, from, place.high / (own > 1 ? 4 * rows : 4), [mean(0), mean(1), mean(2)], aim, places, { ...around, air: around.air / Math.sqrt(own) }) : [];
+      return aim ? beamsOf(place.turn, from, place.high / (own > 1 ? 4 * rows : 4), [mean(0), mean(1), mean(2)], aim, places, { ...around, air: around.air / Math.sqrt(own) }) : [];
     }).flat();
     return { ...place, rgb, smoke: (stage.haze ?? 0) > 0, beams };
   });
