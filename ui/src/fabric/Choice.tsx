@@ -2,6 +2,7 @@ import { createEffect, createMemo, For, Show, type JSX } from "solid-js";
 import { Disc, Fader, Gobo } from "../kit/index";
 import { useFabric } from "./store";
 import type { Control, Range, What } from "./things";
+import { rangeNow } from "./value-words";
 
 /** The number of values from which on a range of a channel gets a slider, for example the speeds of a rotation. A name or a slot has fewer values. */
 const LONG = 64;
@@ -20,14 +21,6 @@ const wordOf = (ranges: readonly Range[], picked: Range | undefined) => {
 const css = (colours: Range["colours"]) => (colours ?? []).map((rgb) => `rgb(${rgb.join(" ")})`);
 
 const hasSlider = ({ values, colours, amount }: Range) => amount === true || (values !== undefined && !colours && Math.abs(values[1] - values[0]) >= LONG);
-/** Whether the light has this range now. */
-function isNow({ what, values }: Range, now: Control["now"]) {
-  if (!now) return false;
-  if ("Raw" in what) return "Raw" in now && values !== undefined && now.Raw.value >= Math.min(...values) && now.Raw.value <= Math.max(...values);
-  return "Choice" in what && "Choice" in now && JSON.stringify(what.Choice.is) === JSON.stringify(now.Choice.is);
-}
-/** The range that the light has now. */
-export const rangeNow = (ranges: readonly Range[], now: Control["now"]) => ranges.find((range) => isNow(range, now));
 /** How much of the range the light has, in percent. */
 function amountIn({ values }: Range, now: Control["now"]) {
   if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / (values[1] - values[0] || 1));

@@ -1,23 +1,11 @@
 import { createMemo, For, Show, untrack } from "solid-js";
-import { rangeNow } from "../fabric/Choice";
 import { useFabric } from "../fabric/store";
-import type { Control, What } from "../fabric/things";
+import type { Control } from "../fabric/things";
 import { createProgrammerRows, type HeldRow } from "../fabric/today-cues";
+import { rangeNow, wordsOf } from "../fabric/value-words";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
 import "./cues.css";
-
-/** The value of a control in words. A colour shows as its picture. */
-const wordsOf = ({ name, unit, mixed, ranges }: Control, now: What | null) => {
-  if (mixed) return `${name} mixed`;
-  if (!now || "Colour" in now) return name;
-  if ("Amount" in now) return `${name} ${Math.round(now.Amount.at)}${unit ?? ""}`;
-  if ("Position" in now) return `Pan ${Math.round(now.Position.Angles.pan)}°, tilt ${Math.round(now.Position.Angles.tilt)}°`;
-  const range = rangeNow(ranges, now);
-  if ("Raw" in now) return range ? `${name}: ${range.name}` : `${name} ${now.Raw.value}`;
-  const { amount } = now.Choice;
-  return `${name}: ${range?.name ?? "set"}${range?.amount && amount !== undefined ? ` ${Math.round(amount)}%` : ""}`;
-};
 
 /** The colour of a wheel in the Programmer. */
 const slotOf = (controls: readonly Control[]) => controls.flatMap(({ held, mixed, now, ranges }) => (held && !mixed && now ? (rangeNow(ranges, now)?.colours ?? []) : [])).map((rgb) => `rgb(${rgb.join(" ")})`)[0];
@@ -34,7 +22,7 @@ export function ProgrammerValues() {
     const [first] = refs;
     const answer = watch(() => ({ choices: refs }));
     const controls = createMemo(() => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.filter(({ held }) => held) : []; });
-    const words = createMemo(() => controls().map((control) => wordsOf(control, control.now)).join(", "));
+    const words = createMemo(() => [...controls().map((control) => wordsOf(control, control.now)), ...row().fx].join(", "));
     const name = () => `${first?.kind === "Group" ? "Group " : ""}${named(refs)}`;
     return (
       <li aria-label={name()}>
