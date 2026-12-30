@@ -980,7 +980,7 @@ impl Show {
         before: &Patch,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        let changed: BTreeSet<u16> = fixtures.numbers()?.collect();
+        let changed: BTreeSet<u16> = fixtures.numbers().collect();
         self.pruned(patch, |cue| {
             let cue = patch.cue_from(before, fixtures, cue)?;
             Some(cue.without_channels(|fixture| changed.contains(&fixture)))

@@ -18,7 +18,7 @@ use common::{
     FRAME_TIME, Heard, Socket, Wire, advance, answer, command, connect, connect_unread,
     heard_until, holds, message, open_virtual, reply_started, send,
 };
-use engine_core::{Cue, FxPlaces, Universes};
+use engine_core::{Cue, Universes};
 use engine_server::{FxFolders, Virtual};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -866,74 +866,6 @@ async fn seconds(socket: &mut Socket, wire: &Wire) -> Vec<Vec<[u8; 7]>> {
     seconds
 }
 
-/// All places of the FX are taken, and Go starts a cue with a script: it is not refused, both PARs have
-/// the red of the cue, and the picture says that its FX has no place. After Stop of another cue stack the
-/// script draws, and the picture says nothing any more. A ninth FX in 1 cue is refused.
-// proves: f-cue-stacks
-#[tokio::test(flavor = "multi_thread")]
-async fn a_go_with_no_place_for_its_fx_shows_its_values_and_the_picture_says_so() {
-    let own = tempfile::tempdir().unwrap();
-    let one = r#"(function () {
-        var algo = { apiVersion: 3, name: "One", usesAudio: false, acceptColors: 0, properties: [] };
-        algo.rgbMapStepCount = function () { return 1; };
-        algo.rgbMapSetColors = function () {};
-        algo.rgbMap = function (width, height) {
-            var hsv = HSVUtil.rgbToHsv(51 / 255, 102 / 255, 204 / 255);
-            var cells = new Float32Array(width * height * 3);
-            for (var at = 0; at < cells.length; at += 3) { cells.set([hsv.h, hsv.s, hsv.v], at); }
-            return cells;
-        };
-        return algo;
-    })();"#;
-    std::fs::write(own.path().join("one.js"), one).unwrap();
-    let folders = FxFolders {
-        shipped: None,
-        own: Some(own.path().to_path_buf()),
-    };
-    let (mut socket, wire) = two_pars_with(folders).await;
-    let s = &mut socket;
-    let both = json!({"Group": {"group": "both"}});
-    let full = json!({"Intensity": 65535});
-    let add = |stack: u16| json!({"AddFx": {"stack": stack, "cue": 1, "group": "both"}});
-
-    // cue stack 7 is red with the script, and the cue stacks from 8 on have an FX for each place
-    cue(s, &both, &[full.clone(), json!({"Colour": rgb(RED)})]).await;
-    let script = json!({"stack": 7, "cue": 1, "at": 1, "change": {"Script": "one.js"}});
-    let timing = json!({"SetTiming": {"stack": 7, "timing": "Cue"}});
-    for command in [add(7), json!({"SetFx": script}), timing] {
-        accepted(s, command).await;
-    }
-    let mut fills = Vec::new();
-    for (stack, from) in (8..).zip((0..FxPlaces::MOST).step_by(Cue::FX)) {
-        cue(s, &par(1), std::slice::from_ref(&full)).await;
-        for _ in from..FxPlaces::MOST.min(from + Cue::FX) {
-            accepted(s, add(stack)).await;
-        }
-        fills.push(start(s, stack, "Normal").await);
-    }
-
-    let started = command(s, json!({"Go": {"stack": 7}})).await;
-    let play = started["Started"]["play"].clone();
-    assert!(play.is_object(), "Go: {started}");
-    until_bytes(&wire, [255, 0, 0, 255, 0, 0, 255]).await;
-    let shown =
-        |no_place: bool| json!({"play": play, "stack": 7, "waits": false, "no_place": no_place});
-    let last = |plays: usize| format!("/state/plays/{}", plays - 1);
-    until_picture(s, "/state/plays/0/no_place", &json!(false)).await;
-    until_picture(s, &last(fills.len() + 1), &shown(true)).await;
-
-    accepted(s, json!({"StopPlay": {"play": fills[0]}})).await;
-    until_bytes(&wire, [51, 102, 204, 51, 102, 204, 255]).await;
-    until_picture(s, &last(fills.len()), &shown(false)).await;
-
-    assert_eq!(
-        command(s, add(8)).await,
-        json!({"Refused": {"reason": "TooManyLayers"}})
-    );
-    send(s, &json!("Stop")).await;
-    assert_eq!(answer(s).await, json!("Stopping"));
-}
-
 /// A client watches 64 topics while cue stacks start and end: 8 of them move, and 1 has a script that
 /// never answers. A second client watches and reads nothing. The adapter gets the same frames as with
 /// no preview. Each topic with no script has its light, and the one with the script says that there is
@@ -1125,16 +1057,26 @@ fn cue_of(stack: u32, light: &Value, other: &Value) -> Value {
     with(new, other)
 }
 
-/// The cue stacks and the cues that a show must have, each with its id and its record. The cues of 1
-/// cue stack are in their order.
+/// The cell `cell` of Page 1, with a new button of the cue stack `stack` and the fields of `other`.
+fn cell_of(cell: [u16; 2], stack: u32, other: &Value) -> Value {
+    let new = json!({
+        "page": 1, "cell": cell, "columns": 1, "rows": 1, "stack": stack, "control": null,
+        "press": "Hybrid", "held": "AtOnce", "playback": "Button", "start": "Now",
+    });
+    with(new, other)
+}
+
+/// The cue stacks, the cues and the buttons of Page 1 that a show must have, each with its id and its
+/// record. The cues of 1 cue stack are in their order.
 #[derive(Clone, Default)]
 struct Wanted {
     stacks: BTreeMap<u32, Value>,
     cues: Vec<(u32, Value)>,
+    cells: BTreeMap<u32, Value>,
 }
 
 impl Wanted {
-    /// The show of [`two_pars`]: each cue stack has 1 cue with the same id.
+    /// The show of [`two_pars`]: each cue stack has 1 cue and 1 button with the same id.
     fn two_pars() -> Self {
         let full = values(&json!({"intensity": 100, "colour": percent(BLUE)}));
         let par_2 = |percent: u8| {
@@ -1153,6 +1095,7 @@ impl Wanted {
         for (id, light) in (1..).zip(lights) {
             wanted.add(id, &json!({}));
             wanted.cues.push((id, cue_of(id, &light, &json!({}))));
+            wanted.place(id, [u16::try_from(id).unwrap(), 1], id);
         }
         wanted
     }
@@ -1178,6 +1121,11 @@ impl Wanted {
         self.stacks.insert(id, row["is"]["Stack"].take());
     }
 
+    /// Adds the cell `id` with a new button of the cue stack `stack`.
+    fn place(&mut self, id: u32, cell: [u16; 2], stack: u32) {
+        self.cells.insert(id, cell_of(cell, stack, &json!({})));
+    }
+
     fn at(&self, cue: u32) -> usize {
         let at = self.cues.iter().position(|(id, _)| *id == cue);
         at.unwrap_or_else(|| panic!("no cue {cue}"))
@@ -1188,21 +1136,25 @@ impl Wanted {
         &mut self.cues[at].1
     }
 
-    /// Takes the cue stack `id` with its cues.
+    /// Takes the cue stack `id` with its cues and its buttons.
     fn remove(&mut self, id: u32) {
         self.stacks.remove(&id);
         self.cues.retain(|(_, cue)| cue["stack"] != id);
+        self.cells.retain(|_, cell| cell["stack"] != id);
     }
 
-    /// The `Ref` of each thing and its row: the cue stacks, then the cues, by their ids.
+    /// The `Ref` of each thing and its row: the cue stacks, the cues, Page 1 and its cells, by their ids.
     fn rows(&self) -> Vec<(Value, Value)> {
         let row =
             |kind: &str, id: u32, is: &Value| (of(kind, id), json!({"id": id, "is": {(kind): is}}));
         let mut cues: Vec<_> = self.cues.iter().collect();
         cues.sort_by_key(|(id, _)| *id);
+        let page = json!({"name": null, "columns": 8, "rows": 8});
         (self.stacks.iter())
             .map(|(id, is)| row("Stack", *id, is))
             .chain(cues.iter().map(|(id, is)| row("Cue", *id, is)))
+            .chain([row("Page", 1, &page)])
+            .chain((self.cells.iter()).map(|(id, is)| row("Cell", *id, is)))
             .collect()
     }
 
@@ -1912,6 +1864,7 @@ async fn one_change_makes_a_cue_stack_with_its_cues_and_no_id_comes_again() {
     recorded.add(9, &json!({"name": "Cue stack 7"}));
     let yellow = cue_of(9, &on_par_1(YELLOW), &json!({}));
     recorded.cues.push((10, yellow));
+    recorded.place(7, [7, 1], 9);
     next_change(c, show_id, &with_own, &recorded).await;
 
     // a cue stack takes its cues with it
@@ -1954,14 +1907,14 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
 
     let yellow = || on_par_1(YELLOW);
     let to = |cue: u32, to: Value| vec![set_of(&of("Cue", cue), &to)];
-    // (the command, the edits that do the same, the show after them). A new cue stack and a new cue have
-    // these 2 ids.
-    type Case = (Value, Vec<Value>, fn(&mut Wanted, [u32; 2]));
+    // (the command, the edits that do the same, the show after them). A new cue stack, a new cue and a
+    // new cell have these 3 ids.
+    type Case = (Value, Vec<Value>, fn(&mut Wanted, [u32; 3]));
     let cases: [Case; 20] = [
         (
             json!({"RecordCue": {"stack": 3}}),
             vec![put(1, "Cue", &json!({"stack": 3, "light": yellow()}))],
-            |show, [_, id]| {
+            |show, [_, id, _]| {
                 let yellow = cue_of(3, &on_par_1(YELLOW), &json!({}));
                 show.cues.push((id, yellow));
             },
@@ -1969,7 +1922,7 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
         (
             json!({"AddCue": {"stack": 3, "cue": 1}}),
             vec![copy(3)],
-            |show, [_, id]| {
+            |show, [_, id, _]| {
                 let red = show.cue(3).clone();
                 show.cues.insert(show.at(3) + 1, (id, red));
             },
@@ -1977,7 +1930,7 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
         (
             json!({"ReferCue": {"stack": 3, "to": 5}}),
             vec![put(1, "Cue", &json!({"stack": 3, "refers": 5}))],
-            |show, [_, id]| {
+            |show, [_, id, _]| {
                 let refers = cue_of(3, &light(&json!({})), &json!({"refers": 5}));
                 show.cues.push((id, refers));
             },
@@ -2043,8 +1996,9 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             vec![set_of(&of("Stack", 3), &json!({"name": "Front"}))],
             |show, _| show.stacks.get_mut(&3).unwrap()["name"] = json!("Front"),
         ),
-        (json!("Record"), vec![], |show, [stack, id]| {
+        (json!("Record"), vec![], |show, [stack, id, cell]| {
             show.add(stack, &json!({"name": "Cue stack 7"}));
+            show.place(cell, [7, 1], stack);
             let yellow = cue_of(stack, &on_par_1(YELLOW), &json!({}));
             show.cues.push((id, yellow));
         }),
@@ -2053,9 +2007,15 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             vec![
                 put(1, "Stack", &json!({"name": "Mine"})),
                 put(2, "Cue", &json!({"stack": new(1)})),
+                put(
+                    3,
+                    "Cell",
+                    &json!({"page": 1, "cell": [1, 3], "stack": new(1)}),
+                ),
             ],
-            |show, [stack, id]| {
+            |show, [stack, id, cell]| {
                 show.add(stack, &json!({"name": "Mine"}));
+                show.place(cell, [1, 3], stack);
                 let dark = cue_of(stack, &light(&json!({})), &json!({}));
                 show.cues.push((id, dark));
             },
@@ -2088,7 +2048,7 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             },
         ),
     ];
-    let mut ids = [7, 8];
+    let mut ids = [7, 8, 7];
     for (old, parts, change) in cases {
         if old.get("UpdateCueChannels").is_some() {
             accepted(s, raw(1, 9)).await;
@@ -2106,6 +2066,10 @@ async fn each_command_of_a_cue_gives_its_record_and_the_rows_of_the_picture() {
             if now.cues.iter().any(|(id, _)| *id == ids[1]) {
                 made.push(of("Cue", ids[1]));
                 ids[1] += 1;
+            }
+            if now.cells.contains_key(&ids[2]) {
+                made.push(of("Cell", ids[2]));
+                ids[2] += 1;
             }
             makes(s, &request, &made).await;
             next_change(c, show_id, &base, &now).await;
@@ -2273,6 +2237,278 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
     accepted(s, json!("Undo")).await;
     next_change(c, show_id, &now, &base).await;
     then_shows(s, &wire, RED).await;
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// 1 cue stack has 5 buttons, each with its own settings, and 2 hands press them: each step goes from the
+/// press to the bytes of PAR 1. Then a page goes with its button while the cue stack plays, and Undo brings
+/// it back with its mappings. A refused `Change` of the pages changes nothing, also when only 1 edit is wrong.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
+    let (mut socket, wire) = two_pars().await;
+    let mut client = connect(wire.address).await;
+    let (s, c) = (&mut socket, &mut client);
+    let show_id = &picture(s).await["show_id"];
+    let red = [json!({"Intensity": 65535}), json!({"Colour": rgb(RED)})];
+    cue(s, &par(1), &red).await;
+    let mut base = Wanted::two_pars();
+    let full = values(&json!({"intensity": 100, "colour": percent(RED)}));
+    let red = light(&json!({"entries": [{"light": 1, "count": 1, "values": full}]}));
+    base.add(7, &json!({}));
+    base.cues.push((7, cue_of(7, &red, &json!({}))));
+    base.place(7, [7, 1], 7);
+    all_things(c, show_id, &base).await;
+
+    // a button with no place goes to the first free one: the last of row 1, then row 2, then after a wide one
+    let cell = |id: u32| of("Cell", id);
+    let button =
+        |number: u32, fields: Value| put(number, "Cell", &with(json!({"stack": 7}), &fields));
+    let (fader, toggle) = (
+        json!({"playback": "Fader"}),
+        json!({"cell": [2, 2], "columns": 2, "press": "Toggle"}),
+    );
+    let request = edits(&[
+        set_of(&cell(7), &json!({"press": "Flash"})),
+        button(1, json!({"press": "Flash"})),
+        button(2, with(json!({"page": 1}), &fader)),
+        button(3, with(json!({"page": 1}), &toggle)),
+        button(4, json!({"press": "Hybrid"})),
+    ]);
+    makes(s, &request, &[8, 9, 10, 11].map(cell)).await;
+    let mut now = base.clone();
+    for (id, at, other) in [
+        (7, [7, 1], json!({"press": "Flash"})),
+        (8, [8, 1], json!({"press": "Flash"})),
+        (9, [1, 2], fader),
+        (10, [2, 2], toggle),
+        (11, [4, 2], json!({})),
+    ] {
+        now.cells.insert(id, cell_of(at, 7, &other));
+    }
+    next_change(c, show_id, &base, &now).await;
+
+    let press = |cell: u32| json!({"PressCell": {"cell": cell}});
+    let release = |cell: u32| json!({"ReleaseCell": {"cell": cell}});
+    let level = |level: u8| json!({"SetFader": {"stack": 7, "level": level}});
+    // (case, the steps: the hand, its command, the red of PAR 1 after it)
+    let cases = [
+        (
+            "Flash from dark",
+            vec![(0, press(7), 255), (0, release(7), 0)],
+        ),
+        (
+            "Flash over the fader",
+            vec![
+                (0, level(128), 128),
+                (0, press(7), 255),
+                (0, release(7), 128),
+                (0, press(8), 255),
+                (1, press(7), 255),
+                (0, release(8), 255),
+                (1, release(7), 128),
+                (0, level(0), 0),
+            ],
+        ),
+        (
+            "2 hands with Flash",
+            vec![
+                (0, press(7), 255),
+                (1, press(8), 255),
+                (0, release(7), 255),
+                (1, release(8), 0),
+            ],
+        ),
+        (
+            "Toggle while a Flash has it on",
+            vec![
+                (0, press(7), 255),
+                (1, press(10), 255),
+                (1, release(10), 255),
+                (0, release(7), 255),
+                (1, press(10), 0),
+                (1, release(10), 0),
+            ],
+        ),
+        (
+            "Hybrid while a Flash has it on",
+            vec![
+                (0, press(7), 255),
+                (1, press(11), 255),
+                (1, release(11), 255),
+                (0, release(7), 255),
+                (1, press(11), 0),
+                (1, release(11), 0),
+            ],
+        ),
+        (
+            "Flash after a start that names no button",
+            vec![
+                (0, json!({"StartStack": {"stack": 7}}), 255),
+                (0, press(7), 255),
+                (0, release(7), 0),
+            ],
+        ),
+        (
+            "a command that names only the cue stack means its first button",
+            vec![
+                (0, json!({"PressButton": {"stack": 7}}), 255),
+                (0, json!({"ReleaseButton": {"stack": 7}}), 0),
+            ],
+        ),
+    ];
+    let mut other = connect(wire.address).await;
+    let mut marks = 1..=u8::MAX;
+    until_bytes(&wire, [0; 7]).await;
+    for (case, steps) in cases {
+        let mut before = 0;
+        for (hand, sent, after) in steps {
+            let hand = if hand == 0 { &mut *s } else { &mut other };
+            let reply = command(hand, sent.clone()).await;
+            assert!(reply.get("Refused").is_none(), "{case}: {sent}: {reply}");
+            let seen = frames(s, &wire, marks.next().unwrap()).await;
+            let reds: Vec<u8> = seen.iter().map(|frame| frame[0]).collect();
+            assert_eq!(reds.last(), Some(&after), "{case}: {sent}: {reds:?}");
+            // a light that stays has no gap
+            let stays = before != after || reds.iter().all(|red| *red == after);
+            assert!(stays, "{case}: {sent}: {reds:?}");
+            before = after;
+        }
+    }
+
+    // each is refused, and the edit before the wrong one is not done
+    let at = |id: u32, to: Value| set_of(&cell(id), &to);
+    let page_1 = of("Page", 1);
+    let tap = json!("TapTempo");
+    let before = picture(s).await;
+    for (wrong, reason) in [
+        (at(7, json!({"cell": [8, 1]})), "CellTaken"),
+        (at(8, json!({"cell": [1, 2]})), "CellTaken"),
+        (at(9, json!({"columns": 2})), "CellTaken"),
+        (at(9, json!({"page": 9})), "OutsideGrid"),
+        (at(9, json!({"cell": [9, 2]})), "OutsideGrid"),
+        (at(9, json!({"cell": [0, 2]})), "OutsideGrid"),
+        (at(9, json!({"rows": 0})), "OutsideGrid"),
+        (at(9, json!({"stack": 9})), "NoSuchStack"),
+        (at(9, json!({"control": tap})), "InvalidField"),
+        (at(9, json!({"stack": null})), "InvalidField"),
+        (at(9, json!({"press": "Tap"})), "InvalidField"),
+        (at(99, json!({"press": "Flash"})), "NotInShow"),
+        (remove(&cell(99)), "NotInShow"),
+        (set_of(&page_1, &json!({"columns": 0})), "InvalidField"),
+        (set_of(&page_1, &json!({"rows": 0})), "InvalidField"),
+        (
+            set_of(&page_1, &json!({"columns": 7})),
+            "ControlInLastColumn",
+        ),
+        (set_of(&page_1, &json!({"rows": 1})), "ControlInLastRow"),
+        (remove(&page_1), "LastPage"),
+    ] {
+        let good = at(10, json!({"press": "Flash"}));
+        send(s, &edits(&[good, wrong.clone()])).await;
+        let refused = json!({"Refused": {"reason": reason}});
+        assert_eq!(answer(s).await, refused, "{wrong}");
+        let after = picture(s).await;
+        for list in ["buttons", "controls", "pages"] {
+            assert_eq!(after[list], before[list], "{list} after {wrong}");
+        }
+    }
+
+    // 2 buttons change their places in 1 change, and 1 Undo takes them back
+    let places = [(7, [8, 1]), (8, [7, 1])];
+    let swap = places.map(|(id, place)| at(id, json!({"cell": place})));
+    done(s, &edits(&swap)).await;
+    let mut swapped = now.clone();
+    for (id, place) in places {
+        swapped.cells.get_mut(&id).unwrap()["cell"] = json!(place);
+    }
+    next_change(c, show_id, &now, &swapped).await;
+    accepted(s, json!("Undo")).await;
+    next_change(c, show_id, &swapped, &now).await;
+
+    // a page of any size, with a Flash in its last cell and a pad on both
+    let request = edits(&[
+        put(
+            1,
+            "Page",
+            &json!({"name": "Strobes", "columns": 200, "rows": 300}),
+        ),
+        button(
+            2,
+            json!({"page": new(1), "cell": [200, 300], "press": "Flash"}),
+        ),
+        put(3, "Input", &json!({"profile": "APC mini mk2"})),
+    ]);
+    let made = [of("Page", 2), cell(12), of("Input", 1)];
+    makes(s, &request, &made).await;
+    for (control, action) in [
+        ("Pad 1, 1", json!({"Page": {"page": 2}})),
+        ("Pad 2, 1", json!({"Cell": {"page": 2, "cell": [200, 300]}})),
+    ] {
+        let mapping = json!({
+            "input": 1, "control": control, "shift": false, "action": action, "press": null,
+            "colour": null, "ready": null, "running": null,
+        });
+        accepted(s, json!({"MapControl": mapping})).await;
+    }
+    let with_page = picture(s).await;
+    assert_eq!(with_page["mappings"].as_array().unwrap().len(), 2);
+    let (dim, bright) = ([128, 0, 0, 0, 0, 0, 0], [255, 0, 0, 0, 0, 0, 0]);
+    command(s, level(128)).await;
+    for there in [true, false, true] {
+        let wanted = if there {
+            command(s, press(12)).await;
+            until_bytes(&wire, bright).await;
+            accepted(s, release(12)).await;
+            until_bytes(&wire, dim).await;
+            done(s, &edits(&[remove(&of("Page", 2))])).await;
+            json!([before["buttons"], before["pages"], []])
+        } else {
+            let gone = json!({"Refused": {"reason": "NotInShow"}});
+            assert_eq!(command(s, press(12)).await, gone);
+            accepted(s, json!("Undo")).await;
+            json!([
+                with_page["buttons"],
+                with_page["pages"],
+                with_page["mappings"]
+            ])
+        };
+        // the cue stack stays, and plays on
+        frames(s, &wire, marks.next().unwrap()).await;
+        until_bytes(&wire, dim).await;
+        let after = picture(s).await;
+        assert_eq!(
+            json!([after["buttons"], after["pages"], after["mappings"]]),
+            wanted
+        );
+        assert_eq!(after["cues"], with_page["cues"]);
+    }
+    command(s, level(0)).await;
+    until_bytes(&wire, [0; 7]).await;
+
+    // each place is taken: Record makes a cue stack on no page, and it plays
+    let row_1 = [
+        remove(&cell(9)),
+        remove(&cell(10)),
+        remove(&cell(11)),
+        set_of(&page_1, &json!({"rows": 1})),
+    ];
+    done(s, &edits(&row_1)).await;
+    send(s, &edits(&[button(1, json!({}))])).await;
+    let full = json!({"Refused": {"reason": "CellTaken"}});
+    assert_eq!(answer(s).await, full);
+    cue(s, &par(1), &[json!({"Colour": rgb(YELLOW)})]).await;
+    until_bytes(&wire, [0; 7]).await;
+    let after = picture(s).await;
+    assert_eq!(
+        after["buttons"].as_array().unwrap().len(),
+        8,
+        "no new button"
+    );
+    command(s, json!({"PressButton": {"stack": 8}})).await;
+    until_dmx(&wire, YELLOW, DARK).await;
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

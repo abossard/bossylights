@@ -71,10 +71,10 @@ mod timing;
 pub use front::{
     Arrived, Base, Begun, Done, Hand, Handoff, LightsNow, NoRoom, Open, Opened, Opening, Prepared,
     ProjectView, Replacement, SaveOfPhases, ScreenEdit, Sender, ShowBase, ShowHandoff, Unsent,
-    What, play_room,
+    What,
 };
 use front::{free, recover};
-pub use fx_lane::{Draw, FX_SCRIPTS, FxPicture, LoadDraw};
+pub use fx_lane::{ANSWERS, Draw, FX_SCRIPTS, FxPicture, LoadDraw, ScriptNow, ScriptTimes};
 pub use grabs::CueStart;
 pub use preview::{LightWay, PreviewLoad, Previews, Stage, TakenLight, Wake};
 pub use song_light::{SongColours, song_colours};
@@ -102,7 +102,7 @@ use life::{EngineLife, LifeEvent, TickGuard};
 pub use life::{TickFailed, TickStatus};
 use publication::Reader;
 use shared::Shared;
-pub use snapshot::{ByHand, Lateness, Origin, Snapshot};
+pub use snapshot::{ByHand, FxShown, Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]
 pub use timing::{Timing, Timings};
 mod wake;
@@ -314,7 +314,6 @@ impl Engine {
             waits: Arc::new(OutputWaits::new(clock.clone())),
             wake: AtomicU64::new(0),
             freed: AtomicU64::new(0),
-            plan_bytes_freed: AtomicU64::new(0),
             devices_freed: AtomicU64::new(0),
             revision: AtomicU64::new(0),
             ended: [const { AtomicU32::new(0) }; PLAYS],

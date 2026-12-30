@@ -98,6 +98,10 @@ impl Reader {
     }
 
     fn ask(&mut self) {
+        let room = 2 * self.latest.fx_count();
+        if let Some(spare) = &mut self.spare {
+            spare.reserve_fx(room);
+        }
         if let Some(spare) = self.spare.take()
             && let Err(rtrb::PushError::Full(spare)) = self.asks.push(spare)
         {

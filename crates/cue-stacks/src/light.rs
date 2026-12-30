@@ -2,30 +2,26 @@
 //! and no file. The caller says the time in [`Live::state`], draws the pictures of the scripts
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
-use crate::{FxDrawing, Layers, LeafFx, Pictures, Placed, Plan, Pressed, Sounding, WORK_LIMIT};
+use crate::{FxDrawing, LeafFx, Plan, Pressed, Sounding};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::array;
-use core::cmp::Reverse;
 use core::iter;
+use core::ops::Range;
 use core::time::Duration;
 use engine_core::record::{SOUNDS, Sound};
 use engine_core::{
-    ADDRESSES, ActiveCues, AtPress, CHANNELS, ChannelSet, Channels, Fade, FadeStart, Field, FxCue,
-    FxItem, FxLoad, FxNow, FxPlaces, FxRank, GRABS, GrabEntry, GrabStarts, Grabs, Held, InFade,
-    Leaves, Levels, MAX_LIGHTS, MAX_UNIVERSES, Offers, PLAYS, Play, PlayId, Priority, Progress,
-    ROWS, Reading, Side, Since, SongPlace, SourceTag, State, Stop, Text, Universes,
+    ADDRESSES, ActiveCues, AtPress, CHANNELS, ChannelSet, Channels, Fade, FadeStart, Field, FxItem,
+    FxNow, FxPlaces, GRABS, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, MAX_LIGHTS,
+    MAX_UNIVERSES, Offers, PLAYS, Play, PlayId, Priority, Progress, ROWS, Reading, Side, Since,
+    SongPlace, SourceTag, State, Stop, Text, Universes,
 };
 use rig::{FieldPlan, Targets, Words};
 
-/// The cue stacks and the values that a take has in one frame at most: each visits a light or more,
-/// and a play books its frame twice ([`crate::play_work`]).
-pub const TAKE: usize = WORK_LIMIT / 2;
-
-/// The cues that can ask for places for their FX in one frame.
-const NEEDS: usize = 4 * SOUNDS;
+/// The cue stacks and the values that a take can have on in one frame.
+pub const TAKE: usize = 32_768;
 
 /// The frame `live` at its time ([`State::now`]), into `out`. Each sounding play and grab offers its
 /// words on its fields through the field table, one mixer decides each channel, the raw channels
@@ -48,7 +44,6 @@ pub fn light(
         state,
         frozen,
         places,
-        needs,
         pressed,
         unclaimed,
         mixed,
@@ -65,13 +60,11 @@ pub fn light(
         intensities: sources_of_lights,
         sounds,
         take,
-        fx: runs,
-        no_place,
-        fx_load,
+        fx: running,
     } = out;
     sounds.clear();
     take.clear();
-    *runs = [None; FxPlaces::MOST];
+    running.clear();
     let count = usize::from(plans.universes.count());
     state.loop_hands();
     let masters = song_of(state, plans).map(|(play, plan)| {
@@ -82,19 +75,6 @@ pub fn light(
     let state = &*state;
     let (patch, targets) = plans.table.parts();
     let desk = desk_of(state);
-    let sources_of_fx = (&frozen[..], &pressed[..]);
-    share_places(plans, state, sources_of_fx, (places, needs), measure);
-    *no_place = [false; PLAYS];
-    *fx_load = FxLoad {
-        used: places.used(),
-        waiting: 0,
-    };
-    for (rank, cue) in needs.iter().filter(|(_, cue)| !places.has(cue)) {
-        fx_load.waiting += cue.count;
-        if let Some(play) = no_place.get_mut(SongPlace::slot_of_fx(cue.entry)) {
-            *play |= !rank.leaves;
-        }
-    }
     engine_core::frame(state, grabs, raw, patch, channels, |offers| {
         let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
             for (entry, words) in boxes.iter().enumerate() {
@@ -131,9 +111,9 @@ pub fn light(
         } else {
             &[None]
         };
-        // the FX of this frame, in the order of the plays
-        let mut running: [Option<Running<'_>>; FxPlaces::MOST] = [const { None }; FxPlaces::MOST];
         for (pass, &intensities) in passes.iter().enumerate() {
+            // the FX before this one belong to the plays before it
+            let mut at = 0;
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
                 let side = state.side_of(&play);
@@ -168,11 +148,15 @@ pub fn light(
                         // a picture comes before the words of its play
                         if pass == 0 {
                             let of = ((slot, side), &sounding, &own);
-                            run_fx(desk, of, (&mut *places, &mut *scripts), &mut running);
+                            run_fx(desk, of, (&mut *places, &mut *scripts), running);
                         }
+                        let rest = running.get(at..).unwrap_or_default();
+                        let own_fx =
+                            at..at + rest.iter().take_while(|fx| fx.entry == entry).count();
+                        at = own_fx.end;
                         join_layers(
-                            &running,
-                            entry,
+                            plans,
+                            (running, own_fx),
                             (targets, &*scripts, &mut *measure),
                             |field, by| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
@@ -180,11 +164,10 @@ pub fn light(
                                 }
                             },
                         );
-                        let placed = Placed::In(places, fx_entry_of(slot, sounding.fx_of));
-                        sounding.plan.offer_placed(
+                        sounding.plan.offer(
                             (since, at_once),
                             (own.active, own.pressed, &mut unclaimed[..]),
-                            (targets, placed),
+                            targets,
                             |field, word, fade| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
                                     let fade = Fade { fade_out, ..fade };
@@ -195,8 +178,7 @@ pub fn light(
                         if intensities != Some(true) {
                             sounding.plan.offer_channels(
                                 (since, at_once),
-                                (own.active, own.pressed),
-                                (targets, placed),
+                                (own.active, own.pressed, targets),
                                 |at, value, fade| {
                                     let fade = Fade { fade_out, ..fade };
                                     offers.channel(entry, at, value, fade, own.level);
@@ -208,6 +190,7 @@ pub fn light(
                 measure.ends(Work::Play { slot, playhead });
             }
         }
+        places.end_frame();
         // the values of the plays before the intensity scales the colour (A 55): the
         // rows of the universes, then the rows of the intensities. A script runs on while its
         // cue fades out after a Go, so its picture is not in them: the light goes from the word
@@ -220,14 +203,15 @@ pub fn light(
         for (row, value) in played.iter_mut().zip(after).skip(lights) {
             *row = *value;
         }
-        for fx in running.iter().flatten() {
-            measure.begins(Work::Fx(fx.bit()));
+        for (at, fx) in running.iter().enumerate() {
+            // the pictures of the scripts are in the values of their play
+            let Some(of) = fx.of(plans).filter(|of| of.drawing().is_none()) else {
+                continue;
+            };
+            measure.begins(Work::Fx(at..at + 1));
             let (gives, stays) = ((&mut *offers, fx.entry), (fx.level, fx.stays));
-            fx.fx.offer(fx.now, targets, gives, stays);
-            measure.ends(Work::Fx(fx.bit()));
-            if let Some(run) = runs.get_mut(fx.now.place) {
-                *run = Some(fx.run());
-            }
+            of.offer(fx.now, targets, gives, stays);
+            measure.ends(Work::Fx(at..at + 1));
         }
         for (play, source) in (sources.iter_mut().zip(offers.sources())).take(count * ADDRESSES) {
             *play = *source;
@@ -249,21 +233,18 @@ pub fn light(
     });
 }
 
-/// Runs the FX of the frame `live` as [`light`] does, with no light: each cue gets the places for its FX, and
-/// each script is asked for its frame.
+/// Runs the FX of the frame `live` as [`light`] does, with no light: each script is asked for its frame.
 pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
     let Live {
         state,
         frozen,
         places,
-        needs,
         pressed,
         ..
     } = live;
     let state = &*state;
     let desk = desk_of(state);
-    let presses = (&frozen[..], &pressed[..]);
-    share_places(plans, state, presses, (places, needs), &mut ());
+    let mut running = Vec::new();
     for play in state.sounding_plays() {
         let slot = play.play.slot();
         let side = state.side_of(&play);
@@ -275,97 +256,34 @@ pub fn run_all_fx(plans: &Plans, live: &mut Live, scripts: &mut impl Scripts) {
                 let sounding = moment.sounding(&play, sounding);
                 let own = Own::of(&play, pressed, &sounding);
                 let of = ((slot, side), &sounding, &own);
-                run_fx(desk, of, (&mut *places, &mut *scripts), &mut []);
+                run_fx(desk, of, (&mut *places, &mut *scripts), &mut running);
             }
         }
     }
-}
-
-/// Gives the places of the FX to the cues that `state` shows in this frame ([`FxPlaces::share`]), and
-/// writes these cues into `needs`.
-fn share_places(
-    plans: &Plans,
-    state: &State,
-    (frozen, pressed): (&[Option<Since>], &[AtPress]),
-    (places, needs): (&mut FxPlaces, &mut Vec<(FxRank, FxCue)>),
-    measure: &mut impl Measure,
-) {
-    needs.clear();
-    for play in state.sounding_plays() {
-        let slot = play.play.slot();
-        let playhead = false;
-        measure.begins(Work::Play { slot, playhead });
-        let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
-        if let (Some(moment), Some(plan), Some(pressed)) =
-            (moment, plans.of(slot), pressed.get(slot))
-        {
-            for sounding in plan.sounding_with(moment.since, state.hands_of(&play)) {
-                let sounding = moment.sounding(&play, sounding);
-                let own = Own::of(&play, pressed, &sounding);
-                let since = Reverse(sounding.on_for());
-                sounding.plan.fx_needs(
-                    (&mut *places, fx_entry_of(slot, sounding.fx_of)),
-                    (sounding.since, sounding.at_once),
-                    (&own.active, own.pressed),
-                    |cue, leaves| {
-                        if needs.len() < NEEDS {
-                            let order = play.order;
-                            let rank = FxRank {
-                                leaves,
-                                order,
-                                since,
-                            };
-                            needs.push((rank, cue));
-                        }
-                    },
-                );
-            }
-        }
-        measure.ends(Work::Play { slot, playhead });
-    }
-    places.share(needs);
+    places.end_frame();
 }
 
 /// The FX with a script that can start next in the plays of `live`, each with its place among them
-/// and the frame of its first picture: first those of the cues that wait for places for their FX, in
-/// the order in which they get them. A play that is kept or in its Fade out starts no other cue.
+/// and the frame of its first picture. A play that is kept or in its Fade out starts no cue.
 pub fn scripts_next<'a>(
     plans: &'a Plans,
     live: &'a Live,
 ) -> impl Iterator<Item = (usize, ScriptOf, &'a LeafFx, FxFrame)> {
     let state = &live.state;
     let desk = desk_of(state);
-    let script = move |(moment, play, slot): (&Moment, &Play, usize), sounding, fx: &LeafFx| {
-        let frame = frame_of(desk, &sounding);
-        let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
-        let count = fx.count(moment.sounding(play, sounding).moving);
-        (of, FxFrame { count, ..frame })
-    };
-    let needs = live.needs.iter().enumerate();
-    let waiting = needs.filter(|(_, (_, cue))| !live.places.has(cue));
-    let waiting = waiting.filter_map(move |(turn, (_, cue))| {
-        let slot = SongPlace::slot_of_fx(cue.entry);
-        let play = state.play_at(slot)?;
-        let moment = Moment::of(state, &play, live.frozen.get(slot).copied().flatten())?;
-        let mut parts = (plans.of(slot)?).sounding_with(moment.since, state.hands_of(&play));
-        let sounding = parts.find(|part| fx_entry_of(slot, part.fx_of) == cue.entry)?;
-        let scripts = sounding.plan.scripts_of(cue);
-        Some(scripts.map(move |fx| {
-            let (of, frame) = script((&moment, &play, slot), sounding, fx);
-            (turn, of, fx, frame)
-        }))
-    });
     let plays = state.sounding_plays().filter(|play| play.state.plays());
     let next = plays.filter_map(move |play| {
         let moment = Moment::of(state, &play, None)?;
         let slot = play.play.slot();
         let next = (plans.of(slot)?).fx_next(&play.active, moment.since, state.hands_of(&play));
         Some(next.map(move |(place, sounding, fx)| {
-            let (of, frame) = script((&moment, &play, slot), sounding, fx);
-            (live.needs.len() + place, of, fx, frame)
+            let frame = frame_of(desk, &sounding);
+            let count = fx.count(moment.sounding(&play, sounding).moving);
+            let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
+            (place, of, fx, FxFrame { count, ..frame })
         }))
     });
-    waiting.flatten().chain(next.flatten())
+    next.flatten()
 }
 
 /// What each script of the desk gets in this frame, before the FX counts at its own speed.
@@ -452,9 +370,6 @@ pub struct Live {
     pub frozen: [Option<Since>; PLAYS],
     /// The FX that run.
     pub places: FxPlaces,
-    /// The cues with FX of the last frame, in the order in which they get places for them. It never
-    /// grows past its first size.
-    pub needs: Vec<(FxRank, FxCue)>,
     /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
     /// that it shows: its cue fades from there (A 55).
     pub pressed: Box<[AtPress]>,
@@ -489,7 +404,6 @@ impl Live {
             state: State::new(priority),
             frozen: [None; PLAYS],
             places: FxPlaces::FREE,
-            needs: Vec::with_capacity(NEEDS),
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
             unclaimed: Box::new([ChannelSet::NONE; ROWS]),
             mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
@@ -529,11 +443,8 @@ pub struct Frame {
     /// Each cue stack that the take of the song that plays has on, and each part of the values that it holds
     /// in the programmer. It never grows past [`TAKE`].
     pub take: Vec<Held>,
-    /// The run of each FX, by its place.
-    pub fx: [Option<FxRun>; FxPlaces::MOST],
-    /// For each play, by slot: whether a cue that it shows has no place for its FX.
-    pub no_place: [bool; PLAYS],
-    pub fx_load: FxLoad,
+    /// Each FX that runs, in the order of the plays. The FX of a cue are side by side.
+    pub fx: Vec<RunningFx>,
 }
 
 impl Frame {
@@ -544,9 +455,7 @@ impl Frame {
             intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
             sounds: Vec::with_capacity(SOUNDS),
             take: Vec::with_capacity(TAKE),
-            fx: [None; FxPlaces::MOST],
-            no_place: [false; PLAYS],
-            fx_load: FxLoad::default(),
+            fx: Vec::new(),
         }
     }
 
@@ -559,10 +468,6 @@ impl Frame {
         self.channels.highest(dimmers.chain(new.intensities()));
     }
 }
-
-/// The number of a run of an FX, and the file of its script: the load of an FX is that of one of
-/// these.
-pub type FxRun = (u64, Option<Text>);
 
 /// A frame of a script.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -591,17 +496,15 @@ pub trait Scripts {
 }
 
 /// A part of the work of a frame. `playhead` says that the Playhead of the song of the play runs.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Work {
     /// Finds the moment that a play shows. It is the first part of the work of the play.
     Place { playhead: bool },
     /// The play in this slot.
     Play { slot: usize, playhead: bool },
-    /// The FX at these places, 1 bit for each: they share the work.
-    Fx(u32),
+    /// These FX of [`Frame::fx`]: they share the work.
+    Fx(Range<usize>),
 }
-
-const _: () = assert!(FxPlaces::MOST <= u32::BITS as usize);
 
 /// Where the caller reads its clock. The calculation gets no answer from it, so no light depends on
 /// the time that a frame takes.
@@ -737,12 +640,12 @@ fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
 }
 
 /// Runs each FX of `sounding`, what the play of `of` ([`entry_of`]) shows with its `own` level and cues, one
-/// frame in `places`, and gives it a free place in `running`. A script gets the frame `desk`.
-fn run_fx<'a>(
+/// frame in `places`, and puts it into `running`. A script gets the frame `desk`.
+fn run_fx(
     desk: FxFrame,
-    (of, sounding, own): ((usize, Side), &Sounding<'a>, &Own<'a>),
+    (of, sounding, own): ((usize, Side), &Sounding<'_>, &Own<'_>),
     (places, scripts): (&mut FxPlaces, &mut impl Scripts),
-    running: &mut [Option<Running<'a>>],
+    running: &mut Vec<RunningFx>,
 ) {
     let entry = entry_of(of, sounding.part);
     let frame = frame_of(desk, sounding);
@@ -762,92 +665,75 @@ fn run_fx<'a>(
                     FxFrame { count, ..frame },
                 );
             }
-            if let Some(place) = running.iter_mut().find(|place| place.is_none()) {
-                *place = Some(Running {
-                    fx,
-                    now,
-                    entry,
-                    level: own.level,
-                    stays,
-                });
-            }
+            running.push(RunningFx {
+                item: fx.item,
+                now,
+                slot: of.0,
+                part: sounding.part,
+                entry,
+                level: own.level,
+                stays,
+            });
         },
     );
 }
 
-/// An FX in a frame: the entry of its play, the level of its item, and the part of it that the Fade
-/// out of the play leaves.
-struct Running<'a> {
-    fx: &'a LeafFx,
-    now: FxNow,
+/// An FX in a frame: what it is and how it is, the play that has it with the part of a song, the entry of
+/// both in the Mixer, the level of its item, and the part of it that the Fade out of the play leaves.
+#[derive(Clone, Copy, Debug)]
+pub struct RunningFx {
+    pub item: FxItem,
+    pub now: FxNow,
+    slot: usize,
+    part: Option<SongPlace>,
     entry: usize,
     level: u8,
     stays: f64,
 }
 
-impl<'a> Running<'a> {
-    /// The layers of its cue, which the picture of its script joins.
-    fn layers(&self) -> Option<&'a Arc<Layers>> {
-        Some(&self.fx.drawing()?.layers)
+impl RunningFx {
+    /// Its settings and its lights, in the plan that runs it.
+    fn of<'a>(&self, plans: &'a Plans) -> Option<&'a LeafFx> {
+        plans.of(self.slot)?.fx(self.part, self.item)
     }
 
-    /// Its place, as 1 bit.
-    fn bit(&self) -> u32 {
-        1 << self.now.place
-    }
-
-    fn run(&self) -> FxRun {
-        let file = self.fx.drawing().map(|drawing| drawing.script.file);
-        (self.now.run, file)
+    /// Whether `other` is an FX of the same cue in the same play.
+    fn is_beside(&self, other: &Self) -> bool {
+        let cue = |fx: &Self| (fx.entry, fx.item.stack, fx.item.cue);
+        cue(self) == cue(other)
     }
 }
 
-/// The layers that the FX in `running` of the play with the entry `entry` have, each one time.
-fn layers_of<'a>(
-    running: &[Option<Running<'a>>],
-    entry: usize,
-) -> [Option<&'a Arc<Layers>>; FxPlaces::MOST] {
-    let mut all: [Option<&Arc<Layers>>; FxPlaces::MOST] = [None; FxPlaces::MOST];
-    let own = running.iter().flatten().filter(|fx| fx.entry == entry);
-    for layers in own.filter_map(Running::layers) {
-        let mut places = all.iter_mut();
-        let place = places.find(|held| held.is_none_or(|held| Arc::ptr_eq(held, layers)));
-        if let Some(place) = place {
-            *place = Some(layers);
-        }
-    }
-    all
-}
-
-/// Joins the layers of the cues that the play with the entry `entry` shows, with the pictures of the
-/// scripts of `running`: `emit` takes what they add to each field. The scripts of a cue share the
-/// work.
+/// Joins the layers of the cues that a play shows, with the pictures of the scripts of its FX `own` of
+/// `running`: `emit` takes what they add to each field. The FX of a cue run one after the
+/// other, the first one first, and its scripts share the work.
 fn join_layers(
-    running: &[Option<Running<'_>>],
-    entry: usize,
+    plans: &Plans,
+    (running, own): (&[RunningFx], Range<usize>),
     (targets, scripts, measure): (Targets<'_>, &impl Scripts, &mut impl Measure),
     mut emit: impl FnMut(Field, InFade<i32>),
 ) {
-    for layers in layers_of(running, entry).into_iter().flatten() {
-        let mut pictures: Pictures<'_> = Default::default();
-        let joins = |fx: &Running<'_>| {
-            fx.entry == entry && fx.layers().is_some_and(|of| Arc::ptr_eq(of, layers))
+    let mut from = own.start;
+    let own = running.get(own).unwrap_or_default();
+    for cue in own.chunk_by(RunningFx::is_beside) {
+        let work = Work::Fx(from..from + cue.len());
+        from += cue.len();
+        let mut drawings = cue.iter().filter_map(|fx| fx.of(plans)?.drawing());
+        let Some(drawing) = drawings.next() else {
+            continue;
         };
-        let work =
-            (running.iter().flatten().filter(|fx| joins(fx))).fold(0, |all, fx| all | fx.bit());
-        measure.begins(Work::Fx(work));
-        for fx in running.iter().flatten().filter(|fx| joins(fx)) {
-            if let Some(part) = pictures.get_mut(fx.fx.item.at) {
-                let cells = scripts.shown(fx.now.place);
-                let part_of = InFade {
+        measure.begins(work.clone());
+        let picture = |at: usize| {
+            cue.get(at).map_or_else(Default::default, |fx| {
+                let part = InFade {
                     now: fx.now.part * fx.stays,
                     to: fx.now.to,
                 };
-                *part = (cells, part_of);
-            }
-        }
-        layers.offsets(&pictures, targets, &mut emit);
-        measure.ends(Work::Fx(work));
+                (scripts.shown(fx.now.place), part)
+            })
+        };
+        drawing.layers.offsets(&picture, targets, &mut emit);
+        measure.ends(work);
     }
 }
 

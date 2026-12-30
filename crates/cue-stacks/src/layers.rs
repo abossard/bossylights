@@ -5,8 +5,6 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use core::array;
-use core::mem::{size_of, size_of_val};
 use engine_core::{Cue, Field, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb};
 use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Patch, Shows, Targets};
 
@@ -40,12 +38,9 @@ pub struct Preview {
     pub white: Vec<u8>,
 }
 
-/// The picture of each FX of a cue, and the part of it that shows, from 0 to 1. An FX with no picture
-/// yet is black, and one that does not run has the part 0.
-pub type Pictures<'a> = [(&'a [[u8; 3]], InFade<f64>); Cue::FX];
-
-/// The part of a layer that shows, and the value of a light before and after the layer joins it.
-type Joined<T> = [Option<(InFade<f64>, T, T)>; Cue::FX];
+/// The picture of an FX of a cue, and the part of it that shows, from 0 to 1. An FX with no picture yet is
+/// black, and one that does not run has the part 0.
+pub type Picture<'a> = (&'a [[u8; 3]], InFade<f64>);
 
 impl Layers {
     pub(crate) fn bind(cue: &Cue, patch: &Patch) -> Result<Self, Refusal> {
@@ -73,21 +68,6 @@ impl Layers {
         Some((columns, rows))
     }
 
-    /// The place of the first FX with a script.
-    pub(crate) fn first_script(&self) -> Option<usize> {
-        self.scripts.iter().position(Option::is_some)
-    }
-
-    pub(crate) fn bytes(&self) -> usize {
-        let scripts = self.scripts.iter().flatten();
-        size_of::<Self>()
-            + size_of_val(self.scripts.as_ref())
-            + scripts
-                .map(|script| size_of_val(script.cells.lights.as_ref()))
-                .sum::<usize>()
-            + self.lights.bytes()
-    }
-
     fn script(&self, at: usize) -> Option<&Layer> {
         self.scripts.get(at)?.as_ref()
     }
@@ -113,11 +93,11 @@ impl Layers {
         &'a self,
         layers: &'a [FxLayer],
         below: T,
-        pictures: &'a Pictures<'_>,
+        picture: &'a impl Fn(usize) -> Picture<'a>,
         join: fn(&Layer, T, [u8; 3]) -> T,
     ) -> impl Iterator<Item = (InFade<f64>, T, T)> + 'a {
         layers.iter().scan(below, move |value, layer| {
-            let (cells, part) = pictures.get(layer.fx).copied().unwrap_or_default();
+            let (cells, part) = picture(layer.fx);
             let cell = cells.get(layer.cell).copied().unwrap_or_default();
             let before = *value;
             *value = join(self.script(layer.fx)?, before, cell);
@@ -125,35 +105,35 @@ impl Layers {
         })
     }
 
-    /// What the layers add to the word of their cue on each field, in 16 bits: a layer of `pictures`
-    /// in a fade adds a part of its step. Allocates nothing.
-    pub fn offsets(
-        &self,
-        pictures: &Pictures<'_>,
+    /// What the layers add to the word of their cue on each field, in 16 bits: a layer in a fade adds a part
+    /// of its step. `picture` gives that of the FX at a place of the cue. Allocates nothing.
+    pub fn offsets<'a>(
+        &'a self,
+        picture: &'a impl Fn(usize) -> Picture<'a>,
         targets: Targets<'_>,
         mut emit: impl FnMut(Field, InFade<i32>),
     ) {
-        let joined = |light: &LayerLight<'_>| {
-            let below = light.colour.unwrap_or(BLACK);
-            let mut colours = self.fold(light.colours, below, pictures, Layer::colour);
-            let below = light.intensity;
-            let mut levels = self.fold(light.intensities, below, pictures, Layer::intensity);
-            let colours: Joined<Rgb> = array::from_fn(|_| colours.next());
-            let levels: Joined<u16> = array::from_fn(|_| levels.next());
-            (colours, levels)
-        };
         for light in self.lights.iter() {
             let fields = targets.of(light.light);
-            let (colours, levels) = joined(&light);
+            let below = light.colour.unwrap_or(BLACK);
+            let colours = || self.fold(light.colours, below, picture, Layer::colour);
+            let levels = || {
+                self.fold(
+                    light.intensities,
+                    light.intensity,
+                    picture,
+                    Layer::intensity,
+                )
+            };
             for LayerField { place, shows } in light.fields {
                 let Some(field) = fields.get(*place) else {
                     continue;
                 };
                 let by = match shows {
                     Shows::Colour(colour) => {
-                        step(&colours, |value| colour.word(value, light.white))
+                        step(colours(), |value| colour.word(value, light.white))
                     }
-                    Shows::Intensity(dimmer) => step(&levels, |value| dimmer.word(value)),
+                    Shows::Intensity(dimmer) => step(levels(), |value| dimmer.word(value)),
                 };
                 emit(*field, by);
             }
@@ -164,8 +144,8 @@ impl Layers {
     /// the layers can give a light shows as 100%, so the intensity of the cue and the size of the
     /// layer that gives it do not act on the picture.
     /// A cell shows the script alone when its light shows no layer.
-    pub fn preview(&self, at: usize, pictures: &Pictures<'_>) -> Preview {
-        let (own, _) = pictures.get(at).copied().unwrap_or_default();
+    pub fn preview<'a>(&'a self, at: usize, picture: &'a impl Fn(usize) -> Picture<'a>) -> Preview {
+        let (own, _) = picture(at);
         let Some(script) = self.script(at) else {
             return Preview {
                 cells: own.to_vec(),
@@ -180,7 +160,7 @@ impl Layers {
         };
         let mut shown: Vec<[u16; 4]> = (own.iter()).map(|cell| white.of(cell.map(wide))).collect();
         let lights: Vec<_> = (self.lights.iter())
-            .map(|light| self.shown(&light, pictures))
+            .map(|light| self.shown(&light, picture))
             .collect();
         for (light, cell) in &script.cells.lights {
             if let (Some(cell), Some(light)) = (shown.get_mut(*cell), lights.get(*light)) {
@@ -201,13 +181,17 @@ impl Layers {
     }
 
     /// The red, green, blue and white of `light` with all its layers.
-    fn shown(&self, light: &LayerLight<'_>, pictures: &Pictures<'_>) -> [u16; 4] {
+    fn shown<'a>(
+        &'a self,
+        light: &LayerLight<'a>,
+        picture: &'a impl Fn(usize) -> Picture<'a>,
+    ) -> [u16; 4] {
         // the brightness of a light that has its colour from another cue stack shows on white
         let below = light.colour.unwrap_or(Rgb::WHITE);
-        let colours = self.fold(light.colours, below, pictures, Layer::colour);
+        let colours = self.fold(light.colours, below, picture, Layer::colour);
         let Rgb { red, green, blue } = colours.last().map_or(below, |(.., colour)| colour);
         let below = light.intensity;
-        let levels = self.fold(light.intensities, below, pictures, Layer::intensity);
+        let levels = self.fold(light.intensities, below, picture, Layer::intensity);
         let most = (light.intensities.iter())
             .filter_map(|layer| self.script(layer.fx))
             .fold(below, Layer::most);
@@ -266,10 +250,13 @@ fn brightness(cell: [u8; 3]) -> u16 {
 }
 
 /// How far the parts of the layers move the word that `word` gives for a value.
-fn step<T: Copy>(joined: &Joined<T>, word: impl Fn(T) -> u16) -> InFade<i32> {
+fn step<T: Copy>(
+    joined: impl Iterator<Item = (InFade<f64>, T, T)>,
+    word: impl Fn(T) -> u16,
+) -> InFade<i32> {
     let mut all = InFade::from(0.0);
-    for (part, before, after) in joined.iter().flatten() {
-        let step = f64::from(word(*after)) - f64::from(word(*before));
+    for (part, before, after) in joined {
+        let step = f64::from(word(after)) - f64::from(word(before));
         all.now += part.now * step;
         all.to += part.to * step;
     }

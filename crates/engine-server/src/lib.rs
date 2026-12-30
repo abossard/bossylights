@@ -1719,16 +1719,12 @@ async fn trace_controller(
 }
 
 /// The most bytes of one message, and of one frame, that a connection reads (#550). Above
-/// it the connection closes with 1009. The largest valid command fits: a Save as of the
-/// longest path, each byte escaped as `\u0001` (6 bytes), 96 bytes around it. So does each
-/// `PutScreen` that the limit of the screens permits.
-const MOST_MESSAGE: usize = 1_048_576;
-const _: () = assert!(6 * show::MOST_PATH_BYTES + 96 <= MOST_MESSAGE);
-const _: () = assert!(6 * Screens::MOST + 160 <= MOST_MESSAGE);
+/// it the connection closes with 1009. It stops a broken client: no command comes near it.
+const MOST_MESSAGE: usize = 64 * 1024 * 1024;
 
 /// The reason of the close for a message above [`MOST_MESSAGE`]. A close frame holds 125
 /// bytes, and the code takes 2 (RFC 6455 section 5.5).
-const TOO_BIG: &str = "a message above 1048576 bytes";
+const TOO_BIG: &str = "a message above 67108864 bytes";
 const _: () = assert!(TOO_BIG.len() <= 123);
 
 /// How many edits and saves of one connection may be on its worker, the running one
@@ -3711,7 +3707,7 @@ async fn hold(
             Change::Moved(part, values) => sender.hold_moved(values, Some(*part))?,
             Change::Commands(commands) => {
                 for command in commands {
-                    sender.begin_as(hand, *command, shelf.fixtures())?;
+                    sender.begin_as(hand, command.clone(), shelf.fixtures())?;
                 }
             }
         }
@@ -3836,9 +3832,9 @@ async fn edit(
         #[cfg(feature = "test-support")]
         commands.iter().for_each(handed);
         let commands = commands.to_vec();
-        let prepare = move |base: &Base| match *commands {
-            [command] => base.prepare(command, shelf.fixtures()),
-            ref stores => base.prepare_stores(stores),
+        let prepare = move |base: &Base| match &*commands {
+            [command] => base.prepare(command.clone(), shelf.fixtures()),
+            stores => base.prepare_stores(stores),
         };
         let by = (hand, step);
         begun = admit(api, base, by, arrived, show_id, prepare).await;

@@ -50,7 +50,7 @@ pub use clock::{
     Since, Source, SourceBeat, TempoSource, When, beats,
 };
 mod mix;
-pub use fx::{FxCue, FxFade, FxItem, FxLoad, FxNow, FxPlaces, FxRank};
+pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
 pub use mix::{
     CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs,
     InFade, Leaves, MixSource, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart,
@@ -104,12 +104,12 @@ pub use model_text::{Serial, Text};
 pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
-    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, MemberList, Members,
+    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members,
     NameChange, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
     Split, Target, Wire, Wiring,
 };
 pub use playback::{
-    ActiveCues, ActiveRow, CHASES, CUE_STARTS, CUES, ChasePlace, CueRow, GoCue, LEVELS, Launches,
+    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches,
     PLAYS, Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay,
     next_cue, rows_after_back, rows_after_go,
 };
@@ -308,20 +308,16 @@ impl State {
     }
 
     /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
-    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), the cue stack of Go, what `no_place` says of
-    /// its slot ([`Play::no_place`]), and the masters and Blackout as they show in the frame ([`Self::levels`]).
-    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(
-        self,
-        rows: impl Fn(&Play) -> I,
-        no_place: &[bool; PLAYS],
-    ) -> Self {
+    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), the cue stack of Go, and the masters and
+    /// Blackout as they show in the frame ([`Self::levels`]).
+    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
             (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
                 latched: level == 0,
                 holders: 0,
             });
-        let plays = self.plays.with_rows(rows, no_place);
+        let plays = self.plays.with_rows(rows);
         Self {
             go: plays.latest(),
             stops: plays.iter().any(|play| play.state.takes_stop())
@@ -735,7 +731,7 @@ pub enum RecordOption {
 /// against the project ([`Project::update`]); only that makes an [`EngineCommand`].
 /// No heap: `Patch` carries its four names in place, and `SetGroup` its members.
 /// Moved once per request, off the tick thread. The trace of a MIDI controller writes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Command {
@@ -994,7 +990,7 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
-        members: MemberList,
+        members: Members,
     },
     /// Make a colour palette, or replace the one of this name. It holds one general
     /// colour, 16 bits each (M8).
@@ -1036,7 +1032,7 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
-        members: MemberList,
+        members: Members,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional, type = "string"))]
         group: Option<Text>,

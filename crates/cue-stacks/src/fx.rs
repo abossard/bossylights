@@ -3,7 +3,6 @@
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;
-use core::mem::{size_of, size_of_val};
 use engine_core::{
     Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, Offers, Refusal, Since,
     Speed, TimeUnit,
@@ -13,6 +12,8 @@ use rig::{Axis, Patch, Swing, Targets};
 
 use crate::layers::Layers;
 
+/// The seeds of a cue: with more FX, some have the seed of an FX of the next cue.
+const SEEDS: usize = 8;
 /// The beats of one cycle of a movement at the speed 100%.
 const CYCLE: f64 = 4.0;
 
@@ -91,7 +92,7 @@ impl Bound {
                     script: *script,
                     columns,
                     rows,
-                    seed: u32::try_from(item.cue * Cue::FX + item.at).unwrap_or_default(),
+                    seed: u32::try_from(item.cue * SEEDS + item.at).unwrap_or_default(),
                     layers: Arc::clone(layers),
                 }))
             }
@@ -130,20 +131,6 @@ impl LeafFx {
             let FxItem { stack, cue: at, .. } = first.item;
             Self::bind(cue, (stack, at), first.speed, patch).is_ok_and(|fx| *fx == *all)
         })
-    }
-
-    /// What it keeps in memory. The first FX with a script counts the layers of the cue.
-    pub(crate) fn bytes(&self) -> usize {
-        let bound = match &self.bound {
-            Bound::Still => 0,
-            Bound::Heads(_, _, swings) => size_of_val(swings.as_ref()),
-            Bound::Script(drawing) => {
-                let layers = &drawing.layers;
-                let counts = layers.first_script() == Some(self.item.at);
-                size_of::<FxDrawing>() + if counts { layers.bytes() } else { 0 }
-            }
-        };
-        size_of::<Self>() + bound
     }
 
     /// The picture that a script draws for it. `None` for an FX with no script.

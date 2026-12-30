@@ -28,7 +28,7 @@ use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
     ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
-    Since, State, Universes, When, update,
+    Since, State, Universes, When, update, Text,
 };
 use measure::{Summary, Times};
 use rig::Patch;
@@ -70,8 +70,9 @@ pub struct PreviewLoad {
     /// How old each light was when its client took it: the time since the engine frame that it is
     /// calculated from.
     pub age: Option<Summary>,
-    /// The scripts that did not answer in the last round.
+    /// The scripts that did not answer in the last round, and their files.
     pub no_answer: usize,
+    pub silent: Vec<Text>,
 }
 
 /// A light that a client takes.
@@ -114,7 +115,7 @@ struct Inbox {
     /// The age of each light that a client took.
     ages: Times,
     /// The scripts that did not answer in the last round.
-    no_answer: usize,
+    silent: Vec<Text>,
 }
 
 struct Client {
@@ -283,7 +284,8 @@ impl Previews {
                 .sum(),
             round: inbox.rounds.summary(),
             age: inbox.ages.summary(),
-            no_answer: inbox.no_answer,
+            no_answer: inbox.silent.len(),
+            silent: inbox.silent.clone(),
         }
     }
 
@@ -440,7 +442,7 @@ impl Previewer {
                 if calculated {
                     inbox.rounds.count(clock.now().saturating_sub(started));
                 }
-                inbox.no_answer = self.painters.no_answer();
+                inbox.silent = self.painters.silent().collect();
             }
             thread::park();
         }
@@ -541,10 +543,10 @@ impl Previewer {
                         let [frozen, ..] = &mut self.live.frozen;
                         *frozen = run.frozen;
                         self.live.state = self.live.state.with_play(&run.play);
-                        run.places
+                        run.places.clone()
                     }
                     Some(run) => {
-                        let mut places = run.places;
+                        let mut places = run.places.clone();
                         places.moved(PLAY.slot(), |item| run.plan.fx_after(item, plan));
                         self.live.state = self.live.state.with_start_of(&run.play);
                         places
@@ -561,7 +563,7 @@ impl Previewer {
                 known.run = Some(Run {
                     play: self.live.state.play_at(PLAY.slot()).unwrap_or(play),
                     frozen,
-                    places: self.live.places,
+                    places: std::mem::take(&mut self.live.places),
                     plan: Arc::clone(plan),
                 });
                 vec![light]

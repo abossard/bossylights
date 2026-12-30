@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 use engine_core::record::{Group, Need, Part, PartKind};
-use engine_core::{ADDRESSES, FxPlaces, OutputNumber, Property, Rate, UniverseSet};
+use engine_core::{ADDRESSES, OutputNumber, Property, Rate, UniverseSet};
 
 /// The parts of a show. The default is a show with no part.
 #[derive(Default)]
@@ -19,6 +19,8 @@ pub struct Show {
     pub cue_stacks: Vec<CueStack>,
     /// The numbers of the fixtures of each group, in the order of the groups.
     pub groups: Vec<Vec<u16>>,
+    /// The FX that can run at one time.
+    pub fx: u16,
 }
 
 pub struct CueStack {
@@ -96,7 +98,7 @@ impl Graph {
             number: fixture.number,
         };
         let mut parts: Vec<Part> = ALWAYS.into_iter().map(Part::only).collect();
-        parts.extend((0..).map(Part::fx).take(FxPlaces::MOST));
+        parts.extend((0..show.fx.max(8)).map(Part::fx));
         parts.extend(show.inputs.iter().map(|&(input, _)| input));
         parts.extend(
             show.outputs

@@ -98,7 +98,7 @@ struct Pressed {
 
 /// What a hand did, as the front took it (RECORD-LIVE). Record live makes an action of a take from
 /// it. An edit, Undo and a stop that a start causes are none, but each gives a new name.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Done {
     /// When the press arrived at the engine.
     pub at: Duration,
@@ -113,11 +113,7 @@ const NOTHING_HELD: Deed = Deed::Release {
     property: None,
 };
 
-#[derive(Clone, Copy, Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a press makes one of these, and it waits in a short list"
-)]
+#[derive(Clone, Debug)]
 pub enum What {
     /// It changed a cue stack, a master or Blackout.
     Did(Deed),
@@ -742,20 +738,20 @@ fn held_by(command: &PatchCommand) -> Option<Deed> {
             fade,
         })
     };
-    if let PatchCommand::Grab { target, value } = *command {
+    if let PatchCommand::Grab { target, value } = command.clone() {
         Some(Deed::Value { target, value })
     } else if let PatchCommand::ApplyPalette {
         target,
         palette: name,
         fade,
-    } = *command
+    } = command.clone()
     {
         palette(PaletteKind::Colour, target, name, fade)
     } else if let PatchCommand::ApplyPositionPalette {
         target,
         palette: name,
         fade,
-    } = *command
+    } = command.clone()
     {
         palette(PaletteKind::Position, target, name, fade)
     } else {
@@ -840,7 +836,7 @@ impl Base {
                 property,
                 fade,
             })) => Change::ReleaseProperty {
-                target: Box::new(target),
+                target: Box::new(target.clone()),
                 property: Some(property),
                 runs: self.patch.runs(target)?,
                 channels: vec![],
@@ -850,9 +846,9 @@ impl Base {
                 target: Some(target),
                 fade,
             }) => Change::ReleaseProperty {
-                target: Box::new(target),
+                target: Box::new(target.clone()),
                 property: None,
-                runs: self.patch.runs(target)?,
+                runs: self.patch.runs(target.clone())?,
                 channels: self.patch.channel_sets(target, None)?,
                 fade,
             },
@@ -871,7 +867,7 @@ impl Base {
                 if protected {
                     self.unlocked()?;
                 }
-                let (patch, effects) = self.patch.update(command, library)?;
+                let (patch, effects) = self.patch.update(command.clone(), library)?;
                 // A change is refused that would leave a saved cue stack naming nothing. Remove fixture
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
@@ -886,7 +882,7 @@ impl Base {
                 let gone: Vec<LightRun> = gone.collect();
                 let show = patch
                     .as_ref()
-                    .map(|new| match (command, names) {
+                    .map(|new| match (command.clone(), names) {
                         (
                             PatchCommand::ChangeType { fixtures, .. }
                             | PatchCommand::ChangePanel { fixtures, .. },
@@ -1155,7 +1151,7 @@ impl Base {
         let mut after = self.clone();
         let (mut edit, mut stores) = (Chunk::default(), Vec::new());
         for command in commands {
-            let change = after.prepare(*command, &[])?.change;
+            let change = after.prepare(command.clone(), &[])?.change;
             if let Change::Stores { stores: more, .. } = change {
                 stores.extend(more);
             } else if let (Command::StoreColourPalette { .. }, Change::Edit(palette)) =
@@ -1236,7 +1232,7 @@ impl Base {
     }
 
     fn stack(&self, command: Command) -> Result<Change, Refusal> {
-        if let Some(edits) = self.seen().edits_of(command)? {
+        if let Some(edits) = self.seen().edits_of(command.clone())? {
             return Ok(self.changed(&edits)?.0.into());
         }
         Ok(match command {
@@ -1255,7 +1251,7 @@ impl Base {
             } => Change::from(Store::UpdateCue {
                 cue: self.seen().cue(stack, cue)?,
                 property,
-                runs: self.patch.runs(target)?,
+                runs: self.patch.runs(target.clone())?,
                 group: target.group(),
             }),
             Command::UpdateCueChannels {
@@ -1277,7 +1273,6 @@ impl Base {
                 members,
                 group,
             } => {
-                let members = members.fitting()?;
                 Change::from(Store::PositionPalette {
                     name: name.given(Refusal::InvalidName)?,
                     runs: members
@@ -1914,8 +1909,12 @@ impl Sender {
         let mut grabs = Vec::with_capacity(values.len());
         let mut taken = Vec::with_capacity(values.len());
         let mut refused = None;
-        for &(target, value) in values {
-            match (self.patch).update(PatchCommand::Grab { target, value }, &[]) {
+        for (target, value) in values.iter().cloned() {
+            let grab = PatchCommand::Grab {
+                target: target.clone(),
+                value,
+            };
+            match (self.patch).update(grab, &[]) {
                 Ok((_, effects)) => {
                     grabs.extend(effects);
                     taken.push(Deed::Value { target, value });
@@ -2062,7 +2061,7 @@ impl Sender {
 
     /// The front keeps `what` the press that is admitted now did, after it queued it.
     fn did(&mut self, what: What) {
-        if let What::Did(deed) = what
+        if let What::Did(deed) = &what
             // a start took its things in its own chunk ([`Self::start_at`])
             && !matches!(deed, Deed::On { .. })
         {
@@ -2081,7 +2080,7 @@ impl Sender {
     }
 
     /// Whether `deed` lets each of the values `name` go that the take holds (RECORD-LIVE).
-    fn lets_go(&self, deed: Deed, name: HoldName) -> bool {
+    fn lets_go(&self, deed: &Deed, name: HoldName) -> bool {
         let Deed::Release { target, property } = deed else {
             return false;
         };
@@ -2091,7 +2090,7 @@ impl Sender {
         let Some(mut lights) = held else {
             return false;
         };
-        let runs = target.map(|target| self.patch.runs(target).unwrap_or_default());
+        let runs = (target.as_ref()).map(|target| self.patch.runs(target.clone()).unwrap_or_default());
         // the runs of a target do not touch, and the lights of a cue count from 1
         let has = |(light, count): (u16, u16)| {
             let inside = |run: &LightRun| {
@@ -2113,7 +2112,7 @@ impl Sender {
 
     /// What the hand takes from the take of the open song with `deed`, each thing with its level
     /// (RECORD-LIVE).
-    fn taken(&self, deed: Deed) -> Vec<(Held, Option<u8>)> {
+    fn taken(&self, deed: &Deed) -> Vec<(Held, Option<u8>)> {
         let of = |thing| {
             let level = match thing {
                 Held::Modifier(slot) => (self.master_of(deed))
@@ -2132,7 +2131,7 @@ impl Sender {
 
     /// The hand takes from the take of the open song each thing that `deed` changes. A press for which
     /// the take would show its light on asks [`Self::room_to_take`] first.
-    fn take_over(&mut self, deed: Deed) {
+    fn take_over(&mut self, deed: &Deed) {
         for taken in self.taken(deed) {
             let (command, brings) = hand_takes(taken);
             let _ = self.push(command, brings);
@@ -2142,7 +2141,7 @@ impl Sender {
     /// `QueueFull` unless the queue has `places` for a press and 1 for each thing that its `deed` takes
     /// from the take, and unless the hand has a place for each value that `deed` lets go. A press asks
     /// before it changes anything.
-    fn room_to_take(&self, places: usize, deed: Deed) -> Result<(), Refusal> {
+    fn room_to_take(&self, places: usize, deed: &Deed) -> Result<(), Refusal> {
         let taken = self.taken(deed);
         let is_values = |(thing, _): &&(Held, Option<u8>)| matches!(thing, Held::Values(_));
         let values = taken.iter().filter(is_values).count();
@@ -2153,7 +2152,7 @@ impl Sender {
     }
 
     /// The modifier slot that `deed` sets, and its level.
-    fn master_of(&self, deed: Deed) -> Option<(usize, u8)> {
+    fn master_of(&self, deed: &Deed) -> Option<(usize, u8)> {
         let (thing, level) = deed.master()?;
         let slot = thing.modifier(|group| self.patch.group_master_slot(group.as_str()).ok())?;
         Some((slot, level))
@@ -2248,7 +2247,7 @@ impl Sender {
     /// The Grand Master takes `level`. Below full it ends the light of Doctor.
     fn set_master(&mut self, level: u8) -> Result<(), Refusal> {
         let deed = Deed::Master { level };
-        self.room_to_take(1, deed)?;
+        self.room_to_take(1, &deed)?;
         self.push(EngineCommand::Master { level }, Brings::Nothing)?;
         self.did(What::Did(deed));
         if level < u8::MAX {
@@ -2394,7 +2393,7 @@ impl Sender {
                 let deed = (self.patch.group_masters(&levels).get(slot))
                     .and_then(|master| Text::new(master.group))
                     .map(|group| Deed::GroupMaster { group, level });
-                if let Some(deed) = deed {
+                if let Some(deed) = &deed {
                     self.room_to_take(1, deed)?;
                 }
                 self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
@@ -2536,7 +2535,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::Edit(mut edit) => {
-                let (holds, names, answer) = (edit.holds, edit.names, edit.answer.take());
+                let (holds, names, answer) = (edit.holds.take(), edit.names, edit.answer.take());
                 let begun = self.install(*edit)?;
                 if let Some(change) = names {
                     self.did(What::Did(Deed::Named(change)));
@@ -2606,7 +2605,7 @@ impl Sender {
                 if self.live(play).is_some() {
                     let deed =
                         (self.stack_that_runs(play)).map(|stack| Deed::Level { stack, level });
-                    if let Some(deed) = deed {
+                    if let Some(deed) = &deed {
                         self.room_to_take(1, deed)?;
                     }
                     self.set_level(play, level)?;
@@ -2815,6 +2814,7 @@ impl Sender {
         let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
         let solo = (source.stack()).map_or_else(Vec::new, |stack| self.solo_stops(stack));
+        self.reserve_fx([&*plan]);
         let version = Version {
             play,
             sent: self.commands.sent() + 1,
@@ -2873,7 +2873,7 @@ impl Sender {
         // the frame of the start, so no frame has the light of both (A 48, RECORD-LIVE).
         if let Some(stack) = source.stack() {
             let (full, holds) = (None, None);
-            let taken = self.taken(Deed::On { stack, full, holds });
+            let taken = self.taken(&Deed::On { stack, full, holds });
             commands.extend(taken.into_iter().map(hand_takes));
         }
         self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
@@ -3152,7 +3152,7 @@ impl Sender {
     ) -> Result<Begun, Refusal> {
         let deed = Deed::Level { stack, level };
         let runs = self.runs(stack);
-        self.room_to_take(usize::from(runs.is_some()), deed)?;
+        self.room_to_take(usize::from(runs.is_some()), &deed)?;
         let begun = match (runs, level) {
             (None, _) if self.take_has(Held::Stack(stack)) => Begun::Queued,
             (Some(play), 0) => {
@@ -3344,13 +3344,14 @@ impl Sender {
             })
             .collect();
         self.check_starts(&starts)?;
+        self.reserve_fx(starts.iter().map(|(.., plan)| &**plan));
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
         // a stop in its solo group, and all that they take from the take.
         let (full, holds) = (None, None);
         let taken: usize = (starts.iter())
             .map(|&(stack, ..)| Deed::On { stack, full, holds })
             .chain([Deed::Master { level: master }])
-            .map(|deed| self.taken(deed).len())
+            .map(|deed| self.taken(&deed).len())
             .sum();
         self.room(1 + 4 * starts.len() + taken, starts.len())?;
         self.set_master(master)?;
@@ -3720,7 +3721,7 @@ impl Sender {
         if self.take_has(Held::Stack(stack)) {
             let at_once = false;
             let deed = Deed::Off { stack, at_once };
-            self.room_to_take(0, deed)?;
+            self.room_to_take(0, &deed)?;
             self.did(What::Did(deed));
         }
         Ok(Begun::Queued)
@@ -3739,7 +3740,7 @@ impl Sender {
                 at_once: false,
             })
             .collect();
-        let taken: usize = deeds.iter().map(|deed| self.taken(*deed).len()).sum();
+        let taken: usize = deeds.iter().map(|deed| self.taken(deed).len()).sum();
         let transport = if self.commands.desk().perform {
             Some(Transport::Perform(false))
         } else {
@@ -3771,7 +3772,7 @@ impl Sender {
     /// A press ends `play` as [`Self::end`] does.
     fn off(&mut self, play: PlayId, at_once: bool) -> Result<Begun, Refusal> {
         if let Some(stack) = self.live(play).and_then(|live| live.source.stack()) {
-            self.room_to_take(1, Deed::Off { stack, at_once })?;
+            self.room_to_take(1, &Deed::Off { stack, at_once })?;
         }
         if let Some(stack) = self.end(play, at_once)? {
             self.did(What::Did(Deed::Off { stack, at_once }));
@@ -4169,9 +4170,9 @@ impl Sender {
         fade: Duration,
     ) -> Result<(), Refusal> {
         let held = self.grabs.releasing(property, runs);
-        let deed = Deed::Release { target, property };
+        let deed = Deed::Release { target: target.clone(), property };
         if !held.is_empty() {
-            self.room_to_take(raw.len() + 1, deed)?;
+            self.room_to_take(raw.len() + 1, &deed)?;
         }
         let patch = Arc::clone(&self.patch);
         // with no Fade also a value that is in the fade of an earlier release ends
@@ -4208,6 +4209,15 @@ impl Sender {
         self.commands.desk().raw.leave(channels, fade)
     }
 
+    /// Makes the memory and the threads for the FX of the plays that start or change with `plans`, beside
+    /// those of the plays that run.
+    fn reserve_fx<'a>(&mut self, plans: impl IntoIterator<Item = &'a Plan>) {
+        let runs = (self.plays.iter().flatten()).map(|live| live.current.plan.fx_most());
+        let count: usize = runs.sum();
+        let more: usize = plans.into_iter().map(Plan::fx_most).sum();
+        self.show.reserve(count + more);
+    }
+
     /// Sends `press`, a Go or a Back, to `play`, after which its rows show the cues `rows`. Refused, the
     /// active cue stays.
     fn press_row(
@@ -4229,7 +4239,7 @@ impl Sender {
             }
             _ => None,
         };
-        if let Some(deed) = deed {
+        if let Some(deed) = &deed {
             self.room_to_take(1, deed)?;
         }
         self.push(press, Brings::Nothing)?;
@@ -4457,6 +4467,7 @@ impl Sender {
         for held in &news.set {
             self.grabs.fits(held.value.property(), &held.runs)?;
         }
+        self.reserve_fx(changed.iter().map(|version| &*version.plan));
         let room = self.commands.places(places + changed.len(), &self.shared)?;
         let mut queued = Vec::with_capacity(places + changed.len());
         let mut begun = Begun::Queued;

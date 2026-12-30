@@ -12,6 +12,7 @@
     clippy::indexing_slicing
 )]
 
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use core::time::Duration;
 
 /// The first bucket holds the times under 2^LOWEST ns: 128 ns.
@@ -149,6 +150,55 @@ impl Times {
             }
         }
         self.worst
+    }
+}
+
+/// As [`Times`], for a part that counts on 1 thread while others read: a count is some writes, and only a
+/// reader does the work of the summary.
+#[derive(Debug)]
+pub struct SharedTimes {
+    buckets: [AtomicU64; BUCKETS],
+    sum: AtomicU64,
+    worst: AtomicU64,
+}
+
+impl Default for SharedTimes {
+    fn default() -> Self {
+        Self {
+            buckets: [const { AtomicU64::new(0) }; BUCKETS],
+            sum: AtomicU64::new(0),
+            worst: AtomicU64::new(0),
+        }
+    }
+}
+
+impl SharedTimes {
+    pub fn count(&self, time: Duration) {
+        let ns = nanos(time);
+        if let Some(bucket) = self.buckets.get(bucket(ns, SPLIT)) {
+            bucket.fetch_add(1, Relaxed);
+        }
+        self.sum.fetch_add(ns, Relaxed);
+        self.worst.fetch_max(ns, Relaxed);
+    }
+
+    /// Another part counts from now on.
+    pub fn clear(&self) {
+        for each in self.buckets.iter().chain([&self.sum, &self.worst]) {
+            each.store(0, Relaxed);
+        }
+    }
+
+    /// `None` before the first count.
+    pub fn summary(&self) -> Option<Summary> {
+        let buckets = self.buckets.each_ref().map(|bucket| bucket.load(Relaxed));
+        let times = Times {
+            count: buckets.iter().sum(),
+            buckets,
+            sum: self.sum.load(Relaxed),
+            worst: Duration::from_nanos(self.worst.load(Relaxed)),
+        };
+        times.summary()
     }
 }
 

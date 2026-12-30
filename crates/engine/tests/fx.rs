@@ -18,11 +18,11 @@ use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
     ControlValue, Controls, Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives,
-    FxItem, FxJoin, FxPlaces, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, MemberList,
-    Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId,
-    Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit,
-    SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes,
-    Value, Wheel, When,
+    FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, Members,
+    OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position,
+    Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck,
+    SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel,
+    When,
 };
 use fx_move::{Move, Shape};
 use std::ops::{Range, RangeInclusive};
@@ -59,8 +59,6 @@ const WHITE_LED: u8 = 7;
 const AMBER: u8 = 10;
 const ZOOM_LINE: u8 = 18;
 const IRIS: u8 = 20;
-/// The most FX that run at the same time.
-const MOST: usize = FxPlaces::MOST;
 /// One beat, at 120 beats a minute and in the song.
 const BEAT: Duration = Duration::from_millis(500);
 
@@ -125,7 +123,7 @@ fn movers_with(values: &[Value]) -> (Engine, Sender, Wakes) {
     let all = [1, 2, 3].map(|fixture| Member::Fixture { fixture });
     let group = Command::SetGroup {
         name: text("all"),
-        members: MemberList::Fits(Members::new(&all).unwrap()),
+        members: Members::new(&all),
     };
     let middle = |fixture| Command::SetProperty {
         target: Target::Fixture { fixture },
@@ -550,7 +548,7 @@ fn play_drop(sender: &mut Sender, by: By, stack: u16) {
             sender.admit(take).unwrap();
         }
         By::Cue => {
-            let stacks = StackRuns::new(&[(stack, stack)]).unwrap();
+            let stacks = StackRuns::new(&[(stack, stack)]);
             let edit = SongCueEdit::Add { stacks, at: None };
             let base = sender.base().at_playhead(drop.start);
             let cue = base.prepare(Command::EditSongCues { edit }, &[]).unwrap();
@@ -620,125 +618,6 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
         assert_on_path(found, path, places[3] - start, [2, 3]);
         wakes.run();
     }
-}
-
-/// 2 presses come before the next frame: Go of Cue stack 2, whose Cue 2 refers to Cue stack 1, then
-/// Go in the row of Cue stack 3, which showed before. The tick ignores the second press, so Cue
-/// stack 1 stays on its Cue 1, which has no FX: each of the last 8 places is free, until its own Go.
-#[test]
-fn a_go_in_a_row_that_went_away_takes_no_place() {
-    let (mut engine, mut sender, wakes) = movers();
-    let middle = hold_middle();
-    // Cue stacks 2, 3 and 4 hold the first Mistral. Cue stack 1 and Cue stack 3 have 2 cues.
-    for record in [
-        Command::Record,
-        Command::Record,
-        Command::Record,
-        Command::RecordCue { stack: 1 },
-        Command::RecordCue { stack: 3 },
-    ] {
-        sender.send(middle).unwrap();
-        sender.send(record).unwrap();
-    }
-    sender.send(Command::ReleaseAll).unwrap();
-    // Cue 1 and Cue 2 of Cue stack 2 refer to Cue stack 3 and to Cue stack 1
-    for to in [3, 1] {
-        sender.send(Command::ReferCue { stack: 2, to }).unwrap();
-    }
-    sender
-        .send(Command::RemoveCue { stack: 2, cue: 1 })
-        .unwrap();
-    for stack in 1..=4 {
-        let timing = StackTiming::Cue;
-        sender.send(Command::SetTiming { stack, timing }).unwrap();
-    }
-    let shape = FxShape::Circle;
-    for at in 1..=8 {
-        send_all(&mut sender, put_at((1, 2, at), shape));
-    }
-    send_all(&mut sender, put_at((4, 1, 1), shape));
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 5, MOST - Cue::FX, &[]);
-    let play = start(&mut sender, 2);
-    engine.latest();
-    wakes.wake().unwrap();
-    let row_of = |stack| Command::GoRow {
-        play,
-        level: 1,
-        stack,
-    };
-    sender.send(Command::Go { stack: 2 }).unwrap();
-    sender.send(row_of(3)).unwrap();
-    engine.latest();
-    wakes.wake().unwrap();
-    let one = start(&mut sender, 4);
-    load(&mut engine, &wakes);
-    assert_eq!(waiting(&mut engine), [0; 0], "Cue 1 of Cue stack 1 shows");
-    // 1 FX of the last places runs, and Cue 2 of Cue stack 1 has 8
-    sender.send(row_of(1)).unwrap();
-    load(&mut engine, &wakes);
-    assert_eq!(waiting(&mut engine), [2], "after its own Go");
-    sender.send(Command::StopPlay { play: one }).unwrap();
-    load(&mut engine, &wakes);
-    assert_eq!(waiting(&mut engine), [0; 0], "after Stop of Cue stack 4");
-    wakes.run();
-}
-
-/// DESIGN-DEBT: a cue stack in its Fade out keeps its cues and the places of its FX until its end,
-/// also when the operator removes the cue with the FX. Until then the heads of the next cue stack stand
-/// still at the position of its cue, and then its Circle moves them.
-#[test]
-fn a_cue_stack_in_its_fade_out_keeps_the_places_of_the_fx_of_a_cue_that_goes() {
-    let (mut engine, mut sender, wakes) = movers();
-    let middle = hold_middle();
-    for record in [Command::RecordCue { stack: 1 }, Command::Record] {
-        sender.send(middle).unwrap();
-        sender.send(record).unwrap();
-    }
-    sender.send(Command::ReleaseAll).unwrap();
-    for at in 1..=8 {
-        send_all(&mut sender, put_at((1, 1, at), FxShape::Circle));
-    }
-    send_all(&mut sender, put_at((2, 1, 1), FxShape::Circle));
-    let timing = StackTiming::Cue;
-    sender
-        .send(Command::SetTiming { stack: 2, timing })
-        .unwrap();
-    let seconds = real(10);
-    sender
-        .send(Command::SetFadeOut { stack: 1, seconds })
-        .unwrap();
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 3, MOST - Cue::FX, &[]);
-    // a movement moves no value of a higher priority level
-    let priority = PriorityLevel::High;
-    let high = Command::SetPriorityLevel { stack: 2, priority };
-    sender.send(high).unwrap();
-    let play = start(&mut sender, 1);
-    let begun = wakes.now();
-    let mut pan_and_tilt = |ms| {
-        let [pan, tilt, ..] = frame_at(&mut engine, &wakes, begun + Duration::from_millis(ms));
-        ([pan, tilt], waiting(&mut engine))
-    };
-    // the Stop comes while Cue 1 shows: Cue 2 has no FX
-    pan_and_tilt(400);
-    sender.send(Command::StopPlay { play }).unwrap();
-    for ms in [500, 2_000] {
-        pan_and_tilt(ms);
-    }
-
-    let still = ([0x8000; 2], vec![2]);
-    start(&mut sender, 2);
-    assert_eq!(pan_and_tilt(2_100), still, "in the Fade out");
-    sender
-        .send(Command::RemoveCue { stack: 1, cue: 1 })
-        .unwrap();
-    assert_eq!(pan_and_tilt(2_200), still, "after its cue is gone");
-    pan_and_tilt(13_000);
-    let (moves, waits) = pan_and_tilt(13_100);
-    assert_ne!(moves, [0x8000; 2], "after the Fade out");
-    assert_eq!(waits, [0; 0], "after the Fade out");
-    wakes.run();
 }
 
 /// Adds the script `file` as the FX 1 of the cue `cue` of the cue stack `stack`.
@@ -967,7 +846,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
             phase: None,
             pinned: false,
             fade_in: None,
-            cue: cues[at],
+            cue: cues[at].clone(),
         });
         let show = SongShow {
             cues: cues.collect(),
@@ -1130,6 +1009,34 @@ fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
     wakes.run();
 }
 
+/// The load names the script of an FX that runs, and says when it gives no picture for 1 second.
+#[test]
+fn a_script_that_gives_no_picture_for_1_second_does_not_answer() {
+    let (mut engine, mut sender, wakes) = movers();
+    let gate = Arc::new(Barrier::new(2));
+    put_tells(&mut engine, &mut sender, Some(Arc::clone(&gate)));
+    let begun = wakes.wake().unwrap();
+    wakes.set_time(wakes.next_at().unwrap());
+    gate.wait();
+    let mut answers = Vec::new();
+    for tenth in 1..=12 {
+        engine.latest();
+        wakes.wake_at(begun + tenth * BEAT / 5).unwrap();
+        let now: Vec<_> = engine.latest().scripts().collect();
+        assert_eq!(now.len(), 1, "one FX runs");
+        assert_eq!((now[0].file, now[0].stack), (text("test.js"), Some(1)));
+        answers.push(now[0].answers);
+    }
+    // before the script goes on, so that a wrong answer leaves no thread at the gate
+    gate.wait();
+    assert_eq!(answers[..9], [true; 9], "before 1 second");
+    assert!(!answers[11], "after 1 second");
+    // its picture comes: else the end of the cue stack starts the script on another thread
+    wakes.written().unwrap();
+    wakes.wake().unwrap();
+    wakes.run();
+}
+
 /// A script whose picture is the same in each frame.
 struct Same;
 
@@ -1244,7 +1151,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
     };
     let zoom = Command::SetChannels {
         target: first,
-        channels: ChannelRuns::new(&[(ZOOM, ZOOM)]).unwrap(),
+        channels: ChannelRuns::new(&[(ZOOM, ZOOM)]),
         value: 200,
     };
     let seconds = |count| Real::of(u16::MAX, count).unwrap();
@@ -1296,7 +1203,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         Command::SetPositionPalette {
             name: text("Side"),
             group: None,
-            members: MemberList::Fits(Members::new(&heads).unwrap()),
+            members: Members::new(&heads),
         },
         Command::Release {
             target: None,
@@ -1761,7 +1668,7 @@ const DIMS: u16 = 10;
 fn of_bar((channel, value): (u16, u8)) -> Command {
     Command::SetChannels {
         target: Target::Fixture { fixture: 4 },
-        channels: ChannelRuns::new(&[(channel, channel)]).unwrap(),
+        channels: ChannelRuns::new(&[(channel, channel)]),
         value,
     }
 }
@@ -1966,7 +1873,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     let warm = text("Warm");
     let release_colour = || sends(Command::ReleaseColour { target: flat });
     let later = |action, by| {
-        let actions = ActionRuns::new(&[(action, action)]).unwrap();
+        let actions = ActionRuns::new(&[(action, action)]);
         Box::new(TakeEdit::Move { actions, by })
     };
     for Second {
@@ -2886,7 +2793,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     let delete = Command::EditTake {
         take: 1,
         edit: TakeEdit::Delete {
-            actions: ActionRuns::new(&[(1, 1)]).unwrap(),
+            actions: ActionRuns::new(&[(1, 1)]),
         },
     };
     let deleted = light(&mut sender, &[delete]);
@@ -2910,82 +2817,6 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
         "after Delete of the first zoom"
     );
     assert_eq!(undone, let_go, "after Undo");
-    wakes.run();
-}
-
-/// RECORD-LIVE: 8 places are free, and each of the 2 cue stacks of the take has 5 FX. After an edit they
-/// run together: the heads stand at the position of the later one, and its Circles start when the
-/// first one ends. Undo gives the light of before.
-#[test]
-fn an_edit_of_a_take_with_no_place_for_its_fx_shows_the_values_of_the_later_cue_stack() {
-    let (mut engine, mut sender, wakes) = movers();
-    let middle = hold_middle();
-    for command in [middle, Command::Record, Command::ReleaseAll] {
-        sender.send(command).unwrap();
-    }
-    for stack in [1, 2] {
-        for at in 1..=5 {
-            send_all(&mut sender, put_at((stack, 1, at), FxShape::Circle));
-        }
-    }
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 3, MOST - Cue::FX, &[]);
-    // a movement moves no value of a higher priority level
-    let priority = PriorityLevel::High;
-    let high = Command::SetPriorityLevel { stack: 2, priority };
-    sender.send(high).unwrap();
-    sender.open_song(SONG, no_phases()).unwrap();
-    let ms = Duration::from_millis;
-    let on = |stack| Deed::On {
-        stack,
-        full: None,
-        holds: None,
-    };
-    let off = |stack| Deed::Off {
-        stack,
-        at_once: false,
-    };
-    let mut pass = Pass::starting(Duration::ZERO, []);
-    for (at, deed) in [(1_000, on(1)), (3_000, off(1)), (4_000, on(2))] {
-        pass.press(ms(at), deed, |_| text("stack"));
-    }
-    let take = sender.base().prepare_take(SONG, 1, &pass, true);
-    sender.admit(take).unwrap();
-    sender.play_song().unwrap();
-    let mut now = wakes.wake().unwrap();
-    let mut light = |sender: &mut Sender| {
-        [500, 2_200, 3_500, 4_200].map(|at| {
-            now += ms(100);
-            wakes.set_time(now);
-            sender.jump_song(ms(at)).unwrap();
-            let channels = channels_at(&mut engine, &wakes, now);
-            (channels, waiting(&mut engine))
-        })
-    };
-    let start_2 = |by| Command::EditTake {
-        take: 1,
-        edit: TakeEdit::Move {
-            actions: ActionRuns::new(&[(2, 2)]).unwrap(),
-            by,
-        },
-    };
-    let before = light(&mut sender);
-    let [dark, first, nothing, second] = &before;
-    assert_eq!(dark, nothing);
-    assert!(first != nothing && second != nothing);
-    assert!(before.iter().all(|(_, waits)| waits.is_empty()));
-    sender.send(start_2(-2_000)).unwrap();
-    let [_, both, alone, _] = light(&mut sender);
-    let position = |channels: &[u8]| channels[usize::from(FINE) - 1..][..4].to_vec();
-    let middle = [0x80, 0, 0x80, 0];
-    assert_eq!((position(&both.0), both.1), (middle.to_vec(), vec![0]));
-    assert_ne!(position(&alone.0), middle, "after Off of Cue stack 1");
-    assert_eq!(alone.1, [0; 0], "after Off of Cue stack 1");
-    sender.send(Command::Undo).unwrap();
-    assert_eq!(light(&mut sender), before);
-    sender.send(start_2(500)).unwrap();
-    let later = [nothing, first, nothing, nothing].map(Clone::clone);
-    assert_eq!(light(&mut sender), later);
     wakes.run();
 }
 
@@ -3103,7 +2934,7 @@ fn put_chase(
     for (cue, mark) in (1..).zip(marks) {
         let mark = Command::SetChannels {
             target: Target::Fixture { fixture: 2 },
-            channels: ChannelRuns::new(&[(ZOOM, ZOOM)]).unwrap(),
+            channels: ChannelRuns::new(&[(ZOOM, ZOOM)]),
             value: mark,
         };
         let record = match cue {
@@ -3233,7 +3064,11 @@ fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_
         "after a jump: {shown:?}"
     );
     let most = scripts.most.load(SeqCst);
-    assert!(most <= FX_SCRIPTS, "{most} scripts were loaded at one time");
+    // beside those that wait, 1 script draws for the cue that shows
+    assert!(
+        most <= FX_SCRIPTS + 2,
+        "{most} scripts were loaded at one time"
+    );
     wakes.run();
 }
 
@@ -3521,8 +3356,8 @@ fn a_still_preview_starts_each_script_with_its_cue() {
 }
 
 /// A script does not answer, first a still one and then one that moves. After 1 second of engine time
-/// its topic says so and keeps the last picture, and a new topic with this file says so at once and
-/// loads no script. The scripts of the other topics go on. When the script answers, its picture shows.
+/// its topic says so and keeps the last picture. A new topic with this file loads it again, because the file
+/// can be another one. The scripts of the other topics go on. When the script answers, its picture shows.
 #[test]
 fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let step = BEAT / 5;
@@ -3558,10 +3393,11 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let after: Vec<_> = still.lights().iter().map(shows).collect();
     assert_eq!(after, std::slice::from_ref(&no_answer), "after 1 second");
     assert_eq!(previews.load().no_answer, 1, "after 1 second");
+    assert_eq!(previews.load().silent.len(), 1, "after 1 second");
 
     // another topic with the same file, and one with another file
     same.watch(vec![cue_at(1, (2, 1), At::After(vec![500]))]);
-    assert_eq!(shows(&same.light()), no_answer);
+    assert_eq!(shows(&same.light()), waits);
     let press_2 = press + step * 10 + little;
     moving.watch(vec![cue_at(1, (2, 2), At::Now)]);
     for steps in 0..3 {
@@ -3574,7 +3410,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     assert_eq!(strip(&last), [pixels((2, 19), 1, press_2, step * 3)]);
     other.wait();
     assert_eq!((still.lights(), same.lights()), (vec![], vec![]));
-    assert_eq!(loads(1), 1, "while the script does not answer");
+    assert_eq!(loads(1), 2);
     drop(held);
     assert_eq!(
         strip(&still.drawn()),
@@ -3582,7 +3418,6 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     );
     stage(press_2 + step * 4);
     assert_eq!(strip(&same.drawn())[0][0], 1);
-    assert_eq!(loads(1), 2, "after its answer");
 
     // the script that moves stops after its last picture
     let last = moving.drawn();
@@ -4242,7 +4077,7 @@ fn the_highest_colour_script_says_how_the_joined_colour_uses_the_white() {
             },
             Command::SetGroup {
                 name: text("all"),
-                members: MemberList::Fits(Members::new(&light).unwrap()),
+                members: Members::new(&light),
             },
         ];
         send_all(&mut sender, commands.to_vec());
@@ -4285,7 +4120,7 @@ fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
     let members = [4, 5].map(|fixture| Member::Fixture { fixture });
     let group = Command::SetGroup {
         name: text("all"),
-        members: MemberList::Fits(Members::new(&members).unwrap()),
+        members: Members::new(&members),
     };
     for command in [
         patch("American DJ", "Focus Spot 4Z", "16 Channel", 301),
@@ -4372,7 +4207,7 @@ fn a_go_from_layers_fades_from_the_light_that_they_join() {
     ];
     let direct = [(1, 0), (2, 100), (3, 240)].map(|(at, value)| Command::SetChannels {
         target: Target::Fixture { fixture: 1 },
-        channels: ChannelRuns::new(&[(at, at), (at + 3, at + 3)]).unwrap(),
+        channels: ChannelRuns::new(&[(at, at), (at + 3, at + 3)]),
         value,
     });
     let runs = (cases.iter()).flat_map(|case| [(case, &[][..]), (case, &direct[..])]);
@@ -4583,7 +4418,7 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
         told(&mut engine)[2]
     };
     let edit = |edit| Command::EditTake { take: 2, edit };
-    let of = |action| ActionRuns::new(&[(action, action)]).unwrap();
+    let of = |action| ActionRuns::new(&[(action, action)]);
     let later = |action, by| {
         let actions = of(action);
         edit(TakeEdit::Move { actions, by })
@@ -4635,19 +4470,117 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
     wakes.run();
 }
 
-/// Holds the first Mistral in the middle of its travel.
-fn hold_middle() -> Command {
-    Command::SetProperty {
-        target: Target::Fixture { fixture: 2 },
-        value: Value::Position(Position {
-            pan: 0x8000,
-            tilt: 0x8000,
-        }),
+/// 168 lights have an FX each, 8 in each of 21 cue stacks that run at the same time: 7 with a script and 1
+/// with a colour. Each light has the colour of its own FX, also after each cue stack starts again. After the
+/// stop of half of the cue stacks their lights are dark, and the others have their colours.
+#[test]
+fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
+    const STACKS: u16 = 21;
+    const LIGHTS: u16 = STACKS * Cue::FX as u16;
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    draw_still(&mut engine);
+    // the queue of the engine has room again after some frames
+    let send_all = |engine: &mut Engine, sender: &mut Sender, commands: Vec<Command>| {
+        for command in commands {
+            while let Err(refused) = sender.send(command) {
+                assert_eq!(refused, Unsent::Refused(Refusal::QueueFull));
+                engine.latest();
+                wakes.wake().unwrap();
+            }
+        }
+    };
+    let rgb = |light: u16| [light as u8, 255 - light as u8, 7];
+    for light in 1..=LIGHTS {
+        let name = text(&format!("light {light}"));
+        let at = ChannelNumbers {
+            universe: 1,
+            address: 3 * (light - 1) + 1,
+        };
+        let strip = Command::PatchStrip {
+            name,
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at,
+        };
+        let member = [Member::Fixture { fixture: light }];
+        let members = Members::new(&member);
+        send_all(
+            &mut engine,
+            &mut sender,
+            vec![strip, Command::SetGroup { name, members }],
+        );
     }
+    let lights_of = |stack: u16| (1..=8).map(move |at: u16| (at, (stack - 1) * 8 + at));
+    let mut plays = Vec::new();
+    for stack in 1..=STACKS {
+        let full = lights_of(stack).map(|(_, fixture)| Command::SetProperty {
+            target: Target::Fixture { fixture },
+            value: intensity(255),
+        });
+        send_all(&mut engine, &mut sender, full.collect());
+        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+            panic!("Record starts Cue stack {stack}");
+        };
+        plays.push(play);
+        for (at, light) in lights_of(stack) {
+            let group = text(&format!("light {light}"));
+            let add = Command::AddFx {
+                stack,
+                cue: 1,
+                group,
+            };
+            let colour = rgb(light);
+            let changes = if at == 8 {
+                one_colour(colour, 100)
+            } else {
+                let cells = colour.map(|part| part.to_string()).join(",");
+                layer(&cells, FxGives::Colour, FxJoin::Normal, 100)
+            };
+            let changes = changes
+                .into_iter()
+                .map(|change| set((stack, 1, at), change));
+            send_all(
+                &mut engine,
+                &mut sender,
+                [add].into_iter().chain(changes).collect(),
+            );
+        }
+    }
+    let mut assert_shows = |runs: &dyn Fn(u16) -> bool, case: &str| {
+        for _ in 0..4 {
+            engine.latest();
+            wakes.wake().unwrap();
+            wakes.written().unwrap();
+        }
+        let frame = engine.latest();
+        for light in 1..=LIGHTS {
+            let first = 3 * (light - 1) + 1;
+            let shown = [0, 1, 2].map(|part| frame.sent(1, first + part));
+            let wanted = if runs((light - 1) / 8 + 1) {
+                rgb(light)
+            } else {
+                [0; 3]
+            };
+            assert_eq!(shown, wanted, "{case}: light {light}");
+        }
+    };
+    assert_shows(&|_| true, "all run");
+    for play in &mut plays {
+        sender.send(Command::StopPlay { play: *play }).unwrap();
+    }
+    assert_shows(&|_| false, "after the stops");
+    for (stack, play) in (1..).zip(&mut plays) {
+        *play = start(&mut sender, stack);
+    }
+    assert_shows(&|_| true, "after new starts");
+    for play in plays.iter().skip(1).step_by(2) {
+        sender.send(Command::StopPlay { play: *play }).unwrap();
+    }
+    assert_shows(&|stack| stack % 2 == 1, "after some stops");
+    wakes.run();
 }
-
-/// The engine, its commands and its frames.
-type Desk<'a> = (&'a mut Engine, &'a mut Sender, &'a Wakes);
 
 /// Records the cue `cue` of the cue stack `stack`, each the next one, with these values. A new cue stack
 /// has cue timing and does not run.
@@ -4667,415 +4600,4 @@ fn record_values(sender: &mut Sender, (stack, cue): (u16, u16), values: Vec<Comm
     ] {
         sender.send(command).unwrap();
     }
-}
-
-/// Records a cue as [`record_values`] with `layers` over `values` on the group `all`. The cue also has the
-/// position of [`hold_middle`].
-fn record_layers(
-    (engine, sender, wakes): Desk<'_>,
-    cue: (u16, u16),
-    values: &[Value],
-    layers: &[Layer],
-) {
-    let values = values.iter().map(|value| to_all(*value));
-    let values = [hold_middle()].into_iter().chain(values).collect();
-    record_values(sender, cue, values);
-    put_layers(sender, cue, layers);
-    load(engine, wakes);
-}
-
-/// Starts new cue stacks from `first` on that take `places` places of the FX: their plays. Each FX has the
-/// settings `layer` and only the strip. One with no settings is a Circle, which moves nothing there. The
-/// cues hold the zoom of the first Mistral.
-fn fill(
-    (engine, sender, wakes): Desk<'_>,
-    first: u16,
-    places: usize,
-    layer: &[FxChange],
-) -> Vec<PlayId> {
-    let pixels = [Member::Fixture { fixture: 1 }];
-    let group = Command::SetGroup {
-        name: text("pixels"),
-        members: MemberList::Fits(Members::new(&pixels).unwrap()),
-    };
-    sender.send(group).unwrap();
-    let mut plays = Vec::new();
-    for (stack, from) in (first..).zip((0..places).step_by(Cue::FX)) {
-        let zoom = Command::SetProperty {
-            target: Target::Fixture { fixture: 2 },
-            value: control(ZOOM_LINE, 0),
-        };
-        record_values(sender, (stack, 1), vec![zoom]);
-        for (at, _) in (1..).zip(from..places.min(from + Cue::FX)) {
-            let add = Command::AddFx {
-                stack,
-                cue: 1,
-                group: text("pixels"),
-            };
-            sender.send(add).unwrap();
-            let settings = layer.iter().map(|change| set((stack, 1, at), *change));
-            send_all(sender, settings.collect());
-        }
-        plays.push(start(sender, stack));
-        load(engine, wakes);
-    }
-    plays
-}
-
-/// The cue stacks whose cue has no place for its FX in the last frame, 0 for the show of a song.
-fn waiting(engine: &mut Engine) -> Vec<u16> {
-    let plays = engine.latest().active_plays();
-    let mut stacks: Vec<_> = plays
-        .filter(|play| play.no_place)
-        .map(|play| play.stack().unwrap_or(0))
-        .collect();
-    stacks.sort_unstable();
-    stacks
-}
-
-/// Checks the light of the next frame as [`assert_lit`], and which cue stacks are [`waiting`] in it.
-fn assert_next(
-    (engine, wakes): (&mut Engine, &Wakes),
-    lights: [Light; 2],
-    waits: &[u16],
-    case: &str,
-) {
-    engine.latest();
-    wakes.wake().unwrap();
-    wakes.written().unwrap();
-    assert_lit(engine, lights, 0, case);
-    assert_eq!(waiting(engine), waits, "{case}");
-}
-
-/// Each colour of the first pixel in the frames of the next `time`.
-fn colours_in(engine: &mut Engine, wakes: &Wakes, time: Duration) -> Vec<[u8; 3]> {
-    changes_in(wakes, time, || {
-        engine.latest();
-        wakes.wake().unwrap();
-        wakes.written().unwrap();
-        lit(engine).1[0]
-    })
-}
-
-/// A script that covers the layers below it with `cells`.
-fn cover(cells: &str) -> Layer {
-    layer(cells, FxGives::Colour, FxJoin::Normal, 100)
-}
-
-/// The picture of 1 colour, and its light at 100%.
-const ONE: &str = "51,102,204";
-const ONE_LIT: [Light; 2] = [[1000, 51, 102, 204]; 2];
-/// The light of the picture [`A`] at 100%.
-const A_LIT: [Light; 2] = [[1000, 200, 100, 40], [1000, 100, 200, 0]];
-const RED_LIT: [Light; 2] = [[1000, 255, 0, 0]; 2];
-const GREEN_LIT: [Light; 2] = [[1000, 0, 255, 0]; 2];
-
-/// Red and green at 100%.
-fn red_and_green() -> [[Value; 2]; 2] {
-    [[255, 0, 0], [0, 255, 0]].map(|rgb| [colour(rgb), intensity(255)])
-}
-
-/// All places but 1 have a script. A cue with 2 scripts starts: it shows its values, and neither the
-/// first script nor the last place. A cue with 1 script gets this place at once, and a cue with no FX
-/// waits for nothing. The FX that run go on. When a cue stack stops, both scripts are in the next
-/// frame, with no dark frame before. The preview shows the cue with its FX all the time.
-#[test]
-fn a_cue_shows_its_values_until_all_its_fx_have_a_place() {
-    let (mut engine, mut sender, wakes) = movers();
-    draw_still(&mut engine);
-    sender.send(Command::ReleaseAll).unwrap();
-    let [red, green] = red_and_green();
-    let mask = layer(MASK, FxGives::Colour, FxJoin::Mask, 100);
-    for (stack, values, layers) in [
-        (2, red, vec![cover(A), mask]),
-        (3, red, vec![cover(ONE)]),
-        (4, green, vec![]),
-    ] {
-        let desk = (&mut engine, &mut sender, &wakes);
-        record_layers(desk, (stack, 1), &values, &layers);
-    }
-    let desk = (&mut engine, &mut sender, &wakes);
-    let fills = fill(desk, 5, MOST - 1, &cover("90,60,30"));
-    assert_eq!(lit(&mut engine).1, [[90, 60, 30]; 2], "1 place is free");
-
-    start(&mut sender, 2);
-    let case = "2 scripts and 1 free place";
-    assert_next((&mut engine, &wakes), RED_LIT, &[2], case);
-    let previews = Previews::start(Universes::ONE, &load_still(), engine.output_waits()).unwrap();
-    let client = Client::new(&previews, &mut sender);
-    client.watch(vec![cue_at(1, (2, 1), At::After(vec![0]))]);
-    stage(&mut engine, &sender, &previews);
-    assert_eq!(strip(&client.drawn()), [[200, 20, 0, 40, 200, 0]]);
-
-    let one = start(&mut sender, 3);
-    let case = "1 script and 1 free place";
-    assert_next((&mut engine, &wakes), ONE_LIT, &[2], case);
-    let none = start(&mut sender, 4);
-    assert_next((&mut engine, &wakes), GREEN_LIT, &[2], "no FX");
-    for play in [none, one] {
-        sender.send(Command::StopPlay { play }).unwrap();
-    }
-    assert_next((&mut engine, &wakes), RED_LIT, &[2], "1 free place again");
-    load(&mut engine, &wakes);
-
-    let play = fills[0];
-    sender.send(Command::StopPlay { play }).unwrap();
-    let both = [[1000, 200, 20, 0], [1000, 40, 200, 0]];
-    assert_next((&mut engine, &wakes), both, &[], "after a Stop");
-    wakes.run();
-}
-
-/// 2 cue stacks wait. The one that started first gets the place that comes free, also when the other
-/// one has a lower priority level. The other one gets it next.
-#[test]
-fn the_cue_stack_that_started_first_gets_the_free_place() {
-    let (mut engine, mut sender, wakes) = movers();
-    draw_still(&mut engine);
-    sender.send(Command::ReleaseAll).unwrap();
-    let [red, green] = red_and_green();
-    for (stack, values, cells) in [(2, red, ONE), (3, green, A)] {
-        let desk = (&mut engine, &mut sender, &wakes);
-        record_layers(desk, (stack, 1), &values, &[cover(cells)]);
-    }
-    let high = Command::SetPriorityLevel {
-        stack: 2,
-        priority: PriorityLevel::High,
-    };
-    sender.send(high).unwrap();
-    let desk = (&mut engine, &mut sender, &wakes);
-    let last = fill(desk, 4, 1, &[])[0];
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 5, MOST - 1, &[]);
-
-    let first = start(&mut sender, 2);
-    load(&mut engine, &wakes);
-    start(&mut sender, 3);
-    load(&mut engine, &wakes);
-    assert_next((&mut engine, &wakes), RED_LIT, &[2, 3], "no free place");
-    sender.send(Command::StopPlay { play: last }).unwrap();
-    assert_next((&mut engine, &wakes), ONE_LIT, &[3], "1 free place");
-    sender.send(Command::StopPlay { play: first }).unwrap();
-    assert_next((&mut engine, &wakes), A_LIT, &[], "the next free place");
-    wakes.run();
-}
-
-/// Go, Back and each step of a chase come while no place is free, and the values of the cue come with
-/// its Fade in. With 1 place, a cue with no Fade in takes the place of the cue before it in the same
-/// frame. In a Fade in the FX of the cue before it fades out first, and then the next FX starts.
-#[test]
-fn a_go_a_back_and_a_chase_go_on_with_no_place() {
-    let (mut engine, mut sender, wakes) = movers();
-    draw_still(&mut engine);
-    sender.send(Command::ReleaseAll).unwrap();
-    let [red, green] = red_and_green();
-    // Cue 2 and Cue 3 of Cue stack 2 have a Fade in of 1 s
-    for (place, values, layers) in [
-        ((2, 1), red, vec![]),
-        ((2, 2), green, vec![cover(ONE)]),
-        ((2, 3), red, vec![cover(A)]),
-        ((3, 1), red, vec![cover(ONE)]),
-        ((3, 2), green, vec![cover(A)]),
-    ] {
-        let desk = (&mut engine, &mut sender, &wakes);
-        record_layers(desk, place, &values, &layers);
-    }
-    let fade_in = |cue| Command::SetFadeIn {
-        stack: 2,
-        cue,
-        seconds: Real::of(u16::MAX, 1).unwrap(),
-    };
-    let hold = |cue| Command::SetHold {
-        stack: 3,
-        cue,
-        seconds: Real::of(u16::MAX / 5, 1).unwrap(),
-    };
-    let chase = Command::SetTiming {
-        stack: 3,
-        timing: StackTiming::Chase,
-    };
-    for command in [fade_in(2), fade_in(3), hold(1), hold(2), chase] {
-        sender.send(command).unwrap();
-    }
-    let desk = (&mut engine, &mut sender, &wakes);
-    let mut last = fill(desk, 4, 1, &[])[0];
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 5, MOST - 1, &[]);
-
-    let go = Command::Go { stack: 2 };
-    let play = start(&mut sender, 2);
-    assert_next((&mut engine, &wakes), RED_LIT, &[], "Cue 1 has no FX");
-    // from red to the green of Cue 2, 2 times
-    for case in ["Go", "Go after Back"] {
-        sender.send(go).unwrap();
-        engine.latest();
-        let begun = wakes.wake().unwrap();
-        wakes.written().unwrap();
-        assert_lit(&mut engine, RED_LIT, 1, &format!("{case}, at the start"));
-        told_at(&mut engine, &wakes, begun + Duration::from_millis(500));
-        let middle = [[1000, 128, 127, 0]; 2];
-        assert_lit(&mut engine, middle, 3, &format!("{case}, in the middle"));
-        assert_eq!(waiting(&mut engine), [2], "{case}, in the middle");
-        told_at(&mut engine, &wakes, begun + Duration::from_millis(1_500));
-        assert_next((&mut engine, &wakes), GREEN_LIT, &[2], case);
-        if case == "Go" {
-            sender.send(Command::Back { play }).unwrap();
-            assert_next((&mut engine, &wakes), RED_LIT, &[], "Back");
-        }
-    }
-    sender.send(Command::StopPlay { play: last }).unwrap();
-    assert_next((&mut engine, &wakes), ONE_LIT, &[], "1 free place");
-
-    // Cue 3 needs the place of Cue 2, which fades out
-    sender.send(go).unwrap();
-    engine.latest();
-    let begun = wakes.wake().unwrap();
-    wakes.written().unwrap();
-    told_at(&mut engine, &wakes, begun + Duration::from_millis(500));
-    let middle = [[1000, 153, 51, 102]; 2];
-    assert_lit(&mut engine, middle, 3, "Cue 3, in the middle");
-    assert_eq!(waiting(&mut engine), [2], "Cue 3, in the middle");
-    told_at(&mut engine, &wakes, begun + Duration::from_millis(1_500));
-    assert_next((&mut engine, &wakes), A_LIT, &[], "Cue 3");
-    sender.send(Command::StopPlay { play }).unwrap();
-
-    // the chase, first with no place and then with 1
-    last = start(&mut sender, 4);
-    load(&mut engine, &wakes);
-    start(&mut sender, 3);
-    let shown = colours_in(&mut engine, &wakes, cues_of(3));
-    assert_eq!(shown, [[255, 0, 0], [0, 255, 0], [255, 0, 0]]);
-    assert_eq!(waiting(&mut engine), [3], "the chase");
-    sender.send(Command::StopPlay { play: last }).unwrap();
-    let shown = colours_in(&mut engine, &wakes, 4 * HOLD);
-    let pictures = [[51, 102, 204], [200, 100, 40]];
-    let only_pictures = shown.iter().all(|colour| pictures.contains(colour));
-    assert!(only_pictures && shown.len() >= 4, "{shown:?}");
-    assert_eq!(waiting(&mut engine), [0; 0], "the chase with 1 place");
-    wakes.run();
-}
-
-/// While its FX has no place, a cue gives the light that it gives with no FX: a layer that joins the
-/// values leaves them as they are, and where the cue has no value the cue stack below it shows. Then
-/// the FX has the light that it always has.
-#[test]
-fn a_cue_whose_fx_has_no_place_gives_the_light_of_a_cue_with_no_fx() {
-    use FxGives::{Brightness, Colour};
-    use FxJoin::{Add, Mask};
-    let [_, green] = red_and_green();
-    let of = |rgb| vec![colour(rgb), intensity(255)];
-    let both = |light: Light| [light; 2];
-    // Cue stack 1 is red at 20%. (case, the values of the cue, its FX, its light with no place, and with one)
-    let cases = [
-        ("Normal", green.to_vec(), cover(ONE), GREEN_LIT, ONE_LIT),
-        (
-            "Mask",
-            of([200, 100, 40]),
-            layer(MASK, Colour, Mask, 100),
-            both([1000, 200, 100, 40]),
-            [[1000, 200, 20, 0], [1000, 80, 100, 40]],
-        ),
-        (
-            "Add",
-            of([100, 100, 100]),
-            layer("55,0,20", Colour, Add, 100),
-            both([1000, 100, 100, 100]),
-            both([1000, 155, 100, 120]),
-        ),
-        (
-            "a Brightness as Mask",
-            of([200, 100, 40]),
-            layer(GREY, Brightness, Mask, 100),
-            both([1000, 200, 100, 40]),
-            [[400, 200, 100, 40], [1000, 200, 100, 40]],
-        ),
-        (
-            "one colour",
-            green.to_vec(),
-            one_colour([0, 0, 255], 100),
-            GREEN_LIT,
-            both([1000, 0, 0, 255]),
-        ),
-        (
-            "a cue with no colour and no intensity",
-            vec![],
-            cover(ONE),
-            both([200, 255, 0, 0]),
-            ONE_LIT,
-        ),
-    ];
-    for (case, values, fx, alone, with_fx) in cases {
-        let (mut engine, mut sender, wakes) = movers_with(&[colour([255, 0, 0]), intensity(51)]);
-        draw_still(&mut engine);
-        let desk = (&mut engine, &mut sender, &wakes);
-        record_layers(desk, (2, 1), &values, &[fx]);
-        let desk = (&mut engine, &mut sender, &wakes);
-        let fills = fill(desk, 3, MOST, &[]);
-        start(&mut sender, 2);
-        assert_next((&mut engine, &wakes), alone, &[2], case);
-        load(&mut engine, &wakes);
-        let play = fills[0];
-        sender.send(Command::StopPlay { play }).unwrap();
-        assert_next((&mut engine, &wakes), with_fx, &[], case);
-        wakes.run();
-    }
-}
-
-/// An edit gives a cue that runs 1 FX more than there are places: the cue shows its values, and Undo
-/// gives its FX back. The same edit of a cue with no FX leaves its light. Only a ninth FX in 1 cue is
-/// refused.
-#[test]
-fn an_edit_of_a_cue_that_runs_is_not_refused_for_an_fx_with_no_place() {
-    let (mut engine, mut sender, wakes) = movers();
-    draw_still(&mut engine);
-    sender.send(Command::ReleaseAll).unwrap();
-    let [red, _] = red_and_green();
-    for (stack, layers) in [(2, vec![cover(ONE)]), (3, vec![])] {
-        let desk = (&mut engine, &mut sender, &wakes);
-        record_layers(desk, (stack, 1), &red, &layers);
-    }
-    let desk = (&mut engine, &mut sender, &wakes);
-    fill(desk, 4, MOST - 1, &[]);
-
-    let play = start(&mut sender, 2);
-    assert_next((&mut engine, &wakes), ONE_LIT, &[], "the last place");
-    let add_to = |stack| Command::AddFx {
-        stack,
-        cue: 1,
-        group: text("all"),
-    };
-    for (case, command, lights, waits) in [
-        ("a second FX", add_to(2), RED_LIT, &[2][..]),
-        ("Undo", Command::Undo, ONE_LIT, &[][..]),
-    ] {
-        sender.send(command).unwrap();
-        load(&mut engine, &wakes);
-        assert_next((&mut engine, &wakes), lights, waits, case);
-    }
-
-    // Cue stack 2 keeps the last place
-    start(&mut sender, 3);
-    assert_next((&mut engine, &wakes), RED_LIT, &[], "no FX");
-    send_all(&mut sender, add((3, 1, 1), cover(A)));
-    load(&mut engine, &wakes);
-    assert_next((&mut engine, &wakes), RED_LIT, &[3], "a first FX");
-    let remove = Command::RemoveFx {
-        stack: 3,
-        cue: 1,
-        at: 1,
-    };
-    for (case, command, waits) in [
-        ("RemoveFx", remove, &[][..]),
-        ("Undo of RemoveFx", Command::Undo, &[3][..]),
-    ] {
-        sender.send(command).unwrap();
-        load(&mut engine, &wakes);
-        assert_next((&mut engine, &wakes), RED_LIT, waits, case);
-    }
-    sender.send(Command::StopPlay { play }).unwrap();
-    assert_next((&mut engine, &wakes), A_LIT, &[], "after a Stop");
-
-    send_all(&mut sender, vec![add_to(3); Cue::FX - 1]);
-    let refused = Err(Unsent::Refused(Refusal::TooManyLayers));
-    assert_eq!(sender.send(add_to(3)), refused, "a ninth FX");
-    wakes.run();
 }

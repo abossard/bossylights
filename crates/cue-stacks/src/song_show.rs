@@ -37,7 +37,6 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
@@ -313,12 +312,13 @@ impl SongCue {
         let next = (phases.iter())
             .find(|each| each.label == phase.label && each.start > phase.start)
             .ok_or(Refusal::NoNextPhase)?;
+        let length = self.length;
         let copy = self.in_phase(next, at - millis(phase.start));
         let room = (millis(next.end).checked_sub(copy.time))
             .filter(|&room| room > 0)
             .ok_or(Refusal::NoRoomInPhase)?;
         Ok(Self {
-            length: Some(self.length.map_or(room, |length| length.min(room))),
+            length: Some(length.map_or(room, |length| length.min(room))),
             ..copy
         })
     }
@@ -328,14 +328,15 @@ impl SongCue {
     /// at its time, it stays at its time and belongs to the phase there. A cue that has no phase
     /// belongs to the one that holds its start.
     fn followed(self, before: &[Phase], after: &[Phase]) -> Self {
+        let time = self.time;
         let own = if self.phase.is_none() {
-            self.put(self.time, before)
+            self.put(time, before)
         } else {
             self
         };
         let at = own.time_in(before);
         let is_new = phase_at(after, at).is_some_and(|phase| phase.was(before, after).is_none());
-        (own.phase_in(before))
+        let now = (own.phase_in(before))
             .filter(|_| !is_new)
             .and_then(|(phase, offset)| {
                 let now = (after.iter())
@@ -343,12 +344,15 @@ impl SongCue {
                         (each.was(before, after)).is_some_and(|was| was.start == phase.start)
                     })
                     .max_by_key(|each| each.shares(phase))?;
-                Some(Self {
-                    time: own.time,
-                    ..own.in_phase(now, offset)
-                })
-            })
-            .unwrap_or_else(|| own.put(at, after))
+                Some((now, offset))
+            });
+        match now {
+            Some((now, offset)) => Self {
+                time: own.time,
+                ..own.in_phase(now, offset)
+            },
+            None => own.put(at, after),
+        }
     }
 }
 
@@ -384,7 +388,7 @@ impl SongShow {
     ) {
         let (before, after) = (numbered(before), numbered(after));
         for cue in &mut self.cues {
-            *cue = cue.followed(&before, &after);
+            *cue = cue.clone().followed(&before, &after);
         }
         let kept = kept(&before, &after);
         let followed = |scope: SongScope| {
@@ -460,17 +464,14 @@ impl SongShow {
         let same_list = self.cues.len() == saved.cues.len();
         for (number, cue) in self.cues.iter_mut().enumerate() {
             let place = cue.time_in(&before);
-            let of_save = (saved.cues.get(number))
-                .filter(|other| same_list && other.cue == cue.cue)
-                .map(|other| SongCue {
-                    time: other.time_in(&after),
-                    ..*cue
-                })
-                .filter(|moved| moved.time_in(&before) == place);
-            *cue = of_save.unwrap_or(SongCue {
-                time: place,
-                ..*cue
-            });
+            let of_save =
+                (saved.cues.get(number)).filter(|other| same_list && other.cue == cue.cue);
+            if let Some(other) = of_save {
+                cue.time = other.time_in(&after);
+            }
+            if of_save.is_none() || cue.time_in(&before) != place {
+                cue.time = place;
+            }
         }
     }
 
@@ -495,7 +496,7 @@ impl SongShow {
         for (cue, time) in self.cues.iter_mut().zip(times) {
             // a cue that follows its phase keeps its own time
             if cue.time != time {
-                *cue = cue.put(time, &phases);
+                *cue = cue.clone().put(time, &phases);
             }
         }
         self.stacks.extend(saved);
@@ -1372,9 +1373,25 @@ impl ShowOfSong {
 
     /// The most work of the parts that sound together.
     pub(crate) fn work(&self) -> usize {
+        self.most(|part| part.plan.work().saturating_mul(part.visits()))
+    }
+
+    /// The most FX of the parts that sound together ([`Plan::fx_most`]).
+    pub(crate) fn fx_most(&self) -> usize {
+        self.most(|part| part.plan.fx_most())
+    }
+
+    /// The plan of the part at `place`.
+    pub(crate) fn plan_of(&self, place: SongPlace) -> Option<&Plan> {
+        let part = self.parts.iter().find(|part| part.at == place)?;
+        Some(&part.plan)
+    }
+
+    /// The most of what `of` gives the parts that sound together, summed over them.
+    fn most(&self, of: impl Fn(&Part) -> usize) -> usize {
         let mut changes: Vec<(Duration, bool, usize)> = (self.parts.iter())
             .flat_map(|part| {
-                let count = part.plan.work().saturating_mul(part.visits());
+                let count = of(part);
                 [(part.start, true, count), (part.until, false, count)]
             })
             .collect();
@@ -1392,22 +1409,6 @@ impl ShowOfSong {
             })
             .max()
             .unwrap_or(0)
-    }
-
-    /// What the parts keep in memory, with each plan once: a play of the show can be the last
-    /// that has it.
-    pub(crate) fn storage(&self) -> usize {
-        let plans: BTreeMap<*const Plan, usize> = (self.parts.iter())
-            .flat_map(|part| [Some(part.plan.as_ref()), part.alone()])
-            .flatten()
-            .map(|plan| (core::ptr::from_ref(plan), plan.bytes()))
-            .collect();
-        let rows = (self.parts.iter())
-            .filter_map(|part| part.take.as_ref())
-            .map(|_| size_of::<Rows>())
-            .sum::<usize>();
-        let parts = size_of_val(self.parts.as_ref()) + size_of_val(self.starts.as_ref());
-        parts + rows + plans.values().sum::<usize>()
     }
 }
 
@@ -1554,7 +1555,7 @@ impl Show {
             .zip(stored)
             .map(|(number, each)| {
                 let time = each.time_in(&phases);
-                (number, SongCue { time, ..*each })
+                (number, SongCue { time, ..each.clone() })
             })
             .collect();
         cues.sort_by_key(|(_, cue)| cue.time);
@@ -1593,7 +1594,8 @@ impl Show {
             } else {
                 one.time
             };
-            SongCue { time, ..*one } == *other
+            let own = |cue: &SongCue| (cue.length, cue.phase, cue.pinned, cue.fade_in);
+            time == other.time && own(one) == own(other) && one.cue == other.cue
         };
         let went = before.len() > after.len();
         let (long, short) = if went {
@@ -1642,7 +1644,7 @@ impl Show {
                     let length = end.checked_sub(start).filter(|&length| length > 0);
                     *cue = SongCue {
                         length: Some(length.ok_or(Refusal::NotACommand)?),
-                        ..cue.put(start, &phases)
+                        ..cue.clone().put(start, &phases)
                     };
                 }
                 SongCueEdit::FadeIn { cue, seconds } => {
@@ -1650,18 +1652,18 @@ impl Show {
                     if cue.cue.refers_to().is_some() {
                         cue.fade_in = seconds;
                     } else {
-                        cue.cue = cue.cue.with_fade_in(seconds.unwrap_or_default());
+                        cue.cue = core::mem::take(&mut cue.cue).with_fade_in(seconds.unwrap_or_default());
                     }
                 }
                 SongCueEdit::Pin { cue, on } => {
                     let cue = cue_of(cues, cue)?;
                     *cue = SongCue {
                         pinned: on,
-                        ..cue.put(cue.time_in(&phases), &phases)
+                        ..cue.clone().put(cue.time_in(&phases), &phases)
                     };
                 }
                 SongCueEdit::Copy { cue } => {
-                    let cue = *cue_of(cues, cue)?;
+                    let cue = cue_of(cues, cue)?.clone();
                     cues.push(cue.in_next(&phases)?);
                 }
                 SongCueEdit::Delete { cue } => {

@@ -24,9 +24,6 @@ use serde::{Deserialize, Serialize};
 /// The most plays at once.
 pub const PLAYS: usize = 32;
 
-/// The most rows of saved cue stacks: each cue of a cue stack is one row (A 51).
-pub const CUES: usize = 1024;
-
 /// The most rows of Go and Back that a play keeps: the row of its cue stack and one row for
 /// each level of reference to a cue stack with cue timing below it (A 147). A cue stack with
 /// cue timing at a deeper level gets no row: it stays on Cue 1.
@@ -579,9 +576,6 @@ pub struct Play {
         ts(type = "Array<{ stack: number, cue: number, next: number | null }>")
     )]
     pub rows: [Option<ActiveRow>; LEVELS],
-    /// No place is free for the FX of the cue that shows, so the cue gives its values without them. For
-    /// the show of a song, of one of its parts. Only a picture says it, as `rows`.
-    pub no_place: bool,
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
     /// at the Playhead of the song and not at the time since it began, and it has no cue stack
     /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
@@ -687,7 +681,6 @@ impl Plays {
                 level,
                 active: ActiveCues::default(),
                 rows: [None; LEVELS],
-                no_place: false,
                 song: None,
             });
         }
@@ -939,23 +932,20 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays for a picture, each with its rows of Go and Back (A 147), and whether its FX have
-    /// `no_place`. `rows` gives the rows of a play from its plan, each with the cue that Go starts next
-    /// in it (A 146). Go starts no cue in a play that does not step.
+    /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
+    /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
+    /// Go starts no cue in a play that does not step.
     pub fn with_rows<I: IntoIterator<Item = ActiveRow>>(
         mut self,
         rows: impl Fn(&Play) -> I,
-        no_place: &[bool; PLAYS],
     ) -> Self {
-        for (play, no_place) in self.0.iter_mut().zip(no_place) {
-            let Some(play) = play else { continue };
+        for play in self.0.iter_mut().flatten() {
             let active = play.state.plays();
             let mut each = rows(play).into_iter().map(|row| ActiveRow {
                 next: row.next.filter(|_| active),
                 ..row
             });
             play.rows = core::array::from_fn(|_| each.next());
-            play.no_place = *no_place;
         }
         self
     }
@@ -986,12 +976,7 @@ impl Plays {
             let play = play.as_ref().filter(|play| play.state.sounds())?;
             let from = play.song.map(|song| ran(&song));
             let slot = play.play.slot();
-            let place = (
-                play.song.is_none(),
-                from.flatten(),
-                play.priority,
-                play.order,
-            );
+            let place = (play.song.is_none(), from.flatten(), play.priority, play.order);
             (from != Some(None)).then_some((place, slot))
         });
         slots.sort_unstable();

@@ -746,20 +746,20 @@ test("a movement FX runs through its shape: the Spread and the cells of the grou
   await change((fx) => faderTo(faderOf(fx, "Size"), 50));
   await expectPose(desk, poseOf([34588, 29319], [34588, 23211]), "The Size 50% halves the distance to the position of the cue");
 
-  // Each running FX reports its work, by its place from 1 to 8, in the load of the engine and to the view Engine.
+  // Each running FX reports its work in the load of the engine and to the view Engine.
   const loads = async () => {
-    const { state, load } = await query(engine);
-    const parts = (load as unknown as { fx?: Array<{ count: number } | null> }).fx;
-    return { frame: Number(state.frame), counts: parts?.map((part) => part?.count ?? null) };
+    const { state } = await query(engine);
+    const { Load } = (await request(engine, "Load")) as unknown as { Load: { fx: Array<{ work: { count: number } }> } };
+    return { frame: Number(state.frame), counts: Load.fx.map(({ work }) => work.count) };
   };
-  expect((await loads()).counts?.map((count) => count !== null), "1 FX runs, and it reports its load").toEqual([true, ...Array(7).fill(false)]);
+  expect((await loads()).counts, "1 FX runs, and it reports its load").toHaveLength(1);
   await inOptions(page, 1, async (options) => void (await addFx(options, 1, BACK, 2)));
   const before = await loads();
-  expect(before.counts?.map((count) => count !== null), "2 FX run, and each one reports its load").toEqual([true, true, ...Array(6).fill(false)]);
+  expect(before.counts, "2 FX run, and each one reports its load").toHaveLength(2);
   await clock.advance(CYCLE_MS);
   const after = await loads();
   const frames = after.frame - before.frame;
-  expect(after.counts?.map((count, at) => count === null ? null : count - (before.counts?.[at] ?? 0)), "each FX counts each frame of the engine").toEqual([frames, frames, ...Array(6).fill(null)]);
+  expect(after.counts.map((count, at) => count - (before.counts[at] ?? 0)), "each FX counts each frame of the engine").toEqual([frames, frames]);
   const readingsOf = async (number: number) => {
     const answer = await request(engine, { Engine: { part: { kind: "fx", number }, text: false } } as unknown as Parameters<typeof request>[1]);
     return (answer as unknown as { Engine: { readings: Array<{ measure: string; values: unknown[] }> } }).Engine.readings.filter(({ values }) => values.length > 0).map(({ measure }) => measure);

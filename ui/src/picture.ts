@@ -679,7 +679,6 @@ function isUnopened(why: unknown): boolean {
     case "Broken": return unsigned(fields.line, 0xffff_ffff) && unsigned(fields.column, 0xffff_ffff);
     case "Taken": return unsigned(fields.fixture, 0xffff);
     case "StackTaken": return unsigned(fields.stack, 0xffff);
-    case "TooBig": return unsigned(fields.most, 0xffff_ffff);
     case "Refused": {
       // The notice summarizes the refusal.
       return isReason(fields.reason);
@@ -1141,8 +1140,7 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
   if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or light number.`;
   if ("StackTaken" in why) return `More than one cue stack uses number ${why.StackTaken.stack}.`;
-  if ("Refused" in why) return `The ${by} could not apply the settings in this show.`;
-  return `The show file exceeds the size limit of ${why.TooBig.most.toLocaleString("en-US")} bytes.`;
+  return `The ${by} could not apply the settings in this show.`;
 }
 
 /** A healthy file needs no trouble notice. */

@@ -4,20 +4,21 @@
 //! preallocated reader box; callers receive only focused views and deltas from a
 //! `Snapshot`.
 
+use crate::fx_lane::{FxLanes, ScriptTimes};
 use crate::grabs::RawRows;
 use crate::{
-    ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
+    ChannelLevel, ChannelNumbers, FxPicture, Levels, ScriptNow, MAX_OUTPUTS, MAX_UNIVERSES, Output,
     OutputNumber, Priority, Refusal, State, Universes,
 };
 use cue_stacks::Preview;
 use cue_stacks::light::Moment;
+use cue_stacks::light::RunningFx;
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Decoded, FxItem, FxLoad, FxPlaces, MAX_LIGHTS, MODIFIERS,
-    PLAYS, Play, Since, SongPart, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play,
+    Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
-use measure::{Summary, Times};
-use std::array;
+use measure::{SharedTimes, Summary, Times};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,9 +78,10 @@ pub(crate) struct Publication<'a> {
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
-    pub fx: &'a [Times; FxPlaces::MOST],
-    pub fx_load: FxLoad,
-    pub pictures: [Option<&'a Arc<FxPicture>>; FxPlaces::MOST],
+    /// The FX of the frame, with the load at each place and the threads of the scripts.
+    pub fx: &'a [RunningFx],
+    pub fx_loads: &'a [Arc<SharedTimes>],
+    pub lanes: &'a FxLanes,
     pub link: LinkTimes,
     /// The moment at which the play in each slot froze ([`Snapshot::moment`]).
     pub frozen: &'a [Option<Since>; PLAYS],
@@ -87,6 +89,19 @@ pub(crate) struct Publication<'a> {
     pub doctor: Option<RawRows<'a>>,
     pub applied: u64,
     pub revision: u64,
+}
+
+/// An FX that runs in a frame.
+#[derive(Clone, Debug)]
+pub struct FxShown {
+    pub item: FxItem,
+    /// The work of each frame since it started: its calculation, and the pictures that came.
+    pub work: Arc<SharedTimes>,
+    /// The picture of its script that the light shows.
+    pub picture: Option<Arc<FxPicture>>,
+    pub now: Option<ScriptNow>,
+    /// The load of its script.
+    pub script: Option<Arc<ScriptTimes>>,
 }
 
 /// Everything a reader can observe after one completed wake.
@@ -103,9 +118,9 @@ pub struct Snapshot {
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
     playhead: Times,
-    fx: Box<[Times; FxPlaces::MOST]>,
-    fx_load: FxLoad,
-    pictures: [Option<Arc<FxPicture>>; FxPlaces::MOST],
+    fx: Vec<FxShown>,
+    /// How many FX ran. The first picture with more than before does not have each one.
+    fx_count: usize,
     link: LinkTimes,
     frozen: [Option<Since>; PLAYS],
     /// Whether Doctor has its light. Only then its values and its channels are those of the frame.
@@ -168,9 +183,8 @@ impl Snapshot {
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             playhead: Times::ZERO,
-            fx: Box::new([Times::ZERO; FxPlaces::MOST]),
-            fx_load: FxLoad::default(),
-            pictures: [const { None }; FxPlaces::MOST],
+            fx: Vec::new(),
+            fx_count: 0,
             link: LinkTimes::ZERO,
             frozen: [None; PLAYS],
             doctor_lights: false,
@@ -196,9 +210,19 @@ impl Snapshot {
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.playhead = from.playhead;
-        self.fx.copy_from_slice(from.fx);
-        self.fx_load = from.fx_load;
-        self.pictures = from.pictures.map(Option::<&_>::cloned);
+        self.fx.clear();
+        self.fx_count = from.fx.len();
+        let room = self.fx.capacity();
+        self.fx.extend(from.fx.iter().take(room).filter_map(|fx| {
+            let place = fx.now.place;
+            Some(FxShown {
+                item: fx.item,
+                work: Arc::clone(from.fx_loads.get(place)?),
+                picture: from.lanes.picture(place).map(Arc::clone),
+                now: from.lanes.script(place),
+                script: from.lanes.load(place).map(Arc::clone),
+            })
+        }));
         self.link = from.link;
         self.frozen = *from.frozen;
         self.doctor_lights = from.doctor.is_some();
@@ -433,34 +457,41 @@ impl Snapshot {
     /// The picture of a script that the FX `item` showed in the frame, and the load of the FX.
     /// `None` for an FX that does not run.
     pub fn fx_picture(&self, item: FxItem) -> Option<(&FxPicture, Summary)> {
-        let mut places = self.pictures.iter().zip(self.fx.as_ref());
-        places.find_map(|(picture, load)| {
-            let picture = picture.as_deref().filter(|picture| picture.item == item)?;
-            Some((picture, load.summary()?))
-        })
+        let fx = self.fx.iter().find(|fx| fx.item == item)?;
+        Some((fx.picture.as_deref()?, fx.work.summary()?))
     }
 
     /// The joined picture of the cue of the FX `item`, on the cells of this FX (FX-LAYERS). `None` for
     /// an FX that shows no picture.
     pub fn fx_preview(&self, item: FxItem) -> Option<Preview> {
         let (own, _) = self.fx_picture(item)?;
-        let pictures = array::from_fn(|at| {
-            let shown = self.fx_picture(FxItem { at, ..item });
-            let cells = shown.map_or(&[][..], |(picture, _)| &picture.cells);
-            (cells, 1.0.into())
-        });
-        Some(own.drawing.layers.preview(item.at, &pictures))
+        let picture = |at| {
+            let item = FxItem { at, ..item };
+            let shown = (self.fx.iter()).find(|fx| fx.item == item);
+            let cells = shown.and_then(|fx| Some(&*fx.picture.as_ref()?.cells));
+            (cells.unwrap_or_default(), 1.0.into())
+        };
+        Some(own.drawing.layers.preview(item.at, &picture))
     }
 
-    /// The load of the last FX at each place: the work of each frame since it started, or since its
-    /// script did. `None` at a place where no FX has run (FX-ITEM).
-    pub fn fx_load(&self) -> [Option<Summary>; FxPlaces::MOST] {
-        self.fx.each_ref().map(Times::summary)
+    /// Each FX that runs, with its load.
+    pub fn fx(&self) -> &[FxShown] {
+        &self.fx
     }
 
-    /// The places of the FX in the frame.
-    pub const fn fx_places_load(&self) -> FxLoad {
-        self.fx_load
+    /// Makes room for the FX of the next pictures.
+    pub(crate) fn reserve_fx(&mut self, count: usize) {
+        self.fx.clear();
+        self.fx.reserve(count);
+    }
+
+    /// The script of each FX that runs in the frame.
+    pub fn scripts(&self) -> impl Iterator<Item = ScriptNow> {
+        self.fx.iter().filter_map(|fx| fx.now)
+    }
+
+    pub(crate) const fn fx_count(&self) -> usize {
+        self.fx_count
     }
 
     /// The time from the arrival of the bytes of a message of VirtualDJ to the frame that uses

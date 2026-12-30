@@ -9,16 +9,15 @@ use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
-use cue_stacks::Placed;
 use cue_stacks::light::{
-    Frame, FxRun, Live, Measure, Next, Plans, Version, Work, desk_of, light, scripts_next,
+    Frame, Live, Measure, Next, Plans, Version, Work, desk_of, light, scripts_next,
 };
 use engine_core::record::{Act, News, Part, PartKind, Record, Told, What, nanos, number};
 use engine_core::{
-    ChannelSet, Field, FxPlaces, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress,
+    ChannelSet, Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress,
     SourceTag, StopWay, TempoSource, TimeUnit,
 };
-use measure::Times;
+use measure::{SharedTimes, Times};
 use std::time::Instant;
 use std::{io, thread};
 
@@ -45,8 +44,8 @@ struct Took {
     plays: [Option<Duration>; PLAYS],
     /// Until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
-    /// For each FX, by its place.
-    fx: [Duration; FxPlaces::MOST],
+    /// For each FX of the frame, in their order.
+    fx: Vec<Duration>,
     /// For the samples of the shows of the songs whose Playhead runs, on the wall. `None` while no
     /// Playhead runs (SONG-PLAYHEAD-LOAD, A 173).
     songs: Option<Duration>,
@@ -61,7 +60,7 @@ impl Took {
             clock,
             plays: [None; PLAYS],
             playhead: None,
-            fx: [Duration::ZERO; FxPlaces::MOST],
+            fx: Vec::new(),
             songs: None,
             play_began: Duration::ZERO,
             song_began: Instant::now(),
@@ -73,7 +72,7 @@ impl Took {
     fn clear(&mut self, runs: bool) {
         self.plays = [None; PLAYS];
         self.playhead = None;
-        self.fx = [Duration::ZERO; FxPlaces::MOST];
+        self.fx.clear();
         self.songs = runs.then_some(Duration::ZERO);
     }
 }
@@ -109,13 +108,14 @@ impl Measure for Took {
                     *self.songs.get_or_insert_default() += self.song_began.elapsed();
                 }
             }
-            Work::Fx(places) => {
+            Work::Fx(these) => {
                 let time = self.clock.now().saturating_sub(self.fx_began);
-                let each = time.checked_div(places.count_ones()).unwrap_or_default();
-                for (place, took) in self.fx.iter_mut().enumerate() {
-                    if places & (1 << place) != 0 {
-                        *took += each;
-                    }
+                let each = time / u32::try_from(these.len().max(1)).unwrap_or(u32::MAX);
+                if self.fx.len() < these.end {
+                    self.fx.resize(these.end, Duration::ZERO);
+                }
+                for took in self.fx.get_mut(these).into_iter().flatten() {
+                    *took += each;
                 }
             }
         }
@@ -208,9 +208,8 @@ pub(crate) struct Ticker {
     stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
     /// The time of the last frame.
     framed: Duration,
-    /// The load of the last FX at each place, and its run: the work of each frame of this run.
-    fx: Box<[Times; FxPlaces::MOST]>,
-    fx_runs: [Option<FxRun>; FxPlaces::MOST],
+    /// The load of the FX at each place: the work of each frame since it started.
+    fx_loads: Vec<Arc<SharedTimes>>,
     /// What the show gives each frame.
     plans: Plans,
     /// What each frame reads and changes. The front keeps a clone of every box of `Live::boxes` until
@@ -409,13 +408,11 @@ impl Ticker {
                 ns: nanos(playhead),
             });
         }
-        for ((place, ran), took) in (0..).zip(&out.fx).zip(took.fx) {
-            if ran.is_some() {
-                write(What::Took {
-                    part: Part::fx(place),
-                    ns: nanos(took),
-                });
-            }
+        for (fx, took) in out.fx.iter().zip(&took.fx) {
+            write(What::Took {
+                part: Part::fx(u16::try_from(fx.now.place).unwrap_or(u16::MAX)),
+                ns: nanos(*took),
+            });
         }
         for (slot, took) in took.plays.iter().enumerate() {
             let (Some(took), Some(play)) = (took, state.play_at(slot)) else {
@@ -690,8 +687,7 @@ impl Ticker {
             switching: Box::new(std::array::from_fn(|_| None)),
             stops_on_launch: [None; PLAYS],
             framed: Duration::ZERO,
-            fx: Box::new([Times::ZERO; FxPlaces::MOST]),
-            fx_runs: [None; FxPlaces::MOST],
+            fx_loads: Vec::new(),
             plans: Plans::new(universes),
             live: Live::new(Priority::RealTime),
             out: Frame::new(channels),
@@ -884,15 +880,6 @@ impl Ticker {
             if let Some(work) = self.frame() {
                 self.playhead.count(work);
             }
-            let loads = self.fx.iter_mut().zip(&mut self.fx_runs);
-            for (((times, counts), run), took) in loads.zip(self.out.fx).zip(self.took.fx) {
-                if let Some(run) = run {
-                    if counts.replace(run) != Some(run) {
-                        *times = Times::ZERO;
-                    }
-                    times.count(took);
-                }
-            }
             self.before_masters();
             self.back();
             self.show_returned(&wake_actions);
@@ -940,7 +927,7 @@ impl Ticker {
                     ref health,
                     ref latency,
                     ref playhead,
-                    ref fx,
+                    ref fx_loads,
                     ref lanes,
                     ref link,
                     ref applied,
@@ -962,7 +949,7 @@ impl Ticker {
                 hand.fill(
                     asked,
                     Publication {
-                        state: state.in_picture(rows, &out.no_place),
+                        state: state.in_picture(rows),
                         universes: *universes,
                         held,
                         holds,
@@ -973,9 +960,9 @@ impl Ticker {
                         output_health: health.as_ref(),
                         latency: *latency,
                         playhead: *playhead,
-                        fx,
-                        fx_load: out.fx_load,
-                        pictures: std::array::from_fn(|at| lanes.picture(at)),
+                        fx: &out.fx,
+                        fx_loads,
+                        lanes,
                         link: *link,
                         frozen,
                         doctor: doctor.rows(),
@@ -1154,10 +1141,10 @@ impl Ticker {
         let (_, targets) = self.plans.table.parts();
         if let Some(Some(version)) = self.plans.plays.get(slot)
             && let Some(pressed) = self.live.pressed.get(slot)
-            && version.plan.offer_placed(
+            && version.plan.offer(
                 (since, play.at_once),
                 (play.active, pressed, &mut self.live.unclaimed[..]),
-                (targets, Placed::In(&self.live.places, slot)),
+                targets,
                 |_, _, _| {},
             )
         {
@@ -1727,9 +1714,16 @@ impl Ticker {
             holds,
             doctor,
             framed,
+            fx_loads,
             ..
         } = self;
-        lanes.begin_frame(&live.places);
+        lanes.take_rooms(|room| {
+            live.places.take_room(&mut room.places);
+            std::mem::swap(&mut out.fx, &mut room.running);
+            std::mem::swap(&mut took.fx, &mut room.took);
+            std::mem::swap(fx_loads, &mut room.loads);
+        });
+        lanes.begin_frame(&live.places, live.state.now);
         took.clear(live.state.playhead().runs());
         let count = usize::from(plans.universes.count());
         let raw = doctor.over((
@@ -1737,9 +1731,15 @@ impl Ticker {
             holds.get(..count).unwrap_or_default(),
         ));
         light(plans, live, raw, (&mut *lanes, &mut *took), out);
-        for ((drew, ran), time) in lanes.end_frame().into_iter().zip(&out.fx).zip(&mut took.fx) {
-            if let (Some(drew), Some(_)) = (drew, ran) {
-                *time += drew;
+        lanes.end_frame();
+        took.fx.resize(out.fx.len(), Duration::ZERO);
+        for (fx, took) in out.fx.iter().zip(&mut took.fx) {
+            *took += lanes.work(fx.now.place).unwrap_or_default();
+            if let Some(load) = fx_loads.get(fx.now.place) {
+                if fx.now.starts {
+                    load.clear();
+                }
+                load.count(*took);
             }
         }
         let state = &live.state;

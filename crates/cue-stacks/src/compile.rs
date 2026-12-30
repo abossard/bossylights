@@ -12,35 +12,14 @@ use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
-use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
     ADDRESSES, ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
-    CueChannels, CueEntry, CueFx, CueGroupEntry, CueWord, Fade, FadeStart, Field, FxCue, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since,
+    CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since, SongPlace,
     Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{Patch, Targets, Words};
-
-/// Maximum visits booked for one wake. The engine keeps a reserve of it for the
-/// programmer, a palette store and Record, and the plays get the rest.
-pub const WORK_LIMIT: usize = 65_536;
-
-/// A play reserves its frame sample and a possible terminal sample in the same wake.
-pub const fn play_work(sample: usize) -> usize {
-    sample.saturating_mul(2)
-}
-
-pub(crate) fn sample_work(lights: usize, visits_per_light: usize) -> Result<usize, Refusal> {
-    lights
-        .checked_mul(visits_per_light)
-        .filter(|&sample| play_work(sample) <= WORK_LIMIT)
-        .ok_or(Refusal::WorkLimit)
-}
-
-/// Maximum compiled storage in a saved revision. Queued and retired plan references
-/// share the same immutable objects until their last owner lets go.
-pub const PLAN_BYTES: usize = 64 * 1024 * 1024;
 
 /// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
 /// a cue (A 57), so a change of a note leaves the plans as they are.
@@ -51,10 +30,10 @@ struct Times {
 }
 
 impl Times {
-    fn of(cue: &Cue) -> Self {
+    fn of((fade_in, hold, ..): CueOwn) -> Self {
         Self {
-            fade_in: cue.fade_in(),
-            hold: cue.hold(),
+            fade_in: fade_in.duration(),
+            hold: hold.duration(),
         }
     }
 
@@ -105,83 +84,32 @@ pub(crate) struct Leaf {
     fx: Box<[LeafFx]>,
     times: Times,
     pub words: Words,
-    /// The words of the cue with no FX, for a frame in which its FX have no place. `None` when they are
-    /// the same.
-    still: Option<Words>,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
     /// order, with its value (PROGRAMMER-CHANNELS). A Move of a fixture gives a new plan.
     direct: Box<[(u32, u8)]>,
 }
 
-/// Which cues have places for their FX in a frame ([`FxPlaces::share`]). A cue whose FX have none gives the
-/// values that it has with no FX.
-#[derive(Clone, Copy)]
-pub enum Placed<'a> {
-    /// Each cue.
-    All,
-    /// The cues of this entry that have them there.
-    In(&'a FxPlaces, usize),
-}
-
-/// Where the words of a cue go: the fields of each light, and which cues have places for their FX.
-pub(crate) type On<'a> = (Targets<'a>, Placed<'a>);
-
 impl Leaf {
-    /// Itself among the FX that show with the entry `entry`. `None` for a cue with no FX.
-    fn fx_cue(&self, entry: usize) -> Option<FxCue> {
-        let FxItem { stack, cue, .. } = self.fx.first()?.item;
-        Some(FxCue {
-            entry,
-            stack,
-            cue,
-            count: self.fx.len(),
-        })
-    }
-
-    /// Whether its FX have places, or it has none.
-    fn is_placed(&self, placed: Placed<'_>) -> bool {
-        match placed {
-            Placed::All => true,
-            Placed::In(places, entry) => self.fx_cue(entry).is_none_or(|cue| places.has(&cue)),
-        }
-    }
-
-    /// The words that it gives.
-    fn given(&self, placed: Placed<'_>) -> &Words {
-        (self.still.as_ref())
-            .filter(|_| !self.is_placed(placed))
-            .unwrap_or(&self.words)
-    }
-
     /// Its FX with a script.
     fn scripts(&self) -> impl Iterator<Item = &LeafFx> {
         self.fx.iter().filter(|fx| fx.drawing().is_some())
     }
 
-    /// The leaf of `cue`, the cue `at` of the cue stack `number`, which has the Speed `speed`.
+    /// The leaf of the values of `cue` with `own` beside them, the cue `at` of the cue stack `number`,
+    /// which has the Speed `speed`.
     pub fn new(
-        cue: &Cue,
+        (cue, own): (&Cue, CueOwn),
         (number, at): (Option<u16>, usize),
         speed: Speed,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        if cue.too_many() {
-            return Err(Refusal::WorkLimit);
-        }
-        let words = patch.bind_cue(cue)?;
-        let still = (cue.with_fx(&[]))
-            .filter(|_| !cue.fx().is_empty())
-            .map(|still| patch.bind_cue(&still))
-            .transpose()?
-            .filter(|still| *still != words);
         Ok(Self {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
             channels: cue.channels().into(),
             fx: LeafFx::bind(cue, (number, at), speed, patch)?,
-            times: Times::of(cue).at(speed),
-            words,
-            still,
+            times: Times::of(own).at(speed),
+            words: patch.bind_cue(cue)?,
             direct: patch.bind_channels(cue)?.into(),
         })
     }
@@ -210,8 +138,7 @@ impl Leaf {
 
     /// What the cue gives the channel `at`: its channel value, else the word of an attribute on
     /// the field that has the channel.
-    fn channel_at(&self, at: u32, (targets, placed): On<'_>) -> Option<CueWord> {
-        let words = self.given(placed);
+    fn channel_at(&self, at: u32, targets: Targets<'_>) -> Option<CueWord> {
         if let Some(word) = self.direct_at(at) {
             return Some(CueWord::Channel { word });
         }
@@ -219,21 +146,21 @@ impl Leaf {
         let fields = targets.of(light);
         let intensity = (fields.first())
             .filter(|field| field.is_intensity())
-            .and_then(|_| words.word(light, 0));
-        let word = field.part(Field::Byte(at), words.word(light, place)?);
+            .and_then(|_| self.words.word(light, 0));
+        let word = field.part(Field::Byte(at), self.words.word(light, place)?);
         Some(CueWord::Attribute { word, intensity })
     }
 
     /// What the cue gives `field`: on a pair, the word of its two channels in the form of the
     /// coarse channel.
-    pub fn word_at(&self, field: Field, on: On<'_>) -> Option<CueWord> {
+    pub fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
         let Pair { coarse, fine } = match field {
-            Field::Byte(at) => return self.channel_at(at, on),
+            Field::Byte(at) => return self.channel_at(at, targets),
             Field::Word(pair) => pair,
         };
-        let low = (self.channel_at(fine, on)).map_or(0, |low| low.word() & 0xff);
+        let low = (self.channel_at(fine, targets)).map_or(0, |low| low.word() & 0xff);
         let paired = |word: u16| (word & 0xff00) | low;
-        Some(match self.channel_at(coarse, on)? {
+        Some(match self.channel_at(coarse, targets)? {
             CueWord::Attribute { word, intensity } => CueWord::Attribute {
                 word: paired(word),
                 intensity,
@@ -243,33 +170,25 @@ impl Leaf {
     }
 
     /// Each field that the cue holds.
-    pub fn fields(&self, (targets, placed): On<'_>, mut emit: impl FnMut(Field)) {
-        self.given(placed).offer(targets, |field, _| emit(field));
+    pub fn fields(&self, targets: Targets<'_>, mut emit: impl FnMut(Field)) {
+        self.words.offer(targets, |field, _| emit(field));
         for &(at, _) in &self.direct {
             emit(Field::Byte(at));
         }
     }
 
-    /// The visits of a sample: its lights and its channel values. Its FX book no visits: a cue stack can
-    /// have an FX in each cue, and only the [`FxPlaces::MOST`] of them that have a place run.
+    /// The visits of a sample: its lights and its channel values. Its FX book a place
+    /// ([`Plan::fx_most`]) and no visits: a cue stack can have an FX in each cue, and only those of the cues
+    /// that show run.
     fn visits(&self) -> usize {
         self.words.lights().saturating_add(self.direct.len())
     }
 
-    /// What its words, its channel values and its FX keep in memory.
-    fn bytes(&self) -> usize {
-        self.words.bytes()
-            + self.still.as_ref().map_or(0, Words::bytes)
-            + size_of_val(self.direct.as_ref())
-            + size_of_val(self.channels.as_ref())
-            + self.fx.iter().map(LeafFx::bytes).sum::<usize>()
-    }
-
     /// Its cue, with the FX `fx`.
     fn cue(&self, fx: &[CueFx]) -> Option<Cue> {
-        Cue::new(&self.entries)?
-            .with_groups(&self.groups)?
-            .with_channels(&self.channels)?
+        Cue::new(&*self.entries)
+            .with_groups(&*self.groups)
+            .with_channels(&*self.channels)
             .with_fx(fx)
     }
 
@@ -301,7 +220,7 @@ impl Leaf {
             if direct.is_some() {
                 continue;
             }
-            let gives = given(Cue::new(&[]).and_then(|cue| cue.with_fx(&[each.fx])));
+            let gives = given(Cue::default().with_fx(&[each.fx]));
             let hides = if each.fx.covers() {
                 gives
             } else {
@@ -526,13 +445,13 @@ impl Stack {
     /// refers to a cue stack plays that cue stack with its own timing (A 60, owner
     /// 2026-12-17): `shared` takes it, once for all the cues that refer to it. `path` holds
     /// the cue stacks on the way to `number`: a cue that refers to one of them or to `number`
-    /// makes a loop of references (A 61). Each cue takes its storage from `room`.
+    /// makes a loop of references (A 61).
     fn compile(
         number: u16,
         fade_out: Duration,
         stacks: &Stacks<'_>,
         patch: &Patch,
-        (path, room, shared): (&mut Vec<u16>, &mut usize, &mut BTreeMap<u16, Self>),
+        (path, shared): (&mut Vec<u16>, &mut BTreeMap<u16, Self>),
     ) -> Result<Self, Refusal> {
         let StackSource {
             cues,
@@ -544,11 +463,11 @@ impl Stack {
         path.push(number);
         let ids = cues.iter().map(|(id, _)| *id).collect();
         let items = Self::items(
-            cues.iter().map(|(_, cue)| cue.saved()),
+            cues.iter().map(|(_, cue)| (&*cue.light, cue.own())),
             (Some(number), speed),
             stacks,
             patch,
-            (&mut *path, room, shared),
+            (&mut *path, shared),
         )?;
         path.pop();
         Ok(Self::new(
@@ -560,21 +479,21 @@ impl Stack {
     }
 
     /// The item of each cue of `cues`, the cues of the cue stack `number`, with the times that `speed`
-    /// gives: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
-    /// [`Self::compile`] says. Each item takes its storage from `room`.
+    /// gives, and with what it has beside its values: a cue with its own values, or one that refers to a cue stack, which `shared` takes as
+    /// [`Self::compile`] says.
     fn items<C: Borrow<Cue>>(
-        cues: impl IntoIterator<Item = C>,
+        cues: impl IntoIterator<Item = (C, CueOwn)>,
         (number, speed): (Option<u16>, Speed),
         stacks: &Stacks<'_>,
         patch: &Patch,
-        (path, room, shared): (&mut Vec<u16>, &mut usize, &mut BTreeMap<u16, Self>),
+        (path, shared): (&mut Vec<u16>, &mut BTreeMap<u16, Self>),
     ) -> Result<Box<[Item]>, Refusal> {
         let cues = cues.into_iter();
         let mut items = Vec::with_capacity(cues.size_hint().0);
-        for (at, cue) in cues.enumerate() {
-            let cue = cue.borrow();
-            let item = match cue.refers_to() {
-                None => Item::Own(Leaf::new(cue, (number, at), speed, patch)?),
+        for (at, (cue, own)) in cues.enumerate() {
+            let (.., refers_to) = own;
+            let item = match refers_to {
+                None => Item::Own(Leaf::new((cue.borrow(), own), (number, at), speed, patch)?),
                 Some(to) if path.contains(&to) => return Err(Refusal::StackCycle),
                 Some(to) => {
                     if !shared.contains_key(&to) {
@@ -583,23 +502,16 @@ impl Stack {
                             Duration::ZERO,
                             stacks,
                             patch,
-                            (&mut *path, &mut *room, &mut *shared),
+                            (&mut *path, &mut *shared),
                         )?;
                         shared.insert(to, stack);
                     }
                     Item::Refers {
-                        times: Times::of(cue).at(speed),
+                        times: Times::of(own).at(speed),
                         number: to,
                     }
                 }
             };
-            let bytes = match &item {
-                Item::Own(leaf) => leaf.bytes(),
-                Item::Refers { .. } => 0,
-            };
-            *room = room
-                .checked_sub(size_of::<Item>().saturating_add(bytes))
-                .ok_or(Refusal::WorkLimit)?;
             items.push(item);
         }
         Ok(items.into())
@@ -642,16 +554,6 @@ impl Stack {
     /// The leaf of each cue that has its own values.
     fn leaves(&self) -> impl Iterator<Item = &Leaf> {
         self.cues.iter().filter_map(Item::leaf)
-    }
-
-    /// What the turns, the song times, the ids and the words of the cues keep in memory.
-    fn storage(&self) -> usize {
-        let times = match &self.timing {
-            Timing::Song(times) => size_of_val(times.as_ref()),
-            Timing::Chase | Timing::Cue => 0,
-        };
-        let turns = size_of_val(self.round.as_ref()) + size_of_val(self.ids.as_ref());
-        turns + times + self.leaves().map(Leaf::bytes).sum::<usize>()
     }
 
     /// The cue of its first turn.
@@ -1023,11 +925,6 @@ impl Cues {
     /// Each leaf, once, also of each cue stack that a cue refers to.
     fn leaves(&self) -> impl Iterator<Item = &Leaf> {
         self.stacks().flat_map(Stack::leaves)
-    }
-
-    /// What the stacks keep in memory.
-    fn storage(&self) -> usize {
-        self.stacks().map(Stack::storage).sum::<usize>()
     }
 
     /// Whether a cue of the plan refers to the cue stack `number`, also through another cue stack.
@@ -1540,24 +1437,23 @@ fn fades_in(from: FadeStart, fade_in: Progress, at_once: bool) -> Fade {
 fn offer_after(
     leaf: &Leaf,
     earlier: Option<&Leaf>,
-    (targets, placed): On<'_>,
+    targets: Targets<'_>,
     mut emit: impl FnMut(Field, u16, FadeStart),
 ) {
     match earlier {
-        Some(earlier) => {
-            leaf.given(placed)
-                .offer_from(earlier.given(placed), targets, |field, word, from| {
-                    let cued = |word| {
-                        FadeStart::Cue(CueWord::Attribute {
-                            word,
-                            intensity: None,
-                        })
-                    };
-                    emit(field, word, from.map_or(FadeStart::Below, cued));
-                })
-        }
+        Some(earlier) => leaf
+            .words
+            .offer_from(&earlier.words, targets, |field, word, from| {
+                let cued = |word| {
+                    FadeStart::Cue(CueWord::Attribute {
+                        word,
+                        intensity: None,
+                    })
+                };
+                emit(field, word, from.map_or(FadeStart::Below, cued));
+            }),
         None => leaf
-            .given(placed)
+            .words
             .offer(targets, |field, word| emit(field, word, FadeStart::Below)),
     }
 }
@@ -1638,15 +1534,6 @@ enum PlanKind {
     Show(ShowOfSong),
 }
 
-impl PlanKind {
-    fn storage(&self) -> usize {
-        match self {
-            PlanKind::Cues(cues) => cues.storage(),
-            PlanKind::Show(show) => show.storage(),
-        }
-    }
-}
-
 /// One root and every child it reaches in a particular revision.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -1654,7 +1541,6 @@ pub struct Plan {
     number: Option<u16>,
     kind: PlanKind,
     work: usize,
-    bytes: usize,
     /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS). For the show of a song, as
     /// [`ShowOfSong::intensities_first`].
     direct: bool,
@@ -1675,11 +1561,6 @@ impl Plan {
         self.direct
     }
 
-    pub(crate) fn content_room(room: usize) -> Result<usize, Refusal> {
-        room.checked_sub(size_of::<Self>())
-            .ok_or(Refusal::WorkLimit)
-    }
-
     /// The plan of the cue stack `number` with the cues, the order, the Speed and the timing
     /// (A 54) from `stacks`: with One time it stops after one round with `fade_out`. The plan
     /// holds each cue stack that a cue refers to (A 60). Refused with `StackCycle` for a loop
@@ -1689,18 +1570,16 @@ impl Plan {
         fade_out: Duration,
         stacks: &Stacks<'_>,
         patch: &Patch,
-        room: usize,
     ) -> Result<Self, Refusal> {
-        let mut left = room;
         let mut shared = BTreeMap::new();
         let top = Stack::compile(
             number,
             fade_out,
             stacks,
             patch,
-            (&mut Vec::new(), &mut left, &mut shared),
+            (&mut Vec::new(), &mut shared),
         )?;
-        Self::of_cues(Some(number), Cues::new(top, shared), room)
+        Ok(Self::of_cues(Some(number), Cues::new(top, shared)))
     }
 
     /// The plan of the show of a song (SONG-PLAY-RUN, A 168): `cues`, each with its song time,
@@ -1713,20 +1592,19 @@ impl Plan {
     pub(crate) fn song<C: Borrow<Cue>>(
         cues: impl Iterator<Item = (Duration, C)>,
         patch: &Patch,
-        room: usize,
     ) -> Result<Self, Refusal> {
-        let mut left = room;
         let mut shared = BTreeMap::new();
         let mut times = Vec::new();
         let items = Stack::items(
             cues.map(|(time, cue)| {
                 times.push(time);
-                cue
+                let own = cue.borrow().own();
+                (cue, own)
             }),
             (None, Speed::Normal),
             &|_| Err(Refusal::NoSuchStack),
             patch,
-            (&mut Vec::new(), &mut left, &mut shared),
+            (&mut Vec::new(), &mut shared),
         )?;
         let top = Stack {
             timing: Timing::Song(times.into()),
@@ -1736,7 +1614,7 @@ impl Plan {
             round: Box::default(),
             ends: None,
         };
-        Self::of_cues(None, Cues::new(top, shared), room)
+        Ok(Self::of_cues(None, Cues::new(top, shared)))
     }
 
     /// This plan of a chase with the timing of Go, so that it shows the cue of its row of Go and Back
@@ -1749,8 +1627,8 @@ impl Plan {
         self
     }
 
-    /// The plan of `cues`, when its storage fits `room`.
-    fn of_cues(number: Option<u16>, cues: Cues, room: usize) -> Result<Self, Refusal> {
+    /// The plan of `cues`.
+    fn of_cues(number: Option<u16>, cues: Cues) -> Self {
         let most = cues.leaves().map(Leaf::visits).max().unwrap_or(0);
         let visits = match cues.top.timing {
             Timing::Chase | Timing::Song(_) => most,
@@ -1763,11 +1641,7 @@ impl Plan {
                 .map(Leaf::visits)
                 .fold(most, usize::saturating_add),
         };
-        let kind = PlanKind::Cues(cues);
-        if kind.storage() > room {
-            return Err(Refusal::WorkLimit);
-        }
-        Ok(Self::new(number, kind, sample_work(visits, 1)?))
+        Self::new(number, PlanKind::Cues(cues), visits)
     }
 
     /// The plan of the show of a song.
@@ -1793,7 +1667,6 @@ impl Plan {
     }
 
     fn new(number: Option<u16>, kind: PlanKind, work: usize) -> Self {
-        let bytes = size_of::<Self>() + kind.storage();
         let direct = match &kind {
             PlanKind::Cues(cues) => cues.leaves().any(|leaf| !leaf.direct.is_empty()),
             PlanKind::Show(show) => show.intensities_first(),
@@ -1804,7 +1677,6 @@ impl Plan {
             number,
             kind,
             work,
-            bytes,
             direct,
             fx,
         }
@@ -2240,11 +2112,6 @@ impl Plan {
         self.work
     }
 
-    /// Storage booked at admission; measured once, off the sender lock.
-    pub const fn bytes(&self) -> usize {
-        self.bytes
-    }
-
     /// Whether the plan still means the same on `patch`: each cue names the same lights
     /// with the same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
@@ -2282,31 +2149,15 @@ impl Plan {
     /// The show of a song offers nothing itself: each of its parts offers ([`Self::sounding`]).
     pub fn offer<'a>(
         &self,
-        moment: (impl Into<Since>, bool),
-        cues: (
-            impl Into<ActiveCues>,
-            impl Into<Pressed<'a>>,
-            &mut [ChannelSet],
-        ),
-        targets: Targets<'_>,
-        emit: impl FnMut(Field, u16, Fade),
-    ) -> bool {
-        self.offer_placed(moment, cues, (targets, Placed::All), emit)
-    }
-
-    /// As [`Self::offer`], and each cue whose FX have no place in `placed` offers its values with no FX.
-    pub fn offer_placed<'a>(
-        &self,
         (since, at_once): (impl Into<Since>, bool),
         (active, pressed, unclaimed): (
             impl Into<ActiveCues>,
             impl Into<Pressed<'a>>,
             &mut [ChannelSet],
         ),
-        (targets, placed): (Targets<'_>, Placed<'_>),
+        targets: Targets<'_>,
         mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
-        let on = (targets, placed);
         let since = since.into();
         let mut offered = false;
         let mut each = |field, word, fade| {
@@ -2322,7 +2173,7 @@ impl Plan {
                 if let Before::Leaf(earlier) = before
                     && !self.direct
                 {
-                    offer_after(leaf, earlier, on, |field, word, from| {
+                    offer_after(leaf, earlier, targets, |field, word, from| {
                         each(field, word, fades_in(from, fade_in, at_once));
                     });
                     return offered;
@@ -2339,14 +2190,14 @@ impl Plan {
                     at_once,
                 );
                 if leaves {
-                    origin.controlled(unclaimed, on);
+                    origin.controlled(unclaimed, targets);
                 }
-                leaf.given(placed).offer(targets, |field, word| {
+                leaf.words.offer(targets, |field, word| {
                     if leaves {
                         field.take_from(unclaimed);
                     }
                     for part in leaf.free(field) {
-                        let from = origin.start(part, on);
+                        let from = origin.start(part, targets);
                         let word = field.part(part, word);
                         each(part, word, fades_in(from, fade_in, at_once));
                     }
@@ -2356,7 +2207,7 @@ impl Plan {
                         Field::Byte(*at).take_from(unclaimed);
                     }
                     for field in left(unclaimed, targets) {
-                        let from = origin.start(field, on);
+                        let from = origin.start(field, targets);
                         if let Some(word) = from.word() {
                             let fade = Fade {
                                 to_below: true,
@@ -2380,8 +2231,7 @@ impl Plan {
     pub fn offer_channels<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
-        (active, pressed): (impl Into<ActiveCues>, impl Into<Pressed<'a>>),
-        on: (Targets<'_>, Placed<'_>),
+        (active, pressed, targets): (impl Into<ActiveCues>, impl Into<Pressed<'a>>, Targets<'_>),
         mut emit: impl FnMut(u32, u8, Fade),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
@@ -2401,22 +2251,23 @@ impl Plan {
             at_once,
         );
         for &(at, value) in &leaf.direct {
-            let from = origin.start(Field::Byte(at), on);
+            let from = origin.start(Field::Byte(at), targets);
             emit(at, value, fades_in(from, fade_in, at_once));
         }
     }
 
-    /// Each cue with FX that the plan shows at the moment that [`Self::offer`] says, the one that shows
-    /// first, in a play with the entry `entry`: `emit` takes it with the part of its FX. In a Fade in the
-    /// FX of the cue that comes get larger from nothing, and the FX of the cue before it go to nothing.
-    /// From a press on Go or Back on, or from a change of the cues, each FX goes from the part that it had
-    /// then. The show of a song has only the FX of its parts ([`Self::sounding`]).
-    fn fx_cues<'a>(
+    /// Runs in `places` each FX that the plan shows at the moment that [`Self::offer`] says, `moving`
+    /// since the start of its play, which has the entry `entry`: `emit` takes the FX and how it is
+    /// in this frame. In a Fade in the FX of the cue that comes get larger from nothing, and the FX
+    /// of the cue before it go to nothing. From a press on Go or Back on, or from a change of the
+    /// cues, each FX goes from the part that it had then. The FX of a cue that comes again go on.
+    /// The show of a song has only the FX of its parts ([`Self::sounding`]). Allocates nothing.
+    pub fn run_fx<'a>(
         &'a self,
         (places, entry): (&mut FxPlaces, usize),
-        (since, at_once): (Since, bool),
-        (active, pressed): (&ActiveCues, Pressed<'a>),
-        mut emit: impl FnMut(&mut FxPlaces, &'a Leaf, FxFade),
+        (since, moving, at_once): (Since, Since, bool),
+        (active, pressed): (&ActiveCues, impl Into<Pressed<'a>>),
+        mut emit: impl FnMut(&'a LeafFx, FxNow),
     ) {
         let PlanKind::Cues(cues) = &self.kind else {
             return;
@@ -2425,74 +2276,53 @@ impl Plan {
         let Some((leaf, before, fade_in)) = shows.flatten() else {
             return;
         };
-        let mut each = |places: &mut FxPlaces, leaf, from, to| {
-            emit(places, leaf, FxFade { from, to, fade_in });
-        };
-        match cues.origin(self.number, (before, fade_in), (pressed, active), at_once) {
-            Origin::Trail(trail) => {
-                let is_own = |cue: &Leaf| core::ptr::eq(cue, leaf);
-                let own = trail.shares().find(|(cue, _)| is_own(cue));
-                each(places, leaf, Some(own.map_or(0.0, |(_, share)| share)), 1.0);
-                for (cue, share) in trail.shares().filter(|(cue, _)| !is_own(cue)) {
-                    each(places, cue, Some(share), 0.0);
-                }
-            }
-            Origin::Output(_) => {
-                each(places, leaf, None, 1.0);
-                if fade_in.elapsed < fade_in.time {
-                    let leaving = places.leaving(entry, leaf.fx_cue(entry).as_ref());
-                    for cue in (leaving.into_iter().flatten()).filter_map(|item| self.cue_of(item))
-                    {
-                        each(places, cue, None, 0.0);
-                    }
-                }
-            }
-            Origin::Cue(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
-                each(places, leaf, Some(0.0), 1.0);
-                each(places, earlier, Some(1.0), 0.0);
-            }
-            Origin::Cue(None) if !at_once => each(places, leaf, Some(0.0), 1.0),
-            Origin::Cue(_) => each(places, leaf, Some(1.0), 1.0),
-        }
-    }
-
-    /// The cues whose FX the plan needs places for at the moment that [`Self::offer`] says: `emit` takes
-    /// each one, and whether it fades out. The first one is the cue that shows. Allocates nothing.
-    pub fn fx_needs<'a>(
-        &'a self,
-        (places, entry): (&mut FxPlaces, usize),
-        moment: (Since, bool),
-        (active, pressed): (&ActiveCues, impl Into<Pressed<'a>>),
-        mut emit: impl FnMut(FxCue, bool),
-    ) {
-        let cues = (active, pressed.into());
-        self.fx_cues((places, entry), moment, cues, |_, leaf, fade| {
-            if let Some(cue) = leaf.fx_cue(entry) {
-                emit(cue, fade.to <= 0.0);
-            }
-        });
-    }
-
-    /// Runs in `places` each FX that has a place there and that the plan shows at the moment that
-    /// [`Self::offer`] says, `moving` since the start of its play, which has the entry `entry`: `emit`
-    /// takes the FX and how it is in this frame. The FX of a cue that comes again go on. Allocates nothing.
-    pub fn run_fx<'a>(
-        &'a self,
-        at: (&mut FxPlaces, usize),
-        (since, moving, at_once): (Since, Since, bool),
-        (active, pressed): (&ActiveCues, impl Into<Pressed<'a>>),
-        mut emit: impl FnMut(&'a LeafFx, FxNow),
-    ) {
-        let entry = at.1;
         let beats = moving.of(TimeUnit::Beats).as_secs_f64();
-        let cues = (active, pressed.into());
-        self.fx_cues(at, (since, at_once), cues, |places, leaf, fade| {
-            for fx in &leaf.fx {
-                if let Some(now) = places.run((entry, fx.item), (beats, fx.rate()), fade) {
-                    emit(fx, now);
+        // the FX of a cue run one after the other, the first one first
+        let mut run = |places: &mut FxPlaces, cue: &'a Leaf, (from, to)| {
+            let fade = FxFade { from, to, fade_in };
+            for fx in &cue.fx {
+                emit(fx, places.run((entry, fx.item), (beats, fx.rate()), fade));
+            }
+        };
+        let origin = cues.origin(
+            self.number,
+            (before, fade_in),
+            (pressed.into(), active),
+            at_once,
+        );
+        let (from, earlier) = match origin {
+            Origin::Trail(trail) => {
+                let own = trail.shares().find(|(cue, _)| core::ptr::eq(*cue, leaf));
+                run(
+                    places,
+                    leaf,
+                    (Some(own.map_or(0.0, |(_, share)| share)), 1.0),
+                );
+                let others = trail.shares().filter(|(cue, _)| !core::ptr::eq(*cue, leaf));
+                for (cue, share) in others {
+                    run(places, cue, (Some(share), 0.0));
+                }
+                return;
+            }
+            Origin::Output(_) => (None, None),
+            Origin::Cue(Some(earlier)) if !core::ptr::eq(earlier, leaf) => {
+                (Some(0.0), Some(earlier))
+            }
+            Origin::Cue(None) if !at_once => (Some(0.0), None),
+            Origin::Cue(_) => (Some(1.0), None),
+        };
+        run(places, leaf, (from, 1.0));
+        if let Some(earlier) = earlier {
+            run(places, earlier, (Some(1.0), 0.0));
+        }
+        if from.is_none() && fade_in.elapsed < fade_in.time {
+            for place in 0..places.len() {
+                let leaving = places.leaving(entry, place);
+                if let Some(cue) = leaving.and_then(|item| self.cue_of(item)) {
+                    run(places, cue, (None, 0.0));
                 }
             }
-        });
+        }
     }
 
     /// The FX with a script that a play of the plan can start next, `since` its start with `active`,
@@ -2508,20 +2338,15 @@ impl Plan {
         hands: &'a Hands,
     ) -> impl Iterator<Item = (usize, Sounding<'a>, &'a LeafFx)> + use<'a> {
         let active = *active;
-        let mut shown = self
-            .sounding_with(since, hands)
-            .filter_map(move |sounding| {
-                let Sounding { plan, since, .. } = sounding;
+        // the cue that shows with the FX of `sounding`
+        let shown = move |sounding: &Sounding<'_>| {
+            let mut same =
+                (self.sounding_with(since, hands)).filter(|of| of.fx_of == sounding.fx_of);
+            same.find_map(|of| {
                 let (leaf, ..) =
-                    (plan.with_fx()?).leaf(plan.number, &sounding.active(active), since)?;
-                leaf.scripts().next()?;
-                Some((sounding.fx_of, leaf))
-            });
-        // one that is not in the list is loaded 2 times
-        let shown: [_; FxPlaces::MOST] = array::from_fn(|_| shown.next());
-        let shows = move |sounding: &Sounding<'_>, cue: &Leaf| {
-            let mut of = (shown.iter().flatten()).filter(|(of, _)| *of == sounding.fx_of);
-            of.any(|(_, leaf)| core::ptr::eq(*leaf, cue))
+                    (of.plan.with_fx()?).leaf(of.plan.number, &of.active(active), of.since)?;
+                Some(leaf)
+            })
         };
         let now = (self.sounding_with(since, hands))
             .filter(|sounding| sounding.fade_out.is_none())
@@ -2537,11 +2362,11 @@ impl Plan {
             .flat_map(move |(before, sounding, starts)| {
                 let Sounding { plan, since, .. } = sounding;
                 let at = (&sounding.active(active), since);
-                let cues = plan
-                    .with_fx()
-                    .map(|cues| cues.next(plan.number, at, starts));
+                let cues = plan.with_fx();
+                let shown = cues.and_then(|_| shown(&sounding));
+                let cues = cues.map(|cues| cues.next(plan.number, at, starts));
                 (cues.into_iter().flatten())
-                    .filter(move |cue| !shows(&sounding, cue))
+                    .filter(move |cue| !shown.is_some_and(|shown| core::ptr::eq(shown, *cue)))
                     .enumerate()
                     .map(move |(place, cue)| (before + place, sounding, cue))
             })
@@ -2593,11 +2418,23 @@ impl Plan {
         Some(FxItem { at, ..after })
     }
 
-    /// The FX with a script of `cue`, which [`Self::fx_needs`] gave.
-    pub fn scripts_of(&self, cue: &FxCue) -> impl Iterator<Item = &LeafFx> {
-        let &FxCue { stack, cue, .. } = cue;
-        let leaf = self.cue_of(FxItem { stack, cue, at: 0 });
-        leaf.into_iter().flat_map(Leaf::scripts)
+    /// The FX `item` of the part `part` of the show of a song, or of the cue stack of the plan.
+    pub fn fx(&self, part: Option<SongPlace>, item: FxItem) -> Option<&LeafFx> {
+        let plan = match (&self.kind, part) {
+            (PlanKind::Show(show), Some(part)) => show.plan_of(part)?,
+            (PlanKind::Cues(_), _) | (PlanKind::Show(_), None) => self,
+        };
+        plan.fx_beside(item)?.get(item.at)
+    }
+
+    /// The most FX that run at one time in a play of the plan, mostly: those of the cue with the most, and
+    /// of one that fades out. The memory for them is there before the play starts, and more than these
+    /// get theirs when they start.
+    pub fn fx_most(&self) -> usize {
+        match &self.kind {
+            PlanKind::Cues(cues) => 2 * cues.leaves().map(|leaf| leaf.fx.len()).max().unwrap_or(0),
+            PlanKind::Show(show) => show.fx_most(),
+        }
     }
 
     /// The FX of the cue that has the FX `item`.

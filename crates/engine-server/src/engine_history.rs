@@ -105,6 +105,12 @@ impl Shown {
             let outputs = self.show.project.kept_outputs();
             let fixtures = self.show.patch.fixtures();
             Arc::new(Graph::new(&projection::Show {
+                // a cue can fade out while another one runs, and a song can play the same cue stack
+                fx: (self.show.cues.iter())
+                    .map(|saved| 4 * saved.cue.fx().len())
+                    .sum::<usize>()
+                    .try_into()
+                    .unwrap_or(u16::MAX),
                 outputs: outputs
                     .map(|(number, _, universes, rate)| Output {
                         number,
