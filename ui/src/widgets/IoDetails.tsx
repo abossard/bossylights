@@ -1,0 +1,275 @@
+import { createMemo, For, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
+import type { Color, MappingAction } from "../engine-api";
+import { UNIVERSE, universeOf } from "../fabric/channels";
+import { useFabric } from "../fabric/store";
+import { addressRefused, shortAddress, type Control, type MappingNow, type OutputNow } from "../fabric/today-io";
+import { View } from "../fabric/View";
+import { isLevel } from "../mapping";
+import { Button, Field, named, Picker } from "../kit/index";
+
+const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
+const ON_OFF = named(["On", "Off"]);
+
+/** 2 columns: what it is, and how it is now. */
+const Facts = (props: { rows: readonly (readonly [what: string, now: string])[] }) => (
+  <table class="f-table w-facts"><tbody><Index each={props.rows}>{(row) => <tr><td>{row()[0]}</td><td><b>{row()[1]}</b></td></tr>}</Index></tbody></table>
+);
+/** The levels of 1 universe as bars, from 0 to 255. */
+function Bars(props: { label: string; levels: readonly number[] }) {
+  const path = createMemo(() => props.levels.map((level, at) => (level > 0 ? `M${at + 0.5} 255V${255 - level}` : "")).join(""));
+  return <svg class="w-bars" role="img" aria-label={props.label} viewBox={`0 0 ${UNIVERSE} 255`} preserveAspectRatio="none"><path d={path()} /></svg>;
+}
+
+/** What is selected in I/O: an output, universes or an input, with its settings and what goes through it now. */
+export function IoDetails() {
+  const { io } = useFabric();
+  io.listen();
+  return (
+    <View name="I/O details" reading="">
+      <div class="w-details w-io-details">
+        <Switch fallback={<Nothing />}>
+          <Match when={io.chosen().is === "new"}><NewOutput /></Match>
+          <Match when={io.output()?.key} keyed>{(_) => <Output of={io.output()!} />}</Match>
+          <Match when={io.universes().length > 0}><Universes /></Match>
+          <Match when={io.input()?.id === "controller"}><ControllerDetails /></Match>
+          <Match when={io.input()?.id === "virtualdj"}><VirtualDj /></Match>
+          <Match when={io.input()?.id === "audio"}><Audio /></Match>
+        </Switch>
+      </div>
+    </View>
+  );
+}
+
+function Nothing() {
+  const { io } = useFabric();
+  return (
+    <>
+      <p>Select an input to set it up, an output to see its state, or a universe to see its values.</p>
+      <div class="w-groups">
+        <Index each={io.inputs()}>{(input) => <Button label={input().name} onPress={() => io.choose({ is: "input", id: input().id })} />}</Index>
+        <Index each={io.outputs()}>{(output) => <Button label={output().name} onPress={() => io.choose({ is: "output", key: output().key })} />}</Index>
+      </div>
+    </>
+  );
+}
+
+/** The devices that answer, as buttons: a press takes the address of 1. */
+function FoundAddresses(props: { onPick: (address: string) => void }) {
+  const { io } = useFabric();
+  return (
+    <Show when={io.found().length > 0}>
+      <div class="w-groups" role="group" aria-label="Devices found on the network">
+        <span class="k-field-label">Found on the network</span>
+        <For each={io.found()}>{(address) => <Button label={`DDP, ${shortAddress(address)}`} onPress={() => props.onPick(address)} />}</For>
+      </div>
+    </Show>
+  );
+}
+
+function NewOutput() {
+  const { io } = useFabric();
+  let field!: HTMLDivElement;
+  onMount(() => field.querySelector("input")?.focus());
+  return (
+    <>
+      <h3>New network output</h3>
+      <div ref={field}><Field kind="text" saves="enter" label="IP address" placeholder="192.168.1.50" value="" refuse={addressRefused} onText={(text) => io.add([text])} /></div>
+      <FoundAddresses onPick={(address) => void io.add([address])} />
+    </>
+  );
+}
+
+function Output(props: { of: OutputNow }) {
+  const { io } = useFabric();
+  // The details keep the last output while its row goes.
+  const now = createMemo<OutputNow>((was) => io.output() ?? was, props.of);
+  const sent = io.createSent(() => now().key);
+  const runs = createMemo(() => { let from = 0; return (sent()?.universes ?? []).map(([universe, count]) => { const run = { universe, from, count }; from += count; return run; }); });
+  const facts = () => [
+    ["State", now().state],
+    ["Universes", now().universes.join(", ") || "none"],
+    ["Frames per second", now().rate ?? "0"],
+    ...(now().failed > 0 ? [["Failed frames", String(now().failed)] as const] : []),
+  ] as const;
+  return (
+    <>
+      <h3>{now().name}</h3>
+      <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
+        {(network) => (
+          <>
+            <Field kind="text" saves="enter or leave" label="IP address" value={shortAddress(network().address)} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
+            <Show when={now().lamp !== "ok"}><FoundAddresses onPick={(address) => void io.change(now().key, { address })} /></Show>
+            <Picker kind="segments" label="Colours of a pixel" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
+          </>
+        )}
+      </Show>
+      <Facts rows={facts()} />
+      <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? "The desk sends DDP, but nothing confirms that it arrives. " : ""}Check the address and the cable.</p></Show>
+      <Show when={now().universes.length > 0 && runs().length > 0}>
+        <table class="f-table">
+          <thead><tr><th>Universe</th><th>{now().network ? "Channels at the controller" : "Channels"}</th></tr></thead>
+          <tbody><Index each={runs()}>{(run) => <tr><td>{run().universe}</td><td>{run().from + 1} to {run().from + run().count}</td></tr>}</Index></tbody>
+        </table>
+        <Index each={runs().slice(0, 6)}>{(run) => <div class="w-values"><b>Values that go out in universe {run().universe}</b><Bars label={`Values that go out in universe ${run().universe}`} levels={sent()!.bytes.slice(run().from, run().from + run().count)} /></div>}</Index>
+      </Show>
+    </>
+  );
+}
+
+const NO_OUTPUT = "no output";
+function Universes() {
+  const { all, io } = useFabric();
+  const list = createMemo(() => [...io.universes()].sort((a, b) => a - b));
+  const fixtures = (universe: number) => all("Fixture").filter(({ runs }) => runs.some(({ start, count }) => universeOf(start) <= universe && universe <= universeOf(start + count - 1))).length;
+  const outputs = (universe: number) => io.outputs().filter(({ universes }) => universes.includes(universe)).map(({ name }) => name).join(", ") || NO_OUTPUT;
+  return (
+    <>
+      <h3>{io.what()}</h3>
+      <table class="f-table">
+        <thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead>
+        <tbody><For each={list()}>{(universe) => <tr><td>{universe}</td><td>{fixtures(universe)}</td><td>{outputs(universe)}</td></tr>}</For></tbody>
+      </table>
+      <For each={list().slice(0, 6)}>{(universe) => <div class="w-values"><b>Live values of universe {universe}</b><Bars label={`Live values of universe ${universe}`} levels={io.levels(universe)} /></div>}</For>
+    </>
+  );
+}
+
+/** Whether FX and cue stacks with the time unit Beats follow this input. */
+function TempoSource(props: { source: "Audio" | "VirtualDJ" }) {
+  const { io } = useFabric();
+  const isOn = () => io.clock()?.selected === props.source;
+  return (
+    <>
+      <Picker kind="segments" label="Use as tempo source" options={ON_OFF} picked={isOn() ? "On" : "Off"} onPick={(word) => { if ((word === "On") !== isOn()) io.source(word === "On" ? props.source : "Number"); }} />
+      <p>{isOn() ? "FX and cue stacks with the time unit Beats follow this input." : "Select On: FX and cue stacks with the time unit Beats then follow this input."}</p>
+    </>
+  );
+}
+/** The tempo and the beat that the desk uses, while they come from this input. */
+const beatOf = (clock: ReturnType<ReturnType<typeof useFabric>["io"]["clock"]>, source: "Audio" | "VirtualDJ") =>
+  clock?.selected !== source ? [] : clock.no_beat ? [["Beat", "No beat"] as const] : [["Tempo", `${Math.round(clock.bpm)} BPM`] as const, ["Beat", `${(((Math.floor(clock.beat) % 4) + 4) % 4) + 1} of 4`] as const];
+
+function VirtualDj() {
+  const { io } = useFabric();
+  const rows = () => [
+    ...(io.decks() ?? []).flatMap((deck, at) => (deck.loaded ? [[`Deck ${at + 1}`, `${deck.title ?? "Song with no title"}${deck.playing ? "" : ", stopped"}`] as const, ...(deck.bpm === null ? [] : [[`Tempo of deck ${at + 1}`, `${deck.bpm.toFixed(1)} BPM`] as const])] : [[`Deck ${at + 1}`, "no song"] as const])),
+    ...beatOf(io.clock(), "VirtualDJ"),
+  ];
+  return (
+    <>
+      <h3>VirtualDJ</h3>
+      <Show when={io.decks()} fallback={<p>VirtualDJ is not connected.</p>}><Facts rows={rows()} /></Show>
+      <TempoSource source="VirtualDJ" />
+    </>
+  );
+}
+
+const NO_INPUT = "No input";
+function Audio() {
+  const { io } = useFabric();
+  const devices = createMemo(() => { const now = io.audio(); return [...new Set([...(now?.devices ?? []), ...(now?.chosen ? [now.chosen] : [])])]; });
+  return (
+    <>
+      <h3>Audio input</h3>
+      <Picker kind="list" label="Device" options={named([NO_INPUT, ...devices()])} picked={io.audio()?.chosen ?? NO_INPUT} onPick={(name) => io.listenTo(name === NO_INPUT ? null : name)} />
+      <Facts rows={[["State", { Off: "No input selected", Lost: "The device is not there", Silent: "No sound", Sound: "Receives sound" }[io.audio()?.state ?? "Off"]], ...beatOf(io.clock(), "Audio")]} />
+      <TempoSource source="Audio" />
+    </>
+  );
+}
+
+const NONE = "No mapping";
+/** The functions of a control that need no more choice, and those with one. */
+const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", group: "Group master" } as const;
+type Kind = keyof typeof FUNCTIONS;
+const FOR_BUTTON: readonly Kind[] = ["stack", "cell", "page", "blackout", "tap"];
+const FOR_FADER: readonly Kind[] = ["master", "stack", "group"];
+function kindOf(action: MappingAction | undefined): Kind | undefined {
+  if (action === undefined) return undefined;
+  if (action === "Blackout") return "blackout";
+  if (action === "TapTempo") return "tap";
+  if ("Stack" in action) return "stack";
+  if ("Page" in action) return "page";
+  if ("Cell" in action) return "cell";
+  if (isLevel(action) && "Level" in action) return action.Level === "GrandMaster" ? "master" : "Stack" in action.Level ? "stack" : "group";
+  return undefined;
+}
+/** The function of the selected control. A change goes to the show at once. */
+function Function(props: { control: Control }) {
+  const { io } = useFabric();
+  const isFader = () => props.control.kind === "Fader";
+  const now = createMemo(() => io.mappings().find(({ control, shift }) => control === props.control.name && shift === io.shift()));
+  const learn = (action: MappingAction | undefined) => io.learn(props.control.name, action);
+  const ofStack = (stack: number): MappingAction => (isFader() ? { Level: { Stack: { stack } } } : { Stack: { stack } });
+  /** The first choice of each function. With none, the show has nothing for it yet. */
+  const first = (kind: Kind): MappingAction | undefined => {
+    const [stack] = io.stacks();
+    const [group] = io.masters();
+    switch (kind) {
+      case "stack": return stack && ofStack(stack.stack);
+      case "page": return { Page: { page: 1 } };
+      case "cell": return { Cell: { page: 1, cell: [1, 1] } };
+      case "blackout": return "Blackout";
+      case "tap": return "TapTempo";
+      case "master": return { Level: "GrandMaster" };
+      case "group": return group === undefined ? undefined : { Level: { GroupMaster: { group } } };
+    }
+  };
+  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", group: "The show has no group master" };
+  const kinds = () => (isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
+  const pick = (name: string) => {
+    if (name === (kindOf(now()?.action) ? FUNCTIONS[kindOf(now()?.action)!] : NONE)) return;
+    const kind = kinds().find((each) => each.name === name)?.kind;
+    learn(kind && first(kind));
+  };
+  // 2 cue stacks can have 1 name, so the number stands before it.
+  const nameOf = ({ stack, name }: { stack: number; name: string }) => `${stack}. ${name}`;
+  const stackNow = () => { const action = now()?.action; const id = typeof action !== "object" ? undefined : "Stack" in action ? action.Stack.stack : "Level" in action && typeof action.Level === "object" && "Stack" in action.Level ? action.Level.Stack.stack : undefined; const found = io.stacks().find(({ stack }) => stack === id); return found ? nameOf(found) : ""; };
+  const place = () => { const action = now()?.action; return typeof action === "object" && "Cell" in action ? [action.Cell.page, ...action.Cell.cell].join(", ") : ""; };
+  const isPlace = (text: string) => (/^\s*[1-9]\d*\s*,\s*[1-9]\d*\s*,\s*[1-9]\d*\s*$/.test(text) ? undefined : "For example 1, 2, 4 for page 1, column 2, row 4");
+  const kind = () => kindOf(now()?.action);
+  return (
+    <section class="w-learn" aria-label={props.control.name}>
+      <h4>{io.shift() ? "Shift and " : ""}{props.control.name}</h4>
+      <Picker kind="list" label="Function" options={[{ name: NONE }, ...kinds()]} picked={kind() ? FUNCTIONS[kind()!] : (now()?.does ?? NONE)} onPick={pick} />
+      <Show when={kind() === "stack"}><Picker kind="list" label="Cue stack" options={named(io.stacks().map(nameOf))} picked={stackNow()} onPick={(name) => { const found = io.stacks().find((each) => nameOf(each) === name); if (found) learn(ofStack(found.stack)); }} /></Show>
+      <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.masters())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
+      <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
+      <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
+      <p>It sends {props.control.sends}.</p>
+    </section>
+  );
+}
+
+/** The MIDI controller: the function of the selected control, its mappings and its messages. */
+function ControllerDetails() {
+  const { io, isOpen, setOpen } = useFabric();
+  const control = createMemo(() => io.controls().find(({ name }) => name === io.control()));
+  const hasShift = () => io.controls().some(({ kind }) => kind === "Shift");
+  const Remove = (props: { of: MappingNow }) => <Button glyph="×" label={`Remove the mapping of ${props.of.shift ? "Shift and " : ""}${props.of.control}`} onPress={() => io.learn(props.of.control, undefined, props.of.shift)} />;
+  const press = (name: string, shift: boolean) => { io.setShift(shift); io.chooseControl(name); };
+  const Row = (props: { control: string | undefined; shift?: boolean; children: JSX.Element }) => <tr aria-selected={props.control !== undefined && io.control() === props.control && (props.shift ?? io.shift()) === io.shift()} onPointerDown={(event) => { if (props.control !== undefined && !(event.target as Element).closest("button")) press(props.control, props.shift ?? io.shift()); }}>{props.children}</tr>;
+  return (
+    <>
+      <h3>{io.profile()}</h3>
+      <Show when={!io.isPlugged()}><p><b>Not connected.</b> The mappings stay, and work again when it comes back.</p></Show>
+      <Show when={control() && control()!.kind !== "Shift" ? control() : undefined} fallback={<p>Press a control on the controller, or select it in the drawing. Then select its function here.</p>}>{(at) => <Function control={at()} />}</Show>
+      <Show when={hasShift()}><Picker kind="segments" label="Function with" options={named(["No Shift", "Shift"])} picked={io.shift() ? "Shift" : "No Shift"} onPick={(name) => io.setShift(name === "Shift")} /></Show>
+      <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => setOpen("controller", !isOpen("controller"))} />
+      <Show when={io.isPlugged()}>
+        <Facts rows={[["Page", io.page() ?? ""], ["Received from", `${io.heard.arrived().size} of ${io.controls().length} controls`]]} />
+        <Button label="Start again" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
+      </Show>
+      <Show when={io.mappings().length > 0}>
+        <table class="f-table" aria-label="Your mappings">
+          <thead><tr><th>Your mappings</th><th>Function</th><th style={{ width: "2.25rem" }} /></tr></thead>
+          <tbody><For each={io.mappings()}>{(each) => <Row control={each.control} shift={each.shift}><td>{each.shift ? "Shift and " : ""}{each.control}</td><td>{each.does}</td><td><Remove of={each} /></td></Row>}</For></tbody>
+        </table>
+      </Show>
+      <table class="f-table w-messages" aria-label="Messages">
+        <thead><tr><th>Control</th><th>Message</th><th>Value</th><th>Function</th></tr></thead>
+        <tbody><Index each={io.heard.rows()} fallback={<tr role="presentation"><td colspan="4">No message yet</td></tr>}>{(row) => <Row control={row().control}><td>{row().control ?? "Not in the profile"}</td><td>{row().sends}</td><td>{row().value}</td><td>{row().did}</td></Row>}</Index></tbody>
+      </table>
+    </>
+  );
+}

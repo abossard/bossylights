@@ -228,7 +228,8 @@ export function screenShows(engine: Engine, id: number, data: string) {
   const replied = untrack(screens);
   return until(() => screens() !== replied || replied?.find((screen) => screen.id === id)?.data === data);
 }
-const until = (isSo: () => boolean) =>
+/** Until the engine has it. */
+export const until = (isSo: () => boolean) =>
   new Promise<void>((resolve) => createRoot((dispose) => createEffect(() => {
     if (!isSo()) return;
     dispose();

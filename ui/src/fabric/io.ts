@@ -1,0 +1,112 @@
+// The state of the layout I/O: what is selected there, and the line that waits for its other end. Its widgets and its actions read it.
+import { createComputed, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import type { Engine } from "../engine";
+import type { Color, MappingAction } from "../engine-api";
+import { NOTHING, pressed, type How, type Selection } from "./selection";
+import { createIoNow, type InputId } from "./today-io";
+
+/** What is selected in I/O: 1 kind of thing at a time. `new`: the operator types the address of a new network output. */
+export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: InputId } | { is: "output"; key: string } | { is: "universes"; list: Selection };
+/** After Connect, the line waits for an output or for a universe. */
+export type Wire = "none" | "to an output" | "to a universe";
+
+/** "universe 1", "universes 1, 2". */
+const wordsOf = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${universes.join(", ")}`;
+
+export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void }) {
+  const [listeners, setListeners] = createSignal(0);
+  const now = createIoNow(engine, createMemo(() => listeners() > 0));
+  const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
+  const [wire, setWire] = createSignal<Wire>("none");
+  /** The output or the universe that has the frame while the line waits. */
+  const [aim, setAim] = createSignal<string | number>();
+  const [control, setControl] = createSignal<string>();
+  const [shift, setShift] = createSignal(false);
+
+  const universes = createMemo(() => { const at = chosen(); return at.is === "universes" ? at.list.ids : []; });
+  const output = createMemo(() => { const at = chosen(); return at.is === "output" ? now.outputs().find(({ key }) => key === at.key) : undefined; });
+  const input = createMemo(() => { const at = chosen(); return at.is === "input" ? now.inputs().find(({ id }) => id === at.id) : undefined; });
+  const stop = () => { setWire("none"); setAim(undefined); };
+  const choose = (next: Chosen) => { stop(); setChosen(next); };
+  // An output or an input that goes is no longer selected.
+  createComputed(() => { const at = chosen(); if ((at.is === "output" && !output()) || (at.is === "input" && !input())) choose({ is: "nothing" }); });
+  // The control that he touched last is the selected one.
+  createComputed(() => { const [last] = now.heard.rows(); if (last?.control !== undefined) setControl(last.control); });
+
+  const hear = (answer: Promise<string | undefined>) => answer.then((why) => { if (why !== undefined) desk.say(why); return why; }, (error: unknown) => { desk.failed(error); return undefined; });
+
+  /** The line gets its end at an output or at a universe. */
+  const connect = (to: string | number) => {
+    const waits = untrack(wire);
+    const from = untrack(chosen);
+    if (waits === "to an output" && typeof to === "string" && from.is === "universes") {
+      const list = from.list.ids;
+      choose({ is: "output", key: to });
+      void hear(now.connect(to, list));
+    } else if (waits === "to a universe" && typeof to === "number" && from.is === "output") {
+      stop();
+      void hear(now.connect(from.key, [to]));
+    }
+  };
+  /** Starts the line at what is selected. */
+  const start = () => { setAim(undefined); setWire(chosen().is === "output" ? "to a universe" : "to an output"); };
+
+  return {
+    ...now, chosen, wire, control, shift, universes, output, input, connect, start, stop, setShift,
+    choose,
+    chooseUniverse: (universe: number, how: How, count: number) => {
+      const at = chosen();
+      choose({ is: "universes", list: pressed(at.is === "universes" ? at.list : NOTHING, universe, how, Array.from({ length: count }, (_, each) => each + 1)) });
+    },
+    chooseControl: (name: string) => { choose({ is: "input", id: "controller" }); setControl(name); },
+    /** A thing gets the frame: it is selected, or while the line waits it is the end that Enter takes. */
+    reach: (to: string | number, count: number) => {
+      if (wire() !== "none") return setAim(to);
+      if (typeof to === "string") return choose({ is: "output", key: to });
+      if (!universes().includes(to)) choose({ is: "universes", list: pressed(NOTHING, to, "only", Array.from({ length: count }, (_, each) => each + 1)) });
+    },
+    leave: () => setAim(undefined),
+    /** The action Connect: it starts the line, gives it the end that has the frame, or ends it. */
+    pressConnect: () => {
+      const end = aim();
+      if (wire() === "none") start();
+      else if (end !== undefined) connect(end);
+      else stop();
+    },
+    /** What Escape ends here. It answers whether there was something. */
+    escape: () => {
+      if (wire() !== "none") { stop(); return true; }
+      if (chosen().is === "nothing") return false;
+      choose({ is: "nothing" });
+      return true;
+    },
+    pressDisconnect: () => { const at = output(); void hear(at ? now.disconnect(at.universes, at.key) : now.disconnect(universes())); },
+    take: (universe: number, key: string) => void hear(now.disconnect([universe], key)),
+    add: async (addresses: readonly string[], color?: Color) => {
+      const { key, why } = await now.addNetwork(addresses, color);
+      if (why !== undefined) desk.say(why);
+      if (key !== undefined) choose({ is: "output", key });
+      return why;
+    },
+    change: (key: string, part: { address?: string; color?: Color }) => hear(now.setNetwork(key, part)),
+    remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
+    learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
+    source: (source: "Number" | "Audio" | "VirtualDJ") => void hear(now.setTempoSource(source)),
+    listenTo: (device: string | null) => void hear(now.setAudioInput(device)),
+    /** A widget shows the messages of the controller until it goes. */
+    listen: () => { setListeners((count) => count + 1); onCleanup(() => setListeners((count) => count - 1)); },
+    /** The words for the line of actions. */
+    what: () => {
+      if (wire() === "to a universe") return "Press a universe";
+      if (wire() === "to an output") return "Press an output";
+      const at = chosen();
+      if (at.is === "universes") { const text = wordsOf(at.list.ids); return text[0]!.toUpperCase() + text.slice(1); }
+      if (at.is === "new") return "New network output";
+      return output()?.name ?? input()?.name ?? "Inputs and outputs";
+    },
+    /** The universes that this output would send no more. A DMX USB Pro has 1 universe. */
+    replaced: (key: string) => { const to = now.outputs().find((each) => each.key === key); const [first] = universes(); return to && !to.network && first !== undefined ? to.universes.filter((each) => each !== first) : []; },
+    wordsOf,
+  };
+}
+export type Io = ReturnType<typeof createIo>;
