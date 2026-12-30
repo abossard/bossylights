@@ -278,6 +278,10 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   };
 }
 
+/** The engine waits for the file `path`. macOS asks the operator before an app uses one of these folders. */
+const fileWaitWords = (path: string) =>
+  /^(\/Users\/[^/]+\/(Documents|Desktop|Downloads)|\/Volumes)\//.test(path) ? "Waiting for macOS: allow Bossylights to use this folder" : "Waiting for the disk: it does not answer";
+
 /** What the window knows of the show file, and what it asks the engine for it. Each question answers why the engine refused it. */
 export function createShowFile(engine: Engine) {
   const { picture } = engine;
@@ -291,7 +295,11 @@ export function createShowFile(engine: Engine) {
   return {
     name, trouble,
     /** What the top line says of the file. Empty: the engine is gone, or it did not say it. */
-    saved: createMemo(() => (state() === undefined ? "" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved")),
+    saved: createMemo(() => {
+      const waits = picture()?.file_waits?.[0];
+      if (waits !== undefined) return fileWaitWords(waits);
+      return state() === undefined ? "" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved";
+    }),
     canRetry: createMemo(() => state() === "NotSaved"),
     /** The path of each show that was open before, the newest first. */
     recent: createMemo(() => picture()?.recent_files ?? []),
