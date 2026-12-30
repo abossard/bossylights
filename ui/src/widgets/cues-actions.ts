@@ -49,6 +49,7 @@ export const PLAY_ACTIONS: readonly ActionRow[] = [
   { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onStack(() => undefined, ({ go }) => go()) },
   { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ back }) => back()) },
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ stop }) => stop()) },
+  { line: "show", name: "Edit cue", key: "E", ...onStack(({ cues }) => (cues().length > 0 ? undefined : "The cue stack has no cue"), ({ edit }) => void edit()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
 ];
 export const ORDER_ACTIONS: readonly ActionRow[] = [

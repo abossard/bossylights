@@ -241,11 +241,12 @@ impl Show {
     fn light(&mut self, was: Option<&Self>, patch: &Patch) -> Result<(), Refusal> {
         let mut lights = BTreeMap::new();
         for (id, cue) in self.numbers().flat_map(|stack| self.things.cues(stack)) {
-            if cue.values.is_empty() {
+            if cue.values.rows.is_empty() {
                 continue;
             }
-            let same =
-                was.filter(|was| (was.things.cue(id)).is_some_and(|was| was.values == cue.values));
+            let same = was.filter(|was| {
+                (was.things.cue(id)).is_some_and(|was| was.values.rows == cue.values.rows)
+            });
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => Arc::new(rig::lower(&cue.values, patch).cue(patch)?),

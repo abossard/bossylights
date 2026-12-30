@@ -2073,6 +2073,145 @@ impl Patch {
         given
     }
 
+    /// The changes that hold the values of `cue` in the programmer: those of a group for the group, then those
+    /// of the heads. Its channels are in [`Self::bind_channels`].
+    pub fn held_of(&self, cue: &Cue) -> Result<Vec<PatchEffect>, Refusal> {
+        let mut held = Vec::new();
+        for entry in cue.groups() {
+            let runs = self.runs(Target::Group { group: entry.group })?;
+            self.hold_values(Some(entry.group), &runs, &entry.values, &mut held)?;
+        }
+        for entry in cue.as_slice() {
+            let run = (entry.light.checked_sub(1))
+                .and_then(|first| LightNumber::new(first, self.lights))
+                .and_then(|first| LightRun::new(first, entry.count, self.lights))
+                .ok_or(Refusal::NoSuchLight)?;
+            self.hold_values(None, &[run], &entry.values, &mut held)?;
+        }
+        Ok(held)
+    }
+
+    /// Adds the changes that hold `values` on the lights of `runs`, set on the group `group` when one.
+    fn hold_values(
+        &self,
+        group: Option<Text>,
+        runs: &[LightRun],
+        values: &CueValues,
+        held: &mut Vec<PatchEffect>,
+    ) -> Result<(), Refusal> {
+        let (pan, tilt) = GroupValue::TRAVEL;
+        let of_group = values.light(pan, tilt).ok_or(Refusal::OutsideTravel)?;
+        let colour = self.cue_colour(values)?;
+        if colour.is_some() {
+            // a colour is complete, so no part of a colour below it stays
+            let covered: BTreeSet<u32> = numbers(runs).collect();
+            for effect in held.iter_mut() {
+                if let PatchEffect::Grab {
+                    value: Value::Control(ControlValue { control, .. }),
+                    runs,
+                    ..
+                } = effect
+                    && self.controls.parts().has(*control)
+                {
+                    *runs = self.runs_of(numbers(runs).filter(|light| !covered.contains(light)));
+                }
+            }
+            held.retain(
+                |effect| !matches!(effect, PatchEffect::Grab { runs, .. } if runs.is_empty()),
+            );
+        }
+        let gobos = (1..).zip(values.gobos).filter_map(|(number, slot)| {
+            Some(Value::Gobo(engine_core::Gobo {
+                wheel: engine_core::Wheel::new(number)?,
+                slot: slot?,
+            }))
+        });
+        let all = (of_group.intensity.map(Value::Intensity).into_iter())
+            .chain(colour.map(Value::Colour))
+            .chain(gobos)
+            .collect::<Vec<_>>();
+        let controls = self.cue_controls(values);
+        for value in all.into_iter().chain(controls.values()) {
+            let property = value.property();
+            let palette = (values.colour_palette)
+                .filter(|_| values.from_palette(property, self.controls.parts()));
+            let shows = self.runs_of(numbers(runs).filter(|light| self.shows_at(*light, property)));
+            held.extend(self.held(group, shows, value, palette));
+        }
+        if values.has(Property::Position) {
+            let mut places: Vec<(Position, Vec<u32>)> = Vec::new();
+            for number in numbers(runs).filter(|light| self.shows_at(*light, Property::Position)) {
+                let light =
+                    LightNumber::new(number - 1, self.lights).ok_or(Refusal::NoSuchLight)?;
+                let (pan, tilt) = self.travel(light);
+                let at = match values.position_palette {
+                    Some(palette) => self.palette_position(palette, light)?,
+                    None => values.light(pan, tilt).and_then(|light| light.position),
+                };
+                let Some(at) = at else { continue };
+                match places.iter_mut().find(|(same, _)| *same == at) {
+                    Some((_, lights)) => lights.push(number),
+                    None => places.push((at, vec![number])),
+                }
+            }
+            let palette = values.position_palette;
+            if places.is_empty() {
+                let of_palette = palette.and_then(|at| {
+                    self.position_palettes
+                        .get(usize::from(at).checked_sub(1)?)?
+                        .other
+                });
+                let at = of_group.position.or(of_palette).map(Value::Position);
+                held.extend(at.and_then(|at| self.held(group, Vec::new(), at, palette)));
+            }
+            for (at, lights) in places {
+                let runs = self.runs_of(lights.into_iter());
+                held.extend(self.held(group, runs, Value::Position(at), palette));
+            }
+        }
+        Ok(())
+    }
+
+    /// The change that holds `value` on `runs`, or for the group `group` when no light has the property.
+    fn held(
+        &self,
+        group: Option<Text>,
+        runs: Vec<LightRun>,
+        value: Value,
+        palette: Option<u16>,
+    ) -> Option<PatchEffect> {
+        if runs.is_empty() {
+            return Some(PatchEffect::GroupValue(GroupValue {
+                group: group?,
+                value,
+                palette,
+            }));
+        }
+        Some(PatchEffect::Grab {
+            value,
+            runs,
+            palette,
+            fade: Duration::ZERO,
+            group,
+        })
+    }
+
+    /// Whether the light `light`, counted from 1, has `property`.
+    fn shows_at(&self, light: u32, property: Property) -> bool {
+        (light.checked_sub(1))
+            .and_then(|index| self.fields(LightNumber::new(index, self.lights)?))
+            .is_some_and(|own| own.shows(property))
+    }
+
+    /// `lights`, each counted from 1, as runs.
+    fn runs_of(&self, lights: impl Iterator<Item = u32>) -> Vec<LightRun> {
+        let run = |light: u32| {
+            let first = LightNumber::new(light.checked_sub(1)?, self.lights)?;
+            LightRun::new(first, 1, self.lights)
+        };
+        self.joined(lights.filter_map(run).collect())
+    }
+
     /// What each light of each fixture that `of` takes by its lights shows (A 126), as
     /// [`LightFields::shown`] gives it from `word`, the word on a field before the Grand
     /// Master, the group masters and Blackout, and `intensity`, the intensity of a light that

@@ -4,7 +4,8 @@
 
 use engine::{Begun, Engine};
 use engine_core::{
-    ChannelNumbers, Color, Command, Pixels, StackTiming, Target, Text, Universes, When,
+    ChannelNumbers, Color, Command, Member, Members, Pixels, Rgb, StackTiming, Target, Text,
+    Universes, Value, When,
 };
 use std::time::Duration;
 
@@ -96,4 +97,81 @@ fn record_keeps_the_light_and_go_to_a_cue_starts_it() {
         assert_eq!(reds(), shows, "{case}: Go to cue {cue}");
         assert_eq!(reds(), shows, "{case}: Go to cue {cue} stays");
     }
+}
+
+/// Edit cue gives the programmer the values of a cue, also those of a group with no fixture and the FX, and the cue
+/// has the same values after Record into it. Undo of Edit cue gives the programmer its values of before.
+#[test]
+fn edit_cue_and_record_into_it_change_nothing() {
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let text = |name| Text::new(name).unwrap();
+    let group = |name| Target::Group { group: text(name) };
+    let light = |light| Target::Light { light };
+    let set = |target, value| Command::SetProperty { target, value };
+    let colour = |[red, green, blue]: [u16; 3]| Value::Colour(Rgb { red, green, blue });
+    let red = colour([u16::MAX, 0, 0]);
+    let green = colour([0, u16::MAX, 0]);
+    let pair = [1, 2].map(|light| Member::Light { light });
+    for command in [
+        Command::PatchStrip {
+            name: text("strip"),
+            pixels: Pixels::try_from(3).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        },
+        Command::SetGroup {
+            name: text("Pair"),
+            members: Members::new(&pair),
+        },
+        Command::SetGroup {
+            name: text("Empty"),
+            members: Members::new(&[]),
+        },
+        set(group("Pair"), red),
+        set(light(2), green),
+        set(light(3), Value::Intensity(0x8000)),
+        set(group("Empty"), Value::Intensity(u16::MAX)),
+        Command::Record,
+    ] {
+        sender.send(command).unwrap();
+    }
+    let cue = |sender: &engine::Sender| {
+        let show = sender.show();
+        let (id, cue) = show.things().cues(1).next().unwrap();
+        (show.light_of(id, cue).clone(), cue.values.clone())
+    };
+    let mut at = wakes.wake().unwrap();
+    let mut frame = || {
+        engine.latest();
+        at += Duration::from_millis(20);
+        wakes.wake_at(at).unwrap();
+        let frame = engine.latest();
+        [1, 2, 4, 5, 7].map(|address| frame.sent(1, address))
+    };
+    let (before, shown) = (cue(&sender), frame());
+    assert!(!before.0.groups().is_empty(), "the cue has the groups");
+    let blue = colour([0, 0, u16::MAX]);
+    sender.send(set(light(1), blue)).unwrap();
+    let other = frame();
+    assert_ne!(other, shown);
+    let hand = sender.hand();
+    sender.values_by(hand, Some(1), |sender| {
+        sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
+    });
+    assert_eq!(frame(), shown, "the programmer has the values of the cue");
+    sender.send(Command::Undo).unwrap();
+    assert_eq!(frame(), other, "Undo");
+    sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
+    let into = Command::RecordAndGo {
+        stack: 1,
+        cue: Some(1),
+    };
+    sender.send(into).unwrap();
+    assert_eq!(cue(&sender), before);
+    assert_eq!(frame(), shown, "the light stays");
 }

@@ -38,10 +38,10 @@ pub struct Cue {
     #[serde(default)]
     pub refers: Option<u16>,
     /// Its values in the old form, by light. The fields above have the rest of this form, which is that of a
-    /// new cue here. It is empty when the cue has `values`.
+    /// new cue here. It is empty when `values` has rows.
     #[serde(default)]
     pub light: Arc<Light>,
-    /// Its values, by fixture and by group.
+    /// Its values, by fixture and by group, and its FX.
     #[serde(default, skip_serializing_if = "Values::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Values>", optional))]
     pub values: Values,
@@ -76,16 +76,16 @@ impl Cue {
     /// Whether no value and no field of the light gets lost in [`Self::saved`] or in a play.
     pub(crate) fn fits(&self) -> bool {
         self.light.own() == Light::default().own()
-            && (self.light.is_empty() || self.values.is_empty())
+            && (self.light.is_empty() || self.values.rows.is_empty())
             && (self.refers.is_none() || self.light.is_empty() && self.values.is_empty())
     }
 
-    /// Keeps 1 form of its values: the one that is other than in `was`.
+    /// Keeps 1 form of its values: the one that is other than in `was`. The FX stay with both.
     pub(crate) fn follow(&mut self, was: &Self) {
-        if self.values != was.values && !self.values.is_empty() {
+        if self.values.rows != was.values.rows && !self.values.rows.is_empty() {
             self.light = Arc::default();
         } else if self.light != was.light {
-            self.values = Values::default();
+            self.values.rows.clear();
         }
     }
 }

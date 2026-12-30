@@ -1225,6 +1225,9 @@ pub enum Command {
     /// shows, or of the last cue when the cue stack is off, where the programmer has none. With `cue`,
     /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new.
     RecordAndGo { stack: u16, cue: Option<u16> },
+    /// The programmer gets the values and the FX of the cue `cue` of the cue stack `stack`, counted from 1, in
+    /// place of its own. The cue stays as it is until `RecordAndGo` with this cue.
+    EditCue { stack: u16, cue: u16 },
     /// Add a cue stack with 1 cue, which has no light yet, and put its button on `cell` of `page`,
     /// a free cell. An empty `name` gives it the name that `Record` gives.
     AddStack {
@@ -1899,6 +1902,7 @@ impl Command {
             | Self::SetProperty { .. }
             | Self::ApplyPalette { .. }
             | Self::ApplyPositionPalette { .. }
+            | Self::EditCue { .. }
             | Self::SetChannels { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }

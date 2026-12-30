@@ -215,7 +215,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     });
   }
   const selected: Fabric["selected"] = (kind) => selectionOf(kind).ids.map((id) => ({ kind, id }));
-  const fixturesOf: Fabric["fixturesOf"] = (id) => (id === ALL.id ? all("Fixture").map((fixture) => fixture.id) : (get({ kind: "Group", id })?.fixtures ?? []));
+  const fixturesOf: Fabric["fixturesOf"] = (id) => (id === ALL.id ? all("Fixture").filter(({ form }) => form !== "Hazer").map((fixture) => fixture.id) : (get({ kind: "Group", id })?.fixtures ?? []));
   const rig = () => ({ Fixture: selectionOf("Fixture"), Group: selectionOf("Group") });
   const targets = createMemo(() => targetsOf(rig(), fixturesOf), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const nameOf = (group: Ref<"Group">) => get(group)?.name ?? "";
@@ -303,7 +303,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
 
   const topics = createWatch(engine);
   const { watch } = topics;
-  const values = createValues({ engine, topics, targets, nameOf, say: (text) => say(() => text), failed });
+  const values = createValues({ engine, topics, targets, nameOf, inAll: () => fixturesOf(ALL.id), say: (text) => say(() => text), failed });
   const held = createHeld(engine);
   const isHeld: Fabric["isHeld"] = ({ kind, id }) => (kind === "Fixture" ? held().fixtures.has(id) : held().groups.has(nameOf({ kind: "Group", id })));
   const [naming, setNaming] = createSignal<Ref>();
@@ -496,6 +496,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const row = placed(widget) ? layouts.now() : layouts.list().find(({ layout }) => layout.widgets.some((each) => each.widget === widget));
     if (row) edit.show(row.key);
     setOpen(widget, true);
+    const found = placed(widget);
+    if (found) use(found.key, widget);
   };
 
   const importing = createImporting({ types, fixtures: things.Fixture, change, say: (text) => say(() => text), showDetails: () => goTo("details"), failed });

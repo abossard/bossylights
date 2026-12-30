@@ -557,6 +557,10 @@ enum Change {
         stack: u16,
         cue: Option<u32>,
     },
+    /// [`Command::EditCue`], with the id of the cue.
+    EditCue {
+        cue: u32,
+    },
     /// [`Command::GoToCue`], with the id of the cue.
     GoToCue {
         stack: u16,
@@ -1363,6 +1367,9 @@ impl Base {
                 cue: cue
                     .map(|cue| Ok(self.seen().cue(stack, cue)?.id))
                     .transpose()?,
+            },
+            Command::EditCue { stack, cue } => Change::EditCue {
+                cue: self.seen().cue(stack, cue)?.id,
             },
             Command::GoToCue { stack, cue } => Change::GoToCue {
                 stack,
@@ -2797,6 +2804,7 @@ impl Sender {
             Change::Record => self.record_cue()?,
             Change::RecordCue { stack } => self.record_into(stack)?,
             Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
+            Change::EditCue { cue } => self.edit_cue(cue)?,
             Change::GoToCue { stack, cue } => self.go_to(stack, cue)?,
             Change::RecordSongCue {
                 song,
@@ -4151,7 +4159,17 @@ impl Sender {
         let (cue, released) = self.programmer_cue()?;
         // the cues that Record of the old window makes go on by themselves
         let first = (cue, ::show::Next::Hold);
-        let (show, stack) = (self.show).with_stack(first, &Text::default(), None, &self.patch)?;
+        let (mut show, stack) =
+            (self.show).with_stack(first, &Text::default(), None, &self.patch)?;
+        if self.show.has_programmer_fx() {
+            let made = show.things().cues(stack).next().map(|(id, _)| id);
+            let values = self.show.with_programmer_fx(Vec::new(), &self.patch);
+            let edit = Edit::Set {
+                of: Ref::cue(made.ok_or(Refusal::NoSuchStack)?).into(),
+                to: Fields::one("values", values)?,
+            };
+            show = (show.changed(&[edit], &self.patch)?.0).without_programmer_fx();
+        }
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.
         let play = self.start(
@@ -4175,9 +4193,10 @@ impl Sender {
     /// cue at once.
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
-        let cue = Fields::one("stack", stack)?.and("light", cue)?;
+        let values = self.show.with_programmer_fx(Vec::new(), &self.patch);
+        let cue = (Fields::one("stack", stack)?.and("light", cue)?).and("values", values)?;
         let (show, _) = (self.show).changed(&[commands::new_cue(cue)], &self.patch)?;
-        let begun = self.store(show, &released, Vec::new())?;
+        let begun = self.store(show.without_programmer_fx(), &released, Vec::new())?;
         self.did_record(&released);
         Ok(begun)
     }
@@ -4187,9 +4206,14 @@ impl Sender {
         let (light, released) = self.programmer_cue()?;
         let play = self.runs(stack);
         let edit = if let Some(cue) = cue {
+            let was = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
+            // an FX in the old form is not in the programmer, so it stays in the cue
+            let light = light.with_fx(self.show.light_of(cue, was).fx());
+            let values = self.show.with_programmer_fx(Vec::new(), &self.patch);
+            let to = Fields::one("light", light)?.and("values", values)?;
             Edit::Set {
                 of: Ref::cue(cue).into(),
-                to: Fields::one("light", light)?.and("refers", None::<u16>)?,
+                to: to.and("refers", None::<u16>)?,
             }
         } else {
             let shown = play
@@ -4200,16 +4224,19 @@ impl Sender {
                 Some(at) => cues.nth(at.into()),
                 None => cues.last(),
             };
-            let light = match base {
+            let (light, fx) = match base {
                 Some((id, base)) => {
-                    let base = self.show.light_of(id, base);
-                    self.patch.updated(base, &light)?
+                    let below = self.show.light_of(id, base);
+                    (self.patch.updated(below, &light)?, base.values.fx.clone())
                 }
-                None => light,
+                None => (light, Vec::new()),
             };
-            commands::new_cue(Fields::one("stack", stack)?.and("light", light)?)
+            let values = self.show.with_programmer_fx(fx, &self.patch);
+            let cue = Fields::one("stack", stack)?.and("light", light)?;
+            commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;
+        let show = show.without_programmer_fx();
         let cue = cue.or_else(|| made.first().map(|made| made.id));
         let at = place_of(&show, stack, cue.ok_or(Refusal::NoSuchStack)?)?;
         let begun = if let Some(play) = play {
@@ -4235,6 +4262,26 @@ impl Sender {
         };
         self.did_record(&released);
         Ok(begun)
+    }
+
+    /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
+    fn edit_cue(&mut self, cue: u32) -> Result<Begun, Refusal> {
+        let of = self.show.things().cue(cue).ok_or(Refusal::NotInShow)?;
+        let light = self.show.light_of(cue, of);
+        let mut held = self.patch.held_of(light)?;
+        let bytes = self.patch.bind_channels(light)?;
+        let bytes = grabs::holds_of(bytes.into_iter().map(|(at, value)| (at as usize, value)));
+        held.extend(
+            bytes
+                .into_iter()
+                .map(|raw| PatchEffect::Send(EngineCommand::Raw(raw))),
+        );
+        let show = self.show.with_fx_in_programmer(of.values.fx.clone());
+        let back = self.values_back(&[held, self.held_values()]);
+        self.publish(Vec::new(), Some(&show), None, &[])?;
+        self.show.set(Arc::new(show));
+        self.take_values_back(back)?;
+        Ok(Begun::Queued)
     }
 
     /// [`Command::GoToCue`].
@@ -4598,7 +4645,8 @@ impl Sender {
             RecordOption::FullOutput => shown(&|_| true),
         };
         let groups = self.grabs.group_values();
-        if values.is_empty() && channels.is_empty() && groups.is_empty() {
+        let has_fx = self.show.has_programmer_fx();
+        if values.is_empty() && channels.is_empty() && groups.is_empty() && !has_fx {
             return Err(Refusal::EmptyProgrammer);
         }
         let cue =

@@ -83,8 +83,15 @@ export function createCues(engine: Engine, desk: Fabric) {
     return untrack(made);
   };
 
-  // The values went into a cue or were released, so nothing waits for a cell.
-  createComputed(() => { if (!desk.live().holds) desk.setRecording(undefined); });
+  /** The cue whose values he took into the programmer: Update stores them there. */
+  const [edited, setEdited] = createSignal<{ stack: number; cue: number }>();
+  const editing = createMemo(() => {
+    const now = edited();
+    const place = now ? order().filter((each) => records().get(each)?.stack === now.stack).indexOf(now.cue) : -1;
+    return now && place >= 0 ? { stack: now.stack, cue: place + 1 } : undefined;
+  });
+  // The values went into a cue or were released, so nothing waits for a cell or for Update.
+  createComputed(() => { if (!desk.live().holds) batch(() => { desk.setRecording(undefined); setEdited(undefined); }); });
   /** The name of a new cue stack: the fixtures and the groups with values, and a number when a cue stack has this name. */
   const nameOfValues = () => {
     const name = desk.part(createProgrammerRows).rows().slice(0, 2).map(({ refs }) => desk.named(refs)).join(", ");
@@ -123,7 +130,19 @@ export function createCues(engine: Engine, desk: Fabric) {
     const kinds = (held: HeldLight) => Object.entries(held).map(([key, value]) => (key === "light" ? value : key === "controls" ? Object.keys(value as object) : value !== null));
     return JSON.stringify([now.lights.map(kinds), now.programmer.groups.map(({ group, held }) => [group, kinds(held)]), now.held_channels, now.state.plays.map(({ stack: of, cue }) => [of, cue])]);
   });
-  const [goals, setGoals] = createSignal<readonly { stack: number; cue: number }[]>([]);
+  /** The groups and the fixtures that the cue `id` has values or FX for. */
+  const placesOf = (cue: number): readonly Ref<"Fixture" | "Group">[] => {
+    const record = records().get(cue);
+    if (!record) return [];
+    const { light, values } = record;
+    const own = [...(values?.rows ?? []), ...(values?.fx ?? [])].flatMap(({ on: places }) => places.flatMap((place) => (place.kind === "Fixture" || place.kind === "Group" ? [{ kind: place.kind, id: place.id }] : [])));
+    const groups = (light.groups ?? []).flatMap(({ group }) => desk.all("Group").flatMap((each) => (each.name === group ? [{ kind: "Group" as const, id: each.id }] : [])));
+    const fixtures = (engine.picture()?.patch ?? []).filter(({ fixture, first, lights: count }) =>
+      light.entries.some((entry) => entry.light < first + count && first < entry.light + entry.count) || (light.channels ?? []).some((run) => run.fixture === fixture));
+    return [...own, ...groups, ...fixtures.map(({ fixture }) => ({ kind: "Fixture" as const, id: fixture }))];
+  };
+  const [found, setGoals] = createSignal<readonly { stack: number; cue: number }[]>([]);
+  const goals = createMemo(() => { const cue = editing(); return cue ? [cue] : found(); });
   createEffect(on(goalKey, async (key) => {
     const now = key === "" ? undefined : await sourcesNow();
     if (key !== untrack(goalKey)) return;
@@ -153,10 +172,27 @@ export function createCues(engine: Engine, desk: Fabric) {
     },
     /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
     replace: async ({ number }: Cue) => { const into = stack(); if (into) await replaceIn(into.id, number); },
+    /** The values and the FX of the selected cue go into the programmer, and its groups and fixtures are selected. With no selected cue it is the one that shows, else the first one. */
+    edit: async () => {
+      const of = stack();
+      const cue = picked()[0] ?? cues().find((each) => each.id === active()) ?? cues()[0];
+      if (!of || !cue) return;
+      const refs = placesOf(cue.id);
+      if (refs.length === 0) return desk.say(`Cue ${cue.number} has no values`);
+      if (!say(await engine.command({ EditCue: { stack: of.id, cue: cue.number } }, engine.newStep()))) return;
+      const kind = refs.some((ref) => ref.kind === "Group") ? "Group" : "Fixture";
+      batch(() => {
+        setEdited({ stack: of.id, cue: cue.id });
+        desk.select(kind, [...new Set(refs.flatMap((ref) => (ref.kind === kind ? [ref.id] : [])))]);
+      });
+      desk.goTo("channels");
+    },
     /** Where Update stores the values: the cue stack and the cue, or how many cues. */
     updateGoal: () => { const [first, ...more] = goals(); return more.length > 0 ? `${more.length + 1} cues` : first && `${show.stackOf(first.stack)?.name ?? ""}, cue ${first.cue}`; },
     /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
+      const cue = editing();
+      if (cue) return replaceIn(cue.stack, cue.cue);
       const step = engine.gesture();
       const now = await sourcesNow();
       if (!now) return;

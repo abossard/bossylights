@@ -132,6 +132,27 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await page.keyboard.press("Escape");
   await expect(rig).not.toContainText("Preview");
 
+  // Edit cue: the values of cue 2 go into the Programmer, and Update stores them there. Undo takes them out again.
+  await row(2).locator("td").first().click();
+  await page.keyboard.press("e");
+  await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 50");
+  await expect(card("Mover")).toHaveAttribute("aria-selected", "true");
+  await expect(actionOf(page, "Update")).toContainText("Mover, cue 2");
+  await expectOutput(HALF, "the stage shows the values of cue 2");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await expectOutput(FULL, "Undo: cue 1 shows again");
+  for (const [percent, light] of [[20, FIFTH], [50, HALF]] as const) {
+    await row(2).locator("td").first().click();
+    await actionOf(page, "Edit cue").click();
+    await setIntensity("Mover", percent);
+    await page.keyboard.press("ControlOrMeta+u");
+    await expect(values.getByRole("listitem")).toHaveCount(0);
+    await expect(row(2)).toHaveAttribute("aria-current", "true");
+    await expectOutput(light, `cue 2 has the Mover at ${percent}%`);
+  }
+  await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
+
   // Replace: cue 3 gets the UV wash, keeps its name and its place, and shows at once.
   await setIntensity("UV wash", 100);
   await row(3).locator("td").first().click();

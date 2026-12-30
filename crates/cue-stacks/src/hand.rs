@@ -4,9 +4,10 @@
 use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use engine_core::{LightNumber, Refusal};
 use rig::{Patch, Places};
-use show::{Deed, Edit, Fields, Id, Kind, Named, Ref, Values, Which};
+use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Values, Which};
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
@@ -35,15 +36,42 @@ impl Show {
         Some(ProgrammerFx::of(&RowFx::all(&own.fx, &stored), patch, lit))
     }
 
-    /// This show with no FX in the programmer.
+    /// The FX `below` of a cue with the FX of the programmer on top, as a cue has them.
+    pub fn with_programmer_fx(&self, below: Vec<FxRow>, patch: &Patch) -> Values {
+        let mut own = Values {
+            rows: Vec::new(),
+            fx: below,
+        };
+        let places = Places::of(patch);
+        let stored = |id| Some(self.things().fx(id)?.fx.clone());
+        let new = Values {
+            rows: Vec::new(),
+            fx: (self.things().hand()).map_or_else(Vec::new, |own| own.fx.clone()),
+        };
+        own.put(
+            new,
+            &|of| places.inside(of),
+            patch.controls().parts(),
+            &stored,
+        );
+        own
+    }
+
+    /// This show with the FX `fx` in the programmer, and no other.
     #[must_use]
-    pub fn without_programmer_fx(&self) -> Self {
+    pub fn with_fx_in_programmer(&self, fx: Vec<FxRow>) -> Self {
         let mut own = self.things().hand().cloned().unwrap_or_default();
-        own.fx.clear();
+        own.fx = fx;
         Self {
             things: Arc::new(self.things().with_hand(own)),
             ..self.clone()
         }
+    }
+
+    /// This show with no FX in the programmer.
+    #[must_use]
+    pub fn without_programmer_fx(&self) -> Self {
+        self.with_fx_in_programmer(Vec::new())
     }
 
     /// The edit that `edit` stands for, when it gives values or takes FX out. `held` has the values after the
