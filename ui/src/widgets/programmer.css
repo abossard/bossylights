@@ -58,24 +58,31 @@
 .w-channels-view .k-pick .k-pick-opt[aria-selected="true"] { border-color: var(--paper); }
 .w-channels-view .k-pick .k-pick-opt[aria-disabled="true"] { opacity: 0.45; }
 .w-channels-view .k-pick .k-label { font: 800 1.1875rem / 1 var(--font-display); letter-spacing: 0.02em; }
-.w-sections { --rows: 1; min-width: 0; min-height: 0; container-type: size; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--sp-1) 0.8125rem; scrollbar-color: var(--line) transparent; }
+.w-channels-area { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--pad); }
+.f-pixels { flex: none; display: grid; gap: var(--gap); }
+.f-pixels > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.f-pixels h3 { margin-right: var(--sp-1); color: var(--mute); font: 800 var(--display-sm) / 1.1 var(--font-display); }
+.f-pixels .k-btn { width: auto; height: var(--tool); min-height: 0; padding: 0 var(--pad); }
+.f-pixels output { margin-left: var(--sp-1); color: var(--mute); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
+.f-pixels canvas { width: 100%; height: clamp(2.125rem, calc(var(--dots) * 1.375rem), 10.625rem); color: var(--paper); cursor: crosshair; touch-action: none; }
+.w-sections { --rows: 1; flex: 1; min-width: 0; min-height: 0; container-type: size; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--sp-1) 0.8125rem; scrollbar-color: var(--line) transparent; }
 .w-sections > p { max-width: 46ch; color: var(--mute); line-height: 1.45; }
 .w-sections h3 { margin-bottom: 3px; color: var(--mute); font: 800 var(--display-sm) / 1.1 var(--font-display); }
 .w-sections > section { max-width: 100%; }
 .w-sections > section > div { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px; }
 .w-sections[data-only] > section { flex: 1 1 100%; }
-.w-amount { width: 3.0625rem; }
+/* as wide as the longest word of its name */
+.w-amount { width: min-content; min-width: 3.0625rem; }
 .w-amount .k-fader { width: 100%; min-width: 0; }
 .w-amount button.k-fader-value { width: 100%; }
 .w-amount .k-fader-track { width: 2.5rem; height: clamp(2.4rem, calc(100cqh / var(--rows) - 4.9rem), 14.375rem); }
-/* a long word goes over the space beside the fader */
-.w-amount .k-fader-label { margin: 0 -0.5rem; font-size: 0.625rem; line-height: 1.1; text-align: center; white-space: normal; }
+.w-amount .k-fader-label { font-size: 0.625rem; line-height: 1.1; text-align: center; white-space: normal; }
 .w-amount .k-fader-value[data-long] .k-status-label { font-size: var(--text-sm); }
 .w-wheel { --round: clamp(5rem, min(calc(100cqh / var(--rows) - 2rem), 11cqw), 14.375rem); width: min-content; margin-right: var(--gap); }
 .w-wheel .k-xy[data-kind="colour"] { width: var(--round); height: var(--round); }
 .w-wheel .k-xy-read { width: 100%; font-size: var(--text-xs); }
 .w-sections:not([data-only]) .k-xy-read { display: none; }
-.w-sections[data-only] .w-amount { width: 4.25rem; }
+.w-sections[data-only] .w-amount { min-width: 4.25rem; }
 /* a narrow widget has the tabs above */
 @container widget (width < 34rem) {
   .w-channels-view { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: var(--gap); }
@@ -126,6 +133,11 @@
 .f-choice > .k-fader .k-fader-track { width: 2.5rem; height: clamp(2.4rem, calc(100cqh / var(--rows) - 4.9rem), 14.375rem); }
 .f-choice > .k-fader .k-fader-label { font-size: var(--text-xs); }
 .f-choice > .k-fader .k-fader-value[data-long] .k-status-label { font-size: var(--text-sm); }
+/* colours and gobos: the list is as wide as all its tiles need. With no room for this, it is 1 line high and scrolls */
+.w-sections:not([data-scrolls]) .f-choice.f-choice.f-choice.f-choice[data-seen]:not([data-large]) { --tall: calc(100cqh / var(--rows) - 1.7rem); --wide: calc(round(up, var(--places) / var(--lines), 1) * (var(--tile) + var(--between))); width: auto; min-width: 0; grid-template-columns: var(--wide); }
+.w-sections:not([data-scrolls]) .f-choice.f-choice.f-choice.f-choice[data-seen][data-slides]:not([data-large]) { grid-template-columns: var(--wide) 2.75rem; }
+.w-sections[data-low]:not([data-scrolls]) .f-choice.f-choice.f-choice.f-choice.f-choice[data-seen] { grid-template-columns: var(--wide); }
+.w-sections:not([data-scrolls]) .f-choice[data-seen]:not([data-large]) > [role="group"] { width: auto; min-width: 0; max-height: none; grid-template-columns: repeat(auto-fill, var(--tile)); }
 /* 1 group: all ranges with their names */
 .w-sections .f-choice[data-large] { flex: 1 1 26rem; min-width: 0; --tile: 2.5rem; order: 1; }
 .w-sections .f-choice[data-large][data-few] { flex: 0 1 15rem; order: 0; }
@@ -137,9 +149,11 @@
 .f-choice[data-large] .f-look { width: 2.75rem; height: 2.75rem; }
 .f-choice[data-large] > .k-fader .k-fader-track { height: 5.5rem; }
 .w-sections[data-only] > section > div { gap: var(--sp-3) 3px; }
-/* All, with no room for the full lists: each list of ranges is 1 line high and scrolls, and 2 of them are one above the other */
+/* All, with no room for the full lists: each list of names is 1 line high and scrolls, and 2 of them are one above the other */
 .w-sections[data-low] > section > div { display: grid; grid-auto-flow: column dense; grid-template-rows: repeat(2, auto); justify-content: start; }
 .w-sections[data-low] > section > div > :not(.f-choice) { grid-row: span 2; }
+.w-sections[data-low]:not([data-scrolls]) > section > div > [data-seen] { grid-row: span 2; }
+.w-sections[data-low] .w-amount { min-width: 2.75rem; }
 .w-sections[data-low] .f-choice.f-choice.f-choice { --tall: 3.375rem; width: auto; min-width: max(6.5rem, 13cqw); grid-template-columns: minmax(0, 1fr); }
 .w-sections[data-low] .f-choice > [role="group"] { width: 0; min-width: 100%; }
 .w-sections[data-low] .f-choice > .k-fader { display: none; }

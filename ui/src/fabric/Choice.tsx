@@ -39,6 +39,8 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
   const now = createMemo(() => shown(props.of));
   const picked = createMemo(() => (now().mixed ? undefined : rangeNow(props.of.ranges, now().now)));
   const isSeen = () => props.of.ranges.some(({ what, colours }) => colours || ("Choice" in what && typeof what.Choice.is === "object" && "Gobo" in what.Choice.is));
+  /** The width of all ranges, in tiles. A range with a name and no picture is 2 tiles wide. */
+  const places = () => props.of.ranges.reduce((sum, range) => sum + (Look({ of: range }) ? 1 : 2), 0);
   /** A control with a fader and an Off, for example the colour temperature. */
   const isFader = () => props.of.most !== undefined;
   const slides = () => isFader() || props.of.ranges.some(hasSlider);
@@ -77,7 +79,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
     return isSeen() && "Choice" in what && what.Choice.is === "Open" ? <span class="f-look" data-open="" /> : null;
   };
   return (
-    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={props.of.ranges.length < 4 ? "" : undefined}>
+    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={props.of.ranges.length < 4 ? "" : undefined} style={{ "--places": places() }}>
       <header>
         <button type="button" title={props.large ? props.of.name : `Show all choices of ${props.of.name}`} onClick={() => props.onOpen()}>{props.of.name}</button>
         <Show when={now().held} fallback={<span>{now().mixed ? "mixed" : picked()?.name}</span>}>
