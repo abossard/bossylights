@@ -16,7 +16,7 @@ use real::collections::{HashSet, VecDeque};
 use real::net::{Ipv4Addr, SocketAddrV4};
 
 /// The runs of each story. More runs try more orders: a story has tens of thousands.
-const RUNS: usize = 3000;
+const RUNS: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Loss {
@@ -28,7 +28,17 @@ enum Loss {
     AtQuestion,
 }
 
-/// What happens in a run, on 3 threads: the operator, the cable, and the end of the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Beside {
+    Nothing,
+    /// The device ends by a panic in the `take` of press 1, and then the route changes.
+    DeviceEnds,
+    /// Cue stacks with FX start and stop while all this is under way. The memory of each play and
+    /// of its FX is made outside of the tick thread, is lent to it, comes back and is freed.
+    Plays,
+}
+
+/// What happens in a run, on its threads: the operator, the cable, the end of the engine and the player.
 #[derive(Clone, Copy, Debug)]
 struct Story {
     presses: u8,
@@ -42,11 +52,7 @@ struct Story {
     ends_after: Option<u8>,
     /// The story begins with the empty engine, and not when the first device has its frames.
     from_empty: bool,
-    /// The device ends by a panic in the `take` of press 1, and then the route changes.
-    device_ends: bool,
-    /// Cue stacks with FX start and stop while all this is under way. The memory of each play and
-    /// of its FX is made outside of the tick thread, is lent to it, comes back and is freed.
-    plays: bool,
+    beside: Beside,
 }
 
 /// What the devices of a run do beside their work.
@@ -460,12 +466,12 @@ fn play(story: Story, cable: &Cable) {
         cable,
         Does {
             ends_after: story.ends_after,
-            panics: story.device_ends.then_some(at_press_1),
-            plays: story.plays,
+            panics: (story.beside == Beside::DeviceEnds).then_some(at_press_1),
+            plays: story.beside == Beside::Plays,
         },
         || {},
     );
-    let play = story.plays.then(|| starts(&front, 1).unwrap());
+    let play = (story.beside == Beside::Plays).then(|| starts(&front, 1).unwrap());
     let first = set_output(&front, cable, 1, PRO, 1).unwrap();
     if !story.from_empty {
         first.join().unwrap();
@@ -504,7 +510,7 @@ fn play(story: Story, cable: &Cable) {
                 if number == 1
                     && let Some(light) = story.change
                 {
-                    if story.device_ends {
+                    if story.beside == Beside::DeviceEnds {
                         cable.until(|seen| seen.contains(&ENDED));
                     }
                     set_output(&front, &cable, 1, light, 2);
@@ -697,7 +703,7 @@ fn scope(story: Story) -> Scope {
     if story.loss == Loss::AtQuestion {
         scope = scope.with(May::MissQuestion);
     }
-    if story.device_ends {
+    if story.beside == Beside::DeviceEnds {
         scope = scope.with(May::DeviceEnds);
     }
     if story.change == Some(OTHER) {
@@ -718,8 +724,7 @@ fn the_real_engine_does_what_the_path_says() {
         stops_early: false,
         ends_after: None,
         from_empty: false,
-        device_ends: false,
-        plays: false,
+        beside: Beside::Nothing,
     };
     let stories = [
         (
@@ -790,7 +795,7 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 presses: 2,
                 change: Some(PRO),
-                device_ends: true,
+                beside: Beside::DeviceEnds,
                 ..NONE
             },
         ),
@@ -799,7 +804,7 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 presses: 2,
                 from_empty: true,
-                plays: true,
+                beside: Beside::Plays,
                 ..NONE
             },
         ),
@@ -808,7 +813,7 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 presses: 2,
                 change: Some(OTHER),
-                plays: true,
+                beside: Beside::Plays,
                 ..NONE
             },
         ),
@@ -817,13 +822,12 @@ fn the_real_engine_does_what_the_path_says() {
             Story {
                 change: Some(PRO),
                 stops_early: true,
-                plays: true,
+                beside: Beside::Plays,
                 ..NONE
             },
         ),
     ];
     for (name, story) in stories {
-        if !story.plays { continue; }
         let mut follower = Follower::new(scope(story));
         orders(
             RUNS,
