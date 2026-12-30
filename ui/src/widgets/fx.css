@@ -81,3 +81,7 @@
 .x-name .k-list ~ .k-list .k-list-box { width: 4rem; }
 .x-name .k-input[inputmode] { width: 4rem; }
 :is(.x-amount, .x-level) .k-fader { padding: 0 var(--sp-2); }
+/* The widget FX: the shapes for the selected fixtures. */
+.x-tile > button[aria-disabled="true"] { opacity: 0.5; }
+.x-none { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--mute) 50%, transparent calc(50% + 1px)), var(--room); }
+.x-given { display: grid; gap: var(--sp-1); padding: var(--sp-1) 0; }

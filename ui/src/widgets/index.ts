@@ -48,6 +48,7 @@ import { SongList } from "./SongList";
 import { Timeline } from "./Timeline";
 import { FxDrives } from "./FxDrives";
 import { FxLayers } from "./FxLayers";
+import { FxGive } from "./FxGive";
 import { FxLibrary } from "./FxLibrary";
 import { FxPreview } from "./FxPreview";
 import { FxSettings } from "./FxSettings";
@@ -79,6 +80,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   hand: { name: "Programmer values", view: ProgrammerValues, least: [2, 1], line: "values", what: selectedNames },
   cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], ...SHOW },
   palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], line: "values", what: selectedNames },
+  fx: { name: "FX", view: FxGive, least: [2, 1.5], line: "values", what: selectedNames },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], ...IO },
   connections: { name: "Connections", view: Connections, least: [4, 2], ...IO },
   ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO, goals: ["device name"] },
