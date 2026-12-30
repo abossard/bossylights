@@ -155,12 +155,14 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const of = (key: string) => untrack(outputs).find((output) => output.key === key);
   const setUpOf = (number: number) => { const output = untrack(picture)?.project.outputs[number - 1]; return output && "Kind" in output ? output.Kind : undefined; };
 
-  /** Does the commands of 1 gesture as 1 change for Undo, and answers the first refusal. */
+  /** Does the commands of 1 gesture, one after the other, as 1 change for Undo. It stops at the first refusal and answers it. */
   const send = async (commands: readonly Command[]) => {
     const step = engine.newStep();
-    const whys: (string | undefined)[] = [];
-    for (const command of commands) whys.push(commandError(await engine.command(command, step), "output", { picture: untrack(picture) }));
-    return whys.find((why) => why !== undefined);
+    for (const command of commands) {
+      const why = commandError(await engine.command(command, step), "output", { picture: untrack(picture) });
+      if (why !== undefined) return why;
+    }
+    return undefined;
   };
   /** The output with other universes, and with the rate that it has. */
   const setUp = (number: number, kind: OutputKind, universes: readonly number[]): Command => ({ SetOutput: { output: number, kind, universes: [...universes], rate: untrack(picture)?.state.outputs[number - 1]?.rate ?? null } });
@@ -182,11 +184,11 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     return [rest.length === 0 && !output.network ? { RemoveOutput: { output: output.number } } : setUp(output.number, setUpOf(output.number)!.kind, rest)];
   });
   const disconnect = (universes: readonly number[], key?: string) => send(taken(universes, key));
-  /** The universe goes only to this output, or to none. */
+  /** The universe goes only to this output, or to none. The new output gets it first, so it is never without one, also when the engine refuses the change. */
   const route = (universe: number, key: string | undefined) => {
     const others = untrack(outputs).filter((output) => output.key !== key).flatMap((output) => taken([universe], output.key));
     const command = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
-    return send([...others, ...(command ? [command] : [])]);
+    return send([...(command ? [command] : []), ...others]);
   };
   /** Adds an output for each address, and gives the key of the first one. */
   const addNetwork = async (addresses: readonly string[], color: Color = "Rgbw"): Promise<{ why?: string | undefined; key?: string | undefined }> => {

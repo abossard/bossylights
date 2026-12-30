@@ -85,7 +85,9 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await universe(page, 1).click();
   await details.getByRole("combobox", { name: /^Output / }).click();
   await page.getByRole("option", { name: `LED controller, ${other.address}`, exact: true }).click();
-  await afterEngine(async () => (await setUps(ENGINE)).map(({ universes }) => universes), "only the other device has universe 1").toEqual([[2], [1]]);
+  // The new output gets the universe before the other one loses it.
+  await afterEngine(async () => (await setUps(ENGINE))[1]?.universes, "the other device has universe 1").toEqual([1]);
+  await afterEngine(async () => (await setUps(ENGINE))[0]?.universes, "the first device has it no more").toEqual([2]);
   await clock.advance(NEXT_FRAMES_MS);
   await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
   await outputs(page).getByRole("option", { name: "LED controller", exact: true }).last().click();
