@@ -2314,7 +2314,6 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
     over.insert(prefix.len(), 'a');
     for (request, reason) in [
         (json!("RetrySave"), "ChooseFile"),
-        (save_as(&original), "AlreadyExists"),
         (save_as(Path::new("relative.bossylights")), "InvalidPath"),
         (save_as(&copy.with_extension("txt")), "InvalidPath"),
         (
@@ -2334,20 +2333,20 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
             initial
         );
     }
-    assert_eq!(
-        answer_to(&mut socket, &save_as(&copy)).await,
-        json!("Accepted")
-    );
-    assert_show(&mut socket, &json!("Kept")).await;
-    assert!(
-        std::fs::read_to_string(&copy)
-            .unwrap()
-            .contains("\"first\"")
-    );
-    assert_eq!(
-        answer_to(&mut socket, &save_as(&original)).await,
-        failed("AlreadyExists")
-    );
+    // Save as replaces a file that is there, and it saves the file of the show.
+    std::fs::write(&copy, "another file").unwrap();
+    for _ in ["a file that is there", "the file of the show"] {
+        assert_eq!(
+            answer_to(&mut socket, &save_as(&copy)).await,
+            json!("Accepted")
+        );
+        assert_show(&mut socket, &json!("Kept")).await;
+        assert!(
+            std::fs::read_to_string(&copy)
+                .unwrap()
+                .contains("\"first\"")
+        );
+    }
     std::fs::create_dir(saving(&copy)).unwrap();
     assert_eq!(
         command(&mut socket, par("second", 10)).await,

@@ -3,7 +3,8 @@
 //!
 //! The engine is its own process and outlives the window: a closed window or a
 //! killed or crashed shell leaves it running, and the next shell adopts it. Quit is the request
-//! `Stop`, from the page or from the menu of the app (Cmd+Q). The engine alone decides what a
+//! `Stop`. The menu of the app (Cmd+Q) gives it to the page, which asks as its File > Quit does, and
+//! macOS asks only when the page does not take it. The engine alone decides what a
 //! normal end does, and the app ends after its engine. When macOS ends the app (Quit in the Dock,
 //! a log out, a restart, a shutdown), the app sends `StopAndKeep`: the same end, and Play again
 //! stays. The app cannot tell these apart without `unsafe` code.
@@ -193,16 +194,39 @@ fn quit_menu(app: &tauri::App, address: SocketAddr) -> tauri::Result<()> {
     app.on_menu_event(move |app, event| {
         if event.id() == quit.id() {
             let (app, quit) = (app.clone(), quit.clone());
-            // Not on the main thread: it shows the question, and it stays free for the page.
+            // Not on the main thread: it waits for the page or shows the question, and the main
+            // thread stays free for the page.
             thread::spawn(move || {
-                // A second Cmd+Q asks no second question.
+                // A Cmd+Q while the app asks changes nothing.
                 let _ = quit.set_enabled(false);
-                quit_app(&app, address);
+                if !(may_stop(address) && page_takes_quit(&app)) {
+                    quit_app(&app, address);
+                }
                 let _ = quit.set_enabled(true);
             });
         }
     });
     Ok(())
+}
+
+/// What the page runs for a quit: the event `bossylights-quit` on its window. True: the page took it.
+#[cfg(target_os = "macos")]
+const QUIT_ASKED: &str =
+    "!window.dispatchEvent(new Event(\"bossylights-quit\", { cancelable: true }))";
+
+/// Shows the window and gives the quit to its page, which asks at File > Quit: the first Cmd+Q
+/// there asks, and the second one quits. False: no page took it, for example a dead one.
+#[cfg(target_os = "macos")]
+fn page_takes_quit(app: &tauri::AppHandle) -> bool {
+    let Some(window) = tauri::Manager::get_webview_window(app, "main") else {
+        return false;
+    };
+    raise(app);
+    let (answer, answered) = std::sync::mpsc::channel();
+    let asked = window.eval_with_callback(QUIT_ASKED, move |taken| {
+        let _ = answer.send(taken == "true");
+    });
+    asked.is_ok() && answered.recv_timeout(ANSWER).unwrap_or(false)
 }
 
 /// Asks the operator one time, and stops the engine: [`Keeper::keep`] then ends the app. The

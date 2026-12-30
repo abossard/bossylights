@@ -24,7 +24,9 @@ type Row = NonNullable<Extract<Is, { Hand: unknown }>["Hand"]["fx"]>[number];
 type Taker = Ref<"Fixture" | "Group">;
 
 const HAND = { kind: "Hand", id: 1 } as const;
-const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+/** As text with the keys in 1 order: the engine sends an FX back with its keys in another order. */
+const textOf = (value: unknown) => JSON.stringify(value, (_, part: unknown) => (part && typeof part === "object" && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([one], [other]) => one.localeCompare(other))) : part));
+const isSame = (one: unknown, other: unknown) => textOf(one) === textOf(other);
 
 /** Asks for the films one after the other, and each one 1 time. */
 function createFilms(engine: Engine) {
@@ -176,10 +178,18 @@ export function createFx(engine: Engine, desk: Fabric) {
     // The FX of the show.
     stored: createMemo(() => [...stored()].map(([id, { name, fx: of }]): Stored => ({ id, name, fx: of as Fx }))),
     isStored: () => own() !== undefined, storedName: () => own()?.name, of: () => draft().of,
+    /** The FX has work of the operator that no FX of the show has, so a quit loses it. A pattern with nothing changed is no work. */
+    isUnstored: () => {
+      const now = own();
+      if (now) return !isSame(now.fx, fx());
+      const { draws } = fx().layers[0]!;
+      return draft().name !== nameOf(draws) || !isSame(fx(), newFx(draws));
+    },
     usesOf: (id: number) => [...uses().values()].filter((list) => list.includes(id)).length,
     open: (next: Draft) => batch(() => { put({ ...next, fx: structuredClone(next.fx) }); setPicked(undefined); setAdding(false); }),
     fresh: (pattern: Pattern) => batch(() => { put({ name: nameOf(pattern), of: undefined, fx: newFx(pattern) }); setPicked(undefined); }),
-    store: async () => {
+    /** `opens`: the field with the name then has the keyboard. */
+    store: async (opens = true) => {
       const { name, fx: now } = draft();
       const free = [...stored().values()].some((each) => each.name === name) ? freeName([...stored().values()], name) : name;
       const drop = holdLetters();
@@ -188,7 +198,7 @@ export function createFx(engine: Engine, desk: Fabric) {
       const { id } = reply.Made.made[0]!;
       await until(() => !engine.ready() || stored().has(id));
       put({ name: free, of: id, fx: now });
-      desk.openField("name");
+      if (opens) desk.openField("name");
       drop();
       desk.say(`${free} is stored. It is in the Library now`);
     },

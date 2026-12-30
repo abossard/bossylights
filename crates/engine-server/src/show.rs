@@ -1008,6 +1008,17 @@ impl Disk {
                 return Ok(());
             }
             Destination::Rename(name) => return self.rename(name, now).await,
+            // Save as to the file of the show only saves it.
+            Destination::SaveAs(path)
+                if self
+                    .path
+                    .as_deref()
+                    .is_some_and(|open| same_file(open, &path)) =>
+            {
+                self.write(now).await?;
+                self.start_copy();
+                return Ok(());
+            }
             Destination::SaveAs(path) => (path, None),
             Destination::New(path) => (path, Some(Start::Empty)),
             Destination::Open(path) => (path, Some(Start::File)),
@@ -1047,8 +1058,10 @@ impl Disk {
                 .map(|(base, start)| Switch::prepare(base, &target, api.fixtures.as_deref(), start))
                 .transpose()?;
             let old_format = switch.as_ref().is_some_and(|switch| switch.old_format);
+            // The file selector asked the operator before Save as replaces a file.
+            let replaces = switch.is_none() && target.is_file();
             if switch.is_none() {
-                write_snapshot(&target, &now, true)?;
+                write_snapshot(&target, &now, !replaces)?;
             }
             let result = location.select(&target, &recent, || {
                 if new {
@@ -1060,7 +1073,7 @@ impl Disk {
                 }
             });
             let saved = result.inspect_err(|_| {
-                if new {
+                if new && !replaces {
                     let _ = std::fs::remove_file(&target);
                 }
             })?;

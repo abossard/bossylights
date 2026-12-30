@@ -294,6 +294,7 @@ export function createShowFile(engine: Engine) {
   const ask = async (request: SaveRequest) => { const reply = await engine.save(request); return refusalWords(reply) ?? saveError(reply); };
   return {
     name, trouble,
+    ready: engine.ready,
     /** What the top line says of the file. Empty: the engine is gone, or it did not say it. */
     saved: createMemo(() => {
       const waits = picture()?.file_waits?.[0];

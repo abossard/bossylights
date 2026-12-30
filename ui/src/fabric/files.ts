@@ -15,6 +15,8 @@ export interface Row {
   sub?: string | undefined;
   tip?: string;
   off?: string | undefined;
+  /** With this, the row does its work at the second press: its label then, and what the press stops. */
+  again?: { label: string; says: string } | undefined;
   does: () => Promise<void> | void;
 }
 interface Note {
@@ -35,9 +37,11 @@ const partsOf = (path: string) => path.split(/[\\/]/);
 const fileOf = (path: string) => partsOf(path).at(-1)!;
 const nameOf = (path: string) => fileOf(path).replace(/\.bossylights$/, "");
 
+const whoOf = (plays: readonly string[]) => (plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays));
+
 /** What goes when another show opens. */
 export function goesOf(plays: readonly string[], holds: boolean): string[] {
-  const who = plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays);
+  const who = whoOf(plays);
   return [
     ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "is running. It stops" : "are running. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
     ...(holds ? ["You set values that you did not record. You lose them when another show opens."] : []),
@@ -108,7 +112,11 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
         show: () => (file.canRetry() ? [...first, retry] : first),
         recent: mapArray(file.recent, (path): Row => {
           const isDouble = () => file.recent().some((other) => other !== path && fileOf(other) === fileOf(path));
-          return { name: nameOf(path), tip: path, get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; }, does: () => open(path) };
+          return {
+            name: nameOf(path), tip: path, does: () => open(path),
+            get sub() { return isDouble() ? partsOf(path).at(-2) : undefined; },
+            get again() { const plays = file.plays(); return plays.length > 0 ? { label: `Click again to open ${nameOf(path)}`, says: `${whoOf(plays)} ${plays.length === 1 ? "stops" : "stop"}` } : undefined; },
+          };
         }),
         copies: mapArray(file.copies, (time) => selects(copyTime(time), false, `Save the backup of ${copyTime(time)} as`, make((path) => file.openCopy(time, path)))),
       } satisfies Record<string, Accessor<readonly Row[]>>;
