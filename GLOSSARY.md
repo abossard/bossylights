@@ -35,6 +35,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Along | The list of an FX with a Script for the 4 parts that On the beat changes: Rows or Columns. It shows while On the beat is not Off. | none |
 | Also close the gaps between universes | The button in Fixture details that moves the selected fixtures of more than 1 universe together, with no free channel between them. | none |
 | Amber, Lime, Cyan, Indigo | The fader in Colour for the LEDs of this colour. A new colour sets it to 0%. | none |
+| Amount | The fader beside the choices of a control in the widget Channels. It sets how much of the selected choice the fixture does, for example the speed of a strobe. | none |
 | Analysis | The data that Musicky makes about the sound of a song: its beat grid, its phases, its events and the energy of each bar. The row Analysis of the Timeline shows its phases alone, with no correction. | none |
 | Analysis changed | The mark of a correction of the phases: the analysis says another thing in its time than at the Save of the correction. The block of the phase in the Timeline has a dot, and the facts of the phase say Analysis changed. The correction stays and plays. Accept and then Save take the mark away. | none |
 | Angle | In Edit room, how far a fixture is turned around X, Y or Z, from -180° to 180°. A fixture turns around its own mounting point. A wall or a booth turns around its middle. | none |
@@ -132,7 +133,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | DMX map | The widget that shows each universe with its 512 channels, 64 in a line, and each fixture at its channels. You move a fixture to another address with a drag. | none |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Dock | The 2 lines at the bottom of the new window. They are the same in each layout, with Blackout, the layouts, Undo, the state of the rig, Release and the Grand Master. Its widgets are on a grid of 48 x 2 cells, and Edit layout changes them. | none |
-| Doctor | The button in the line under the bar, and the region at the right edge that it opens. Doctor checks the real rig with you: the desk decides what it can see, and asks you for the light. The button says Ready, or the 1 thing that is open. While PERFORM is on, Doctor only reads. | none |
+| Doctor | The button in the line under the bar, and the region at the right edge that it opens. Doctor checks the real rig with you: the desk decides what it can see, and asks you for the light. The button says Ready, or the 1 thing that is open. While PERFORM is on, Doctor only reads. In the new window, Doctor opens from the state of the rig in the dock: it shows each fault with its reason, and 1 button that shows the place or repairs it. | none |
 | Down | In Edit room, how far the rows of Grid or As group are apart, in m. | none |
 | Drawing | In the Load line of the Timeline: the drawing of the waveform and of the rows Energy and Stems. It reports how many times the desk drew one of them since the window opened, and the times of the last 1000 draws. | none |
 | Drives | In the layout FX of the new window: what the selected FX changes on the lights. A Script drives Colour or Dimmer, and a movement drives pan and tilt. | none |
@@ -142,6 +143,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Empty layout | The button in the list Layouts that makes a new layout with no widgets. | none |
 | Energy | How strong the sound of a bar is, in percent, as the analysis says. The row Energy of the Timeline shows one column for each bar, and the facts of a selected phase show the mean of its bars. | none |
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. Quit Bossylights ends it. | none |
+| Engine details | The widget with the numbers of the part that you selected in the Engine map: what is wrong, its time in the last 2 minutes, its parts, and its load. | none |
+| Engine map | The widget with a picture of the parts of the desk and the ways between them. Each part shows what it does now and its time. A part with a fault is red or orange, and the last press shows the time of each step to the light. | none |
 | Engine view | The view and the layout Engine: if all parts of the engine run as usual, what the show needs, and each finding with its cause and what it reaches. | none |
 | Entry | An event of the analysis: an entry. The row Events of the Timeline shows it at its bar. | none |
 | Estimate | In the Visualizer, a value that the file of the fixture does not give, so the desk takes a usual one: size, beam, travel or, in 3D, flash. | none |
@@ -153,6 +156,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
+| Fan | The fader in Position that turns the selected fixtures away from each other, to the left and to the right of the middle where they look now. | none |
 | File | The menu at the top with the commands for files, key Command O: New, Open, Save as, Retry save, Recent shows, Copies and Import a patch. It says what stops when another show opens. | none |
 | Fill each universe | The choice of Split where a pixel panel uses each channel of a universe before it goes on in the next one. A pixel can then be in 2 universes. | none |
 | Film | The moving picture of a Script in the FX library: what it draws to an example of music. It is not the light of the show. | none |
@@ -261,6 +265,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | Measure | The button of Edit room that gives the distance between 2 points. Press 2 points in the picture: on the floor, a fixture, a wall, a booth or a side. The next press starts again. | none |
 | Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. Below an FX preview it is in µs, and from 1 ms in ms. | none |
+| Messages | The widget and the table with what the MIDI controller sent, the newest first: the control, the message, its value and what it did. | none |
 | Metrics | In the tab Session log, the choice that writes the load of each part to the file: when you select it, each 10 s, and when you select another one. | none |
 | Metrics and traces | In the tab Session log, the choice that writes the load and the way of each press: what it does, its input, its engine frame and its first frame at each output. Each MIDI message is in the file too. | none |
 | Mirror | The list of an FX with a Script that mirrors its picture: Off, Left and right, Top and bottom or Both. | none |
@@ -410,7 +415,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Segment length | In Edit room, how long one segment of an LED strip or a panel is, in mm. It changes Length. | none |
 | Selected channels | The channels that Value, Full, Zero and Release channels change, and that a fader of a selected channel moves. A press on the number of a channel selects it, and the field Channels takes a list, for example 1 to 4, 7. | none |
 | Selection | The widget with the groups and the fixtures as cards. Each card shows the light of the fixture and its intensity. A press selects, and Command or Shift selects more. | none |
-| Session log | In the view Engine, the tab where you select what the engine writes of this session: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The tab shows the file and the Collector. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. When the disk refuses the file, the choice goes to Off and the tab says why. | none |
+| Session log | In the view Engine, the tab where you select what the engine writes of this session: Off, Metrics, or Metrics and traces. A session is one run of the engine, and it starts at Off. The tab shows the file and the Collector. The file has no name of the show, no path and no audio. The desk keeps the files of the last 10 sessions. When the disk refuses the file, the choice goes to Off and the tab says why. In the new window, it is a widget: each press with its time to the light, and each fault when it starts and ends. | none |
 | Settings | The button of an FX with a Script that shows the settings of the script itself. Each script has its own ones. A new script starts with the values of the script. | Properties |
 | Shape | The list of an FX with the path of its movement: Circle, Eight, Line, Line 2, Diamond, Square, Square choppy, Square true or Leaf. Square true jumps from corner to corner, and Square choppy also stops at the middle of each side. One colour gives a colour and no movement. Script draws a picture with one of the scripts. | Algorithm |
 | Shift angle | The button of Edit room, key R, that turns the selected fixtures. Press X, Y or Z, type degrees and press Enter: 15 turns by 15°, and =15 turns to 15°. A drag on a selected fixture turns them too. | none |
@@ -418,12 +423,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
 | Show of a song | The cues, the take and the cue stacks of the phases of a song, which play at the Playhead of the song. A question of Doctor that names what plays has the title of the song, for example "The show of Friday plays now." | none |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
+| Show the fault | The action of the layout Engine, key F. It shows the place of the first fault in the list of Doctor. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |
 | Size | The fader of an FX: the level of its light or of its picture, or how far a movement FX goes, 100% at the top. With the Layer Mask, Add or Subtract, it is how much the picture changes the layers below. The fader of the cue stack and the fades act on it too. On the DMX map: S, M or L, for 512, 64 or 32 channels in a line. | none |
 | Snake | The wire of a pixel panel where each second row goes back. | none |
 | Snap | The button of the tool line of the Timeline, key S. The first selected action goes to its nearest beat, and the other selected actions go the same way. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
+| Solved | In the Session log, the word before a fault that ended. | none |
 | Song | One audio file that the desk knows, or a recording. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song link | The cue stack that plays for the whole song when a deck plays this song. You set it in the list Song link on the line of a deck in Decks. The list has each cue stack, and No cue stack takes the link away. Two cue stacks with the same name show their number too. The view Phases shows the link as This song, Whole song. | none |
 | Song list | The view with all songs of the desk. Add songs with Add folder, and a song with no file with New recording. The show file keeps the list. | none |
@@ -464,6 +471,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | This phase only | In the view Phases, This song is for one phase, for example Drop 2 only, and not for each phase with the label. Shift+O sets it, and O goes back to each phase. | none |
 | This song | The column of the view Phases with what the open song has in place of or over the show file: cue stacks and hits for the Whole song, for each phase with a label, or for one phase. | none |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
+| Time to the light | In the Session log, the time from a press until the last output sent a frame with it, with the time of the DMX cable. | none |
 | Time unit | The setting of a cue stack: Seconds or Beats. It gives the unit of the Fade in and the Hold of its cues. With Beats, the cue stack follows the tempo. Seconds is the first value. | none |
 | Timeline | The view that shows the open song on one time scale: the rows Whole song, Time and Bar, Waveform, Phases and Cues, and one Playhead. A press on a phase or a cue selects it and shows its time. Cues that sound at one time are on separate lines. A drag of a border corrects the phases, and so does the tool line under the facts: the 5 labels with the keys 1 to 5, Accept, Back to analysis and Delete phase. A label goes to the selected phase, and with no selected phase it starts a new one at the bar nearest to the Playhead. While a cue is selected, the tool line has Pin, Copy to the next phase and Delete cue. Escape ends the selection. A press on the time moves the Playhead. Control and the wheel zoom at the pointer, and two fingers scroll. Detail shows 5 more rows with what each source says. Save writes the corrections, and Discard goes back to the last Save. In the view Engine, Timeline is the tab with one row for each part with a finding over the last 30 s or 2 min: a press on a row shows the desk at that time, and Live shows the time of now again. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |

@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Entry } from "../fabric/Entry";
 import { Press } from "../fabric/Press";
 import { useFabric } from "../fabric/store";
@@ -36,6 +36,20 @@ export function Selection() {
     if (found.length === 0) say(`No fixture has the number ${text}`);
     return true;
   };
+
+  let cards: HTMLDivElement | undefined;
+  /** In a low widget the fixtures go on in the line of the groups when they do not fit into a line of their own. */
+  const fit = () => {
+    if (!cards) return;
+    delete cards.dataset.joined;
+    if (cards.scrollHeight > cards.parentElement!.clientHeight) cards.dataset.joined = "";
+  };
+  onMount(() => {
+    const resized = new ResizeObserver(fit);
+    resized.observe(cards!.parentElement!);
+    onCleanup(() => resized.disconnect());
+    createEffect(() => { for (const { name } of [...all("Group"), ...all("Fixture")]) void name; queueMicrotask(fit); });
+  });
 
   const reading = () => {
     const [groupCount, fixtureCount] = [selected("Group").length, ids().length];
@@ -88,7 +102,7 @@ export function Selection() {
         </span>
       </Show>
     }>
-      <div class="w-selection">
+      <div class="w-selection" ref={(element) => { cards = element; }}>
         <h4>Groups</h4>
         <div class="w-pick-cards">
           <div role="listbox" aria-label="Groups" aria-multiselectable="true" ref={(element) => { groupList = element; }}>

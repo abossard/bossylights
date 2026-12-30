@@ -506,7 +506,7 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   expect(await lit()).toEqual(REST);
 
   await fixture("Mover").click();
-  await expect(channels.getByRole("tab")).toHaveText(["All", "Intensity", "Colour", "Beam"]);
+  await expect(channels.getByRole("tab")).toHaveText(["All", "Intensity", "Colour", "Position", "Beam", "Other"]);
   expect(await lit()).toEqual(REST);
   await toFull();
   await expect.poll(lit).toEqual({ ...REST, ...MOVER_FULL });
@@ -581,5 +581,104 @@ test("the widget Channels: the intensity and the colour of the selected fixtures
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await expectWhole(page, ["Rig", "Channels", "Selection", "Actions"]);
+    await expect(fixture("LED Matrix line 4"), "the last card is in view").toBeInViewport({ ratio: 1 });
   }
+});
+
+/** The values of these channels. A channel that is not in the output is 0. */
+const bytesOf = (lit: Lit, ...channels: string[]) => channels.map((channel) => lit[channel] ?? 0);
+
+test("the widget Channels: position, gobos, prism, strobe and colour wheel of the Mover, each part of a colour with several fixtures, a colour on dark fixtures, and Remove group asks when a cue uses the group", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  const { channels, selection } = await openProgrammer(page, ENGINE);
+  const fixture = (name: string) => cardIn(selection, "Fixtures", name);
+  const bytes = (...on: string[]) => async () => bytesOf(await stage.lit(), ...on);
+  const fader = (name: string) => channels.getByRole("slider", { name, exact: true });
+  /** Types a number on a fader. */
+  const type = async (name: string, number: string) => { await fader(name).focus(); await page.keyboard.type(number); await page.keyboard.press("Enter"); };
+  const range = (control: string, name: string) => channels.getByRole("group", { name: control, exact: true }).getByRole("button", { name, exact: true });
+
+  // Red alone on 3 dark fixtures: each one gets its intensity too.
+  await fixture("Mover").click();
+  await fixture("Ball").click({ modifiers: ["Meta"] });
+  await fixture("Strobe").click({ modifiers: ["Meta"] });
+  await type("Red", "100");
+  await expect.poll(bytes("1/6", "1/16", "1/17", "1/36", "1/81", "1/82")).toEqual([255, 255, 0, 255, 255, 0]);
+  await expect(fixture("Strobe")).toContainText("100%");
+
+  // Other greens, then 1 red for all: each fixture keeps its green.
+  await fixture("Mover").click();
+  await type("Green", "50");
+  await expect.poll(bytes("1/16", "1/17", "1/82")).toEqual([255, 128, 0]);
+  await fixture("Strobe").click({ modifiers: ["Meta"] });
+  await expect(fader("Green")).toHaveAttribute("aria-valuetext", "mixed");
+  await expect(fader("Red")).toHaveAttribute("aria-valuenow", "100");
+  await type("Red", "50");
+  await expect.poll(bytes("1/16", "1/17", "1/81", "1/82")).toEqual([128, 128, 128, 0]);
+  // An intensity that he set stays, also with a new colour.
+  await fixture("Strobe").click();
+  await type("Intensity", "0");
+  await type("Blue", "100");
+  await expect.poll(bytes("1/81", "1/83")).toEqual([0, 0]);
+
+  // The middle of the pad, then the 2 numbers in degrees.
+  await fixture("Mover").click();
+  const pad = channels.getByRole("application", { name: /^Pan and tilt/ });
+  const middle = await middleOf(pad);
+  await page.mouse.click(middle.x, middle.y);
+  await expect.poll(bytes("1/1", "1/3")).toEqual([128, 128]);
+  await expect(fader("Pan")).toHaveAttribute("aria-valuetext", "270°");
+  await type("Pan", "135");
+  await type("Tilt", "190");
+  await expect.poll(bytes("1/1", "1/3", "1/4")).toEqual([64, 255, 255]);
+
+  // Ranges by their picture, colour and name.
+  await range("Gobo wheel", "Gobo 4").click();
+  await expect.poll(bytes("1/10")).toEqual([42]);
+  await expect(range("Gobo wheel", "Gobo 4")).toHaveAttribute("aria-pressed", "true");
+  await range("Prism", "Prism").click();
+  await expect.poll(bytes("1/13")).toEqual([69]);
+  await range("Color wheel", "Red").click();
+  await expect.poll(bytes("1/8")).toEqual([18]);
+  await range("Strobe", "Strobe").click();
+  await expect.poll(bytes("1/7", "1/15")).toEqual([130, 130]);
+  await range("Strobe", "Off").click();
+  await expect.poll(bytes("1/7", "1/15")).toEqual([4, 4]);
+  await channels.getByRole("button", { name: "Release Gobo wheel" }).click();
+  await expect.poll(bytes("1/10")).toEqual([0]);
+  await channels.getByRole("tab", { name: "Beam" }).click();
+  await range("Static gobo", "Gobo 1").click();
+  await expect(range("Static gobo", "Gobo 1")).toHaveAttribute("aria-pressed", "true");
+  await channels.getByRole("tab", { name: "All" }).click();
+
+  // 2 fixtures that look at other places: a drag turns both by the same way. The Mover pans 540 degrees and the Ball too.
+  await type("Pan", "270");
+  await fixture("Ball").click();
+  await type("Pan", "135");
+  await fixture("Mover").click({ modifiers: ["Meta"] });
+  await expect(fader("Pan")).toHaveAttribute("aria-valuetext", "mixed");
+  await expect.poll(bytes("1/1", "1/31")).toEqual([128, 64]);
+  const { width } = (await pad.boundingBox())!;
+  const from = await middleOf(pad);
+  await drag(page, from, { x: Math.round(from.x + width / 4), y: from.y });
+  await expect.poll(async () => { const [mover, ball] = await bytes("1/1", "1/31")(); return [Math.abs(mover! - 192) <= 3, Math.abs(ball! - 128) <= 3, Math.abs(mover! - ball! - 64) <= 1]; }).toEqual([true, true, true]);
+
+  // A cue uses the group: Remove group asks 1 time.
+  await fixture("Mover").click();
+  await page.keyboard.press("g");
+  await selection.getByRole("button", { name: "New group", exact: true }).click();
+  await expect(selection.getByRole("textbox", { name: "Name of the group" })).toBeFocused();
+  await page.keyboard.type("Front");
+  await page.keyboard.press("Enter");
+  await expect(cardIn(selection, "Groups", "Front")).toHaveAttribute("aria-selected", "true");
+  await type("Intensity", "100");
+  expect(await send(ENGINE, { SetGroup: { name: "Front", members: [] } })).toBe("Accepted");
+  await expect(cardIn(selection, "Groups", "Front")).toContainText("no fixtures yet");
+  expect(await send(ENGINE, { SetProperty: { target: { Group: { group: "Front" } }, value: { Intensity: FULL } } })).toBe("Accepted");
+  expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
+  await actionOf(page, "Remove group").click();
+  await expect(widgetOf(page, "Actions").getByRole("status")).toHaveText("1 cue uses this group. Press Remove group again");
+  expect(await groupsOf(ENGINE)).toEqual([["Front", 0]]);
+  await actionOf(page, "Remove group").click();
+  await expect.poll(() => groupsOf(ENGINE)).toEqual([]);
 });

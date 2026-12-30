@@ -8,7 +8,7 @@ import type { Edit, Holdable, Ref, Things } from "./things";
 export type Goal = "search" | "name" | "address";
 
 /** What joins a widget with its actions. */
-export type Line = "song" | "patch" | "io" | "stage" | "show" | "values" | "fx";
+export type Line = "song" | "patch" | "io" | "stage" | "show" | "values" | "cues" | "fx" | "engine";
 
 /** A row of the table of widgets. */
 export interface WidgetRow {
@@ -58,9 +58,9 @@ export type ActionRow = {
   // What it does: it changes the show, it goes to a field, it adds new things or changes the type of the selected ones, or the operator holds the things or copies of them until he presses a place. It is off while nothing of `on` is selected.
   | { on: "Fixture"; least?: number; does: Change | { goal: Goal } | "hold" | "copy"; hint?: string }
   | { on: "Type"; does: "add" | "hold" | "change type" }
-  // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then.
+  // An action on what a widget has selected in its own list. `off` says why it does nothing now. `isOn`: it waits for the next press, and `hint` says what he does then. `asks`: the window asks this, and the second press does it.
   // `called`: its name, when it changes with the selection. `sub`: what it works on, after the key. `keyOnly`: it has no button on the line, because a widget has one. `wide`: its width, where 1 is the width of the others.
-  | { on: "own"; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; wide?: number; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string }
+  | { on: "own"; called?: (desk: Fabric) => string; sub?: (desk: Fabric) => string | undefined; keyOnly?: true; wide?: number; does: (desk: Fabric) => void; off: (desk: Fabric) => string | undefined; asks?: (desk: Fabric) => string | undefined; isOn?: (desk: Fabric) => boolean; hint?: string }
 );
 /** A field on the line of actions, between the actions. */
 export interface FieldRow {

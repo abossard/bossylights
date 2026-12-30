@@ -2,13 +2,16 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, on, untrack, type Accessor } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine } from "../engine";
+import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import type { Control, Of, Ref, What } from "./things";
-import { give as send, takesAmount, type Giving } from "./today";
+import type { Control, Of, PercentColour, Ref, What } from "./things";
+import { createOrders, type Aim } from "./today-values";
 import { createUses } from "./uses";
-import type { Watch } from "./watch";
+import type { Topics } from "./watch";
 
 const keyOf = (of: Of) => JSON.stringify(of);
+type Part = keyof PercentColour;
+export type Axis = keyof Aim;
 
 /** What a control shows: the value of the hand until the engine has it, else the value of the light. */
 export interface Shown {
@@ -16,11 +19,29 @@ export interface Shown {
   mixed: boolean;
   held: boolean;
 }
+/** A number that he can set with a fader, or type in the value field. */
+export interface Dial {
+  key: string;
+  name: string;
+  most: number;
+  set: (at: number) => void;
+}
+/** How a control shows: a fader, the colour wheel, the pad, or ranges that he selects. */
+export type Look = "amount" | "channel" | "colour" | "position" | "ranges";
+const FULL = 255;
+const isWhole = (values: readonly [number, number] | undefined) => values?.[0] === 0 && values[1] === FULL;
+export const lookOf = ({ of, ranges }: Control): Look => {
+  if (of === "Colour") return "colour";
+  if (of === "Position") return "position";
+  if (typeof of === "object" && "Raw" in of && (ranges.length === 0 || (ranges.length === 1 && isWhole(ranges[0]!.values)))) return "channel";
+  return ranges.length > 0 ? "ranges" : "amount";
+};
 
-export function createValues(desk: { engine: Engine; watch: Watch; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; say: (text: string) => void; failed: (error: unknown) => void }) {
+export function createValues(desk: { engine: Engine; topics: Topics; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; say: (text: string) => void; failed: (error: unknown) => void }) {
   const { engine, targets } = desk;
+  const orders = createOrders(engine, desk.topics.once, desk.nameOf);
   const { count, use } = createUses();
-  const answer = desk.watch(() => (count() > 0 && targets().length > 0 ? { choices: targets() } : undefined));
+  const answer = desk.topics.watch(() => (count() > 0 && targets().length > 0 ? { choices: targets() } : undefined));
   // 1 store for the window: a control that changes draws only its own fader. The key is the text of `of`, because `of` can be an object.
   const [store, setStore] = createStore<{ controls: (Control & { key: string })[] }>({ controls: [] });
   createComputed(() => {
@@ -28,25 +49,25 @@ export function createValues(desk: { engine: Engine; watch: Watch; targets: Acce
     setStore("controls", reconcile(targets().length > 0 && now && "Choices" in now ? now.Choices.controls.map((control) => ({ ...control, key: keyOf(control.of) })) : [], { key: "key" }));
   });
 
-  /** The value that the hand gave last, until the engine has it. */
-  const [hand, setHand] = createSignal<Target<{ key: string; what: What } | undefined>>({ sent: 0 });
+  /** The value that the hand gave last, until the engine has it: a value of a control, or the number of a dial. */
+  const [hand, setHand] = createSignal<Target<{ key: string; what: What | number } | undefined>>({ sent: 0 });
   const frame = () => engine.picture()?.state.frame;
   const inHand = createMemo(() => shownValue(targetStep(hand(), { picture: frame() }), undefined));
-  /** The control that he used last: the value field sets it. */
-  const [last, setLast] = createSignal<string>();
+  /** What he used last: the value field sets it. */
+  const [last, setLast] = createSignal<Dial>();
   createEffect(on(targets, () => batch(() => {
     setLast(undefined);
     setHand(({ sent }) => ({ sent }));
   }), { defer: true }));
 
   /** What waits while 1 change is on its way. Only the newest value of a control waits, so a slow engine gets no queue from a drag. */
-  const waiting: (Giving & { key: string; sent: number })[] = [];
+  const waiting: { to: ReturnType<typeof targets>; key: string; sent: number; commands: () => Promise<Command[]> }[] = [];
   let isSending = false;
   const run = async () => {
     isSending = true;
     try {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
-        const why = await send(engine, next, desk.nameOf);
+        const why = await orders.send(await next.commands());
         const { sent: reply } = next;
         setHand((before) => targetStep(before, { reply, accepted: why === undefined, frame: untrack(frame) }));
         if (why !== undefined) desk.say(why);
@@ -55,32 +76,73 @@ export function createValues(desk: { engine: Engine; watch: Watch; targets: Acce
       isSending = false;
     }
   };
-  const change = (control: Control, what?: What) => {
-    const [to, key] = [untrack(targets), keyOf(control.of)];
+  const change = (key: string, what: What | number | undefined, commands: (to: ReturnType<typeof targets>) => Promise<Command[]>) => {
+    const to = untrack(targets);
     if (to.length === 0) return;
-    const { sent } = setHand((before) => targetStep(before, { send: what && { key, what } }));
+    const { sent } = setHand((before) => targetStep(before, { send: what === undefined ? undefined : { key, what } }));
     const older = waiting.at(-1);
     if (older?.key === key && older.to === to) waiting.pop();
-    waiting.push({ to, control: { of: control.of, most: control.most }, what, key, sent });
+    waiting.push({ to, key, sent, commands: () => commands(to) });
     if (!isSending) run().catch(desk.failed);
   };
+
+  /** A colour also gives a dark fixture its intensity, so that it shows. */
+  const lit = async (to: ReturnType<typeof targets>, isBlack: boolean) => {
+    const intensity = untrack(() => store.controls.find(({ of }) => of === "Intensity"));
+    return intensity && !isBlack ? orders.light(to, intensity) : [];
+  };
+  const shown = (control: Control): Shown => {
+    const mine = inHand();
+    return mine?.key === keyOf(control.of) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : control;
+  };
+  /** Sets the control for the selected fixtures and groups. */
+  const give = (control: Control, what: What) => change(keyOf(control.of), what, async (to) => ("Colour" in what ? [...(await lit(to, Object.values(what.Colour).every((part) => part === 0))), ...(await orders.set(to, control, what))] : orders.set(to, control, what)));
+
+  /** The number of the hand on a dial, until the engine has it. */
+  const numberIn = (key: string) => { const mine = inHand(); return mine?.key === key && typeof mine.what === "number" ? mine.what : undefined; };
+  /** Where the fixtures look, from the start of a drag to its end: a drag moves each one by the same way. */
+  let start: { shown: Aim; aims: Promise<ReadonlyMap<number, Aim>> } | undefined;
+  const limited = (part: number) => Math.max(0, Math.min(1, part));
 
   return {
     /** The controls that the selected fixtures and groups have, in the order of the engine. While no widget calls it, the window does not ask for them. */
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
-    /** What a control shows now. */
-    shown: (control: Control): Shown => {
-      const mine = inHand();
-      return mine?.key === keyOf(control.of) ? { now: mine.what, mixed: false, held: true } : control;
-    },
-    /** Sets the control for the selected fixtures and groups. */
-    give: (control: Control, what: What) => { setLast(keyOf(control.of)); change(control, what); },
+    shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
-    takeOut: (control: Control) => change(control),
-    takesAmount,
-    /** The control that he used last. */
-    setLast: (control: Control) => void setLast(keyOf(control.of)),
-    isLast: (control: Control) => keyOf(control.of) === last(),
+    takeOut: (control: Control) => change(keyOf(control.of), undefined, (to) => orders.release(to, control)),
+    /** The dial of an amount. */
+    dialOf: (control: Control): Dial => ({ key: keyOf(control.of), name: control.name, most: control.most ?? 100, set: (at) => give(control, { Amount: { of: control.of, at } }) }),
+    /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
+    part: (colour: Control, part: Part) => {
+      const { now, mixed } = shown(colour);
+      return numberIn(`${part}`) ?? (mixed ? orders.heldPart(targets(), part, colour.has) : now && "Colour" in now ? Math.round(now.Colour[part]) : orders.heldPart(targets(), part, colour.has));
+    },
+    setPart: (part: Part, at: number) => change(part, at, async (to) => [...(await lit(to, at === 0)), ...(await orders.part(to, part, at))]),
+    /** Pan or tilt in degrees. */
+    axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
+    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, new Map([...(await orders.aims(to))].map(([fixture, aim]) => [fixture, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }])))),
+    /** The mouse goes down on the pad. */
+    startTurn: (position: Control) => {
+      const { now } = untrack(() => shown(position));
+      start = { shown: now && "Position" in now ? { ...now.Position.Angles } : { pan: 0, tilt: 0 }, aims: orders.aims(untrack(targets)) };
+    },
+    /** Turns each fixture by the same part of its travel, from where it looked at the start of the drag. */
+    turn: (position: Control, by: Aim) => {
+      if (!start) return;
+      const { shown: first, aims: from } = start;
+      const travel = untrack(() => position.travel ?? { pan: 0, tilt: 0 });
+      change(keyOf(position.of), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, new Map([...(await from)].map(([fixture, { pan, tilt }]) => [fixture, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }]))));
+    },
+    /** How far the fixtures look apart from side to side, in percent of their travel. */
+    fan: () => { const pans = orders.heldPans(targets()); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
+    /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show. */
+    setFan: (wide: number) => change("fan", wide, async (to) => {
+      const aims = [...(await orders.aims(to))];
+      const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
+      const half = Math.min(wide / 200, middle, 1 - middle);
+      return orders.aim(to, new Map(aims.map(([fixture, { tilt }], at) => [fixture, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }])));
+    }),
+    last, setLast,
   };
 }
 export type Values = ReturnType<typeof createValues>;

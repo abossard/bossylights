@@ -2,14 +2,14 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine, SaveRequest, Topics } from "../engine";
 import { createStore } from "solid-js/store";
-import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Play, Property, Reply, Target as Taker, Value } from "../engine-api";
+import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Play, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
+import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { addressOf } from "./channels";
 import { changed } from "./panel";
 import { ALL, baseOf } from "./things";
-import type { Act, Answer, Control, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Of, Ref, Things, TypeName, What } from "./things";
+import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
 /** The cue stack that Go works on. An action Go on the line works on the selected cue stack and comes before it. A play with chase timing has no rows. */
 const stackOf = (state: Picture["state"] | undefined) =>
@@ -42,11 +42,11 @@ const idsOf = (refs: readonly Ref[]) => refs.map(({ id }) => id);
 /** The fixture of a member of a group. A member can be 1 head of a fixture. */
 const fixtureOf = (member: Member, patch: readonly Patched[]) =>
   "Fixture" in member ? member.Fixture.fixture : patch.find(({ first, lights }) => member.Light.light >= first && member.Light.light < first + lights)?.fixture;
-const fixturesOf = ({ members }: Pick<Grouped, "members">, patch: readonly Patched[]) => [...new Set(members.flatMap((member) => fixtureOf(member, patch) ?? []))];
-const memberOf = (fixture: number): Member => ({ Fixture: { fixture } });
+export const fixturesOf = ({ members }: Pick<Grouped, "members">, patch: readonly Patched[]) => [...new Set(members.flatMap((member) => fixtureOf(member, patch) ?? []))];
+export const memberOf = (fixture: number): Member => ({ Fixture: { fixture } });
 
 /** What a command needs of the show of now. Today the name of a group is its identity in the engine: `nameOf` gives it. */
-interface Now {
+export interface Now {
   picture: Picture;
   nameOf: (group: Ref<"Group">) => string;
 }
@@ -214,14 +214,8 @@ const screenAnswer = (reply: Reply | undefined): Answer => ({ why: commandError(
 /** Stores a screen, or makes a new one when `id` is null. `quiet`: it is no step of Undo. */
 export const putScreen = async (engine: Engine, { id, name, data }: { id: number | null; name: string; data: string }, quiet = false) => screenAnswer(await engine.putScreen({ screen: id, name, data, quiet }));
 export const removeScreen = async (engine: Engine, id: number) => screenAnswer(await engine.removeScreen(id));
-/** Takes back the last change. When it was one of a screen, the answer comes with the picture that has the screen from before. */
-export async function undoScreen(engine: Engine): Promise<Answer> {
-  const screens = () => engine.picture()?.screens;
-  const before = untrack(screens);
-  const answer = screenAnswer(await engine.command("Undo"));
-  if (answer.made) await until(() => screens() !== before);
-  return answer;
-}
+/** After the reply for a removed screen: waits for the picture without it. */
+export const screenGoes = (engine: Engine, id: number) => until(() => !engine.ready() || !engine.picture()?.screens.some((screen) => screen.id === id));
 /** After the reply for a screen: waits for the picture that has this text. Another client can have changed it at once, so other screens after the reply also end the wait. */
 export function screenShows(engine: Engine, id: number, data: string) {
   const screens = () => engine.picture()?.screens;
@@ -235,13 +229,6 @@ export const until = (isSo: () => boolean) =>
     dispose();
     resolve();
   })));
-
-const rigOf = (picture: Picture | undefined, ready: boolean): Live["rig"] => {
-  if (!ready || !picture) return { lamp: "danger", says: "Not connected" };
-  const faults = outputFaults(picture);
-  if (faults !== "") return { lamp: "danger", says: faults };
-  return picture.project.outputs.some((output) => output !== null) ? { lamp: "ok", says: "OK" } : { lamp: "warn", says: "No output" };
-};
 
 /** What the operator sees and does now. */
 export function createLive(engine: Engine): { live: Live; act: (act: Act, level?: number) => Promise<string | undefined> } {
@@ -261,7 +248,6 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const tempoFrom = createMemo(() => { const from = clock()?.selected; return from === "Number" ? undefined : from; });
   const undo = createMemo(() => picture()?.undo === true);
   const universes = createMemo(() => picture()?.universes.length ?? 0);
-  const rig = createMemo(() => rigOf(picture(), engine.ready()), undefined, { equals: (was, now) => was.says === now.says });
   const live: Live = {
     get blackout() { return blackout(); },
     get master() { return master(); },
@@ -273,7 +259,6 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     get tempoFrom() { return tempoFrom(); },
     get undo() { return undo(); },
     get universes() { return universes(); },
-    get rig() { return rig(); },
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
@@ -367,49 +352,4 @@ export function wireTopic(topic: Topic, groups: readonly Grouped[], nameOf: Now[
   if (!("choices" in topic)) return topic;
   const choices = topic.choices.map(({ kind, id }) => ({ kind, id: kind === "Group" && id !== ALL.id ? groups.findIndex(({ name }) => name === nameOf({ kind, id })) + 1 || -1 : id }));
   return choices.some(({ id }) => id < 0) ? undefined : { choices };
-}
-
-/** Where a value goes. */
-const takerOf = ({ kind, id }: Ref<"Fixture" | "Group">, { picture: { patch }, nameOf }: Now): Taker => {
-  if (kind === "Fixture") return { Fixture: { fixture: id } };
-  return id === ALL.id ? { Members: { members: patch.map(({ fixture }) => memberOf(fixture)) } } : { Group: { group: nameOf({ kind, id }) } };
-};
-/** Whether the desk can set an amount for this control today. */
-export const takesAmount = ({ of, ranges, travel }: Control) => ranges.length === 0 && !travel && (of === "Intensity" || (typeof of === "object" && "Control" in of));
-/** A part of `most` as the engine takes it today: from 0 to 65535. */
-const wide = (at: number, most = 100) => Math.round((at * 65535) / most);
-function valueOf(what: What, most: number | undefined): Value {
-  if ("Colour" in what) { const { red, green, blue } = what.Colour; return { Colour: { red: wide(red), green: wide(green), blue: wide(blue) } }; }
-  const { of, at } = what.Amount;
-  return typeof of === "object" && "Control" in of ? { Control: { control: of.Control, setting: { Amount: wide(at, most) } } } : { Intensity: wide(at, most) };
-}
-/** 1 change of the values of the programmer: a value for these fixtures and groups, or with no value they release the control. */
-export interface Giving {
-  to: readonly Ref<"Fixture" | "Group">[];
-  control: Pick<Control, "of" | "most">;
-  what?: What | undefined;
-}
-/** Sends it. A fixture that does not have the control refuses it. The answer says why only when each one refused it. */
-export async function give(engine: Engine, { to, control: { of, most }, what }: Giving, nameOf: Now["nameOf"]): Promise<string | undefined> {
-  const picture = untrack(engine.picture);
-  if (!picture) return undefined;
-  const now = { picture, nameOf };
-  const replies = await Promise.all(to.map((ref) => {
-    const target = takerOf(ref, now);
-    return engine.command(what ? { SetProperty: { target, value: valueOf(what, most) } } : { ReleaseProperty: { target, property: of as Exclude<Of, { Raw: number }> satisfies Property } });
-  }));
-  const whys = replies.map((reply) => commandError(reply));
-  return whys.includes(undefined) ? undefined : whys[0];
-}
-
-/** What the programmer has a value for: the ids of the fixtures, and the names of the groups with a value of their own. */
-export function createHeld(engine: Engine): Accessor<{ fixtures: ReadonlySet<number>; groups: ReadonlySet<string> }> {
-  return createMemo(() => {
-    const picture = engine.picture();
-    const lights = (picture?.lights ?? []).map(({ light }) => light);
-    return {
-      fixtures: new Set((picture?.patch ?? []).filter(({ first, lights: count }) => lights.some((light) => light >= first && light < first + count)).map(({ fixture }) => fixture)),
-      groups: new Set((picture?.programmer.groups ?? []).map(({ group }) => group)),
-    };
-  });
 }

@@ -32,7 +32,7 @@ export function Actions() {
     const now = picked();
     const name = now && nameOfPicked(now);
     const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
-      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does ? "Press again" : undefined;
+      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Press again" : undefined;
     return more ? `${key} · ${more}` : key;
   };
   /** What the operator does next while an action waits. */
@@ -44,7 +44,7 @@ export function Actions() {
     const { row } = props;
     return (
       <div class="f-action" data-last={row.last ? "" : undefined} style={{ "--wide": row.on === "own" ? row.wide : undefined }}>
-        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : "plain"} filled={row.does === "add" ? subject() === "Type" : asked() !== undefined && asked() === row.does} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? row.isOn?.(inside) : undefined} off={offOf(row)} onPress={() => run(row)} />
+        <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : "plain"} filled={row.does === "add" ? subject() === "Type" : asked() !== undefined && (asked() === row.does || asked() === row)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? row.isOn?.(inside) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );
   };

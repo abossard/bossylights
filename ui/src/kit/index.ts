@@ -49,3 +49,4 @@ export { Status, type StatusFill, type StatusKind, type StatusProps } from "./St
 export { XY, type XYKind } from "./XY.tsx";
 export { keepInStrip, keepPlace, keepRoomy } from "./strip.ts";
 export { COLOURS, colourAt, spotOf, type PercentColour, offWith, ownLook, saidOnce, type Colour, type Off, type OwnColour, type Pressable, type Signal, type Standing } from "./common.ts";
+export { Gobo } from "./Gobo.tsx";

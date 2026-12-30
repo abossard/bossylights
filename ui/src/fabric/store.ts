@@ -20,7 +20,8 @@ import { isSame } from "./library";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Subject, Tables } from "./tables";
 import { ALL, freeName, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
-import { change as send, createHeld, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
+import { change as send, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
+import { createHeld, cuesOf } from "./today-values";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
 import { createWatch, type Watch } from "./watch";
@@ -42,6 +43,8 @@ export interface Fabric {
   fixturesOf: (group: number) => readonly number[];
   /** The programmer has a value for this fixture, or a value of its own for this group. */
   isHeld: (ref: Ref<"Fixture" | "Group">) => boolean;
+  /** How many cues have values or an FX for this group. */
+  cuesOf: (group: Ref<"Group">) => number;
   /** The controls of the selected fixtures, and each change of their values. */
   values: Values;
   /** The groups as places for fixtures: `storing` is true while the selected fixtures wait for a press on a group. */
@@ -111,10 +114,14 @@ export interface Fabric {
   importing: Importing;
   /** The inputs, the outputs and the MIDI controller. */
   io: Io;
+  /** The names of the widgets that the layout shows, without the collapsed ones. */
+  inView: () => readonly string[];
   /** Whether the layout shows this widget, and it is not collapsed. */
   isOpen: (widget: string) => boolean;
   /** Opens a collapsed widget of the layout, or collapses it. A widget that the layout does not have stays away. */
   setOpen: (widget: string, open: boolean) => void;
+  /** Shows a layout that has this widget, and opens the widget there. It stays in the layout of now when this one has it. */
+  goTo: (widget: string) => void;
 }
 
 /** The fixtures of the rig with their bodies, and what each one shows. Until the engine told the light of now, no fixture has light. */
@@ -232,8 +239,8 @@ export function createFabric(engine: Engine, tables: Tables) {
     return { ...answer, made: [...made, ...put.map(({ id }) => ({ kind: "Group" as const, id }))] };
   };
   /** The change that waits for a second press, and the one that the press before asked for. */
-  const [asked, setAsked] = createSignal<Change>();
-  let answered: Change | undefined;
+  const [asked, setAsked] = createSignal<Change | ActionRow>();
+  let answered: Change | ActionRow | undefined;
   const apply = guarded((what: Change) => {
     const refs = selected("Fixture");
     const question = answered === what ? undefined : what.asks?.(refs, { all, get });
@@ -263,8 +270,9 @@ export function createFabric(engine: Engine, tables: Tables) {
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
   const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, failed });
 
-  const watch = createWatch(engine, nameOf);
-  const values = createValues({ engine, watch, targets, nameOf, say: (text) => say(() => text), failed });
+  const topics = createWatch(engine, nameOf);
+  const { watch } = topics;
+  const values = createValues({ engine, topics, targets, nameOf, say: (text) => say(() => text), failed });
   const held = createHeld(engine);
   const isHeld: Fabric["isHeld"] = ({ kind, id }) => (kind === "Fixture" ? held().fixtures.has(id) : held().groups.has(nameOf({ kind: "Group", id })));
   const [naming, setNaming] = createSignal<Ref>();
@@ -407,7 +415,12 @@ export function createFabric(engine: Engine, tables: Tables) {
   };
   const run = guarded((row: ActionRow) => {
     if (offOf(row) !== undefined) return say(() => offOf(row) && `${row.name}: ${offOf(row)}`);
-    if (row.on === "own") return row.does(names);
+    if (row.on === "own") {
+      const question = answered === row ? undefined : row.asks?.(names);
+      if (question === undefined) return row.does(names);
+      setAsked(() => row);
+      return say(() => question);
+    }
     if (row.does === "add") return add();
     if (row.does === "change type") return changeType();
     if (typeof row.does === "object") return "goal" in row.does ? void keys.toGoal(row.does.goal) : apply(row.does);
@@ -434,6 +447,11 @@ export function createFabric(engine: Engine, tables: Tables) {
     const found = placed(widget);
     if (found && isOpen(widget) !== open) edit[open ? "expand" : "collapse"](found.key);
   };
+  const goTo: Fabric["goTo"] = (widget) => {
+    const row = placed(widget) ? layouts.now() : layouts.list().find(({ layout }) => layout.widgets.some((each) => each.widget === widget));
+    if (row) edit.show(row.key);
+    setOpen(widget, true);
+  };
 
   const importing = createImporting({ types, change, say: (text) => say(() => text), failed });
 
@@ -443,7 +461,7 @@ export function createFabric(engine: Engine, tables: Tables) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, isOpen, setOpen };
+  const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   return { ...names, ...keys, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }
 

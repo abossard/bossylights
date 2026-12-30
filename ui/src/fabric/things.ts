@@ -19,8 +19,21 @@ export const ALL: Ref<"Group"> = { kind: "Group", id: 0 };
 
 /** What a control of the selected fixtures changes. */
 export type Of = "Intensity" | "Colour" | "Position" | { Gobo: number } | { Control: number } | { Raw: number };
-/** A value for fixtures or groups. The parts of a colour are in percent. */
-export type What = { Amount: { of: Of; at: number } } | { Colour: { red: number; green: number; blue: number } };
+/** What a range of a control does, as the engine says it. */
+export type Is = "Open" | { Gobo: { picture: string | null; slot: number } } | { Prism: { faces: number } } | { Flash: { kind: string; random?: boolean } } | { Named: string };
+export interface PercentColour { red: number; green: number; blue: number }
+export interface Angles { pan: number; tilt: number }
+/** A value for fixtures or groups. The parts of a colour and each amount are in percent, but the most of a control can be another number. Angles are in degrees from the start of the travel. */
+export type What = { Amount: { of: Of; at: number } } | { Colour: PercentColour } | { Position: { Angles: Angles } } | { Choice: { of: Of; is: Is; amount?: number } } | { Raw: { channel: number; value: number } };
+/** Values that he selects by a name, a colour or a picture. `amount`: a slider sets how much. `values`: the first and the last byte of a channel with no control of its own. */
+export interface Range {
+  what: What;
+  name: string;
+  picture?: string;
+  colours?: readonly (readonly [number, number, number])[];
+  values?: readonly [number, number];
+  amount?: boolean;
+}
 /** A control that the selected fixtures have, as the engine says it. `has` of the `from` selected fixtures have it. `now` is null when the light has no value of this control. `held`: the programmer has a value for it. */
 export interface Control {
   of: Of;
@@ -28,11 +41,11 @@ export interface Control {
   group: string;
   unit?: string;
   most?: number;
-  ranges: readonly { name: string }[];
-  travel?: { pan: number; tilt: number };
+  ranges: readonly Range[];
+  travel?: Angles;
   has: number;
   from: number;
-  now: What | { Choice: unknown } | { Raw: unknown } | { Angles: unknown } | null;
+  now: What | null;
   mixed: boolean;
   held: boolean;
 }
@@ -48,11 +61,11 @@ export type Holdable = keyof typeof WORD_OF;
 /** A name without its number: "Mover" for "Mover 2". */
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
-/** The first name for a new group that no group has. */
-export function freeName(groups: readonly { name: string }[]) {
-  let number = groups.length + 1;
-  while (groups.some(({ name }) => name === `Group ${number}`)) number++;
-  return `Group ${number}`;
+/** The first name for a new group, or for another new thing with a `word`, that no thing of the list has. */
+export function freeName(list: readonly { name: string }[], word = "Group") {
+  let number = list.length + 1;
+  while (list.some(({ name }) => name === `${word} ${number}`)) number++;
+  return `${word} ${number}`;
 }
 
 /** What names a fixture type. */
@@ -137,8 +150,6 @@ export interface Live {
   readonly undo: boolean;
   /** How many universes the desk has. */
   readonly universes: number;
-  /** The state of the rig: its lamp and its words. */
-  readonly rig: { lamp: "ok" | "warn" | "danger"; says: string };
   /** Why an act does nothing now. */
   readonly off: (act: Act) => string | undefined;
 }

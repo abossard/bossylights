@@ -1,0 +1,86 @@
+import { createMemo, For, Show, type JSX } from "solid-js";
+import { Disc, Fader, Gobo } from "../kit/index";
+import { useFabric } from "./store";
+import type { Control, Range, What } from "./things";
+
+/** The number of values from which on a range of a channel gets a slider, for example the speeds of a rotation. A name or a slot has fewer values. */
+const LONG = 64;
+/** Where a new amount starts, in percent. */
+const HALF = 50;
+/** A long name in a small button. The title has the full name. */
+const short = (name: string) => { const numbered = name.length > 14 ? name.match(/(\S+ \d+)$/)?.[1] : undefined; return numbered ? numbered[0]!.toUpperCase() + numbered.slice(1) : name.replace(/counter-?clockwise/i, "↺").replace(/clockwise/i, "↻"); };
+const css = (colours: Range["colours"]) => (colours ?? []).map((rgb) => `rgb(${rgb.join(" ")})`);
+
+const hasSlider = ({ values, colours, amount }: Range) => amount === true || (values !== undefined && !colours && values[1] - values[0] >= LONG);
+/** Whether the light has this range now. */
+function isNow({ what, values }: Range, now: Control["now"]) {
+  if (!now) return false;
+  if ("Raw" in what) return "Raw" in now && values !== undefined && now.Raw.value >= values[0] && now.Raw.value <= values[1];
+  return "Choice" in what && "Choice" in now && JSON.stringify(what.Choice.is) === JSON.stringify(now.Choice.is);
+}
+/** How much of the range the light has, in percent. */
+function amountIn({ values }: Range, now: Control["now"]) {
+  if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / Math.max(1, values[1] - values[0]));
+  return now && "Choice" in now ? Math.round(now.Choice.amount ?? 0) : 0;
+}
+/** The value of a range at an amount in percent. A range with no slider goes to the engine as it came. */
+function valueAt({ what, values, amount }: Range, percent: number): What {
+  if ("Choice" in what && amount) return { Choice: { ...what.Choice, amount: percent } };
+  if ("Raw" in what && values) return { Raw: { ...what.Raw, value: Math.round(values[0] + ((values[1] - values[0]) * percent) / 100) } };
+  return what;
+}
+
+/** A control with ranges: he selects one by its picture, its colour or its name, and 1 slider sets the amount of a range that has one. `large`: all ranges with their names. A press on the name of the control calls `onOpen`. */
+export function Choice(props: { of: Control; large: boolean; onOpen: () => void }): JSX.Element {
+  const { shown, give, takeOut, setLast, dialOf } = useFabric().values;
+  const now = createMemo(() => shown(props.of));
+  const picked = createMemo(() => (now().mixed ? undefined : props.of.ranges.find((range) => isNow(range, now().now))));
+  const isSeen = () => props.of.ranges.some(({ what, colours }) => colours || ("Choice" in what && typeof what.Choice.is === "object" && "Gobo" in what.Choice.is));
+  /** A control with a fader and an Off, for example the colour temperature. */
+  const isFader = () => props.of.most !== undefined;
+  const slides = () => isFader() || props.of.ranges.some(hasSlider);
+  const slider = createMemo(() => {
+    if (now().mixed) return { at: 0, says: "mixed", set: isFader() ? dialOf(props.of).set : undefined };
+    const value = now().now;
+    if (isFader()) return { at: value && "Amount" in value ? value.Amount.at : 0, says: undefined, set: dialOf(props.of).set };
+    const range = picked();
+    return range && hasSlider(range) ? { at: amountIn(range, value), says: undefined, set: (at: number) => give(props.of, valueAt(range, at)) } : { at: 0, says: "–", set: undefined };
+  });
+  const pick = (range: Range) => {
+    setLast(undefined);
+    give(props.of, hasSlider(range) ? valueAt(range, picked() === range ? slider().at : HALF) : range.what);
+  };
+  const Look = (look: { of: Range }) => {
+    const { what, colours, picture, name } = look.of;
+    const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined;
+    if (colours) return <span class="f-look"><Disc colours={css(colours)} /></span>;
+    if (is && "Gobo" in is) return <span class="f-look"><Gobo picture={picture} name={name} /></span>;
+    return isSeen() && "Choice" in what && what.Choice.is === "Open" ? <span class="f-look" data-open="" /> : null;
+  };
+  return (
+    <div class="f-choice" data-large={props.large ? "" : undefined} data-seen={isSeen() ? "" : undefined} data-slides={slides() ? "" : undefined} data-few={props.of.ranges.length < 4 ? "" : undefined}>
+      <header>
+        <button type="button" title={props.large ? props.of.name : `Show all choices of ${props.of.name}`} onClick={() => props.onOpen()}>{props.of.name}</button>
+        <Show when={now().held} fallback={<span>{now().mixed ? "mixed" : picked()?.name}</span>}>
+          <button type="button" data-held="" title="Release" aria-label={`Release ${props.of.name}`} onClick={() => takeOut(props.of)}>{now().mixed ? "mixed" : picked()?.name}</button>
+        </Show>
+      </header>
+      <div role="group" aria-label={props.of.name}>
+        <For each={props.of.ranges} fallback={<p>These fixtures have no choice in common</p>}>
+          {(range) => {
+            const look = Look({ of: range });
+            return (
+              <button type="button" title={range.name} aria-label={range.name} aria-pressed={picked() === range} data-bare={look ? undefined : ""} data-held={picked() === range && now().held ? "" : undefined} onClick={() => pick(range)}>
+                {look}
+                <span>{props.large ? range.name : short(range.name)}</span>
+              </button>
+            );
+          }}
+        </For>
+      </div>
+      <Show when={slides()}>
+        <Fader label="Amount" most={props.of.most ?? 100} value={slider().at} says={slider().says} held={now().held && slider().set !== undefined} {...(slider().set ? {} : { off: { by: "" } })} onChange={(at) => slider().set?.(at)} />
+      </Show>
+    </div>
+  );
+}

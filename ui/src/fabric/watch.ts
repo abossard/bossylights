@@ -1,5 +1,5 @@
 // What the engine tells the window with no question for each change: the light of a cue, and what the selected fixtures can do. The engine keeps 1 list of topics for each window, so only this file sends it.
-import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
+import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import type { Engine, TopicAnswer } from "../engine";
 import { wireTopic, type Topic } from "./today";
 import type { Ref } from "./things";
@@ -30,7 +30,7 @@ export function createWatch(engine: Engine, nameOf: (group: Ref<"Group">) => str
     if (now && (now.length > 0 || (before?.[0]?.length ?? 0) > 0)) void engine.watch(now);
   }));
 
-  return (topic: Accessor<Topic | undefined>): Accessor<TopicAnswer | undefined> => {
+  const watch = (topic: Accessor<Topic | undefined>): Accessor<TopicAnswer | undefined> => {
     const key = createMemo(() => { const now = topic(); return now && JSON.stringify(now); });
     createEffect(() => {
       const now = key();
@@ -44,5 +44,16 @@ export function createWatch(engine: Engine, nameOf: (group: Ref<"Group">) => str
       return now === undefined ? undefined : (answers().get(topics().get(now)?.id ?? 0) ?? was);
     });
   };
+  /** Asks 1 time. Undefined: the engine is gone. */
+  const once = (topic: Topic) => new Promise<TopicAnswer | undefined>((resolve) => createRoot((dispose) => {
+    const answer = watch(() => topic);
+    createEffect(() => {
+      if (!answer() && engine.ready()) return;
+      resolve(answer());
+      dispose();
+    });
+  }));
+  return { watch, once };
 }
-export type Watch = ReturnType<typeof createWatch>;
+export type Topics = ReturnType<typeof createWatch>;
+export type Watch = Topics["watch"];
