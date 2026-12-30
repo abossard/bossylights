@@ -714,7 +714,27 @@ test.describe(() => {
     await fullAt(6);
     await expectOutput({ ...others, "1/125": 255 }, "the bar at full with another type");
 
-    // 7. 2 copies of the dimmer pack in universe 2. They are in its group, and 1 Undo takes both away.
+    // 7. A copy of 2 fixtures at once. The dimmer pack has a Maximum intensity of 50% (255 × 50 / 100 = 127.5, so 128) and is excluded from Blackout, and its copy has the same. The copy of the bar is excluded from nothing. It starts at the first free channel after the first copy, and its dimmer is its fifth channel.
+    for (const option of [{ MaximumIntensity: 50 }, { ExcludeBlackout: true }]) expect(await send(ENGINE, { SetOption: { fixtures: [5], option } })).toBe("Accepted");
+    await press("Dimmers 1");
+    await press("Front bar", ["Meta"]);
+    await actionOf(page, "Copy").click();
+    await page.keyboard.type("2/101");
+    await key("Enter");
+    await expect(rows).toHaveCount(8);
+    await afterEngine(async () => (await query(ENGINE)).patch.slice(6).map(({ fixture, universe, address, channels }) => `${fixture}: ${universe}/${address}, ${channels}`), "the copies of 2 fixtures").toEqual(["7: 2/101, 6", "8: 2/107, 5"]);
+    for (const fixture of [7, 8]) await fullAt(fixture);
+    const halves = Object.fromEntries([...Object.keys(fullFrom(1, 101, 106)), ...Object.keys(fullFrom(2, 101, 106))].map((channel) => [channel, 128]));
+    await expectOutput({ ...others, ...halves, "1/125": 255, "2/111": 255 }, "the copies of 2 fixtures at full");
+    const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+    await blackout.click();
+    // Blackout also closes the shutter of a moving head: 0 is the first value of its range "Closed".
+    await expectOutput(halves, "the copies of 2 fixtures in Blackout");
+    await blackout.click();
+    for (let step = 0; step < 3; step++) await pressUndo();
+    await expectOutput({ ...others, "1/125": 255 }, "1 Undo of the copies, and 2 of the options");
+
+    // 2 copies of the dimmer pack in universe 2. They are in its group, and 1 Undo takes both away.
     const movers = { "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" };
     const copies = { "Dimmers 1": "1/101, 6", "Dimmers 2": "2/1, 6", "Dimmers 3": "2/7, 6" };
     const copy = async () => {
