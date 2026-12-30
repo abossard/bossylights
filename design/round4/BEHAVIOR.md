@@ -1,10 +1,10 @@
-# Round 4 of the mockup: what changed in how the desk works
+# How the desk works, as in the mockup
 
-For the builders of the real desk. Source: `theorylab/src/round4`, last commits dd6e3349 and d7d95682. Rules: `model.js` (no state) and `store.js` (state). Pictures and the scripts that use the mockup with the mouse: `harness/out/o37/build4/mockup2/` (`idea.mjs`, `io.mjs`, `patch.mjs`, `rest.mjs`, `last.mjs`; the picture names start with the width of the window). Section 3 has what is new after the second 3 operators. Where an old text or an old picture is different, this text wins. The structure stays: work at the left, library or details beside it, 1 action line, the large bar.
+How each part of the mockup works, for the builders of the real desk. Source: `theorylab/src/round4`.
 
 Take the behavior from here, not the JavaScript. The engine owns the rules of the show.
 
-## 1. No fixed order
+## No fixed order
 
 **The group is a target of light, also with no fixture.** This 1 rule makes Show, Programmer and Patch independent.
 
@@ -16,7 +16,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - A fixture takes only what it can do (`takes`): a colour goes to RGB, RGBW, CMY or the nearest slot of the wheel. A wheel whose colours the library does not know stays open and gives white light, never black. A white fixture stays dark in Red and is on in White. A haze machine takes no intensity. A fixture with colours and no dimmer channel has a dimmer that dims its colours.
 - "20 to 80" on a group stays a spread. It spreads again when fixtures come or go. An FX on a group also runs over its fixtures of now.
 - A group takes each value, but Channels shows only what its fixtures have. A group with no fixture shows all common channels.
-- The picture shows a group with no fixture in a dashed frame with "no fixture yet", as the kind and the quantity that it stands for (section 3). All shows so when the show has no fixture and no other group.
+- The picture shows a group with no fixture in a dashed frame with "no fixture yet", as the kind and the quantity that it stands for. All shows so when the show has no fixture and no other group.
 
 **How fixtures come into a group**
 - Patch, before Add: "Group for the new fixtures". Patch, after Add: Details has a button for each group.
@@ -41,7 +41,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - Nothing warns until 1 universe has an output. The status Rig says "No output in use" with a grey lamp. After that, a universe with fixtures and no output warns.
 - Each universe has the choice of its output, in the map, in the list and in I/O.
 
-## 2. The faults of the 3 operators
+## Light, buttons and keys
 
 - **Light:** a colour always takes the dimmer, so each button gives its light alone. A new cue starts as the cue before it. When a cue gives no light, Record says it.
 - **Undo:** see the part "Undo and keys" at the end. It wins over the older text.
@@ -57,7 +57,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Patch:** 1 address field "3/100", also for many fixtures. A drag goes to the nearest free place. Each move marks the new address until he accepts it. A new panel starts on an empty universe, and its default is full pixels. A new size keeps the picture in the cues. The library search finds makers first, and "6ch" finds types by channels.
 - **Outputs:** an output that is full says what a new line replaces. A wrong network address is refused.
 
-## 3. New after the second 3 operators (idea at home, new devices, patch plan)
+## Safety, names, empty groups, patch and devices
 
 **Safety on the stage**
 - **Blackout wins over all:** Highlight, Find, and each test of an output. While it is on, a test sends 0 on its channels.
@@ -109,29 +109,9 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 **Room:** a line between 2 views stops where another view would get smaller than its least size. No view goes over the action line.
 
-## 4. Not in the mockup
+## Later rules
 
-- Text, pictures and video on a panel.
-- sACN: `PRODUCT.md` says that it is not in the plan. Two operators asked for it. Art-Net is in the plan with no place in the order, so the mockup shows the choice, and the real desk needs the output first.
-- The 2 devices "found in the network" are made up. The real desk must search and ask.
-- An unknown control. The real desk must show it as a new row when its message arrives, and let him give it a job.
-- Import of a drawing (MVR).
-- Single pixels of a group with no fixture. The 40 x 10 stand-in takes FX and colours as 1 group.
-- Selecting fixtures by typing their numbers.
-- A free choice of the button that a controller fader moves: it moves the first Fader button of its column.
-- 109 library types with a wheel have no usable name or value for its colours in the fixture files. They stay white in a colour. The repair is in the fixture files.
-
-## 5. Words that GLOSSARY.md needs first
-
-All (the group), New group, Fill the page, Light (of a cue), Take out, Test (of an output), Hold (of a channel, `GLOSSARY.md` has another meaning), Make a type, Made here, Lights of the controller, Only shows, "arrived", Your jobs, Place on the open page, Always the same place, "it stands for", Preview (of a cue), Colour of the button, After a time, First number, "new address" and Accept (it has another meaning now), Rename (now for each name), Export the patch, Import a patch, Print the patch, Found in the network, "No answer from", "no fixture yet", "No output in use". Page from the rig goes away. The entry Group must say that a group can have no fixture and that a cue can keep its light.
-
-## 6. Shared parts, 1 time each
-
-`Actions`, `Panes`, `View`, `Entry`, `Edit`, `Choice`, `Slide`, `Field` (each value that he changes in place), `Universe`, `Goes` (output of a universe), `Bars`, `Rig` in `parts.jsx`. `Page` in `page.jsx`. `Groups`, `Rows` (what values do: the hand and a cue), `Pal`, `Movement` (FX) and the kind of an empty group in `Programmer.jsx`: Show and the Programmer use the same ones. The commands `give` and `giveFx` change the hand in the Programmer and the cue in Show. `rows` is the 1 order of the fixtures for the list, Command A, the arrows, Export and Print. `moveTo` is the 1 way to a new address. `reveal` brings a new thing into view.
-
-## 7. Last repairs
-
-After the last 3 operators. Commits 84fd42ba and 085bd844. Where a part above is different, this part wins. Scripts and pictures: `harness/out/o37/r4/last/`.
+Where a part above is different, this part wins.
 
 **Each test shows in each layout.** The orange status also counts Only shows, the light test of the controller and Find: "Test on APC mini mk2. Find on Wash 1 to 4". 1 press or Stop all ends all of it. (`tests`, `endTests`)
 
@@ -185,17 +165,13 @@ After the last 3 operators. Commits 84fd42ba and 085bd844. Where a part above is
 - The first name of a made fixture is also the name of its type. 2 types never have 1 name. A channel with no name is Unknown.
 - The devices found in the network are in Outputs. 1 press adds one.
 
-**Now in the mockup** (section 4 said no): single heads and pixels of a group with no fixture, and selecting by numbers.
-
-**More words for GLOSSARY.md:** No FX, Fan, Numbers, "to set by hand", Colours (a test), Channels of 1 pixel, Unknown (a channel), "Find on", Another colour, "Found in the network. Press to add it".
-
-## 8. Cue stack in the Programmer
+## Cue stack in the Programmer
 
 The owner said yes to it on 29 December. `Cues.jsx` is 1 part for 2 layouts: Show puts the settings of the button or the light below the table, and the Programmer puts "Record as cue N", Edit, up, down and Remove there. A list in the heading selects the cue stack. With no cue stack, 1 press records the values as a new one on the next free place of the page.
 
 ## Widgets on a grid
 
-Code: `theorylab/src/round4/grid.js` (pure functions), `layouts.js` (data), `widgets.jsx` (the table), `Grid.jsx` (what the mouse does). Checks and pictures: `harness/out/o37/r4/widgets/`.
+Code: `theorylab/src/round4/grid.js` (pure functions), `layouts.js` (data), `widgets.jsx` (the table), `Grid.jsx` (what the mouse does).
 
 **A layout is data:** `{ name, columns, rows, widgets: [{ widget, at: [column, row, columns, rows], closed? }] }`. The dock has the same form, with 48 x 2 cells. The 4 built-in layouts have 24 x 16 cells. No code has the name of a layout: `check.mjs` refuses it, and also a size in pixels and a widget that imports another widget.
 
@@ -276,7 +252,7 @@ Go, the page, Blackout and the Grand Master would work on the show of the stage,
 
 # Choices and the real beam
 
-Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control), `beam.js` (the drawing). Checks and pictures: `harness/out/o37/r4/choice/`.
+Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control), `beam.js` (the drawing).
 
 **On the screen**
 - A channel with ranges shows buttons: gobos with their picture, colours with their colour, and prism, shutter and programs with their name. If the range has an amount, 1 slider beside the buttons sets it.
@@ -303,8 +279,6 @@ Code: `ranges.js` (what the values of a channel do), `Choices.jsx` (the control)
 - I did not find: a prism as a value by its meaning, and the search for the same gobo on another wheel.
 
 # Show, Song, Stage, Controller, Doctor
-
-The owner, 29 December 2026: "Yes! Let's overhaul them." and "Update the mockup for all these pages and verify them." The order is `OVERHAUL.md`. After that, 3 operators and 1 checker used the mockup, and this part has the state after the repairs. All checks: `node harness/out/o37/r4/repairs/checks/run.mjs` on the build `dist21` (`repairs/build.sh dist21`). The checks with the name `repair` do again what the operators did when they were stopped.
 
 **The 6 layouts:** Show, Programmer, Patch, I/O, Stage and Song. All are in view in the dock at 1280 points.
 
@@ -388,11 +362,9 @@ The owner, 29 December 2026: "Yes! Let's overhaul them." and "Update the mockup 
 - The words Doctor, Phases and Fill the phases stay. The owner and GLOSSARY.md use them.
 - Pin, takes and Compare in Song are not in the mockup. The Preview does not show the light of a function. The desk has no real MIDI and no sound.
 
-**Words that GLOSSARY.md needs:** Edit page, Gobos (in the Library), Then (in Running), No light of its own, Light: (in the Timeline), Wave off (a cue that stops a light), A person, Space all on the truss, Map controls, Undo live, All songs, Cues of the song, Fill the phases, Split phase, Simulated clock, Stage, Stage fixtures, Stage details, No place yet, Place all, Fan, Space evenly, Truss, Function (of a control), Output rates. Held press has "No fade" in place of "At once". These words have another meaning there: Doctor, Point, Session log.
-
 # FX scripts and Start from scratch
 
-Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun.js` (layers, order, fades, rows and columns), `music.js` (simulated music), `Fx.jsx` (the 5 widgets), `tours.js` (the ways as data), `Tour.jsx`. Checks: `harness/out/o37/r4/scripts/` (`a2` to `a5`, `b1`, `b2`, `ref`, `sizes`).
+Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun.js` (layers, order, fades, rows and columns), `music.js` (simulated music), `Fx.jsx` (the 5 widgets), `tours.js` (the ways as data), `Tour.jsx`.
 
 **The layout FX**
 - Widgets: FX library, FX preview, Drives, Layers, FX settings. The 70 scripts and the 11 shapes are the same kind of thing.
@@ -418,11 +390,9 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 
 **Not in the mockup:** a script that he adds does not run. Text, image and animation of the QLC+ RGB Matrix. A range for each channel, for example Zoom from 20 to 60.
 
-**Words that GLOSSARY.md needs:** FX library, FX preview (now for the selection), Drives, Arrange, Background, Offset, Order, Hold, Length of 1 round, Follows, On stage, Favourites, Guides.
+# Undo and keys
 
-# After the 4 operators: Undo and keys
-
-4 light operators used the mockup, and a judge did each finding again (`verdict-1.json`). This part has the 2 rules that the real desk needs. Checks: `harness/out/o37/r4/verdict-1/` (`faults`, `random`, `keys`, `designer`, `more`).
+This part has the 2 rules that the real desk needs.
 
 **Undo: a step has the whole desk as it was before it**
 - It has the show, the values of the Programmer, the levels, what plays, what is selected, and the layout. Undo gives all of it back together. There is no list of special cases.
@@ -461,8 +431,6 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 - A panel has at most 1024 columns, 1024 rows and 8192 pixels.
 - Open: does an FX go on over a new steady look? The owner decides it. Nothing changed here.
 
-**Words that GLOSSARY.md needs:** Waiting (a button), Level (on a button), Master of (a step of Undo), Pars, Spots, Movers, Washes (on buttons of Fill the page).
-
 # The starter guide
 
 The owner: "I want the tour as new starter guide. If you have a fresh show, to help you create, but it can also be skipped."
@@ -474,13 +442,10 @@ The owner: "I want the tour as new starter guide. If you have a fresh show, to h
 - What he creates in a guide stays in his show. A way that he finished has "✓ Done", and the end of a guide offers the other ways.
 - There is no question: no "Do not show again", and no "Start a new show first".
 - The show keeps the state of the guide: `guide: { seen, done }`. It is no step of Undo. Undo of New brings the old show back with its own state.
-- Check: `harness/out/o37/r4/verdict-1/guide.mjs`. All checks press Skip in their start function.
-
-**Words that GLOSSARY.md needs:** Skip, Back to the desk.
 
 # MIDI controllers
 
-Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, details, messages), "the controllers" in `store.js`. Checks: `harness/out/o37/r4/midi/` (`work`, `more`, `old-show`).
+Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, details, messages), "the controllers" in `store.js`.
 
 - **Found** is 1 part for inputs and outputs. Add puts a controller in use, with the profile that fits the name of its port. When he plugs one in, the line of actions says "Launchpad Mini MK3 found" in each layout, with the button Add.
 - **A controller in the show** is a name, a port and a profile. A mapping belongs to 1 controller and 1 control. The mockup gives the 1 controller of an old show its old mappings.
@@ -497,8 +462,6 @@ Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, det
 - A profile without a drawing, without LEDs or without a function at the start must be valid. The channels of QLC+ need a reader: 0 is a CC, 128 a Note, and each 4096 is the next MIDI channel.
 - The page of a controller, Functions off and the LED test belong to 1 controller. When the cable goes out, a button that he holds must end.
 
-**Words that GLOSSARY.md needs:** Found, Port, Generic MIDI, Load a profile, Not connected, The open page, Always (a page), Kept (mappings).
-
 # Engine page
 
 The owner: "Architecture visualization should flow into the engine page."
@@ -514,4 +477,3 @@ The owner: "Architecture visualization should flow into the engine page."
 **What the real engine reports today** (read, not run): `crates/projection` answers with parts, their state and readings, incidents with cause and reach, and the last press with its times and its output (`Answer`, `PartNow`, `Press`, `Incident`). `HealthSample` (engine-core/health.rs) has the frames, late frames and outages of an output. The windows, VirtualDJ, audio, presses, frame, outputs and FX are parts of it.
 **What it must report too:** the command and its sender by name; commands in 1 second; the previews with their time; the size of the show and if all changes are stored; and for each of these numbers the last 5 minutes, also before somebody looks. It must name the 10 parts of `architecture.json`, or the window must translate its own parts to them. `api.rs` has none of these numbers.
 
-**Words that GLOSSARY.md needs:** Engine map, Engine details, See it live, Show the fault, The light comes late, Solved.

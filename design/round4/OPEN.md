@@ -1,26 +1,21 @@
-# The plan (30 December 2026)
+# The plan
 
-The owner: overhaul the engine with the new architecture, implement the UI fundamentals, implement screen by screen. Done. A screen agent makes a small engine change itself.
+The board of TUIOS has the state of each card. This page has only the order and what "finished" means. All screens of the mockup are built.
 
-| Order | Item | Card | Goals of `GOAL.md` |
-|---|---|---|---|
-| 1 | Engine | t71, t86, t82 to t84 | Values with a meaning, used by all screens |
-| 2 | UI fundamentals: layout, selection, dock, words | t72 | Widgets on a grid; Library left; 1 selection; Safe editing; The words |
-| 3 | Programmer | t73 | No fixed order; Select by name or by picture; Everything for a task is in view |
-| 3 | Show | t74 | 1 selection; Preview |
-| 3 | FX | t78 | Preview |
-| 3 | Stage | t76 | The screen shows the real thing |
-| 3 | Patch | t79 | Each layout has its own job; No fixed limits |
-| 3 | I/O, with the controllers | t75 | MIDI controllers under Found |
-| 3 | Song | t80 | No fixed order; Everything for a task is in view |
-| 3 | Start: Guides, the menu File | t77 | Guides; Files and folders |
-| 3 | Engine page | t81 | The Engine page; No fixed limits |
-| 4 | Full review of the complete desk, as an operator | t44 | All |
-| 4 | Large check with all tests | t34 | All |
+| Order | What is open | Card |
+|---|---|---|
+| 1 | Record live through a DJ set | t158 |
+| 1 | Auto-DJ, in the mockup | t159 |
+| 1 | The contents of a cue, cues inside a cue, Advance and Order for each button: in the mockup, then in the desk | t161, t160 |
+| 2 | A complete comparison of all screens with the mockup, Song last | t50 |
+| 2 | Start: the guides and the menu File, seen in the app | t77 |
+| 2 | Functions for buttons, pads and keys, with the layouts: built, not yet tried in the app | t84, t52 |
+| 3 | The commands of the old window go out of the engine | t125 |
+| 3 | No fixed limits | t86 |
+| 4 | Agents do complete jobs in the real app: programming and busking with the APC mini, then a DJ set with VirtualDJ | t133, t128 |
 
-2 agents build, Engine and UI, each with its own subagents. An item is finished when the operator can do the complete job on this screen in `/desk.html` as in the mockup. 1 smoke test or 1 look confirms a step.
+- An item is finished when an operator can do the complete job on this screen in the app as in the mockup.
+- The desk is finished when no agent finds a fault that stops or confuses an operator in 1 complete round. Then the owner gets the app.
+- With the finished app: a new README, because the text and the pictures of today show the old window.
 
-**After the review:**
-1. Never run or known red: 1 FX test ("a script that does not answer"), `scenarios` and `admit` of `engine-server`, `deck_shows`, `exec-grid.spec.ts`, `show-file.spec.ts`, `engine-desk.spec.ts:20` (a lost DMX USB Pro must come back), `front_on_the_wire`, the app (`npm run test:app`), the file selectors in the real app, a real WLED, a real controller.
-2. The new window replaces the old one, and the old window, its commands and its tests go.
-3. The old marks in the comments of the code go, for example "(D3)" and "(Q 50)".
+**Not decided, from the mockup:** text, pictures and video on a panel; sACN output; import of a drawing (MVR); an own script in the mockup; a range for each channel of an FX, for example Zoom from 20 to 60.
