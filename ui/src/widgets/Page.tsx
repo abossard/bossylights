@@ -46,7 +46,7 @@ function useLift() {
   onCleanup(drag.cancel);
   return (event: PointerEvent & { currentTarget: HTMLElement }, { id, cell, columns, rows }: Cell, how: "move" | "size") => {
     const grid = event.currentTarget.closest(".s-grid")!.getBoundingClientRect();
-    const { columns: across, rows: down } = show.page()!;
+    const { columns: across, rows: down } = show.page() ?? { columns: 0, rows: 0 };
     /** The cell of the grid under the mouse. The buttons move, so the element under the mouse does not say it. */
     const under = ({ clientX, clientY }: PointerEvent): GridCell => [Math.max(1, Math.min(across, Math.ceil(((clientX - grid.left) / grid.width) * across))), Math.max(1, Math.min(down, Math.ceil(((clientY - grid.top) / grid.height) * down)))];
     const [from, [column, row]] = [under(event), cell];
@@ -180,8 +180,10 @@ function FreeCell(props: { cell: GridCell }) {
   const show = part(createShow);
   const { recordOn } = part(createCues);
   const isChosen = () => { const at = show.free(); return at !== undefined && isAt(at, props.cell); };
-  const choose = () => { if (recording()) void recordOn(props.cell); else show.choose({ page: show.page()!.id, at: props.cell, isNaming: true }); };
-  const follow = () => { if (!isChosen()) show.choose({ page: show.page()!.id, at: props.cell }); };
+  /** With no engine there is no page yet, and nothing to select. */
+  const select = (isNaming: boolean) => { const page = show.page()?.id; if (page !== undefined) show.choose({ page, at: props.cell, ...(isNaming && { isNaming }) }); };
+  const choose = () => { if (recording()) void recordOn(props.cell); else select(true); };
+  const follow = () => { if (!isChosen()) select(false); };
   const down = (event: PointerEvent) => {
     if (event.button !== 0) return;
     event.preventDefault();

@@ -95,8 +95,9 @@ export function createKeys(desk: {
     const number = numberField();
     if (!at) {
       // A press with the mouse leaves no frame. The key then works on the selected things, as each other key does.
-      if (!number) run(add);
-      return !number;
+      const isUsed = !number || desk.subject() === add.on;
+      if (isUsed) run(add);
+      return isUsed;
     }
     if (at === number) {
       // The field gives a typed address to the hand.
