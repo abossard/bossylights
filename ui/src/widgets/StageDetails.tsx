@@ -29,14 +29,14 @@ function Measure(props: { label: string; value: number | undefined; kind?: Kind;
 
 /** The place, the direction and the size of the selected fixtures. */
 function Fixtures(props: { ids: readonly number[] }) {
-  const { get, light, part, say, select } = useFabric();
+  const { get, light, named, part, say, select } = useFabric();
   const stage = part(createStage);
   const palettes = part(createPalettes);
   const { ids } = props;
   const { lights } = light();
   /** Where the 1 selected head looks now. */
   const looks = () => (ids.length === 1 && stage.headsOf(ids).length === 1 ? lights().get(ids[0]!)?.stage.heads[0] : undefined);
-  const names = () => ids.map((id) => get({ kind: "Fixture", id })?.name).join(", ");
+  const names = () => named(ids.map((id) => ({ kind: "Fixture", id })));
   const here = createMemo(() => ids.flatMap((id) => (stage.isPlaced(id) ? [stage.placeOf(id)!] : [])));
   const own = () => here().map(({ fixture }) => fixture);
   const panels = createMemo(() => { const found = here().flatMap(({ fixture }) => stage.shapeOf(fixture) ?? []); return found.length === here().length ? found : []; });

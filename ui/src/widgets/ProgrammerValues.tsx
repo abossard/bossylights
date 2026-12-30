@@ -23,7 +23,7 @@ export function ProgrammerValues() {
     const answer = watch(() => ({ choices: refs }));
     const controls = createMemo(() => { const now = answer(); return now && "Choices" in now ? now.Choices.controls.filter(({ held }) => held) : []; });
     const words = createMemo(() => [...controls().map((control) => wordsOf(control, control.now)), ...row().fx].join(", "));
-    const name = () => `${first?.kind === "Group" ? "Group " : ""}${named(refs)}`;
+    const name = () => `${first?.kind === "Group" && refs.length === 1 ? "Group " : ""}${named(refs)}`;
     return (
       <li aria-label={name()}>
         <button type="button" class="c-held" title={`${name()}: ${words()}`} onClick={() => first && select(first.kind, refs.map(({ id }) => id))}>

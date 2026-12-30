@@ -363,7 +363,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   });
   /** A new group with the selected fixtures. With none, it is empty. */
   const makeOfSelected = guarded(() => { hand.land(GROUPS, () => ({ items: { refs: selected("Fixture") }, spot: "new" })).catch(failed); });
-  const named: Fabric["named"] = (refs) => refs.map((ref) => (ref.kind === "Group" && ref.id === ALL.id ? "All" : get(ref)?.name)).join(", ");
+  const named: Fabric["named"] = (refs) => namesOf(refs.map((ref) => (ref.kind === "Group" && ref.id === ALL.id ? "All" : (get(ref)?.name ?? ""))), [...new Set(refs.map(({ kind }) => `${WORD_OF[kind]}s`))].sort().reverse().join(" and "));
 
   const itemsOf = ({ on: of, does }: ActionRow): Items | undefined => {
     if (of === "Type") return adding.items();

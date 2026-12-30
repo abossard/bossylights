@@ -6,7 +6,7 @@ import { commandError } from "../refusals";
 import { textOf, channelOf } from "./channels";
 import { wayOf, WAYS, type Way } from "./panel";
 import type { Fabric } from "./store";
-import { baseOf } from "./things";
+import { baseOf, namesOf } from "./things";
 
 /** 1 setting as it was and as it is now. A colour is a value of CSS. */
 export interface Row { what: string; was: string; now: string; colours?: boolean }
@@ -66,7 +66,7 @@ export function entriesOf(list: readonly WaitingChange[]): Entry[] {
     return {
       all,
       title: `${first.removed ? `Removed ${kind}` : `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`}${all.length > 1 ? "s" : ""}`,
-      name: names.length > 3 ? `${names[0]} to ${names.at(-1)}` : names.join(", "),
+      name: namesOf(names, `${kind}s`),
       used: usedBy(first),
       rows: (rows[0] ?? []).map((row, at) => ({ ...row, was: range(rows.map((each) => each[at]!.was)), now: range(rows.map((each) => each[at]!.now)) })),
       lost: [...lost].map(([name, cues]) => `${name} (${many(cues, "cue")})`).join(", "),

@@ -444,6 +444,11 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
   await expect.poll(fixtures).toEqual(["Mover", "Ball"]);
   await press("Invert");
   await expect.poll(fixtures).toEqual(GARAGE.filter((name) => name !== "Mover" && name !== "Ball"));
+  // The line of actions names a selection in short: a count, or 1 name with its numbers.
+  await expect(widgetOf(page, "Actions")).toContainText("7 fixtures");
+  await numbers.fill("6 to 9");
+  await numbers.press("Enter");
+  await expect(widgetOf(page, "Actions")).toContainText("LED Matrix line 1 to 4");
   await cardIn(selection, "Fixtures", "Mover").click();
   await press("Next");
   await expect.poll(fixtures).toEqual(["Haze"]);

@@ -10,7 +10,7 @@ import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "
 import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
-import { baseOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
+import { baseOf, namesOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
 import { createWaiting, entriesOf } from "../fabric/waiting";
 import { Button, Field, InPlace, named, Picker } from "../kit/index";
@@ -189,7 +189,7 @@ function Waits(props: { fixtures: readonly number[] }) {
   return (
     <Show when={all().length > 0}>
       <section class="w-waits" aria-label="Changes to accept">
-        <Decide of={all()} name={all().map(({ name }) => name).join(", ")} />
+        <Decide of={all()} name={namesOf(all().map(({ name }) => name))} />
         <For each={entriesOf(all())}>{(entry) => <><Show when={all().length > 1}><b>{entry.name}</b></Show><WasNow rows={entry.rows} /><Show when={entry.lost !== ""}><p>Used in cues, but not available now: {entry.lost}</p></Show></>}</For>
         <p>Set the same on the real {all().length === 1 ? "fixture" : "fixtures"}, then accept.</p>
       </section>
@@ -272,7 +272,7 @@ export function FixtureDetails() {
     };
     return (
       <>
-        <h3>{list().map(({ name }) => name).join(", ")}</h3>
+        <h3>{namesOf(list().map(({ name }) => name))}</h3>
         <Waits fixtures={refs.map(({ id }) => id)} />
         <div class="w-fields">
           <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>

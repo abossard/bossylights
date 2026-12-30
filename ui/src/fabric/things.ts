@@ -74,11 +74,27 @@ export type Holdable = keyof typeof WORD_OF;
 /** A name without its number: "Mover" for "Mover 2". */
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
-/** The names of several things in short: "Wash 1 to 4". */
-export function namesOf(names: readonly string[]) {
-  const [first, last] = [names[0] ?? "", names.at(-1)!];
+/** Numbers in short form: "1 to 3", "5". */
+function runsOf(numbers: readonly number[]) {
+  const runs: [first: number, last: number][] = [];
+  for (const number of [...numbers].sort((one, other) => one - other)) {
+    const run = runs.at(-1);
+    if (run && run[1] === number - 1) run[1] = number;
+    else runs.push([number, number]);
+  }
+  return runs.map(([first, last]) => (first === last ? `${first}` : `${first} to ${last}`));
+}
+/** With more gaps than this, the numbers are too long to read. */
+const RUNS = 3;
+
+/** The names of several things in 1 short text: "Wash 1 to 4", "Bar, Spot", "20 fixtures". `many` is the word for them. */
+export function namesOf(names: readonly string[], many = "fixtures") {
+  const [first = ""] = names;
   if (names.length < 2) return first;
-  return names.every((name) => name !== baseOf(name) && baseOf(name) === baseOf(first)) ? `${first} to ${last.slice(baseOf(last).length + 1)}` : `${names.length} fixtures`;
+  const base = baseOf(first);
+  const runs = names.every((name) => name !== base && baseOf(name) === base) ? runsOf(names.map((name) => Number(name.slice(base.length + 1)))) : undefined;
+  if (runs && runs.length <= RUNS) return `${base} ${runs.join(", ")}`;
+  return names.length < 4 ? names.join(", ") : `${names.length} ${many}`;
 }
 
 /** The first name for a new thing with a `word` that no thing of the list has. */
