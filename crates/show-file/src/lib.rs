@@ -79,7 +79,7 @@
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `types` | the fixture types that the operator made, each with its name and what each of its channels does. Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
-//! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
+//! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8), and with `look`, where they look in the room. Only when there is one |
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
 //! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
 //! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
@@ -424,7 +424,7 @@ fn patch_parts<'a>(
     let positions = patch.position_heads().into_iter();
     parts.rows(
         "position_palettes",
-        positions.map(|(name, heads, other)| PositionPalette {
+        positions.map(|(name, heads, other, look)| PositionPalette {
             name,
             heads: heads
                 .into_iter()
@@ -435,6 +435,7 @@ fn patch_parts<'a>(
                 })
                 .collect(),
             other,
+            look,
         }),
     )?;
     Some(parts)
@@ -729,7 +730,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     for palette in position_palettes {
         let heads = heads_of(&palette);
         patch = patch
-            .restored_position_palette(palette.name.as_str(), &heads, palette.other)
+            .restored_position_palette(palette.name.as_str(), &heads, palette.other, palette.look)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
     let mut stacks: BTreeMap<u16, Stack> = BTreeMap::new();
@@ -1460,6 +1461,9 @@ struct PositionPalette<'a> {
     /// The position of each other head.
     #[serde(skip_serializing_if = "Option::is_none")]
     other: Option<Position>,
+    /// Where the heads look, also after a change of the room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    look: Option<room::Look>,
 }
 
 /// The position of one light of a position palette, the light by its number from 1.
@@ -1704,7 +1708,7 @@ impl File {
             groups,
             masters.map(|master| master.group.as_str().into()).collect(),
             palettes.map(|of| (of.name.as_str(), of.colour, of.parts)),
-            positions.map(|of| (of.name.as_str(), heads_of(of), of.other)),
+            positions.map(|of| (of.name.as_str(), heads_of(of), of.other, of.look)),
         )?;
         let patch = patch.with_types(self.types.into_iter().map(MadeTypeIn::parts))?;
         let room = Room {
@@ -1966,6 +1970,8 @@ struct PositionPaletteIn {
     heads: Vec<Head>,
     #[serde(default)]
     other: Option<Position>,
+    #[serde(default)]
+    look: Option<room::Look>,
 }
 
 #[derive(Deserialize)]

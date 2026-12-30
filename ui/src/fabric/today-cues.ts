@@ -11,6 +11,7 @@ import { memberOf, until } from "./today";
 import type { GridCell } from "../engine-api";
 import { createGive } from "./today-give";
 import { createShow, cssOf, type Stack } from "./today-show";
+import { createStage } from "./today-stage";
 import { takerOf } from "./today-values";
 import { ownerOf, wordsOfAll } from "./value-words";
 
@@ -404,9 +405,11 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       const colour = colourNow();
       if (kind === "Colour" && !colour) return desk.say("Set a colour first");
       const [group] = desk.selected("Group");
+      // The point of the last press in the room. The engine keeps it only when these heads still look there.
+      const [at, to = null] = desk.part(createStage).aimed()?.points ?? [];
       const command: Command = kind === "Colour"
         ? { SetColourPalette: { name, red: wide(colour!.red), green: wide(colour!.green), blue: wide(colour!.blue) } }
-        : { SetPositionPalette: { name, members: desk.selected("Fixture").map(({ id }) => memberOf(id)), ...(group && desk.fixturesOf(group.id).length === 0 ? { group: desk.get(group)?.name ?? "" } : {}) } };
+        : { SetPositionPalette: { name, members: desk.selected("Fixture").map(({ id }) => memberOf(id)), ...(group && desk.fixturesOf(group.id).length === 0 ? { group: desk.get(group)?.name ?? "" } : {}), ...(at ? { look: { at, to } } : {}) } };
       if ((await send(command)) && over === undefined) setNaming({ kind, name });
     },
     rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => { if (kind === "Beam" ? await change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await send({ RenamePalette: { kind, from, to } })) setNaming(undefined); },

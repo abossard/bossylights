@@ -696,6 +696,7 @@ enum Store {
         name: Text,
         runs: Vec<LightRun>,
         group: Option<Text>,
+        look: Option<engine_core::room::Look>,
     },
 }
 
@@ -875,6 +876,18 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
 }
 
 impl Base {
+    /// `show` with another room, and the position palettes whose heads look at a place in it.
+    fn looking_again(&self, show: Show) -> Result<Chunk, Refusal> {
+        let Some(patch) = self.patch.looking_again(show.venue()) else {
+            return Ok(show.into());
+        };
+        let show = show.rebind(&patch)?;
+        Ok(Chunk {
+            patch: Some(Arc::new(patch)),
+            ..show.into()
+        })
+    }
+
     /// Checks `command` against this base and makes what it changes: a calculation,
     /// which may take long (a cue stack compiles). `library` is where `Patch` looks up its
     /// fixture. Nothing is queued until it is admitted.
@@ -1466,6 +1479,7 @@ impl Base {
                 name,
                 members,
                 group,
+                look,
             } => {
                 Change::from(Store::PositionPalette {
                     name: name.given(Refusal::InvalidName)?,
@@ -1475,6 +1489,7 @@ impl Base {
                         .map(|member| self.patch.member(*member))
                         .collect::<Result<Vec<_>, _>>()?,
                     group,
+                    look,
                 })
             }
             Command::PutPhaseStack { cell, stack, alone } => {
@@ -1544,12 +1559,12 @@ impl Base {
             Command::Place { members, act } => {
                 let did = self.placed_did(act_of(act), members.as_slice());
                 let show = (self.show).with_placed(members.as_slice(), act, &self.patch)?;
-                named(show, Some(did))
+                named(self.looking_again(show)?, Some(did))
             }
             Command::PlaceAsGroup { group, apart } => {
                 let did = Did::one(Act::Move, Of::Group, group.as_str());
                 let show = (self.show).with_placed_as_group(group.as_str(), apart, &self.patch)?;
-                named(show, Some(did))
+                named(self.looking_again(show)?, Some(did))
             }
             Command::ShapeStrip { members, act } => {
                 let did = self.placed_did(Act::Change, members.as_slice());
@@ -1558,7 +1573,8 @@ impl Base {
             }
             Command::EditRoom(edit) => {
                 let did = self.room_did(edit);
-                named(self.show.with_room_edited(edit, &self.patch)?, did)
+                let show = self.show.with_room_edited(edit, &self.patch)?;
+                named(self.looking_again(show)?, did)
             }
             Command::SetDefaultFadeOut { seconds } => {
                 self.show.with_default_fade_out(seconds).into()
@@ -4778,7 +4794,12 @@ impl Sender {
                     let held = (self.patch.cue(&[], &[], &[])?).with_channels(channels);
                     (cue, held)
                 }
-                Store::PositionPalette { name, runs, group } => {
+                Store::PositionPalette {
+                    name,
+                    runs,
+                    group,
+                    look,
+                } => {
                     let heads = self.grabs.held_positions(&runs);
                     let held = self.grabs.held_groups().into_iter();
                     let mut held = held.filter(|(of, _)| Some(*of) == group);
@@ -4786,7 +4807,10 @@ impl Sender {
                     if heads.is_empty() && other.is_none() {
                         return Err(Refusal::EmptyProgrammer);
                     }
-                    let patch = patch.with_position_palette(name.as_str(), heads, other);
+                    // the operator can have turned the heads after he aimed them
+                    let look =
+                        look.filter(|look| patch.looking(&heads, *look, show.venue()) == heads);
+                    let patch = patch.with_position_palette(name.as_str(), heads, other, look);
                     edit.show = Some(show.rebind(&patch)?);
                     edit.patch = Some(Arc::new(patch));
                     continue;

@@ -1149,7 +1149,8 @@ pub enum Command {
     /// Make a position palette, or replace the one of this name. It holds the pan and tilt
     /// that the programmer holds on each light of `members`: one position for each head (M8). With
     /// `group`, a group with no fixture, it has the position that the programmer holds for the
-    /// group, for each head that the palette does not have.
+    /// group, for each head that the palette does not have. With `look`, the heads look there now, and
+    /// they look there again after each change of the room.
     SetPositionPalette {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -1158,6 +1159,9 @@ pub enum Command {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional, type = "string"))]
         group: Option<Text>,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        look: Option<room::Look>,
     },
     /// Each light that `target` names and the position palette `palette` holds takes its
     /// own position from the palette. A light that the palette does not hold does not change.

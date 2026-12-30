@@ -54,6 +54,7 @@ use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
 use crate::made::MADE_HERE;
 use crate::pictures::{FxLights, FxOn, with_under};
+use crate::room::{Venue, fixture_of};
 use crate::stage::{self, Lamps};
 use crate::table::{Targets, coarse};
 use crate::taken::{self, Kind, Shape, Taken};
@@ -72,6 +73,7 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU16, NonZeroU32};
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
+use engine_core::room::Look;
 use engine_core::{
     ChannelNumbers, ChannelRun, ChannelRuns, ChannelSet, ColourPalette, Configured, Control,
     ControlSet, ControlValue, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry,
@@ -351,11 +353,18 @@ struct NamedPositions {
     heads: Vec<(LightNumber, Position)>,
     /// The position of each other head, for the travel [`GroupValue::TRAVEL`].
     other: Option<Position>,
+    /// Where `heads` look, also after a change of the room.
+    look: Option<Look>,
 }
 
 /// A position palette as a show file keeps it: its name, the position of each light that it holds,
-/// the light by its number from 1, and the one of each other head.
-pub type PositionHeads<'a> = (&'a str, Vec<(u32, Position)>, Option<Position>);
+/// the light by its number from 1, the one of each other head, and where the heads look.
+pub type PositionHeads<'a> = (
+    &'a str,
+    Vec<(u32, Position)>,
+    Option<Position>,
+    Option<Look>,
+);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Group {
@@ -3776,7 +3785,7 @@ impl Patch {
     }
 
     /// This patch with the position palette `name`: the position of each light of `heads`, and
-    /// `other` for each other head.
+    /// `other` for each other head. With `look`, the heads look there also after a change of the room.
     /// It replaces the position palette of that name, and keeps its number.
     #[must_use]
     pub fn with_position_palette(
@@ -3784,11 +3793,13 @@ impl Patch {
         name: &str,
         heads: Vec<(LightNumber, Position)>,
         other: Option<Position>,
+        look: Option<Look>,
     ) -> Self {
         let palette = NamedPositions {
             name: name.to_string(),
             heads,
             other,
+            look,
         };
         let mut patch = self.clone();
         match patch
@@ -3802,6 +3813,41 @@ impl Patch {
         patch
     }
 
+    /// The positions of `heads` that look at `look` in the room of `venue`. A head with no place of its
+    /// own stays as it is.
+    pub fn looking(
+        &self,
+        heads: &[(LightNumber, Position)],
+        look: Look,
+        venue: &Venue,
+    ) -> Vec<(LightNumber, Position)> {
+        let member = |light: LightNumber| Member::Light {
+            light: light.index() + 1,
+        };
+        let members: Vec<Member> = heads.iter().map(|(light, _)| member(*light)).collect();
+        let aims = venue.aims(&members, look.at, look.to, self);
+        let aims = aims.unwrap_or_default();
+        let fixtures = self.fixtures();
+        let turned = |&(light, was): &(LightNumber, Position)| {
+            let fixture = fixture_of(member(light), &fixtures);
+            let aim = aims.iter().find(|(of, _)| Some(*of) == fixture);
+            (light, aim.map_or(was, |(_, aim)| aim.position))
+        };
+        heads.iter().map(turned).collect()
+    }
+
+    /// This patch after a change of the room to `venue`: the heads of each position palette that has a
+    /// place to look at look there again. `None` when no palette changes.
+    pub fn looking_again(&self, venue: &Venue) -> Option<Self> {
+        let mut patch = self.clone();
+        for palette in &mut patch.position_palettes {
+            if let Some(look) = palette.look {
+                palette.heads = self.looking(&palette.heads, look, venue);
+            }
+        }
+        (patch.position_palettes != self.position_palettes).then_some(patch)
+    }
+
     /// Every position palette, in the order they were made, as a show file keeps it.
     pub fn position_heads(&self) -> Vec<PositionHeads<'_>> {
         self.position_palettes
@@ -3812,19 +3858,20 @@ impl Patch {
                     .iter()
                     .map(|(light, at)| (light.index() + 1, *at))
                     .collect();
-                (p.name.as_str(), heads, p.other)
+                (p.name.as_str(), heads, p.other, p.look)
             })
             .collect()
     }
 
     /// This patch with the position palette `name` of a show file: the position of each
-    /// light of `heads`, the light by its number from 1, and `other` for each other head. Refused
-    /// when a light is not patched.
+    /// light of `heads`, the light by its number from 1, `other` for each other head, and where the
+    /// heads look. Refused when a light is not patched.
     pub fn restored_position_palette(
         &self,
         name: &str,
         heads: &[(u32, Position)],
         other: Option<Position>,
+        look: Option<Look>,
     ) -> Result<Self, Refusal> {
         let heads = heads
             .iter()
@@ -3833,7 +3880,7 @@ impl Patch {
                 Ok((run.first(), *at))
             })
             .collect::<Result<Vec<_>, Refusal>>()?;
-        Ok(self.with_position_palette(name, heads, other))
+        Ok(self.with_position_palette(name, heads, other, look))
     }
 
     /// Every position palette, in the order they were made, as the picture shows it.

@@ -137,7 +137,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     isStored: () => shown() !== "NotSaved",
     stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "The desk did not open the show file" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),
-    patched: createMemo(() => (picture()?.patch ?? []).map(({ name, universe, address, channels }) => ({ name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
+    patched: createMemo(() => (picture()?.patch ?? []).map(({ fixture, name, universe, address, channels }) => ({ id: fixture, name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
     /** The parts of the show with their numbers. */
     counts: createMemo(() => { const now = picture(); return now ? { fixtures: now.patch.length, groups: now.groups.length, stacks: now.cues.length, pages: now.pages.length } : undefined; }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) }),
     log, collector: () => { const now = log(); return now ? collectorSays(now) : ""; },
@@ -147,5 +147,5 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   };
 }
 /** A fixture with the first and the last universe of its channels. */
-interface Patched { name: string; first: number; last: number }
+interface Patched { id: number; name: string; first: number; last: number }
 export type EngineNow = ReturnType<typeof createEngineNow>;

@@ -1266,6 +1266,7 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         Command::SetPositionPalette {
             name: text("Side"),
             group: None,
+            look: None,
             members: Members::new(&heads),
         },
         Command::Release {

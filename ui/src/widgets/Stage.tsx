@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEngineDesk } from "../fabric/engine";
 import { placeIn, spotOfText, textOfSpot } from "../fabric/stage-hand";
 import { useFabric } from "../fabric/store";
 import { createStage } from "../fabric/today-stage";
@@ -22,6 +23,7 @@ const NAME = { letter: 7, high: 16 };
 export function Stage() {
   const { all, get, isHeld, light, live, part, say, select, selected, target } = useFabric();
   const stage = part(createStage);
+  const { withNoOutput } = part(createEngineDesk);
   const { bodies, lights } = light();
   const foreground = createForeground();
   const drew = stage.draws();
@@ -55,11 +57,13 @@ export function Stage() {
   };
   const names = createMemo(() => {
     const chosen = new Set(ids());
-    const list = placed().flatMap(({ id, name }) => {
+    const list = placed().flatMap(({ id, name: own }) => {
+      const warns = withNoOutput().has(id);
+      const name = warns ? `${own}, no output` : own;
       const place = stage.placeOf(id)!;
       const at = seen(place.at);
       // The name of a fixture that hangs is over it, and that of a fixture that stands is under it.
-      return at ? [{ id, name, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), chosen: chosen.has(id) }] : [];
+      return at ? [{ id, name, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), chosen: chosen.has(id), warns }] : [];
     });
     return apart([...list.filter(({ chosen }) => chosen), ...list.filter(({ chosen }) => !chosen)].map((each) => ({ ...each, wide: each.name.length * NAME.letter })), NAME.high, box().high);
   });
@@ -175,7 +179,7 @@ export function Stage() {
           onDrop={() => void stage.drop().then(say)}
         />
         <div class="w-stage-over" aria-hidden="true">
-          <For each={names()}>{({ name, x, y, chosen }) => <span data-chosen={chosen ? "" : undefined} style={{ left: `${x}px`, top: `${y}px` }}>{name}</span>}</For>
+          <For each={names()}>{({ name, x, y, chosen, warns }) => <span data-chosen={chosen ? "" : undefined} data-warn={warns ? "" : undefined} style={{ left: `${x}px`, top: `${y}px` }}>{name}</span>}</For>
           <Show when={marks()}>{(now) => (
             <svg class="w-stage-aim">
               <Show when={now().person}>{(person) => <g data-testid="person" transform={`translate(${person().x} ${person().y}) scale(${person().high})`}><circle cx="0" cy="-1" r="0.09" /><path d="M-0.17 -0.85 L0.17 -0.85 L0.11 0 L-0.11 0 Z" /></g>}</Show>

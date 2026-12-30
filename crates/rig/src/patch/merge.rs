@@ -147,7 +147,7 @@ impl Patch {
                 colour,
                 parts,
             });
-        let positions = positions.into_iter().map(|(name, heads, other)| {
+        let positions = positions.into_iter().map(|(name, heads, other, look)| {
             let head = |(light, at): (u32, Position)| {
                 let light = LightNumber::new(light.checked_sub(1)?, self.lights)?;
                 Some((light, at))
@@ -156,6 +156,7 @@ impl Patch {
                 name: name.into(),
                 heads: heads.into_iter().filter_map(head).collect(),
                 other,
+                look,
             }
         });
         Ok(Self {

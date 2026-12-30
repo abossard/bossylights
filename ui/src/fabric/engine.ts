@@ -78,13 +78,14 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const [fault, ...more] = state.split(". ");
     return [{ key: `output ${key}`, output: number, at: "devices", lamp, name: `${number === undefined ? name : outputNamed(number)}: ${fault}`, why: [reach, ...more.map((each) => `${each}.`), "Check the power, the cable and the address."].join(" "), button: "Show the output", press: () => showOutput(key) }];
   }));
+  /** The universes that the outputs send. Before the first output, he did not start with the outputs yet: then it is `undefined`, and nothing is a fault. */
+  const sentUniverses = createMemo(() => { const sent = new Set(io.outputs().flatMap(({ universes }) => universes)); return sent.size > 0 ? sent : undefined; });
   const universeFaults = createMemo(() => {
-    const sent = new Set(io.outputs().flatMap(({ universes }) => universes));
+    const sent = sentUniverses();
     const without = new Map<number, string[]>();
-    for (const { name, first, last } of now.patched()) for (let universe = first; universe <= last; universe++) if (!sent.has(universe)) without.set(universe, [...(without.get(universe) ?? []), name]);
+    for (const { name, first, last } of now.patched()) for (let universe = first; universe <= last; universe++) if (sent && !sent.has(universe)) without.set(universe, [...(without.get(universe) ?? []), name]);
     const universes = [...without.keys()].sort((a, b) => a - b);
-    // Before the first output, he did not start with the outputs yet: this is no fault.
-    if (universes.length === 0 || sent.size === 0) return [];
+    if (universes.length === 0 || !sent) return [];
     const names = [...new Set([...without.values()].flat())];
     const words = universesText(universes);
     return [{ key: "universes", at: "devices", lamp: "warn", name: `${words.replace(/^u/, "U")}: no output`, why: `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "gets" : "get"} no DMX.`, button: universes.length === 1 ? "Show it" : "Show them", press: () => { desk.goTo("connections"); io.reach(universes[0]!, desk.live().universes); } } satisfies Fault];
@@ -233,6 +234,11 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     }, undefined, { equals: (was, next) => was.says === next.says && was.lamp === next.lamp && was.more === next.more }),
     /** A widget shows the numbers until it goes. */
     look: () => { setLooks((count) => count + 1); onCleanup(() => setLooks((count) => count - 1)); },
+    /** The fixtures with a channel in a universe that no output sends. */
+    withNoOutput: createMemo((): ReadonlySet<number> => {
+      const sent = sentUniverses();
+      return new Set(sent ? now.patched().flatMap(({ id, first, last }) => (Array.from({ length: last - first + 1 }, (_, at) => first + at).every((universe) => sent.has(universe)) ? [] : [id])) : []);
+    }),
     choose: (setting: LogSetting) => void now.writeLog(setting).then(desk.say),
     what: () => ABOUT[part()].name,
   };

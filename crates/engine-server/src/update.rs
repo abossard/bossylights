@@ -188,6 +188,7 @@ pub(super) fn stores<Place: Ord>(
                     name,
                     members,
                     group: None,
+                    look: None,
                 });
             }
             lights.sort_by_key(|light| order(*light));

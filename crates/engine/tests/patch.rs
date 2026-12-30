@@ -12,7 +12,8 @@ use cue_stacks::{Deed, Show};
 use engine::Unsent;
 use engine::{Begun, Engine, Sender};
 use engine_core::room::{
-    PlaceAct, RoomAxis, RoomEdit, RoomSide, StripAct, StripStart, ThingEdit, ThingKind,
+    Look, PlaceAct, RoomAxis, RoomEdit, RoomSide, StripAct, StripStart, Surface, ThingEdit,
+    ThingKind,
 };
 use engine_core::{
     ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls, FixtureOption,
@@ -675,20 +676,47 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
             tilt: u16::from_be_bytes([tilt, 0x80]),
         }),
     };
-    let store = |fixtures: &[u16]| {
+    let members = |fixtures: &[u16]| {
         let members: Vec<_> = (fixtures.iter())
             .map(|fixture| Member::Fixture { fixture: *fixture })
             .collect();
-        Command::SetPositionPalette {
-            name: side,
-            members: Members::new(&members),
-            group: None,
-        }
+        Members::new(&members)
     };
+    let store_look = |fixtures: &[u16], look| Command::SetPositionPalette {
+        name: side,
+        members: members(fixtures),
+        group: None,
+        look,
+    };
+    let store = |fixtures: &[u16]| store_look(fixtures, None);
     let apply = |fixture| Command::ApplyPositionPalette {
         target: spot(fixture),
         palette: side,
         fade: now,
+    };
+    let stand = |x| Command::Place {
+        members: members(&[1]),
+        act: PlaceAct::On {
+            on: Surface::Floor,
+            at: Some([x, 0, 0]),
+        },
+    };
+    // Spot 1 turns 440 mm over the floor. From the middle it looks to the viewer at this height: pan 0 of 540 degrees and tilt 90 of 200 degrees.
+    let ahead = Look {
+        at: [0, 440, 1000],
+        to: None,
+    };
+    let looks_ahead = Command::SetProperty {
+        target: spot(1),
+        value: Value::Position(Position {
+            pan: 0x8000,
+            tilt: 0xf332,
+        }),
+    };
+    let moved_after_store = |also: &[Command]| {
+        let before = [stand(0), looks_ahead.clone()];
+        let after = [store_look(&[1], Some(ahead)), apply(1), stand(1000)];
+        [&before[..], also, &after[..]].concat()
     };
     let only_spot_1 = [place(1, NEW), store(&[1])];
     // what changes Side, and where Spot 1 and Spot 2 are after it and after Record
@@ -698,6 +726,21 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
             "Undo gives Side its first positions",
             [&only_spot_1[..], &[apply(1), Command::Undo]].concat(),
             [FIRST, SECOND],
+        ),
+        (
+            "Spot 1 moves 1 m and looks at the same place, with pan -45 degrees",
+            moved_after_store(&[]),
+            [[0x6a, 0xf3], SECOND],
+        ),
+        (
+            "Undo of the move gives Spot 1 its first aim",
+            [&moved_after_store(&[])[..], &[Command::Undo]].concat(),
+            [[0x80, 0xf3], SECOND],
+        ),
+        (
+            "Spot 1 looks at another place when Side is stored",
+            moved_after_store(&[place(1, NEW)]),
+            [NEW, SECOND],
         ),
     ];
     for (case, changes, expected) in cases {

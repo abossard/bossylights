@@ -591,6 +591,7 @@ impl Programmer {
                     name,
                     members: members.map_or_else(|| member_list(&self.selection.fixtures), Ok)?,
                     group,
+                    look: None,
                 }
             }
             Act::Place(PlaceAct::AsGroup(apart)) => Command::PlaceAsGroup {

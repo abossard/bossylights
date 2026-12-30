@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEngineDesk } from "../fabric/engine";
 import { useFabric } from "../fabric/store";
 import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
@@ -14,6 +15,7 @@ const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixture
 export function StageFixtures() {
   const { all, groups, hold, light, offer, part, reach, say, select, selected } = useFabric();
   const stage = part(createStage);
+  const { withNoOutput } = part(createEngineDesk);
   const { lights } = light();
   /** The fixtures of All: a hazer gives no light. */
   const everyLight = createMemo(() => all("Fixture").flatMap(({ id }) => (stage.placeOf(id)?.sort === "Hazer" ? [] : [id])));
@@ -31,6 +33,7 @@ export function StageFixtures() {
   });
   const row = () => [...waiting(), ...places().flatMap(({ fixtures }) => fixtures)].map(({ id }) => ({ kind: "Fixture" as const, id }));
   offer({ kind: "Fixture", element: () => list, row });
+  const selectFound = (event: KeyboardEvent) => { event.stopPropagation(); select("Fixture", row().map(({ id }) => id)); (event.target as HTMLElement).blur(); };
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
   /** The mean colour of the heads of each fixture, and of these the highest red, green and blue. */
   const colourOf = (...ids: readonly number[]) => {
@@ -46,14 +49,14 @@ export function StageFixtures() {
     return (
       <div class="w-placed" role="option" aria-label={props.of.name} aria-selected={chosen().has(id)} tabindex={-1} title={props.of.name} data-fixture={id} data-new={stage.isPlaced(id) ? undefined : ""}
         onPointerDown={(event) => hold(ref, event, { row: row(), grabbed: 0 })} onFocus={() => reach(ref)}>
-        <i style={{ background: colourOf(id) }} /><b>{props.of.name}</b><small>No. {props.of.number}</small>
+        <i style={{ background: colourOf(id) }} /><b>{props.of.name}</b><small data-warn={withNoOutput().has(id) ? "" : undefined}>{withNoOutput().has(id) ? "no output" : `No. ${props.of.number}`}</small>
       </div>
     );
   };
   return (
     <View name="Stage fixtures" reading={all("Fixture").length > 0 ? String(all("Fixture").length) : ""}>
       <div class="w-places">
-        <div data-goal="search"><Field kind="search" label="Search the stage fixtures" placeholder="Name or number  ⌘K" value={text()} onText={setText} /></div>
+        <div data-goal="search" onKeyDown={(event) => { if (event.key === "Enter" && text().trim() !== "") selectFound(event); }}><Field kind="search" label="Search the stage fixtures" placeholder="Name or number  ⌘K" value={text()} onText={setText} /></div>
         <section>
           <header><h4>Groups</h4></header>
           <div class="w-places-list">

@@ -16,6 +16,15 @@ pub struct Place {
     pub turn: [i32; 3],
 }
 
+/// Where heads look in the room: all at the point `at`, or along the line from there to `to`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Look {
+    pub at: [i32; 3],
+    pub to: Option<[i32; 3]>,
+}
+
 impl Place {
     /// The least and the most of a coordinate, in mm.
     pub const LEAST: i32 = -100_000;
