@@ -63,7 +63,9 @@ const IO = { line: "io", what: ({ io }) => io.what() } as const satisfies Partia
 const ENGINE = { line: "engine", what: whatEngine } as const satisfies Partial<WidgetRow>;
 
 /** What the actions for values work on. */
-const selectedNames = ({ named, targets }: Fabric) => named(targets()) || "Programmer";
+const namesOr = (none: string) => ({ named, targets }: Fabric) => named(targets()) || none;
+const selectedNames = namesOr("Programmer");
+const STAGE = { line: "stage", what: namesOr("Stage") } as const satisfies Partial<WidgetRow>;
 
 const SHOW = { line: "show", what: nameOfChosen } as const satisfies Partial<WidgetRow>;
 
@@ -86,9 +88,9 @@ export const WIDGETS: Record<string, WidgetRow> = {
   connections: { name: "Connections", view: Connections, least: [4, 2], ...IO },
   ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO, goals: ["device name"] },
   controller: { name: "Controller", view: Controller, least: [3, 3], ...IO },
-  stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], line: "stage", goals: ["search"] },
-  stage: { name: "Stage", view: Stage, least: [3, 3], line: "stage" },
-  stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], line: "stage" },
+  stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 3], ...STAGE, goals: ["search"] },
+  stage: { name: "Stage", view: Stage, least: [3, 3], ...STAGE },
+  stageDetails: { name: "Stage details", view: StageDetails, least: [2, 3], ...STAGE },
   things: { name: "Library", view: StackLibrary, least: [2, 3], ...SHOW, goals: ["search"] },
   page: { name: "Page", view: Page, least: [4, 4], ...SHOW },
   running: { name: "Running", view: Running, least: [2, 1], ...SHOW },

@@ -269,10 +269,12 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
 }
 
 /// A cue refers to the palette: new values of the palette change the cue, also after Edit cue and Record. When the
-/// palette goes, the cue keeps its values. A newer value in the programmer has priority over the palette.
+/// palette goes, the cue keeps its values. A newer value in the programmer has priority over the palette. Fixtures that
+/// come into the empty group after Record take the palette.
 #[test]
 fn a_cue_follows_the_palette_that_the_programmer_had() {
-    for newer in [false, true] {
+    for (is_empty, newer) in [(false, false), (false, true), (true, false)] {
+        let case = format!("empty: {is_empty}, newer: {newer}");
         let (mut engine, mut sender, wakes) =
             Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
         wakes.hold().unwrap();
@@ -318,11 +320,22 @@ fn a_cue_follows_the_palette_that_the_programmer_had() {
             let frame = engine.latest();
             [1, 4].map(|address| frame.sent(1, address))
         };
-        let target = fixture;
+        let name = Text::new("Row").unwrap();
+        let row_of = |members: &[Member]| Command::SetGroup {
+            name,
+            members: Members::new(members),
+        };
+        let target = if is_empty {
+            sender.send(row_of(&[])).unwrap();
+            Target::Group { group: name }
+        } else {
+            fixture
+        };
         sender
             .send(Command::HoldPalette { target, palette })
             .unwrap();
-        assert_eq!(reds(), [128, 128], "the programmer");
+        let row = [128, 128];
+        assert_eq!(reds() == row, !is_empty, "{case}: the programmer");
         if newer {
             let target = Target::Light { light: 2 };
             let value = Value::Intensity(0x2020);
@@ -332,15 +345,19 @@ fn a_cue_follows_the_palette_that_the_programmer_had() {
         let cue = Some(1);
         sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
         sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
-        let shown = if newer { [128, 32] } else { [128, 128] };
-        assert_eq!(reds(), shown, "newer: {newer}, the cue");
+        if is_empty {
+            let both = [1, 2].map(|light| Member::Light { light });
+            sender.send(row_of(&both)).unwrap();
+        }
+        let shown = if newer { [128, 32] } else { row };
+        assert_eq!(reds(), shown, "{case}, the cue");
         let to = values(0x4000);
         change(&mut sender, Edit::Set { of, to });
         // with a newer value on 1 light the cue has values and not the palette
         let shown = if newer { shown } else { [64, 64] };
-        assert_eq!(reds(), shown, "newer: {newer}, the palette has new values");
+        assert_eq!(reds(), shown, "{case}, the palette has new values");
         change(&mut sender, Edit::Remove(of));
-        assert_eq!(reds(), shown, "newer: {newer}, the palette is gone");
+        assert_eq!(reds(), shown, "{case}, the palette is gone");
     }
 }
 

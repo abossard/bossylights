@@ -193,6 +193,7 @@ fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
     // a line of values can have the same first value as before, and then only its row is new
     let new_spreads = own.into_iter().flat_map(|[was, now]| {
         let new = now.rows.iter().filter(|row| !was.rows.contains(row));
+        let new = new.filter(|row| row.to.is_some());
         new.filter_map(|row| Some(rig::choices::first_of(row, patch)?.value.property()))
     });
     let mut properties: Vec<(Option<Property>, String)> = (of.iter())

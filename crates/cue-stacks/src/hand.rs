@@ -4,12 +4,14 @@
 use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
     ControlSet, Cue, CueEntry, CueValues, LightNumber, LightRun, Property, Refusal, Target,
 };
-use rig::{Lowered, Patch, Places};
-use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
+use rig::choices::first_of;
+use rig::{GroupValue, Lowered, Patch, Places};
+use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, What, Which};
 
 impl Show {
     pub fn has_programmer_fx(&self) -> bool {
@@ -131,6 +133,21 @@ impl Show {
             fx: Vec::new(),
         };
         rig::lower(&self.things().with_palettes(&rows), patch)
+    }
+
+    /// What the group of `row` holds while no light of it has the values: the first value of a spread, or each
+    /// amount of a palette.
+    pub fn group_values(&self, row: &Row, patch: &Patch) -> Vec<GroupValue> {
+        if row.to.is_none() && !matches!(row.what, What::Palette(_)) {
+            return Vec::new();
+        }
+        let rows = Values {
+            rows: vec![row.clone()],
+            fx: Vec::new(),
+        };
+        let rows = self.things().with_palettes(&rows).rows;
+        let values = rows.iter().filter_map(|row| first_of(row, patch));
+        values.collect()
     }
 
     /// The light and the rows of the cue `below` with `light` and `rows` on top. A row of the cue with a new

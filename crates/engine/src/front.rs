@@ -4467,8 +4467,11 @@ impl Sender {
         let mut held = self.patch.held_of(&light)?;
         let raw = self.raw_of(&light)?;
         if held.is_empty() && raw.is_empty() {
-            let of_group = rig::choices::first_of(&row, &self.patch).ok_or(Refusal::EmptyGroup)?;
-            held.push(PatchEffect::GroupValue(of_group));
+            let of_group = self.show.group_values(&row, &self.patch);
+            if of_group.is_empty() {
+                return Err(Refusal::EmptyGroup);
+            }
+            held.extend(of_group.into_iter().map(PatchEffect::GroupValue));
         }
         let show = (self.show).with_programmer(self.show.with_row(row, &self.patch));
         let show = self.with_new_colour(&show, &held).unwrap_or(show);
@@ -4519,8 +4522,7 @@ impl Sender {
         })
         .filter(|(row, of)| {
             if of.all.is_empty() && of.raw.is_empty() {
-                let mut groups = self.grabs.group_values().iter();
-                groups.any(|own| self.is_first_of(row, own))
+                self.is_held_by(row, self.grabs.group_values())
             } else {
                 holds(of)
             }
@@ -4528,9 +4530,18 @@ impl Sender {
         .collect()
     }
 
-    /// Whether a group with no light for the spread `row` holds it with the value `own`.
-    fn is_first_of(&self, row: &Row, own: &GroupValue) -> bool {
-        rig::choices::first_of(row, &self.patch).is_some_and(|first| first == *own)
+    /// Whether a group with no light for `row` holds it with `values`.
+    fn is_held_by(&self, row: &Row, values: &[GroupValue]) -> bool {
+        let own = self.show.group_values(row, &self.patch);
+        !own.is_empty() && own.iter().all(|own| values.contains(own))
+    }
+
+    /// `values` without those that `rows` give.
+    fn without_groups(&self, values: &[GroupValue], rows: &[Row]) -> Vec<GroupValue> {
+        let gives = |row| self.show.group_values(row, &self.patch);
+        let given: Vec<GroupValue> = rows.iter().flat_map(gives).collect();
+        let left = values.iter().filter(|own| !given.contains(own));
+        left.copied().collect()
     }
 
     /// [`Command::EditCue`]: from the values of now to those of the cue, as Undo goes from one to the other.
@@ -4543,7 +4554,7 @@ impl Sender {
             let own = self.show.lowered(vec![(*row).clone()], &self.patch);
             own.all.is_empty() && own.raw.is_empty()
         });
-        let of_groups = of_groups.filter_map(|row| rig::choices::first_of(row, &self.patch));
+        let of_groups = of_groups.flat_map(|row| self.show.group_values(row, &self.patch));
         held.extend(of_groups.map(PatchEffect::GroupValue));
         let show = self.show.with_programmer(of.values.clone());
         let back = self.values_back(&[held, self.held_values()]);
@@ -4829,7 +4840,7 @@ impl Sender {
                     let spreads: Vec<_> = spreads
                         .filter(|(row, of)| {
                             if of.all.is_empty() && of.raw.is_empty() {
-                                return values.iter().any(|own| self.is_first_of(row, own));
+                                return self.is_held_by(row, &values);
                             }
                             of.raw.is_empty()
                                 && of.all.iter().all(|(at, light)| {
@@ -4841,7 +4852,7 @@ impl Sender {
                         .collect();
                     let held = without_rows(held, &spreads);
                     rows = spreads.into_iter().map(|(row, ..)| row).collect();
-                    values.retain(|own| !rows.iter().any(|row| self.is_first_of(row, own)));
+                    let values = self.without_groups(&values, &rows);
                     (cue, self.patch.cue(&held, &[], &values)?)
                 }
                 Store::UpdateCueChannels { cue, sets } => {
@@ -4960,8 +4971,7 @@ impl Sender {
             RecordOption::TouchedFixtures => shown(&touched),
             RecordOption::FullOutput => shown(&|_| true),
         };
-        let mut groups = self.grabs.group_values().to_vec();
-        groups.retain(|own| !rows.iter().any(|row| self.is_first_of(row, own)));
+        let groups = self.without_groups(self.grabs.group_values(), &rows);
         let has_fx = self.show.has_programmer_fx();
         let is_empty = values.is_empty() && channels.is_empty() && groups.is_empty();
         if is_empty && rows.is_empty() && !has_fx {

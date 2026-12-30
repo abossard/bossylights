@@ -646,9 +646,8 @@ fn angles(at: Position, (pan, tilt): (u16, u16)) -> What {
     }))
 }
 
-/// What the group of the spread `row` holds while no light of it has the value: that of its first head.
+/// What the group of `row` holds while no light of it has the value: that of the first head.
 pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
-    row.to.as_ref()?;
     let on = row.on.iter().find(|on| on.kind == Kind::Group)?;
     let groups = patch.groups();
     let group = groups.iter().find(|of| of.id == on.id)?;
