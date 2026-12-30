@@ -1,6 +1,9 @@
 // The new window of the desk, as an operator finds its parts: each one by its role and its name.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { fitted } from "./settled";
+import { query, request } from "./api";
+import { isRed, pictureOf } from "./draws-3d";
+import { pixelsAt } from "./layout";
+import { fitted, settled } from "./settled";
 
 /** The page of the new window, `ui/desk.html`. It loads `src/desk.tsx`. */
 const DESK = "/desk.html";
@@ -157,4 +160,69 @@ export async function expectWhole(page: Page, names: string[]) {
     }));
     expect(faults, `${name} is whole`).toEqual([]);
   }
+}
+
+/** Stores the own layout `name` with `widgets` on a grid of 24 x 16, as another client does. A layout with this name gets the new widgets. */
+export async function storeLayout(engine: string, name: string, widgets: Array<{ widget: string; at: Area; closed?: true }>) {
+  const screen = (await query(engine)).screens.find((each) => each.name === name)?.id ?? null;
+  const data = JSON.stringify({ layout: 1, columns: 24, rows: 16, widgets: widgets.map((each, at) => ({ key: at + 1, ...each })) });
+  expect(await request(engine, { PutScreen: { screen, name, data } }), `the layout ${name}`).toHaveProperty("Screen");
+}
+
+/** The picture of the light in the widget Rig. */
+export const pictureIn = (rig: Locator) => rig.getByRole("img", { name: "Picture of the rig", exact: true });
+
+/** The fixtures in the widget Rig, or the one with `name`. Each one is an option over its body in the picture. */
+export const fixturesIn = (rig: Locator, name?: string) => rig.getByRole("listbox", { name: "Fixtures", exact: true }).getByRole("option", name === undefined ? {} : { name, exact: true });
+
+/** The word for a colour in the picture of the rig. A body with no light is dark grey. A colour with no word here gives its numbers. */
+function wordOf(colour: readonly number[]): string {
+  const [on, off] = [colour.map((part) => part > 200), colour.map((part) => part < 40)];
+  if (colour.every((part) => part <= 60)) return "dark";
+  if (on.every(Boolean)) return "white";
+  const word = ["red", "green", "blue"].find((_, at) => on.every((is, part) => (part === at ? is : off[part])));
+  return word ?? colour.join(",");
+}
+
+/**
+ * The colour of each fixture of `names` in the Rig, as the operator sees it: the brightest point of a small square in the middle of its option, from one screenshot of the window.
+ * The square has at most 6 x 6 pixels, and at most half of the option. `across` moves it: 0.25 is the middle of the left half.
+ */
+export async function lightIn(rig: Locator, names: string[], across = 0.5): Promise<Record<string, string>> {
+  await settled(rig.page());
+  await fitted(rig.page());
+  const squares = await Promise.all(names.map(async (name) => {
+    const { x, y, width, height } = (await fixturesIn(rig, name).boundingBox())!;
+    const [wide, high] = [width, height].map((size) => Math.max(1, Math.min(6, Math.floor(size / 2)))) as [number, number];
+    const [left, top] = [Math.round(x + width * across - wide / 2), Math.round(y + height / 2 - high / 2)];
+    return Array.from({ length: wide * high }, (_, at): [number, number] => [left + (at % wide), top + Math.floor(at / wide)]);
+  }));
+  const pixels = await pixelsAt(rig.page(), squares.flat());
+  const sum = (colour: readonly number[]) => colour.reduce((all, part) => all + part, 0);
+  return Object.fromEntries(names.map((name, at) => {
+    const from = squares.slice(0, at).reduce((count, square) => count + square.length, 0);
+    return [name, wordOf(pixels.slice(from, from + squares[at]!.length).reduce((best, each) => (sum(each) > sum(best) ? each : best)))];
+  }));
+}
+
+/** The middle of all red light in the picture of the Rig, from the left (0) to the right (1): the lamp, its beam and its spot. */
+export async function middleOfRed(rig: Locator): Promise<number> {
+  await settled(rig.page());
+  await fitted(rig.page());
+  /** The distance between 2 points, in pixels. */
+  const step = 4;
+  const points = await pictureOf(pictureIn(rig), step);
+  const across = Math.floor((await pictureIn(rig).boundingBox())!.width / step);
+  const red = points.flatMap((colour, at) => (isRed(colour) ? [(at % across) / across] : []));
+  expect(red.length, "the picture has red light").toBeGreaterThan(0);
+  return red.reduce((all, x) => all + x, 0) / red.length;
+}
+
+/** Counts each question of the page for the light of the output. Call it before the page opens. */
+export function countLightQuestions(page: Page): () => number {
+  let count = 0;
+  page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+    if (String(payload) === '"Lights"') count += 1;
+  }));
+  return () => count;
 }

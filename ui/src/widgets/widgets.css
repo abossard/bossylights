@@ -187,3 +187,15 @@
 .w-details .w-why { color: var(--warn); font-size: var(--text-sm); }
 .w-details .k-list, .w-details .k-list-button { width: 100%; min-width: 0; }
 .w-details .k-list-button > .k-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- the rig: the fixtures over their bodies in the picture */
+.w-fixtures { position: absolute; inset: 0; }
+.w-fixtures > [role="option"] { position: absolute; cursor: pointer; }
+.w-fixtures > [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }
+/* the frame is around the body, because its light is in it */
+.f-desk .w-fixtures > :focus-visible { outline-offset: 1px !important; box-shadow: none; }
+.w-fixtures span { position: absolute; max-width: var(--room); overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 700; line-height: 0.875rem; text-overflow: ellipsis; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
+.w-fixtures [data-at="below"] { top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+.w-fixtures [data-at="left"] { top: 50%; right: calc(100% + var(--sp-2)); max-width: calc(var(--room) - var(--sp-2)); transform: translateY(-50%); }
+.w-fixtures > :is([aria-selected="true"], :hover) > span { color: var(--paper); }
+[data-widget="rig"] .f-head > span { color: var(--danger); font: 800 var(--display-md) / 1 var(--font-display); }

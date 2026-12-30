@@ -1,0 +1,41 @@
+import { createMemo, For, Show } from "solid-js";
+import { RigPicture } from "../fabric/RigPicture";
+import { useFabric } from "../fabric/store";
+import { View } from "../fabric/View";
+
+/** The rig with the light that the outputs send. A press on a fixture selects it, and a press beside all of them selects nothing. */
+export function Rig() {
+  const { all, hold, light, live, offer, reach, select, selected } = useFabric();
+  const { bodies, lights } = light();
+  let list: HTMLDivElement | undefined;
+  const refOf = (id: number) => ({ kind: "Fixture" as const, id });
+  const row = () => all("Fixture").map(({ id }) => refOf(id));
+  offer({ kind: "Fixture", element: () => list, row });
+  const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
+  const down = (event: PointerEvent) => {
+    const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]")?.dataset.fixture;
+    if (id) hold(refOf(Number(id)), event, { row: row() });
+    else if (event.button === 0 && !event.shiftKey && !event.metaKey) select("Fixture", []);
+  };
+  return (
+    <View name="Rig" reading={live().blackout ? "Blackout" : ""}>
+      <RigPicture label="Picture of the rig" bodies={bodies()} lights={lights()}>
+        {(placeOf) => (
+          <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
+            <For each={all("Fixture")}>
+              {(fixture) => (
+                <Show when={placeOf(fixture.id)}>
+                  {(place) => (
+                    <div role="option" aria-label={fixture.name} aria-selected={chosen().has(fixture.id)} tabindex={-1} title={fixture.name} data-fixture={fixture.id} onFocus={() => reach(refOf(fixture.id))} style={{ left: `${place().x}px`, top: `${place().y}px`, width: `${place().wide}px`, height: `${place().high}px` }}>
+                      <Show when={place().name}>{(name) => <span data-at={name().at} style={{ "--room": `${name().room}px` }}>{fixture.name}</span>}</Show>
+                    </div>
+                  )}
+                </Show>
+              )}
+            </For>
+          </div>
+        )}
+      </RigPicture>
+    </View>
+  );
+}

@@ -1,0 +1,390 @@
+import type { Locator, Page } from "@playwright/test";
+import { query, send } from "../api";
+import { nameOf, recordCommands, sentBy } from "../commands";
+import { type Lit, litAt } from "../delta";
+import { actionOf, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
+import { expect, test } from "../engine";
+import { boxOf } from "../layout";
+import { afterEngine, fitted, settled } from "../settled";
+
+const OUTPUT = 12;
+/** All universes of the garage rig, so each fixture gets DMX. */
+const UNIVERSES = [1, 2, 3, 4, 5];
+const FULL = 65535;
+/** The fixtures of the garage rig that the tests change. */
+const [MOVER, UV_WASH, BALL, STROBE] = [1, 3, 4, 5];
+const LINES = [1, 2, 3, 4].map((line) => `LED Matrix line ${line}`);
+/** Each fixture of the garage rig, in the order of the show. */
+const GARAGE = ["Mover", "Haze", "UV wash", "Ball", "Strobe", ...LINES];
+/** The first light of LED Matrix line 1. The line has 80 pixels, and each one is a light. */
+const FIRST_PIXEL = 18;
+
+type Colour = { red: number; green: number; blue: number };
+const RED: Colour = { red: FULL, green: 0, blue: 0 };
+const GREEN: Colour = { red: 0, green: FULL, blue: 0 };
+const BLUE: Colour = { red: 0, green: 0, blue: FULL };
+
+/** The name of the own layout of these tests. */
+const OWN = "Light";
+/** The Rig as wide and as high as in the layout Programmer of the mockup, the DMX map below it, and Fixture details. The 6 x 4 cells at the top right are free. */
+const BESIDE = [{ widget: "map", at: [0, 4, 18, 12] }, { widget: "details", at: [18, 4, 6, 12] }] as const;
+const LARGE = [{ widget: "rig", at: [0, 0, 18, 4] }, ...BESIDE] as const;
+/** The Rig at its minimum: 2 x 1.5 cells of 12 x 8. */
+const LEAST = [{ widget: "rig", at: [0, 0, 4, 3] }, { widget: "map", at: [4, 0, 16, 16] }, { widget: "details", at: [20, 0, 4, 16] }] as const;
+
+/** What another client does with the light of the garage rig, and what the output sends. */
+async function stageOf(engine: string, device: string) {
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device, color: "Rgbw" } }, universes: UNIVERSES, rate: null } })).toBe("Accepted");
+  const lights = (from: number, count: number) => ({ Members: { members: Array.from({ length: count }, (_, at) => ({ Light: { light: from + at } })) } });
+  const light = async (target: { Fixture: { fixture: number } } | ReturnType<typeof lights>, colour: Colour) => {
+    expect(await send(engine, { SetIntensity: { target, intensity: FULL } })).toHaveProperty("Grabbed");
+    expect(await send(engine, { SetColour: { target, ...colour } })).toHaveProperty("Grabbed");
+  };
+  return {
+    lit: async (): Promise<Lit> => (await litAt(engine, OUTPUT, UNIVERSES)).lit,
+    colour: (fixture: number, colour: Colour) => light({ Fixture: { fixture } }, colour),
+    pixels: (from: number, count: number, colour: Colour) => light(lights(from, count), colour),
+    /** Turns the head of the Mover to a part of its travel, with its beam 45 degrees from the middle. */
+    pan: async (part: number) => expect(await send(engine, { SetProperty: { target: { Fixture: { fixture: MOVER } }, value: { Position: { pan: Math.round(part * FULL), tilt: Math.round((140 / 190) * FULL) } } } })).toHaveProperty("Grabbed"),
+    release: async () => expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted"),
+  };
+}
+
+/** Each fixture of the garage is dark, but those of `lit`. */
+const onlyLit = (lit: Record<string, string>, names = GARAGE) => ({ ...Object.fromEntries(names.map((name) => [name, "dark"])), ...lit });
+const expectLight = async (rig: Locator, lit: Record<string, string>, why: string) => expect(await lightIn(rig, Object.keys(lit)), why).toEqual(lit);
+
+/** Exactly the fixtures `names` are selected in the Rig. */
+async function expectSelected(rig: Locator, names: string[], why: string) {
+  await expect(fixturesIn(rig).and(rig.locator('[aria-selected="true"]')), why).toHaveCount(names.length);
+  for (const name of names) await expect(fixturesIn(rig, name), `${why}: ${name}`).toHaveAttribute("aria-selected", "true");
+}
+
+const layoutButton = (page: Page, name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+const pressUndo = (page: Page) => widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
+/** The names of the commands that the page sends for `act`. */
+const commandsFor = async (page: Page, act: () => Promise<void>) =>
+  (await sentBy(page, async () => {
+    await act();
+    await settled(page);
+  })).map(nameOf);
+
+// The widget Rig: `rig` in the text of a screen, least 2 x 1.5 cells of 12 x 8. harness/out/b4/slice-rig/CONTRACT.md has the full contract:
+// - region "Rig" with the image "Picture of the rig", a canvas with only light and bodies. Over it is the list box "Fixtures": an option for each fixture, with the name of the fixture and `aria-selected`.
+//   The box of the option is the body of the fixture, and nothing but its light is in the middle of it;
+// - it is the same selection as in the DMX map. No drag starts in the Rig;
+// - while Blackout is on, the Rig is dark and says "Blackout";
+// - the page asks for the light only while a layout shows an open Rig, 1 time for all of them. `data-frame` of the status is the frame of the light that the picture shows.
+test("the widget Rig in an own layout: it shows the light of the output, follows another client and Blackout, and a press selects a fixture here and in the DMX map with no change of a DMX value. With no Rig on the screen the page asks for no light", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  const questions = countLightQuestions(page);
+  /** How many times the page asks for the light while `act` runs. */
+  const questionsFor = async (act: () => Promise<void>) => {
+    await settled(page);
+    const before = questions();
+    await act();
+    await settled(page);
+    return questions() - before;
+  };
+  const bar = widgetOf(page, "Edit layout");
+  const pressIn = (part: Locator, name: string) => part.getByRole("button", { name, exact: true }).click();
+  const addRig = async () => {
+    await pressIn(bar, "+ Add widget");
+    await expect(widgetOf(page, "Add widget").getByRole("button", { name: "Rig", exact: true }), "the Rig is in the list of widgets").toBeVisible();
+    await pressIn(widgetOf(page, "Add widget"), "Rig");
+    await pressIn(widgetOf(page, "Add widget"), "Close");
+  };
+
+  await stage.colour(MOVER, RED);
+  await openDesk(page, ENGINE);
+  await recordCommands(page);
+  const atFull = await stage.lit();
+  // By hand from the show file: the dimmers of the Mover are 1/6 and 1/14, and its red is 1/16.
+  expect(atFull).toMatchObject({ "1/6": 255, "1/14": 255, "1/16": 255 });
+
+  // 1. The layout Patch has no Rig: a new light gives no question. Then he makes an own layout with a Rig.
+  expect(await questionsFor(() => stage.colour(STROBE, BLUE)), "the questions in the layout Patch").toBe(0);
+  await pressIn(widgetOf(page, "Layouts"), "Layouts");
+  const menu = page.getByRole("dialog", { name: "Layouts", exact: true });
+  await menu.getByRole("textbox", { name: "Name of the new layout", exact: true }).fill(OWN);
+  await pressIn(menu, "Empty layout");
+  await addRig();
+  await pressIn(bar, "Done");
+  const rig = widgetOf(page, "Rig").first();
+  await expect(widgetOf(page, "Rig")).toHaveCount(1);
+  await expect(pictureIn(rig)).toBeVisible();
+  await expect(fixturesIn(rig)).toHaveCount(GARAGE.length);
+  await expectLight(rig, onlyLit({ Mover: "red", Strobe: "blue" }), "the new Rig");
+
+  // 2. The DMX map and Fixture details come to the layout. Another client changes the light, and the Rig follows with no press.
+  await storeLayout(ENGINE, OWN, [...LARGE]);
+  const map = widgetOf(page, "DMX map");
+  await expect(map).toBeVisible();
+  await expectLight(rig, onlyLit({ Mover: "red", Strobe: "blue" }), "the Rig in its place");
+  await stage.release();
+  await expectLight(rig, onlyLit({}), "after a release");
+  await stage.colour(STROBE, GREEN);
+  await expectLight(rig, onlyLit({ Strobe: "green" }), "the light is on the Strobe");
+  await stage.colour(MOVER, BLUE);
+  await expectLight(rig, onlyLit({ Strobe: "green", Mover: "blue" }), "the Mover is blue");
+  // A panel shows each pixel: the left half of the line is red, and the right half is blue.
+  await stage.pixels(FIRST_PIXEL, 40, RED);
+  await stage.pixels(FIRST_PIXEL + 40, 40, BLUE);
+  expect([await lightIn(rig, LINES, 0.25), await lightIn(rig, LINES, 0.75)], "the 2 halves of line 1").toEqual([onlyLit({ [LINES[0]!]: "red" }, LINES), onlyLit({ [LINES[0]!]: "blue" }, LINES)]);
+
+  // 3. A press selects, in the Rig and in the DMX map. No command goes out, and each byte stays.
+  const before = await stage.lit();
+  const inMap = (name: string) => map.getByRole("option", { name: new RegExp(`^${name}, `) });
+  const press = (name: string, ...modifiers: Array<"Meta" | "Shift">) => fixturesIn(rig, name).click({ modifiers });
+  const expectBoth = async (names: string[], why: string) => {
+    await expectSelected(rig, names, why);
+    await expect(map.getByRole("option", { selected: true }), `${why}: the DMX map`).toHaveCount(names.length);
+    for (const name of names) await expect(inMap(name), `${why}: ${name} in the DMX map`).toHaveAttribute("aria-selected", "true");
+  };
+  const sent = await commandsFor(page, async () => {
+    await expectBoth([], "before the first press");
+    await press("Mover");
+    await expectBoth(["Mover"], "a press");
+    await expect(actionOf(page, "Rename"), "the actions work on it").not.toHaveAttribute("aria-disabled", "true");
+    await press("Strobe", "Meta");
+    await expectBoth(["Mover", "Strobe"], "Command and a press");
+    await press("Mover", "Meta");
+    await expectBoth(["Strobe"], "Command and a press on a selected one");
+    await press(LINES[0]!);
+    await press(LINES[2]!, "Shift");
+    await expectBoth(LINES.slice(0, 3), "Shift and a press");
+    await inMap("UV wash").click();
+    await expectBoth(["UV wash"], "a press in the DMX map");
+    // A drag in the Rig moves no fixture, also when it ends in the DMX map.
+    await drag(page, await middleOf(fixturesIn(rig, "Mover")), await middleOf(inMap("Ball")));
+    await expectBoth(["Mover"], "a drag in the Rig");
+    // A press in the picture beside all fixtures.
+    const { x, y, width, height } = await boxOf(pictureIn(rig));
+    const free = await page.evaluate(({ x, y, width, height }) => {
+      for (let down = 0.05; down < 1; down += 0.05) for (let across = 0.05; across < 1; across += 0.05) {
+        const spot = { x: Math.round(x + width * across), y: Math.round(y + height * down) };
+        if (!document.elementFromPoint(spot.x, spot.y)?.closest('[role="option"]')) return spot;
+      }
+    }, { x, y, width, height });
+    expect(free, "the picture has a place beside all fixtures").toBeDefined();
+    await page.mouse.click(free!.x, free!.y);
+    await expectBoth([], "a press beside all fixtures");
+  });
+  expect(sent, "the commands of the presses").toEqual([]);
+  await afterEngine(stage.lit, "the output after the presses").toEqual(before);
+
+  // 4. Blackout: the Rig is dark and says why. A second press brings the same light back.
+  const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+  await stage.release();
+  await stage.colour(MOVER, RED);
+  await expectLight(rig, onlyLit({ Mover: "red" }), "before Blackout");
+  await expect(rig).not.toContainText("Blackout");
+  await blackout.click();
+  await expect(rig).toContainText("Blackout");
+  await expectLight(rig, onlyLit({}), "Blackout");
+  await blackout.click();
+  await expect(rig).not.toContainText("Blackout");
+  await expectLight(rig, onlyLit({ Mover: "red" }), "after Blackout");
+
+  // 5. A second Rig at the free place shows the same light and the same selection, and the page asks no more often than for 1.
+  const oneRig = await questionsFor(() => stage.colour(MOVER, GREEN));
+  expect(oneRig, "the questions with 1 Rig").toBeGreaterThan(0);
+  await pressIn(widgetOf(page, "Layouts"), "Edit layout");
+  await addRig();
+  await pressIn(bar, "Done");
+  const rigs = widgetOf(page, "Rig");
+  await expect(rigs).toHaveCount(2);
+  expect(await questionsFor(() => stage.colour(MOVER, BLUE)), "the questions with 2 Rigs").toBe(oneRig);
+  await fixturesIn(rigs.last(), "Strobe").click();
+  for (const each of await rigs.all()) {
+    await expectLight(each, onlyLit({ Mover: "blue" }), "each of 2 Rigs");
+    await expectSelected(each, ["Strobe"], "each of 2 Rigs");
+  }
+
+  // 6. With no Rig on the screen the page asks for nothing: in another layout, and with a collapsed Rig. The Rig that comes back shows the light of now, and not the light from before.
+  await layoutButton(page, "Patch").click();
+  await expect(rigs).toHaveCount(0);
+  expect(await questionsFor(() => stage.colour(MOVER, RED)), "the questions in another layout").toBe(0);
+  await layoutButton(page, OWN).click();
+  await expect(rigs).toHaveCount(2);
+  await expectLight(rig, onlyLit({ Mover: "red" }), "back in the layout");
+  await storeLayout(ENGINE, OWN, [{ widget: "rig", at: [0, 0, 6, 16], closed: true }, { widget: "map", at: [0, 0, 24, 16] }]);
+  await expect(rigs).toHaveCount(0);
+  expect(await questionsFor(() => stage.colour(MOVER, GREEN)), "the questions with a collapsed Rig").toBe(0);
+  await page.getByRole("button", { name: "Expand Rig", exact: true }).click();
+  await expect(rigs).toHaveCount(1);
+  await expectLight(rig, onlyLit({ Mover: "green" }), "the expanded Rig");
+});
+
+test("the Rig follows a chase cue by cue, and the beam of the Mover moves from one side to the other while a cue fades to another position", async ({ page, engine: ENGINE, network, clock }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  /** The number of the cue stack of now. The number of a removed one does not come back. */
+  let stack = 0;
+  /** Records what `set` gives as the next cue of the cue stack, or as the first one of a new cue stack. Each cue has the Hold of a new cue, 1 s. */
+  const record = async (first: boolean, set: () => Promise<unknown>) => {
+    await stage.release();
+    await set();
+    const answer = await send(ENGINE, first ? "Record" : { RecordCue: { stack } });
+    if (first) {
+      expect(answer).toHaveProperty("Started");
+      stack = (await query(ENGINE)).cues.at(-1)!.stack;
+    } else expect(answer).toBe("Accepted");
+    await stage.release();
+  };
+  /** Plays the cue stack as a chase from its first cue. */
+  const play = async () => {
+    expect(await send(ENGINE, { SetTiming: { stack, timing: "Chase" } })).toBe("Accepted");
+    expect(await send(ENGINE, { StopStack: { stack } })).toBe("Accepted");
+    expect(await send(ENGINE, { StartStack: { stack } })).toHaveProperty("Started");
+  };
+
+  // 1. A chase with 3 cues with no Fade in. By hand from the fixture files: red and green of the Mover are 1/16 and 1/17, and blue of the Strobe is 1/83.
+  await record(true, () => stage.colour(MOVER, RED));
+  await record(false, () => stage.colour(STROBE, BLUE));
+  await record(false, () => stage.colour(MOVER, GREEN));
+  await storeLayout(ENGINE, OWN, [{ widget: "rig", at: [0, 0, 24, 12] }]);
+  await openDesk(page, ENGINE);
+  await layoutButton(page, OWN).click();
+  const rig = widgetOf(page, "Rig");
+  await expect(fixturesIn(rig)).toHaveCount(GARAGE.length);
+  await play();
+  /** The channels of the 3 cues, with the values of the output now. */
+  const cueNow = async () => { const lit = await stage.lit(); return ["1/16", "1/83", "1/17"].map((channel) => lit[channel] ?? 0); };
+  /** The Hold of a new cue, and a moment inside of it, in ms. */
+  const [HOLD, INSIDE] = [1000, 400];
+  await clock.advance(INSIDE);
+  for (const { cue, bytes, lit } of [
+    { cue: "cue 1", bytes: [255, 0, 0], lit: { Mover: "red" } },
+    { cue: "cue 2", bytes: [0, 255, 0], lit: { Strobe: "blue" } },
+    { cue: "cue 3", bytes: [0, 0, 255], lit: { Mover: "green" } },
+    { cue: "cue 1 again", bytes: [255, 0, 0], lit: { Mover: "red" } },
+  ]) {
+    await afterEngine(cueNow, `${cue} at the output`).toEqual(bytes);
+    await expectLight(rig, onlyLit(lit), `${cue} in the Rig`);
+    await clock.advance(HOLD);
+  }
+  expect(await send(ENGINE, { RemoveStack: { stack } })).toBe("Accepted");
+  await expectLight(rig, onlyLit({}), "with no cue stack");
+
+  // 2. 2 cues with the Mover in red: its head points to one side, and then to the other. Cue 2 has a Fade in of 2 s, so the beam goes over the stage. The picture has no other red light.
+  await record(true, async () => { await stage.colour(MOVER, RED); await stage.pan(1 / 3); });
+  await record(false, async () => { await stage.colour(MOVER, RED); await stage.pan(2 / 3); });
+  expect(await send(ENGINE, { SetFadeIn: { stack, cue: 2, seconds: 2 } })).toBe("Accepted");
+  await play();
+  const middles: number[] = [];
+  for (const later of [400, 1200, 400, 400, 1000]) {
+    await clock.advance(later);
+    middles.push(await middleOfRed(rig));
+  }
+  const toTheRight = middles.at(-1)! > middles[0]!;
+  const inOrder = [...middles].sort((a, b) => (toTheRight ? a - b : b - a));
+  expect(middles, "the beam goes on in 1 direction").toEqual(inOrder);
+  expect(new Set(middles).size, "the beam is at another place each time").toBe(middles.length);
+  const [picture, head] = [await boxOf(pictureIn(rig)), await boxOf(fixturesIn(rig, "Mover"))];
+  const own = (head.x + head.width / 2 - picture.x) / picture.width;
+  expect([middles[0]! < own, middles.at(-1)! < own], "the light is first at one side of the head, and then at the other").toEqual([toTheRight, !toTheRight]);
+});
+
+test("the Rig follows the patch of another client: a removed fixture, a new one and a new name. The arrows go through all fixtures, Enter opens the name, and the Rig is whole at its minimum in 3 window sizes", async ({ page, engine: ENGINE, network }) => {
+  const stage = await stageOf(ENGINE, (await network.plug("Strip")).address);
+  await storeLayout(ENGINE, OWN, [...LARGE]);
+  await openDesk(page, ENGINE);
+  await recordCommands(page);
+  await layoutButton(page, OWN).click();
+  const rig = widgetOf(page, "Rig");
+  const names = async () => (await fixturesIn(rig).evaluateAll((all) => all.map((each) => each.getAttribute("aria-label") ?? each.textContent!.trim()))).sort();
+  const expectNames = async (all: string[], why: string) => {
+    await settled(page);
+    expect(await names(), why).toEqual([...all].sort());
+  };
+  const key = (name: string) => page.keyboard.press(name);
+
+  // 1. Another client removes the selected Ball. The new bar gets the free number of the Ball, and it is not selected.
+  await expectNames(GARAGE, "at the start");
+  await fixturesIn(rig, "Ball").click();
+  await expectSelected(rig, ["Ball"], "before the Ball goes");
+  expect(await send(ENGINE, { Unpatch: { fixtures: [BALL] } })).toBe("Accepted");
+  const others = GARAGE.filter((name) => name !== "Ball");
+  await expectNames(others, "without the Ball");
+  expect(await send(ENGINE, { PatchStrip: { name: "Floor bar", pixels: 10, color: "Rgbw", at: { universe: 1, address: 101 } } })).toEqual({ Patched: { fixture: BALL } });
+  await expectNames([...others, "Floor bar"], "with the new bar");
+  await expectSelected(rig, [], "after the new bar");
+  await stage.colour(BALL, GREEN);
+  await expectLight(rig, onlyLit({ "Floor bar": "green" }, [...others, "Floor bar"]), "the new bar at full");
+  // Undo takes back the new bar, and then the Ball is there again.
+  await pressUndo(page);
+  await expectNames(others, "Undo of the new bar");
+  await pressUndo(page);
+  await expectNames(GARAGE, "Undo of the removed Ball");
+  await stage.release();
+
+  // 2. A new name comes while the fixture has the frame: it stays selected, and the frame stays on it.
+  await stage.colour(MOVER, RED);
+  await fixturesIn(rig, "UV wash").click();
+  await key("Tab");
+  await expectFrame(fixturesIn(rig, "UV wash"), "on the selected fixture after the first Tab");
+  expect(await send(ENGINE, { Rename: { fixtures: [UV_WASH], name: "Back wash" } })).toBe("Accepted");
+  const all = GARAGE.map((name) => (name === "UV wash" ? "Back wash" : name));
+  await expectNames(all, "the new name");
+  await expectSelected(rig, ["Back wash"], "the new name");
+  await expectFrame(fixturesIn(rig, "Back wash"), "after the new name");
+  const before = await stage.lit();
+
+  // 3. The arrows go through all fixtures, and select the one with the frame. With as many presses as there are fixtures he is at an end.
+  const atFrame = async () => {
+    const [name] = await fixturesIn(rig).and(page.locator(":focus")).evaluateAll((found) => found.map((each) => each.getAttribute("aria-label") ?? each.textContent!.trim()));
+    expect(name, "a fixture of the Rig has the frame").toBeDefined();
+    await expectFrame(fixturesIn(rig, name), `on ${name}`);
+    await expectSelected(rig, [name!], `the frame on ${name}`);
+    return name!;
+  };
+  const go = async (arrow: string) => {
+    const seen = [await atFrame()];
+    for (let press = 1; press < all.length; press++) {
+      await key(arrow);
+      seen.push(await atFrame());
+    }
+    return seen;
+  };
+  const sent = await commandsFor(page, async () => {
+    const first = (await go("ArrowLeft")).at(-1)!;
+    await key("ArrowLeft");
+    expect(await atFrame(), "an arrow left on the first fixture").toBe(first);
+    expect([...new Set(await go("ArrowRight"))].sort(), "the fixtures on the way to the right").toEqual([...all].sort());
+    // Enter opens the name of the fixture in Fixture details, as in the DMX map.
+    const last = await atFrame();
+    await key("Enter");
+    const name = widgetOf(page, "Fixture details").getByRole("textbox", { name: "Name", exact: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue(last);
+  });
+  expect(sent, "the commands of the arrows and of Enter").toEqual([]);
+  await afterEngine(stage.lit, "the output after the keys").toEqual(before);
+
+  // 4. The Rig in its place and at its minimum, in each window: it is whole, each fixture is in the picture, a press on its middle reaches it, and its light shows.
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    for (const { widgets, where } of [{ widgets: LEAST, where: "at its minimum" }, { widgets: LARGE, where: "in its place" }]) {
+      const why = `the Rig ${where} at ${size.width} x ${size.height}`;
+      await storeLayout(ENGINE, OWN, [...widgets]);
+      await settled(page);
+      await fitted(page);
+      await expectWhole(page, ["Rig"]);
+      await expectNames(all, why);
+      const picture = await boxOf(pictureIn(rig));
+      const lost = await fixturesIn(rig).evaluateAll((options, { x, y, width, height }) => options.filter((option) => {
+        const box = option.getBoundingClientRect();
+        const isInside = box.left >= x - 0.5 && box.right <= x + width + 0.5 && box.top >= y - 0.5 && box.bottom <= y + height + 0.5;
+        return !isInside || document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('[role="option"]') !== option;
+      }).map((option) => option.getAttribute("aria-label") ?? option.textContent), picture);
+      expect(lost, `${why}: the fixtures that he cannot press`).toEqual([]);
+      await expectLight(rig, onlyLit({ Mover: "red" }, all), why);
+      await fixturesIn(rig, "Strobe").click();
+      await expectSelected(rig, ["Strobe"], why);
+      await expectLight(rig, onlyLit({ Mover: "red" }, all), `${why}, with a selected fixture`);
+      await fixturesIn(rig, "Haze").click();
+      await expectSelected(rig, ["Haze"], why);
+    }
+  }
+  expect((await query(ENGINE)).patch.map(({ name }) => name).sort(), "the patch at the end").toEqual([...all].sort());
+});

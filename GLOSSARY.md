@@ -365,6 +365,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Retry save | The command in the menu File that saves the show again. It is there only while changes are unsaved. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
+| Rig | The widget with the picture of all fixtures and the light that the outputs send to them now: the colour, the intensity and the beam of each one. A press selects a fixture. While Blackout is on, it is dark and says "Blackout". | none |
 | Room | In Edit room, the size of the room of the Visualizer, its haze, and its walls and booths. The size follows the fixtures until you change it. | none |
 | Row spacing | In Edit room, how far it is from one row of an LED strip or a panel to the next, in m. When it is less than Width, the rows touch. | none |
 | Rules | In the view Engine, the tab with the text of the rules and the views. A rule says when a part is not as usual. A change of the text counts at the next reading. A wrong line shows its number. | none |

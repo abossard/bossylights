@@ -37,7 +37,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
               <Caught><EditBar /></Caught>
             </Show>
             <Show when={props.lost}><b id={ENGINE_GONE.by} role="alert">{engineGone(engine.stopped())}</b></Show>
-            <span data-testid="status" data-status={engine.connection()} data-frame={engine.picture()?.state.frame}>{engine.connection()}</span>
+            <span data-testid="status" data-status={engine.connection()} data-frame={fabric.drawnFrame()}>{engine.connection()}</span>
           </header>
           <div class="f-main">
             <Collapsed side="left" />

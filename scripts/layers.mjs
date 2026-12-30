@@ -89,7 +89,7 @@ export const UI_FILES = {
   "FixtureSelection.tsx": "view",
   "selection.ts": "view", // the selection of the programmer, and what its three views share
   "fixture-controls.ts": "view", // the questions about a fixture type, and what the Controls reply says
-  "lights.ts": "view", // the light of each fixture, as the engine decodes it from the output
+  "lights.ts": "engine", // the light of each fixture, as the engine decodes it from the output
   "stage-rows.ts": "calc", // the estimates and the frame rate of the Visualizer
   "stage-scene.ts": "calc", // what stands in the 3D picture, its beams, and where each fixture is
   "stage-strips.ts": "calc", // the lit side of a strip or a panel in the 3D picture, from its form
@@ -119,6 +119,7 @@ export const UI_FILES = {
   "fabric/": "fabric", // the grid, the store, the selection, the held thing, the keys and the line of actions
   "fabric/things.ts": "data", // the things of the show, the edits and the answers
   "fabric/grid.ts": "calc", // where each widget of a layout is
+  "fabric/drawn.ts": "patch calc", // where each fixture stands in the picture of the rig, and its light
   "fabric/grouped.ts": "patch calc", // the items of a list by a key
   "fabric/channels.ts": "patch calc", // the address of a channel, and the gaps between fixtures
   "fabric/library.ts": "patch calc", // the kinds of the fixture library, and its search

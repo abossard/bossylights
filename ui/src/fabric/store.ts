@@ -2,7 +2,9 @@
 import { batch, createComputed, createContext, createEffect, createMemo, createSignal, on, onCleanup, untrack, useContext, type Accessor } from "solid-js";
 import { createStore, reconcile, unwrap, type SetStoreFunction } from "solid-js/store";
 import type { Engine } from "../engine";
-import type { Panel } from "../engine-api";
+import type { Body, Panel } from "../engine-api";
+import { createLights, type FixtureLight } from "../lights";
+import { shownFrame } from "../picture";
 import { ADDRESS } from "./address";
 import { createAdding, type Picked, type Planned, type Size } from "./adding";
 import { createEdit } from "./edit";
@@ -23,6 +25,8 @@ export interface Fabric {
   all: <K extends Kind>(kind: K) => readonly Things[K][];
   get: <K extends Kind>(ref: Ref<K>) => Things[K] | undefined;
   live: () => Live;
+  /** The light of the output, for a widget that shows it. The window asks the engine for it only while such a widget is on the screen, 1 time for all of them. */
+  light: () => Light;
   /** Does it now. When it does nothing or the engine refuses it, the window says why. `level`: in percent. */
   act: (act: Act, level?: number) => void;
   /** Changes the show: the edits are 1 step of Undo. New fixtures are selected. When the engine refuses them, the window and the answer say why. */
@@ -83,6 +87,12 @@ export interface Fabric {
   importing: Importing;
 }
 
+/** The fixtures of the rig with their bodies, and what each one shows. Until the engine told the light of now, no fixture has light. */
+export interface Light {
+  bodies: Accessor<readonly Body[]>;
+  lights: Accessor<ReadonlyMap<number, FixtureLight>>;
+}
+
 /** The things of a list, as a widget shows them now. */
 export interface List {
   kind: Holdable;
@@ -97,11 +107,35 @@ function createList<T extends { id: number }>(list: Accessor<T[]>): Accessor<rea
   return () => store.list;
 }
 
+/** How many parts of the window use something now. A part that calls `use` counts until it goes. */
+function createUses() {
+  const [count, setCount] = createSignal(0);
+  const use = () => {
+    setCount((before) => before + 1);
+    onCleanup(() => setCount((before) => before - 1));
+  };
+  return { count, use };
+}
+
+const NO_LIGHT: ReadonlyMap<number, FixtureLight> = new Map();
+/** The light of the output for all widgets, and the frame of the engine that the window shows, with its light. */
+function createOutputLight(engine: Engine) {
+  const { count, use } = createUses();
+  const { lights, bodies, cells } = createLights(engine, () => count() > 0);
+  const now = createMemo(() => (cells().some((frame) => frame !== undefined) ? lights() : NO_LIGHT));
+  const drawnFrame = createMemo<number | undefined>((was) => {
+    const picture = engine.picture()?.state.frame;
+    return picture === undefined ? was : (shownFrame(picture, cells()) ?? was);
+  });
+  return { drawnFrame, light: (): Light => { use(); return { bodies, lights: now }; } };
+}
+
 /** The fabric for 1 show. */
 export function createFabric(engine: Engine, tables: Tables) {
   const { live, act: sendAct } = createLive(engine);
   const things = createThings(engine);
   const lists: { [K in Kind]: Accessor<readonly Things[K][]> } = { Fixture: createList(things.Fixture), Group: createList(things.Group), Output: createList(things.Output), Screen: createList(things.Screen) };
+  const { drawnFrame, light } = createOutputLight(engine);
   const all: Fabric["all"] = (kind) => lists[kind]();
   const get: Fabric["get"] = ({ kind, id }) => all(kind).find((thing) => thing.id === id);
 
@@ -110,11 +144,7 @@ export function createFabric(engine: Engine, tables: Tables) {
   const said = createMemo(() => words()());
   const say = (text: () => string | undefined) => setWords(() => text);
   /** The places in the dock that show what the window says. With none, the line at the top shows it. */
-  const [places, setPlaces] = createSignal(0);
-  const showsSaid = () => {
-    setPlaces((count) => count + 1);
-    onCleanup(() => setPlaces((count) => count - 1));
-  };
+  const { count: places, use: showsSaid } = createUses();
 
   const act: Fabric["act"] = (what, level) => {
     if (live.off(what) !== undefined) return say(() => live.off(what));
@@ -309,8 +339,8 @@ export function createFabric(engine: Engine, tables: Tables) {
 
   const importing = createImporting({ types, change, say: (text) => say(() => text), failed });
 
-  const names: Fabric = { all, get, live: () => live, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing };
-  return { ...names, ...keys, tables, layouts, edit, failed, main, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid };
+  const names: Fabric = { all, get, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing };
+  return { ...names, ...keys, tables, layouts, edit, failed, main, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

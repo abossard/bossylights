@@ -272,3 +272,7 @@ body { overflow: hidden; background: var(--room); }
   .f-action .k-btn { padding: 0 var(--gap); }
   .f-action .k-reason, .f-action .k-sub { display: none; }
 }
+
+/* the picture of the rig, as large as its place */
+.f-rig { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.f-rig > canvas { position: absolute; width: 100%; height: 100%; }
