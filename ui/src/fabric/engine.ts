@@ -1,8 +1,9 @@
 // The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so a fault has the same name and the same colour in all of them.
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
-import { doesOf, listOf, measureName, measureText, reachOf, samePart, timeText, titleOf, wayOf, type Incident, type Part } from "../incidents";
-import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
+import { doesOf, listOf, measureName, measureText, reachOf, samePart, timeText, titleOf, titleOfAll, wayOf, type Incident, type Part } from "../incidents";
+import { ABOUT, MAP_PARTS, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
+import { grouped } from "./grouped";
 import { createLit } from "./lit";
 import type { Fabric } from "./store";
 import { universesText } from "./things";
@@ -37,6 +38,27 @@ const INPUTS: Partial<Record<Part["kind"], InputId>> = { controller: "controller
 const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
+/** Each part of the map keeps its main number for so long, 1 time in a second. */
+const KEPT_MS = 300_000;
+const SECOND_MS = 1000;
+type Values = readonly (readonly [at: number, value: number])[];
+/** The values of a number over time. `span`: the time that the graph shows. */
+export interface Graph { name: string; values: Values; span: number; text: (value: number | null) => string }
+const countText = (value: number | null) => (value === null ? "none" : Math.round(value).toLocaleString("en"));
+const msText = (value: number | null) => (value === null ? "none" : timeText(value));
+/** The number of each part of the map that its graph shows. */
+const GRAPHS: Record<MapPart, Pick<Graph, "name" | "text">> = {
+  widgets: { name: "Pictures of the rig in 1 second", text: countText },
+  fabric: { name: "Time to draw", text: msText },
+  controls: { name: "Messages in 1 second", text: countText },
+  desk: { name: "Commands in 1 second", text: countText },
+  show: { name: "Fixtures", text: countText },
+  values: { name: "Lights in the Programmer", text: countText },
+  preview: { name: "Time for all previews", text: msText },
+  light: { name: "Time for 1 frame", text: msText },
+  output: { name: "Load", text: (value) => measureText("load", value) },
+  devices: { name: "Frames in 1 second, all outputs", text: countText },
+};
 const lampOf = ({ reaches }: Incident): Lamp => (reaches === "light" ? "danger" : "warn");
 /** "16.7 ms" as the number and the unit. */
 const split = (ms: number | null | undefined, unit: string): Pick<Says, "main" | "unit"> => {
@@ -152,17 +174,48 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }, undefined, { equals: now.isPart });
   /** What the engine says of a part now: its finding, or its time. */
   const does = (one: EnginePart) => open().flatMap(({ findings }) => findings).find((finding) => samePart(finding.part, one))?.says ?? doesOf(one);
-  /** Usual and Highest of the curve are from the same values, so they agree. The usual value of the engine is from the time before them. */
-  const middleOf = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? null;
-  const curve = createMemo(() => {
+  const curve = createMemo((): Graph | undefined => {
     const [first] = now.answer()?.readings ?? [];
     const one = curved();
-    return first && one ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, measure: first.measure, values: first.values, usual: middleOf(first.values.map(([, value]) => value)), text: (value: number | null) => measureText(first.measure, value) } : undefined;
+    return first && one && first.values.length > 0 ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, values: first.values, span: 120_000, text: (value) => measureText(first.measure, value) } : undefined;
   });
 
   const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;
   const workAt = (place: MapPart) => now.load().work.filter((each) => each.at === place);
   const readingsAt = (place: MapPart) => now.load().readings.filter((each) => each.at === place);
+  const heldLights = () => members("values").reduce((sum, { controls }) => sum + controls.length, 0);
+  /** The messages of all inputs since the engine started. */
+  const messages = createMemo(() => workAt("controls").reduce((sum, { count }) => sum + count, 0));
+  /** The number of a part that its graph shows, `seconds` after the last one. */
+  const numberOf = (place: MapPart, more: number, seconds: number): number | null | undefined => {
+    switch (place) {
+      case "widgets": return now.drawn();
+      case "fabric": return valueOf("window");
+      case "controls": return Math.max(0, more) / seconds;
+      case "desk": return now.commands();
+      case "show": return now.counts()?.fixtures;
+      case "values": return heldLights();
+      case "preview": return workAt(place)[0]?.ms;
+      case "light": return slowest().reduce((sum, { value }) => sum + (value ?? 0), 0);
+      case "output": return valueOf("frame");
+      case "devices": return now.frames();
+    }
+  };
+  /** The number of each part in the last 5 minutes. It starts with the window, so the graph is there before the operator looks. */
+  const past = createMemo<{ at: number; messages: number; of: ReadonlyMap<MapPart, Values> }>((was) => {
+    const at = now.answer()?.at;
+    if (at === undefined || !now.ready() || (at >= was.at && at - was.at < SECOND_MS)) return was;
+    // The engine started again.
+    const isNew = at < was.at;
+    const [sum, seconds] = [messages(), was.at === 0 || isNew ? Infinity : (at - was.at) / 1000];
+    return { at, messages: sum, of: new Map(MAP_PARTS.map((place) => {
+      const kept = isNew ? [] : (was.of.get(place) ?? []).filter(([each]) => at - each <= KEPT_MS);
+      const value = numberOf(place, sum - was.messages, seconds);
+      return [place, value === undefined || value === null ? kept : [...kept, [at, value]]];
+    })) };
+  }, { at: 0, messages: 0, of: new Map() });
+  const graph = createMemo((): Graph => ({ ...GRAPHS[part()], values: past().of.get(part()) ?? [], span: KEPT_MS }));
+  const [isWhy, setWhy] = createSignal(false);
   const sender = ({ from }: Press) => (from === null ? "engine" : from.kind === "window" ? "window" : nameOf(from));
   /** "Pause song", "Go Chase", "Chase: Fader", "Patch changed". */
   const target = ({ act, play }: Press) => {
@@ -186,7 +239,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "controls": { const list = members(place).filter(({ state }) => state === "ok"); return { main: String(list.length), unit: "connected", more: list.map((each) => `${nameOf(each)} ${does(each)}`).join(", ") }; }
       case "desk": { const press = last(); return { main: String(now.commands()), unit: "commands/s", more: press ? `${press.target} (${press.sender})` : "No press yet" }; }
       case "show": return { main: String(now.counts()?.fixtures ?? 0), unit: now.counts()?.fixtures === 1 ? "fixture" : "fixtures", more: now.stored() };
-      case "values": { const held = members(place).reduce((sum, { controls }) => sum + controls.length, 0); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
+      case "values": { const held = heldLights(); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
         const [first, ...rest] = slowest();
@@ -198,12 +251,18 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   };
 
   const story = createMemo((): Story[] => {
-    const rows = now.incidents().flatMap((incident): Story[] => {
-      const place = incident.cause[0] ? PLACE_OF[incident.cause[0].kind] : "output";
-      const text = titleOf(incident, nameOf);
+    // The same fault of many fixtures at the same time is 1 row. A note that comes again and again is 1 row too: the last one, with the number of times.
+    const second = (ms: number) => Math.round(ms / SECOND_MS);
+    const same = grouped(now.incidents(), ({ id, cause, held, says, start, end, open }) => (cause.length === 1 && held.length === 0 ? `${says} ${second(start)} ${open ? "open" : second(end)}` : String(id)));
+    const events = [...same.values()].map((all) => ({ all, first: all[0]!, text: titleOfAll(all, nameOf) }));
+    const again = grouped(events, ({ first, text }) => (first.reaches === "desk" ? text : String(first.id)));
+    const rows = [...again.values()].flatMap((list): Story[] => {
+      const { first, text } = list.at(-1)!;
+      const place = first.cause[0] ? PLACE_OF[first.cause[0].kind] : "output";
+      const times = list.length > 1 ? ` (${list.length} times since ${now.clock(list[0]!.first.start)})` : "";
       return [
-        { key: `${incident.id} starts`, at: incident.start, text, took: "", place, lamp: lampOf(incident) },
-        ...(incident.open ? [] : [{ key: `${incident.id} ends`, at: incident.end, text: `Ended: ${text.replace(": ", ", ")}`, took: "", place }]),
+        { key: `${first.id} starts`, at: first.start, text: `${text}${times}`, took: "", place, lamp: lampOf(first) },
+        ...(first.open ? [] : [{ key: `${first.id} ends`, at: first.end, text: `Ended: ${text.replace(": ", ", ")}`, took: "", place }]),
       ];
     });
     const presses = now.presses().map((press): Story => {
@@ -213,7 +272,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   });
 
   return {
-    ...now, faults, notes, at, part, selected, show, members, does, curved, curve, workAt, readingsAt, last, says, story,
+    ...now, faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
     pick: (one: Part) => { show(PLACE_OF[one.kind], one); },
     leave: () => { setSelected(undefined); setPicked(undefined); },
     /** The state of a part of the map: its worst fault, or it works, or nothing is there. */

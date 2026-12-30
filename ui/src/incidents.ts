@@ -53,6 +53,15 @@ export function titleOf(incident: Incident, nameOf: NameOf): string {
   return `${cause}: ${incident.says}`;
 }
 
+/** Incidents with 1 cause and the same words, as 1 title: "Lamp 1, Lamp 2, Lamp 3 and 97 more: get no DMX" */
+export const titleOfAll = (incidents: readonly Incident[], nameOf: NameOf): string => {
+  const names = incidents.flatMap(({ cause }) => cause.map(nameOf));
+  return incidents.length === 1 ? titleOf(incidents[0], nameOf) : `${listOf(shortened(names, 3))}: ${sayOf(incidents[0].says, names.length)}`;
+};
+
+/** The first 3 names and the number of the others, when there are more than `most`. */
+const shortened = (names: string[], most: number): string[] => (names.length > most ? [...names.slice(0, 3), `${names.length - 3} more`] : names);
+
 /** Nobody reads the names of more lights than this: the first 3 show, and the number of the others. */
 const MANY = 10;
 /** What else an incident affects: "Mover and Ball get no DMX." */
@@ -68,7 +77,7 @@ export function reachOf(incident: Incident, nameOf: NameOf): string {
   const lights = new Map<string, string[]>();
   for (const { part, says } of found) if (part.kind === "light") lights.set(says, [...(lights.get(says) ?? []), nameOf(part)]);
   return [...lights].map(([says, names]) => {
-    const sentence = `${listOf(names.length > MANY ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${sayOf(says, names.length)}.`;
+    const sentence = `${listOf(shortened(names, MANY))} ${sayOf(says, names.length)}.`;
     if (says !== "gets no DMX") return sentence;
     const kept = names.length > 1 ? "The fixtures hold the last values that they received." : "The fixture holds the last values that it received.";
     // The title of a light that is its own cause already has the sentence.

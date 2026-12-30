@@ -11,7 +11,7 @@ import { nameOfScript } from "./fx-words";
 export type Press = EngineAnswer["presses"][number];
 
 /** The times of a part that ran, as text. `count`: how many times it ran. */
-export interface Work { key: string; at: MapPart; name: string; usual: string; slow: string | undefined; longest: string; count: number }
+export interface Work { key: string; at: MapPart; name: string; ms: number; usual: string; slow: string | undefined; longest: string; count: number }
 /** Another number of the load. */
 export interface Reading { key: string; at: MapPart; name: string; value: string }
 
@@ -21,7 +21,8 @@ type Summary = { count: number; mean: Span; median?: Span; p95?: Span; worst: Sp
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isSpan = (value: unknown): value is Span => isObject(value) && "secs" in value && "nanos" in value;
 const isSummary = (value: unknown): value is Summary => isObject(value) && isSpan(value.mean) && isSpan(value.worst);
-const spanText = ({ secs, nanos }: Span) => timeText(secs * 1000 + nanos / 1e6);
+const msOf = ({ secs, nanos }: Span) => secs * 1000 + nanos / 1e6;
+const spanText = (span: Span) => timeText(msOf(span));
 
 /** Where the map shows a part of the load. A part that is not here is at the output loop. */
 const PLACE_OF_LOAD: Record<string, MapPart> = { outputs: "devices", playhead: "light", playhead_error: "controls", fx: "light", all_scripts: "light", audio_hash: "show", song_data: "show", song_light: "preview", undo: "show", network_search: "devices", audio_input: "controls", controller: "controls", controllers: "controls", link: "controls", previews: "preview", visualizer: "widgets" };
@@ -48,11 +49,11 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   const readings: Reading[] = [];
   const read = (value: unknown, path: readonly string[], owner: string) => {
     const base = { key: `${owner} ${path.join(".")}`, at: PLACE_OF_LOAD[path[0] ?? ""] ?? "output", name: [owner, NAMES[path.join(".")] ?? wordsOf(path)].filter((word) => word !== "").join(": ") };
-    if (isSummary(value)) work.push({ ...base, usual: spanText(value.median ?? value.mean), slow: value.p95 && spanText(value.p95), longest: spanText(value.worst), count: value.count });
+    if (isSummary(value)) work.push({ ...base, ms: msOf(value.median ?? value.mean), usual: spanText(value.median ?? value.mean), slow: value.p95 && spanText(value.p95), longest: spanText(value.worst), count: value.count });
     else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;
-      read(each, path, path[0] === "fx" ? fxNamed(each as FxAt) : isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : String(at + 1));
+      read(each, path, path[0] === "fx" ? fxNamed(each as FxAt) : isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : value.length > 1 ? `Window ${at + 1}` : owner);
     });
     else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (!WHOSE.includes(key) && key !== "scripts") read(each, [...path, key], owner); }
     else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
@@ -117,8 +118,13 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     const kept = isNewEngine(was.from, now) ? [] : was.list;
     return { from: now, list: [...new Map([...kept, ...now.presses].map((press) => [press.at, press])).values()].sort((a, b) => b.at - a.at).slice(0, MOST_PRESSES) };
   }, { from: undefined, list: [] });
-  /** The time of this computer when the engine time was 0. It changes only when the engine starts again. */
-  const started = createMemo<number>((was) => { const now = Date.now() - (answer()?.at ?? 0); return Math.abs(now - was) > 1000 ? now : was; }, 0);
+  /** The time of this computer when the engine time was 0. An answer can come late and never early, so the earliest time is the right one until the engine starts again. */
+  const started = createMemo<{ from: EngineAnswer | undefined; at: number }>((was) => {
+    const now = answer();
+    if (!now) return was;
+    const at = Date.now() - now.at;
+    return { from: now, at: was.from === undefined || isNewEngine(was.from, now) ? at : Math.min(was.at, at) };
+  }, { from: undefined, at: 0 }, { equals: (was, now) => was.at === now.at && was.from === now.from });
   const shown = createMemo(() => picture()?.show);
   const saving = createSaving(shown);
   const log = createMemo(() => picture()?.session_log);
@@ -126,6 +132,10 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     answer, load, scripts, nameOf, ready,
     /** The frames that the device of an output took in the last second. The engine counts them, and it has no count of an output whose device never took one. */
     framesOf: (output: number | undefined) => { const now = answer(); return ready() && now ? (now.sent.find(({ part: of }) => of.number === output)?.frames ?? 0) : undefined; },
+    /** The frames that all outputs sent in the last second. */
+    frames: () => (answer()?.sent ?? []).reduce((sum, { frames }) => sum + frames, 0),
+    /** The pictures of the rig that the windows drew in the last second. */
+    drawn: () => { const now = loadNow()?.visualizer; return now ? [...now.two_d, ...now.three_d].reduce((sum, { frames_per_second }) => sum + frames_per_second, 0) : 0; },
     /** The commands of the operator in the last second. */
     commands: () => answer()?.commands ?? 0,
     parts: () => answer()?.parts ?? [],
@@ -133,7 +143,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     needs: () => answer()?.needs ?? [],
     presses: () => presses().list,
     /** The time of the day at `ms` of the engine time. */
-    clock: (ms: number) => new Date(started() + ms).toTimeString().slice(0, 8),
+    clock: (ms: number) => new Date(started().at + ms).toTimeString().slice(0, 8),
     isStored: () => shown() !== "NotSaved",
     stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "The desk did not open the show file" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),

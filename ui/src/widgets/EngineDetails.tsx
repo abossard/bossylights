@@ -1,5 +1,5 @@
-import { createMemo, For, Index, Show } from "solid-js";
-import { createEngineDesk } from "../fabric/engine";
+import { createMemo, createSignal, For, Index, Show } from "solid-js";
+import { createEngineDesk, type Graph } from "../fabric/engine";
 import { ABOUT } from "../fabric/engine-map";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
@@ -8,23 +8,27 @@ import { Faults } from "./Doctor";
 
 const WIDTH = 300;
 const HEIGHT = 60;
-/** The values of the last 2 minutes, with a line at their middle value. */
-function Curve(props: { name: string; values: readonly (readonly [number, number])[]; usual: number | null; text: (value: number | null) => string }) {
-  const most = () => Math.max(...props.values.map(([, value]) => value), props.usual ?? 0, Number.MIN_VALUE);
-  const y = (value: number) => (HEIGHT - 2 - (value / most()) * (HEIGHT - 8)).toFixed(1);
-  const path = () => {
-    const [[first] = [0]] = props.values;
-    const [last] = props.values.at(-1) ?? [1];
-    return props.values.map(([time, value], at) => `${at === 0 ? "M" : "L"}${(((time - first) / Math.max(1, last - first)) * WIDTH).toFixed(1)} ${y(value)}`).join("");
-  };
+/** The values of the last minutes, with a line at their middle value. The newest value is at the right edge. The mouse on it shows 1 value with its time. */
+function Curve(props: Graph) {
+  const [mouse, setMouse] = createSignal<number>();
+  const numbers = createMemo(() => props.values.map(([, value]) => value));
+  const last = () => props.values.at(-1)?.[0] ?? 0;
+  const usual = createMemo(() => { const all = [...numbers()].sort((a, b) => a - b); return all[Math.floor(all.length / 2)] ?? null; });
+  const highest = createMemo(() => numbers().reduce<number | null>((most, value) => Math.max(most ?? value, value), null));
+  const x = (time: number) => WIDTH - ((last() - time) / props.span) * WIDTH;
+  const y = (value: number) => (HEIGHT - 2 - (value / Math.max(highest() ?? 0, Number.MIN_VALUE)) * (HEIGHT - 8)).toFixed(1);
+  const path = () => props.values.map(([time, value], at) => `${at === 0 ? "M" : "L"}${x(time).toFixed(1)} ${y(value)}`).join("");
+  /** The value under the mouse. */
+  const here = () => { const at = mouse(); return at === undefined ? undefined : props.values.reduce<Graph["values"][number] | undefined>((near, each) => (near && Math.abs(x(near[0]) - at) <= Math.abs(x(each[0]) - at) ? near : each), undefined); };
+  const minutes = () => props.span / 60_000;
   return (
     <figure class="e-curve">
-      <figcaption>{props.name}<b>{props.text(props.values.at(-1)?.[1] ?? null)}</b></figcaption>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`${props.name}, the last 2 minutes`}>
-        <Show when={props.usual !== null}><path class="e-usual" d={`M0 ${y(props.usual!)}H${WIDTH}`} /></Show>
+      <figcaption>{props.name}<b><Show when={here()} fallback={props.text(numbers().at(-1) ?? null)}>{(at) => `${props.text(at()[1])}, ${Math.round((last() - at()[0]) / 1000)} s ago`}</Show></b></figcaption>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`${props.name}, the last ${minutes()} minutes`} onPointerMove={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMouse(((event.clientX - box.left) / box.width) * WIDTH); }} onPointerLeave={() => setMouse(undefined)}>
+        <Show when={usual() !== null}><path class="e-usual" d={`M0 ${y(usual()!)}H${WIDTH}`} /></Show>
         <path d={path()} />
       </svg>
-      <small><span>Usual {props.text(props.usual)}</span><span>Highest {props.values.length > 0 ? props.text(Math.max(...props.values.map(([, value]) => value))) : "none"}</span></small>
+      <small><span>{minutes()} minutes ago</span><span>Usual {props.text(usual())}, highest {props.text(highest())}</span><span>Now</span></small>
     </figure>
   );
 }
@@ -63,7 +67,8 @@ export function PartDetails() {
       <h3 data-lamp={engine.stateOf(at()).lamp}>{ABOUT[at()].name}<Show when={wrong().length === 0}><small>{engine.stateOf(at()).words}</small></Show></h3>
       <p>{ABOUT[at()].does}</p>
       <Show when={wrong().length > 0}><Faults of={wrong()} here /></Show>
-      <Show when={engine.curve()}>{(curve) => <Curve {...curve()} />}</Show>
+      <Show when={engine.isWhy()}><p class="e-why"><b>Why it is built this way</b> {ABOUT[at()].why}</p></Show>
+      <Curve {...engine.graph()} />
       <Show when={members().size > 0}>
         <ul class="e-members" aria-label="Its parts">
           <For each={[...members().keys()]}>
@@ -74,11 +79,12 @@ export function PartDetails() {
             )}
           </For>
         </ul>
+        <Show when={engine.curve()}>{(curve) => <Curve {...curve()} />}</Show>
       </Show>
       <Show when={isDevices()}>
         <table class="f-table" aria-label="Outputs">
           <thead><tr><th>Output</th><th>Sent in the last second</th></tr></thead>
-          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">No output is in use</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{frames(engine.framesOf(output().number))}<small>set to {output().rate ?? "no rate"}</small></td></tr>}</Index></tbody>
+          <tbody><Index each={outputs()} fallback={<tr role="presentation"><td colspan="2">No output is in use</td></tr>}>{(output) => <tr><td>{output().name}</td><td>{frames(engine.framesOf(output().number))}<Show when={output().rate}>{(rate) => <small>set to {rate()}</small>}</Show></td></tr>}</Index></tbody>
         </table>
       </Show>
       <Show when={at() === "desk" || at() === "output"}><h4>Last press</h4><PressWay /></Show>

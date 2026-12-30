@@ -479,7 +479,9 @@ impl Projection {
             commands: self.pressed.before(now),
             presses: self.presses.told(|output| {
                 let state = self.parts.get(&output);
-                state.is_none_or(|state| state.condition() == Condition::Absent)
+                state.is_none_or(|state| {
+                    matches!(state.condition(), Condition::Absent | Condition::Lost)
+                })
             }),
             readings: readings.unwrap_or_default(),
         }
@@ -541,6 +543,11 @@ impl Projection {
                 self.part(press).put(Measure::Time, waited);
                 let outputs = (self.graph.parts())
                     .filter(|part| part.kind == PartKind::Output)
+                    // One that is gone takes the press when it is back, and that is not its time.
+                    .filter(|part| {
+                        let state = self.parts.get(part);
+                        state.is_none_or(|state| state.condition() != Condition::Lost)
+                    })
                     .collect();
                 let press = Waiting {
                     number: record.cause,

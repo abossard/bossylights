@@ -12,4 +12,5 @@ export const ENGINE_ACTIONS: readonly ActionRow[] = [
     does: (desk) => { const { faults, show } = desk.part(createEngineDesk); const [first] = faults(); if (!first) return; if (first.repairs) show(first.at); else first.press(); },
     off: (desk) => (desk.part(createEngineDesk).faults().length > 0 ? undefined : "Nothing is wrong"),
   },
+  { line: "engine", name: "Why it is built this way", key: "W", on: "own", wide: 2.2, isOn: (desk) => desk.part(createEngineDesk).isWhy(), does: (desk) => { const { isWhy, setWhy } = desk.part(createEngineDesk); desk.setOpen("engineDetails", true); setWhy(!isWhy()); }, off: () => undefined },
 ];

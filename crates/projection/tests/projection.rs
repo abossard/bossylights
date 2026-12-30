@@ -4,7 +4,7 @@
 
 #![deny(warnings)]
 
-use engine_core::record::{Act, Part, PartKind, Record, What};
+use engine_core::record::{Act, Condition, Part, PartKind, Record, What};
 use engine_core::{Light, Outcome, OutputNumber, Rate, Rgb, UniverseSet};
 use projection::check::{
     Checks, Entry, Event, Expects, Fact, Judged, Now, Outcome as Ended, Results, Run, Seen,
@@ -233,10 +233,28 @@ fn a_wrong_line_names_its_number_and_its_reason_and_the_other_lines_count() {
     assert_eq!(told(&answer).len(), 1, "the right rule counts");
 }
 
-/// A press names what it does. The held press that comes with a start is no command of its own.
+/// A press names what it does. The held press that comes with a start is no command of its own. It
+/// does not wait for an output that is gone.
 #[test]
 fn an_answer_names_each_press_and_counts_the_commands_of_the_last_second() {
+    let two = Part::output(OutputNumber::try_from(2).unwrap());
+    for (state, waits) in [(Condition::Ok, vec![two]), (Condition::Lost, vec![])] {
+        names_each_press(two, state, &waits);
+    }
+}
+
+fn names_each_press(output: Part, state: Condition, waits: &[Part]) {
     let mut records = wakes(vec![0; 15 * READING]);
+    // Output 2 takes no frame, and output 1 takes each one.
+    records.retain(|record| !matches!(record.what, What::Sent { output, .. } if output == OutputNumber::try_from(2).unwrap()));
+    records.push(Record {
+        at: 1,
+        cause: 0,
+        what: What::State {
+            part: output,
+            state,
+        },
+    });
     let press = |act, at| Record {
         at,
         cause: 1,
@@ -261,6 +279,7 @@ fn an_answer_names_each_press_and_counts_the_commands_of_the_last_second() {
     let acts: Vec<_> = answer.presses.iter().map(|press| press.act).collect();
     assert_eq!(acts, ["Blackout", "Start", "Grand Master"]);
     assert_eq!(answer.commands, 2);
+    assert!(answer.presses.iter().all(|press| press.waits == waits));
 }
 
 /// An output that fails sends nothing, whatever its rate is, and a frame counts for 1 second.
