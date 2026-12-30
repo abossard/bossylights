@@ -1,0 +1,39 @@
+/* The blocks of a rule. A phase is a tone of grey, as in Song: the host gives --tone and --on-tone to [data-phase]. --rule is the colour of what is lit. */
+.r-row { --rule: var(--layer-autopilot); display: flex; align-items: stretch; min-width: 0; overflow: auto hidden; scrollbar-width: thin; }
+.r-block { flex: 0 1 8.5rem; min-width: 6.5rem; display: flex; flex-direction: column; background: var(--s1); border: 2px solid var(--line); }
+.r-block[data-lit] { flex: 1 1 13rem; min-width: 11rem; border-color: var(--edge); }
+.r-block[data-on] { border-color: var(--rule); } .r-block[data-stop] { border-color: var(--warn); border-style: dashed; }
+.r-block[data-not] { background: repeating-linear-gradient(135deg, var(--s1) 0 0.375rem, #3a1f1c 0.375rem 0.75rem); }
+.r-block header { display: flex; align-items: center; gap: 0.25rem; padding: 0.1875rem; background: var(--tone, var(--s2)); color: var(--on-tone, var(--paper)); }
+.bench .r-block header select { flex: 1; min-width: 0; width: 0; height: 1.625rem; background: transparent; border: 0; color: inherit; font: 800 1.0625rem var(--font-display); letter-spacing: 0.02em; cursor: pointer; } .r-block header option { background: var(--room); color: var(--paper); font: 600 0.875rem var(--font-ui); }
+.bench .r-not, .bench .r-x { flex: none; height: 1.625rem; padding: 0 0.5rem; background: var(--room); border: 0; color: var(--paper); font-weight: 700; font-size: 0.75rem; } .bench .r-x { width: 1.625rem; padding: 0; font-size: 1.125rem; line-height: 1; }
+.bench .r-not[aria-pressed="true"] { background: var(--danger); color: var(--ink); } .bench :is(.r-not, .r-x):hover { box-shadow: inset 0 0 0 2px var(--paper); }
+.r-side { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: 1.75rem; padding: 0.125rem 0.25rem; }
+.r-cells { position: relative; flex: 1; min-height: 1.75rem; margin: 0.25rem 0.375rem 0; background: #12110f; cursor: crosshair; touch-action: none; }
+.r-fill { position: absolute; top: 0; bottom: 0; background: var(--rule); }
+/* 1 line for each bar, a stronger one for each 4 bars */
+.r-cells::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, #0f0e0c 0 1px, transparent 1px calc(400% / var(--n))), repeating-linear-gradient(90deg, #0f0e0c66 0 1px, transparent 1px calc(100% / var(--n))); }
+.r-edge { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 0.75rem; transform: translateX(-50%); z-index: 2; cursor: ew-resize; background: var(--paper); border: 1px solid var(--ink); } .r-edge::after { content: ""; position: absolute; left: 0.25rem; right: 0.25rem; top: 25%; bottom: 25%; border-inline: 1px solid var(--ink); }
+.r-head { position: absolute; top: -0.25rem; bottom: -0.25rem; width: 3px; margin-left: -1.5px; z-index: 1; background: var(--layer-show); box-shadow: 0 0 0 1px var(--room); }
+.r-block footer { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; min-height: 1.125rem; padding: 0.125rem 0.375rem; font-size: 0.75rem; font-weight: 700; line-height: 1.15; } .r-block footer em { font-style: normal; color: var(--warn); margin-left: auto; text-align: right; } .r-block footer em[data-good] { color: var(--rule); }
+.r-block:not([data-lit]) footer:has(em:empty) { min-height: 0.25rem; padding-block: 0; }
+.r-cable { flex: none; align-self: center; position: relative; width: 1.75rem; height: 3px; background: var(--edge); }
+.r-cable::before, .r-cable::after { content: ""; position: absolute; top: 50%; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--edge); transform: translate(-50%, -50%); z-index: 1; } .r-cable::before { left: 1px; } .r-cable::after { left: calc(100% - 1px); }
+.r-cable[data-lit] { background: var(--rule); height: 5px; } .r-cable[data-lit]::before, .r-cable[data-lit]::after { background: var(--rule); }
+.r-cable[data-ghost] { width: 0.875rem; background: repeating-linear-gradient(90deg, var(--edge) 0 0.25rem, transparent 0.25rem 0.4375rem); } .r-cable[data-ghost]::before, .r-cable[data-ghost]::after { display: none; }
+.bench .r-ghost { flex: 0 0 6.75rem; display: grid; align-content: center; justify-items: center; gap: 0.125rem; padding: 0 0.25rem; background: none; border: 2px dashed var(--line); color: var(--mute); } .r-ghost small { font-size: 0.75rem; font-weight: 700; } .r-ghost b { font: 800 0.9375rem/1.05 var(--font-display); } .bench .r-ghost:hover { border-color: var(--paper); color: var(--paper); }
+.r-ghost i { display: none; font: 800 1.25rem var(--font-display); font-style: normal; }
+/* a long row: the blocks at its ends are only a plus */
+.bench .r-row[data-long] .r-ghost { flex: 0 0 1.75rem; padding: 0; } .r-row[data-long] .r-ghost :is(small, b) { display: none; } .r-row[data-long] .r-ghost i { display: block; }
+
+.r-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 1.25rem; }
+.r-chips { display: flex; align-items: center; gap: 0.5rem; } .r-chips > span { flex: none; } .r-chips > div { flex-wrap: nowrap; gap: 0.1875rem; } .bench .r-chips button { min-height: 1.875rem; padding: 0 0.5rem; white-space: nowrap; }
+.bench .r-tempo { width: auto; flex: none; height: 1.875rem; background: var(--room); color: var(--paper); border: 2px solid var(--line); font: 650 0.8125rem var(--font-ui); } .bench .r-tempo[data-set] { border-color: var(--paper); }
+
+/* the small row of a list */
+.r-picture { display: flex; gap: 2px; height: 1.125rem; min-width: 0; }
+.r-picture i { position: relative; flex: 1; min-width: 0; overflow: hidden; container-type: inline-size; display: grid; place-items: center; background: var(--tone, var(--s2)); color: var(--on-tone, var(--paper)); font-style: normal; }
+.r-picture i[data-lit] { flex-grow: 2; } .r-picture i em { position: absolute; bottom: 0; height: 0.25rem; background: var(--layer-autopilot); }
+.r-picture i[data-not] { background: repeating-linear-gradient(135deg, #4a443a 0 0.25rem, #5c2a24 0.25rem 0.5rem); color: var(--paper); }
+.r-picture b { position: relative; font: 800 0.75rem/1 var(--font-display); white-space: nowrap; } @container (max-width: 3.5rem) { .r-picture b { visibility: hidden; } }
+@container widget (max-width: 48rem) { .r-row:not([data-long]) .r-ghost { flex-basis: 5.75rem; } .r-choices { column-gap: 0.75rem; } .bench .r-chips button { padding: 0 0.3125rem; } }
