@@ -9,6 +9,7 @@ Read only what the task needs:
 - `DECISIONS.md` and `decisions/`: the reason for each rule. Look up the marks that your task names, such as (Q 50).
 - `design/RULES.md`: the design rules, and who decides what. Read it before you write a brief, code or a review.
 - `design/look.py`: small answers about Rust and TypeScript code. Ask `outline FILE`, `show NAME` or `uses NAME` before you read a file, and `log FILE` for the faults of a log. When 2 things have one name, `uses --exact` tells them apart.
+- `design/round4/GOAL.md`: the goal that the owner locked in, and what wins when 2 texts disagree. Read it before you build a part of the desk.
 - `plan/`: one folder for each item. `node harness/run.mjs plan-index` prints the index.
 - `harness/prompts/orchestrator.md`: only for the lead of a harness run.
 
