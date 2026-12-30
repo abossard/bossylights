@@ -60,6 +60,7 @@ test("Engine: the operator sees the time of a press and the load, and an output 
   await expect(doctorOf(page)).toHaveCount(0);
   await expect(widgetOf(page, "Connections").getByRole("option", { name: "DMX USB Pro", exact: true })).toHaveAttribute("aria-selected", "true");
 
+  await clock.now(USB_GONE); // the frames of the presses since the last advance found no adapter
   await plugAgain({ adapters });
   await clock.advance(SPAN_MS);
   await page.keyboard.press("Meta+8");
