@@ -266,3 +266,9 @@ His words:
 > so that now will go into the Claude Artifact
 
 - First the rule editor in the mockup, which he can try in the Claude artifact. The real desk gets it only after his answer.
+
+# What is in a cue, the owner, 31 December 2026
+
+On the question where he sees which FX is part of a cue: "yes, it needs to be very visible, which fixtures in the cue are affected by what. E.g. fix values, or fx and could in theory one cue have two set of fixtures with different FX?" And: "can I also nest cues? e.g. have a cue that contains other cues?"
+
+- Each cue shows its contents where he sees the cue: which fixtures, and for each set of fixtures its values or its FX. 1 cue can have several sets, each with its own FX.
