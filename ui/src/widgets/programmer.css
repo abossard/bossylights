@@ -17,6 +17,8 @@
 /* the programmer has a value for it: a pink corner */
 .w-pick-card > .k-held { top: 0; right: 0; width: 0; height: 0; background: none; border: 0.375rem solid; border-color: var(--layer-manual) var(--layer-manual) transparent transparent; }
 .w-pick-card[aria-disabled] { opacity: 0.4; cursor: default; }
+/* The card is as low as its 2 lines, so the line of the focus is around it and not over its text */
+.f-desk .w-pick-card:focus-visible { outline-offset: 1px !important; box-shadow: none; }
 .w-pick-card .k-in-place .k-input { width: 6.875rem; height: 1.5rem; min-width: 0; padding: 0 var(--sp-1); background: var(--room); border-color: var(--layer-manual); color: var(--paper); font: 700 var(--text-md) / 1 var(--font-ui); }
 .w-pick-card .k-in-place .k-reason { position: absolute; z-index: 2; top: 100%; left: 0; padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); color: var(--paper); }
 .w-pick-card .k-field-label { position: absolute; clip-path: inset(50%); }
