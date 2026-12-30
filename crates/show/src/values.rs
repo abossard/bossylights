@@ -3,10 +3,11 @@
 
 use alloc::string::String;
 use engine_core::{Control, CueColour, CuePosition, Real, Wheel};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What a value sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Of {
     Intensity,
@@ -20,7 +21,8 @@ pub enum Of {
 }
 
 /// A value.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum What {
     /// In the unit of `of`.
@@ -41,6 +43,8 @@ pub enum What {
         #[cfg_attr(feature = "ts", ts(optional))]
         amount: Option<Real>,
     },
+    /// The values of the palette with this id.
+    Palette(u32),
     /// `channel` counts from 1.
     Raw {
         channel: u16,
@@ -48,7 +52,8 @@ pub enum What {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Place {
     /// In degrees.
@@ -56,7 +61,8 @@ pub enum Place {
 }
 
 /// A choice, with the same meaning on each type of fixture.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Is {
     /// Off, or the open slot of a wheel.
@@ -73,7 +79,7 @@ pub enum Is {
     Flash {
         #[cfg_attr(feature = "ts", ts(inline))]
         kind: Flash,
-        #[serde(skip_serializing_if = "core::ops::Not::not")]
+        #[serde(default, skip_serializing_if = "core::ops::Not::not")]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         random: bool,
     },
@@ -81,7 +87,8 @@ pub enum Is {
     Named(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Flash {
     Strobe,

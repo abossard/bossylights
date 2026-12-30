@@ -1,0 +1,292 @@
+//! The values of rows for each light: a value with a meaning becomes the numbers of the type of the fixture.
+//! What a fixture cannot show is lost, with the reason, and it changes nothing.
+
+use crate::choices::{ChoiceRange, Lost, Why, gobos_of, steps_of};
+use crate::patch::{Entry, travel_of};
+use crate::places::{Places, Rank};
+use crate::{LightFields, Patch};
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use core::num::NonZeroU8;
+use engine_core::{
+    ControlValue, CueColour, Gobo, Light, LightNumber, Lights, Position, Property, Real, Rgb,
+    Setting, Value,
+};
+use show::{Is, Of, Place, Ref, Values, What};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lowered {
+    /// The lights of each row, as if it were alone.
+    pub rows: Vec<Vec<(LightNumber, Light)>>,
+    /// The lights of all rows together.
+    pub all: Vec<(LightNumber, Light)>,
+    /// The channels with a value of their own, counted from 0, by channel.
+    pub raw: Vec<(u32, u8)>,
+    /// By row, then by place.
+    pub lost: Vec<Lost>,
+}
+
+/// A value of a light, with the place in its row that gives it.
+struct Given {
+    rank: Rank,
+    place: Ref,
+    light: LightNumber,
+    value: Value,
+    /// The fixture has no colour on any light.
+    colourless: bool,
+}
+
+pub fn lower(values: &Values, patch: &Patch) -> Lowered {
+    let places = Places::of(patch);
+    let mut lowered = Lowered::default();
+    let mut given: Vec<Given> = Vec::new();
+    let mut raw: BTreeMap<u32, (Rank, u8)> = BTreeMap::new();
+    // the colour of each place, for the fixtures with no colour
+    let mut colours: BTreeMap<Ref, CueColour> = BTreeMap::new();
+    for (row, of) in values.rows.iter().enumerate() {
+        let first = given.len();
+        for (place, what) in of.each(&|of| places.inside(of)) {
+            let rank = places.rank(place);
+            if let What::Colour(colour) = what {
+                colours.insert(place, colour);
+            }
+            let mut lose = |on: Ref, why: Why| {
+                let lost = Lost { on, row, why };
+                if !lowered.lost.contains(&lost) {
+                    lowered.lost.push(lost);
+                }
+            };
+            let fixtures = places.fixtures(place).unwrap_or_else(|why| {
+                lose(place, why);
+                Vec::new()
+            });
+            for on in fixtures {
+                let (entry, lights) = match places.fixture(on) {
+                    Ok(found) => found,
+                    Err(why) => {
+                        lose(on, why);
+                        continue;
+                    }
+                };
+                if let What::Raw { channel, value } = what {
+                    let at = usize::from(channel).checked_sub(1);
+                    match at.and_then(|at| entry.taken.at(at)) {
+                        Some(at) if raw.get(&at).is_none_or(|(old, _)| *old <= rank) => {
+                            raw.insert(at, (rank, value));
+                        }
+                        Some(_) => {}
+                        None => lose(on, Why::NoChannel(Of::Raw(channel))),
+                    }
+                    continue;
+                }
+                let colourless = !(entry.fields.iter()).any(|f| f.shows(Property::Colour));
+                let mut shown = false;
+                let mut why = None;
+                for at in lights {
+                    let Some((light, fields)) = light_of(entry, at) else {
+                        continue;
+                    };
+                    match value_of(&what, entry, fields, patch) {
+                        Ok((value, past)) => {
+                            shown = true;
+                            why = why.or(past.then_some(Why::PastTheEnd));
+                            given.push(Given {
+                                rank,
+                                place,
+                                light,
+                                value,
+                                colourless,
+                            });
+                        }
+                        // a light that has the channel says more than one that does not
+                        Err(own @ Why::NoChoice(_)) if !shown => why = Some(own),
+                        Err(own) if !shown => why = why.or(Some(own)),
+                        Err(_) => {}
+                    }
+                }
+                match why {
+                    Some(Why::PastTheEnd) => lose(on, Why::PastTheEnd),
+                    Some(why) if !shown => lose(on, why),
+                    _ => {}
+                }
+            }
+        }
+        let own = given.get(first..).unwrap_or_default();
+        lowered.rows.push(joined(own.iter(), patch));
+    }
+    // equal places keep the order of the rows
+    given.sort_by_key(|given| given.rank);
+    let lit = given.iter().filter(|given| {
+        let own = colours.get(&given.place);
+        !(given.colourless
+            && matches!(given.value, Value::Intensity(_))
+            && own.is_some_and(is_saturated))
+    });
+    lowered.all = joined(lit, patch);
+    lowered.raw = (raw.into_iter())
+        .map(|(at, (_, value))| (at, value))
+        .collect();
+    lowered
+}
+
+/// Whether a lamp with no colour stays dark in it: it shows a colour, and not a white.
+fn is_saturated(colour: &CueColour) -> bool {
+    let parts = [colour.red, colour.green, colour.blue].map(Real::units);
+    let most = parts.into_iter().fold(0.0, f64::max);
+    let least = parts.into_iter().fold(100.0, f64::min);
+    most - least > 30.0
+}
+
+/// The values of each light, where a later value takes the place of an earlier one. A colour is complete, so
+/// it also takes the place of the controls that are a part of it.
+fn joined<'a>(
+    given: impl Iterator<Item = &'a Given>,
+    patch: &Patch,
+) -> Vec<(LightNumber, Light)> {
+    let mut lights: BTreeMap<u16, (LightNumber, Light)> = BTreeMap::new();
+    for Given { light, value, .. } in given {
+        let (_, held) = (lights.entry(light.index())).or_insert((*light, Light::DARK));
+        if matches!(value, Value::Colour(_)) {
+            held.controls = held.controls.without(patch.controls().parts());
+        }
+        *held = held.with(value.property(), &value.light());
+    }
+    lights.into_values().collect()
+}
+
+fn light_of(entry: &Entry, at: usize) -> Option<(LightNumber, &LightFields)> {
+    let index = entry.first.index().checked_add(u16::try_from(at).ok()?)?;
+    Some((LightNumber::new(index, Lights::MOST)?, entry.fields.get(at)?))
+}
+
+/// `what` on a light of `entry`, and whether it is past the end of the travel.
+fn value_of(
+    what: &What,
+    entry: &Entry,
+    fields: &LightFields,
+    patch: &Patch,
+) -> Result<(Value, bool), Why> {
+    let of = what.of().ok_or(Why::NotInShow)?;
+    let shows = |property: Property| {
+        if fields.shows(property) {
+            Ok(())
+        } else {
+            Err(Why::NoChannel(of))
+        }
+    };
+    let whole = |at: Real, most: u16| at.word(most).unwrap_or(u16::MAX);
+    let inside = |value: Value| Ok((value, false));
+    match (what, of) {
+        (What::Amount { at, .. }, Of::Intensity) => {
+            shows(Property::Intensity)?;
+            inside(Value::Intensity(whole(*at, 100)))
+        }
+        (What::Amount { at, .. }, Of::Control(control)) => {
+            shows(Property::Control(control))?;
+            let mut lines = patch.controls().lines().iter();
+            let line = lines.find(|line| line.control == control);
+            let amount = whole(*at, line.map_or(100, |line| line.most));
+            let setting = Setting::Amount(amount);
+            inside(Value::Control(ControlValue { control, setting }))
+        }
+        (What::Colour(colour), _) => {
+            shows(Property::Colour)?;
+            inside(Value::Colour(Rgb {
+                red: whole(colour.red, 100),
+                green: whole(colour.green, 100),
+                blue: whole(colour.blue, 100),
+            }))
+        }
+        (What::Position(Place::Angles(angles)), _) => {
+            shows(Property::Position)?;
+            let (pan, tilt) = travel_of(&entry.mode);
+            let axis = |at: Real, travel: u16| match (at.word(travel), travel) {
+                (Some(word), _) => (word, false),
+                // an axis that does not move
+                (None, 0) => (0, false),
+                (None, _) => (u16::MAX, true),
+            };
+            let ((pan, far), (tilt, high)) = (axis(angles.pan, pan), axis(angles.tilt, tilt));
+            Ok((Value::Position(Position { pan, tilt }), far || high))
+        }
+        (What::Choice { is, amount, .. }, Of::Control(control)) => {
+            shows(Property::Control(control))?;
+            let mut takes = fields.controls();
+            let take = takes.find(|(_, take)| take.control == control);
+            let (at, take) = take.ok_or(Why::NoChannel(of))?;
+            let (number, range) =
+                chosen(is, steps_of(entry, at, take)).ok_or_else(|| Why::NoChoice(is.clone()))?;
+            let setting = match (NonZeroU8::new(number), amount) {
+                (None, _) => Setting::Off,
+                (Some(step), Some(amount)) if range.amount => Setting::In {
+                    step,
+                    amount: byte_of(*amount),
+                },
+                (Some(step), _) => Setting::Step(step),
+            };
+            inside(Value::Control(ControlValue { control, setting }))
+        }
+        (What::Choice { is, .. }, Of::Gobo(wheel)) => {
+            let slots = gobos_of(entry, fields);
+            if slots.is_empty() {
+                return Err(Why::NoChannel(of));
+            }
+            let (own, others): (Vec<_>, Vec<_>) =
+                slots.into_iter().partition(|(gobo, _)| gobo.wheel == wheel);
+            let slot = match is {
+                Is::Gobo {
+                    picture: Some(_),
+                    slot,
+                } => {
+                    let same = |(_, range): &&(Gobo, ChoiceRange)| shows_picture(range, is);
+                    (own.iter().filter(same))
+                        .find(|(gobo, _)| gobo.slot == *slot)
+                        .or_else(|| own.iter().find(same))
+                        .or_else(|| others.iter().find(same))
+                }
+                Is::Gobo {
+                    picture: None,
+                    slot,
+                } => own.iter().find(|(gobo, _)| gobo.slot == *slot),
+                _ => (own.iter()).find(|(_, range)| meaning(range) == Some(is)),
+            };
+            let (gobo, _) = slot.ok_or_else(|| Why::NoChoice(is.clone()))?;
+            inside(Value::Gobo(*gobo))
+        }
+        _ => Err(Why::NoChannel(of)),
+    }
+}
+
+/// 100 % is 255.
+fn byte_of(amount: Real) -> u8 {
+    let word = u32::from(amount.word(100).unwrap_or(u16::MAX));
+    u8::try_from((word + 128) / 257).unwrap_or(u8::MAX)
+}
+
+/// The step that does the same as `is`. A prism with another number of faces is still a prism.
+fn chosen(is: &Is, steps: Vec<(u8, ChoiceRange)>) -> Option<(u8, ChoiceRange)> {
+    let find = |same: &dyn Fn(&Is) -> bool| {
+        (steps.iter())
+            .find(|(_, range)| meaning(range).is_some_and(same))
+            .cloned()
+    };
+    find(&|own| own == is).or_else(|| {
+        let is_prism = |of: &Is| matches!(of, Is::Prism { .. });
+        is_prism(is).then(|| find(&is_prism)).flatten()
+    })
+}
+
+fn meaning(range: &ChoiceRange) -> Option<&Is> {
+    if let What::Choice { is, .. } = &range.what {
+        Some(is)
+    } else {
+        None
+    }
+}
+
+fn shows_picture(range: &ChoiceRange, is: &Is) -> bool {
+    match (meaning(range), is) {
+        (Some(Is::Gobo { picture: own, .. }), Is::Gobo { picture, .. }) => own == picture,
+        _ => false,
+    }
+}
