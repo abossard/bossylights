@@ -41,6 +41,10 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** Says why the engine refused a request. True when it did not. */
   const ask = async (request: Promise<string | undefined>): Promise<boolean> => { const why = await request; desk.say(why); return why === undefined; };
   const bars = createMemo(() => { const now = grid(); return now && barsOfGrid(now); });
+  /** Where a phase can start: on a bar. In a song with no beat grid `bar` of a phase is its time in ms. */
+  const starts = () => bars() ?? { first: 0, every: 1 };
+  /** Why the open song takes no phases. */
+  const noPhases = () => (!open() ? NO_SONG : open()!.isRecording ? "You cannot set phases in a recording" : songs.reads() ? "The desk still reads the song data" : undefined);
   const beats = createMemo(() => { const now = grid(); return now && { first: now.bar_1_ms, every: now.period_ms }; });
 
   // The part of the song that shows.
@@ -222,22 +226,21 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   };
 
   // The phases.
-  /** The bar where the start of the phase that starts at `from` can go: each phase beside it keeps 1 bar. */
+  /** The bar where the start of the phase that starts at `from` can go: each phase beside it keeps 1 bar, or 1 s in a song with no beat grid. */
   const borderAt = (from: number, ms: number) => {
     const at = phases().findIndex(({ bar }) => bar === from);
-    const [last, here, now] = [phases()[at - 1], phases()[at], bars()];
-    return !last || !here || !now ? from : Math.max(last.bar + 1, Math.min(here.endBar - 1, barAt(now, ms)));
+    const [last, here, least] = [phases()[at - 1], phases()[at], bars() ? 1 : 1000];
+    return !last || !here ? from : Math.max(last.bar + least, Math.min(here.endBar - least, barAt(starts(), ms)));
   };
   const movePhase = async (from: number, to: number) => { if (from !== to) await ask(songs.movePhase(from, to)); };
   const nameOfBar = (label: Label) => { const phase = pickedPhase(); void ask(phase ? songs.namePhase(phase.bar, label) : songs.nameNewPhase(label)); };
   const split = async () => {
     const here = phaseNow();
-    const now = bars();
-    if (!here || !now) return;
-    const bar = barAt(now, playhead());
+    if (!here) return;
+    const bar = barAt(starts(), playhead());
     if (bar <= here.bar || bar >= here.endBar) return desk.say("The Playhead is at the start or at the end of a phase. Move it into the phase");
     splitAt = bar;
-    if (await ask(songs.namePhase(bar, here.label))) desk.say(`A new phase starts at bar ${bar + 1}. Select its name`);
+    if (await ask(songs.namePhase(bar, here.label))) desk.say(`A new phase starts at ${bars() ? `bar ${bar + 1}` : barText(bar)}. Select its name`);
     else splitAt = undefined;
   };
 
@@ -247,7 +250,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   };
 
   return {
-    ...songs, bars, beats, ask,
+    ...songs, bars, starts, beats, ask,
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
     barText, lengthText, placeText, readPlace,
@@ -272,10 +275,11 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
       bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "The first phase starts with the song" : picked().length === 0 && !pickedPhase() && songs.perform() ? VDJ : undefined),
       add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),
       copy: () => (picked()[0]?.cue === undefined ? "Select a cue" : undefined),
-      split: () => (!open() ? NO_SONG : !bars() ? NO_GRID : phaseNow() ? undefined : "The song has no phase at the Playhead"),
+      phases: noPhases,
+      split: () => noPhases() ?? (phaseNow() ? undefined : phases().length === 0 ? "The song has no phases. Select a name in Phase to make the first one" : "The song has no phase at the Playhead"),
       remove: () => { const all = picked(); return all.length > 0 ? (all.some(({ live }) => live) ? "Record live is on" : undefined) : pickedPhase() ? undefined : "Select a cue or a phase"; },
       /** A label goes to the selected phase. In a song with no phase it makes the first one. */
-      label: () => (open() && bars() && (pickedPhase() || phases().length === 0) ? undefined : "Select a phase in the Timeline"),
+      label: () => noPhases() ?? (pickedPhase() || phases().length === 0 ? undefined : "Select a phase in the Timeline"),
     },
     isRowOf: (row: PhaseRow) => row === WHOLE || phases().some(({ label }) => label === row),
   };

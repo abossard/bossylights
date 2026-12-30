@@ -261,7 +261,7 @@ export function Page() {
             )}
           </Show>
         </div>
-        <div ref={grid} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
+        <div ref={(element) => { grid = element; }} class="s-grid" role="listbox" aria-label={page()?.name} data-editing={isEditing() ? "" : undefined} style={{ "--columns": size().columns, "--rows": size().rows }} onContextMenu={(event) => event.preventDefault()}>
           <For each={free()}>{(cell) => <FreeCell cell={cell} />}</For>
           <For each={show.here()}>{(cell) => <Show when={show.stackOf(cell.stack)} fallback={<ControlCell of={cell} />}>{(stack) => <StackCell of={cell} stack={stack()} />}</Show>}</For>
           <Show when={page() && show.here().length === 0 && !carried() && !desk.recording() && !show.free()}>

@@ -399,7 +399,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     },
     /** The colour, the positions or the beam of the selected fixtures become a new palette, or the values of `over`. */
     store: async (kind: PaletteKind, over?: Palette) => {
-      if (kind === "Beam") return void (await storeBeam(over));
+      if (kind === "Beam") return storeBeam(over);
       const name = over?.name ?? freeName(list[kind](), kind);
       const colour = colourNow();
       if (kind === "Colour" && !colour) return desk.say("Set a colour first");

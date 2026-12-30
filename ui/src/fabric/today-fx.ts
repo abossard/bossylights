@@ -150,7 +150,7 @@ export function createFx(engine: Engine, desk: Fabric) {
         const across = "columns" in to ? Math.min(to.columns, count) : Math.ceil(count / to.rows);
         return change((before) => ({ ...before, grid: { columns: across, rows: Math.ceil(count / across), cells: [] } }));
       }
-      if (fx().grid) change(({ grid: _, ...before }) => before);
+      if (fx().grid) change((before) => ({ ...before, grid: undefined }));
       const { name, members } = now;
       const columns = "columns" in to ? Math.min(to.columns, members.length) : Math.ceil(members.length / to.rows);
       const rows = Math.ceil(members.length / columns);

@@ -76,7 +76,7 @@ export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
 /** The names of several things in short: "Wash 1 to 4". */
 export function namesOf(names: readonly string[]) {
-  const [first = "", last] = [names[0], names.at(-1)!];
+  const [first, last] = [names[0] ?? "", names.at(-1)!];
   if (names.length < 2) return first;
   return names.every((name) => name !== baseOf(name) && baseOf(name) === baseOf(first)) ? `${first} to ${last.slice(baseOf(last).length + 1)}` : `${names.length} fixtures`;
 }

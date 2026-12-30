@@ -19,7 +19,7 @@ function LengthOrPhase() {
     <Show when={inBars()} fallback={
       <label class="w-song-field">
         <span>Phase</span>
-        <select aria-label="Name of the phase" disabled={song.off.label() !== undefined} onChange={(event) => { const { value } = event.currentTarget; event.currentTarget.blur(); song.nameOfBar(value as Label); }}>
+        <select aria-label="Name of the phase" title={song.off.label()} disabled={song.off.label() !== undefined} onChange={(event) => { const { value } = event.currentTarget; event.currentTarget.blur(); song.nameOfBar(value as Label); }}>
           <Show when={!now()}><option value="" selected>none</option></Show>
           <For each={LABELS}>{(label) => <option value={label} selected={now() === label}>{label}</option>}</For>
         </select>
