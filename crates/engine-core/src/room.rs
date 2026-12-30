@@ -111,6 +111,11 @@ pub enum PlaceAct {
         upright: bool,
         zigzag: bool,
     },
+    /// The fixtures go to the surface `on`, and stop at its ends. With the point `at` they go there:
+    /// those that come from a surface of the same direction keep their distances, and the first one
+    /// is at `at`. All others go side by side to free places, and panels do not cover each other. A
+    /// fixture that comes from another kind of surface turns, so its light goes away from `on`.
+    On { on: Surface, at: Option<[i32; 3]> },
     /// The fixtures of the selected group get the cells of its grid, and a free cell stays empty.
     AsGroup(#[cfg_attr(feature = "ts", ts(inline))] Apart),
 }
@@ -142,6 +147,9 @@ pub enum RoomEdit {
         to: i32,
     },
     Height(i32),
+    /// From the left to the right side, and from the back to the front side. The middle stays.
+    Width(i32),
+    Depth(i32),
     /// The haze of the picture in percent.
     Haze(u8),
     /// A new wall or booth, in the middle of the room.
@@ -211,6 +219,17 @@ impl Truss {
         let [_, y, z] = place.at;
         y == self.height && z == self.z
     }
+}
+
+/// What carries a fixture. A truss has its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Surface {
+    Truss(u16),
+    Floor,
+    Left,
+    Right,
+    Back,
 }
 
 /// The setting of a truss that changes. A value outside the room goes to the side of the room.

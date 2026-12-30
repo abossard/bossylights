@@ -3,7 +3,7 @@ import type { Body, PlaceAct, RoomEdit, RoomPicture } from "./engine-api";
 import { type Held, LiveRoom, type LiveRoomKeys, Note, type RoomAxis, type RoomPart, samePart, Stack } from "./kit/index";
 import type { FixtureLight } from "./lights";
 import type { Hit, Marks, Rig, Stage } from "./stage-3d";
-import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, seenAt, SIDES, type Look } from "./stage-camera";
+import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, seenAt, SIDES, type Look, type Spot, surfaceAt } from "./stage-camera";
 import { standsOf } from "./stage-scene";
 import { surfacesOf } from "./stage-strips";
 import { AXES, draggedBy, draggedPart, draggedTurn } from "./stage-text";
@@ -11,12 +11,16 @@ import { AXES, draggedBy, draggedPart, draggedTurn } from "./stage-text";
 /** The least time between two draws, in ms: at most 30 frames in 1 second. */
 const FRAME_MS = 34;
 
+/** How near to a truss a fixture goes on it: a part of the height of the picture, and at least some px. */
+const [NEAR_TRUSS, NEAR_TRUSS_PX] = [0.045, 16];
+
 /** The free room around the bodies that Frame shows, in m. */
 const AROUND_M = 0.15;
 
 /** What a drag moves in Edit room: the selected fixtures by `act`, or the selected wall, booth or side. */
 export interface Drags {
-  act: "place" | "angle";
+  /** With "carry" they go to the truss, the wall or the floor under the pointer. */
+  act: "place" | "angle" | "carry";
   axis: RoomAxis | undefined;
   marked: RoomPart | undefined;
   /** The fixtures move to the sides, up and down, and not over the floor. A truss moves up and down, else to the front and the back. */
@@ -38,6 +42,8 @@ export interface Picture3D extends LiveRoomKeys {
   seenAt: (point: Look["target"]) => readonly [number, number] | undefined;
   /** The point of the room at a place of the picture. */
   pointAt: (at: readonly [number, number]) => Look["target"];
+  /** The truss, the wall or the floor at a place of the picture, and the point there. */
+  spotAt: (at: readonly [number, number]) => Spot | undefined;
 }
 
 interface Props {
@@ -156,6 +162,7 @@ export function Visualizer3D(props: Props) {
   type At = readonly [number, number];
   /** The point of the room under the pointer: on a thing or a side, else on the floor, else in the air. */
   const pointAt = (at: At, hit = stage()?.hitAt(look(), at)) => hit?.point ?? floorAt(look(), at, aspect()) ?? airAt(look(), at, aspect());
+  const spotAt = (at: At, from = look()) => surfaceAt(from, at, aspect(), props.room(), Math.max(NEAR_TRUSS, NEAR_TRUSS_PX / Math.max(1, canvas.clientHeight)));
   const moveEye = (from: Look, point: Look["target"], dx: number, dy: number, { shift, alt }: Held): Look => {
     if (shift) return panned(from, point, dx, dy, canvas.clientHeight);
     return alt ? lookedAround(from, dx, dy, canvas.clientHeight) : orbited(from, point, dx, dy);
@@ -180,7 +187,16 @@ export function Visualizer3D(props: Props) {
     if (hit && drags && "fixture" in hit.on && props.selected().includes(hit.on.fixture)) {
       const { act, axis, upright } = drags;
       const along = axis && (AXES.map((each) => (each === axis ? 1 : 0)) as unknown as Look["target"]);
+      const { fixture } = hit.on;
+      const foot = act === "carry" ? props.room().places.find((each) => each.fixture === fixture) : undefined;
+      const start = foot && seenAt(from, [foot.at[0] / 1000, foot.at[1] / 1000, foot.at[2] / 1000], aspect());
       const move = (to: At, dx: number) => {
+        if (act === "carry") {
+          // The mounting point goes as far as the pointer, so the fixture does not jump at the start.
+          const spot = start && spotAt([start[0] + to[0] - at[0], start[1] + to[1] - at[1]], from);
+          if (spot) props.onDrag({ Place: { On: spot } });
+          return;
+        }
         const by = act === "angle" ? undefined : movedTo(from, hit.point, to, aspect(), upright ? "upright" : along);
         const change = act === "angle" ? draggedTurn(axis, dx) : by && draggedBy(by);
         if (change) props.onDrag({ Place: change });
@@ -226,7 +242,7 @@ export function Visualizer3D(props: Props) {
         <LiveRoom
           label="3D"
           canvas={canvas}
-          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at) })}
+          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at), spotAt: (at) => spotAt(at) })}
           onPress={press}
           onKey={(e) => props.onKey(e)}
           onHold={hold}

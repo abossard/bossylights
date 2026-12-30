@@ -45,21 +45,33 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await list.getByRole("button", { name: "Place all", exact: true }).click();
   await afterEngine(async () => (await roomOf()).places.every(({ own }) => own), "Place all").toBe(true);
 
-  // Hang, and a height that he types. The Mover is still selected.
+  // He adds a truss, and hangs the Mover on it. The list shows it there.
+  await details.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await details.getByRole("button", { name: "Add truss", exact: true }).click();
+  await fill("Height of Truss 1", "3 m");
+  await fill("Truss 1 from the back wall", "0.5 m");
+  const [left, , back] = (await roomOf()).size.sides;
+  const truss = { truss: 1, height: 3000, z: back + 500 };
+  await afterEngine(async () => (await roomOf()).trusses, "the truss").toEqual([truss]);
   await option("Mover").click();
-  await details.getByRole("button", { name: "Hang", exact: true }).click();
-  await fill("Height", "2.5 m");
+  await details.getByRole("button", { name: "Truss 1", exact: true }).click();
   await fill("From the left wall", "1 m");
-  await afterEngine(async () => placeOf(MOVER), "the Mover hangs at 2.5 m").toMatchObject({ at: [(await roomOf()).size.sides[0] + 1000, 2500, expect.any(Number)], turn: [0, 0, 1800] });
+  await afterEngine(async () => placeOf(MOVER), "the Mover hangs on the truss").toMatchObject({ at: [left + 1000, truss.height, truss.z], turn: [0, 0, 1800], on: { Truss: 1 } });
+  await expect(list.getByRole("region", { name: "Truss 1", exact: true }).getByRole("option")).toHaveText(/Mover/);
 
-  // A drag in the picture from the front moves it to the side and down, and not over the floor. Undo takes it back.
+  // A drag in the picture moves it along the truss, and stops at its end. A drag down puts it on the back wall or the floor. Undo takes each one back.
   const before = await placeOf(MOVER);
   const from = await middleOf(nameIn("Mover"));
   // Its name is 12 px over the place where it hangs, and its body is under this place.
-  await drag(page, { x: from.x, y: from.y + 22 }, { x: from.x + 80, y: from.y + 62 });
-  await afterEngine(async () => { const { at } = await placeOf(MOVER); return [at[0] > before.at[0], at[1] < before.at[1], at[2] === before.at[2]]; }, "the drag moves the Mover to the right and down").toEqual([true, true, true]);
-  await page.keyboard.press("Meta+z");
-  await afterEngine(async () => placeOf(MOVER), "Undo takes the drag back").toEqual(before);
+  for (const [to, sees, after] of [
+    [{ x: from.x + 80, y: from.y + 22 }, "along the truss", async () => { const { at, on } = await placeOf(MOVER); return at[0] > before.at[0] && at[1] === truss.height && JSON.stringify(on) === JSON.stringify({ Truss: 1 }); }],
+    [{ x: from.x + 80, y: from.y + 142 }, "to the back wall", async () => { const { at, on, turn } = await placeOf(MOVER); return on === "Back" && at[2] === back && at[1] < truss.height && turn[0] === 900; }],
+  ] as const) {
+    await drag(page, { x: from.x, y: from.y + 22 }, to);
+    await afterEngine(after, `the drag moves the Mover ${sees}`).toBe(true);
+    await page.keyboard.press("Meta+z");
+    await afterEngine(async () => placeOf(MOVER), `Undo takes the drag ${sees} back`).toEqual(before);
+  }
 
   // He turns it, and spaces 3 lamps evenly.
   await fill("Left and right", "45");
@@ -78,6 +90,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   const [lamp, there] = [await placeOf(UV), await middleOf(nameIn("UV wash"))];
   await drag(page, { x: there.x, y: there.y - 12 }, { x: there.x + 40, y: there.y - 52 });
   await afterEngine(async () => { const { at } = await placeOf(UV); return [at[0] > lamp.at[0], at[1] === lamp.at[1], at[2] < lamp.at[2]]; }, "the drag from above moves the UV wash to the right and to the back").toEqual([true, true, true]);
+  await expect(nameIn("UV wash")).toBeVisible();
   const box = (await room.getByRole("img", { name: "3D", exact: true }).boundingBox())!;
   await drag(page, { x: box.x + 4, y: box.y + 4 }, { x: box.x + box.width - 4, y: box.y + box.height - 4 });
   await expect(list.getByRole("option", { selected: true }), "the frame is around all fixtures").toHaveCount(9);
@@ -102,23 +115,17 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await fill("Width of Booth 1", "1.5 m");
   await afterEngine(async () => { const { size: { sides }, things } = await roomOf(); return [sides[1] - sides[0], things.map(({ kind, size }) => [kind, size[0]])]; }, "the room and its booth").toEqual([5000, [["Booth", 1500]]]);
 
-  // A truss with the Mover on it: a drag from the front, with no fixture selected, moves both down. Undo takes both back.
-  await details.getByRole("button", { name: "Add truss", exact: true }).click();
-  await fill("Height of Truss 1", "3 m");
-  await fill("Truss 1 from the back wall", "1 m");
-  const back = async () => (await roomOf()).size.sides[2];
-  await afterEngine(async () => (await roomOf()).trusses, "the truss").toEqual([{ truss: 1, height: 3000, z: (await back()) + 1000 }]);
-  await option("Mover").click();
-  await fill("Height", "3 m");
-  await fill("From the back wall", "1 m");
-  await fill("From the left wall", "1 m");
+  // No fixture is outside the smaller room.
+  const outside = async () => { const { places, size: { sides: [west, east, rear, near], height } } = await roomOf(); return places.filter(({ own, at: [x, y, z] }) => own && (x < west || x > east || y > height || z < rear || z > near)).length; };
+  await afterEngine(outside, "all fixtures are inside the room").toBe(0);
+
+  // With no fixture selected, a drag from the front moves the truss down with the Mover on it. Undo takes both back.
   const hung = await placeOf(MOVER);
-  await details.getByRole("button", { name: "Clear selection", exact: true }).click();
   await room.getByRole("radio", { name: "Front", exact: true }).click();
   // The truss is from 8 to 24 px over the mounting point of the Mover, and its name is 12 px over this point. The drag starts beside the name.
   const bar = await middleOf(nameIn("Mover"));
   await drag(page, { x: bar.x + 70, y: bar.y + 9 }, { x: bar.x + 70, y: bar.y + 69 });
-  await afterEngine(async () => { const { trusses } = await roomOf(); const { at } = await placeOf(MOVER); return [trusses[0]!.height < 3000, at[1] === trusses[0]!.height, at[0] === hung.at[0]]; }, "the truss goes down with the Mover").toEqual([true, true, true]);
+  await afterEngine(async () => { const { trusses } = await roomOf(); const { at } = await placeOf(MOVER); return [trusses[0]!.height < truss.height, at[1] === trusses[0]!.height, at[0] === hung.at[0]]; }, "the truss goes down with the Mover").toEqual([true, true, true]);
   await page.keyboard.press("Meta+z");
   await afterEngine(async () => placeOf(MOVER), "Undo takes the truss and the Mover back").toEqual(hung);
 

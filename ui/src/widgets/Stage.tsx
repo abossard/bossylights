@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { placeIn, pointOfSpot, spotOfPoint } from "../fabric/stage-hand";
+import { placeIn, spotOfText, textOfSpot } from "../fabric/stage-hand";
 import { useFabric } from "../fabric/store";
 import { createStage } from "../fabric/today-stage";
 import { refsOf } from "../fabric/things";
@@ -26,7 +26,7 @@ function fitting<T extends { name: string; x: number; y: number }>(names: readon
   return shown;
 }
 
-/** The room with each fixture that is on the stage, and its light at the output. A drag moves the selected fixtures, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
+/** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const { all, get, light, live, part, say, select, selected, target } = useFabric();
   const stage = part(createStage);
@@ -78,24 +78,19 @@ export function Stage() {
     const [left, right, top, bottom] = [Math.min(a, c) * box().wide, Math.max(a, c) * box().wide, Math.min(b, d) * box().high, Math.max(b, d) * box().high];
     select("Fixture", placed().filter(({ id }) => { const at = seen(stage.placeOf(id)!.at); return at && at.x > left && at.x < right && at.y > top && at.y < bottom; }).map(({ id }) => id));
   };
-  const drag = (act: HandAct | undefined) => {
-    if (!act || !("Place" in act) || typeof act.Place === "string" || !("By" in act.Place)) return stage.drag(ids(), act);
-    // The lowest one stops at the floor.
-    stage.drag(ids(), undefined);
-    const [x, y, z] = act.Place.By.by;
-    const lowest = Math.max(0, Math.min(...ids().map((id) => stage.placeOf(id)?.at[1] ?? 0)));
-    stage.drag(ids(), { Place: { By: { by: [x, Math.max(-lowest, y), z] } } });
-  };
+  /** The fixture that he took goes to the pointer, so it is the first one. */
+  const [grabbed, setGrabbed] = createSignal<number>();
+  const drag = (act: HandAct | undefined) => stage.drag([...ids()].sort((one, other) => Number(other === grabbed()) - Number(one === grabbed())), act);
   const ghost = target<string>({
     place: placeIn(stage),
     element: () => element,
     spotAt: (x, y) => {
       const { left, top, width, height } = element!.getBoundingClientRect();
-      const point = picture()?.pointAt([(x - left) / width, (y - top) / height]);
-      return point && spotOfPoint([point[0], Math.max(0, point[1]), point[2]]);
+      const spot = picture()?.spotAt([(x - left) / width, (y - top) / height]);
+      return spot && textOfSpot(spot);
     },
   });
-  const held = createMemo(() => { const now = ghost(); const at = now && seen(pointOfSpot(now.at)); return at && { ...at, name: (refsOf(now.items) ?? []).map((ref) => get(ref)?.name).join(", ") }; });
+  const held = createMemo(() => { const now = ghost(); const at = now && seen(spotOfText(now.at).at); return at && { ...at, name: (refsOf(now.items) ?? []).map((ref) => get(ref)?.name).join(", ") }; });
   const listen = (room: HTMLDivElement) => {
     element = room;
     const sizes = new ResizeObserver(() => setBox({ wide: room.clientWidth, high: room.clientHeight }));
@@ -121,6 +116,7 @@ export function Stage() {
           onKey={() => undefined}
           onEye={() => setEye("Free")}
           onGrab={(on) => {
+            setGrabbed("fixture" in on ? on.fixture : undefined);
             was = "fixture" in on && ids().includes(on.fixture);
             setTruss("truss" in on && !more && ids().length === 0 ? on.truss : undefined);
             if ("fixture" in on && !was && !more) select("Fixture", [on.fixture]);
@@ -135,7 +131,7 @@ export function Stage() {
               stage.selectThing(on && "thing" in on ? on.thing : undefined);
             }
           }}
-          drags={() => ({ act: "place", axis: undefined, marked: marked(), upright: eye() === "Front" })}
+          drags={() => ({ act: "carry", axis: undefined, marked: marked(), upright: eye() === "Front" })}
           sweeps={() => (eye() === "Free" ? undefined : sweep)}
           onDrag={drag}
           onDrop={() => void stage.drop().then(say)}

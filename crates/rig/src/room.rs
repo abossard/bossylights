@@ -9,6 +9,10 @@
 //! | a new address, name, type or mode | the same rule | stays |
 //! | another fixture or a group changes | calculated again | stays |
 //! | the fixture goes ([`Venue::kept_on`]) | | goes |
+//! | another size of the room | calculated again | goes with its surface, and stays in the room |
+//!
+//! What carries a fixture is a calculation from its place: a truss, the floor, or a wall that has
+//! its mounting point.
 //!
 //! | Event | Start form of a strip or a panel | Own form |
 //! |---|---|---|
@@ -20,10 +24,12 @@
 //!
 //! | Event | Start size | Own size |
 //! |---|---|---|
-//! | [`RoomEdit::Side`], [`RoomEdit::Height`] | own: the size of now with the 1 change | 1 other value |
+//! | [`RoomEdit::Side`], `Height`, `Width`, `Depth` | own: the size of now with the 1 change | 1 other value |
 //! | another edit, or [`Venue::placed`] | stays the start size | stays |
 //! | a fixture or a group changes | calculated again | stays |
-//! | an edit of a truss | own: the size of now | stays |
+//! | an edit of a truss, or [`PlaceAct::On`] | own: the size of now | stays |
+
+mod surface;
 
 use crate::Patch;
 use crate::stage::{Body, Form};
@@ -31,12 +37,13 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::room::{
-    Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart, Thing,
-    ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
+    Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart,
+    Surface, Thing, ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
 };
 use engine_core::{GridCell, MAX_LIGHTS, Member, Patched, Refusal};
 use serde::Serialize;
 use show::{How, trim_list, trim_map};
+use surface::{Point, Size, Walls};
 
 /// From one fixture of a line to the next, in mm.
 const FIXTURE: i32 = 1200;
@@ -103,6 +110,20 @@ pub struct Placed {
     pub at: [i32; 3],
     pub turn: [i32; 3],
     pub own: bool,
+    /// What carries it. `None`: it is in the air.
+    pub on: Option<Surface>,
+}
+
+/// A fixture in the room of now.
+struct Item {
+    fixture: u16,
+    place: Place,
+    own: bool,
+    /// What carries it, when it has a place of its own.
+    on: Option<Surface>,
+    /// The size of a panel.
+    panel: Option<Size>,
+    leans: bool,
 }
 
 /// The form of one strip or panel: `own` when the operator gave it.
@@ -250,9 +271,37 @@ impl Venue {
                 };
                 in_cells(&now, &cells, apart)
             }
+            PlaceAct::On { on, at } => return self.placed_on(members, on, at, patch),
             PlaceAct::AsGroup(_) => Err(Refusal::NoGroupSelected),
         }?;
         Ok(self.with(next))
+    }
+
+    /// The room with the fixtures of `members` on the surface `on` ([`PlaceAct::On`]).
+    fn placed_on(
+        &self,
+        members: &[Member],
+        on: Surface,
+        at: Option<Point>,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let starts = starts(patch, &rows(patch));
+        let walls = self.walls(self.size(&starts));
+        if !walls.has(on) {
+            return Err(Refusal::NoSuchTruss);
+        }
+        let items = self.items(walls, &starts, patch);
+        let chosen: Vec<&Item> = (fixtures_of(members, patch)?.iter())
+            .filter_map(|fixture| items.iter().find(|item| item.fixture == *fixture))
+            .collect();
+        if at.is_none() && chosen.iter().all(|item| item.on == Some(on)) {
+            return Ok(self.clone());
+        }
+        let point = at.unwrap_or_else(|| middle_for(on, &chosen, walls.size));
+        let is_chosen = |item: &Item| chosen.iter().any(|each| each.fixture == item.fixture);
+        let taken = taken(items.iter().filter(|item| !is_chosen(item)));
+        let points = landing(walls, on, point, &chosen, &taken, at.is_some());
+        Ok(self.with_size(walls.size).with(put_on(on, &chosen, points)))
     }
 
     /// The room with the fixtures of `group` in the cells of its grid, around the middle of their
@@ -280,18 +329,32 @@ impl Venue {
         Ok(self.with(in_cells(&now, &cells, apart)?))
     }
 
-    /// The room after `edit`: 1 setting is other. Only an edit of a truss moves fixtures: those that
-    /// hang on it.
+    /// The room after `edit`: 1 setting is other. An edit of a truss moves the fixtures that hang on
+    /// it, and another size of the room moves those that would be outside or beside their wall.
     pub fn edited(&self, edit: RoomEdit, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
         match edit {
             RoomEdit::Side { side, to } => {
                 let size = self.size(&starts(patch, &rows(patch)));
-                next.room.size = Some(fitting_size(size.with_side(side, to))?);
+                return self.resized(size, size.with_side(side, to), patch);
             }
             RoomEdit::Height(height) => {
                 let size = self.size(&starts(patch, &rows(patch)));
-                next.room.size = Some(fitting_size(RoomSize { height, ..size })?);
+                return self.resized(size, RoomSize { height, ..size }, patch);
+            }
+            RoomEdit::Width(width) => {
+                let size = self.size(&starts(patch, &rows(patch)));
+                let [left, right, back, front] = size.sides;
+                let [left, right] = around(left, right, width);
+                let sides = [left, right, back, front];
+                return self.resized(size, RoomSize { sides, ..size }, patch);
+            }
+            RoomEdit::Depth(depth) => {
+                let size = self.size(&starts(patch, &rows(patch)));
+                let [left, right, back, front] = size.sides;
+                let [back, front] = around(back, front, depth);
+                let sides = [left, right, back, front];
+                return self.resized(size, RoomSize { sides, ..size }, patch);
             }
             RoomEdit::Haze(haze) => {
                 if haze > Room::HAZE_MOST {
@@ -332,6 +395,77 @@ impl Venue {
             }
         }
         Ok(next)
+    }
+
+    /// The room of the size `to` in place of `from`. Each truss stays inside, and each fixture stays
+    /// inside and on its surface.
+    fn resized(&self, from: RoomSize, to: RoomSize, patch: &Patch) -> Result<Self, Refusal> {
+        let to = fitting_size(to)?;
+        let was = self.walls(from);
+        let mut next = self.with_size(to);
+        for truss in &mut next.trusses {
+            *truss = truss_in(to, *truss, TrussEdit::Height(truss.height));
+            *truss = truss_in(to, *truss, TrussEdit::Z(truss.z));
+        }
+        let bodies = patch.bodies();
+        let now = Walls {
+            size: to,
+            trusses: &next.trusses,
+        };
+        for (fixture, place) in &mut next.places {
+            let body = bodies.iter().find(|body| body.fixture == *fixture);
+            let panel = body.and_then(|body| self.panel(body)).unwrap_or([0, 0]);
+            place.at = match was.at(place.at) {
+                Some(on) => now.stick(on, place.at, panel),
+                None => now.inside(place.at),
+            };
+        }
+        Ok(next)
+    }
+
+    /// The room of now, with the size as its own: a wall or a truss that carries a fixture stays
+    /// where it is when the patch changes.
+    fn with_size(&self, size: RoomSize) -> Self {
+        let mut next = self.clone();
+        next.room.size = Some(size);
+        next
+    }
+
+    fn walls(&self, size: RoomSize) -> Walls<'_> {
+        Walls {
+            size,
+            trusses: &self.trusses,
+        }
+    }
+
+    /// The size of a panel, or of a strip that the operator gave a form. `None` for a lamp.
+    fn panel(&self, body: &Body) -> Option<Size> {
+        let own = self.strips.get(&body.fixture).copied();
+        let strip = own.or_else(|| start_strip(body).filter(|_| body.form == Form::Panel))?;
+        let rows = i32::from(strip.rows) - 1;
+        let step = strip.row_spacing.max(strip.width);
+        Some([
+            strip.length,
+            rows.saturating_mul(step).saturating_add(strip.width),
+        ])
+    }
+
+    /// Each fixture of `patch` in the room.
+    fn items(&self, walls: Walls, starts: &BTreeMap<u16, Place>, patch: &Patch) -> Vec<Item> {
+        (patch.bodies().iter())
+            .filter_map(|body| {
+                let own = self.places.get(&body.fixture);
+                let place = *own.or_else(|| starts.get(&body.fixture))?;
+                Some(Item {
+                    fixture: body.fixture,
+                    place,
+                    own: own.is_some(),
+                    on: own.and_then(|place| walls.at(place.at)),
+                    panel: self.panel(body),
+                    leans: matches!(body.form, Form::Bar | Form::Lamp),
+                })
+            })
+            .collect()
     }
 
     /// A truss in front of the last one, and as high as it. It is at a free place, so no 2 trusses
@@ -493,6 +627,7 @@ impl Venue {
     pub fn shown(&self, patch: &Patch) -> Shown {
         let rows = rows(patch);
         let starts = starts(patch, &rows);
+        let walls = self.walls(self.size(&starts));
         let places = (starts.iter())
             .map(|(fixture, start)| {
                 let own = self.places.get(fixture);
@@ -502,6 +637,7 @@ impl Venue {
                     at,
                     turn,
                     own: own.is_some(),
+                    on: walls.at(at),
                 }
             })
             .collect();
@@ -513,7 +649,7 @@ impl Venue {
             })
             .collect();
         Shown {
-            size: self.size(&starts),
+            size: walls.size,
             rows,
             places,
             shapes,
@@ -527,6 +663,101 @@ fn next_number(used: impl Iterator<Item = u16>) -> Option<u16> {
     let used: BTreeSet<u16> = used.collect();
     let highest = used.last().copied().unwrap_or(0);
     (highest.checked_add(1)).or_else(|| (1..=u16::MAX).find(|number| !used.contains(number)))
+}
+
+/// 2 sides that are `length` from each other, round the middle of `one` and `other`.
+fn around(one: i32, other: i32, length: i32) -> [i32; 2] {
+    let from = i32::midpoint(one, other).saturating_sub(length / 2);
+    [from, from.saturating_add(length)]
+}
+
+/// The points of the lamps of `items` that have a place of their own.
+fn taken<'a>(items: impl Iterator<Item = &'a Item>) -> Vec<Point> {
+    items
+        .filter(|item| item.own && item.panel.is_none())
+        .map(|item| item.place.at)
+        .collect()
+}
+
+/// Where the fixtures go on `on` when nobody says: the middle of their places. On a wall they are
+/// as high as now, or at 60% of the height when they stand on the floor.
+fn middle_for(on: Surface, items: &[&Item], size: RoomSize) -> Point {
+    let own = || items.iter().filter(|item| item.own);
+    let count = i64::try_from(own().count()).unwrap_or(1).max(1);
+    let mean = |axis: RoomAxis| {
+        let sum: i64 = own().map(|item| i64::from(axis.of(item.place.at))).sum();
+        i32::try_from(sum / count).unwrap_or(0)
+    };
+    let [x, y, z] = AXES.map(mean);
+    let up = match on {
+        Surface::Truss(_) | Surface::Floor => 0,
+        Surface::Left | Surface::Right | Surface::Back if y > 300 => y,
+        Surface::Left | Surface::Right | Surface::Back => size.height * 3 / 5,
+    };
+    if own().next().is_some() {
+        return [x, up, z];
+    }
+    let [left, right, back, front] = size.sides;
+    [i32::midpoint(left, right), up, i32::midpoint(back, front)]
+}
+
+/// The point on `on` for each of `items` round `point`. With `keeps`, lamps that come from a surface
+/// of the same direction keep their distances to the first one, which is at `point`.
+fn landing(
+    walls: Walls,
+    on: Surface,
+    point: Point,
+    items: &[&Item],
+    taken: &[Point],
+    keeps: bool,
+) -> Vec<Point> {
+    let is_like = |item: &&&Item| {
+        let from = items.first().and_then(|first| first.on);
+        (item.on.zip(from)).is_some_and(|(one, first)| {
+            surface::same_kind(one, first) && surface::along(one) == surface::along(on)
+        })
+    };
+    let like = items.iter().filter(is_like).count() == items.len();
+    let panels: Option<Vec<Size>> = items.iter().map(|item| item.panel).collect();
+    let offsets = || -> Vec<Point> {
+        let first = items.first().map_or([0; 3], |item| item.place.at);
+        let from = |axis: RoomAxis, at| axis.of(at).saturating_sub(axis.of(first));
+        (items.iter())
+            .map(|item| AXES.map(|axis| from(axis, item.place.at)))
+            .collect()
+    };
+    match panels {
+        Some(sizes) => {
+            let places: Vec<_> = (items.iter().map(|item| item.place.at))
+                .zip(sizes.iter().copied())
+                .collect();
+            if items.len() == 1 || like && !surface::covering(on, &places) {
+                (walls.line(on, point, &offsets(), &[]).into_iter())
+                    .zip(sizes)
+                    .map(|(at, size)| walls.stick(on, at, size))
+                    .collect()
+            } else {
+                walls.beside(on, point, &sizes, 0)
+            }
+        }
+        None if like && keeps => walls.line(on, point, &offsets(), taken),
+        None => walls.side_by_side(on, point, items.len(), taken),
+    }
+}
+
+/// The place of each of `items` at its point of `points` on `on`.
+fn put_on(on: Surface, items: &[&Item], points: Vec<Point>) -> Vec<(u16, Place)> {
+    (items.iter().zip(points))
+        .map(|(item, at)| {
+            let stays = item.on.is_some_and(|was| surface::same_kind(was, on));
+            let turn = if stays {
+                item.place.turn
+            } else {
+                surface::turn_on(on, item.leans, item.panel.is_some())
+            };
+            (item.fixture, Place { at, turn })
+        })
+        .collect()
 }
 
 /// `truss` after `edit`, inside the room.

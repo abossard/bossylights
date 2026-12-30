@@ -3,6 +3,7 @@ import { useFabric } from "../fabric/store";
 import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
+import { sameSurface, surfacesOf } from "../stage-text";
 import { Button, Field } from "../kit/index";
 import "./stage.css";
 
@@ -17,8 +18,15 @@ export function StageFixtures() {
   let list: HTMLDivElement | undefined;
   const found = createMemo(() => { const typed = text().trim().toLowerCase(); return all("Fixture").filter(({ id, name }) => name.toLowerCase().includes(typed) || String(id) === typed); });
   const waiting = createMemo(() => found().filter(({ id }) => !stage.isPlaced(id)));
-  const placed = createMemo(() => found().filter(({ id }) => stage.isPlaced(id)));
-  const row = () => [...waiting(), ...placed()].map(({ id }) => ({ kind: "Fixture" as const, id }));
+  /** The fixtures on each truss, on the floor and on each wall, from the left to the right. */
+  const places = createMemo(() => {
+    const placed = found().flatMap((of) => (stage.isPlaced(of.id) ? [{ of, place: stage.placeOf(of.id)! }] : []));
+    return [...surfacesOf(stage.room()), [null, "Above the floor"] as const].flatMap(([surface, name]) => {
+      const on = placed.filter(({ place }) => sameSurface(place.on, surface)).sort((one, other) => one.place.at[0] - other.place.at[0]);
+      return on.length > 0 ? [{ name, fixtures: on.map(({ of }) => of) }] : [];
+    });
+  });
+  const row = () => [...waiting(), ...places().flatMap(({ fixtures }) => fixtures)].map(({ id }) => ({ kind: "Fixture" as const, id }));
   offer({ kind: "Fixture", element: () => list, row });
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
   /** The mean colour of its heads. */
@@ -55,12 +63,15 @@ export function StageFixtures() {
               <div class="w-places-list"><For each={waiting()}>{(of) => <Row of={of} />}</For></div>
             </section>
           </Show>
-          <Show when={placed().length > 0}>
-            <section>
-              <header><h4>On the stage</h4><b>{placed().length}</b><Show when={placed().length > 1}><Button label="Select" onPress={() => select("Fixture", placed().map(({ id }) => id))} /></Show></header>
-              <div class="w-places-list"><For each={placed()}>{(of) => <Row of={of} />}</For></div>
-            </section>
-          </Show>
+          <For each={places().map(({ name }) => name)}>{(name) => {
+            const fixtures = () => places().find((each) => each.name === name)?.fixtures ?? [];
+            return (
+              <section aria-label={name}>
+                <header><h4>{name}</h4><b>{fixtures().length}</b><Show when={fixtures().length > 1}><Button label="Select" onPress={() => select("Fixture", fixtures().map(({ id }) => id))} /></Show></header>
+                <div class="w-places-list"><For each={fixtures()}>{(of) => <Row of={of} />}</For></div>
+              </section>
+            );
+          }}</For>
         </div>
         <Show when={found().length === 0}><p>{text().trim() === "" ? "There are no fixtures yet. Add them in the layout Patch." : `No fixture has “${text().trim()}”.`}</p></Show>
       </div>

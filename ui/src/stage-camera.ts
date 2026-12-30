@@ -1,6 +1,6 @@
 // Where the operator looks from in the 3D picture of the Visualizer, and what a gesture does with it. A calculation. Only this window has it, and no show keeps it.
 // Lengths are in m and angles in radians, as in stage-scene.ts. A place in the picture is a part of its width and of its height: from 0 at the left and the top to 1.
-import type { RoomPicture } from "./engine-api";
+import type { RoomPicture, Surface } from "./engine-api";
 
 type Three = readonly [number, number, number];
 
@@ -86,6 +86,42 @@ export function floorAt(look: Look, at: readonly [number, number], aspect: numbe
   const [eye, ray] = [eyeOf(look), rayOf(look, at, aspect)];
   const depth = -eye[1] / ray[1];
   return depth > 0 && depth < 3 * look.distance ? sum(eye, ray, depth) : undefined;
+}
+
+/** What carries a fixture, and the point on it in mm. */
+export interface Spot {
+  on: Surface;
+  at: [number, number, number];
+}
+/**
+ * The truss, the wall or the floor at this place of the picture, and the point there. A truss is at the place when it is at most `near` away, in parts of the height of the picture.
+ * A wall shows only from the inside. Undefined beside the room.
+ */
+export function surfaceAt(look: Look, [x, y]: readonly [number, number], aspect: number, { size, trusses }: Pick<RoomPicture, "size" | "trusses">, near: number): Spot | undefined {
+  const { least: [left, , back], most: [right, high, front] } = roomExtent(size);
+  const inMm = (at: Three): Spot["at"] => [Math.round(at[0] * 100) * 10, Math.round(at[1] * 100) * 10, Math.round(at[2] * 100) * 10];
+  for (const { truss, height, z } of trusses) {
+    const ends = [left, right].map((end): Three => [end, height / 1000, z / 1000]);
+    const [one, other] = ends.map((end) => seenAt(look, end, aspect));
+    if (!one || !other) continue;
+    const [across, down] = [(other[0] - one[0]) * aspect, other[1] - one[1]];
+    const part = Math.max(0, Math.min(1, ((x - one[0]) * aspect * across + (y - one[1]) * down) / (across * across + down * down || 1)));
+    if (Math.hypot((one[0] - x) * aspect + across * part, one[1] - y + down * part) > near) continue;
+    // The nearer end of the truss shows larger.
+    const [depth, far] = ends.map((end) => depthOf(look, end)) as [number, number];
+    const along = part / far / ((1 - part) / depth + part / far);
+    return { on: { Truss: truss }, at: [Math.round((left + (right - left) * along) * 100) * 10, height, z] };
+  }
+  const [eye, ray] = [eyeOf(look), rayOf(look, [x, y], aspect)];
+  const sides = [["Floor", 1, 0, 1], ["Back", 2, back, 1], ["Left", 0, left, 1], ["Right", 0, right, -1]] as const;
+  const inside = (at: Three) => at[0] > left - 0.01 && at[0] < right + 0.01 && at[1] > -0.01 && at[1] < high + 0.01 && at[2] > back - 0.01 && at[2] < front + 0.01;
+  const found = sides.flatMap(([on, axis, to, normal]) => {
+    const depth = (to - eye[axis]) / ray[axis];
+    const at = sum(eye, ray, depth);
+    return ray[axis] * normal < 0 && depth > 0 && inside(at) ? [{ on, at: inMm(at), depth }] : [];
+  });
+  const first = found.sort((one, other) => one.depth - other.depth)[0];
+  return first && { on: first.on, at: first.at };
 }
 
 /** The point at this place of the picture that is as far away as the target. */

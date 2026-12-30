@@ -1,6 +1,6 @@
 // The lengths and the angles of the room as the operator reads and types them, and what the hand in the 3D picture asks for (VISUALIZER-ROOM).
 // The engine has each length in whole mm and each angle in tenths of a degree. It gives each place: the only sum here is the preview, the place of the picture with the shift or the turn of the hand.
-import { LIMITS, type PlaceAct, type RoomEdit, type RoomPicture } from "./engine-api";
+import { LIMITS, type PlaceAct, type RoomEdit, type RoomPicture, type Surface } from "./engine-api";
 
 /** The mm of 1 of each unit that the operator can type. */
 const UNITS = { mm: 1, cm: 10, m: 1000 } as const;
@@ -206,6 +206,13 @@ export function edited(room: RoomPicture, edit: RoomEdit): RoomPicture {
   const { thing, to: { At: at } } = edit.Put;
   return { ...room, things: room.things.map((each) => (each.thing === thing ? { ...each, at } : each)) };
 }
+
+/** The places for fixtures in the room, with their names: each truss, the floor and the walls. */
+export const surfacesOf = ({ trusses }: Pick<RoomPicture, "trusses">): ReadonlyArray<readonly [Surface, string]> => [
+  ...trusses.map(({ truss }) => [{ Truss: truss }, `Truss ${truss}`] as const),
+  ["Floor", "Floor"], ["Back", "Back wall"], ["Left", "Left wall"], ["Right", "Right wall"],
+];
+export const sameSurface = (one: Surface | null | undefined, other: Surface | null | undefined): boolean => JSON.stringify(one) === JSON.stringify(other);
 
 /** What Measure says: which point it waits for, or the distance between the 2 points in m. */
 export function measureText([from, to]: ReadonlyArray<readonly [number, number, number]>): string {

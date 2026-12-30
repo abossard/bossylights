@@ -4,7 +4,7 @@ import { useFabric } from "../fabric/store";
 import { createStage, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
-import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, roomHeightFault, stripLengthFault, thingLengthFault } from "../stage-text";
+import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
 import { spacingOff } from "./stage-actions";
 import "./stage.css";
 
@@ -35,12 +35,20 @@ function Fixtures(props: { ids: readonly number[] }) {
   const own = () => here().map(({ fixture }) => fixture);
   const panels = createMemo(() => { const found = here().flatMap(({ fixture }) => stage.shapeOf(fixture) ?? []); return found.length === here().length ? found : []; });
   const place = (act: PlaceAct, step?: number) => stage.place(own(), act, step);
-  const press = (act: PlaceAct) => void place(act).then(say);
+  const surfaces = () => surfacesOf(stage.room());
+  /** What carries all of them, or nothing when they are on different ones. */
+  const on = () => { const [first, ...others] = here().map((each) => each.on); return others.every((other) => sameSurface(first, other)) ? first : undefined; };
+  /** A surface fixes some coordinates. Several fixtures keep their distances along it, so this number is only for 1 fixture. */
+  const has = (axis: "X" | "Y" | "Z") => {
+    const now = on();
+    const [wall, truss] = [now === "Left" || now === "Right", typeof now === "object" && now !== null];
+    if (truss ? axis !== "X" : now === "Back" ? axis === "Z" : wall && axis === "X") return false;
+    return here().length === 1 || axis !== (wall ? "Z" : "X");
+  };
   /** A place as its distance from a side of the room. `from` is the coordinate of the side. */
-  const Distance = (field: { label: string; axis: "X" | "Y" | "Z"; from: () => number }) => {
+  const Distance = (field: { label: string; axis: "X" | "Y" | "Z"; from: () => number; long: () => number }) => {
     const at = { X: 0, Y: 1, Z: 2 }[field.axis];
-    const toMm = (text: string) => (lengthIn(text) ?? 0) + field.from();
-    return <Measure label={field.label} value={same(here().map((each) => each.at[at]! - field.from()))} fault={(text) => coordinateFault(text) ?? coordinateFault(lengthText(toMm(text)))} onSet={(to) => place({ To: { axis: field.axis, mm: to + field.from() } })} />;
+    return <Measure label={field.label} value={same(here().map((each) => each.at[at]! - field.from()))} fault={(text) => lengthBetween(0, field.long())(text)} onSet={(to) => place({ To: { axis: field.axis, mm: to + field.from() } })} />;
   };
   /** All moves of 1 drag of the slider are 1 step of Undo. */
   let step = stage.newStep();
@@ -62,11 +70,13 @@ function Fixtures(props: { ids: readonly number[] }) {
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
       <Show when={here().length > 0} fallback={<><p>No place yet. Drag it into the room.</p><Button label="Place" onPress={() => void stage.add(ids).then(say)} /></>}>
         <h4>Place</h4>
-        <div class="w-stage-buttons"><Button label="Hang" onPress={() => press("Hang")} /><Button label="Stand" onPress={() => press("Stand")} /></div>
+        <div class="w-stage-buttons">
+          <For each={surfaces()}>{([surface, name]) => <Button kind="toggle" label={name} state={sameSurface(surface, on()) ? "on" : "off"} onPress={() => void stage.put(own(), { on: surface, at: null }).then(say)} />}</For>
+        </div>
         <div class="w-fields">
-          <Distance label="From the left wall" axis="X" from={() => stage.size().sides[0]} />
-          <Distance label="Height" axis="Y" from={() => 0} />
-          <Distance label="From the back wall" axis="Z" from={() => stage.size().sides[2]} />
+          <Show when={has("X")}><Distance label="From the left wall" axis="X" from={() => stage.size().sides[0]} long={() => stage.size().sides[1] - stage.size().sides[0]} /></Show>
+          <Show when={has("Y")}><Distance label="Height" axis="Y" from={() => 0} long={() => stage.size().height} /></Show>
+          <Show when={has("Z")}><Distance label="From the back wall" axis="Z" from={() => stage.size().sides[2]} long={() => stage.size().sides[3] - stage.size().sides[2]} /></Show>
         </div>
         <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
         <Show when={panels().length > 0}>
@@ -151,8 +161,8 @@ function Room() {
     <>
       <h3>Room</h3>
       <div class="w-fields">
-        <Measure label="Width" value={sides()[1] - sides()[0]} fault={roomHeightFault} onSet={stage.setWidth} />
-        <Measure label="Depth" value={sides()[3] - sides()[2]} fault={roomHeightFault} onSet={stage.setDepth} />
+        <Measure label="Width" value={sides()[1] - sides()[0]} fault={roomHeightFault} onSet={(mm) => stage.edit({ Width: mm })} />
+        <Measure label="Depth" value={sides()[3] - sides()[2]} fault={roomHeightFault} onSet={(mm) => stage.edit({ Depth: mm })} />
         <Measure label="Height" value={stage.room().size.height} fault={roomHeightFault} onSet={(mm) => stage.edit({ Height: mm })} />
         <Measure label="Haze" value={stage.room().haze} kind={PERCENT} fault={hazeFault} onSet={(percent) => stage.edit({ Haze: percent })} />
       </div>

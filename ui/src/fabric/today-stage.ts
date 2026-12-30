@@ -2,11 +2,11 @@
 // Lengths are in mm and angles in tenths of a degree, as the engine has them. X goes to the right, Y up and Z to the viewer.
 import { createEffect, createMemo, createSignal, on } from "solid-js";
 import type { Engine } from "../engine";
-import type { Command, PlaceAct, RoomEdit, RoomPicture, StripAct } from "../engine-api";
+import type { Command, PlaceAct, RoomEdit, RoomPicture, StripAct, Surface } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
 import { NO_ROOM } from "../picture";
 import { commandError } from "../refusals";
-import { edited, ROOM_SIDES, shifted } from "../stage-text";
+import { edited, shifted } from "../stage-text";
 import type { HandAct } from "../Visualizer3D";
 import { createUses } from "./uses";
 
@@ -33,7 +33,10 @@ export function createStage(engine: Engine) {
     if (!now) return sent() ?? room();
     const { ids, act } = now;
     if ("EditRoom" in act) return edited(room(), act.EditRoom);
-    return { ...room(), places: room().places.map((each) => (ids.includes(each.fixture) ? { ...each, ...shifted(each, act.Place) } : each)) };
+    // On another surface the first one goes to the point, and the others keep their distance to it. The engine finds the free places after the drop.
+    const first = typeof act.Place === "object" && "On" in act.Place && act.Place.On.at ? { at: act.Place.On.at, was: room().places.find((each) => each.fixture === ids[0])?.at } : undefined;
+    const place: PlaceAct = first?.was ? { By: { by: sum(first.at, first.was, -1) } } : act.Place;
+    return { ...room(), places: room().places.map((each) => (ids.includes(each.fixture) ? { ...each, ...shifted(each, place) } : each)) };
   });
   /** The number of the selected wall or booth. One that is gone, also by Undo, is selected no more. */
   const [chosen, selectThing] = createSignal<number>();
@@ -53,7 +56,6 @@ export function createStage(engine: Engine) {
   const placing = (ids: readonly number[], act: PlaceAct): Command => ({ Place: { members: members(ids), act } });
   const shaping = (ids: readonly number[], act: StripAct): Command => ({ ShapeStrip: { members: members(ids), act } });
   const editing = (edit: RoomEdit): Command => ({ EditRoom: edit });
-  const sidesTo = (sides: ReadonlyArray<readonly [at: number, to: number]>) => sides.map(([at, to]) => editing({ Side: { side: ROOM_SIDES[at]!, to } }));
 
   return {
     /** The room of now. While the hand drags something, it is there already. */
@@ -80,11 +82,8 @@ export function createStage(engine: Engine) {
     add: (ids: readonly number[]) => send([placing(ids, { By: { by: [0, 0, 0] } })]),
     /** They have no place of their own any more. */
     remove: (ids: readonly number[]) => send([placing(ids, "BackToRow")]),
-    /** The first one goes to `at`, and the others keep their distance to it. */
-    put: async (ids: readonly number[], at: Point) => {
-      const first = places().get(ids[0] ?? 0);
-      return first && send([placing(ids, { By: { by: sum(at, first.at, -1) } })]);
-    },
+    /** They go to a truss, a wall or the floor: with a point, the first one goes there. */
+    put: (ids: readonly number[], { on: surface, at }: { on: Surface; at: Point | null }) => send([placing(ids, { On: { on: surface, at } })]),
     /** The same distance between them, from the first to the last, along the axis where they are the farthest from each other. */
     spaceEvenly: (ids: readonly number[]) => {
       const all = ids.flatMap((id) => places().get(id) ?? []);
@@ -105,9 +104,6 @@ export function createStage(engine: Engine) {
         return [shaping([id], { Width: Math.max(1, Math.round(form.width * part)) }), shaping([id], { RowSpacing: Math.round(form.row_step * part) })];
       })),
     edit: (edit: RoomEdit) => send([editing(edit)]),
-    /** The middle of the room stays, and the 2 sides move. */
-    setWidth: (mm: number) => { const [left, right] = room().size.sides; const from = Math.round((left + right - mm) / 2); return send(sidesTo([[0, from], [1, from + mm]])); },
-    setDepth: (mm: number) => { const [, , back, front] = room().size.sides; const from = Math.round((back + front - mm) / 2); return send(sidesTo([[2, from], [3, from + mm]])); },
     newStep: engine.newStep,
     /** For a widget with the 3D picture: what it gets hears the time of each draw in ms, for the load that the engine reports. All 3D pictures of the window count together. */
     draws: () => { use(); return drew; },

@@ -2821,7 +2821,7 @@ travel?: { pan: number, tilt: number, }, ranges: Array<{ what: { "Amount": { of:
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Raw": { channel: number, value: number, } }, name: string, 
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, name: string, 
 /**
  * The file of the picture in the fixture library.
  */
@@ -2854,7 +2854,7 @@ now: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } 
 /**
  * In percent, for a choice that has an amount.
  */
-amount?: Real, } } | { "Raw": { channel: number, value: number, } } | null, 
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } } | null, 
 /**
  * 2 lights have different values.
  */
@@ -3368,7 +3368,7 @@ export type LayoutViews = Array<View>;
 
 export type StoredLayout = { name: string, columns: number, rows: number, regions: Array<{ view: View, at: [number, number, number, number], draws?: "2D" | "3D" }>, };
 
-export type PlaceAct = { "To": { axis: "X" | "Y" | "Z", mm: number, } } | { "By": { by: [number, number, number], } } | { "AngleTo": { axis: "X" | "Y" | "Z", angle: number, } } | { "AngleBy": { axis: "X" | "Y" | "Z", angle: number, } } | "Hang" | "Stand" | "BackToRow" | { "Grid": { columns: number, across: number, down: number, upright: boolean, zigzag: boolean, } } | { "AsGroup": { 
+export type PlaceAct = { "To": { axis: "X" | "Y" | "Z", mm: number, } } | { "By": { by: [number, number, number], } } | { "AngleTo": { axis: "X" | "Y" | "Z", angle: number, } } | { "AngleBy": { axis: "X" | "Y" | "Z", angle: number, } } | "Hang" | "Stand" | "BackToRow" | { "Grid": { columns: number, across: number, down: number, upright: boolean, zigzag: boolean, } } | { "On": { on: Surface, at: [number, number, number] | null, } } | { "AsGroup": { 
 /**
  * From one column to the next.
  */
@@ -3385,7 +3385,7 @@ upright: boolean, } };
 
 export type StripAct = { "Length": number } | { "SegmentLength": number } | { "Segments": number } | { "Rows": number } | { "Width": number } | { "RowSpacing": number } | { "Start": "Left" | "Right" } | { "Zigzag": boolean } | "General";
 
-export type RoomEdit = { "Side": { side: "Left" | "Right" | "Back" | "Front", to: number, } } | { "Height": number } | { "Haze": number } | { "Add": "Wall" | "Booth" } | { "Put": { thing: number, to: { "At": [number, number] } | { "Turn": number } | { "Size": [number, number, number] }, } } | { "Remove": { thing: number, } } | "AddTruss" | { "PutTruss": { truss: number, to: { "Height": number } | { "Z": number }, } } | { "RemoveTruss": { truss: number, } };
+export type RoomEdit = { "Side": { side: "Left" | "Right" | "Back" | "Front", to: number, } } | { "Height": number } | { "Width": number } | { "Depth": number } | { "Haze": number } | { "Add": "Wall" | "Booth" } | { "Put": { thing: number, to: { "At": [number, number] } | { "Turn": number } | { "Size": [number, number, number] }, } } | { "Remove": { thing: number, } } | "AddTruss" | { "PutTruss": { truss: number, to: { "Height": number } | { "Z": number }, } } | { "RemoveTruss": { truss: number, } };
 
 export type RoomPicture = { size: { sides: [number, number, number, number], height: number, }, 
 /**
@@ -3415,7 +3415,11 @@ truss: number, height: number, z: number, }>, rows: Array<{ group: string | null
 /**
  * The place of each fixture, by number.
  */
-places: Array<{ fixture: number, at: [number, number, number], turn: [number, number, number], own: boolean, }>, 
+places: Array<{ fixture: number, at: [number, number, number], turn: [number, number, number], own: boolean, 
+/**
+ * What carries it. `None`: it is in the air.
+ */
+on: Surface | null, }>, 
 /**
  * The form of each strip and panel, by number.
  */
@@ -3462,6 +3466,8 @@ start: "Left" | "Right",
  * Each second row goes back.
  */
 zigzag: boolean, }>, };
+
+export type Surface = { "Truss": number } | "Floor" | "Left" | "Right" | "Back";
 
 export type ButtonFunction = "Go" | "Back" | "Stop" | "StopAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Perform" | { "Group": { group: string, } };
 

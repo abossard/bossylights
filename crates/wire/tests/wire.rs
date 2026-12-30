@@ -1,6 +1,6 @@
 use engine_core::Changed;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing, Truss};
+use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Surface, Thing, Truss};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction, ChannelNumbers,
     ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve,
@@ -180,6 +180,7 @@ fn typescript_types_match_the_rust_types() {
             StripAct::decl(&config),
             RoomEdit::decl(&config),
             RoomPicture::decl(&config),
+            Surface::decl(&config),
             ButtonFunction::decl(&config),
             Mapping::decl(&config),
             MappingAction::decl(&config),

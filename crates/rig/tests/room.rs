@@ -4,7 +4,7 @@ mod common;
 
 use common::mode;
 use engine_core::room::{
-    PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Truss,
+    PlaceAct, Room, RoomAxis, RoomEdit, RoomSide, RoomSize, Surface, Truss,
     TrussEdit::{self, Height, Z},
 };
 use engine_core::{ChannelNumbers, FixtureOptions, Lights, Member, Refusal, Universes};
@@ -174,4 +174,274 @@ fn a_new_truss_has_a_place_of_its_own() {
             (5, height, 2500),
         ]
     );
+}
+
+type Point = [i32; 3];
+
+const MOVER: (&str, &str) = ("Shehds-LED-Spot-100W.qxf", "14 Channel");
+/// 8 pixels in a row. Its start form is 1000 mm long and 125 mm high.
+const PANEL: (&str, &str) = ("XStatic-X-240Bar-RGB.qxf", "26 Channel");
+
+/// The fixtures 1, 2 and 3 are lamps, 4 is a moving head, and 5 and 6 are panels. Truss 1 is 3.4 m
+/// high and 1 m behind the middle. It goes from -3.68 to 3.68 m.
+#[test]
+fn a_fixture_goes_on_a_surface_and_stops_at_its_ends() {
+    let patch = patch(&[PAR, PAR, PAR, MOVER, PANEL, PANEL]);
+    let truss = Surface::Truss(1);
+    let on = |on, at| PlaceAct::On { on, at };
+    let bar = |x| [x, 3400, -1000];
+    let [hangs, stands, back] = [[-160, 0, 1800], [300, 0, 0], [1260, 0, 0]];
+    // (the case, the places at the start, the fixtures, the act, the place and the angles of each one after it)
+    type Case<'a> = (
+        &'a str,
+        &'a [(u16, Point)],
+        &'a [u16],
+        PlaceAct,
+        &'a [(Point, Point)],
+    );
+    let cases: &[Case] = &[
+        (
+            "a lamp on the truss",
+            &[],
+            &[1],
+            on(truss, Some(bar(500))),
+            &[(bar(500), hangs)],
+        ),
+        (
+            "a head on the truss",
+            &[],
+            &[4],
+            on(truss, Some(bar(500))),
+            &[(bar(500), [0, 0, 1800])],
+        ),
+        (
+            "over the end of the truss",
+            &[],
+            &[1],
+            on(truss, Some(bar(9000))),
+            &[(bar(3680), hangs)],
+        ),
+        (
+            "the back wall",
+            &[(1, bar(0))],
+            &[1],
+            on(Surface::Back, Some([0, 2000, 0])),
+            &[([0, 2000, -3000], back)],
+        ),
+        (
+            "over the back wall",
+            &[],
+            &[1],
+            on(Surface::Back, Some([0, 9000, 0])),
+            &[([0, 4000, -3000], back)],
+        ),
+        (
+            "the lowest place of a wall",
+            &[],
+            &[1],
+            on(Surface::Back, Some([0, 0, 0])),
+            &[([0, 100, -3000], back)],
+        ),
+        (
+            "the left wall",
+            &[],
+            &[1],
+            on(Surface::Left, Some([0, 1500, 500])),
+            &[([-4000, 1500, 500], [1260, 900, 0])],
+        ),
+        (
+            "the right wall, near its front end",
+            &[],
+            &[1],
+            on(Surface::Right, Some([0, 1500, 9000])),
+            &[([4000, 1500, 2880], [1260, -900, 0])],
+        ),
+        (
+            "2 lamps keep their distance",
+            &[(1, bar(-500)), (2, bar(500))],
+            &[1, 2],
+            on(Surface::Floor, Some([0, 0, 1000])),
+            &[([0, 0, 1000], stands), ([1000, 0, 1000], stands)],
+        ),
+        (
+            "2 lamps stop together",
+            &[(1, bar(-500)), (2, bar(500))],
+            &[1, 2],
+            on(truss, Some(bar(3600))),
+            &[(bar(2680), [300, 0, 0]), (bar(3680), [300, 0, 0])],
+        ),
+        (
+            "2 new lamps go side by side",
+            &[],
+            &[1, 2],
+            on(Surface::Floor, Some([0, 0, 0])),
+            &[([-250, 0, 0], stands), ([250, 0, 0], stands)],
+        ),
+        (
+            "the place is taken",
+            &[(3, [0, 0, 0])],
+            &[1],
+            on(Surface::Floor, Some([0, 0, 0])),
+            &[([250, 0, 0], stands)],
+        ),
+        (
+            "2 panels do not cover each other",
+            &[],
+            &[5, 6],
+            on(Surface::Back, Some([0, 1000, 0])),
+            &[([-550, 1000, -3000], [0; 3]), ([550, 1000, -3000], [0; 3])],
+        ),
+        (
+            "a panel stays inside the walls",
+            &[],
+            &[5],
+            on(Surface::Back, Some([4000, 4000, 0])),
+            &[([3500, 3875, -3000], [0; 3])],
+        ),
+        (
+            "no point: under its place",
+            &[(1, bar(-1000))],
+            &[1],
+            on(Surface::Floor, None),
+            &[([-1000, 0, -1000], stands)],
+        ),
+        (
+            "no point: from the floor to a wall",
+            &[(1, [-1000, 0, 0])],
+            &[1],
+            on(Surface::Back, None),
+            &[([-1000, 2400, -3000], back)],
+        ),
+        (
+            "no point: it is there already",
+            &[(1, bar(70))],
+            &[1],
+            on(truss, None),
+            &[(bar(70), [300, 0, 0])],
+        ),
+    ];
+    for (case, start, fixtures, act, after) in cases {
+        let venue = (start.iter()).fold(
+            room(
+                vec![Truss {
+                    truss: 1,
+                    height: 3400,
+                    z: -1000,
+                }],
+                &patch,
+            ),
+            |venue, &(fixture, place)| at(venue, fixture, place, &patch),
+        );
+        let venue = venue.placed(&members(fixtures), *act, &patch).unwrap();
+        let places: BTreeMap<_, _> = venue.places().collect();
+        let is: Vec<_> = (fixtures.iter())
+            .map(|fixture| (places[fixture].at, places[fixture].turn))
+            .collect();
+        assert_eq!(&is, after, "{case}");
+        let PlaceAct::On { on, .. } = act else {
+            unreachable!()
+        };
+        for placed in venue
+            .shown(&patch)
+            .places
+            .iter()
+            .filter(|each| fixtures.contains(&each.fixture))
+        {
+            assert_eq!(placed.on, Some(*on), "{case}");
+        }
+    }
+    let none = room(vec![], &patch).placed(&members(&[1]), on(truss, None), &patch);
+    assert_eq!(none, Err(Refusal::NoSuchTruss));
+}
+
+/// The fixtures are on the truss, the floor, the right wall and the back wall, and the last one is
+/// in the air.
+#[test]
+fn the_fixtures_stay_inside_when_the_room_has_another_size() {
+    let patch = patch(&[PAR; 5]);
+    let start = [
+        [3000, 3400, -1000],
+        [3000, 0, 2900],
+        [4000, 3000, 0],
+        [0, 3000, -3000],
+        [0, 3900, 2900],
+    ];
+    let first = truss(1, 3400, -1000);
+    let venue = (start.into_iter().zip(1..))
+        .fold(room(vec![first], &patch), |venue, (place, fixture)| {
+            at(venue, fixture, place, &patch)
+        });
+    let side = |side, to| RoomEdit::Side { side, to };
+    let cases: [(RoomEdit, [i32; 4], i32, Truss, [Point; 5]); 5] = [
+        (
+            RoomEdit::Width(4000),
+            [-2000, 2000, -3000, 3000],
+            4000,
+            first,
+            [
+                [1840, 3400, -1000],
+                [2000, 0, 2900],
+                [2000, 3000, 0],
+                start[3],
+                start[4],
+            ],
+        ),
+        (
+            RoomEdit::Width(10_000),
+            [-5000, 5000, -3000, 3000],
+            4000,
+            first,
+            [start[0], start[1], [5000, 3000, 0], start[3], start[4]],
+        ),
+        (
+            RoomEdit::Depth(1000),
+            [-4000, 4000, -500, 500],
+            4000,
+            truss(1, 3400, -500),
+            [
+                [3000, 3400, -500],
+                [3000, 0, 500],
+                start[2],
+                [0, 3000, -500],
+                [0, 3900, 500],
+            ],
+        ),
+        (
+            RoomEdit::Height(2000),
+            [-4000, 4000, -3000, 3000],
+            2000,
+            truss(1, 2000, -1000),
+            [
+                [3000, 2000, -1000],
+                start[1],
+                [4000, 2000, 0],
+                [0, 2000, -3000],
+                [0, 2000, 2900],
+            ],
+        ),
+        (
+            side(RoomSide::Right, 1000),
+            [-4000, 1000, -3000, 3000],
+            4000,
+            first,
+            [
+                [800, 3400, -1000],
+                [1000, 0, 2900],
+                [1000, 3000, 0],
+                start[3],
+                start[4],
+            ],
+        ),
+    ];
+    for (edit, sides, height, truss, after) in cases {
+        let next = venue.edited(edit, &patch).unwrap();
+        assert_eq!(
+            next.room().size,
+            Some(RoomSize { sides, height }),
+            "{edit:?}"
+        );
+        assert_eq!(next.trusses(), [truss], "{edit:?}");
+        let places: Vec<_> = next.places().map(|(_, place)| place.at).collect();
+        assert_eq!(places, after, "{edit:?}");
+    }
 }
