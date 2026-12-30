@@ -5,7 +5,7 @@ import type { Engine } from "../engine";
 import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import type { Control, PercentColour, Ref, What } from "./things";
-import { createOrders, type Aim } from "./today-values";
+import { createOrders, type Aim, type Aimed } from "./today-values";
 import { createUses } from "./uses";
 import type { Topics } from "./watch";
 
@@ -102,7 +102,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   /** The number of the hand on a dial, until the engine has it. */
   const numberIn = (key: string) => { const mine = inHand(); return mine?.key === key && typeof mine.what === "number" ? mine.what : undefined; };
   /** Where the fixtures look, from the start of a drag to its end: a drag moves each one by the same way. */
-  let start: { shown: Aim; aims: Promise<ReadonlyMap<number, Aim>> } | undefined;
+  let start: { shown: Aim; aims: Promise<readonly Aimed[]> } | undefined;
   const limited = (part: number) => Math.max(0, Math.min(1, part));
 
   return {
@@ -121,7 +121,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     setPart: (part: Part, at: number) => change(part, at, async (to) => [...(await lit(to, at === 0)), ...(await orders.part(to, part, at))]),
     /** Pan or tilt in degrees. */
     axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
-    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, new Map([...(await orders.aims(to))].map(([fixture, aim]) => [fixture, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }])))),
+    setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }]))),
     /** The mouse goes down on the pad. */
     startTurn: (position: Control) => {
       const { now } = untrack(() => shown(position));
@@ -132,16 +132,16 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       if (!start) return;
       const { shown: first, aims: from } = start;
       const travel = untrack(() => position.travel ?? { pan: 0, tilt: 0 });
-      change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, new Map([...(await from)].map(([fixture, { pan, tilt }]) => [fixture, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }]))));
+      change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, (await from).map(([place, { pan, tilt }]) => [place, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }])));
     },
     /** How far the fixtures look apart from side to side, in percent of their travel. */
     fan: () => { const pans = orders.heldPans(targets()); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },
     /** Opens the fixtures to the left and to the right of the middle where they look now, in the order of the show. */
     setFan: (wide: number) => change("fan", wide, async (to) => {
-      const aims = [...(await orders.aims(to))];
+      const aims = await orders.aims(to);
       const middle = aims.reduce((sum, [, { pan }]) => sum + pan, 0) / Math.max(1, aims.length);
       const half = Math.min(wide / 200, middle, 1 - middle);
-      return orders.aim(to, new Map(aims.map(([fixture, { tilt }], at) => [fixture, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }])));
+      return orders.aim(to, aims.map(([place, { tilt }], at) => [place, { pan: aims.length > 1 ? middle - half + (2 * half * at) / (aims.length - 1) : middle, tilt }]));
     }),
     last, setLast,
   };

@@ -62,7 +62,7 @@ function Position(props: { of: Control }) {
   return (
     <>
       <Pad of={props.of} />
-      <Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} onRelease={release} />
+      <Show when={props.of.has > 0}><Dial dial={{ key: "fan", name: "Fan", most: 100, set: setFan }} value={fan()} held={now().held && fan() > 0} onRelease={release} /></Show>
       <For each={AXES.filter(([, key]) => (props.of.travel?.[key] ?? 0) > 0)}>
         {([name, key]) => <Dial dial={{ key, name, most: props.of.travel![key], set: (at) => setAxis(props.of, key, at) }} value={axis(props.of, key)} says={now().mixed ? "mixed" : `${axis(props.of, key)}°`} held={now().held} title={titleOf(props.of)} onRelease={release} />}
       </For>
