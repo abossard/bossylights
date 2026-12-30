@@ -17,6 +17,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **Transparency, and no gate for performance (30 December 2026):** "What is important is not the absolute performance, but that there's transparency." Each running part reports its own latency and work: in the load, in Metrics and traces, and on the Engine page. A step is not complete without it. No measured time stops or repeats a step. The words are at the end of `OWNER.md`.
 
+- **Lines of code are no gate (30 December 2026):** "what matters is that it's simple, easy and very good to maintain". A step is judged by its design and by the rules that we agreed on. The words are at the end of `OWNER.md`.
+
 ## State
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
@@ -80,7 +82,6 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **A cue is a thing** (Things, slice 3): each cue has an id that stays. A client makes, changes, orders, copies and removes cues and cue stacks with `Change`, several in 1 step of Undo, and each old command goes the same way. When 1 window moves a cue, the edit of another window still goes to the correct cue. A chase that runs stays on its cue after a new order, a copy, a removal, a new Hold, and Undo of each. Tests: the 4 new ones about cues in `who_wins_on_the_wire.rs`, `an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place` in `admit.rs`, the old show in `crates/show-file/tests/file.rs`. All Rust tests pass, 44 old browser tests of cues pass, and 12 planted faults are found.
   - `compare` with the engine before round 4: on the theatre rig nothing differs. On the garage rig 108 of 13,543 frames differ, all after 1 press: a new Fade in on a chase that runs. Before, the chase jumped. Now it stays on its cue. Without this press nothing differs.
-  - 139 more lines of code, and not 140 fewer as planned: the edits and their rules have about 320.
   - No test yet: 1 `Change` for a cue stack with Go and for a chase that its cue plays.
 
 ## Light: contract

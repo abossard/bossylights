@@ -209,3 +209,10 @@ The owner, 30 December 2026: "What is important is not the absolute performance,
 
 - **Each running part reports its own latency and work,** in the load, in Metrics and traces, and on the Engine page. A new part is not complete before it does this.
 - No time, speed or memory decides if a step is accepted. A comparison with the old engine is about the light, and not about time.
+
+# Lines of code are no gate
+
+The owner, 30 December 2026: "Same with lines of code. It's not a gate, okay? Of course, the hope is that code gets smaller, but in the end what matters is that it's simple, easy and very good to maintain, and so on. Good engineering, that you adhere to all the things we agreed on."
+
+- A step is judged by its design: 1 need in 1 part, few modules with a small interface, data then calculations then actions, 1 way to do a thing, and nothing old left beside the new. The project rules in `AGENTS.md` and `design/RULES.md` hold.
+- Nobody counts lines to accept a step, and nobody makes code shorter when it gets harder to read. This wins over "count lines" in `PROMPT.md`.
