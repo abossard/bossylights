@@ -18,7 +18,7 @@ use common::{
     FRAME_TIME, Heard, Socket, Wire, advance, answer, command, connect, connect_unread,
     heard_until, holds, message, open_virtual, reply_started, send,
 };
-use engine_core::{Cue, Universes};
+use engine_core::{Cue, FxPlaces, Universes};
 use engine_server::{FxFolders, Virtual};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -864,6 +864,74 @@ async fn seconds(socket: &mut Socket, wire: &Wire) -> Vec<Vec<[u8; 7]>> {
         }
     }
     seconds
+}
+
+/// All places of the FX are taken, and Go starts a cue with a script: it is not refused, both PARs have
+/// the red of the cue, and the picture says that its FX has no place. After Stop of another cue stack the
+/// script draws, and the picture says nothing any more. A ninth FX in 1 cue is refused.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_go_with_no_place_for_its_fx_shows_its_values_and_the_picture_says_so() {
+    let own = tempfile::tempdir().unwrap();
+    let one = r#"(function () {
+        var algo = { apiVersion: 3, name: "One", usesAudio: false, acceptColors: 0, properties: [] };
+        algo.rgbMapStepCount = function () { return 1; };
+        algo.rgbMapSetColors = function () {};
+        algo.rgbMap = function (width, height) {
+            var hsv = HSVUtil.rgbToHsv(51 / 255, 102 / 255, 204 / 255);
+            var cells = new Float32Array(width * height * 3);
+            for (var at = 0; at < cells.length; at += 3) { cells.set([hsv.h, hsv.s, hsv.v], at); }
+            return cells;
+        };
+        return algo;
+    })();"#;
+    std::fs::write(own.path().join("one.js"), one).unwrap();
+    let folders = FxFolders {
+        shipped: None,
+        own: Some(own.path().to_path_buf()),
+    };
+    let (mut socket, wire) = two_pars_with(folders).await;
+    let s = &mut socket;
+    let both = json!({"Group": {"group": "both"}});
+    let full = json!({"Intensity": 65535});
+    let add = |stack: u16| json!({"AddFx": {"stack": stack, "cue": 1, "group": "both"}});
+
+    // cue stack 7 is red with the script, and the cue stacks from 8 on have an FX for each place
+    cue(s, &both, &[full.clone(), json!({"Colour": rgb(RED)})]).await;
+    let script = json!({"stack": 7, "cue": 1, "at": 1, "change": {"Script": "one.js"}});
+    let timing = json!({"SetTiming": {"stack": 7, "timing": "Cue"}});
+    for command in [add(7), json!({"SetFx": script}), timing] {
+        accepted(s, command).await;
+    }
+    let mut fills = Vec::new();
+    for (stack, from) in (8..).zip((0..FxPlaces::MOST).step_by(Cue::FX)) {
+        cue(s, &par(1), std::slice::from_ref(&full)).await;
+        for _ in from..FxPlaces::MOST.min(from + Cue::FX) {
+            accepted(s, add(stack)).await;
+        }
+        fills.push(start(s, stack, "Normal").await);
+    }
+
+    let started = command(s, json!({"Go": {"stack": 7}})).await;
+    let play = started["Started"]["play"].clone();
+    assert!(play.is_object(), "Go: {started}");
+    until_bytes(&wire, [255, 0, 0, 255, 0, 0, 255]).await;
+    let shown =
+        |no_place: bool| json!({"play": play, "stack": 7, "waits": false, "no_place": no_place});
+    let last = |plays: usize| format!("/state/plays/{}", plays - 1);
+    until_picture(s, "/state/plays/0/no_place", &json!(false)).await;
+    until_picture(s, &last(fills.len() + 1), &shown(true)).await;
+
+    accepted(s, json!({"StopPlay": {"play": fills[0]}})).await;
+    until_bytes(&wire, [51, 102, 204, 51, 102, 204, 255]).await;
+    until_picture(s, &last(fills.len()), &shown(false)).await;
+
+    assert_eq!(
+        command(s, add(8)).await,
+        json!({"Refused": {"reason": "TooManyLayers"}})
+    );
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
 }
 
 /// A client watches 64 topics while cue stacks start and end: 8 of them move, and 1 has a script that

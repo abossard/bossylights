@@ -1,8 +1,11 @@
-//! The FX that run (FX-ITEM): at most [`Cue::FX`], each at its own place, with the beats that it
-//! counted and the part of its size that it has. The tick owns the places and runs each FX of the
-//! cues that show, once in each frame.
+//! The FX that run (FX-ITEM): at most [`FxPlaces::MOST`], each at its own place, with the beats that
+//! it counted and the part of its size that it has. In each frame the tick gives the places to the cues
+//! that show ([`FxPlaces::share`]), and then it runs each FX that has a place, once.
 
-use crate::{Cue, Progress, SOURCES};
+use crate::{Progress, SOURCES};
+use core::cmp::Reverse;
+use core::time::Duration;
+use serde::Serialize;
 
 /// An FX of a plan: the FX `at` of the cue `cue` of the cue stack `stack`, each counted from 0.
 /// `stack` is `None` for a cue of the show of a song.
@@ -35,14 +38,49 @@ pub struct FxNow {
     pub to: f64,
 }
 
+/// A cue with FX that shows in a frame: the cue `cue` of the cue stack `stack`, as in [`FxItem`], with
+/// `count` FX. `entry` is the play, by its slot, or the place in the show of a song
+/// ([`crate::SongPlace::fx_entry`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FxCue {
+    pub entry: usize,
+    pub stack: Option<u16>,
+    pub cue: usize,
+    pub count: usize,
+}
+
+impl FxCue {
+    /// Whether `place` has one of its FX.
+    fn has(&self, place: &Place) -> bool {
+        let FxItem { stack, cue, at } = place.item;
+        (self.entry, self.stack, self.cue) == (place.entry, stack, cue) && at < self.count
+    }
+}
+
+/// Which cue gets places for its FX first, of the cues that wait: the one with the lowest rank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FxRank {
+    /// The cue fades out, in the Fade in of the cue after it.
+    pub leaves: bool,
+    /// The start order of the play: that of its start or of its last Go.
+    pub order: u64,
+    /// How long the part of the show of a song is on.
+    pub since: Reverse<Duration>,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Place {
-    /// The play, by its slot, or the place in the show of a song ([`crate::SongPlace::fx_entry`]).
     entry: usize,
     item: FxItem,
+    /// `None` until its first frame.
+    ran: Option<Ran>,
+}
+
+/// How an FX was in its last frame.
+#[derive(Clone, Copy, Debug)]
+struct Ran {
     run: u64,
-    /// The beats since the start of the play in the last frame, and what the FX counts in one of
-    /// them.
+    /// The beats since the start of the play, and what the FX counts in one of them.
     beats: f64,
     rate: f64,
     /// What the FX counted more than `beats * rate`, because its rate was another one before.
@@ -50,11 +88,16 @@ struct Place {
     part: f64,
     /// The part at the last press on Go or Back.
     pressed: f64,
-    /// A press on Go or Back took its cue away: it ends, or it fades out in the Fade in of the
-    /// cue that came.
-    leaves: bool,
-    /// Whether it runs in this frame.
-    runs: bool,
+}
+
+/// The load of the places of the FX in a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FxLoad {
+    /// The places that are in use, of [`FxPlaces::MOST`].
+    pub used: usize,
+    /// The FX that wait for a place.
+    pub waiting: usize,
 }
 
 /// The most beats that a play goes on in one frame. More, or back, is a jump: the FX starts again.
@@ -63,45 +106,113 @@ const JUMP: f64 = 1.0;
 /// The places of the FX that run.
 #[derive(Clone, Copy, Debug)]
 pub struct FxPlaces {
-    places: [Option<Place>; Cue::FX],
+    places: [Option<Place>; Self::MOST],
     /// The number of the last run.
     runs: u64,
 }
 
 impl FxPlaces {
+    /// The most FX that run at the same time (D3).
+    pub const MOST: usize = 32;
+
     pub const FREE: Self = Self {
-        places: [None; Cue::FX],
+        places: [None; Self::MOST],
         runs: 0,
     };
+
+    /// Before the FX of a frame: gives the places to `cues`, all cues with FX that show in it. All FX
+    /// of a cue have a place, or none of them (D3).
+    ///
+    /// | The cue | gets |
+    /// |---|---|
+    /// | has a place for each FX | keeps them, also in a Fade out |
+    /// | has a place for some, after an edit | the others, when they are free. Else it loses all, and waits |
+    /// | waits | a place for each FX, when they are free, in the order of the ranks |
+    /// | does not show any more | loses all, first |
+    pub fn share(&mut self, cues: &mut [(FxRank, FxCue)]) {
+        cues.sort_unstable_by_key(|(rank, _)| *rank);
+        for place in &mut self.places {
+            *place = place.filter(|place| cues.iter().any(|(_, cue)| cue.has(place)));
+        }
+        for waits in [false, true] {
+            for (_, cue) in cues.iter() {
+                let held = self.places.iter().flatten().filter(|p| cue.has(p)).count();
+                if (held == 0) != waits || held == cue.count {
+                    continue;
+                }
+                if cue.count - held <= Self::MOST - self.used() {
+                    self.take(cue);
+                } else {
+                    self.leave(|place| cue.has(place));
+                }
+            }
+        }
+    }
+
+    /// Gives each FX of `cue` that has no place a free one.
+    fn take(&mut self, cue: &FxCue) {
+        let &FxCue {
+            entry,
+            stack,
+            cue,
+            count,
+        } = cue;
+        for item in (0..count).map(|at| FxItem { stack, cue, at }) {
+            if self.place_of(entry, item).is_none()
+                && let Some(place) = self.places.iter_mut().find(|place| place.is_none())
+            {
+                *place = Some(Place {
+                    entry,
+                    item,
+                    ran: None,
+                });
+            }
+        }
+    }
+
+    fn leave(&mut self, goes: impl Fn(&Place) -> bool) {
+        for place in &mut self.places {
+            *place = place.filter(|place| !goes(place));
+        }
+    }
+
+    fn place_of(&self, entry: usize, item: FxItem) -> Option<usize> {
+        (self.places.iter())
+            .position(|place| place.is_some_and(|p| (p.entry, p.item) == (entry, item)))
+    }
+
+    /// How many places are in use.
+    pub fn used(&self) -> usize {
+        self.places.iter().flatten().count()
+    }
+
+    /// Whether the FX of `cue` have their places.
+    pub fn has(&self, cue: &FxCue) -> bool {
+        self.places.iter().flatten().any(|place| cue.has(place))
+    }
 
     /// Runs `item` of the play `entry` in this frame, `beats` after the start of the play and at
     /// `rate`, with the part that `fade` gives. At a new rate it goes on from its count of the last
     /// frame. In the show of a song only the song gives the count, so a jump gives the same count
-    /// as the run. `None` when no place is free: the front books the places of each press and gives
-    /// one free only when its FX ended, so this does not occur.
+    /// as the run. `None` when it has no place ([`Self::share`]).
     pub fn run(
         &mut self,
         (entry, item): (usize, FxItem),
         (beats, rate): (f64, f64),
         fade: FxFade,
     ) -> Option<FxNow> {
-        let place = self.place_for(entry, item)?;
-        let held = self.places.get_mut(place)?;
-        let own = held.filter(|p| (p.entry, p.item) == (entry, item));
-        let goes_on = own.is_some_and(|p| (beats - p.beats).abs() <= JUMP);
+        let place = self.place_of(entry, item)?;
+        let ran = &mut self.places.get_mut(place)?.as_mut()?.ran;
+        let goes_on = ran.is_some_and(|ran| (beats - ran.beats).abs() <= JUMP);
         self.runs += u64::from(!goes_on);
-        let now = held.insert(own.unwrap_or(Place {
-            entry,
-            item,
+        let now = ran.get_or_insert(Ran {
             run: self.runs,
             beats,
             rate,
             ahead: 0.0,
             part: 0.0,
             pressed: 0.0,
-            leaves: false,
-            runs: false,
-        }));
+        });
         if entry < SOURCES {
             now.ahead += now.beats * (now.rate - rate);
         }
@@ -111,8 +222,6 @@ impl FxPlaces {
         (now.beats, now.rate) = (beats, rate);
         let from = fade.from.unwrap_or(now.pressed);
         now.part = from + (fade.to - from) * fade.fade_in.part();
-        now.leaves &= fade.to <= 0.0;
-        now.runs = true;
         Some(FxNow {
             place,
             run: now.run,
@@ -122,50 +231,27 @@ impl FxPlaces {
         })
     }
 
-    /// The place of `item`, else a free one, else the one with the smallest part of an FX that does
-    /// not run on: of the same play, because 2 presses on Go in one Fade in have the FX of 3 cues,
-    /// of a part of a song, or of a play whose Go in this frame has no Fade in.
-    fn place_for(&self, entry: usize, item: FxItem) -> Option<usize> {
-        let find = |is: &dyn Fn(&Option<Place>) -> bool| self.places.iter().position(is);
-        let own = |place: &Option<Place>| place.is_some_and(|p| (p.entry, p.item) == (entry, item));
-        let left = || {
-            (self.places.iter().enumerate())
-                .filter_map(|(at, place)| Some((at, place.as_ref().filter(|p| !p.runs)?)))
-                .filter(|(_, p)| p.entry == entry || p.leaves || p.entry >= SOURCES)
-                .min_by(|(_, one), (_, other)| one.part.total_cmp(&other.part))
-                .map(|(at, _)| at)
-        };
-        find(&own).or_else(|| find(&Option::is_none)).or_else(left)
-    }
-
     /// Whether the run `run` of an FX has the place `place`.
     pub fn holds(&self, place: usize, run: u64) -> bool {
         let place = self.places.get(place).and_then(Option::as_ref);
-        place.is_some_and(|place| place.run == run)
+        place.is_some_and(|place| place.ran.is_some_and(|ran| ran.run == run))
     }
 
-    /// The FX of the play `entry` that ran in the last frame and do not run in this frame yet.
-    pub fn leaving(&self, entry: usize) -> [Option<FxItem>; Cue::FX] {
+    /// The first FX of each cue of the play `entry` that has places, but not of the cue `shown`: these
+    /// cues fade out after a press on Go or Back.
+    pub fn leaving(&self, entry: usize, shown: Option<&FxCue>) -> [Option<FxItem>; Self::MOST] {
         self.places.map(|place| {
-            place
-                .filter(|p| p.entry == entry && !p.runs)
-                .map(|p| p.item)
+            let first = place.filter(|p| p.entry == entry && p.item.at == 0)?;
+            (!shown.is_some_and(|shown| shown.has(&first))).then_some(first.item)
         })
     }
 
-    /// How many FX of the play `entry` still fade out after a press on Go or Back.
-    pub fn fading_out(&self, entry: usize) -> usize {
-        (self.places.iter().flatten())
-            .filter(|p| p.entry == entry && p.leaves)
-            .count()
-    }
-
-    /// A press on Go or Back in the play `entry`: each of its FX fades from the part that it has,
-    /// and leaves if the cue that comes does not have it.
+    /// A press on Go or Back in the play `entry`: each of its FX fades from the part that it has.
     pub fn press(&mut self, entry: usize) {
         for place in (self.places.iter_mut().flatten()).filter(|p| p.entry == entry) {
-            place.pressed = place.part;
-            place.leaves = true;
+            if let Some(ran) = &mut place.ran {
+                ran.pressed = ran.part;
+            }
         }
     }
 
@@ -186,17 +272,6 @@ impl FxPlaces {
 
     /// The play `entry` ended, or another play took its entry.
     pub fn clear(&mut self, entry: usize) {
-        for place in &mut self.places {
-            if place.is_some_and(|p| p.entry == entry) {
-                *place = None;
-            }
-        }
-    }
-
-    /// Each FX that did not run in this frame leaves its place.
-    pub fn end_frame(&mut self) {
-        for place in &mut self.places {
-            *place = place.filter(|p| p.runs).map(|p| Place { runs: false, ..p });
-        }
+        self.leave(|place| place.entry == entry);
     }
 }

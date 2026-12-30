@@ -40,7 +40,7 @@ use alloc::vec::Vec;
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, LEVELS, MODIFIERS, PhaseCell,
+    ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
     PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Refusal, SelectedGrid, Since,
     SongCueEdit, SongLevel, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
@@ -1093,18 +1093,6 @@ impl Part {
     fn visits(&self) -> usize {
         self.take.as_ref().map_or(1, |take| take.rows().len())
     }
-
-    /// The places of its FX, with those of the cues that it still fades from.
-    fn fx_places(&self) -> usize {
-        self.take.as_ref().map_or_else(
-            || self.plan.fx_places([0; LEVELS]),
-            |take| {
-                (take.rows().iter())
-                    .map(|row| self.plan.fx_places(row.cues))
-                    .sum()
-            },
-        )
-    }
 }
 
 /// The parts of a song, from the lowest to the highest, and how long a beat of the song lasts.
@@ -1357,19 +1345,9 @@ impl ShowOfSong {
 
     /// The most work of the parts that sound together.
     pub(crate) fn work(&self) -> usize {
-        self.most(|part| part.plan.work().saturating_mul(part.visits()))
-    }
-
-    /// The most FX places of the parts that sound together.
-    pub(crate) fn fx_places(&self) -> usize {
-        self.most(Part::fx_places)
-    }
-
-    /// The most of what `of` gives the parts that sound together, summed over them.
-    fn most(&self, of: impl Fn(&Part) -> usize) -> usize {
         let mut changes: Vec<(Duration, bool, usize)> = (self.parts.iter())
             .flat_map(|part| {
-                let count = of(part);
+                let count = part.plan.work().saturating_mul(part.visits());
                 [(part.start, true, count), (part.until, false, count)]
             })
             .collect();

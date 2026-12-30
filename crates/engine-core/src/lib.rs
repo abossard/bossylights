@@ -47,7 +47,7 @@ pub use clock::{
     Since, Source, SourceBeat, TempoSource, When, beats,
 };
 mod mix;
-pub use fx::{FxFade, FxItem, FxNow, FxPlaces};
+pub use fx::{FxCue, FxFade, FxItem, FxLoad, FxNow, FxPlaces, FxRank};
 pub use mix::{
     CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs,
     InFade, Leaves, MixSource, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart,
@@ -276,9 +276,13 @@ impl State {
     }
 
     /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
-    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), and the masters and
-    /// Blackout as they show in the frame ([`Self::levels`]).
-    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
+    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), and with what `no_place` says of
+    /// its slot ([`Play::no_place`]), and the masters and Blackout as they show in the frame ([`Self::levels`]).
+    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(
+        self,
+        rows: impl Fn(&Play) -> I,
+        no_place: &[bool; PLAYS],
+    ) -> Self {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
             (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
@@ -286,7 +290,7 @@ impl State {
                 holders: 0,
             });
         Self {
-            plays: self.plays.with_rows(rows),
+            plays: self.plays.with_rows(rows, no_place),
             master,
             group_masters,
             blackout: blackout_hold.dark(),
@@ -1152,8 +1156,8 @@ pub enum Command {
     SetHold { stack: u16, cue: u16, seconds: Real },
     /// Add an FX of the group `group` to the cue `cue` of the cue stack `stack` (FX-ITEM). It is the
     /// last one of the cue, and it has the first settings of the engine: a Circle at the Speed 100%
-    /// and the Size 100%. A cue that refers to a cue stack takes none. Refused with `NoFreeFx` when
-    /// more than 8 FX then run.
+    /// and the Size 100%. A cue that refers to a cue stack takes none. Refused with `TooManyLayers`
+    /// when the cue has 8 FX.
     AddFx {
         stack: u16,
         cue: u16,

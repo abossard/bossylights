@@ -4314,7 +4314,7 @@ test.describe("the song data", () => {
       return { ...desk, BUSK, live, reads, fades, does, grab, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, lightIs, runGives, jumpsGive, pressTime, replayGives, columnsOf, coloursOf, heightsOf, barsOf, openAgain, actions, actionsAre, zoomIn };
     }
 
-    // Cue stack 6 has 5 FX of one colour. 8 FX run at the same time, so the desk has room for it one time, and not in Execute and in the song.
+    // Cue stack 6 has 5 FX of one colour.
     const FIVE_FX = { look: 6, name: "Cue stack 6", cue: { ...moverCue({ intensity: 20 }, { hold: 1 }), fx: Array.from({ length: 5 }, () => headsFx({ Colour: { red: 0, green: 0, blue: 100 } }, 100)) } };
 
     test.use({
@@ -4322,7 +4322,7 @@ test.describe("the song data", () => {
       show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("take.bossylights"), [1, 2, 3, 6], { phases: [], groups: HEADS, looks: [...PHASE_LOOKS, FIVE_FX] }, [2])),
     });
 
-    test("@TIMELINE @SONG-SHOW-CUES @UNDO @SMALL-REST @TAKE-IN-VIEW The operator busks with Record live on: a held press on Cue stack 2, On, Off and On of Cue stack 1, and Release all. The take gives the same light after a jump and in a run, in the colour that Cue stack 2 has now. The rows and the list Actions show each action, a cue stack that is gone is not in the show, a second engine opens the take, 1 Undo takes back what 1 use of Record live recorded, and a take that has no room to play is in the show and the Timeline says why", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
+    test("@TIMELINE @SONG-SHOW-CUES @UNDO @SMALL-REST @TAKE-IN-VIEW The operator busks with Record live on: a held press on Cue stack 2, On, Off and On of Cue stack 1, and Release all. The take gives the same light after a jump and in a run, in the colour that Cue stack 2 has now. The rows and the list Actions show each action, a cue stack that is gone is not in the show, a second engine opens the take, and 1 Undo takes back what 1 use of Record live recorded", async ({ engine, page, clock, network, songData, openShow }, testInfo) => {
       test.slow();
       const { songs, purple, cola, outputIs, jumpGives, openHeld, runTo, timeline, releaseAll, plays, press, showSong, recordLive, recordLiveIs, runGives, pressTime, replayGives, coloursOf, barsOf, openAgain, actions, actionsAre, zoomIn } = await takeDesk({ engine, page, clock, network, songData }, testInfo);
       const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -4562,32 +4562,10 @@ test.describe("the song data", () => {
       await outputIs(REST, "after Undo of both passes");
       for (const thing of ["Cue stack 1", "Cue stack 3"] as const) await expect(rowOf(page, thing)).toHaveCount(0);
 
-      // Cue stack 6 still runs in Execute when the pass ends, so the song has no room to play it too. The desk keeps the take, the song does not play it, and the Timeline says why.
+      // Release all ends Cue stack 6 before the end of the pass, and the take has its FX.
       const FX_LIGHT: Lit = { ...moverAt(255), "1/8": 72, "1/18": 255 };
       const refusal = timeline.getByRole("alert");
       await jumpGives(0, REST, "with no take again");
-      await expect(refusal).toHaveCount(0);
-      await recordLive.click();
-      await pressTransport(page, "Play");
-      await runTo(1000);
-      await press(6, true);
-      await runGives([[1500, FX_LIGHT, "after On of Cue stack 6"]], "live");
-      await pressTransport(page, "Pause");
-      await expect(refusal).toHaveText("The song does not play the last take. 8 FX run at the same time. Stop a cue stack first.");
-      await expect(rowOf(page, "Cue stack 6")).toHaveCount(0);
-      await outputIs(FX_LIGHT, "after a pass that the song has no room for");
-      await releaseAll();
-      await outputIs(REST, "with a take that the song does not play");
-      const refused = testInfo.outputPath("take-refused.bossylights");
-      await saveShowAs(page, refused, TAG_TITLES[0]);
-      const kept = JSON.parse(readFileSync(refused, "utf8")) as Kept;
-      expect(kept.takes.map(({ take, things: [thing], actions: all }) => [take, thing, all.map((each) => each.did)]), "the show file has the take that does not play").toEqual([[1, { Stack: { look: 6, name: "Cue stack 6" } }, [{ On: {} }]]]);
-      expect(kept.song_shows.map((row) => [row.song, row.takes, row.plays])).toEqual([[PURPLE_HASH, [1], undefined]]);
-
-      // The next use of Record live has room, because Release all ends Cue stack 6 before the end of the pass.
-      await showSong();
-      await recordLive.click();
-      await recordLiveIs(false, "Key R");
       await recordLive.click();
       await expect(refusal).toHaveCount(0);
       await pressTransport(page, "Play");
@@ -4600,7 +4578,7 @@ test.describe("the song data", () => {
       await expect(refusal).toHaveCount(0);
       // Release all took the show of the song too, and Play starts it.
       for (const name of ["Play", "Pause"] as const) await pressTransport(page, name);
-      for (const [at, lit, where] of [[2700, REST, "after Release all"], [2250, FX_LIGHT, "after On of Cue stack 6"], [1500, REST, "where only the take before has On"]] as const) {
+      for (const [at, lit, where] of [[2700, REST, "after Release all"], [2250, FX_LIGHT, "after On of Cue stack 6"], [1500, REST, "before On of Cue stack 6"]] as const) {
         await pressTime(at);
         await outputIs(lit, `after a jump to ${at} ms, ${where}`);
       }

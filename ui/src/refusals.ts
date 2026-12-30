@@ -23,7 +23,7 @@ export const WORDS = {
   NotACommand: "This text is too long. Type a shorter text.",
   QueueFull: "The engine's command queue is full.",
   PlayFull: "All playback slots are in use.",
-  NoFreeFx: `${LIMITS.fx_of_a_cue} FX run at the same time. Stop a cue stack first.`,
+  TooManyLayers: `A cue has at most ${LIMITS.fx_of_a_cue} FX.`,
   NoNextPhase: "The song has no later phase with this label.",
   NoRoomInPhase: "The next phase with this label is too short for this cue.",
   InvalidField: "This value does not fit.",

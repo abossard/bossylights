@@ -3,10 +3,9 @@
 //! A play takes the output at each press on Go or Back. A take has no such output, because the
 //! Playhead can be at each place at once: so the values at the press come from the cues before it.
 
-use crate::compile::Leaf;
+use crate::compile::{Leaf, On};
 use core::time::Duration;
 use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, LEVELS, Since};
-use rig::Targets;
 
 /// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
 /// of these cues counts as at the end of its Fade in.
@@ -111,7 +110,7 @@ impl<'a> Trail<'a> {
     }
 
     /// Where `field` was at the press.
-    fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
+    fn start(&self, field: Field, on: On<'_>) -> FadeStart {
         let mut now = None;
         for cue in self.cues.iter().flatten() {
             let part = if self.at_once && now.is_none() {
@@ -119,7 +118,7 @@ impl<'a> Trail<'a> {
             } else {
                 cue.part
             };
-            let value = cue.leaf.word_at(field, targets);
+            let value = cue.leaf.word_at(field, on);
             let to = value.map(|value| CueMix::new(value, cue.level));
             now = CueMix::between(now, to, part);
         }
@@ -155,18 +154,18 @@ pub(crate) enum Origin<'a> {
 }
 
 impl Origin<'_> {
-    pub(crate) fn start(&self, field: Field, targets: Targets<'_>) -> FadeStart {
+    pub(crate) fn start(&self, field: Field, on: On<'_>) -> FadeStart {
         match self {
             Self::Cue(earlier) => earlier
-                .and_then(|earlier| earlier.word_at(field, targets))
+                .and_then(|earlier| earlier.word_at(field, on))
                 .map_or(FadeStart::Below, FadeStart::Cue),
             Self::Output(pressed) => pressed.start(field),
-            Self::Trail(trail) => trail.start(field, targets),
+            Self::Trail(trail) => trail.start(field, on),
         }
     }
 
     /// The channels that the cue stack had control of at the press, one set for each row of `sets`.
-    pub(crate) fn controlled(&self, sets: &mut [ChannelSet], targets: Targets<'_>) {
+    pub(crate) fn controlled(&self, sets: &mut [ChannelSet], on: On<'_>) {
         let pressed = match self {
             Self::Output(pressed) => pressed.controlled(),
             Self::Cue(_) | Self::Trail(_) => &[],
@@ -177,7 +176,7 @@ impl Origin<'_> {
         }
         if let Self::Trail(trail) = self {
             for cue in trail.cues.iter().flatten() {
-                cue.leaf.fields(targets, |field| field.put_in(sets));
+                cue.leaf.fields(on, |field| field.put_in(sets));
             }
         }
     }

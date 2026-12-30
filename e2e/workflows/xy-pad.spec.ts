@@ -290,13 +290,9 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
 });
 
 // FX-ITEM: a colour FX is an item of a cue. It gives each light of its group one colour at the level of its size fader, through the fades and the levels of its cue stack.
-// 8 FX run at the same time: a press or a Go that needs one more shows a fault and changes nothing. With Chase timing the press books the most places of all cues of
-// the cue stack, a fade between 2 cues included. With Cue timing the press and each Go book the places of their own cue, with the cue that fades out.
-// An FX that fades out keeps its place until its fade ends, in the Fade in of the next cue and in the Fade out of its cue stack.
 // Back is here the UV wash, the Mover, the Ball and LED Matrix line 1. The line has no dimmer channel, so its intensity scales its colour (A 19).
 
 const FADE_MS = 2000;
-const NO_FREE_PLACE = "8 FX run at the same time. Stop a cue stack first.";
 
 /**
  * Each channel of a colour: the value of the colour wheel of the Mover at 1/8, then the channel of the colour of the Mover, of the first of the 10 pixels of the Ball
@@ -533,138 +529,6 @@ test("add a colour FX to a cue and press the button: each light of its group has
     await expect((await fxPart(options, 1)).getByRole("group", { name: /^FX \d$/ }), "Undo takes back Add FX, and nothing else").toHaveCount(1);
   }, fader);
   await expectLit(opened, red, "The first FX goes on");
-});
-
-test("8 FX run at the same time: a press that needs one more, and a Go that needs one more, show a fault and change nothing, until another cue stack stops and its Fade out ends, or the Fade in of the next cue ends. A cue stack that stops for another one of its solo group gives its places to it", { tag: ["@FX-ITEM"] }, async ({ page, engine, network, clock, show }) => {
-  const to = (await network.plug("Strip")).address;
-  const desk = await deskWithBack(page, engine, to, clock);
-  const alert = page.getByRole("region", { name: "Execute", exact: true }).getByRole("alert");
-  /** Back in the output. Each cue stack also holds the Strobe, at 1/81 to 1/87, which is not compared. */
-  const back = async () => {
-    await clock.advance(await framePeriod(engine));
-    return Object.fromEntries(Object.entries(changes(desk.rest, await litAt(engine))).filter(([channel]) => !/^1\/8[1-7]$/.test(channel)));
-  };
-  const colour = (hue: keyof typeof HUES) => nonZero(backIn(hue, { dimmer: 255 }));
-  /** A press on `button` that the desk refuses: the fault shows, and Back stays as it is. */
-  const refuse = async (button: Locator) => {
-    await expect(alert).toHaveCount(0);
-    const before = await back();
-    await button.click();
-    await expect(alert).toHaveText(NO_FREE_PLACE);
-    expect(await back(), "A refused press changes no output").toEqual(before);
-  };
-  const refuseStack = async (id: number) => {
-    await useLayout(page, "Show");
-    await refuse(stack(page, id));
-    await expect(stack(page, id)).toHaveAttribute("aria-pressed", "false");
-  };
-  /** Records Cue stack `id` with the Strobe and stops it. */
-  const recorded = async (id: number) => {
-    await record(page, show, "Strobe", 100, id);
-    await pressStack(page, id, false);
-  };
-
-  // 9 cue stacks with 1 FX each: 8 are White, and Cue stack 9 is Blue. Cue stack 1 has the Fade out 2 s.
-  for (let id = 1; id <= 9; id++) {
-    await recorded(id);
-    await inOptions(page, id, async (options) => {
-      await addColour(options, 1);
-      if (id === 1) await type(options, "Fade out", "2");
-      if (id === 9) await pick(await fxOf(options, 1), "Colour", "Blue");
-    });
-  }
-  for (let id = 1; id <= 8; id++) await pressStack(page, id, true);
-  expect(await back()).toEqual(colour("White"));
-  await refuseStack(9);
-
-  // Cue stack 1 keeps its place while it fades out.
-  await pressStack(page, 1, false);
-  await refuseStack(9);
-  await clock.advance(FADE_MS);
-  await pressStack(page, 9, true);
-  await expect(alert).toHaveCount(0);
-  expect(await back(), "After the Fade out of Cue stack 1 the ninth FX runs").toEqual(colour("Blue"));
-
-  // Cue stack 10: Chase timing, 2 cues with 1 FX each and a Fade in, so it takes 2 places. 8 FX run: one free place is not enough.
-  await recorded(10);
-  await recordCue2(page, "Strobe", 100, 10);
-  await inOptions(page, 10, async (options) => {
-    await type(cueIn(options, 1), "Fade in", "2");
-    await addColour(options, 1);
-    await addColour(options, 2);
-  });
-  await refuseStack(10);
-  await pressStack(page, 2, false);
-  await refuseStack(10);
-  await pressStack(page, 3, false);
-  await pressStack(page, 10, true);
-  await clock.advance(FADE_MS);
-  expect(await back(), "With 2 free places the Chase runs").toEqual(colour("White"));
-
-  // Cue stack 11: Cue timing, and only its Cue 2 has an FX. It starts while 8 FX run, and its Go needs a place.
-  await recorded(11);
-  await recordCue2(page, "Strobe", 100, 11);
-  await inOptions(page, 11, async (options) => {
-    await choose(options, "Timing", "Cue timing");
-    await addColour(options, 2);
-    await pick(await fxOf(options, 2), "Colour", "Blue");
-  });
-  await pressStack(page, 11, true);
-  const row = execute(page).getByRole("group", { name: "Cue stack 11", exact: true });
-  const active = row.getByRole("group", { name: "Active cue", exact: true });
-  const go = row.getByRole("button", { name: "Go", exact: true });
-  await expect(active).toHaveText("Cue 1");
-  await refuse(go);
-  await expect(active).toHaveText("Cue 1");
-  await pressStack(page, 4, false);
-  await go.click();
-  await expect(active).toHaveText("Cue 2");
-  await expect(alert).toHaveCount(0);
-  expect(await back(), "With a free place Go starts the FX of Cue 2").toEqual(colour("Blue"));
-
-  // While Cue stack 11 waits for the bar it takes no Go. So after the bar it has its Cue 1, which has no FX: one place is free, and its Go needs one.
-  await pressStack(page, 11, false);
-  await inOptions(page, 11, (options) => choose(options, "Start", "Bar"));
-  const { beat, bpm } = (await query(engine)).state.clock;
-  const beats = (count: number) => clock.advance(Math.ceil((count * 60_000) / bpm));
-  await beats(4 - (beat % 4) + 0.5);
-  await pressStack(page, 11, true);
-  await go.click();
-  await settled(page);
-  await beats(4);
-  await expect(active).toHaveText("Cue 1");
-  await pressStack(page, 4, true);
-  await refuse(go);
-  await expect(active).toHaveText("Cue 1");
-  await pressStack(page, 4, false);
-  await go.click();
-  await expect(active).toHaveText("Cue 2");
-
-  // Go to Cue 1 with a Fade in needs 2 places: for its FX, and for the FX of Cue 2, which keeps its place until the Fade in ends.
-  await inOptions(page, 11, async (options) => {
-    await type(cueIn(options, 1), "Fade in", "2");
-    await addColour(options, 1);
-    await pick(await fxOf(options, 1), "Colour", "Blue");
-  });
-  await refuse(go);
-  await expect(active).toHaveText("Cue 2");
-  await pressStack(page, 5, false);
-  await go.click();
-  await expect(active).toHaveText("Cue 1");
-  await refuseStack(5);
-  await clock.advance(FADE_MS);
-  await pressStack(page, 5, true);
-  await expect(alert).toHaveCount(0);
-
-  // Cue stack 10 and Cue stack 2 are in one solo group. Cue stack 10 has the Fade out 0 s, so its 2 places are free for Cue stack 2 in the frame of the press.
-  // Cue stack 2 has the Fade out 2 s and keeps its place in it: with 7 FX, the 2 places of Cue stack 10 are too many.
-  for (const id of [10, 2]) await inOptions(page, id, (options) => type(options, "Solo group", "Front"));
-  await inOptions(page, 2, (options) => type(options, "Fade out", "2"));
-  await pressStack(page, 2, true);
-  await expect(stack(page, 10)).toHaveAttribute("aria-pressed", "false");
-  await expect(alert).toHaveCount(0);
-  await refuseStack(10);
-  await expect(stack(page, 2)).toHaveAttribute("aria-pressed", "true");
 });
 
 // FX-MOVE: a movement FX of a cue moves Pan and Tilt of each head of its group around the position below, each over its own travel. One cycle at the Speed 100% is 4 beats:

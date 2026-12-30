@@ -130,12 +130,12 @@ pub use watch::{ChoiceShown, ChoicesTopic, Watched};
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
-    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, Mapping,
-    MappingAction, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project, Property,
-    Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile, SongLevel, StackChaseOrder,
-    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, State,
-    StoredLayout, Text, Unopened,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
+    FxFault, FxJoin, FxLoad, FxPlaces, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
+    InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
+    PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
+    ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
+    StackSpeed, StackTimeUnit, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use projection::Question;
@@ -924,7 +924,9 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         playhead_error: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(as = "Vec<Option<Summary>>", inline))]
-        fx: [Option<Summary>; Cue::FX],
+        fx: [Option<Summary>; FxPlaces::MOST],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        fx_places: FxLoad,
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_hash: Option<Summary>,
         /// The work of the audio input on each push of samples of the device.

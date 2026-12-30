@@ -26,7 +26,7 @@ use crate::QUEUE;
 use crate::wake::Clock;
 use cue_stacks::light::{FxFrame, ScriptOf, Scripts};
 use cue_stacks::{FxDrawing, FxStart, LeafFx, Show};
-use engine_core::{Cue, FxFault, FxItem, FxPlaces, Text};
+use engine_core::{FxFault, FxItem, FxPlaces, Text};
 use std::io;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -35,8 +35,8 @@ use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 /// The most scripts that are loaded at one time, each on its own thread: those of the FX that run
-/// and of the FX that can start next.
-pub const FX_SCRIPTS: usize = 32;
+/// and of the FX that wait for a place or that can start next.
+pub const FX_SCRIPTS: usize = FxPlaces::MOST + 16;
 /// A script that waits starts again only this many times the time later that it needs to start, so a
 /// slow or broken one fills a small part of a core.
 const PAUSE: u32 = 16;
@@ -212,13 +212,17 @@ impl FxLane {
     }
 
     /// Whether the picture of its script, which waits, is not the one of `next`: the script starts
-    /// again at once. A script with a fault has no step.
+    /// again at once, also when its beat is another one. A script with a fault has no step.
     fn is_old(&self, next: &Next<'_>) -> bool {
         let (Some(picture), Some(asked), false) = (&self.shown, self.asked, self.ran) else {
             return true;
         };
         let steps = (asked.count.floor() - next.frame.count.floor()).abs() >= 1.0;
-        !picture.drawing.draws_as(next.drawing) || (steps && picture.fault.is_none())
+        // the beat stands still for an FX that comes in a song, and else it goes on with the tempo
+        let moved = next.frame.beat - asked.beat;
+        let since = next.frame.time.saturating_sub(asked.time).as_secs_f64();
+        let jumps = moved.abs().min((moved - since * asked.bpm / 60.0).abs()) >= 1.0;
+        !picture.drawing.draws_as(next.drawing) || ((steps || jumps) && picture.fault.is_none())
     }
 
     /// The time since its script, which waits, started. `None` while the script has to wait longer
@@ -286,8 +290,8 @@ impl FxLanes {
     }
 
     /// After each FX of the frame. Gives for each place the work of the pictures that came in it.
-    pub(crate) fn end_frame(&mut self) -> [Option<Duration>; Cue::FX] {
-        let mut work = [None; Cue::FX];
+    pub(crate) fn end_frame(&mut self) -> [Option<Duration>; FxPlaces::MOST] {
+        let mut work = [None; FxPlaces::MOST];
         for lane in &mut self.lanes {
             let took = lane.took.take();
             if !std::mem::take(&mut lane.runs) {

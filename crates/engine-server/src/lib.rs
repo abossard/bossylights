@@ -101,11 +101,11 @@ use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
-    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping, OutputNumber, Patched,
-    Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod, Rgb,
-    SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour, StackFadeOut,
-    StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout, Text,
-    UniverseSet,
+    ExecuteControl, FxItem, FxLoad, FxPlaces, GroupMaster, Grouped, HeldLight, Kind, Mapping,
+    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
+    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
+    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
+    Text, UniverseSet,
 };
 use library::Shelf;
 use measure::Summary;
@@ -762,7 +762,8 @@ struct Picture {
     /// The error of the Playhead at each song time of the deck that it follows.
     playhead_error: Option<Summary>,
     /// The load of the FX at each place, summarised as the Playhead's.
-    fx: [Option<Summary>; Cue::FX],
+    fx: [Option<Summary>; FxPlaces::MOST],
+    fx_places: FxLoad,
     /// The load of the link to VirtualDJ, summarised as the Playhead's.
     link: LinkLoad,
     project: Project,
@@ -879,6 +880,7 @@ impl Picture {
             playhead: snapshot.playhead_load(),
             playhead_error: found.sources.virtualdj.error_load(),
             fx: snapshot.fx_load(),
+            fx_places: snapshot.fx_places_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
                 work: snapshot.link_work_load(),
@@ -1119,6 +1121,7 @@ impl Picture {
             playhead: self.playhead,
             playhead_error: self.playhead_error,
             fx: self.fx,
+            fx_places: self.fx_places,
             audio_hash,
             song_data: self.finds.facts.load,
             link: self.link,
@@ -3172,6 +3175,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         playhead: load.playhead,
         playhead_error: load.playhead_error,
         fx: load.fx,
+        fx_places: load.fx_places,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
         controller: api.controller_work.load(),
@@ -3502,7 +3506,9 @@ async fn begin(
                 let mut stopped = api.life.subscribe();
                 // Keep the opener through the handoff. A busy blocking pool cannot
                 // put another job between publication and delivery of the device.
-                let worker = tokio::task::spawn_blocking(move || {
+                // On the heap: an opening has about 100 KB, and the runtime moves the job some times on
+                // the stack of its thread.
+                let worker = tokio::task::spawn_blocking(Box::new(move || {
                     let opened = opening.open();
                     let publish =
                         opener.changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
@@ -3517,7 +3523,7 @@ async fn begin(
                         return Ok(Reply::Stopping);
                     }
                     Ok(Reply::Accepted)
-                });
+                }));
                 let api = Arc::clone(api);
                 // T13 answers the writer while the opener still owns and drains
                 // the old device. The worker finishes cleanup when the driver returns.

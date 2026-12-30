@@ -9,13 +9,14 @@ use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
+use cue_stacks::Placed;
 use cue_stacks::light::{
     Frame, FxRun, Live, Measure, Plans, Version, Work, desk_of, light, scripts_next,
 };
 use engine_core::record::{Act, News, Part, PartKind, Record, Told, What, nanos, number};
 use engine_core::{
-    ActiveCues, ChannelSet, Cue, Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange,
-    RowPress, SourceTag, StopWay, TempoSource, TimeUnit,
+    ActiveCues, ChannelSet, Field, FxPlaces, GrabChange, GrabEntry, Held, MODIFIERS, Play,
+    RawChange, RowPress, SourceTag, StopWay, TempoSource, TimeUnit,
 };
 use measure::Times;
 use std::time::Instant;
@@ -45,7 +46,7 @@ struct Took {
     /// Until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
     /// For each FX, by its place.
-    fx: [Duration; Cue::FX],
+    fx: [Duration; FxPlaces::MOST],
     /// For the samples of the shows of the songs whose Playhead runs, on the wall. `None` while no
     /// Playhead runs (SONG-PLAYHEAD-LOAD, A 173).
     songs: Option<Duration>,
@@ -60,7 +61,7 @@ impl Took {
             clock,
             plays: [None; PLAYS],
             playhead: None,
-            fx: [Duration::ZERO; Cue::FX],
+            fx: [Duration::ZERO; FxPlaces::MOST],
             songs: None,
             play_began: Duration::ZERO,
             song_began: Instant::now(),
@@ -72,7 +73,7 @@ impl Took {
     fn clear(&mut self, runs: bool) {
         self.plays = [None; PLAYS];
         self.playhead = None;
-        self.fx = [Duration::ZERO; Cue::FX];
+        self.fx = [Duration::ZERO; FxPlaces::MOST];
         self.songs = runs.then_some(Duration::ZERO);
     }
 }
@@ -208,8 +209,8 @@ pub(crate) struct Ticker {
     /// The time of the last frame.
     framed: Duration,
     /// The load of the last FX at each place, and its run: the work of each frame of this run.
-    fx: Box<[Times; Cue::FX]>,
-    fx_runs: [Option<FxRun>; Cue::FX],
+    fx: Box<[Times; FxPlaces::MOST]>,
+    fx_runs: [Option<FxRun>; FxPlaces::MOST],
     /// What the show gives each frame.
     plans: Plans,
     /// What each frame reads and changes. The front keeps a clone of every box of `Live::boxes` until
@@ -689,8 +690,8 @@ impl Ticker {
             switching: Box::new(std::array::from_fn(|_| None)),
             stops_on_launch: [None; PLAYS],
             framed: Duration::ZERO,
-            fx: Box::new([Times::ZERO; Cue::FX]),
-            fx_runs: [None; Cue::FX],
+            fx: Box::new([Times::ZERO; FxPlaces::MOST]),
+            fx_runs: [None; FxPlaces::MOST],
             plans: Plans::new(universes),
             live: Live::new(Priority::RealTime),
             out: Frame::new(channels),
@@ -961,7 +962,7 @@ impl Ticker {
                 hand.fill(
                     asked,
                     Publication {
-                        state: state.in_picture(rows),
+                        state: state.in_picture(rows, &out.no_place),
                         universes: *universes,
                         held,
                         holds,
@@ -973,6 +974,7 @@ impl Ticker {
                         latency: *latency,
                         playhead: *playhead,
                         fx,
+                        fx_load: out.fx_load,
                         pictures: std::array::from_fn(|at| lanes.picture(at)),
                         link: *link,
                         frozen,
@@ -1041,17 +1043,14 @@ impl Ticker {
         }
     }
 
-    /// Gives the front what only the frame tells of each play: whether it launched, and how many of
-    /// its FX still fade out after a Go or Back.
+    /// Gives the front what only the frame tells of each play: whether it launched.
     fn show_plays(&self) {
-        let shown = self.shared.launched.iter().zip(&self.shared.leaving);
-        for (slot, (launched, leaving)) in shown.enumerate() {
+        for (slot, launched) in self.shared.launched.iter().enumerate() {
             if let Some(play) = self.live.state.play_at(slot)
                 && !play.state.waits()
             {
                 launched.store(play.play.generation, Ordering::Release);
             }
-            leaving.store(self.live.places.fading_out(slot), Ordering::Release);
         }
     }
 
@@ -1092,7 +1091,7 @@ impl Ticker {
 
     /// `stop` takes place in this frame, if its play is there. Since the press the play can have
     /// stopped or launched, so it is asked again. Only a stop with no Fade out does not ask: it always
-    /// ends the play, because the front gave the FX places of the play away at the press.
+    /// ends the play.
     fn stop(&mut self, stop: Stop) {
         let id = stop.play();
         let Some(play) = (self.live.state.play_at(id.slot())).filter(|play| play.play == id) else {
@@ -1174,10 +1173,10 @@ impl Ticker {
         let (_, targets) = self.plans.table.parts();
         if let Some(Some(version)) = self.plans.plays.get(slot)
             && let Some(pressed) = self.live.pressed.get(slot)
-            && version.plan.offer(
+            && version.plan.offer_placed(
                 (since, play.at_once),
                 (play.active, pressed, &mut self.live.unclaimed[..]),
-                targets,
+                (targets, Placed::In(&self.live.places, slot)),
                 |_, _, _| {},
             )
         {

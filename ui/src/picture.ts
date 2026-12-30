@@ -979,7 +979,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], link: { latency: null, work: null, refused: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], fx_places: { used: 0, waiting: 0 }, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   visualizer_window: false,
   ddp: [],

@@ -13,8 +13,8 @@ use cue_stacks::Preview;
 use cue_stacks::light::Moment;
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play,
-    Since, SongPart, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Decoded, FxItem, FxLoad, FxPlaces, MAX_LIGHTS, MODIFIERS,
+    PLAYS, Play, Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
 use measure::{Summary, Times};
 use std::array;
@@ -77,8 +77,9 @@ pub(crate) struct Publication<'a> {
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
-    pub fx: &'a [Times; Cue::FX],
-    pub pictures: [Option<&'a Arc<FxPicture>>; Cue::FX],
+    pub fx: &'a [Times; FxPlaces::MOST],
+    pub fx_load: FxLoad,
+    pub pictures: [Option<&'a Arc<FxPicture>>; FxPlaces::MOST],
     pub link: LinkTimes,
     /// The moment at which the play in each slot froze ([`Snapshot::moment`]).
     pub frozen: &'a [Option<Since>; PLAYS],
@@ -102,8 +103,9 @@ pub struct Snapshot {
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
     playhead: Times,
-    fx: Box<[Times; Cue::FX]>,
-    pictures: [Option<Arc<FxPicture>>; Cue::FX],
+    fx: Box<[Times; FxPlaces::MOST]>,
+    fx_load: FxLoad,
+    pictures: [Option<Arc<FxPicture>>; FxPlaces::MOST],
     link: LinkTimes,
     frozen: [Option<Since>; PLAYS],
     /// Whether Doctor has its light. Only then its values and its channels are those of the frame.
@@ -166,8 +168,9 @@ impl Snapshot {
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             playhead: Times::ZERO,
-            fx: Box::new([Times::ZERO; Cue::FX]),
-            pictures: [const { None }; Cue::FX],
+            fx: Box::new([Times::ZERO; FxPlaces::MOST]),
+            fx_load: FxLoad::default(),
+            pictures: [const { None }; FxPlaces::MOST],
             link: LinkTimes::ZERO,
             frozen: [None; PLAYS],
             doctor_lights: false,
@@ -194,6 +197,7 @@ impl Snapshot {
         self.latency = from.latency;
         self.playhead = from.playhead;
         self.fx.copy_from_slice(from.fx);
+        self.fx_load = from.fx_load;
         self.pictures = from.pictures.map(Option::<&_>::cloned);
         self.link = from.link;
         self.frozen = *from.frozen;
@@ -450,8 +454,13 @@ impl Snapshot {
 
     /// The load of the last FX at each place: the work of each frame since it started, or since its
     /// script did. `None` at a place where no FX has run (FX-ITEM).
-    pub fn fx_load(&self) -> [Option<Summary>; Cue::FX] {
+    pub fn fx_load(&self) -> [Option<Summary>; FxPlaces::MOST] {
         self.fx.each_ref().map(Times::summary)
+    }
+
+    /// The places of the FX in the frame.
+    pub const fn fx_places_load(&self) -> FxLoad {
+        self.fx_load
     }
 
     /// The time from the arrival of the bytes of a message of VirtualDJ to the frame that uses

@@ -575,6 +575,9 @@ pub struct Play {
         ts(type = "Array<{ stack: number, cue: number, next: number | null }>")
     )]
     pub rows: [Option<ActiveRow>; LEVELS],
+    /// No place is free for the FX of the cue that shows, so the cue gives its values without them. For
+    /// the show of a song, of one of its parts. Only a picture says it, as `rows`.
+    pub no_place: bool,
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
     /// at the Playhead of the song and not at the time since it began, and it has no cue stack
     /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
@@ -680,6 +683,7 @@ impl Plays {
                 level,
                 active: ActiveCues::default(),
                 rows: [None; LEVELS],
+                no_place: false,
                 song: None,
             });
         }
@@ -924,20 +928,23 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
-    /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
-    /// Go starts no cue in a play that does not step.
+    /// The plays for a picture, each with its rows of Go and Back (A 147), and whether its FX have
+    /// `no_place`. `rows` gives the rows of a play from its plan, each with the cue that Go starts next
+    /// in it (A 146). Go starts no cue in a play that does not step.
     pub fn with_rows<I: IntoIterator<Item = ActiveRow>>(
         mut self,
         rows: impl Fn(&Play) -> I,
+        no_place: &[bool; PLAYS],
     ) -> Self {
-        for play in self.0.iter_mut().flatten() {
+        for (play, no_place) in self.0.iter_mut().zip(no_place) {
+            let Some(play) = play else { continue };
             let active = play.state.plays();
             let mut each = rows(play).into_iter().map(|row| ActiveRow {
                 next: row.next.filter(|_| active),
                 ..row
             });
             play.rows = core::array::from_fn(|_| each.next());
+            play.no_place = *no_place;
         }
         self
     }
@@ -950,16 +957,22 @@ impl Plays {
         &self,
         ran: impl Fn(&[u8; 32]) -> Option<Duration>,
     ) -> impl Iterator<Item = Play> {
-        let mut plays = self.0.map(|play| {
-            let play = play?;
+        // the iterator has the slots and not the plays, which are too large to move on the stack of a frame
+        let mut slots = self.0.each_ref().map(|play| {
+            let play = play.as_ref().filter(|play| play.state.sounds())?;
             let from = play.song.map(|song| ran(&song));
-            (from != Some(None)).then_some((play, from.flatten()))
+            let slot = play.play.slot();
+            let place = (
+                play.song.is_none(),
+                from.flatten(),
+                play.priority,
+                play.order,
+            );
+            (from != Some(None)).then_some((place, slot))
         });
-        plays.sort_unstable_by_key(|play| {
-            play.map(|(play, from)| (play.song.is_none(), from, play.priority, play.order))
-        });
-        let plays = plays.into_iter().flatten().map(|(play, _)| play);
-        plays.filter(|play| play.state.sounds())
+        slots.sort_unstable();
+        let slots = slots.into_iter().flatten().map(|(_, slot)| slot);
+        slots.filter_map(|slot| self.0.get(slot).copied().flatten())
     }
 }
 

@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
-use engine_core::{Cue, Draws, OutputNumber, health::OutputWait};
+use engine_core::{Draws, FxLoad, FxPlaces, OutputNumber, health::OutputWait};
 use measure::Summary;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -40,7 +40,10 @@ pub struct Load {
     /// The last FX at each of the places of the FX that run at the same time: the work of each frame
     /// of the engine since this FX or its script started (FX-ITEM).
     #[cfg_attr(feature = "ts", ts(as = "alloc::vec::Vec<Option<Summary>>", inline))]
-    pub fx: [Option<Summary>; Cue::FX],
+    pub fx: [Option<Summary>; FxPlaces::MOST],
+    /// The places that the FX have now, and the FX that wait for one.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub fx_places: FxLoad,
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,

@@ -4,7 +4,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 use engine_core::record::{Group, Need, Part, PartKind};
-use engine_core::{ADDRESSES, Cue, OutputNumber, Property, Rate, UniverseSet};
+use engine_core::{ADDRESSES, FxPlaces, OutputNumber, Property, Rate, UniverseSet};
 
 /// The parts of a show. The default is a show with no part.
 #[derive(Default)]
@@ -96,7 +96,7 @@ impl Graph {
             number: fixture.number,
         };
         let mut parts: Vec<Part> = ALWAYS.into_iter().map(Part::only).collect();
-        parts.extend((0..).map(Part::fx).take(Cue::FX));
+        parts.extend((0..).map(Part::fx).take(FxPlaces::MOST));
         parts.extend(show.inputs.iter().map(|&(input, _)| input));
         parts.extend(
             show.outputs

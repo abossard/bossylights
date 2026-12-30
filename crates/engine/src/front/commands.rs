@@ -127,7 +127,7 @@ impl Seen<'_> {
         }
         let mut fx = light.fx().to_vec();
         change(&mut fx).ok_or(Refusal::Stale)?;
-        let light = light.with_fx(&fx).ok_or(Refusal::NoFreeFx)?;
+        let light = light.with_fx(&fx).ok_or(Refusal::TooManyLayers)?;
         set(of, Fields::one("light", light)?)
     }
 }

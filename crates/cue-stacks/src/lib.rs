@@ -51,7 +51,7 @@ use rig::room::Venue;
 use show::{Edit, Fields, Id, New, Ref, Stack};
 
 use compile::StackSource;
-pub use compile::{Gives, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+pub use compile::{Gives, PLAN_BYTES, Placed, Plan, WORK_LIMIT, play_work};
 pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};

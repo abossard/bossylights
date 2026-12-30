@@ -174,6 +174,13 @@ impl SongPlace {
         self.entry_in(slot)
     }
 
+    /// The slot of the play that has `entry` for its FX: the entry of a play is its slot.
+    pub fn slot_of_fx(entry: usize) -> usize {
+        entry
+            .checked_sub(SOURCES)
+            .map_or(entry, |place| place / OF_SIDE)
+    }
+
     /// The entry at this place of the show `show`, counted from 0. The places past the last one of a
     /// level have the entry of this one.
     fn entry_in(self, show: usize) -> usize {

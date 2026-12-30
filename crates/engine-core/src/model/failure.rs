@@ -313,8 +313,8 @@ pub enum Refusal {
     NoSuchThing,
     /// The act needs a group, and no button of a group made the selection.
     NoGroupSelected,
-    /// 8 FX run at the same time, and the command needs one more (FX-ITEM).
-    NoFreeFx,
+    /// The cue has [`crate::Cue::FX`] FX, and the command adds one more (FX-ITEM).
+    TooManyLayers,
     /// Another connection draws the Visualizer in its own window.
     VisualizerIsOpen,
 }
