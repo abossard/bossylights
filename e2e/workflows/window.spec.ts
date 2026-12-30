@@ -995,3 +995,51 @@ test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps
     await afterEngine(async () => (await query(ENGINE)).state.blackout, "a press when it answers again").toBe(true);
   });
 });
+
+// The engine answers the requests of a window in their order, so the answers behind a slow save are late too. The test holds these answers, as a slow disk does. The engine also works then, and the window asks it with "Alive".
+test("a window tries again until the engine sends something, and while 1 answer is late it stays connected and its controls work", async ({ page, engine: ENGINE }) => {
+  const connections: Array<{ alive: number }> = [];
+  /** The answers that the engine gave after the new name of the show. */
+  const late: string[] = [];
+  let isLate = false;
+  let give = () => {};
+  await page.routeWebSocket(/\/api$/, (window) => {
+    const connection = { alive: 0 };
+    // The first connection opens, and nothing comes from the engine.
+    if (connections.push(connection) === 1) return;
+    const server = window.connectToServer();
+    window.onMessage((message) => {
+      if (String(message).includes("RenameShow")) isLate = true;
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const text = String(message);
+      if (text === '"Alive"') connection.alive += 1;
+      if (isLate && text !== '"Alive"' && !/^\{"(Changed|Light|Choices)"/.test(text)) late.push(text);
+      else window.send(message);
+    });
+    give = () => { isLate = false; late.splice(0).forEach((text) => window.send(text)); };
+  });
+  const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
+  const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+  const name = page.getByRole("group", { name: "Show", exact: true }).getByRole("button");
+  await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
+  await expect(name, "the first picture of the engine").toHaveText("garage");
+  await expect(alert).toHaveCount(0);
+  expect(connections).toHaveLength(2);
+
+  await name.click();
+  await page.keyboard.type("Club night");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => connections.length > 2 || connections[1]!.alive >= 3, "the engine told the window 3 times that it works").toBe(true);
+  expect(connections, "the window keeps its connection").toHaveLength(2);
+  await expect(alert).toHaveCount(0);
+  await blackout.click();
+  await expect(blackout).toHaveAttribute("aria-pressed", "true");
+  expect((await query(ENGINE)).state.blackout, "Blackout works before the late answer").toBe(true);
+  expect(late).not.toHaveLength(0);
+
+  give();
+  await expect(name).toHaveText("Club night");
+  expect(connections).toHaveLength(2);
+});

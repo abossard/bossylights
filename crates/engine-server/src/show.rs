@@ -12,7 +12,7 @@ use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, ShowFile, Unopen
 use rig::Patch;
 use show_file::{SavedOutput, Shown, Song};
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, BufRead, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::{Builder, NamedTempFile, TempPath};
@@ -146,11 +146,11 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 /// Opens the show file at `path` into the outputs, patch and cue stacks of `sender`, whole or
 /// not at all. A file that is not there: no output, the patch stays empty and the first
 /// change makes the file. A file that cannot be opened is left alone: nothing half opens, no
-/// output stays, the patch and the cue stacks stay empty. Reads at most one byte over [`show_file::MOST_READ`]: enough for
-/// `read` to say the file is too big, never a file of gigabytes.
+/// output stays, the patch and the cue stacks stay empty. A file that is
+/// no JSON object is not read to its end.
 ///
 /// The outputs open in four steps (plan #507, version 5): 1. the whole show is checked on
-/// a copy ([`Sender::check_show`]), 2. each output begins as `SetOutput`, 3. each device
+/// a copy, 2. each output begins ([`Sender::begin_show`]), 3. each device
 /// opens, on this thread, 4. [`Sender::open`] attaches them with the patch in one chunk.
 /// `Stopping` when the outputs stopped first: nothing is open.
 ///
@@ -180,14 +180,13 @@ pub(crate) fn open_with_songs(
             let Shown {
                 patch,
                 show,
-                outputs,
                 group_masters,
                 songs,
                 only_saved_data: _,
                 dark_lasers: _,
                 old_format,
             } = shown;
-            match start(sender, patch, show, &outputs, group_masters)? {
+            match start(sender, patch, show, group_masters)? {
                 Ok(()) => (ShowFile::Kept, songs, old_format),
                 Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
             }
@@ -200,13 +199,25 @@ fn empty_show(empty: Patch) -> Shown {
     Shown {
         patch: empty,
         show: Show::new(),
-        outputs: Vec::new(),
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),
         only_saved_data: None,
         dark_lasers: Vec::new(),
         old_format: false,
     }
+}
+
+/// The text of `file`, or only its start when it is no JSON object: another file can have any size.
+fn text_of(file: File) -> io::Result<String> {
+    let mut file = io::BufReader::new(file);
+    let start = file.fill_buf()?;
+    let first = start.iter().find(|byte| !byte.is_ascii_whitespace());
+    if first.is_some_and(|byte| *byte != b'{') {
+        return Ok(String::from_utf8_lossy(start).into_owned());
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 /// Missing files start empty only at startup. Open must find an existing show.
@@ -216,10 +227,8 @@ fn read_show(
     empty: &Patch,
     startup: bool,
 ) -> Result<Shown, Unopened> {
-    let mut text = String::new();
-    let most = u64::try_from(show_file::MOST_READ).unwrap_or(u64::MAX);
-    match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text)) {
-        Ok(_) => read_text(&text, fixtures, empty),
+    match File::open(path).and_then(text_of) {
+        Ok(text) => read_text(&text, fixtures, empty),
         Err(error) if startup && error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
             Ok(empty_show(empty.clone()))
         }
@@ -269,50 +278,37 @@ fn start(
     sender: &mut Sender,
     patch: Patch,
     show: Show,
-    outputs: &[SavedOutput],
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<Result<(), Unopened>, Stopping> {
-    match begin_and_open(sender, patch, show, outputs, group_masters) {
+    match begin_and_open(sender, patch, show, group_masters) {
         Ok(()) => Ok(Ok(())),
         Err(Unsent::Refused(reason)) => Ok(Err(Unopened::Refused { reason })),
         Err(Unsent::Stopping) => Err(Stopping),
     }
 }
 
-/// The command of each output of a file, with the USB serial number of its adapter.
-fn commands(outputs: &[SavedOutput]) -> Vec<Command> {
-    let kinds = outputs.iter().map(|output| output.kind).collect();
-    let named = crate::adapters::named(kinds, Vec::new());
-    let with = |(kind, output): (_, &SavedOutput)| SavedOutput { kind, ..*output }.command();
-    named.into_iter().zip(outputs).map(with).collect()
+/// `show` with the USB serial number of each adapter that an old file has by its number.
+fn with_serials(show: &Show) -> Show {
+    let kinds: Vec<_> = (show.things().outputs())
+        .filter_map(|(_, output)| output.device)
+        .collect();
+    let named = crate::adapters::named(kinds.clone(), Vec::new());
+    show.with_devices(|kind| {
+        let mut both = kinds.iter().zip(&named);
+        both.find(|(was, _)| **was == kind)
+            .map_or(kind, |(_, named)| *named)
+    })
 }
 
 fn begin_and_open(
     sender: &mut Sender,
     patch: Patch,
     show: Show,
-    outputs: &[SavedOutput],
     group_masters: [u8; GROUP_MASTERS],
 ) -> Result<(), Unsent> {
-    let commands = commands(outputs);
-    sender.check_show(&commands)?;
-    let mut openings = Vec::with_capacity(commands.len());
-    for command in commands {
-        // Dropped, each opening begun before a refusal goes back to the front (T4).
-        match sender.begin(command, &[])? {
-            Begun::Opening(opening) => openings.push(opening),
-            // a new output always opens: the check found none set before
-            Begun::Queued
-            | Begun::Patched { .. }
-            | Begun::Started { .. }
-            | Begun::Grabbed { .. }
-            | Begun::Layout(_)
-            | Begun::Made(_)
-            | Begun::Screen(_) => {
-                return Err(Refusal::Stale.into());
-            }
-        }
-    }
+    let show = with_serials(&show);
+    // Dropped, each opening begun before a refusal goes back to the front (T4).
+    let openings = sender.begin_show(&show)?;
     let devices: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
     sender.open_with_masters(devices, patch, show, group_masters)
 }
@@ -325,10 +321,19 @@ pub struct Kept {
     show_id: u32,
     patch: Arc<Patch>,
     show: Arc<Show>,
-    outputs: [Option<SavedOutput>; MAX_OUTPUTS],
     group_masters: [u8; GROUP_MASTERS],
     /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
     songs: Arc<[Song]>,
+    /// The pass of Record live that runs. The show of the engine gets it only at its end, because it
+    /// would play it. The file has it before that, so a crash loses at most its last moment.
+    recording: Option<Arc<Recording>>,
+}
+
+/// A pass that runs, as if it ended now, and the take that it goes into.
+pub(crate) struct Recording {
+    pub(crate) song: [u8; 32],
+    pub(crate) take: u16,
+    pub(crate) pass: Pass,
 }
 
 impl Kept {
@@ -337,24 +342,13 @@ impl Kept {
     }
 
     pub(crate) fn of_show(sender: &Sender, show_id: u32, songs: Arc<[Song]>) -> Self {
-        let mut outputs = [None; MAX_OUTPUTS];
-        for (id, kind, universes, rate) in sender.project_for_snapshot().kept_outputs() {
-            if let Some(kept) = outputs.get_mut(id.slot()) {
-                *kept = Some(SavedOutput {
-                    id,
-                    kind,
-                    rate,
-                    universes,
-                });
-            }
-        }
         Self {
             show_id,
             patch: sender.patch(),
             show: sender.show(),
-            outputs,
             group_masters: sender.group_masters(),
             songs,
+            recording: None,
         }
     }
 
@@ -380,6 +374,30 @@ impl Kept {
         Ok(())
     }
 
+    /// The file of the show `show_id` gets the pass that runs, or none: whether that is a change.
+    pub(crate) fn follow_recording(&mut self, show_id: u32, recording: Option<Recording>) -> bool {
+        let other = self.show_id == show_id && (recording.is_some() || self.recording.is_some());
+        if other {
+            self.recording = recording.map(Arc::new);
+        }
+        other
+    }
+
+    /// The show for the file, with the pass that runs. A song that has no room to play the take has
+    /// it and does not play it.
+    fn show_to_write(&self) -> Arc<Show> {
+        let recorded = self.recording.as_deref().and_then(|recording| {
+            let Recording { song, take, pass } = recording;
+            let with = |plays| {
+                (self.show)
+                    .with_recorded(*song, *take, pass, plays, &self.patch)
+                    .ok()
+            };
+            with(true).or_else(|| with(false))
+        });
+        recorded.map_or_else(|| Arc::clone(&self.show), Arc::new)
+    }
+
     /// Takes the Song list `songs` when it is another than kept: whether it did.
     pub(crate) fn follow_songs(&mut self, songs: &Arc<[Song]>) -> bool {
         let other = self.songs != *songs;
@@ -392,7 +410,6 @@ impl Kept {
     fn same_edit(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.patch, &other.patch)
             && Arc::ptr_eq(&self.show, &other.show)
-            && self.outputs == other.outputs
     }
 
     /// Whether the front's parts are the same: the Song list is not one of them.
@@ -401,7 +418,13 @@ impl Kept {
     }
 
     pub(crate) fn same(&self, other: &Self) -> bool {
+        let recordings = (self.recording.as_ref(), other.recording.as_ref());
+        let same_recording = match recordings {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (one, other) => one.is_none() && other.is_none(),
+        };
         self.same_front(other)
+            && same_recording
             && (Arc::ptr_eq(&self.songs, &other.songs) || self.songs == other.songs)
     }
 
@@ -420,7 +443,10 @@ impl Kept {
     /// Takes the outputs, the patch, the show and the group master levels of `sender`
     /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
-        let now = Self::of_show(sender, self.show_id, Arc::clone(&self.songs));
+        let now = Self {
+            recording: self.recording.clone(),
+            ..Self::of_show(sender, self.show_id, Arc::clone(&self.songs))
+        };
         let other = !now.same_front(self);
         if other {
             *self = now;
@@ -434,14 +460,11 @@ impl Kept {
         !Self::of(sender).same_edit(self)
     }
 
-    /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`]
-    /// without its screens.
+    /// The text of the file, `None` when a value has no JSON.
     fn text(&self) -> Option<String> {
-        let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
         show_file::write_with_masters(
             &self.patch,
-            &self.show,
-            &outputs,
+            &self.show_to_write(),
             &self.group_masters,
             &self.songs,
         )
@@ -1076,7 +1099,7 @@ impl Switch {
         let (shown, text) = match start {
             Start::Empty => {
                 let shown = empty_show(empty);
-                let text = show_file::write(&shown.patch, &shown.show, &shown.outputs)
+                let text = show_file::write(&shown.patch, &shown.show)
                     .ok_or(SaveFailure::CannotWrite)?;
                 (shown, Some(text))
             }
@@ -1089,8 +1112,8 @@ impl Switch {
                 (shown, Some(text))
             }
         };
-        let commands = commands(&shown.outputs);
-        let show = base.prepare(&commands, shown.patch, shown.show, shown.group_masters)?;
+        let show = with_serials(&shown.show);
+        let show = base.prepare(shown.patch, show, shown.group_masters)?;
         if let Some(text) = text {
             write_file(target, &text, true)?;
         }
@@ -1102,9 +1125,7 @@ impl Switch {
     }
 
     fn publish(self, api: &Api, before: &Kept) -> Result<Kept, Trouble> {
-        // No plans of the old show can be shared with the new one.
-        let bytes = before.show.replaced_bytes(&Show::new());
-        api.replace_show(before, self.show, self.songs, bytes)
+        api.replace_show(before, self.show, self.songs)
     }
 }
 

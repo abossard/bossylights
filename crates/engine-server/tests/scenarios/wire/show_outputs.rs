@@ -1,12 +1,13 @@
 //! A show file with outputs (plan #507, part 2): the open starts them with the patch in
-//! their first frame, all or nothing. Rows O1 to O11 and O9d.
+//! their first frame. A device that does not open stops no other output. Rows O1 to O11 and O9d.
 
 use crate::output_common::{ASKED, Fake, read_message};
+use ::show::{Edit, Fields, New};
 use cue_stacks::Show;
 use engine::{Engine, Open, Sender, Wakes};
 use engine_core::{
-    Adapter, ChannelNumbers, Color, OpenFailure, OutputKind, OutputNumber, Rate, Refusal, Status,
-    Text, UniverseSet, Universes,
+    Adapter, ChannelNumbers, Color, OutputKind, OutputNumber, Rate, Refusal, Status, Text,
+    UniverseSet, Universes,
 };
 use engine_core::{PatchCommand, Pixels, ShowFile, Unopened};
 use engine_server::Virtual;
@@ -14,11 +15,19 @@ use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
 use rig::Patch;
 use serialport::TTYPort;
-use show_file::SavedOutput;
 use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+
+/// An output as the file has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SavedOutput {
+    id: OutputNumber,
+    kind: OutputKind,
+    rate: Rate,
+    universes: UniverseSet,
+}
 
 fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
     SavedOutput {
@@ -72,7 +81,33 @@ fn open_show(name: &str, text: Option<&str>, sender: &mut Sender) -> ShowFile {
 }
 
 fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
-    show_file::write(patch, &Show::new(), outputs).unwrap()
+    let put = |output: &SavedOutput| {
+        let fields = Fields::one("number", output.id).unwrap();
+        let fields = fields.and("device", output.kind).unwrap();
+        let fields = fields.and("universes", output.universes).unwrap();
+        Edit::Put {
+            new: 1,
+            is: New::Output(fields.and("rate", output.rate).unwrap()),
+        }
+    };
+    let edits: Vec<Edit> = outputs.iter().map(put).collect();
+    let (show, _) = Show::new().changed(&edits, patch).unwrap();
+    show_file::write(patch, &show).unwrap()
+}
+
+/// The fixtures and the outputs of the file `text`, for an engine of `empty`.
+fn kept(text: &str, empty: &Patch) -> (Patch, Vec<SavedOutput>) {
+    let (patch, show) = show_file::read(text, empty).unwrap();
+    let outputs = show.things().outputs().map(|(_, output)| {
+        let kind = output.device.unwrap();
+        SavedOutput {
+            id: output.number,
+            kind,
+            rate: output.rate.unwrap_or(kind.default_rate()),
+            universes: output.universes,
+        }
+    });
+    (patch, outputs.collect())
 }
 
 /// The commands that the open of a file with no output queues on a new engine. An open of
@@ -106,9 +141,6 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             universe: 1,
             address: 510,
         },
-    };
-    let cannot_open = Refusal::CannotOpen {
-        why: OpenFailure::Unavailable,
     };
     // (row, the outputs of the file, a strip across universes 1 and 2, why it is left
     // alone, the outputs after the open). No file: `None`.
@@ -194,8 +226,8 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
                 output(2, ddp("10.0.0.5:0"), Rate::Sixty, 1, 1),
             ]),
             false,
-            Some(cannot_open),
-            vec![],
+            None,
+            vec![1],
         ),
         (
             "O10 output 2 refused",
@@ -230,20 +262,17 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
                 why: Unopened::Refused { reason },
             } => Some(reason),
             ShowFile::Kept => None,
-            other @ (ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. }) => {
-                panic!("{row}: {other:?}")
-            }
+            other @ (ShowFile::None
+            | ShowFile::Saving
+            | ShowFile::NotSaved
+            | ShowFile::LeftAlone { .. }) => panic!("{row}: {other:?}"),
         };
-        let same = match (why, refused) {
-            (Some(Refusal::CannotOpen { .. }), Some(Refusal::CannotOpen { .. })) => true,
-            (why, refused) => why == refused,
-        };
-        assert!(same, "{row}: {why:?}");
+        assert_eq!(why, refused, "{row}");
         assert_eq!(outputs_of(&sender), after, "{row}");
         // the commands of an open with no output and each output's attach in one chunk, or
         // nothing
         let chunk = match refused {
-            None => bare + outputs.map_or(0, |outputs| outputs.len() as u64),
+            None => bare + after.len() as u64,
             Some(_) => 0,
         };
         assert_eq!(sender.sent() - sent, chunk, "{row}");
@@ -252,9 +281,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             assert_eq!(sender.project(), before, "{row}");
         }
         // a refusal of the check (step 1) opens no device
-        if let Some(reason) = refused
-            && !matches!(reason, Refusal::CannotOpen { .. })
-        {
+        if refused.is_some() {
             assert_eq!(opens.load(Ordering::Relaxed), 0, "{row}");
         }
     }
@@ -342,8 +369,8 @@ fn until_closed(end: &mut TTYPort) -> Vec<u8> {
 
 // proves: f-project, f-usbdmx
 #[test]
-fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
-    let (find, mut fake) = Fake::new(true);
+fn a_show_with_an_output_that_cannot_open_opens_its_other_outputs() {
+    let (find, _fake) = Fake::new(true);
     let (_engine, mut sender, _wakes) =
         Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let head = a_head_on_adapter_1();
@@ -351,27 +378,13 @@ fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
     let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":[1]}"#;
     let file = head.replace("[1]}]}", &format!("[1]}},{ddp}]}}"));
     assert!(file.contains(ddp), "{file}");
-    let sent = sender.sent();
     let opened = open_show("cannot", Some(&file), &mut sender);
-    assert!(
-        matches!(
-            opened,
-            ShowFile::LeftAlone {
-                why: Unopened::Refused {
-                    reason: Refusal::CannotOpen { .. }
-                }
-            }
-        ),
-        "{opened:?}"
-    );
-    assert_eq!(outputs_of(&sender), Vec::<u8>::new());
-    assert_eq!(sender.sent(), sent, "no chunk");
-    // the opened device of output 1 is freed: its port closes, and it sent no frame
-    let mut end = fake.next_end();
-    let bytes = until_closed(&mut end);
-    assert!(
-        bytes.chunks(ASKED.len()).all(|ask| ask == ASKED),
-        "only label 3 asks: {bytes:02X?}"
+    assert_eq!(opened, ShowFile::Kept);
+    assert_eq!(outputs_of(&sender), [1]);
+    assert_eq!(
+        sender.show().things().outputs().count(),
+        2,
+        "the show keeps it"
     );
 }
 
@@ -508,9 +521,10 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
         let (find, _fake) = Fake::new(false);
         let (engine, sender, clock) =
             Virtual::start_with(Universes::new(2).unwrap(), with_adapter(find)).unwrap();
-        let mut patch = Patch::clone(&sender.patch());
+        let empty = Patch::clone(&sender.patch());
+        let mut patch = empty.clone();
         if strip {
-            patch = patch.update(across, &[]).unwrap().0.unwrap();
+            patch = patch.update(across.clone(), &[]).unwrap().0.unwrap();
         }
         let written = text(&patch, &before);
         std::fs::write(&path, &written).unwrap();
@@ -518,8 +532,10 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
         assert_eq!(answered, replies, "{row}");
         let saved = std::fs::read_to_string(&path).unwrap();
         // W9: a status that changes while the engine runs saves nothing either
-        let expected = after.map_or_else(|| written.clone(), |after| text(&patch, &after));
-        assert_eq!(saved, expected, "{row}");
+        match after {
+            None => assert_eq!(saved, written, "{row}"),
+            Some(after) => assert_eq!(kept(&saved, &empty), (patch, after), "{row}"),
+        }
         // W8: the file opens again with the same outputs
         let (_engine, mut again, _wakes) =
             Engine::start_virtual(Universes::new(2).unwrap(), with_adapter(Fake::new(false).0))
@@ -575,9 +591,8 @@ async fn next_save(
     address: std::net::SocketAddr,
     path: &std::path::Path,
     before: &str,
-    expected: &str,
     row: &str,
-) {
+) -> String {
     let saved = loop {
         let text = std::fs::read_to_string(path).unwrap();
         if text != before {
@@ -585,7 +600,8 @@ async fn next_save(
         }
         crate::wire_common::advance(address, crate::wire_common::FRAME_TIME).await;
     };
-    assert_eq!(saved, expected, "{row}: the next save");
+    println!("{row}: the next save");
+    saved
 }
 
 // proves: f-project, f-reroute
@@ -609,7 +625,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
         ("W7a Stop before publication", Case::StopBeforePublish),
         ("W7b Stop during handoff", Case::StopAfterPublish),
         (
-            "W11, W15 patch and refused removal during an open that succeeds",
+            "W11 a patch during an open that succeeds",
             Case::OpenSucceeds,
         ),
         ("W12, P1b patch during an open that fails", Case::OpenFails),
@@ -687,48 +703,29 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
                 assert_eq!(answer(&mut operator).await, "Stopping", "{row}");
                 assert_eq!(answer(&mut writer).await, "Stopping", "{row}");
                 resume.send(()).unwrap();
-                let expected = if case == Case::StopBeforePublish {
-                    before
-                } else {
-                    text(&patch, &to)
-                };
-                (expected, None)
+                (patch.as_ref().clone(), None)
             }
             Case::OpenSucceeds | Case::OpenFails => {
-                if case == Case::OpenSucceeds {
-                    let remove = json!({"RemoveOutput": {"output": 1}});
-                    assert_eq!(
-                        command(&mut operator, remove).await,
-                        json!({"Refused": {"reason": "Opening"}}),
-                        "{row}"
-                    );
-                }
+                // the show has the output before its device is open
+                let changed = next_save(address, &path, &before, row).await;
+                assert_eq!(kept(&changed, &patch).1, to, "{row}");
                 assert_eq!(
                     command(&mut operator, strip).await,
                     json!({"Patched": {"fixture": 1}}),
                     "{row}"
                 );
-                let during = text(&patched, &was);
-                next_save(address, &path, &before, &during, row).await;
+                let during = next_save(address, &path, &changed, row).await;
+                assert_eq!(
+                    kept(&during, &patch),
+                    (patched.clone(), to.to_vec()),
+                    "{row}"
+                );
                 let held_file = File::open(&path).unwrap();
                 resume.send(()).unwrap();
-                let reply = answer(&mut writer).await;
-                let (expected, held_file) = if case == Case::OpenSucceeds {
-                    assert_eq!(reply, "Accepted", "{row}");
-                    let expected = text(&patched, &to);
-                    // The settle alone must trigger this save. Do not send Stop first.
-                    next_save(address, &path, &during, &expected, row).await;
-                    (expected, None)
-                } else {
-                    assert!(
-                        reply["Refused"]["reason"]["CannotOpen"].is_object(),
-                        "{row}: {reply}"
-                    );
-                    (during, Some(held_file))
-                };
+                assert_eq!(answer(&mut writer).await, "Accepted", "{row}");
                 send(&mut operator, &json!("Stop")).await;
                 assert_eq!(answer(&mut operator).await, "Stopping", "{row}");
-                (expected, held_file)
+                (patched, Some(held_file))
             }
         };
         let engine = serving.await.unwrap().unwrap();
@@ -736,14 +733,14 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
             .await
             .unwrap();
         let saved = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(saved, expected, "{row}");
+        assert_eq!(kept(&saved, &patch), (expected, to.to_vec()), "{row}");
         if let Some(held_file) = held_file {
             // A save replaces the file atomically. Holding it open prevents reuse of
             // its inode, so even a second save of identical bytes would be visible.
             assert_eq!(
                 std::fs::metadata(&path).unwrap().ino(),
                 held_file.metadata().unwrap().ino(),
-                "{row}: the failed open saved again"
+                "{row}: the end of the open saved again"
             );
         }
         if case == Case::StopAfterPublish {

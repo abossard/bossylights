@@ -2068,6 +2068,65 @@ async fn an_engine_that_ends_by_force_when_the_show_is_saved_loses_no_change() {
     let _ = std::fs::remove_file(&file);
 }
 
+/// While Record live records, the show counts as saved only when the file has each action up to now.
+/// So a crash keeps the recording as a take, and its normal end gives the same take.
+#[tokio::test]
+async fn an_engine_that_ends_by_force_while_record_live_records_keeps_the_recording() {
+    let file = show_file("recorded");
+    let takes = || {
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        saved["takes"].clone()
+    };
+    let (mut running, listen) = engine(&file, false);
+    let mut socket = connect(&listen).await;
+    for request in [
+        json!({"NewRecording": {}}),
+        json!({"RecordLive": {"on": true}}),
+        json!("PlaySong"),
+    ] {
+        assert_eq!(answer_to(&mut socket, &request).await, "Accepted");
+    }
+    let mut recorded = json!(null);
+    for (actions, change) in [
+        (1, json!({"SetMaster": {"level": 200}})),
+        (2, json!({"Blackout": {"on": true}})),
+    ] {
+        assert_eq!(command(&mut socket, change).await, "Accepted");
+        loop {
+            let picture = answer_to(&mut socket, &json!("Query")).await["Picture"].take();
+            let tail = picture["record_live"]["tail"].as_array().unwrap().len();
+            if tail == actions && picture["show"] == "Kept" {
+                break;
+            }
+        }
+        recorded = takes();
+        let on_disk = recorded[0]["actions"].as_array().map(Vec::len);
+        assert_eq!(on_disk, Some(actions), "{recorded}");
+    }
+    running.engine.kill().unwrap();
+    running.engine.wait().unwrap();
+
+    let (mut running, listen) = engine(&file, false);
+    let mut socket = connect(&listen).await;
+    assert_show(&mut socket, &json!("Kept")).await;
+    assert_eq!(takes(), recorded, "after the start");
+    // The next recording goes into its own take, also when it ends normally.
+    for request in [
+        json!({"OpenSong": {"song": 0}}),
+        json!({"RecordLive": {"on": true}}),
+        json!("PlaySong"),
+        json!({"Send": {"command": {"SetMaster": {"level": 100}}}}),
+        json!("PauseSong"),
+        json!({"RecordLive": {"on": false}}),
+    ] {
+        assert_eq!(answer_to(&mut socket, &request).await, "Accepted");
+    }
+    stop(&mut socket, &mut running).await;
+    assert_eq!(takes()[0], recorded[0]);
+    assert_eq!(takes().as_array().unwrap().len(), 2);
+    let _ = std::fs::remove_file(&file);
+}
+
 #[tokio::test]
 async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_save() {
     let file = show_file("not_saved");
@@ -2762,7 +2821,7 @@ fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
             .0
             .unwrap();
         let path = show_file("review-atomic");
-        std::fs::write(&path, show_file::write(&patch, &Show::new(), &[]).unwrap()).unwrap();
+        std::fs::write(&path, show_file::write(&patch, &Show::new()).unwrap()).unwrap();
         for _ in 0..QUEUE - free {
             sender
                 .send(Command::SetChannel {
@@ -2948,7 +3007,7 @@ fn a_show_opens_whole_or_not_at_all() {
                     },
                 };
                 let patch = sender.patch().update(strip, &[]).unwrap().0.unwrap();
-                let text = show_file::write(&patch, &Show::new(), &[]).unwrap();
+                let text = show_file::write(&patch, &Show::new()).unwrap();
                 std::fs::write(&path, text).unwrap();
             }
             Holds::ADimmerAndACueStack => std::fs::write(&path, &dimmer).unwrap(),

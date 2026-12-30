@@ -8,7 +8,7 @@ const table = [
   ["connecting", "lost", "disconnected", ["wait"]],
   ["connecting", "retry", "connecting", []],
   ["connecting", "garbled", "connecting", []],
-  ["connecting", "silent", "connecting", []],
+  ["connecting", "silent", "disconnected", ["shut", "wait"]],
   ["connecting", "close", "closed", ["shut"]],
   ["connected", "opened", "connected", []],
   ["connected", "lost", "disconnected", ["wait"]],

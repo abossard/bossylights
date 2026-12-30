@@ -8,7 +8,7 @@ export type Connection =
   | "unreadable reply"
   | "no address"
   | "closed";
-/** silent: the connection is open, and the engine answers nothing. */
+/** silent: the engine gives no sign, on a connection that is open or that opens. */
 export type ConnectionEvent = "opened" | "lost" | "retry" | "garbled" | "silent" | "close";
 /**
  * open: a new socket. wait: retry later.
@@ -40,7 +40,7 @@ export function transition(state: Connection, event: ConnectionEvent): [Connecti
     case "garbled":
       return state === "connected" ? ["unreadable reply", ["shut", "wait"]] : [state, []];
     case "silent":
-      return state === "connected" ? ["disconnected", ["shut", "wait"]] : [state, []];
+      return state === "connecting" || state === "connected" ? ["disconnected", ["shut", "wait"]] : [state, []];
   }
 }
 

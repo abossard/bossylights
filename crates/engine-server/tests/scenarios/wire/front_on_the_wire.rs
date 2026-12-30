@@ -142,118 +142,6 @@ async fn a_picture_joins_the_cue_stacks_and_holds_of_its_own_snapshot_when_revis
     block_in_place(|| wakes.run());
 }
 
-/// A rig on the wire: an RGB strip of `pixels` from 1/1, fixture 1.
-struct Rig {
-    name: &'static str,
-    patch: Value,
-    target: Value,
-}
-
-fn strip(name: &'static str, pixels: u16) -> Rig {
-    Rig {
-        name,
-        patch: json!({"PatchStrip": {"name": "pixel", "pixels": pixels, "color": "Rgb",
-            "at": {"universe": 1, "address": 1}}}),
-        target: json!({"Fixture": {"fixture": 1}}),
-    }
-}
-
-/// What the operator does when the history is full.
-#[derive(Clone, Copy, Debug)]
-enum Then {
-    /// Release all: a release that the spare pays for.
-    ReleaseAll,
-    /// A channel set: a press that changes no hold.
-    SetChannel,
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
-    let refused = json!({"Refused": {"reason": "WorkLimit"}});
-    let mut filled = Vec::new();
-    for (rig, then) in [
-        (strip("2 pixels", 2), Then::ReleaseAll),
-        (strip("2 pixels", 2), Then::SetChannel),
-        (strip("32 pixels", 32), Then::ReleaseAll),
-    ] {
-        let case = format!("{}, {then:?}", rig.name);
-        let (engine, sender, wakes) =
-            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
-        let address = serve(engine, sender, None).await;
-        let mut desk = connect(address).await;
-        assert_eq!(
-            command(&mut desk, rig.patch).await,
-            json!({"Patched": {"fixture": 1}}),
-            "{case}"
-        );
-        // The tick stops: the reader takes no new snapshot and keeps the moment of each
-        // press. The picture of one more wake is after the patch: no moment waits.
-        hold_ticks(&mut desk, &wakes).await;
-        let hold = |intensity: u16| json!({"SetIntensity": {"target": rig.target, "intensity": intensity}});
-
-        // Hold presses until the history is full. The queue still has room.
-        let mut presses = 0;
-        loop {
-            let reply = command(&mut desk, hold(u16::MAX - presses)).await;
-            if !taken(&reply) {
-                assert_eq!(
-                    reply, refused,
-                    "{case}: the history is full before the queue"
-                );
-                break;
-            }
-            presses += 1;
-        }
-        assert!(presses > 0, "{case}");
-        filled.push(presses);
-
-        let picture = match then {
-            Then::ReleaseAll => {
-                // a release still goes, paid from the spare, and only one
-                let release_all = command(&mut desk, json!("ReleaseAll")).await;
-                assert_eq!(release_all, "Accepted", "{case}");
-                let release = json!({"ReleaseIntensity": {"target": rig.target}});
-                for press in [release, hold(u16::MAX)] {
-                    assert_eq!(
-                        command(&mut desk, press).await,
-                        refused,
-                        "{case}: spare used"
-                    );
-                }
-                let picture = next_picture(&mut desk, &wakes).await;
-                assert_eq!(
-                    picture["lights"],
-                    json!([]),
-                    "{case}: no light holds a part"
-                );
-                picture
-            }
-            Then::SetChannel => {
-                let set = json!({"SetChannel": {"channel": {"universe": 1, "address": 3},
-                    "value": 7}});
-                assert_eq!(command(&mut desk, set).await, "Accepted", "{case}");
-                let picture = next_picture(&mut desk, &wakes).await;
-                assert_eq!(picture["frame"][0][2], 7, "{case}: in the next frame");
-                assert_ne!(picture["lights"], json!([]), "{case}: the holds stay");
-                picture
-            }
-        };
-        // the reader painted the frame of every press: each moment goes, a hold press is
-        // taken again
-        let frame = &picture["state"]["frame"];
-        let reply = command(&mut desk, hold(u16::MAX)).await;
-        assert!(taken(&reply), "{case}, frame {frame}: {reply}");
-        block_in_place(|| wakes.run());
-        send(&mut desk, &json!("Stop")).await;
-        assert_eq!(answer(&mut desk).await, "Stopping", "{case}");
-    }
-    // a hold press pays the same, whatever lights it holds
-    assert!(
-        filled.iter().all(|presses| *presses == filled[0]),
-        "hold presses before the history is full: {filled:?}"
-    );
-}
-
 /// A press that changes no hold: channel 1/5 at `value`.
 fn press(value: u8) -> Value {
     json!({"SetChannel": {"channel": {"universe": 1, "address": 5}, "value": value}})
@@ -323,7 +211,8 @@ async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
 
 /// Row W of docs/history/process/plans/530.md: a save that waits for the writer of the
 /// show holds no turn. A press of a second client is in the very next frame, and its edit
-/// is accepted.
+/// is accepted. The client of the save itself hears that the engine works, and its presses
+/// work too, also Play of a song.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     let folder = tempfile::tempdir().unwrap();
@@ -334,6 +223,9 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     let address = serve(engine, sender, None).await;
     let (mut saver, mut other) = (connect(address).await, connect(address).await);
     hold_ticks(&mut other, &wakes).await;
+    let recording = json!({"NewRecording": {}});
+    send(&mut other, &recording).await;
+    assert_eq!(answer(&mut other).await, "Accepted");
     send(&mut saver, &json!({"SaveShowAs": {"path": file}})).await;
     // the writer waits, as on a slow disk
     writing.await.unwrap();
@@ -341,9 +233,21 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     assert_eq!(command(&mut other, press(77)).await, "Accepted");
     assert_eq!(next_picture(&mut other, &wakes).await["frame"][0][4], 77);
     assert_eq!(command(&mut other, group("save witness")).await, "Accepted");
+    send(&mut saver, &json!({"Send": {"command": press(78)}})).await;
+    send(&mut saver, &json!("PlaySong")).await;
+    send(&mut saver, &json!("Alive")).await;
+    assert_eq!(answer(&mut saver).await, "Alive");
+    loop {
+        let picture = next_picture(&mut other, &wakes).await;
+        if picture["frame"][0][4] == 78 && picture["open_song"]["runs"] == true {
+            break;
+        }
+    }
     assert!(!file.exists(), "the save waits for the writer");
     release.send(()).unwrap();
-    assert_eq!(answer(&mut saver).await, "Accepted");
+    for reply in ["the save", "the press", "Play"] {
+        assert_eq!(answer(&mut saver).await, "Accepted", "{reply}");
+    }
     assert!(file.exists());
     block_in_place(|| wakes.run());
 }

@@ -14,7 +14,11 @@
 //! are 1 step of Undo. A quit ends the pass too: the take goes straight into the show that the last
 //! save writes (QUIT-KEEPS-TAKE). New, Open and a copy end it too, before the last save of the show
 //! that they leave.
+//!
+//! While a pass runs, the show file gets it after each action and each half second, as a take that ends
+//! there ([`show::Kept::follow_recording`]). So a crash or a power cut keeps it up to that moment.
 
+use crate::show::Recording;
 use crate::{Api, Edited, Picture, Turn, admit};
 use cue_stacks::{Deed, Pass};
 use engine::{Arrived, Done, Hand, What};
@@ -27,6 +31,11 @@ use wire::Recorded;
 
 /// A Playhead that is this far from its course jumped. A deck that follows its pitch stays nearer.
 const JUMP: Duration = Duration::from_millis(250);
+
+/// The show file gets the pass that runs again after this time with no action, so it has how long
+/// the hand held the last ones. It is shorter than the time for which the window still shows
+/// "saving…" after a save, so the window does not change back and forth.
+const HELD: Duration = Duration::from_millis(500);
 
 /// What the recorder hears, in the order in which it happened.
 pub(crate) enum Told {
@@ -190,7 +199,7 @@ impl Recorder {
             self.start(from, seen.playhead, after, picture);
         }
         for done in after {
-            if let What::Did(deed) = done.what {
+            if let What::Did(deed) = done.what.clone() {
                 self.press(seen.playhead.at(done.at), deed, picture);
             }
             named(ended.as_mut(), done);
@@ -206,7 +215,7 @@ impl Recorder {
         let mut ended = None;
         for done in done {
             let at = last.playhead.at(done.at);
-            match done.what {
+            match done.what.clone() {
                 What::Did(deed) => self.press(at, deed, picture),
                 What::Moved => ended = ended.or(self.end(at)),
             }
@@ -291,6 +300,17 @@ impl Recorder {
         if let Some(run) = &mut self.run {
             run.pass.press(at, deed, |stack| name_of(picture, stack));
         }
+    }
+
+    /// The pass that runs, as if it ended on the course of the Playhead now.
+    fn so_far(&self) -> Option<Run> {
+        let (last, run) = (self.last?, self.run.as_ref()?);
+        let mut pass = run.pass.clone();
+        pass.end(last.place());
+        (!pass.is_empty()).then_some(Run {
+            song: run.song,
+            pass,
+        })
     }
 
     fn end(&mut self, at: Duration) -> Option<Run> {
@@ -399,6 +419,9 @@ struct Takes {
     passes: u32,
     /// While another show opens: the next pass waits for this.
     leaving: Option<oneshot::Receiver<()>>,
+    /// The actions of the pass that the show file gets, and the engine time of that. `None` while it
+    /// gets no pass.
+    written: Option<(Arc<[Recorded]>, Duration)>,
 }
 
 impl Takes {
@@ -406,6 +429,46 @@ impl Takes {
     fn next(&mut self) {
         self.step = self.step.wrapping_add(1);
         self.last = None;
+    }
+
+    /// Whether another show opens now.
+    fn leaves(&mut self) -> bool {
+        use oneshot::error::TryRecvError::Empty;
+        let undecided = |decided: &mut oneshot::Receiver<()>| decided.try_recv() == Err(Empty);
+        let leaves = self.leaving.as_mut().is_some_and(undecided);
+        if !leaves {
+            self.leaving = None;
+        }
+        leaves
+    }
+
+    /// The show file gets what `recorder` has up to now. A pass that ended is in the show already, so
+    /// the file needs it no more.
+    fn write(&mut self, api: &Api, recorder: &Recorder, show_id: u32) {
+        if self.leaves() {
+            return;
+        }
+        if recorder.run.is_some()
+            && let (Some((actions, at)), Some(seen)) = (&self.written, recorder.last)
+            && Arc::ptr_eq(actions, &recorder.tail)
+            && seen.now.saturating_sub(*at) < HELD
+        {
+            return;
+        }
+        let run = recorder.last.zip(recorder.so_far());
+        if run.is_none() && self.written.is_none() {
+            return;
+        }
+        self.written = (run.as_ref()).map(|(seen, _)| (Arc::clone(&recorder.tail), seen.now));
+        let last = self.last;
+        api.change_kept(|kept| {
+            let recording = run.map(|(_, Run { song, pass })| {
+                let last = last.filter(|(of, _)| *of == song).map(|(_, take)| take);
+                let take = kept.show().take_for(&song, last);
+                Recording { song, take, pass }
+            });
+            kept.follow_recording(show_id, recording)
+        });
     }
 }
 
@@ -424,6 +487,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         last: None,
         passes: 0,
         leaving: None,
+        written: None,
     };
     let mut stops = false;
     loop {
@@ -489,6 +553,10 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
         if begins {
             takes.next();
         }
+        if ended.is_empty() {
+            // before the view, so no client sees an action while the show counts as saved
+            takes.write(&api, &recorder, show_id);
+        }
         api.record_live.view.send_if_modified(|view| {
             let refused = view.refused.filter(|_| !begins);
             let next = View { on, refused, tail };
@@ -510,6 +578,7 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
             (api.record_live.view)
                 .send_if_modified(|view| std::mem::replace(&mut view.refused, refused) != refused);
         }
+        takes.write(&api, &recorder, show_id);
         if let Some(Leaves { stored, decided }) = leaves {
             takes.leaving = Some(decided);
             let _ = stored.send(());
@@ -574,7 +643,7 @@ async fn store(
             from: None,
             ago: None,
         };
-        let stored = admit(api, base, by, arrived, show_id, &mut None, move |base| {
+        let stored = admit(api, base, by, arrived, show_id, move |base| {
             Ok(base.prepare_take(song, take, &pass, plays))
         })
         .await;
