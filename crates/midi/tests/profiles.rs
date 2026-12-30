@@ -7,7 +7,11 @@ use std::collections::BTreeSet;
 fn each_profile_of_the_program_is_read_and_a_port_gets_the_one_that_fits_best() {
     let profiles = Profiles::default();
     let names: BTreeSet<&str> = profiles.iter().map(|each| each.name.as_str()).collect();
-    assert_eq!(names.len(), 35, "2 with a drawing, 32 of QLC+ and Generic MIDI");
+    assert_eq!(
+        names.len(),
+        35,
+        "2 with a drawing, 32 of QLC+ and Generic MIDI"
+    );
     for profile in profiles.iter() {
         let controls: BTreeSet<&str> = (profile.controls.iter())
             .map(|each| each.name.as_str())
