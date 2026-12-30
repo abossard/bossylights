@@ -69,6 +69,19 @@ fn values() -> String {
     )
 }
 
+/// The colours that the window has in FX settings when the show has no palette.
+fn basic_colours() -> String {
+    let colours = rig::BASIC_COLOURS.map(|(name, [red, green, blue])| {
+        format!(
+            "  {{ name: \"{name}\", colour: {{ red: {red}, green: {green}, blue: {blue} }} }},\n"
+        )
+    });
+    format!(
+        "\nexport const BASIC_COLOURS = [\n{}] as const;\n",
+        colours.concat()
+    )
+}
+
 /// The limits of the engine, the layouts of the desk in the order of their buttons, and whether each
 /// join of a script hides the layers below it: the window reads them, so that each of them has one
 /// place. A pair is the least and the most.
@@ -296,7 +309,8 @@ fn typescript_types_match_the_rust_types() {
         .join("\n"),
     ) + &format!(
         "\nexport const API_VERSION = {API_VERSION};\n\nexport const CLOSE_STOPPED = {CLOSE_STOPPED};\n"
-    ) + &limits()
+    ) + &basic_colours()
+        + &limits()
         + &values();
     if std::env::var_os("UPDATE_TS").is_some() {
         std::fs::write(TYPESCRIPT, &generated).expect("write the TypeScript types");

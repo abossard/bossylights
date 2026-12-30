@@ -111,8 +111,8 @@ pub struct Patch {
     controls: Arc<ControlLines>,
 }
 
-/// The colour palettes of a new show: name, red, green and blue.
-const COLOURS_OF_A_NEW_SHOW: [(&str, [u16; 3]); 10] = [
+/// The colours that the desk has with no palette: name, red, green and blue.
+pub const BASIC_COLOURS: [(&str, [u16; 3]); 10] = [
     ("Red", [65535, 0, 0]),
     ("Orange", [65535, 23593, 0]),
     ("Amber", [65535, 41942, 6553]),
@@ -674,7 +674,7 @@ impl Patch {
     /// This patch with the colour palettes of a new show, and with no other colour palette.
     #[must_use]
     pub fn with_colours_of_a_new_show(self) -> Self {
-        let palettes = COLOURS_OF_A_NEW_SHOW.map(|(name, [red, green, blue])| NamedColour {
+        let palettes = BASIC_COLOURS.map(|(name, [red, green, blue])| NamedColour {
             name: name.to_string(),
             colour: Rgb { red, green, blue },
             parts: Controls::NONE,

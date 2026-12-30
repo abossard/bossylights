@@ -55,6 +55,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await afterEngine(lit, "the output is dark before On stage").toEqual({});
 
   await settings.getByRole("button", { name: "Colour 1", exact: true }).click();
+  await expect(settings.getByRole("button", { name: "Warm white", exact: true }).first(), "the basic colours are there with no palette").toBeVisible();
   await settings.getByLabel("Another colour", { exact: true }).first().fill("#00ff00");
   const onStage = actionOf(page, "On stage");
   await onStage.click();

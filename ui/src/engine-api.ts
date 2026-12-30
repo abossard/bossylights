@@ -4244,6 +4244,19 @@ export const API_VERSION = 97;
 
 export const CLOSE_STOPPED = 1001;
 
+export const BASIC_COLOURS = [
+  { name: "Red", colour: { red: 65535, green: 0, blue: 0 } },
+  { name: "Orange", colour: { red: 65535, green: 23593, blue: 0 } },
+  { name: "Amber", colour: { red: 65535, green: 41942, blue: 6553 } },
+  { name: "Warm white", colour: { red: 65535, green: 58195, blue: 47185 } },
+  { name: "White", colour: { red: 65535, green: 65535, blue: 65535 } },
+  { name: "Cyan", colour: { red: 0, green: 65535, blue: 65535 } },
+  { name: "Blue", colour: { red: 0, green: 10486, blue: 65535 } },
+  { name: "Violet", colour: { red: 36044, green: 6553, blue: 65535 } },
+  { name: "Magenta", colour: { red: 65535, green: 3277, blue: 51838 } },
+  { name: "Green", colour: { red: 0, green: 65535, blue: 6553 } },
+] as const;
+
 export const LIMITS = {
   angle: [-1800,1800],
   beat_offset: [-200,200],

@@ -74,7 +74,7 @@ pub use fields::{AmountTake, ColourTake, IntensityTake, LayerField, LightFields,
 pub use lower::{Lowered, lower};
 pub use made::{MADE_HERE, MADE_MODE, made};
 pub use patch::{
-    Axis, Cells, ChannelUse, Copied, FxLayer, Given, GroupHold, GroupProperties, GroupValue,
+    Axis, BASIC_COLOURS, Cells, ChannelUse, Copied, FxLayer, Given, GroupHold, GroupProperties, GroupValue,
     LayerLight, LayerLights, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed,
     Swing, Unplaced, properties_in,
 };

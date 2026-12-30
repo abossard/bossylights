@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
-import type { CueColour } from "../engine-api";
+import { BASIC_COLOURS, type CueColour } from "../engine-api";
 import { COLOURS, fileOf, isShape, moveOf, MOVEMENTS, type Layer, type Move, type OnBeat, type ScriptFile } from "../fabric/fx";
 import { settingsOf } from "../fabric/fx-words";
 import { useFabric } from "../fabric/store";
@@ -25,10 +25,14 @@ function Amount(props: { label: string; value: number; least?: number; most: num
   return <div class="x-amount"><Fader across label={props.label} most={props.most} value={props.value} by={props.by ?? 1} says={props.says ?? textOf(props.value)} onChange={(value) => props.onChange(Math.max(props.least ?? 0, value))} /></div>;
 }
 
-/** 1 colour: a palette of the show, or his own. */
+/** 1 colour: a palette of the show, a basic colour, or his own. */
 function Swatches(props: { value: CueColour | null; none?: string; onPick: (colour: CueColour | null) => void }) {
   const { palettes } = useFabric().part(createFx);
-  const all = createMemo(() => [...palettes().map(({ name, colour: { red, green, blue } }) => ({ name, colour: { red: (red / FULL) * 100, green: (green / FULL) * 100, blue: (blue / FULL) * 100 } })), { name: "Black", colour: BLACK }]);
+  const all = createMemo(() => {
+    const colours = [...palettes(), ...BASIC_COLOURS].map(({ name, colour: { red, green, blue } }) => ({ name, colour: { red: (red / FULL) * 100, green: (green / FULL) * 100, blue: (blue / FULL) * 100 } }));
+    // A palette with a basic colour shows 1 time.
+    return [...new Map([...colours, { name: "Black", colour: BLACK }].reverse().map((each) => [hexOf(each.colour), each])).values()].reverse();
+  });
   const hex = () => props.value && hexOf(props.value);
   return (
     <div class="x-swatches">
