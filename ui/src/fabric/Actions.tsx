@@ -21,9 +21,9 @@ export function Actions() {
   /** The name of the selected type or thing, else the name of the widget. */
   const what = () => {
     const of = subject();
-    if (!actions().some(({ on }) => on === of)) return main()?.what?.(inside) ?? main()?.name;
     const now = picked();
-    return (of === "Type" ? now && nameOfPicked(now) : chosen(of)) ?? main()?.name;
+    const own = !actions().some(({ on }) => on === of) ? undefined : of === "Type" ? now && nameOfPicked(now) : chosen(of);
+    return own ?? main()?.what?.(inside) ?? main()?.name;
   };
   /** The key of an action, and what it works on when the line does not say it: the next address of Add or its type, the fixtures that get another type, and how many copies. */
   const sub = (row: ActionRow) => {
