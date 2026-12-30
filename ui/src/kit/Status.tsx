@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, type JSX } from "solid-js";
 import type { Signal } from "./common.ts";
 
 /**
@@ -23,7 +23,7 @@ export type StatusFill = "solid" | "outline" | "dashed";
 export interface StatusProps {
   kind: StatusKind;
   /** What it says: a state in a word, a value as it reads. */
-  label: string;
+  label: JSX.Element;
   /** What it is the status of, where its place does not say: "Manual", "Fade". */
   name?: string;
   colour?: Signal;

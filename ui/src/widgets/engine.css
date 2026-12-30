@@ -56,7 +56,7 @@
 .e-part[data-lamp="danger"][aria-pressed="true"] { box-shadow: 0 0 0 2px var(--room), 0 0 0 4px var(--paper); }
 .e-outputs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.1875rem; }
 .e-outputs i { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-1); font-style: normal; }
-.e-outputs i > span { min-width: 0; font-size: var(--text-sm); line-height: 1.15; overflow-wrap: anywhere; }
+.e-outputs i > span { min-width: 0; overflow: hidden; font-size: var(--text-sm); line-height: 1.15; white-space: nowrap; text-overflow: ellipsis; }
 .e-outputs i > strong { font-size: 1.125rem; }
 .e-outputs i:is([data-lamp="danger"], [data-lamp="warn"]) { font-weight: 800; }
 .e-outputs > small { color: var(--mute); font-size: var(--text-xs); }

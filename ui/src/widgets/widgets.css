@@ -34,6 +34,7 @@
 .w-rig .k-status-name { grid-column: 1 / -1; }
 .w-rig .k-lamp { width: 0.6875rem; height: 0.6875rem; }
 .w-rig .k-status[data-kind="lamp"] .k-status-label { display: -webkit-box; font-size: clamp(var(--text-xs), 9cqw, var(--text-md)); line-height: 1.15; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.w-rig-of { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* the words have the full width where the lamp takes too much of it */
 @container widget (width < 8rem) {
   .w-rig .k-status-name { grid-area: 1 / 2; }
