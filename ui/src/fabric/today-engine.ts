@@ -91,7 +91,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
       case "fx": return `FX ${number}`;
       case "frame": return "Engine frame";
       case "output": return outputNamed(number);
-      case "light": return now?.patch.find(({ fixture }) => fixture === number)?.name ?? `Fixture ${number}`;
+      case "light": return now?.patch.find(({ fixture }) => fixture === number)?.name ?? "A removed fixture";
       case "group": return now?.groups[number - 1]?.name ?? `Group ${number}`;
     }
   };

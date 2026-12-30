@@ -54,6 +54,14 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   };
   await expectOutput("before the first press");
 
+  // The list shows the number of the patch, and the search finds a fixture by it.
+  expect(await send(ENGINE, { SetNumbers: { fixtures: [MOVER], first: 501 } })).toBe("Accepted");
+  await expect(option("Mover")).toContainText("No. 501");
+  const search = list.getByRole("searchbox", { name: "Search the stage fixtures" });
+  await search.fill("501");
+  await expect(list.getByRole("option")).toHaveText(["MoverNo. 501"]);
+  await search.fill("");
+
   // A drag from the list puts a fixture where the pointer is. The others stay in the list "No place yet".
   await expect(nameIn("Mover")).toHaveCount(0);
   const middle = await middleOf(room.getByRole("img", { name: "3D", exact: true }));

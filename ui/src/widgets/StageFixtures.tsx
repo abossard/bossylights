@@ -19,7 +19,7 @@ export function StageFixtures() {
   const everyLight = createMemo(() => all("Fixture").flatMap(({ id }) => (stage.placeOf(id)?.sort === "Hazer" ? [] : [id])));
   const [text, setText] = createSignal("");
   let list: HTMLDivElement | undefined;
-  const found = createMemo(() => { const typed = text().trim().toLowerCase(); return all("Fixture").filter(({ id, name }) => name.toLowerCase().includes(typed) || String(id) === typed); });
+  const found = createMemo(() => { const typed = text().trim().toLowerCase(); return all("Fixture").filter(({ number, name }) => name.toLowerCase().includes(typed) || String(number) === typed); });
   const waiting = createMemo(() => found().filter(({ id }) => !stage.isPlaced(id)));
   /** The fixtures on each truss, on the floor and on each wall, from the left to the right. */
   const places = createMemo(() => {
@@ -46,7 +46,7 @@ export function StageFixtures() {
     return (
       <div class="w-placed" role="option" aria-label={props.of.name} aria-selected={chosen().has(id)} tabindex={-1} title={props.of.name} data-fixture={id} data-new={stage.isPlaced(id) ? undefined : ""}
         onPointerDown={(event) => hold(ref, event, { row: row(), grabbed: 0 })} onFocus={() => reach(ref)}>
-        <i style={{ background: colourOf(id) }} /><b>{props.of.name}</b><small>No. {id}</small>
+        <i style={{ background: colourOf(id) }} /><b>{props.of.name}</b><small>No. {props.of.number}</small>
       </div>
     );
   };
