@@ -303,9 +303,9 @@ body { overflow: hidden; background: var(--room); }
 .f-slider-number { left: min(100% * var(--left), 100% - 14rem); top: calc(100% * var(--top)); width: 13rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); overflow: visible; }
 .f-slider-number .k-input { background: var(--room); }
 .f-slider-number .k-reason { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
-.f-action { flex: 1 1 auto; min-width: 0; max-width: calc(7rem * var(--wide, 1)); height: var(--press); }
+.f-action { flex: 1 1 auto; min-width: min-content; max-width: calc(7rem * var(--wide, 1)); height: var(--press); }
 .f-action[data-last] { max-width: calc(10rem * var(--wide, 1)); margin-left: auto; }
-.f-action .k-btn { padding: 0 var(--pad); }
+.f-action .k-btn { padding: 0 var(--gap); line-height: 1.1; white-space: normal; }
 .f-action .k-label { font-size: var(--text-md); }
 .f-action .k-reason { font-size: var(--text-xs); font-stretch: normal; }
 /* a narrow line of actions has 2 lines, with each name whole and no key */

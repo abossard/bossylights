@@ -37,7 +37,7 @@
 .w-song[data-deck] .w-song-has { font-weight: 800; }
 
 /* the line of controls of the Timeline */
-.f-widget[data-widget="timeline"] .f-head > span { flex: 0 1 auto; max-width: 18ch; overflow: hidden; color: var(--paper); font-weight: 700; text-overflow: ellipsis; }
+.f-widget[data-widget="timeline"] .f-head > span { flex: 0 1 auto; max-width: 24ch; color: var(--paper); font-size: var(--text-xs); font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; white-space: normal; }
 .w-transport { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }
 .w-transport .k-btn { min-width: 0; min-height: 0; height: var(--tool); padding: 0 var(--pad); }
 .w-transport .k-label { font-size: var(--text-sm); white-space: nowrap; }
@@ -134,7 +134,7 @@
 .w-tone { position: absolute; inset: 0 auto 0 0; width: 0.75rem; background: var(--tone); }
 .w-phase-row header { min-height: 1.375rem; display: flex; align-items: baseline; gap: var(--sp-2); }
 .w-phase-row header b { flex: none; font: 800 var(--display-md) / 1 var(--font-display); letter-spacing: 0.01em; white-space: nowrap; }
-.w-phase-row header small { min-width: 0; overflow: hidden; color: var(--mute); font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.w-phase-row header small { min-width: 0; color: var(--mute); font-size: 0.75rem; font-weight: 600; overflow-wrap: anywhere; }
 .w-phase-row header .k-btn { min-height: 1.375rem; padding: 0 0.4375rem; }
 .w-phase-row header > span { margin-left: auto; }
 .w-phase-row[data-off] > :not(.w-tone) { opacity: 0.55; }

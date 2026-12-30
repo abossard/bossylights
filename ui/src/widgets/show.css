@@ -30,7 +30,7 @@
 :is(.s-label, .s-fader) { --letters: max(0.5625rem, min(clamp(0.625rem, min(16cqw, 26cqh), 1.75rem), max(min(var(--wide) / var(--on-1, 1), var(--high)), min(var(--wide) / var(--on-2, 1), var(--high) / 2), min(var(--wide) / var(--on-3, 1), var(--high) / 3), min(var(--wide) / var(--on-4, 1), var(--high) / 4)))); }
 .s-label small { overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .s-label small:empty { display: none; }
-@container cell (width < 4rem) { .s-label { padding-inline: 0.1875rem; } .s-label small { font-size: 0.625rem; letter-spacing: -0.04em; } }
+@container cell (width < 4rem) { .s-label { padding-inline: 1px; } .s-label small { font-size: 0.625rem; letter-spacing: -0.04em; } }
 /* a button that plays has its name in black on paper */
 .s-cell[data-on] { border-color: var(--paper); }
 .s-cell[data-on] > .s-label { padding-top: 0.1875rem; background: var(--paper); color: var(--ink); }
