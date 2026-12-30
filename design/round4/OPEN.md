@@ -11,18 +11,19 @@ The owner, 30 December 2026: "main, finish all work and make it one coherent pro
 **The order of the work** (the owner, 30 December 2026: "I need all the features. like in the mockup. So the order should be in what is the most efficient for the implementaiton"). A step comes before the steps that need it. All rows of `harness/out/compare/differences.md` are in 1 of these 2 lines.
 
 Line 1, 1 agent at a time, because the steps change the same files of the engine:
-1. **The present state goes to GitHub:** all tests and `scripts/pre-push` are green. Then nobody builds on a state with unknown faults.
-2. **Values for a group,** also with no fixtures: a group has an id that stays, the Programmer keeps values for it, and Record puts them into a cue. Steps 3 to 6 need this.
-3. **Cues from these values:** Edit cue, Values in the Cue stack, Update says its target, Record on a cell of the page, "20 to 80".
-4. **Palettes** for colour, position and beam with an id, used by cues. With them the choices of Beam and Intensity: shake, the rotation of the wheels, 2 strobes.
-5. **FX in the Programmer and in Stage,** in the same way as the values. Then Arrange for All, Add script, favourites.
-6. **The picture of the light:** gobo, prism, focus, zoom, iris and frost in Rig, in Preview and on the buttons. Highlight.
-7. **1 list of functions** for buttons, pads and keys: the press Go, Note, and groups and functions in the Library.
-8. **I/O:** Art-Net in the window, the pixels and universes of a network output, Find for an output.
+1. **Values for a group,** also with no fixtures: a group has an id that stays, the Programmer keeps values for it, and Record puts them into a cue. Steps 2 to 5 need this.
+2. **Cues from these values:** Edit cue, Values in the Cue stack, Update says its target, Record on a cell of the page, "20 to 80".
+3. **Palettes** for colour, position and beam with an id, used by cues. With them the choices of Beam and Intensity: shake, the rotation of the wheels, 2 strobes.
+4. **FX in the Programmer and in Stage,** in the same way as the values. Then Arrange for All, Add script, favourites.
+5. **The picture of the light:** gobo, prism, focus, zoom, iris and frost in Rig, in Preview and on the buttons. Highlight.
+6. **1 list of functions** for buttons, pads and keys: the press Go, Note, and groups and functions in the Library.
+7. **I/O:** Art-Net in the window, the pixels and universes of a network output, Find for an output.
 
 Line 2, 1 agent at the same time, because it changes only the window: all rows with "window only", in all layouts, 1 after the other. Then the starter guide and Tours.
 
-A step is finished when the operator can do it in `/desk.html`, its browser test goes to the DMX values, all tests are green, and it is on GitHub.
+A step is finished when the operator can do it in `/desk.html`, it compiles, and its own browser test to the DMX values is green.
+
+**Checks** (the owner, 30 December 2026: "the checks need to be very quick, and then we do a large check, once the work is generally finished"): a step runs only its own tests, in about 1 minute. The large check, with all tests, comes 1 time, when both lines are finished.
 
 The differences from the mockup: `harness/out/compare/differences.md`. Open points for the lead: `harness/out/lead/todo.md`.
 
