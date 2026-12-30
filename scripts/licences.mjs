@@ -77,11 +77,13 @@ const LEDFX_NOTICE = ["LedFx, https://github.com/LedFx/LedFx,", "Copyright (c) 2
 /**
  * The FX scripts with no part from LedFx. The fork maps each effect of LedFx to its scripts
  * (`docs/rgb-matrix-algorithm-review.md`, "Pinned registration mapping"), and it gives no effect to these.
+ * The scripts `shape*.js` are not from the fork: they are the shapes of this desk.
  */
 const NOT_FROM_LEDFX = new Set([
   "audioaurora.js", "audiobasslaser.js", "audiobeatcolors.js", "audioblurz.js", "audiobuildup.js", "audiocellular.js",
   "audiochaser.js", "audiodjlight.js", "audiofireworks.js", "audioflowfield.js", "audiogravimeter.js", "audiohueshift.js",
   "audioreaction.js", "audioreactor.js", "audioshockwave.js", "audioshot.js", "audiosplittower.js", "audiotunnel.js", "audiovortex.js",
+  "shapechase.js", "shapenoise.js", "shapeplasma.js", "shapepulse.js", "shaperainbow.js", "shapesparkle.js", "shapestrobe.js", "shapewave.js",
 ]);
 
 /** The FX scripts that need the LedFx notice and do not start with it: `files` is each name with its text. */
