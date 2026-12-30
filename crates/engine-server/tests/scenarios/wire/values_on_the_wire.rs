@@ -578,7 +578,12 @@ async fn shows(wire: &Wire, wanted: &[(usize, &[u8])]) {
         let run = |(at, run): &(usize, &[u8])| (*at, last[at - 1..at - 1 + run.len()].to_vec());
         wanted.iter().map(run).collect()
     };
-    let same = || now().iter().zip(wanted).all(|((_, is), (_, wanted))| is == wanted);
+    let same = || {
+        now()
+            .iter()
+            .zip(wanted)
+            .all(|((_, is), (_, wanted))| is == wanted)
+    };
     for _ in 0..40 {
         if same() {
             return;
@@ -607,16 +612,27 @@ async fn a_cue_with_values_for_a_group_follows_the_patch() {
     let change = |edits: Value| json!({"Change": {"edits": edits}});
     let stack = json!({"Put": {"new": 1, "is": {"Stack": {"name": "Rows"}}}});
     let cue = json!({"stack": {"New": 1}, "values": {"rows": rows}});
-    send(s, &change(json!([stack, {"Put": {"new": 2, "is": {"Cue": cue}}}]))).await;
+    send(
+        s,
+        &change(json!([stack, {"Put": {"new": 2, "is": {"Cue": cue}}}])),
+    )
+    .await;
     let made = answer(s).await;
-    let made = made["Made"]["made"].as_array().unwrap_or_else(|| panic!("{made}"));
+    let made = made["Made"]["made"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{made}"));
     let id = |kind: &str| made.iter().find(|of| of["kind"] == kind).unwrap()["id"].clone();
     let (stack, cue) = (id("Stack"), id("Cue"));
     done(s, json!({"Go": {"stack": stack}})).await;
 
     // pan 270 of 540, tilt 95 of 190, the dimmers, the red slot of the wheel and the wash
-    let mover: [(usize, &[u8]); 5] =
-        [(1, &[128, 0, 128, 0]), (6, &[255]), (8, &[18]), (14, &[255]), (16, &[255, 0, 0, 0])];
+    let mover: [(usize, &[u8]); 5] = [
+        (1, &[128, 0, 128, 0]),
+        (6, &[255]),
+        (8, &[18]),
+        (14, &[255]),
+        (16, &[255, 0, 0, 0]),
+    ];
     let with_strobe = |strobe: &'static [u8]| [&mover[..], &[(81, strobe)]].concat();
     shows(&wire, &with_strobe(&[255, 0, 0, 0, 0])).await;
 
@@ -637,7 +653,8 @@ async fn a_cue_with_values_for_a_group_follows_the_patch() {
     done(s, json!("Undo")).await;
     shows(&wire, &with_strobe(&[0, 0, 0, 255, 255])).await;
 
-    // another type: pan 270 of 630, tilt 95 of 270, the red slot, the open shutter and the dimmer
+    // another type: pan 270 of 630, tilt 95 of 270, the red slot and the dimmer. The cue has no value for
+    // the shutter, so it is at the start of its open range
     done(
         s,
         json!({"ChangeType": {
@@ -645,7 +662,7 @@ async fn a_cue_with_values_for_a_group_follows_the_patch() {
         }}),
     )
     .await;
-    shows(&wire, &[(1, &[109, 90, 11]), (6, &[47, 255])]).await;
+    shows(&wire, &[(1, &[109, 90, 11]), (6, &[32, 255])]).await;
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

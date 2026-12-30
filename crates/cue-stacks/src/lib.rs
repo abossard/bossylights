@@ -48,7 +48,7 @@ use engine_core::{
 };
 use rig::room::Venue;
 use rig::{Copied, Patch};
-use show::{Cell, Edit, Fields, Id, Kind, New, Next, Ref, Stack};
+use show::{Cell, Edit, Fields, Id, Kind, New, Next, Ref, Stack, Which};
 
 use compile::StackSource;
 pub use compile::{Gives, Plan};
@@ -226,7 +226,8 @@ impl Show {
             if cue.values.is_empty() {
                 continue;
             }
-            let same = was.filter(|was| (was.things.cue(id)).is_some_and(|was| was.values == cue.values));
+            let same =
+                was.filter(|was| (was.things.cue(id)).is_some_and(|was| was.values == cue.values));
             let light = match same.and_then(|was| was.lights.get(&id)) {
                 Some(light) => Arc::clone(light),
                 None => Arc::new(rig::lower(&cue.values, patch).cue(patch)?),
@@ -391,7 +392,8 @@ impl Show {
         self.stack(stack).colour.or_else(|| {
             let (id, cue) = self.things.cues(stack).next()?;
             // the references make no loop (A 61)
-            colour::lit_colour(self.light_of(id, cue), patch).or_else(|| self.colour(cue.refers?, patch))
+            colour::lit_colour(self.light_of(id, cue), patch)
+                .or_else(|| self.colour(cue.refers?, patch))
         })
     }
 
@@ -822,8 +824,17 @@ impl Show {
         let cues = self.things.cues(stack);
         let cues: Vec<_> = (cues.map(|(id, cue)| (id, cue, self.light_of(id, cue)))).collect();
         let waits = cues.iter().any(|(_, cue, _)| cue.next == Next::Go);
+        let rows = cues.iter().flat_map(|(_, cue, _)| &cue.values.fx);
+        let fx = rows.filter_map(|row| {
+            let Which::Stored(id) = row.fx else {
+                return None;
+            };
+            Some((id, &self.things.fx(id)?.fx))
+        });
+        let fx = fx.collect();
         Ok(StackSource {
             cues,
+            fx,
             timing: if waits {
                 StackTiming::Cue
             } else {

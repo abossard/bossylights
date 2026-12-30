@@ -101,7 +101,8 @@ export function Channels() {
     const resized = new ResizeObserver(fit);
     resized.observe(area!);
     onCleanup(() => resized.disconnect());
-    createEffect(on([controls, picked], () => queueMicrotask(fit)));
+    // The list of the controls is a store, so a new control changes its length and not the list itself.
+    createEffect(on([() => controls().length, groups, picked], () => queueMicrotask(fit)));
     // Another selection or tab starts at the top.
     createEffect(on([picked, targets], () => { area!.scrollTop = 0; }, { defer: true }));
   });
