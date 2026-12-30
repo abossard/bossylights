@@ -312,7 +312,7 @@ fn each_channel_gets_rules_from_its_declared_role() {
         // open shutter: rest where light comes out, dark at the first byte of Closed
         (&shehds, 1, "rest 252, dark 0, jump, blackout"),
         // the pinned moving head: pan at 2, its fine at 11, both one fader
-        (&shehds, 2, "rest 0, dark 0, fade, none"),
+        (&shehds, 2, "rest 128, dark 0, fade, none"),
         (&shehds, 11, "rest 0, dark 0, fade, none"),
         (&shehds, 5, "rest 0, dark 0, jump, none"),
         (&shehds, 10, "rest 0, dark 0, fade, none, runs 255 to 0"),

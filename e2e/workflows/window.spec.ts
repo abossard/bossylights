@@ -12,10 +12,10 @@ const MOVER = 1;
 
 // By hand from the show file: the Mover is at 1/1 with 23 channels. Its dimmers are the channels 6 and 14, so 1/6 and 1/14. Its Color macro is the channel 21, so 1/21:
 // it rests in the middle of its range "No function", 0 to 10, and this is 5. It is no intensity, so the Grand Master and Blackout do not change it. Each other channel of universe 1 rests at 0.
-const REST: Lit = { "1/21": 5 };
-const FULL: Lit = { "1/6": 255, "1/14": 255, "1/21": 5 };
+const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+const FULL: Lit = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 /** The Grand Master at 50%: its level is round(50 × 255 / 100) = 128, and 255 × 128 / 255 = 128. */
-const HALF: Lit = { "1/6": 128, "1/14": 128, "1/21": 5 };
+const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 /** The widgets of the dock that comes with the desk in this slice. The operator cannot remove the first 3. */
 const DOCK = ["Blackout", "Grand Master", "Release", "State of the rig"];
@@ -573,7 +573,7 @@ const FROM_EMPTY: Array<{ name: string; grid: string; empty: Kept; left: Area; m
 ];
 
 /** The output after a drag of the Mover from 1/1 to 1/101: each of its channels is 100 higher. The channels from 1/88 on are free. */
-const MOVED: Lit = { "1/106": 255, "1/114": 255, "1/121": 5 };
+const MOVED: Lit = { "1/31": 128, "1/33": 96, "1/101": 128, "1/103": 128, "1/106": 255, "1/114": 255, "1/121": 5 };
 
 // Own layouts. More that the window must have:
 // - region "Layouts" in the dock has 1 button for each layout with its name alone, and the one that shows has `aria-pressed`: first the layouts of the desk, then the own ones in the order of their screens.

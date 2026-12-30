@@ -38,8 +38,8 @@
 //! - `travel`: a mixed pan or tilt is positional only over one proved interval. For
 //!   other controls the first running range gives the bounds, else the whole byte.
 //! - `rest`: dark for a dimmer, a laser and each channel that is the brightness of its light,
-//!   the bypass for a colour wheel over a colour mix, else [`Channel::at_rest`]. Ties: latest
-//!   wins.
+//!   the bypass for a colour wheel over a colour mix, the middle for a pan or a tilt that goes to
+//!   a position and has no default, else [`Channel::at_rest`]. Ties: latest wins.
 //! - Fines claim coarses in three passes: `ActsOn`, matching preset, then adjacency.
 //!   Each pass uses channel order. Both bytes must share heads, colour and fog status.
 //!   A coarse can be claimed once. A wheel selector alone cannot pair with an index alone.
@@ -428,6 +428,13 @@ pub(crate) fn lower_on(mode: &Mode, taken: &Taken) -> Lowered {
     }
 }
 
+/// The middle of a pan or a tilt that goes to a position. A head with no position looks there.
+fn middle(channel: &Channel) -> Option<u8> {
+    let axis = matches!(channel.role(), Function::Pan | Function::Tilt);
+    let travel = axis.then(|| axis::classify(channel).travel())??;
+    Some((travel.low / 2) + (travel.high / 2) + 1)
+}
+
 /// The rest byte of each channel of a head that is not the brightness of its light. `beside`
 /// are the channels that mix the colour of the head ([`Wheels::of`]).
 fn rests(group: &[(usize, &Channel)], beside: &[(usize, &Channel)]) -> Vec<u8> {
@@ -435,7 +442,9 @@ fn rests(group: &[(usize, &Channel)], beside: &[(usize, &Channel)]) -> Vec<u8> {
     group
         .iter()
         .map(|&(_, c)| match c.byte {
-            Byte::Coarse => wheels.rest(c).unwrap_or_else(|| c.at_rest()),
+            Byte::Coarse => (wheels.rest(c))
+                .or_else(|| c.default.is_none().then(|| middle(c)).flatten())
+                .unwrap_or_else(|| c.at_rest()),
             Byte::Fine => c.default.unwrap_or(0),
         })
         .collect()

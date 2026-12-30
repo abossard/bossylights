@@ -93,8 +93,8 @@ fn each_property_goes_to_its_channels() {
             &[(1, 0x12), (2, 0x34), (3, 0x56), (4, 0x78), (9, 0)],
         ),
         (&martin, aimed, &[(9, 0), (10, 0x12), (11, 0x34)]),
-        // nothing held: each at its default
-        (&elation, Light::DARK, &[(1, 0), (2, 0), (9, 0)]),
+        // nothing held: the pan in its middle, and each other channel at its default
+        (&elation, Light::DARK, &[(1, 128), (2, 0), (9, 0)]),
         // a static colour is the lower midpoint of its range: red is 5 to 9
         (&shehds(), shows(Some(RED), None), &[(6, 7), (7, 0), (8, 0)]),
         // open is white

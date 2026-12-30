@@ -42,8 +42,8 @@ const FULL = 65535;
 const VIOLET = "Violet";
 
 // By hand from the show file: the Color macro of the Mover rests at 5 at 1/21. The UV wash is at 1/27, and its first channel is its dimmer, so at full it gives 255 there. All other channels of universe 1 rest at 0.
-const REST: Lit = { "1/21": 5 };
-const LIT: Lit = { "1/21": 5, "1/27": 255 };
+const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
+const LIT: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96, "1/27": 255 };
 
 /** Why New, Open, Save as and a copy do nothing in a browser that is not the app. */
 const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";

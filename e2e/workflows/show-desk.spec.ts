@@ -7,8 +7,8 @@ import { afterEngine } from "../settled";
 const OUTPUT = 12;
 /** The Mover and the UV wash of the garage rig. */
 const [MOVER, UV] = [1, 3];
-// By hand from the show file: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. The dimmer of the UV wash is at 1/27.
-const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5 };
+// By hand from the show file: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. A head with no position looks at its middle: the pan and the tilt of the Mover are at 1/1 and 1/3. Those of the Ball are at 1/31 and 1/33, and its tilt runs from 0 to 191. The dimmer of the UV wash is at 1/27.
+const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
 /** 50% is the level round(50 × 255 / 100) = 128. */
@@ -417,7 +417,8 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   for (let step = 0; step < 4; step += 1) {
     await clock.advance(250);
     const { "1/1": pan, "1/2": _panFine, "1/3": _tilt, "1/4": _tiltFine, ...others } = await lit();
-    expect(others, "the channels that do not turn the Mover").toEqual(REST);
+    const { "1/1": _panOfRest, "1/3": _tiltOfRest, ...restOfOthers } = REST;
+    expect(others, "the channels that do not turn the Mover").toEqual(restOfOthers);
     pans.add(pan);
   }
   expect(pans.size, "the places of the pan").toBeGreaterThan(1);

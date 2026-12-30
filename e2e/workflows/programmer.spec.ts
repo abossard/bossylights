@@ -499,7 +499,7 @@ test("the widget Selection: numbers, Previous, Next, Odd and Invert select fixtu
 });
 
 /** The bytes of the garage rig at rest, and those of the Mover at full: its intensity and its shutter. */
-const REST = { "1/21": 5 };
+const REST = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 const MOVER_FULL = { "1/6": 255, "1/14": 255 };
 /** Drags on the colour wheel to its rim at the top and past it: full red. */
 const dragToRed = async (page: Page, wheel: Locator) => { const { x, y, width } = (await wheel.boundingBox())!; const middle = Math.round(x + width / 2); await drag(page, { x: middle, y: Math.round(y + 8) }, { x: middle, y: Math.round(y - 8) }); };

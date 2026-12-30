@@ -64,7 +64,7 @@ export const RIGS = {
     file: GARAGE,
     universes: [1],
     // The colour macro of the Mover.
-    rest: { "1/21": 5 },
+    rest: { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 },
     dark: { "1/21": 5 },
     over: [],
     groups: [],
@@ -91,7 +91,7 @@ export const RIGS = {
       mix: (red, green, blue) => pixels(1, 38, 10, 4, [red, green, blue]),
       // 40° pan and 330° tilt, and then 520° pan and 20° tilt. The fixed positions of its tilt are the bytes 0 to 191.
       aim: { drums: { "1/31": 18, "1/32": 246, "1/33": 175, "1/34": 255 }, moved: { "1/31": 246, "1/32": 132, "1/33": 10, "1/34": 171 } },
-      second: { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel", rest: {}, aim: { "1/100": 28, "1/101": 114, "1/102": 26, "1/103": 170 }, mix: (red, green, blue) => pixels(1, 107, 10, 4, [red, green, blue]) },
+      second: { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel", rest: { "1/100": 128, "1/102": 96 }, aim: { "1/100": 28, "1/101": 114, "1/102": 26, "1/103": 170 }, mix: (red, green, blue) => pixels(1, 107, 10, 4, [red, green, blue]) },
     },
     bare: { name: "Strobe", mix: (red, green, blue) => pixels(1, 81, 1, 3, [red, green, blue]) },
     unsent: { name: "LED Matrix line 1" },
