@@ -14,36 +14,25 @@ The owner: "I would expect the PLAN to match the GOAL". So each goal of `GOAL.md
 
 | Goal | Card | Built by |
 |---|---|---|
-| Start anywhere, in no fixed order, also in an empty show | t53 | t35, t48, t36 |
+| Start anywhere, in no fixed order, also in an empty show | t53 | t71 |
 | Every widget can be moved, resized, added and removed, and no text is cut | t54 | not checked |
 | Library left, work in the middle, details right, and the sides collapse | t55 | not checked |
-| The screen shows the real thing: gobo, beam, colour, movement, cable | t56 | t46, t39 |
-| Select by name or by picture, and a fader is only for an amount | t57 | t37 |
-| 1 selection, and 1 way to pick up and put down, with mouse and keys | t58 | t40 |
-| Everything for a task is in view, with no sudden change and no question | t59 | t36, t38 |
-| Each layout has its own job: Patch shows the outputs, I/O sets them | t60 | t41, t32 |
-| The Programmer: select, set values, record cues, build cue stacks | t61 | t35, t36, t37, t38 |
+| The screen shows the real thing: gobo, beam, colour, movement, cable | t56 | t71, light |
+| Select by name or by picture, and a fader is only for an amount | t57 | t71, choices |
+| 1 selection, and 1 way to pick up and put down, with mouse and keys | t58 | t71, functions |
+| Everything for a task is in view, with no sudden change and no question | t59 | t71 |
+| Each layout has its own job: Patch shows the outputs, I/O sets them | t60 | t71, devices |
+| The Programmer: select, set values, record cues, build cue stacks | t61 | t71 |
 | Safe editing: Undo and Redo for everything, Accept only for what breaks | t62 | not checked |
-| See the light before it goes to the stage: cue, button and FX | t63 | t39 |
+| See the light before it goes to the stage: cue, button and FX | t63 | t71, light |
 | Files and folders open with the selector of macOS | t64 | not checked |
 | The words are those of light operators | t65 | not checked |
-| Tours help with a new, empty show, and he can skip them | t66 | t49, t43 |
-| MIDI controllers show under Found, and nothing uses one before Add | t67 | t40 |
+| Tours help with a new, empty show, and he can skip them | t66 | tours |
+| MIDI controllers show under Found, and nothing uses one before Add | t67 | t71, functions |
 | The Engine page shows live how the desk works and where load comes from | t68 | not checked |
 | No fixed limits: the desk refuses nothing because there is too much | t69 | t34 |
 
-**The order of the work** (the owner, 30 December 2026: "I need all the features. like in the mockup. So the order should be in what is the most efficient for the implementaiton"). A step comes before the steps that need it. All rows of `harness/out/compare/differences.md` are in 1 of these 2 lines.
-
-Line 1, 1 agent at a time, because the steps change the same files of the engine:
-1. **Values for a group,** also with no fixtures: a group has an id that stays, the Programmer keeps values for it, and Record puts them into a cue. Steps 2 to 5 need this.
-2. **Cues from these values:** Edit cue, Values in the Cue stack, Update says its target, Record on a cell of the page, "20 to 80".
-3. **Palettes** for colour, position and beam with an id, used by cues. With them the choices of Beam and Intensity: shake, the rotation of the wheels, 2 strobes.
-4. **FX in the Programmer and in Stage,** in the same way as the values. Then Arrange for All, Add script, favourites.
-5. **The picture of the light:** gobo, prism, focus, zoom, iris and frost in Rig, in Preview and on the buttons. Highlight.
-6. **1 list of functions** for buttons, pads and keys: the press Go, Note, and groups and functions in the Library.
-7. **I/O:** Art-Net in the window, the pixels and universes of a network output, Find for an output.
-
-Line 2, 1 agent at the same time, because it changes only the window: all rows with "window only", in all layouts, 1 after the other. Then the starter guide and Tours.
+**The engine is 1 card, t71** (the owner, 30 December 2026: "I see all engine changes required for the new UX as one or two items max. not like 10"). All other cards are a goal, or something that the operator cannot do yet.
 
 A step is finished when the operator can do it in `/desk.html`. The owner: "if the code runs and looks fine and a smoked test confirms it or a visual check, than it's good to go".
 
