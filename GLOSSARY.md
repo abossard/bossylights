@@ -16,10 +16,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add | The button on the line of actions that adds new fixtures of the type that you selected in the fixture library, key Enter in the field Quantity. They go to the free channel that you pressed last on the DMX map, or else to the first free place. The button shows this address. | Add fixture |
 | Add a cue | The button of the tool line of the Timeline, key A. Press it, press cue stacks in Execute, and press it again: each selected cue stack gets a cue at the bar nearest to the Playhead, up to the end of the phase there. In no phase the cue lasts 4 bars. The presses in Execute start nothing. | none |
+| Add as cue | The action of the layout Song in the new window, key A. It adds a cue for the selected cue stack at the bar nearest to the Playhead, up to the end of the phase there. | none |
 | Add booth | The button of Edit room that puts a booth in the middle of the room: 1.80 m wide, 1.10 m high and 0.70 m deep. A press on its button, for example Booth 1, or on the booth in the picture selects it. The fields then show, and a drag moves it. Remove booth takes it away. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Add FX | The list of the groups in the FX of a cue. Pick a group to add an FX of the group to the cue. A new FX is a movement FX with the Shape Circle, 60° wide and 40° high, at the Speed 100% and the Size 100%. | none |
+| Add songs | The button of the Song list in the new window. It opens the file selector of macOS for MP3 files or for a folder. A drop from the Finder on the window does the same. | none |
 | Add to cue | The list in the Update list with the active cues. The cue that you select takes the values that no cue controls. | none |
+| Add to Drop | The action of the layout Song in the new window while a row of the widget Phases is selected, here the row Drop. It puts the selected cue stack on each phase with this name, in this song or in all songs. | none |
 | Add to the stage | The button on the line of actions of the layout Stage, key Enter. It keeps the selected fixtures at the place that the desk proposes for them. | none |
 | Add wall | The button of Edit room that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it as a booth. | none |
 | Add widget | The button of Edit layout that opens the list of all widgets, each with a small picture. A press on a widget adds it to the layout or to the dock, and a drag also gives it its place. A layout can have a widget 2 times. | none |
@@ -27,6 +30,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | All | The card in the widget Selection for all fixtures of the show, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
 | All grids | The button of the Timeline, key G, that shows the row Grids: for each source with a beat grid for the open song, its bars and a button with its name. A press on the name selects the grid for the song: the phases and their cues follow at once. The desk changes no grid. | none |
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
+| All songs | The choice of the widget Phases for the cue stacks that play in the phases of each song. Beside it is This song. | none |
 | Allowed | In the result of a check, the number that the rule allows, for example 2 s. Less and More change it, and "Allow 3.1 s" makes the number of this check right. Each check with this limit uses it, and it stays on this Mac. | none |
 | Along | The list of an FX with a Script for the 4 parts that On the beat changes: Rows or Columns. It shows while On the beat is not Off. | none |
 | Also close the gaps between universes | The button in Fixture details that moves the selected fixtures of more than 1 universe together, with no free channel between them. | none |
@@ -106,6 +110,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
+| Cues of the song | The widget with the cues of the open song and with what you recorded, as a table: the bar, the name and the length. Its list Take has the recordings of the song. | none |
 | Data old | In the view Engine, the time between the newest data in the view and now, for example "Data 0.1 s old". | none |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
 | Deck | A deck of VirtualDJ. Its line in Decks shows Plays, Stopped or No song, then the title, the artist, the BPM with the pitch, the time that passed and the length of the song, Remains, and Beat, the count of the beats from the first beat of the song. While the deck has a song file, the line also says what the desk found for this file: "Open song" (the audio of the open song), "In the Song list", "Not in the Song list", "The desk cannot read the song file" or "Reading the song file". The desk finds a song by the audio of the file, not by its name or its tags. The line of a song of the Song list also has the list Song link. While PERFORM is on and the show of the song of the deck gives light, the line also says Show with the level that the Crossfader gives this show. When 2 decks have one song, only the line of the deck that the Playhead follows says it. | none |
@@ -333,6 +338,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Place all | The button in the widget Stage fixtures that adds each fixture with no place to the stage. | none |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. While PERFORM is off, the window where you press Play also plays the sound of the song at the Playhead, until the Playhead holds. | Play |
 | Play again | The button in the line under the bar after the engine ended by a fault, or after macOS ended the app. It has the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
+| Play before | The action of the layout Song in the new window, key P. The song plays from 1 bar before the selected phase or cue. | none |
 | Play from 1 bar before | The button of the tool line of the Timeline, key P. It moves the Playhead to 1 bar before the selected phase and presses Play. | none |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type or press in the Timeline. While PERFORM is on, the song time of the deck that has the open song moves it. Only a time moves it: the time of the desk, the time of Jump, or the song time of the deck. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
@@ -381,6 +387,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rename palette | The field in the Used by list of a palette: type the new name, then press Enter. Each cue keeps the palette, and the output stays the same. | none |
 | Replace | The name of a store button in the programmer while the name that you typed is in use, for example "Replace Red, in 6 cues". A press stores the new values under the same name. | none |
 | Report period | The time in ms between two reports of the decks that the desk asks VirtualDJ for. You type it in Decks, from 1 to 1000. Its first value is 10 ms. A shorter time gives a position that is more exact, and more work. The Show file keeps it. | none |
+| Reset | The button of a row in the widget Phases. This song then uses the cue stacks of all songs in this phase again. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. In the new window the button is in the list Layouts. | none |
 | Reset the dock | The button in the list Layouts that gives the dock the widgets and the places again that come with the desk. | none |
 | Result | In Doctor, what a check found: Right, Not right, Good enough for an answer that you accepted, or Not known when a light or an output has no fact. The desk stores the facts and calculates the result again each time. | none |
@@ -427,6 +434,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Speed cell | The control in a cell of Execute that sets the Speed of one cue stack, for example "Speed of Cue stack 1". It has the name of the cue stack and the buttons Half, Normal and Double, and the lit button is the Speed. A cue stack has one Speed cell. | none |
 | Split | What stays together when a pixel panel goes on in the next universe: Full rows, Full pixels or Fill each universe. The channels that are left at the end of a universe are free. | none |
 | Split across universes | What stays together when a pixel panel goes on in the next universe. The same as Split. | none |
+| Split phase | The action of the layout Song in the new window, key S. It makes 2 phases of 1 at the Playhead. The new one is selected, and you select its name. | none |
 | Spread | The setting of a movement FX: how far its heads are apart on the Shape, in percent of one time through it. At 0% all heads move as one. The heads follow each other in the order of the cells of the group, row by row, and an empty cell is no head. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Square | In Doctor, the picture that you make as bright as the LED strips with the slider beside it. | none |

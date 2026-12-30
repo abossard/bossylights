@@ -108,7 +108,7 @@ export function Timeline() {
   const ids = createMemo(() => pieces().filter(shows).map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const pieceOf = (id: string) => pieces().find((piece) => piece.id === id);
 
-  const [wave] = createResource(() => { const now = song.open(); return now && !now.isRecording && !song.reads() ? now.hash : undefined; }, song.waveform);
+  const [wave] = createResource(song.waveOf, song.waveform);
 
   /** A press moves the Playhead, and a drag takes it along. */
   const scrub = (event: PointerEvent) => {
@@ -206,7 +206,7 @@ export function Timeline() {
               )}
             </For>
           </div>
-          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={wave.state === "ready" ? wave() : undefined} bars={song.bars()} scale={scale()} /></div>
+          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} bars={song.bars()} scale={scale()} /></div>
           <div class="w-tl-cues" style={{ "--lines": lines().count }} onPointerDown={scrub}>
             <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button of the page and press Add as cue" : "Select a song in the Song list"}</p></Show>
             <For each={ids()}>

@@ -85,6 +85,15 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(phase("Drop 1")).toBeVisible();
   await expect(phase("Drop 2")).toBeVisible();
 
+  // The waveform is higher in a Drop than in the Intro: how many pixels of 1 of its lines have its colour. A line comes each 3 pixels.
+  const high = (at: number) => timeline.getByRole("img", { name: "Waveform", exact: true }).evaluate((canvas, at) => {
+    const { width, height } = canvas as HTMLCanvasElement;
+    const { data } = (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(Math.round(at * width), 0, 3, height);
+    return Array.from({ length: height }, (_, row) => Math.max(...[0, 1, 2].map((column) => data[4 * (3 * row + column)]!))).filter((red) => red > 90).length;
+  }, at);
+  await expect.poll(() => high(0.05), { message: "the waveform in the Intro" }).toBeGreaterThan(0);
+  expect(await high(0.25), "the waveform in Drop 1").toBeGreaterThan(await high(0.05));
+
   // A right press selects a cue stack on the page, and Add to Drop puts it on each Drop of this song.
   await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
   await phases.getByRole("option", { name: "Drop", exact: true }).click({ position: { x: 60, y: 14 } });

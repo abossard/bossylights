@@ -2,7 +2,7 @@
 import { createMemo } from "solid-js";
 import type { Engine } from "../engine";
 import type { Command, Reply, Waveform } from "../engine-api";
-import { correctedSong, openSongOf, type Song } from "../picture";
+import { correctedSong, openSongData, openSongOf, type Song } from "../picture";
 import { commandError } from "../refusals";
 import type { SongCueEdit } from "../song-cues";
 import { shownLength, type BeatGrid } from "../song-time";
@@ -94,6 +94,8 @@ export function createSongs(engine: Engine) {
   const grid = memo<BeatGrid | undefined>(() => openSongOf(picture())?.grid ?? undefined);
   const phases = createMemo(() => open()?.phases ?? []);
   const reads = memo(() => openSongOf(picture())?.data === "Reading");
+  /** The open song with its data, as a text: the waveform comes with the data, so it is another one when this is. Nothing while the engine is gone. */
+  const waveOf = memo(() => { const song = openSongData(picture()); return engine.ready() && song && song.path !== null && song.data !== "Reading" ? { hash: song.hash, data: song.data } : undefined; });
 
   const playhead = createMemo(() => picture()?.open_song.playhead ?? 0);
   const runs = createMemo(() => picture()?.open_song.runs === true);
@@ -169,7 +171,8 @@ export function createSongs(engine: Engine) {
     /** The address of the sound of the open song, and whether this window plays it. */
     sound: createMemo(() => { const song = open(); return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
     sounds: transport.sounds,
-    waveform: (hash: string): Promise<Waveform | undefined> => engine.waveform(hash).catch(() => undefined),
+    waveOf,
+    waveform: ({ hash }: { hash: string }): Promise<Waveform | undefined> => engine.waveform(hash).catch(() => undefined),
 
     /** Adds songs from paths of files and folders. */
     add: async (paths: readonly string[]) => {
