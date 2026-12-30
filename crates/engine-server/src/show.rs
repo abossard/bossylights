@@ -493,6 +493,8 @@ pub(crate) enum Destination {
     SaveAs(PathBuf),
     New(PathBuf),
     Open(PathBuf),
+    /// Open [`EXAMPLE`] in a new file.
+    Example(PathBuf),
     /// Open the copy of the time `copy` in the new file `path`.
     Recover {
         copy: u64,
@@ -508,6 +510,7 @@ impl Destination {
             Self::SaveAs(path)
             | Self::New(path)
             | Self::Open(path)
+            | Self::Example(path)
             | Self::Recover { path, .. } => Some(path),
         }
     }
@@ -522,7 +525,10 @@ impl Destination {
                 let _ = File::open(path).and_then(text_of);
             }
             Self::Open(_) => {}
-            Self::SaveAs(path) | Self::New(path) | Self::Recover { path, .. } => {
+            Self::SaveAs(path)
+            | Self::New(path)
+            | Self::Example(path)
+            | Self::Recover { path, .. } => {
                 let _ = File::open(folder_of(path));
             }
         }
@@ -537,7 +543,12 @@ enum Start {
     File,
     /// This text of a copy, in a new file.
     Copy(String),
+    /// [`EXAMPLE`], in a new file.
+    Example,
 }
+
+/// The show "Garage" of the menu File, inside the engine, so that each build has it.
+const EXAMPLE: &str = include_str!("../../../e2e/garage.bossylights");
 
 fn valid_path(text: &str) -> bool {
     let path = Path::new(text);
@@ -776,6 +787,7 @@ pub(crate) fn keep_at(
                         }
                         Destination::New(_)
                         | Destination::Open(_)
+                        | Destination::Example(_)
                         | Destination::Recover { .. } => Some(api.record_live.leave().await),
                     };
                     let mut tries = PREPARES;
@@ -999,6 +1011,7 @@ impl Disk {
             Destination::SaveAs(path) => (path, None),
             Destination::New(path) => (path, Some(Start::Empty)),
             Destination::Open(path) => (path, Some(Start::File)),
+            Destination::Example(path) => (path, Some(Start::Example)),
             Destination::Recover { copy, path } => {
                 (path, Some(Start::Copy(self.copy(copy).await?)))
             }
@@ -1193,6 +1206,12 @@ impl Switch {
             Start::Copy(text) => {
                 let shown = read_text(&text, fixtures, &empty).map_err(Trouble::Open)?;
                 (shown, Some(text))
+            }
+            Start::Example => {
+                let mut shown = read_text(EXAMPLE, fixtures, &empty).map_err(Trouble::Open)?;
+                // A new file has no old desk that reads it: the first save keeps no copy of it.
+                shown.old_format = false;
+                (shown, Some(EXAMPLE.to_owned()))
             }
         };
         let show = with_serials(&shown.show);

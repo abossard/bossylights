@@ -313,6 +313,7 @@ export function createShowFile(engine: Engine) {
     open: (path: string) => ask({ OpenShow: { path } }),
     create: (path: string) => ask({ NewShow: { path } }),
     saveAs: (path: string) => ask({ SaveShowAs: { path } }),
+    openExample: (path: string) => ask({ OpenExample: { path } }),
     openCopy: (copy: number, path: string) => ask({ RecoverCopy: { copy, path } }),
     retry: () => ask("RetrySave"),
     /** Stops the engine: all outputs go dark. */

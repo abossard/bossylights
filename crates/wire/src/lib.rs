@@ -9,7 +9,7 @@
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `"Alive"` | `"Alive"` at once, before the answers that still wait |
-//! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
+//! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}`, `{"OpenExample":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"`, `{"RenameShow":{"name":"..."}}` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
@@ -265,6 +265,12 @@ pub enum Request {
     },
     /// Replace the current show with an existing file and autosave there.
     OpenShow {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Write the example show Garage to a fresh file and autosave there.
+    OpenExample {
         path: String,
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,

@@ -18,7 +18,7 @@ export type DoctorAct = Extract<Request, { Doctor: unknown }>["Doctor"];
 /** The times and the numbers that each running part of the engine reports. */
 export type EngineLoad = Extract<Reply, { Load: unknown }>["Load"];
 export type LogSetting = Extract<Request, { SessionLog: unknown }>["SessionLog"];
-export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown } | { RenameShow: unknown }>;
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { OpenExample: unknown } | { RecoverCopy: unknown } | { RenameShow: unknown }>;
 
 /** What a window watches, and the message for 1 of its topics (`Watch`). `Choices` is a local type until the engine has it (harness/out/b4/values/slice2/CONTRACT.md). */
 export type Topics = (Extract<Request, { Watch: unknown }>["Watch"]["topics"][number] | { id: number; choices: { kind: "Fixture" | "Group"; id: number }[] })[];
@@ -428,6 +428,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       if (request === "RetrySave") return answeredOfFile(request);
       if ("OpenShow" in request) return answeredOfFile({ OpenShow: { ...request.OpenShow, show_id } });
       if ("NewShow" in request) return answeredOfFile({ NewShow: { ...request.NewShow, show_id } });
+      if ("OpenExample" in request) return answeredOfFile({ OpenExample: { ...request.OpenExample, show_id } });
       if ("RecoverCopy" in request) return answeredOfFile({ RecoverCopy: { ...request.RecoverCopy, show_id } });
       if ("RenameShow" in request) return answeredOfFile({ RenameShow: { ...request.RenameShow, show_id } });
       return answeredOfFile({ SaveShowAs: { ...request.SaveShowAs, show_id } });

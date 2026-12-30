@@ -2462,6 +2462,10 @@ async fn take(
             Job::Save(show::file_path(path).map(show::Destination::Open)),
             show_id,
         ),
+        Request::OpenExample { path, show_id } => enqueue(
+            Job::Save(show::file_path(path).map(show::Destination::Example)),
+            show_id,
+        ),
         Request::RecoverCopy {
             copy,
             path,

@@ -99,6 +99,7 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
     rows: () => {
       const first: Row[] = [
         selects("New…", false, NEW_FILE, make(file.create)),
+        selects("Open the Garage example…", false, NEW_FILE, make(file.openExample)),
         { ...selects("Open…", true, "Open a show file", open), key: OPEN_KEY },
         selects("Save as…", false, NEW_FILE, make(file.saveAs)),
       ];
