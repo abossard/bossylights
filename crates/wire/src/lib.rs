@@ -110,8 +110,8 @@ pub use load::{
 };
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
-    Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select, Taken,
-    UpdateLine, taken,
+    Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select,
+    StepShown, Taken, UpdateLine, taken,
 };
 pub use room::RoomPicture;
 pub use session_log::{LogChoice, LogSetting, SessionLog};

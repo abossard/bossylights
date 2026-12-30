@@ -317,7 +317,7 @@ fn the_patch_gives_each_light_its_fields() {
             options: FixtureOptions::default(),
         }])
         .unwrap();
-    let mac_fields = "102 103 104 105 109 116+117 118+119";
+    let mac_fields = "101 102 103 104 105 109 116+117 118+119";
     // (patch, the fields of lights 0, 1, 2 in words; - for a light no fixture has,
     //  the dimmer channels: the MAC's "Dimmer blades", the bar's "Dimmer")
     let cases: [(Patch, [&str; 3], &str); 6] = [
@@ -337,8 +337,8 @@ fn the_patch_gives_each_light_its_fields() {
             ["-", mac_fields, "-"],
             "102",
         ),
-        // the bar's own light is its shared dimmer, then a light per head
-        (by(vec![bar]), ["14", "1 2 3", "4 5 6"], "14"),
+        // the bar's own light is its strobe and its shared dimmer, then a light per head
+        (by(vec![bar]), ["13 14", "1 2 3", "4 5 6"], "14"),
         (opened, ["-", "37 38 39", "-"], ""),
     ];
     for (patch, want, dimmers) in cases {

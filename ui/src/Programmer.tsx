@@ -56,7 +56,7 @@ const saysOf = ({ lowest, highest, off, step }: Shown): string => {
 const countOf = ({ fixtures, of }: Shown): string | undefined => (fixtures < of ? `${fixtures} of ${of} fixtures` : undefined);
 
 /** The step of a control that all selected lights show. */
-const chosenStep = (control: Shown): string | undefined => (control.picked === null ? undefined : control.steps[control.picked]);
+const chosenStep = (control: Shown): string | undefined => control.steps.find((each) => each.step === control.picked)?.name;
 
 /** What the Programmer says about an attribute that no selected fixture has. */
 const MISSING: Partial<Record<Attribute, string>> = { Intensity: "This fixture has no intensity", Colour: "This fixture has no red, green and blue", Position: "This fixture has no pan and tilt", Beam: "This fixture has no zoom, no strobe, no speed and no gobo", FX: "This fixture has no FX" };
@@ -345,8 +345,8 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     const held = () => last()?.held ?? control()?.held === true;
     /** Tells the engine which step the hand pressed, the first one is Off. The engine sets it, or lets it go at a second press: the mark shows the same at once. */
     const press = (name: string) => {
-      const step = control()?.steps.indexOf(name);
-      if (step === undefined || step < 0) return;
+      const step = control()?.steps.find((each) => each.name === name)?.step;
+      if (step === undefined) return;
       const settle = target.expect({ step: name, held: !(held() && chosen() === name) });
       sent(undefined);
       void program(props.engine, { Press: { control: number, step, fade: fade() } }).then((why) => {
@@ -385,7 +385,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         const target = inputTarget<number | undefined>({ engine: props.engine, session });
         const sent = () => target.read(undefined);
         /** They change only with their names, so a press keeps its button and the focus on it. */
-        const steps = createMemo(() => shownControls().find((control) => control.number === number)?.steps ?? [], [], { equals: (was, now) => was.join("\n") === now.join("\n") });
+        const steps = createMemo(() => shownControls().find((control) => control.number === number)?.steps.map((each) => each.name) ?? [], [], { equals: (was, now) => was.join("\n") === now.join("\n") });
         const options = createMemo(() => named(steps()));
         const picks = stepsOf(number);
         return (

@@ -21,7 +21,7 @@ use measure::Times;
 use std::time::Instant;
 use std::{io, thread};
 
-/// Every channel at rest, on the heap. A debug build passes the 1160 KiB through the stack, which is
+/// Every channel at rest, on the heap. A debug build passes the 1608 KiB through the stack, which is
 /// more than the thread that starts the engine has left, so a thread with its own stack makes them.
 pub(crate) fn channels() -> io::Result<Box<Channels>> {
     let made = thread::Builder::new()

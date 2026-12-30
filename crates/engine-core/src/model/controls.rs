@@ -7,10 +7,12 @@
 //! | `Off` | the range that means off |
 //! | an amount | 0 is the low end of the band, and full its high end |
 //! | a step | the step with this number, from 1 |
+//! | an amount in a step | the amount in the values of this step, for example a pulse at 50% |
 
 use crate::{Property, Real, Value};
 use core::fmt;
 use core::num::NonZeroU8;
+use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -73,6 +75,12 @@ pub enum Setting {
     Amount(u16),
     /// A step of the control, from 1.
     Step(#[cfg_attr(feature = "ts", ts(type = "number"))] NonZeroU8),
+    /// The step `step` of the control, from 1, at the amount 0 to 255.
+    In {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        step: NonZeroU8,
+        amount: u8,
+    },
 }
 
 impl Setting {
@@ -80,6 +88,7 @@ impl Setting {
     pub const fn amount(self) -> Option<u16> {
         match self {
             Self::Amount(amount) => Some(amount),
+            Self::In { amount, .. } => Some(u16::from_be_bytes([amount; 2])),
             Self::Off | Self::Step(_) => None,
         }
     }
@@ -153,7 +162,8 @@ impl FromIterator<Control> for ControlSet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Controls {
     held: ControlSet,
-    /// Those with a choice: their word is 0 for Off, else the number of the step.
+    /// Those with a choice: their word is 0 for Off, else the number of the step. With an amount in the
+    /// step, the high byte is the number and the low byte the amount.
     choices: ControlSet,
     words: [u16; Control::COUNT],
 }
@@ -190,18 +200,25 @@ impl Controls {
             if !self.choices.has(control) {
                 return Setting::Amount(word);
             }
-            let step = u8::try_from(word).ok().and_then(NonZeroU8::new);
-            step.map_or(Setting::Off, Setting::Step)
+            match word.to_be_bytes().map(NonZeroU8::new) {
+                [Some(step), amount] => Setting::In {
+                    step,
+                    amount: amount.map_or(0, NonZeroU8::get),
+                },
+                [None, Some(step)] => Setting::Step(step),
+                [None, None] => Setting::Off,
+            }
         })
     }
 
     pub fn set(&mut self, control: Control, setting: Option<Setting>) {
-        let (word, choice) = match setting {
-            Some(Setting::Amount(word)) => (word, false),
-            Some(Setting::Step(step)) => (u16::from(step.get()), true),
-            Some(Setting::Off) => (0, true),
-            None => (0, false),
+        let word = match setting {
+            Some(Setting::Amount(word)) => word,
+            Some(Setting::Step(step)) => u16::from(step.get()),
+            Some(Setting::In { step, amount }) => u16::from_be_bytes([step.get(), amount]),
+            Some(Setting::Off) | None => 0,
         };
+        let choice = setting.is_some_and(|setting| !matches!(setting, Setting::Amount(_)));
         let put = |set: &mut ControlSet, on: bool| {
             *set = ControlSet(set.0 & !control.bit() | if on { control.bit() } else { 0 });
         };
@@ -251,7 +268,7 @@ impl Controls {
     }
 }
 
-/// A setting as text has it: an amount in percent.
+/// A setting as text has it: an amount in percent. An amount in a step is as the message has it.
 struct Said(Setting);
 
 impl Serialize for Said {
@@ -261,7 +278,7 @@ impl Serialize for Said {
                 .ok_or_else(|| serde::ser::Error::custom("each word is a percent"))?
                 .serialize(s),
             Setting::Off => s.serialize_str("Off"),
-            Setting::Step(step) => s.serialize_newtype_variant("Setting", 0, "Step", &step),
+            Setting::Step(_) | Setting::In { .. } => self.0.serialize(s),
         }
     }
 }
@@ -274,7 +291,7 @@ impl<'de> Deserialize<'de> for Said {
             type Value = Said;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a percent, Off or a step")
+                f.write_str("a percent, Off, a step or an amount in a step")
             }
 
             fn visit_f64<E: Error>(self, percent: f64) -> Result<Said, E> {
@@ -296,24 +313,21 @@ impl<'de> Deserialize<'de> for Said {
                 }
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Said, A::Error> {
-                let step = map.next_entry::<Name, NonZeroU8>()?;
-                let (_, step) = step.ok_or_else(|| A::Error::missing_field("Step"))?;
-                match map.next_key::<Name>()? {
-                    None => Ok(Said(Setting::Step(step))),
-                    Some(_) => Err(A::Error::duplicate_field("Step")),
-                }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Said, A::Error> {
+                Setting::deserialize(MapAccessDeserializer::new(map)).and_then(|setting| {
+                    match setting {
+                        Setting::Step(_) | Setting::In { .. } => Ok(Said(setting)),
+                        // an amount in text is a percent, and never the word of a message
+                        Setting::Amount(_) | Setting::Off => {
+                            Err(A::Error::unknown_variant("Amount", &["Step", "In"]))
+                        }
+                    }
+                })
             }
         }
 
         d.deserialize_any(Read)
     }
-}
-
-/// The name of the number of a step.
-#[derive(Deserialize)]
-enum Name {
-    Step,
 }
 
 impl Serialize for Controls {

@@ -55,6 +55,9 @@ fn sweep(channel: &Channel, role: &Function, range: &Range) -> Option<Travel> {
         Some(Does::Runs(direction)) => sense(*direction),
         Some(
             Does::Strobe(pace)
+            | Does::Pulse(pace)
+            | Does::RampUp(pace)
+            | Does::RampDown(pace)
             | Does::Rotation(Turn::Clockwise(pace) | Turn::CounterClockwise(pace)),
         ) => match pace {
             Pace::Goes(direction) | Pace::RandomGoes(direction) => sense(*direction),

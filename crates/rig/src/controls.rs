@@ -9,7 +9,7 @@
 //! | Part | Text |
 //! |---|---|
 //! | WHAT | a part of a value that has its own type ([`PARTS`], a fader), or a channel: a function (`Amber`), words of its name (`"iris"`) or both (`White "warm"`), each way after `or`, words that the name does not have after `but not`, and `second` before it for the second such channel |
-//! | KIND | `fader`, `fader with Off`, `buttons` |
+//! | KIND | `fader`, `fader with Off`, `buttons`, or `ranges`: a strobe, a pulse and a ramp, each also at random, with an amount |
 //! | WORDS | the words of the file for this end, which give the direction |
 //! | UNIT | `%`, `degrees` |
 //! | MOST | a number, or `travel` for a position: the degrees of the fixture |
@@ -26,8 +26,9 @@ use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::num::NonZeroU8;
 use engine_core::{Control, ControlSet, Field, FixtureOptions, Real, Setting};
-use fixture_library::{Channel, Direction, Function, Moves, Range, Step, Want, Way};
+use fixture_library::{Asks, Channel, Direction, Function, Moves, Range, Step, Want, Way};
 
 /// The attribute of the programmer that has the control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +46,8 @@ pub enum ControlKind {
     /// The fader has an Off: its channel goes to its home value.
     FaderWithOff,
     Buttons,
+    /// A button for each kind of flash, and its amount.
+    Ranges,
 }
 
 /// One control.
@@ -116,10 +119,11 @@ const PLACES: [(&str, ControlPlace); 4] = [
 ];
 
 /// The longer text comes first.
-const KINDS: [(&str, ControlKind); 3] = [
+const KINDS: [(&str, ControlKind); 4] = [
     ("fader with Off", ControlKind::FaderWithOff),
     ("fader", ControlKind::Fader),
     ("buttons", ControlKind::Buttons),
+    ("ranges", ControlKind::Ranges),
 ];
 
 const UNITS: [&str; 2] = ["%", "degrees"];
@@ -252,7 +256,7 @@ impl ControlLines {
                         line.part.then_some(PartRest::Off)
                     },
                     scaled: carry == Carry::Lit && !dimmer && is_an_led(channels.get(at)?),
-                    how: How::of(moves),
+                    moves,
                     off: line.kind == ControlKind::FaderWithOff,
                     homes: [None; 2],
                     home: 0,
@@ -297,45 +301,14 @@ pub(crate) struct ControlTake {
     pub rest: Option<PartRest>,
     /// Times the intensity of the light: no dimmer carries the light.
     pub scaled: bool,
-    how: How,
+    pub moves: Moves,
     /// Off is the home value of the channel, else 0%.
-    off: bool,
+    pub off: bool,
     /// The channels of its field, from 1 in the fixture, the coarse one first, each with its value at
     /// rest as the file says.
     homes: [Option<(u16, u8)>; 2],
     /// The word of its field at rest, with the options of the fixture.
     home: u16,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum How {
-    Band {
-        sense: Sense,
-        travel: Travel,
-        /// The values that mean off, right beside 0%.
-        none: Option<[u8; 2]>,
-    },
-    /// Off, and then the steps from 1. There is 1 or more.
-    Steps(Vec<Step>),
-}
-
-impl How {
-    fn of(moves: Moves) -> Self {
-        match moves {
-            Moves::Band { band, none } => Self::Band {
-                sense: match band.direction {
-                    Direction::Up => Sense::Rising,
-                    Direction::Down => Sense::Falling,
-                },
-                travel: Travel {
-                    low: band.low,
-                    high: band.high,
-                },
-                none,
-            },
-            Moves::Steps { off, on } => Self::Steps([off].into_iter().chain(on).collect()),
-        }
-    }
 }
 
 impl ControlTake {
@@ -364,73 +337,73 @@ impl ControlTake {
         }
     }
 
-    /// The word that `setting` gives. `by`: the intensity that scales it.
+    /// The range with the number `number`.
+    fn step(&self, number: u8) -> Option<&Step> {
+        self.moves.steps.iter().find(|step| step.number == number)
+    }
+
+    /// The range that an amount moves, on a control whose only range beside Off has an amount.
+    pub fn only_band(&self) -> Option<&Step> {
+        self.step(1)
+            .filter(|step| !self.moves.fixed && step.amount.is_some())
+    }
+
+    /// The word that `setting` gives. `by`: the intensity that scales it. `None` for a flash that the
+    /// fixture does not have.
     ///
-    /// | Setting | Band | Steps |
-    /// |---|---|---|
-    /// | 0% | the values that mean off, else its low end | Off |
-    /// | an amount | in the band | the steps share the amounts |
-    /// | Off | the home value, else as 0% | Off |
-    /// | a step | as 100% | this step, else the first one |
-    pub fn word(&self, setting: Setting, by: Option<u16>) -> u16 {
-        let of = |[low, high]: [u8; 2]| u16::from_be_bytes([middle(low, high), 0]);
-        let nothing = Setting::Amount(0);
-        match (&self.how, setting) {
-            (How::Band { .. }, Setting::Off) if self.off => self.home,
-            (How::Band { .. }, Setting::Off) => self.word(nothing, None),
-            (How::Band { .. }, Setting::Step(_)) => self.word(Setting::Amount(u16::MAX), by),
-            (
-                &How::Band {
-                    none: Some(off), ..
-                },
-                Setting::Amount(0),
-            ) => of(off),
-            (How::Band { .. }, Setting::Amount(amount)) => {
-                self.laid(by.map_or(amount, |by| times(amount, by)))
+    /// | Setting | A band | Steps | Flashes |
+    /// |---|---|---|---|
+    /// | 0% | the values that mean off, else its low end | Off | Off |
+    /// | an amount | in the band | the steps share the amounts | the plain strobe |
+    /// | Off | the home value, else as 0% | Off | Off |
+    /// | a step | as 100% | this step, else the first one | the middle of this flash |
+    /// | an amount in a step | the amount | this step, else the first one | in this flash |
+    pub fn word(&self, setting: Setting, by: Option<u16>) -> Option<u16> {
+        let scaled = |amount| by.map_or(amount, |by| times(amount, by));
+        let (step, amount) = match setting {
+            Setting::Off if self.off => return Some(self.home),
+            Setting::Off | Setting::Amount(0) => (self.step(0).or(self.step(1))?, Some(0)),
+            Setting::Amount(amount) if self.moves.fixed || self.only_band().is_some() => {
+                (self.step(1)?, Some(scaled(amount)))
             }
-            (How::Steps(steps), setting) => {
-                let on = steps.len().saturating_sub(1);
-                let at = match setting {
-                    Setting::Off | Setting::Amount(0) => 0,
-                    Setting::Amount(amount) => {
-                        1 + usize::from(amount - 1) * on / usize::from(u16::MAX)
-                    }
-                    Setting::Step(step) if usize::from(step.get()) <= on => step.get().into(),
-                    Setting::Step(_) => 1,
-                };
-                steps.get(at).map_or(0, |step| of([step.low, step.high]))
+            Setting::Amount(amount) => {
+                let on = self.moves.steps.len().saturating_sub(1);
+                let at = 1 + usize::from(amount - 1) * on / usize::from(u16::MAX);
+                (self.moves.steps.get(at)?, None)
             }
-        }
+            Setting::Step(step) if self.moves.fixed => (self.step(step.get())?, None),
+            Setting::In { step, .. } if self.moves.fixed => {
+                (self.step(step.get())?, setting.amount())
+            }
+            Setting::In { .. } if self.only_band().is_some() => {
+                (self.step(1)?, setting.amount().map(scaled))
+            }
+            Setting::Step(step) | Setting::In { step, .. } => {
+                let step = self.step(step.get()).or(self.step(1))?;
+                (step, Some(scaled(u16::MAX)))
+            }
+        };
+        Some(match (step.amount, amount) {
+            (Some(way), Some(amount)) => laid(step, way, amount),
+            _ => u16::from_be_bytes([middle(step.low, step.high), 0]),
+        })
     }
 
-    /// `amount` in the band.
-    fn laid(&self, amount: u16) -> u16 {
-        match self.how {
-            How::Band { sense, travel, .. } => travel.over(match sense {
-                Sense::Rising => amount,
-                Sense::Falling => u16::MAX - amount,
-            }),
-            How::Steps(_) => 0,
-        }
-    }
-
-    /// The values from 0% to 100%, as the lowering has them. `None` for steps.
+    /// The values from 0% to 100%, as the lowering has them. `None` for steps and flashes.
     pub fn band(&self) -> Option<channels::Travel> {
-        match self.how {
-            How::Band { sense, travel, .. } => Some(channels::Travel {
-                low: travel.low,
-                high: travel.high,
-                sense: match sense {
-                    Sense::Rising => channels::Sense::Rising,
-                    Sense::Falling => channels::Sense::Falling,
-                },
-            }),
-            How::Steps(_) => None,
-        }
+        let step = self.only_band()?;
+        Some(channels::Travel {
+            low: step.low,
+            high: step.high,
+            sense: match step.amount? {
+                Direction::Up => channels::Sense::Rising,
+                Direction::Down => channels::Sense::Falling,
+            },
+        })
     }
 
     /// The setting that gives `word` on the field `at`, which `by` scales. `None` when the channel
-    /// does something else there, for example a pulse.
+    /// does something else there, for example a pulse beside a zoom.
     pub fn setting(&self, at: Field, word: u16, by: Option<u16>) -> Option<Setting> {
         let (byte, home) = match at {
             Field::Byte(_) => (u8::try_from(word).ok()?, self.home >> 8),
@@ -439,39 +412,50 @@ impl ControlTake {
                 (byte, self.home)
             }
         };
-        match &self.how {
-            How::Band {
-                sense,
-                travel,
-                none,
-            } => {
-                if none.is_some_and(|[low, high]| (low..=high).contains(&byte)) {
-                    Some(Setting::Amount(0))
-                } else if (travel.low..=travel.high).contains(&byte) {
-                    let laid = |part| self.laid(by.map_or(part, |by| times(part, by)));
-                    Some(Setting::Amount(amount(at, word, *sense, laid)))
-                } else {
-                    (self.off && word == home).then_some(Setting::Off)
-                }
+        let on = |step: &&Step| (step.low..=step.high).contains(&byte);
+        let Some(step) = self.moves.steps.iter().find(on) else {
+            let rests = self.off && self.only_band().is_some() && word == home;
+            return rests.then_some(Setting::Off);
+        };
+        let Some(number) = NonZeroU8::new(step.number) else {
+            let is_amount = self.only_band().is_some();
+            return Some(if is_amount {
+                Setting::Amount(0)
+            } else {
+                Setting::Off
+            });
+        };
+        let Some(way) = step.amount else {
+            return Some(Setting::Step(number));
+        };
+        let sense = match way {
+            Direction::Up => Sense::Rising,
+            Direction::Down => Sense::Falling,
+        };
+        let laid = |part| laid(step, way, by.map_or(part, |by| times(part, by)));
+        let amount = amount(at, word, sense, laid);
+        Some(if self.moves.fixed {
+            Setting::In {
+                step: number,
+                amount: u8::try_from((u32::from(amount) + 128) / 257).unwrap_or(u8::MAX),
             }
-            How::Steps(steps) => {
-                let on = |step: &Step| (step.low..=step.high).contains(&byte);
-                let at = steps.iter().position(on)?;
-                let step = u8::try_from(at).ok()?;
-                Some(core::num::NonZeroU8::new(step).map_or(Setting::Off, Setting::Step))
-            }
-        }
+        } else {
+            Setting::Amount(amount)
+        })
     }
 
     /// Whether `setting`, which the field `at` shows with `word`, gives this value again. An amount in
-    /// the band is always near enough.
+    /// a range is always near enough.
     pub fn gives(&self, setting: Setting, at: Field, word: u16) -> bool {
-        let in_band = matches!(self.how, How::Band { .. }) && setting != Setting::Amount(0);
+        let is_amount = setting.amount().is_some() && setting != Setting::Amount(0);
         let byte = match at {
             Field::Byte(_) => word,
             Field::Word(_) => word >> 8,
         };
-        in_band || self.word(setting, None) >> 8 == byte
+        is_amount
+            || self
+                .word(setting, None)
+                .is_some_and(|word| word >> 8 == byte)
     }
 
     /// The amount from which a hand moves the control when the channel shows no amount: the one of
@@ -499,24 +483,35 @@ impl ControlTake {
         self.setting(at, home, None)
     }
 
-    /// The names of its steps, with Off as the first one. `None` for a band.
-    pub fn steps(&self) -> Option<impl Iterator<Item = &str>> {
-        match &self.how {
-            How::Band { .. } => None,
-            How::Steps(steps) => Some(steps.iter().map(|step| step.name.as_str())),
-        }
+    /// The number and the name of each of its steps, with Off as the first one. `None` for a band.
+    pub fn steps(&self) -> Option<impl Iterator<Item = (u8, &str)>> {
+        let steps = self.only_band().is_none().then_some(&self.moves.steps)?;
+        Some(steps.iter().map(|step| (step.number, step.name.as_str())))
     }
 
-    /// The values that fade into each other. Each other value jumps. `None`: all of them jump.
-    pub fn fades(&self) -> Option<[u8; 2]> {
-        match self.how {
-            How::Band { travel, none, .. } => {
-                let [low, high] = none.unwrap_or([travel.low, travel.high]);
-                Some([travel.low.min(low), travel.high.max(high)])
-            }
-            How::Steps(_) => None,
-        }
+    /// The ranges in which the values fade into each other. Each other value jumps, also from one of
+    /// these ranges to another. The values that mean off are a part of the band beside them.
+    pub fn fades(&self) -> Vec<[u8; 2]> {
+        let off = self.only_band().and_then(|_| self.step(0));
+        let runs = self.moves.steps.iter().filter(|step| step.amount.is_some());
+        runs.map(|step| {
+            let off = off.unwrap_or(step);
+            [step.low.min(off.low), step.high.max(off.high)]
+        })
+        .collect()
     }
+}
+
+/// `amount` in the values of `step`, which go to 100% in the direction `way`.
+fn laid(step: &Step, way: Direction, amount: u16) -> u16 {
+    let travel = Travel {
+        low: step.low,
+        high: step.high,
+    };
+    travel.over(match way {
+        Direction::Up => amount,
+        Direction::Down => u16::MAX - amount,
+    })
 }
 
 /// The value of a step from `low` to `high`, as a wheel has it.
@@ -562,22 +557,27 @@ fn line(text: &str) -> Result<ControlLine, String> {
         .filter(|(_, rest)| rest.is_empty() || rest.starts_with(' '))
         .ok_or_else(|| named("kind of a control, for example fader from 0 to 100 %", text))?;
     let scale = match kind {
-        ControlKind::Buttons if rest.is_empty() => Scale::default(),
+        ControlKind::Buttons | ControlKind::Ranges if rest.is_empty() => Scale::default(),
         ControlKind::Buttons => return Err(named("part of buttons", rest.trim())),
+        ControlKind::Ranges => return Err(named("part of ranges", rest.trim())),
         ControlKind::Fader | ControlKind::FaderWithOff => scale(rest.trim())?,
     };
     let moves = match PARTS.iter().find(|(word, _)| *word == moves) {
         Some(&(_, of)) if kind == ControlKind::Fader && !part => Moved::Value(of),
         Some(_) => return Err(named("control of this value: it is a fader", moves)),
         None => Moved::Channel(Want {
-            steps: kind == ControlKind::Buttons,
+            asks: match kind {
+                ControlKind::Fader | ControlKind::FaderWithOff => Asks::Amount,
+                ControlKind::Buttons => Asks::Steps,
+                ControlKind::Ranges => Asks::Flashes,
+            },
             low: scale.low,
             high: scale.high,
             ..want(moves)?
         }),
     };
     let travels = matches!(moves, Moved::Value(Part::Pan | Part::Tilt));
-    if scale.most == 0 && kind != ControlKind::Buttons && !travels {
+    if scale.most == 0 && !travels {
         return Err("only a position has the range to travel".to_owned());
     }
     Ok(ControlLine {

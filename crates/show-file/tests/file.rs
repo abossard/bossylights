@@ -407,7 +407,8 @@ fn controls(of: impl Fn(u8) -> Option<Setting>) -> Controls {
     controls
 }
 
-/// Controls 1 to 5 have each form of a setting: Off, the ends of the amount, and the ends of the step.
+/// Controls 1 to 7 have each form of a setting: Off, the ends of the amount, the ends of the step, and
+/// the ends of an amount in a step.
 fn each_form() -> Controls {
     controls(|number| match number {
         1 => Some(Setting::Off),
@@ -415,6 +416,14 @@ fn each_form() -> Controls {
         3 => Some(Setting::Amount(u16::MAX)),
         4 => Some(Setting::Step(NonZeroU8::MIN)),
         5 => Some(Setting::Step(NonZeroU8::MAX)),
+        6 => Some(Setting::In {
+            step: NonZeroU8::MIN,
+            amount: 0,
+        }),
+        7 => Some(Setting::In {
+            step: NonZeroU8::MAX,
+            amount: u8::MAX,
+        }),
         _ => None,
     })
 }
@@ -1316,6 +1325,11 @@ fn a_show_written_and_read_back_is_the_same_show() {
             .iter()
             .fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
         let file = show_file::write(&patch, &show, &[]).unwrap();
+        if case == "each form of a control" {
+            let ends = r#""6":{"In":{"step":1,"amount":0}},"7":{"In":{"step":255,"amount":255}}"#;
+            let plain: String = file.split_whitespace().collect();
+            assert!(plain.contains(ends), "{file}");
+        }
         let (_, read, _) = show_file::read(&file, &empty()).unwrap();
         // The file leaves out the options that are the default, so `read` and `show` differ in
         // them. The rows and the plan of each cue stack give the output.

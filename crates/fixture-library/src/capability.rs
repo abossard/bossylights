@@ -22,9 +22,14 @@ pub fn does(said: &Said) -> Option<Does> {
             .filter(|path| !path.starts_with('/'))
             .map(|path| gobo(Some(path), false));
     };
-    let flash = ["Strobe", "Pulse", "RampUp", "RampDown"]
-        .iter()
-        .any(|start| preset.starts_with(start));
+    type Flash = fn(Pace) -> Does;
+    let flashes: [(&str, Flash); 4] = [
+        ("Strobe", Does::Strobe),
+        ("Pulse", Does::Pulse),
+        ("RampUp", Does::RampUp),
+        ("RampDown", Does::RampDown),
+    ];
+    let flash = (flashes.iter()).find(|(start, _)| preset.starts_with(start));
     match preset {
         "ShutterOpen" => Some(Does::Open),
         "ShutterClose" => Some(Does::Closed),
@@ -42,9 +47,10 @@ pub fn does(said: &Said) -> Option<Does> {
         "FastToSlow" | "FarToNear" | "BigToSmall" => Some(Does::Runs(Direction::Down)),
         "RotationStop" => Some(Does::Rotation(Turn::Stop)),
         "RotationIndexed" => Some(Does::Rotation(Turn::Indexed)),
-        _ if flash => Some(Does::Strobe(pace(preset, said))),
         _ => {
-            if let Some(rest) = preset.strip_prefix("RotationCounterClockwise") {
+            if let Some((_, flash)) = flash {
+                Some(flash(pace(preset, said)))
+            } else if let Some(rest) = preset.strip_prefix("RotationCounterClockwise") {
                 Some(Does::Rotation(Turn::CounterClockwise(pace(rest, said))))
             } else if let Some(rest) = preset.strip_prefix("RotationClockwise") {
                 Some(Does::Rotation(Turn::Clockwise(pace(rest, said))))
@@ -53,6 +59,31 @@ pub fn does(said: &Said) -> Option<Does> {
             } else {
                 None
             }
+        }
+    }
+}
+
+impl Does {
+    /// The pace of a range in which the light flashes: a strobe, a pulse or a ramp. `None` for each
+    /// other range.
+    #[must_use]
+    pub const fn flashes(&self) -> Option<Pace> {
+        match self {
+            Self::Strobe(pace) | Self::Pulse(pace) | Self::RampUp(pace) | Self::RampDown(pace) => {
+                Some(*pace)
+            }
+            Self::Open
+            | Self::Closed
+            | Self::Color(_)
+            | Self::Colors(..)
+            | Self::Rotation(_)
+            | Self::Prism { .. }
+            | Self::PrismOff
+            | Self::Gobo { .. }
+            | Self::LampOn
+            | Self::LampOff
+            | Self::Reset
+            | Self::Runs(_) => None,
         }
     }
 }

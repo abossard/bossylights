@@ -662,7 +662,9 @@ fn does(does: &FileDoes) -> Does<'_> {
     match does {
         FileDoes::Open => Does::Open,
         FileDoes::Closed => Does::Closed,
-        FileDoes::Strobe(p) => Does::Strobe { pace: pace(*p) },
+        FileDoes::Strobe(p) | FileDoes::Pulse(p) | FileDoes::RampUp(p) | FileDoes::RampDown(p) => {
+            Does::Strobe { pace: pace(*p) }
+        }
         FileDoes::Color(c) => Does::Colour { colour: colour(c) },
         FileDoes::Colors(a, b) => Does::Colours {
             first: colour(a),

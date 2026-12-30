@@ -690,7 +690,10 @@ pub struct CueValues {
     #[serde(skip_serializing_if = "Controls::is_empty")]
     #[cfg_attr(
         feature = "ts",
-        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+        ts(
+            optional,
+            type = "Record<number, number | \"Off\" | { Step: number } | { In: { step: number, amount: number } }>"
+        )
     )]
     pub controls: Controls,
 }
@@ -2564,7 +2567,10 @@ pub struct HeldLight {
     #[serde(skip_serializing_if = "Controls::is_empty")]
     #[cfg_attr(
         feature = "ts",
-        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+        ts(
+            optional,
+            type = "Record<number, number | \"Off\" | { Step: number } | { In: { step: number, amount: number } }>"
+        )
     )]
     pub controls: Controls,
 }

@@ -9,13 +9,13 @@
 //! | 1 range with an amount | a band, and its direction |
 //! | more than 1 such range | with words for its ends nothing, else the longest one |
 //! | no such range, and ranges with a name | steps, but nothing with words for its ends: a step has no direction |
+//! | a strobe, a pulse or a ramp, and the line asks for flashes | each kind of flash, with its own number on each type ([`FLASHES`]) |
 //!
 //! The direction comes from the words for the ends: in the text of the range, else in the preset and
 //! the name of the channel. 2 colour temperatures in kelvin go from cold to warm, and the high number
 //! is the cold one. With no words for its ends a control goes as the file says, else up.
 
-use crate::model::{Byte, Channel, Direction, Does, Function, Range};
-use crate::open::Band;
+use crate::model::{Byte, Channel, Direction, Does, Function, Pace, Range};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -32,8 +32,7 @@ pub struct Want {
     pub without: Vec<String>,
     /// The second channel that fits, and not the first one.
     pub second: bool,
-    /// The hand selects a step, and there is no amount.
-    pub steps: bool,
+    pub asks: Asks,
     /// The words for 0%.
     pub low: Vec<String>,
     /// The words for 100%.
@@ -48,28 +47,49 @@ pub struct Way {
     pub words: Vec<String>,
 }
 
-/// How a control moves its channel.
+/// What the hand sets with a control.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Asks {
+    /// An amount, or a step on a channel that has no amount.
+    #[default]
+    Amount,
+    /// A step, and there is no amount.
+    Steps,
+    /// A kind of flash, and its amount.
+    Flashes,
+}
+
+/// How a control moves its channel: the ranges that it uses, by number. There is 1 or more beside Off.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Moves {
-    Band {
-        band: Band,
-        /// The values right beside 0% that mean off: 0% goes there.
-        none: Option<[u8; 2]>,
-    },
-    Steps {
-        off: Step,
-        /// In the order of the file, each name 1 time.
-        on: Vec<Step>,
-    },
+pub struct Moves {
+    pub steps: Vec<Step>,
+    /// A number means the same on each type, as those of [`FLASHES`]. Else it is the place in the file.
+    pub fixed: bool,
 }
 
 /// The values from `low` to `high` do one thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
+    /// 0 is Off.
+    pub number: u8,
     pub name: String,
     pub low: u8,
     pub high: u8,
+    /// The way from 0% to 100%, when the range has an amount.
+    pub amount: Option<Direction>,
 }
+
+/// The names of the flashes, from number 1. The second 4 are the first 4 at random.
+const FLASHES: [&str; 8] = [
+    "Strobe",
+    "Pulse",
+    "Ramp up",
+    "Ramp down",
+    "Random",
+    "Random pulse",
+    "Random ramp up",
+    "Random ramp down",
+];
 
 /// Parts of a word that name a movement, a program or a setting. A channel or a range with one of
 /// them is no amount.
@@ -270,7 +290,10 @@ impl Want {
     }
 
     fn moves(&self, channel: &Channel) -> Option<Moves> {
-        if !self.steps {
+        if self.asks == Asks::Flashes {
+            return flashes(channel);
+        }
+        if self.asks == Asks::Amount {
             let all = Range {
                 min: 0,
                 max: u8::MAX,
@@ -295,7 +318,7 @@ impl Want {
                 return None;
             }
         }
-        steps(&channel.ranges, self.steps)
+        steps(&channel.ranges, self.asks == Asks::Steps)
     }
 
     /// Whether `range` is an amount. `alone`: the channel has no other range.
@@ -333,11 +356,6 @@ impl Want {
             let said = falls.then_some(Direction::Down);
             (file.or(said).or(channel.direction)).unwrap_or(Direction::Up)
         };
-        let band = Band {
-            low: range.min,
-            high: range.max,
-            direction,
-        };
         let beside = |other: &&Range| match direction {
             Direction::Up => other.max.checked_add(1) == Some(range.min),
             Direction::Down => other.min.checked_sub(1) == Some(range.max),
@@ -346,8 +364,12 @@ impl Want {
             .filter(|_| !self.has_ends())
             .filter(beside)
             .find(|other| is_off(other))
-            .map(|other| [other.min, other.max]);
-        Some(Moves::Band { band, none })
+            .map(|other| Step::of(0, "Off", other, None));
+        let band = Step::of(1, "", range, Some(direction));
+        Some(Moves {
+            steps: none.into_iter().chain([band]).collect(),
+            fixed: false,
+        })
     }
 
     /// The direction in which `text` goes to 100%. `falls`: its percents go down. The first word of
@@ -366,6 +388,85 @@ impl Want {
     }
 }
 
+impl Step {
+    fn of(number: u8, name: &str, range: &Range, amount: Option<Direction>) -> Self {
+        Self {
+            number,
+            name: name.to_string(),
+            low: range.min,
+            high: range.max,
+            amount,
+        }
+    }
+}
+
+/// The flashes of a channel. Off is the range that lets light out without a flash. Of more ranges with
+/// 1 kind of flash the first one with an amount counts, else the first one. `None` with no flash.
+fn flashes(channel: &Channel) -> Option<Moves> {
+    let all = Range {
+        min: 0,
+        max: u8::MAX,
+        label: String::new(),
+        does: Some(Does::Strobe(Pace::Goes(
+            channel.direction.unwrap_or(Direction::Up),
+        ))),
+    };
+    let ranges = if channel.ranges.is_empty() && channel.role() == Function::Strobe {
+        core::slice::from_ref(&all)
+    } else {
+        &channel.ranges
+    };
+    let found: Vec<(u8, &Range, Option<Direction>)> = (ranges.iter())
+        .filter_map(|range| {
+            let (number, pace) = flash(range.does.as_ref()?)?;
+            Some((number, range, way(pace).filter(|_| range.min < range.max)))
+        })
+        .collect();
+    let on = (1..).zip(FLASHES).filter_map(|(number, name)| {
+        let mut same = found.iter().filter(|(of, ..)| *of == number);
+        let first = same.clone().next()?;
+        let (_, range, amount) = same.find(|(.., amount)| amount.is_some()).unwrap_or(first);
+        Some(Step::of(number, name, range, *amount))
+    });
+    let open = channel.open().unwrap_or_else(|| channel.at_rest());
+    let around = (channel.ranges.iter()).find(|range| (range.min..=range.max).contains(&open));
+    let off = Step {
+        number: 0,
+        name: "Off".to_string(),
+        low: around.map_or(open, |range| range.min),
+        high: around.map_or(open, |range| range.max),
+        amount: None,
+    };
+    let steps: Vec<Step> = [off].into_iter().chain(on).collect();
+    (steps.len() > 1).then_some(Moves { steps, fixed: true })
+}
+
+/// The number of a flash in [`FLASHES`], and its pace.
+fn flash(does: &Does) -> Option<(u8, Pace)> {
+    let pace = does.flashes()?;
+    let number = if matches!(does, Does::Pulse(_)) {
+        2
+    } else if matches!(does, Does::RampUp(_)) {
+        3
+    } else if matches!(does, Does::RampDown(_)) {
+        4
+    } else {
+        1
+    };
+    let random = matches!(pace, Pace::Random | Pace::RandomGoes(_));
+    Some((if random { number + 4 } else { number }, pace))
+}
+
+/// The way from the slowest to the fastest flash. `None` when the file does not say it.
+fn way(pace: Pace) -> Option<Direction> {
+    match pace {
+        Pace::Goes(direction) | Pace::RandomGoes(direction) => Some(direction),
+        Pace::Hertz(rate) if rate.from < rate.to => Some(Direction::Up),
+        Pace::Hertz(rate) if rate.from > rate.to => Some(Direction::Down),
+        Pace::Hertz(_) | Pace::Random | Pace::Unsaid => None,
+    }
+}
+
 /// The steps of a channel: the first range that means off, and each other one that has a name of its
 /// own. On a channel with a `prism` only a prism is a step. `None` with no off or nothing beside it.
 fn steps(ranges: &[Range], prism: bool) -> Option<Moves> {
@@ -374,14 +475,9 @@ fn steps(ranges: &[Range], prism: bool) -> Option<Moves> {
         let text = format!(" {}", range.label.trim().to_lowercase());
         let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
         let still = has(&STILL);
-        let step = |name: &str| Step {
-            name: name.to_string(),
-            low: range.min,
-            high: range.max,
-        };
         let is_prism = has(&["facet", "shutter open"]) || still;
         if range.does == Some(Does::PrismOff) || (is_off(range) && !(prism && is_prism)) {
-            off = off.or_else(|| Some(step("Off")));
+            off = off.or_else(|| Some(Step::of(0, "Off", range, None)));
             continue;
         }
         let turns = turns(&text) && !still && !matches!(range.does, Some(Does::Prism { .. }));
@@ -400,11 +496,15 @@ fn steps(ranges: &[Range], prism: bool) -> Option<Moves> {
         };
         let known = |each: &Step| each.name.eq_ignore_ascii_case(name);
         if !on.iter().any(known) {
-            on.push(step(name));
+            let number = u8::try_from(on.len() + 1).ok()?;
+            on.push(Step::of(number, name, range, None));
         }
     }
     let off = off.filter(|_| !on.is_empty())?;
-    Some(Moves::Steps { off, on })
+    Some(Moves {
+        steps: [off].into_iter().chain(on).collect(),
+        fixed: false,
+    })
 }
 
 /// Whether the words of a prism say that it turns. "Rotating prism" is its name.

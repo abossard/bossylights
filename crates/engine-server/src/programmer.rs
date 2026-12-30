@@ -27,6 +27,7 @@ use std::num::NonZeroU8;
 use std::ops::Range;
 use wire::{
     Act, Attribute, Band, ControlKind, ControlShown, HeldGroup, Linear, Ring, Select, Sense,
+    StepShown,
 };
 
 /// The word of the level 1.
@@ -336,7 +337,7 @@ impl Programmer {
             let steps = patch.control_steps(line.control, first);
             let step = |setting: &Option<Setting>| match (*setting)? {
                 Setting::Off => Some(0),
-                Setting::Step(step) => Some(step.get()),
+                Setting::Step(step) | Setting::In { step, .. } => Some(step.get()),
                 Setting::Amount(_) => None,
             };
             let picked = settings.first().and_then(step);
@@ -352,9 +353,19 @@ impl Programmer {
                 unit: line.unit,
                 step: line.by,
                 steps: match (steps, line.kind) {
-                    (Some(steps), _) => steps.into_iter().map(str::to_owned).collect(),
-                    (None, rig::ControlKind::FaderWithOff) => vec!["Off".to_owned()],
-                    (None, rig::ControlKind::Fader | rig::ControlKind::Buttons) => Vec::new(),
+                    (Some(steps), _) => (steps.into_iter())
+                        .map(|(step, name)| StepShown {
+                            step,
+                            name: name.to_owned(),
+                        })
+                        .collect(),
+                    (None, rig::ControlKind::FaderWithOff) => vec![StepShown::off()],
+                    (
+                        None,
+                        rig::ControlKind::Fader
+                        | rig::ControlKind::Buttons
+                        | rig::ControlKind::Ranges,
+                    ) => Vec::new(),
                 },
                 picked: picked.filter(|_| settings.iter().all(|setting| step(setting) == picked)),
                 start: starts.into_iter().min()?,
@@ -876,10 +887,13 @@ fn held_for(group: Text, groups: &[HeldGroup]) -> Option<HeldLight> {
     own.map(|of| of.held)
 }
 
-/// The fader of `line` for a group with no fixture that holds `held`. `None` for a line of buttons:
-/// only a fixture has their names.
+/// The fader of `line` for a group with no fixture that holds `held`. `None` for a line of buttons
+/// or ranges: only a fixture has their names.
 fn fader_of_group(line: &ControlLine, held: Option<HeldLight>) -> Option<ControlShown> {
-    if line.kind == rig::ControlKind::Buttons {
+    if matches!(
+        line.kind,
+        rig::ControlKind::Buttons | rig::ControlKind::Ranges
+    ) {
         return None;
     }
     let own = held.and_then(|held| match line.part_of_value() {
@@ -905,7 +919,7 @@ fn fader_of_group(line: &ControlLine, held: Option<HeldLight>) -> Option<Control
         unit: line.unit,
         step: line.by,
         steps: if off {
-            vec!["Off".to_owned()]
+            vec![StepShown::off()]
         } else {
             Vec::new()
         },

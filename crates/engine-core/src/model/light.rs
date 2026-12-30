@@ -156,7 +156,10 @@ pub struct Light {
     #[serde(default, skip_serializing_if = "Controls::is_empty")]
     #[cfg_attr(
         feature = "ts",
-        ts(optional, type = "Record<number, number | \"Off\" | { Step: number }>")
+        ts(
+            optional,
+            type = "Record<number, number | \"Off\" | { Step: number } | { In: { step: number, amount: number } }>"
+        )
     )]
     pub controls: Controls,
 }

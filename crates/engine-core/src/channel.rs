@@ -459,12 +459,21 @@ impl Follows {
 /// How a channel moves: bit 0 fades (else jumps), bit 1 highest wins (else latest),
 /// bit 2 is one byte of a 16-bit pair, bit 3 carries the intensity of its light: the
 /// fader of a cue stack scales it (A 45). Bits 4 to 7 are zero. After the bits, the lowest and
-/// the highest value of the band that fades: a value outside it, such as a strobe on the channel
-/// of a dimmer, jumps and stays as set until its level is 0.
+/// the highest value of each band that fades: a value outside them, such as a strobe on the channel
+/// of a dimmer, jumps and stays as set until its level is 0. From one band to another it jumps too,
+/// as from a strobe to a pulse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Flags(u8, [u8; 2]);
+pub struct Flags(u8, Bands);
+
+/// The lowest and the highest value of each band. The ones after the last band are [`NO_BAND`].
+type Bands = [[u8; 2]; Flags::BANDS];
+
+/// A band with no value.
+const NO_BAND: [u8; 2] = [u8::MAX, 0];
 
 impl Flags {
+    /// The most bands of a channel: a strobe, a pulse and 2 ramps, each also at random.
+    pub const BANDS: usize = 8;
     /// Jumps, latest wins, no pair.
     pub const NONE: Self = Self::bit(0);
     pub const FADE: Self = Self::bit(1);
@@ -473,19 +482,25 @@ impl Flags {
     pub const INTENSITY: Self = Self::bit(1 << 3);
 
     const fn bit(bit: u8) -> Self {
-        Self(bit, [0, u8::MAX])
+        let mut bands = [NO_BAND; Self::BANDS];
+        bands[0] = [0, u8::MAX];
+        Self(bit, bands)
     }
 
-    /// These flags and `other`'s, with the band of these.
+    /// These flags and `other`'s, with the bands of these.
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0, self.1)
     }
 
-    /// These flags where only the values from `low` to `high` fade.
+    /// These flags where only the values in the first [`Self::BANDS`] of `bands` fade.
     #[must_use]
-    pub const fn within(self, [low, high]: [u8; 2]) -> Self {
-        Self(self.0, [low, high])
+    pub fn within(self, bands: impl IntoIterator<Item = [u8; 2]>) -> Self {
+        let mut all = [NO_BAND; Self::BANDS];
+        for (place, band) in all.iter_mut().zip(bands) {
+            *place = band;
+        }
+        Self(self.0, all)
     }
 
     /// Whether it fades between values, else jumps.
@@ -495,11 +510,18 @@ impl Flags {
 
     /// Whether the value `word` fades and follows a level, else it jumps: a byte, or with `wide`
     /// the word of a pair, whose coarse byte says it.
-    pub const fn fades_at(self, word: u16, wide: bool) -> bool {
-        let [high, low] = word.to_be_bytes();
-        let byte = if wide { high } else { low };
-        let [least, most] = self.1;
-        self.fades() && least <= byte && byte <= most
+    pub fn fades_at(self, word: u16, wide: bool) -> bool {
+        self.fades_between([word; 2], wide)
+    }
+
+    /// Whether it fades from the first of `words` to the second one: 1 band has both.
+    pub fn fades_between(self, words: [u16; 2], wide: bool) -> bool {
+        let bytes = words.map(|word| {
+            let [high, low] = word.to_be_bytes();
+            if wide { high } else { low }
+        });
+        let has = |[low, high]: &[u8; 2]| bytes.iter().all(|byte| (low..=high).contains(&byte));
+        self.fades() && self.1.iter().any(has)
     }
 
     pub(crate) const fn highest(self) -> bool {
@@ -659,7 +681,7 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
 }
 
 /// Every channel of the space and each intensity after it ([`INTENSITIES`]), 12 bytes
-/// each and 8 more for each channel, as a struct of arrays: a pass touches only the arrays
+/// each and 22 more for each channel, as a struct of arrays: a pass touches only the arrays
 /// it needs. Made once, before the tick starts; the frame writes `value` and `source`, the
 /// patch the others (owner decision q1, `docs/design/channel-model.md`).
 ///
@@ -675,9 +697,9 @@ pub struct Channels {
     rest: [u8; CHANNELS],
     /// Where a follower goes when its modifiers are at 0: 0 for an intensity.
     pub(crate) dark: [u8; CHANNELS],
-    /// The bits of [`Flags`], and the band of each channel: an intensity fades over all values.
+    /// The bits of [`Flags`], and the bands of each channel: an intensity fades over all values.
     flags: [u8; SPACE],
-    bands: [[u8; 2]; CHANNELS],
+    bands: [Bands; CHANNELS],
     pub(crate) follows: [Follows; SPACE],
     pub(crate) source: [SourceTag; SPACE],
     /// `value` without the pictures of the scripts (FX-LAYERS).

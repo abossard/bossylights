@@ -11,7 +11,7 @@ use engine_core::{
     Priority, PriorityLevel, Progress, Property, Refusal, Rgb, Setting, State, Universes, When,
     frame, update,
 };
-use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, Range, parse};
+use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, Pace, Range, parse};
 use rig::channels::{Lowered, Shape, lower};
 use rig::stage::Form;
 use rig::writer::{Part, Place, Scale, Take, Writer};
@@ -2158,6 +2158,24 @@ fn band(c: &Channel, range: &fixture_library::Range) -> Option<(u32, u32)> {
     })
 }
 
+/// The number that a flash has as a step of the control Strobe: 1 Strobe, 2 Pulse, 3 Ramp up, 4 Ramp
+/// down, and 5 to 8 the same at random.
+fn flash_of(does: &Does) -> Option<u8> {
+    let (step, pace) = if let Does::Strobe(pace) = does {
+        (1, pace)
+    } else if let Does::Pulse(pace) = does {
+        (2, pace)
+    } else if let Does::RampUp(pace) = does {
+        (3, pace)
+    } else if let Does::RampDown(pace) = does {
+        (4, pace)
+    } else {
+        return None;
+    };
+    let random = matches!(pace, Pace::Random | Pace::RandomGoes(_));
+    Some(if random { step + 4 } else { step })
+}
+
 fn glow(c: &Channel, value: u8) -> Glow {
     const FLASHES: [&str; 11] = [
         "pulse", "random", "ramp", "flash", "sound", "music", "auto", "program", "hz", "speed",
@@ -2204,7 +2222,7 @@ fn glow(c: &Channel, value: u8) -> Glow {
         Glow::Dark
     } else if (range.does == Some(Does::Open) && !dims()) || words == ["full", "intensity"] {
         Glow::Full
-    } else if matches!(range.does, Some(Does::Strobe(_))) || (flashes && !steady) {
+    } else if range.does.as_ref().and_then(flash_of).is_some() || (flashes && !steady) {
         Glow::Flash
     } else if let Some((first, last)) = band(c, range) {
         let (way, width) = (
@@ -2846,8 +2864,10 @@ const RESTS_HIGH: &[(&str, usize)] = &[
 /// How many modes of the library have a channel for each line, as a scan of the files counted them. The
 /// scan also counted an LED that is the only light, and the channels of a laser. It did not read the
 /// colour temperature of 5 modes, which are here: 2 of the Astera AX5, with the text "2000..7000K", and
-/// 3 of the Shehds JMS WEBB, with a preset and no text. [`MOVED`] has 1 mode of each.
-const SCANNED: [(u8, usize); 18] = [
+/// 3 of the Shehds JMS WEBB, with a preset and no text. [`MOVED`] has 1 mode of each. Strobe counts
+/// the modes with a range of the presets Strobe, Pulse or Ramp (2,475), and those with a channel that
+/// is a strobe in its whole range and has no ranges (483 more). No laser is in it.
+const SCANNED: [(u8, usize); 19] = [
     (7, 1600),
     (8, 107),
     (9, 101),
@@ -2866,7 +2886,41 @@ const SCANNED: [(u8, usize); 18] = [
     (22, 21),
     (23, 333),
     (24, 23),
+    (STROBE, 2958),
 ];
+
+/// The control Strobe.
+const STROBE: u8 = 25;
+
+/// For each control, a checksum of each mode with a channel for it: the channel and its words.
+/// Only a change that moves a control, or a new library, changes a number. The test prints the list.
+const FOUND: [(u8, u64); 18] = [
+    (7, 0xaae4_6a63_4757_7308),
+    (8, 0x9260_85ee_7fdc_ad18),
+    (9, 0xab77_f26c_6ee0_d2dd),
+    (10, 0x2271_88e4_51be_cf96),
+    (11, 0x8b73_3680_8152_21a3),
+    (12, 0x253e_0d08_8413_2df7),
+    (13, 0xa309_58e6_d783_af11),
+    (14, 0x7140_bfd3_7c11_aa68),
+    (15, 0xffe3_0242_18c2_b237),
+    (16, 0xf4b9_a8d2_91a4_c9e5),
+    (17, 0x1e59_0bde_0b63_3cd7),
+    (18, 0x3f5b_cbd4_235e_6f73),
+    (19, 0x66c4_b6f6_a8fb_aa45),
+    (20, 0xc541_f778_c715_1018),
+    (21, 0xa38a_7fbc_3786_f373),
+    (22, 0x0bf3_9c31_095c_bf1a),
+    (23, 0x2398_f533_dc2d_482e),
+    (24, 0x25b7_2dd1_429a_2386),
+];
+
+/// `sum` with `text`, as FNV-1a has it.
+fn summed(sum: u64, text: &str) -> u64 {
+    text.bytes().fold(sum, |sum, byte| {
+        (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
 
 /// A light at full, and `setting` in the control `number`.
 fn with_control(number: u8, setting: Setting) -> Value {
@@ -2881,7 +2935,9 @@ fn with_control(number: u8, setting: Setting) -> Value {
 
 /// ALL-FADERS: the lines that come with the desk, on the whole shelf. Each line gives the bytes of
 /// [`MOVED`], and a colour gives those of [`RESTS_HIGH`]. On each mode a control moves no channel of a laser and none that has another owner,
-/// and neither its ends nor its steps are a strobe, a pulse, a macro or a reset.
+/// and neither its ends nor its steps are a strobe, a pulse, a macro or a reset. Only the control
+/// Strobe gives these: each of its steps gives a range with this flash, and a type without it gives
+/// nothing. Each other control has the channels and the words of [`FOUND`].
 #[test]
 fn each_line_moves_its_own_channel_and_no_other_one() {
     const FULL: Setting = Setting::Amount(u16::MAX);
@@ -2897,6 +2953,7 @@ fn each_line_moves_its_own_channel_and_no_other_one() {
     let mut all = Box::new(Channels::NEW);
     let (mut faults, mut judged) = (Vec::new(), 0);
     let mut modes: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut found: BTreeMap<u8, u64> = BTreeMap::new();
     for (name, kind, mode) in shelf_modes() {
         let Ok(rigged) = on_the_desk(&mode) else {
             continue;
@@ -2949,12 +3006,27 @@ fn each_line_moves_its_own_channel_and_no_other_one() {
                 .into_iter()
                 .chain((1..=3).filter_map(step).map(Setting::Step))
                 .map(|setting| with_control(number, setting));
-            let settings: Vec<Value> = settings.collect();
-            let first = offers(&settings[0]);
-            if settings.iter().all(|light| offers(light) == first) {
+            let flashes = (1..=8).filter_map(step).flat_map(|step| {
+                [0, u8::MAX].map(|amount| with_control(number, Setting::In { step, amount }))
+            });
+            let settings: Vec<Value> = if number == STROBE {
+                flashes.collect()
+            } else {
+                settings.collect()
+            };
+            let words: Vec<Vec<(Field, u16)>> = settings.iter().map(offers).collect();
+            if words.iter().all(|each| *each == words[0]) {
                 continue;
             }
             *modes.entry(number).or_default() += 1;
+            let moved: Vec<Vec<&(Field, u16)>> = (words.iter())
+                .map(|each| {
+                    let other = |word: &&(Field, u16)| !words.iter().all(|all| all.contains(word));
+                    each.iter().filter(other).collect()
+                })
+                .collect();
+            let sum = found.entry(number).or_insert(0xcbf2_9ce4_8422_2325);
+            *sum = summed(*sum, &format!("{name} {moved:?}"));
             if none.is_some_and(|(_, numbers)| numbers.contains(&number)) {
                 faults.push(format!("{name}: control {number} moves a channel"));
             }
@@ -2987,6 +3059,33 @@ fn each_line_moves_its_own_channel_and_no_other_one() {
                 if c.byte != Byte::Coarse {
                     continue;
                 }
+                if number == STROBE {
+                    let full = Value {
+                        intensity: Some(u16::MAX),
+                        ..Value::default()
+                    };
+                    let rest = desk.sends(Some(&full), &[], &[])[index];
+                    for (step, ends) in (1..).zip(sent.chunks(2)) {
+                        let ranges: Vec<&Range> = (c.ranges.iter())
+                            .filter(|range| range.does.as_ref().and_then(flash_of) == Some(step))
+                            .collect();
+                        let whole = c.ranges.is_empty() && step == 1;
+                        for byte in ends.iter().map(|bytes| bytes[index]) {
+                            let fits = if ranges.is_empty() {
+                                whole || byte == rest
+                            } else {
+                                (ranges.iter()).any(|r| (r.min..=r.max).contains(&byte))
+                            };
+                            if !fits {
+                                faults.push(format!(
+                                    "{name}: step {step} of Strobe gives {byte} on {}",
+                                    c.name
+                                ));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 for bytes in &sent {
                     let of = |range: &&Range| (range.min..=range.max).contains(&bytes[index]);
                     let label = c.ranges.iter().find(of).map_or("", |range| &range.label);
@@ -3012,4 +3111,10 @@ fn each_line_moves_its_own_channel_and_no_other_one() {
     let by_hand = MOVED.len() + NOT_MOVED.len() + RESTS_HIGH.len();
     assert_eq!(judged, by_hand, "the modes by hand");
     assert!(faults.is_empty(), "{}", faults.join("\n"));
+    let before = found.into_iter().filter(|(number, _)| *number != STROBE);
+    assert_eq!(
+        before.collect::<Vec<_>>(),
+        FOUND,
+        "a control has another channel or other words"
+    );
 }

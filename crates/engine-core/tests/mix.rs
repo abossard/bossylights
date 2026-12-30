@@ -1056,7 +1056,7 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
 
     let light = Flags::FADE.with(Flags::HIGHEST).with(Flags::INTENSITY);
     // a dimmer that strobes above 127: a strobe stays as set, and it jumps (RIG-VARIETY)
-    let strobes = light.within([0, 127]);
+    let strobes = light.within([[0, 127]]);
     let colour = Flags::FADE;
     let on = |by, value| (by, value, NO_FADE);
     let [first, second] = [First(WholeSong), Second(WholeSong)];

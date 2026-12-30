@@ -23,3 +23,4 @@ control 21 Frost              in Beam      moves Frost or "frost"               
 control 22 Frost 2            in Beam      moves second Frost or "frost"                                as fader from 0 to 100 %
 control 23 Prism              in Beam      moves Prism or "prism"                                       as buttons
 control 24 Prism 2            in Beam      moves second Prism or "prism"                                as buttons
+control 25 Strobe             in Intensity moves Strobe or Shutter or "strob" or "shutter"            as ranges

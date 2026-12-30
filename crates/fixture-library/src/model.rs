@@ -387,8 +387,14 @@ pub enum Does {
     Open,
     /// `ShutterClose`: no light comes out.
     Closed,
-    /// `Strobe*`, `Pulse*`, `Ramp*`: the light flashes, at this pace.
+    /// `Strobe*`: the light flashes, at this pace.
     Strobe(Pace),
+    /// `Pulse*`: it flashes, and each flash comes and goes slowly.
+    Pulse(Pace),
+    /// `RampUp*`: it flashes, and each flash comes slowly and goes at once.
+    RampUp(Pace),
+    /// `RampDown*`: it flashes, and each flash comes at once and goes slowly.
+    RampDown(Pace),
     /// `ColorMacro` with its colour.
     Color(Rgb),
     /// `ColorDoubleMacro`: a split colour, both halves.

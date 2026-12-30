@@ -277,7 +277,7 @@ pub(crate) fn compile_with(
 /// intensity of its light: the fader of a cue stack scales it too (A 45). The values of a control
 /// fade in its band, and its steps jump.
 fn configured(lowered: &channels::Lowered, fields: &[LightFields]) -> Vec<Configured> {
-    let controls: BTreeMap<u32, Option<[u8; 2]>> = (fields.iter())
+    let controls: BTreeMap<u32, Vec<[u8; 2]>> = (fields.iter())
         .flat_map(LightFields::controls)
         .flat_map(|(at, take)| {
             let (first, fine) = match at {
@@ -288,7 +288,7 @@ fn configured(lowered: &channels::Lowered, fields: &[LightFields]) -> Vec<Config
             [Some(first), fine]
                 .into_iter()
                 .flatten()
-                .map(move |at| (at, fades))
+                .map(move |at| (at, fades.clone()))
         })
         .collect();
     let paired = |at: u32| lowered.pairs.iter().any(|p| p.coarse == at || p.fine == at);
@@ -296,11 +296,16 @@ fn configured(lowered: &channels::Lowered, fields: &[LightFields]) -> Vec<Config
         .channels
         .iter()
         .map(|c| {
-            let fades = controls.get(&c.at).copied().unwrap_or(match c.change {
-                channels::Change::Fade => Some(c.fades),
-                channels::Change::Jump => None,
+            let fades = controls.get(&c.at).cloned();
+            let fades = fades.unwrap_or_else(|| match c.change {
+                channels::Change::Fade => vec![c.fades],
+                channels::Change::Jump => Vec::new(),
             });
-            let fade = fades.map_or(Flags::NONE, |fades| Flags::FADE.within(fades));
+            let fade = if fades.is_empty() {
+                Flags::NONE
+            } else {
+                Flags::FADE.within(fades)
+            };
             let pair = if paired(c.at) {
                 Flags::PAIR
             } else {

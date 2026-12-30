@@ -1,6 +1,11 @@
 //! Named ranges that select an effect, and the levels available inside that selection.
+mod common;
+
+use engine_core::{Control, Controls, Levels, Light, Rgb, Setting, Universes};
 use fixture_library::{Mode, parse};
 use rig::channels::{Change, Lowered, Shape, Width, lower, to_native};
+use rig::compile;
+use std::num::NonZeroU8;
 
 const BEAM_BALL: &[u8] =
     include_bytes!("../../../fixtures/qlcplus/Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf");
@@ -250,5 +255,173 @@ fn unsegmented_strobe_and_prism_rate_presets_fade_in_their_declared_direction() 
             expected,
             "{group}, {preset}"
         );
+    }
+}
+
+/// A fixture file, its mode, the channels with its flashes from 1, the byte of Off, and each flash that
+/// it has: the number of the step, the bytes at the amounts 0, 128 and 255, and the middle of the range.
+type Flashes<'a> = (&'a [u8], &'a str, &'a [usize], u8, &'a [(u8, [u8; 3], u8)]);
+
+/// Each byte is by hand from the fixture file. 128 of 255 is 50 %. A step that a type does not have
+/// gives no word, so the type keeps its other values.
+#[test]
+fn strobe_pulse_and_random_give_the_range_of_each_type_with_this_flash() {
+    let cases: [Flashes; 9] = [
+        // the strobe goes from fast to slow, the pulse and the random strobe from slow to fast
+        (
+            include_bytes!("definitions/American-DJ-Focus-Spot-4Z.qxf"),
+            "16 Channel",
+            &[6],
+            47,
+            &[
+                (1, [95, 79, 64], 79),
+                (2, [128, 144, 159], 143),
+                (5, [192, 208, 223], 207),
+            ],
+        ),
+        // the Mover: its Spot and its Wash
+        (
+            include_bytes!(
+                "../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf"
+            ),
+            "23 Channel",
+            &[7, 15],
+            4,
+            &[(1, [10, 130, 250], 130)],
+        ),
+        // the Strobe: "No function" is its Off
+        (
+            include_bytes!(
+                "../../../fixtures/qlcplus/Eurolite/Eurolite-LED-IP-PIX-Strobe-Frost.qxf"
+            ),
+            "7 Channel",
+            &[6],
+            4,
+            &[(1, [9, 132, 255], 132)],
+        ),
+        // the UV wash: a strobe in the whole range, and the file has no ranges
+        (
+            include_bytes!("../../../fixtures/qlcplus/Cameo/Cameo-Thunderwash-600-UV.qxf"),
+            "4 Channel",
+            &[2],
+            0,
+            &[(1, [0, 128, 255], 127)],
+        ),
+        // Ramp up rises and Ramp down falls
+        (
+            include_bytes!("definitions/Robe-ColorSpot-575-AT.qxf"),
+            "2 - 19-Channel",
+            &[18],
+            47,
+            &[
+                (1, [64, 80, 95], 79),
+                (3, [128, 136, 143], 135),
+                (4, [159, 151, 144], 151),
+                (5, [192, 208, 223], 207),
+            ],
+        ),
+        // the random strobe has no amount, and the first range is closed: Off is the open one after it
+        (
+            include_bytes!("definitions/Martin-Rush-MH6-Wash.qxf"),
+            "Standard",
+            &[1],
+            11,
+            &[(1, [16, 74, 131], 73), (5, [243; 3], 243)],
+        ),
+        // 3 random strobes with no amount: the first one counts
+        (
+            include_bytes!("definitions/Clay-Paky-Alpha-Spot-575-HPE.qxf"),
+            "Option 16b",
+            &[6],
+            105,
+            &[
+                (1, [4, 54, 103], 53),
+                (2, [108, 158, 207], 157),
+                (5, [219; 3], 219),
+            ],
+        ),
+        // the first random strobe has no amount, so the second one counts. Of 2 strobes and 4 pulses
+        // with an amount the first one counts
+        (
+            include_bytes!("../../../fixtures/qlcplus/Briteq/Briteq-BT-W12L10.qxf"),
+            "16 channel mode",
+            &[1],
+            34,
+            &[
+                (1, [64, 57, 50], 57),
+                (2, [84, 77, 70], 77),
+                (5, [144, 137, 130], 137),
+            ],
+        ),
+        (
+            include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf"),
+            "RGB Dimmer",
+            &[],
+            0,
+            &[],
+        ),
+    ];
+    for (source, name, channels, off, flashes) in cases {
+        let rigged = compile(
+            &mode(source, name),
+            common::at(1),
+            common::light(0),
+            Universes::ONE,
+            common::lights(),
+        )
+        .unwrap();
+        // the bytes of a red light at full with this setting of Strobe, and the count of its words
+        let shows = |setting: Option<Setting>| {
+            let mut controls = Controls::NONE;
+            controls.set(Control::new(25).unwrap(), setting);
+            let light = Light {
+                intensity: Some(u16::MAX),
+                colour: Some(Rgb {
+                    red: u16::MAX,
+                    green: 0,
+                    blue: 0,
+                }),
+                controls,
+                ..Light::DARK
+            };
+            let mut out = [Levels::ZERO];
+            common::shown(&vec![light; rigged.fields.len()], &rigged, &mut out);
+            let words = rigged.fields.iter().map(|each| each.offers(&light).count());
+            (out[0].0, words.sum::<usize>())
+        };
+        let without = shows(None);
+        let with = |byte: u8| {
+            let (mut bytes, words) = without;
+            for channel in channels {
+                bytes[channel - 1] = byte;
+            }
+            (bytes, words + channels.len())
+        };
+        assert_eq!(shows(Some(Setting::Off)), with(off), "{name}: Off");
+        for step in (1..=8).filter_map(NonZeroU8::new) {
+            let flash = flashes.iter().find(|(number, ..)| *number == step.get());
+            for (at, amount) in [0, 128, 255].into_iter().enumerate() {
+                assert_eq!(
+                    shows(Some(Setting::In { step, amount })),
+                    flash.map_or(without, |(_, bytes, _)| with(bytes[at])),
+                    "{name}: step {step} at {amount}"
+                );
+            }
+            assert_eq!(
+                shows(Some(Setting::Step(step))),
+                flash.map_or(without, |(_, _, middle)| with(*middle)),
+                "{name}: step {step} with no amount"
+            );
+        }
+        // an amount alone is the plain strobe from its slowest to its fastest, and 0 is Off
+        let plain = flashes.iter().find(|(number, ..)| *number == 1);
+        for (amount, at) in [(1, 0), (128 * 257, 1), (u16::MAX, 2)] {
+            assert_eq!(
+                shows(Some(Setting::Amount(amount))),
+                plain.map_or(without, |(_, bytes, _)| with(bytes[at])),
+                "{name}: an amount of {amount}"
+            );
+        }
+        assert_eq!(shows(Some(Setting::Amount(0))), with(off), "{name}: 0");
     }
 }

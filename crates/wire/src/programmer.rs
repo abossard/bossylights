@@ -257,6 +257,26 @@ pub enum ControlKind {
     Buttons,
 }
 
+/// A choice of a control.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct StepShown {
+    /// What [`Act::Press`] sends. 0 is Off. A strobe, a pulse and a ramp have the same number on each
+    /// type, and each other choice has its place in the list.
+    pub step: u8,
+    pub name: String,
+}
+
+impl StepShown {
+    #[must_use]
+    pub fn off() -> Self {
+        Self {
+            step: 0,
+            name: "Off".into(),
+        }
+    }
+}
+
 /// A control of the attribute that shows, from a line of the configuration (ALL-FADERS). The window
 /// draws it by its kind and knows no name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -272,10 +292,11 @@ pub struct ControlShown {
     pub unit: &'static str,
     /// How far one step goes.
     pub step: Real,
-    /// The names of its choices, as the first fixture has them. Off is the first one.
-    pub steps: Vec<String>,
-    /// The one of `steps`, from 0, that all the selected lights show. `None` when they show none of
-    /// them or different ones.
+    /// Its choices, as the first fixture has them. Off is the first one.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub steps: Vec<StepShown>,
+    /// The number of the step that all the selected lights show. `None` when they show none of them or
+    /// different ones.
     pub picked: Option<u8>,
     /// The number from which a move starts: `lowest`, and with no number the one at rest.
     pub start: Real,

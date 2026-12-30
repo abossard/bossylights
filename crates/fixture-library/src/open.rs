@@ -192,7 +192,8 @@ impl Channel {
     /// flashes.
     #[must_use]
     pub fn opens_beside_its_band(&self, range: &Range) -> bool {
-        let opens = matches!(range.does, Some(Does::Open | Does::Strobe(_)))
+        let opens = range.does == Some(Does::Open)
+            || range.has_a_flash()
             || range.flashes()
             || range
                 .words()
@@ -446,8 +447,14 @@ impl Range {
         self.words().iter().any(|w| w == "close" || w == "closed")
     }
 
+    /// The preset says that the light flashes.
+    fn has_a_flash(&self) -> bool {
+        self.does.as_ref().and_then(Does::flashes).is_some()
+    }
+
     fn lets_light_out(&self) -> bool {
-        !matches!(self.does, Some(Does::Closed | Does::Strobe(_)))
+        self.does != Some(Does::Closed)
+            && !self.has_a_flash()
             && !self.says_dark()
             && !self.flashes()
     }

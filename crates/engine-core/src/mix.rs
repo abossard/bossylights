@@ -1569,6 +1569,7 @@ impl Offers<'_> {
         let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
         let now = word_at(coarse, fine, |at| byte(&channels.value, at));
         let fades = |word: u16| flags.fades_at(word, fine.is_some());
+        let fades_between = |from, to| flags.fades_between([from, to], fine.is_some());
         // an intensity follows the level of a play
         let taken = |word: u16| match (taken(word, fine), level) {
             (word, Some(level)) if flags.intensity() => scale(word, dark, fades(word), level),
@@ -1592,7 +1593,8 @@ impl Offers<'_> {
         let offered = match fade {
             Some(fade)
                 if fades(if fade.to_below { now } else { full })
-                    && (fade.fade_out.is_none() || fades(now)) =>
+                    && (fade.fade_out.is_none()
+                        || fades_between(now, if fade.to_below { now } else { full })) =>
             {
                 let to = if fade.to_below { now } else { full };
                 let from = match fade.from {
@@ -1603,7 +1605,7 @@ impl Offers<'_> {
                         let follows = level.is_some() && flags.intensity();
                         if !fades(own) {
                             own
-                        } else if mix.shows_below() && !fades(now) {
+                        } else if mix.shows_below() && !fades_between(now, own) {
                             now
                         } else {
                             part_way(now, mix.word(fine, follows.then_some(dark)), mix.part)
@@ -1611,8 +1613,8 @@ impl Offers<'_> {
                     }
                     FadeStart::Output(word) | FadeStart::OutputDirect(word) => word,
                 };
-                // from a value that does not fade it jumps
-                let from = if fades(from) { from } else { to };
+                // from a value that does not fade, or that is in another band, it jumps
+                let from = if fades_between(from, to) { from } else { to };
                 if coarse >= CHANNELS {
                     let below = held.map(|_| now);
                     let end = |is_below, word, by| {

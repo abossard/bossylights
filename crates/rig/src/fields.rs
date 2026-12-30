@@ -764,10 +764,10 @@ impl Feed {
                 let by = value.intensity;
                 let by = by.filter(|_| take.scaled || take.is_the_light());
                 match (value.controls.get(take.control), take.rest) {
-                    (Some(setting), _) => Some(take.word(setting, by)),
+                    (Some(setting), _) => take.word(setting, by),
                     (None, Some(PartRest::Shared(take) | PartRest::Light(take))) => part(take),
                     (None, Some(PartRest::Off)) => {
-                        value.colour.map(|_| take.word(Setting::Off, by))
+                        value.colour.and_then(|_| take.word(Setting::Off, by))
                     }
                     (None, None) => None,
                 }

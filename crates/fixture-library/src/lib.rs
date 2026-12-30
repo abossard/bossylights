@@ -51,7 +51,7 @@ mod open;
 mod read;
 mod search;
 
-pub use control::{Moves, Step, Want, Way};
+pub use control::{Asks, Moves, Step, Want, Way};
 pub use error::Error;
 pub use model::{
     Byte, Channel, Degrees, Direction, Does, Fixture, Function, Hertz, Kind, Layout, LeftOut, Mode,

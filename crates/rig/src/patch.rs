@@ -3006,9 +3006,9 @@ impl Patch {
         take.map_or(setting, |(at, take)| take.read(setting, at))
     }
 
-    /// The names of the steps of `control` on the light `light`, counted from 1, with Off as the
-    /// first one. `None` when it has an amount there, or no channel.
-    pub fn control_steps(&self, control: Control, light: u16) -> Option<Vec<&str>> {
+    /// The number and the name of each step of `control` on the light `light`, counted from 1, with
+    /// Off as the first one. `None` when it has an amount there, or no channel.
+    pub fn control_steps(&self, control: Control, light: u16) -> Option<Vec<(u8, &str)>> {
         Some(self.control_of(control, light)?.1.steps()?.collect())
     }
 

@@ -916,7 +916,9 @@ pub enum Command {
         colour: Rgb,
         #[cfg_attr(
             feature = "ts",
-            ts(type = "Record<number, number | \"Off\" | { Step: number }>")
+            ts(
+                type = "Record<number, number | \"Off\" | { Step: number } | { In: { step: number, amount: number } }>"
+            )
         )]
         parts: Controls,
     },

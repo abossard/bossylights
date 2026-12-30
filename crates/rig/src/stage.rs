@@ -741,7 +741,7 @@ fn gate(at: usize, channel: &Channel, role: &Function) -> Option<Dial<Gate>> {
     let flash = |pace| Gate::Flash(Pulse::of(pace, FLASH));
     let strobe = *role == Function::Strobe || has_word(&channel.name, "strobe");
     let gates = Dial::said(at, channel, |range| {
-        if let Some(Does::Strobe(pace)) = range.does {
+        if let Some(pace) = range.does.as_ref().and_then(Does::flashes) {
             return Some(flash(pace));
         }
         let open = range.does == Some(Does::Open);

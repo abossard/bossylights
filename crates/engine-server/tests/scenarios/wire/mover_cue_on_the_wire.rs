@@ -5,20 +5,23 @@
 //! Static Gobo / Gobo 2: 7 at 6, 24 at 7, its rotating gobo wheel at its default at 8. A
 //! gobo cuts to its next slot in the first frame handed over after its start, and black,
 //! not on the Shehds wheel, goes to its nearest colour in a cue and held directly (Q13).
+//! Strobe, Pulse and Random by name on a group of 2 types: each type shows its own range, and a cue
+//! fades the amount in 1 range and never goes from one range to another through the values between.
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, open};
+use common::{Heard, Socket, Wire, command, connect, holds, open, open_virtual};
 use engine::{Engine, Event, Wakes};
 use engine_core::{Outcome, Universes};
+use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::block_in_place;
 
-/// A folder of the three definitions: two from the fixture library's tests, the Martin
-/// from the rig's.
+/// A folder of the definitions: from the tests of the fixture library and of the rig, and the
+/// Strobe of the garage rig from the library itself.
 fn definitions() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let folder = common::new_folder("mover");
@@ -29,13 +32,18 @@ fn definitions() -> PathBuf {
             "Shehds-LED-Spot-100W.qxf",
         ),
         ("../rig/tests/definitions", "Martin-Rush-MH6-Wash.qxf"),
+        ("../rig/tests/definitions", "American-DJ-Focus-Spot-4Z.qxf"),
+        (
+            "../../fixtures/qlcplus/Eurolite",
+            "Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
+        ),
     ] {
         std::fs::copy(here.join(from).join(file), folder.join(file)).unwrap();
     }
     folder
 }
 
-/// An engine with the three definitions, universe 1 on the fake adapter heard into
+/// An engine with the definitions, universe 1 on the fake adapter heard into
 /// `heard`, and `maker` `model` `mode` patched at address 1 as fixture 1. Its clock runs
 /// until the test holds it.
 async fn patched(heard: &Heard, fixture: [&str; 3]) -> (Socket, Wakes) {
@@ -48,17 +56,26 @@ async fn patched(heard: &Heard, fixture: [&str; 3]) -> (Socket, Wakes) {
         "universes": [1], "rate": null,
     }});
     assert_eq!(command(&mut socket, dmx).await, json!("Accepted"));
-    let [maker, model, mode] = fixture;
+    patch(&mut socket, fixture, (1, 1)).await;
+    (socket, wakes)
+}
+
+/// Patches `maker` `model` `mode` at `address` as fixture `number`.
+async fn patch(
+    socket: &mut Socket,
+    [maker, model, mode]: [&str; 3],
+    (number, address): (u16, u16),
+) {
     let patch = json!({"Patch": {
         "name": model, "maker": maker, "model": model, "mode": mode,
-        "at": {"universe": 1, "address": 1},
+        "at": {"universe": 1, "address": address},
     }});
     // the library is read on a thread of its own: patch once it is there
     loop {
-        let reply = command(&mut socket, patch.clone()).await;
+        let reply = command(socket, patch.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
-            assert_eq!(reply, json!({"Patched": {"fixture": 1}}), "{model}");
-            return (socket, wakes);
+            assert_eq!(reply, json!({"Patched": {"fixture": number}}), "{model}");
+            return;
         }
         tokio::task::yield_now().await;
     }
@@ -342,4 +359,141 @@ async fn each_gobo_wheel_wins_on_its_own() {
         );
         until_dmx(&heard, &[(7, 0), (8, 0)]).await;
     }
+}
+
+/// The shutter of the Focus Spot 4Z is at 6, and the strobe of the Eurolite at 22. The Focus Spot has
+/// Strobe (64 to 95, it falls), Pulse (128 to 159) and Random (192 to 223), and the Eurolite only
+/// Strobe (9 to 255). Each byte is by hand from the fixture file.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn strobe_and_pulse_go_to_a_group_by_name_and_never_fade_into_each_other() {
+    let heard: Heard = Arc::new(Mutex::new(Vec::new()));
+    let opens = open_virtual(Some(Arc::clone(&heard)));
+    let (engine, sender, clock) = Virtual::start_with(Universes::new(1).unwrap(), opens).unwrap();
+    let address = common::serve_virtual(engine, sender, clock, Some(definitions())).await;
+    let wire = Wire { address, heard };
+    let mut socket = connect(address).await;
+    let s = &mut socket;
+    let focus = ["American DJ", "Focus Spot 4Z", "16 Channel"];
+    let eurolite = ["Eurolite", "LED IP PIX Strobe Frost", "7 Channel"];
+    patch(s, focus, (1, 1)).await;
+    patch(s, eurolite, (2, 17)).await;
+    let members = [1, 2].map(|fixture| json!({"Fixture": {"fixture": fixture}}));
+    for sent in [
+        json!({"SetGroup": {"name": "both", "members": members}}),
+        json!({"SetOutput": {
+            "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
+            "universes": [1], "rate": null,
+        }}),
+    ] {
+        assert_eq!(command(s, sent.clone()).await, json!("Accepted"), "{sent}");
+    }
+    for press in [
+        json!({"Attribute": {"attribute": "Intensity"}}),
+        json!({"Fixture": {"fixture": 1}}),
+    ] {
+        common::send(s, &json!({"Select": {"press": press}})).await;
+        assert_eq!(common::answer(s).await, json!("Accepted"), "{press}");
+    }
+    let set = |setting: &Value| {
+        json!({"SetProperty": {
+            "target": {"Group": {"group": "both"}},
+            "value": {"Control": {"control": 25, "setting": setting}},
+        }})
+    };
+    let flash = |step: u8, amount: u8| json!({"In": {"step": step, "amount": amount}});
+
+    // (the setting, the bytes at 6 and 22, the number of the step that is on and its amount in percent)
+    let steps = [(0, "Off"), (1, "Strobe"), (2, "Pulse"), (5, "Random")];
+    let steps = steps.map(|(step, name)| json!({"step": step, "name": name}));
+    let strobe = json!({"steps": steps, "held": true});
+    for (setting, bytes, picked, percent) in [
+        (flash(1, 128), (79, 132), 1, json!(50.196)),
+        (flash(2, 255), (159, 0), 2, json!(100)),
+        (flash(5, 255), (223, 0), 5, json!(100)),
+        (json!("Off"), (47, 4), 0, Value::Null),
+    ] {
+        let held = command(s, set(&setting)).await;
+        assert!(held["Grabbed"]["grab"].is_object(), "{setting}: {held}");
+        wire.until(|c| (c[5], c[21]) == bytes).await;
+        common::send(s, &json!("Query")).await;
+        let picture = common::answer(s).await["Picture"].take();
+        let controls = picture["programmer"]["controls"].as_array().unwrap();
+        let shown = controls.iter().find(|control| control["number"] == 25);
+        let shown = shown.unwrap_or_else(|| panic!("{setting}: no Strobe in {controls:?}"));
+        assert!(holds(shown, &strobe), "{setting}: {shown}");
+        assert_eq!(
+            (&shown["picked"], &shown["lowest"], &shown["highest"]),
+            (&json!(picked), &percent, &percent),
+            "{setting}"
+        );
+    }
+
+    // a press on Random sends the number 5 for the selected Focus Spot, and a second press lets it go
+    let press = json!({"Program": {"act": {"Press": {"control": 25, "step": 5, "fade": 0}}}});
+    for random in [true, false] {
+        common::send(s, &press).await;
+        let reply = common::answer(s).await;
+        assert!(reply.get("Refused").is_none(), "{press}: {reply}");
+        wire.until(|c| (c[5] == 207) == random && c[21] == 4).await;
+    }
+
+    // Cue 1 is the slowest strobe. Cue 2 is the fastest one and Cue 3 the fastest pulse, each with a
+    // Fade in of 2 s. Cue 3 also has the intensity, whose fade shows that the pulse did not wait
+    for (cue, setting) in [(1, flash(1, 0)), (2, flash(1, 255)), (3, flash(2, 255))] {
+        let held = command(s, set(&setting)).await;
+        assert!(held["Grabbed"]["grab"].is_object(), "{setting}: {held}");
+        if cue == 3 {
+            let full = json!({"SetProperty": {
+                "target": {"Group": {"group": "both"}}, "value": {"Intensity": 65535},
+            }});
+            let held = command(s, full).await;
+            assert!(held["Grabbed"]["grab"].is_object(), "Intensity: {held}");
+        }
+        if cue == 1 {
+            let play = command(s, json!("Record")).await["Started"]["play"].take();
+            let release = json!({"ReleaseHold": {"play": play}});
+            assert_eq!(command(s, release).await, json!("Accepted"));
+            continue;
+        }
+        for sent in [
+            json!({"RecordCue": {"stack": 1}}),
+            json!({"SetFadeIn": {"stack": 1, "cue": cue, "seconds": 2}}),
+        ] {
+            assert_eq!(command(s, sent.clone()).await, json!("Accepted"), "{sent}");
+        }
+    }
+    let timing = json!({"SetTiming": {"stack": 1, "timing": "Cue"}});
+    assert_eq!(command(s, timing).await, json!("Accepted"));
+    let go = json!({"Go": {"stack": 1}});
+    let started = command(s, go.clone()).await;
+    assert!(started["Started"]["play"].is_object(), "{started}");
+    wire.until(|c| (c[5], c[21]) == (95, 9)).await;
+
+    // the amount fades in its range, on each type in its own direction
+    wire.heard.lock().unwrap().clear();
+    assert_eq!(command(s, go.clone()).await, json!("Accepted"));
+    wire.until(|c| (c[5], c[21]) == (64, 255)).await;
+    let way = std::mem::take(&mut *wire.heard.lock().unwrap());
+    for (channel, low, high) in [(5, 64, 95), (21, 9, 255)] {
+        let bytes: Vec<u8> = way.iter().map(|frame| frame[channel]).collect();
+        assert!(
+            bytes.iter().all(|byte| (low..=high).contains(byte))
+                && bytes.iter().any(|byte| low < *byte && *byte < high),
+            "no fade in the range {low} to {high}: {bytes:?}"
+        );
+    }
+
+    // from Strobe to Pulse: one or the other, no value between, and at once: the dimmer at 7 still
+    // fades when the pulse is there
+    assert_eq!(command(s, go).await, json!("Accepted"));
+    wire.until(|c| c[5] == 159).await;
+    let way: Vec<[u8; 2]> = (wire.heard.lock().unwrap().iter())
+        .map(|frame| [frame[5], frame[6]])
+        .collect();
+    assert!(
+        way.iter().all(|[flash, _]| [64, 159].contains(flash))
+            && way.last().is_some_and(|[_, dimmer]| *dimmer < 255),
+        "from Strobe to Pulse, and the dimmer: {way:?}"
+    );
 }
