@@ -223,3 +223,7 @@ The owner, 30 December 2026: "What do you mean by all places of FX? There should
 
 - The desk refuses nothing and leaves nothing out because too many FX run. When much runs, the Engine page and the telemetry show which FX or script needs the time.
 - "Exactly, apply that everywhere": this is true for each part of the desk: fixtures, lights, universes, outputs, groups, cues, values in a cue, buttons, mappings, things in the room, steps of Undo, the size of a show. Only what the real world fixes stays a limit, for example 512 channels in a universe.
+
+# Where performance and stability come from
+
+The owner, 30 December 2026: "Performace comes from simple functional design with minimizing cpu operations, and stability comes through transparency, showing where latency and load comes from"
