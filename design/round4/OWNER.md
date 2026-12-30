@@ -213,3 +213,11 @@ The owner, 30 December 2026: "What do you mean by all places of FX? There should
 # Where performance and stability come from
 
 The owner, 30 December 2026: "Performace comes from simple functional design with minimizing cpu operations, and stability comes through transparency, showing where latency and load comes from"
+
+# A new show has no colour palettes, the owner, 30 December 2026
+
+His words: "not sure a new show should start with a fixed list of colors". The lead proposed the 3 points below, and he said yes. They win over the mockup, where each new show has 10 colours.
+
+- A new show starts with no palettes. A show file that he opens gets no palettes from the desk.
+- While the show has no colour palette, the list of colours in Palettes has the button "Add 10 colours". 1 press adds the 10 colours of the mockup as normal palettes, in 1 step of Undo.
+- FX settings always shows some basic colours, also with no palette, because there he selects a colour and not a palette.
