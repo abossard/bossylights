@@ -7,7 +7,7 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 - Understand what the owner wants to do with the desk, and build that. When something is not clear, look at the mockup.
 - Write simple code that is easy to change. The engine decides everything about the show, and the window shows the result.
 - The light must be right, and it must keep running when the window has a fault. Test the way from the press to the DMX values.
-- Each part shows its own latency and load on the Engine page.
+- No fixed limits: the desk refuses nothing because there is too much of it. Each part shows its own latency and load on the Engine page and in the telemetry, so the operator sees what needs the time.
 - Work on `main`, commit often, and push when it compiles. Several agents work here at the same time: change and commit only your own lines.
 - Port 7744 and `~/Desktop/cxe` belong to the owner. Test engines use a free port and a copy of a show.
 - Scratch files go to `harness/out/`.
