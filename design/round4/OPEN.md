@@ -4,7 +4,7 @@ The owner: overhaul the engine with the new architecture, implement the UI funda
 
 | Order | Item | Card | Goals of `GOAL.md` |
 |---|---|---|---|
-| 1 | Engine | t71, t82 to t85 | Values with a meaning, used by all screens |
+| 1 | Engine | t71, t86, t82 to t84 | Values with a meaning, used by all screens |
 | 2 | UI fundamentals: layout, selection, dock, words | t72 | Widgets on a grid; Library left; 1 selection; Safe editing; The words |
 | 3 | Programmer | t73 | No fixed order; Select by name or by picture; Everything for a task is in view |
 | 3 | Show | t74 | 1 selection; Preview |
