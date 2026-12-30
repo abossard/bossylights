@@ -611,14 +611,17 @@ async fn a_watched_cue_gives_its_light_and_changes_no_frame() {
     accepted(s, json!("Undo")).await;
     next_light(p, 5, blue()).await;
 
-    // an FX with a script: the preview names it while it has no picture
+    // an FX with a script: the preview names it while it has no picture. It waits for a thread, or the
+    // thread was fast and says already that there is no such file
     let script = json!({"stack": 2, "cue": 1, "at": 1, "change": {"Script": "wave.js"}});
     accepted(s, json!({"AddFx": {"stack": 2, "cue": 1, "group": "both"}})).await;
     accepted(s, json!({"SetFx": script})).await;
     assert_only(&frames(s, &wire, 12).await, nothing);
     let preview = watched(p, topic(8, (2, 1), &[0])).await;
-    let waits = json!([{"stack": 2, "cue": 1, "at": 1, "shows": "Waits"}]);
-    assert_eq!(preview[0]["scripts"], waits, "{preview}");
+    let shows = &preview[0]["scripts"][0]["shows"];
+    let named = json!([{"stack": 2, "cue": 1, "at": 1, "shows": shows}]);
+    assert_eq!(preview[0]["scripts"], named, "{preview}");
+    assert!(shows == "Waits" || shows["Fault"].is_object(), "{preview}");
     assert_only(&frames(s, &wire, 13).await, nothing);
 
     send(s, &json!("Stop")).await;
