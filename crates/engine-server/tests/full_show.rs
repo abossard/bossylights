@@ -95,6 +95,7 @@ fn record(cue: &Value) -> Value {
 #[tokio::test]
 async fn the_way_of_an_operator_gives_the_dmx_values() {
     let go = || command(&json!({"Go": {"stack": 1}}));
+    let release = || command(&json!({"Release": {"target": null, "fade": 0}}));
     let yellow = json!({"Own": {
         "layers": [{"key": 1, "draws": "Colour", "colours": [{"red": 100, "green": 100, "blue": 0}]}],
         "drives": ["Colour"], "white": "Rgb",
@@ -180,11 +181,39 @@ async fn the_way_of_an_operator_gives_the_dmx_values() {
         ),
         (
             "Release",
-            vec![
-                set("Row", &json!({"Intensity": FULL})),
-                command(&json!({"Release": {"target": null, "fade": 0}})),
-            ],
+            vec![set("Row", &json!({"Intensity": FULL})), release()],
             edited,
+        ),
+        ("Go to cue 2 again", vec![go()], white),
+        (
+            "Record of the FX into a new cue stack",
+            vec![change(&give), command(&json!("Record"))],
+            [only_fx[0], only_fx[1], white[2], white[3]],
+        ),
+        (
+            "Stop of the new cue stack",
+            vec![command(&json!({"StopStack": {"stack": 2}}))],
+            white,
+        ),
+        (
+            "Record of the FX, Stop all and Release",
+            vec![
+                change(&give),
+                command(&json!("Record")),
+                command(&json!("StopAll")),
+                release(),
+            ],
+            [[0; 4]; 4],
+        ),
+        (
+            "2 colours over the FX",
+            vec![
+                change(&give),
+                command(&json!({"Spread": {
+                    "group": "Row", "from": colour(0, 0, FULL), "to": colour(0, 0, FULL),
+                }})),
+            ],
+            [[255, 0, 0, 255]; 4],
         ),
     ];
     let mut desk = Desk::start(Size {

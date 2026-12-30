@@ -3117,7 +3117,7 @@ impl Sender {
         timing: (When, bool, u8),
         plan: Arc<Plan>,
         long_press: Option<Duration>,
-        record: Option<&Released>,
+        record: Option<(&Released, &Show)>,
         transport: Option<Transport>,
     ) -> Result<PlayId, Refusal> {
         self.start_at(
@@ -3135,7 +3135,8 @@ impl Sender {
     /// that time unless the press that started it comes up before (A 42). Each other cue
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
     /// With `record`, the programmer
-    /// lets go of these values in the chunk of the start ([`Sender::push_all`]). Each row of
+    /// lets go of these values in the chunk of the start ([`Sender::push_all`]), and its FX are those of
+    /// the show there. Each row of
     /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start. A
     /// cue stack that starts now counts its beats on the beat when its button has Start Beat or
     /// Bar (CHASE-BEATS). The show of the open song brings the `transport` of its Playhead.
@@ -3145,7 +3146,7 @@ impl Sender {
         (when, at_once, level): (When, bool, u8),
         plan: Arc<Plan>,
         long_press: Option<Duration>,
-        record: Option<&Released>,
+        record: Option<(&Released, &Show)>,
         transport: Option<Transport>,
     ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
@@ -3215,8 +3216,9 @@ impl Sender {
             };
             (command, Brings::Nothing)
         }));
-        if let Some(released) = record {
+        if let Some((released, show)) = record {
             commands.extend(released.raw.iter().copied().map(raw_command));
+            commands.extend(self.fx_of(show, &self.patch));
         }
         let doctor = self.doctor.end();
         commands.extend(doctor.map(|end| (end, Brings::Nothing)));
@@ -3227,7 +3229,7 @@ impl Sender {
             let taken = self.taken(&Deed::On { stack, full, holds });
             commands.extend(taken.into_iter().map(hand_takes));
         }
-        self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
+        self.push_all(commands, record.map_or(&[], |(released, _)| &released.runs))?;
         if doctor.is_some() {
             self.doctor_ended();
         }
@@ -3695,7 +3697,7 @@ impl Sender {
         &mut self,
         plan: Arc<Plan>,
         transport: Transport,
-        record: Option<&Released>,
+        record: Option<(&Released, &Show)>,
     ) -> Result<PlayId, Refusal> {
         let open = self.current_song().ok_or(Refusal::NotACommand)?.hash;
         self.start(
@@ -4245,7 +4247,7 @@ impl Sender {
             (When::Now, false, u8::MAX),
             plan,
             None,
-            Some(&released),
+            Some((&released, &show)),
             None,
         )?;
         self.show.set(Arc::new(show));
@@ -4309,16 +4311,17 @@ impl Sender {
             commands::new_cue(cue.and("values", values)?)
         };
         let (show, made) = (self.show).changed(&[edit], &self.patch)?;
-        let show = show.without_programmer();
         let cue = cue.or_else(|| made.first().map(|made| made.id));
         let at = place_of(&show, stack, cue.ok_or(Refusal::NoSuchStack)?)?;
         let begun = if let Some(play) = play {
             let go = Some((play, at));
-            self.store_and_go(show, &released, Vec::new(), go)?
+            self.store_and_go(show.without_programmer(), &released, Vec::new(), go)?
         } else {
             let plan = show.plan(stack)?;
             let of = (Source::Stack(stack), show.stack(stack).priority);
-            // its other plays take their new plans first: the light of this cue stack comes with its start
+            // its other plays take their new plans first: the light of this cue stack comes with its start,
+            // and the programmer keeps its values and its FX until then
+            let next = show.without_programmer();
             self.store(show, &Released::default(), Vec::new())?;
             let cues = first_row(at);
             let timing = (When::Now, true, u8::MAX);
@@ -4327,9 +4330,10 @@ impl Sender {
                 timing,
                 plan,
                 None,
-                Some(&released),
+                Some((&released, &next)),
                 None,
             )?;
+            self.show.set(Arc::new(next));
             self.started_with(stack, at, Some(Duration::ZERO));
             Begun::Started { play }
         };
@@ -4345,13 +4349,13 @@ impl Sender {
         if held.is_empty() && raw.is_empty() {
             return Err(Refusal::EmptyGroup);
         }
-        let own = self.show.with_row(row, &self.patch);
+        let show = (self.show).with_programmer(self.show.with_row(row, &self.patch));
         let mut taken = self.values_of(&held);
         taken.extend(self.light_dark(&mut held, &[]));
         self.last_hand(&mut held, None);
         held.extend(raw);
-        let begun = self.publish(held, None, None, &[])?;
-        self.show.set(Arc::new(self.show.with_programmer(own)));
+        let begun = self.publish(held, Some(&show), None, &[])?;
+        self.show.set(Arc::new(show));
         for deed in taken {
             self.did(What::Did(deed));
         }
@@ -4522,7 +4526,7 @@ impl Sender {
         }
         // No play has the cues of this song: the cue stacks need no publish.
         let plan = Source::Song(song).plan(&show, self.songs())?;
-        let play = self.start_song_show(plan, Transport::Show, Some(released))?;
+        let play = self.start_song_show(plan, Transport::Show, Some((released, &show)))?;
         self.show.set(Arc::new(show));
         Ok(Begun::Started { play })
     }
@@ -5076,6 +5080,16 @@ impl Sender {
         Arc::clone(&self.show)
     }
 
+    /// What gives the output thread the FX of the programmer of `show` on `patch`. Each chunk that takes
+    /// `show` has it, or the output thread runs FX that the programmer has no more. `None` when there are
+    /// no FX before and after it. [`Sender::light_dark`] gave the dark lights their intensity.
+    fn fx_of(&self, show: &Show, patch: &Patch) -> Option<(EngineCommand, Brings)> {
+        (self.show.has_programmer_fx() || show.has_programmer_fx()).then(|| {
+            let fx = show.programmer_fx(patch, |_| true).map(Arc::new);
+            (EngineCommand::ProgrammerFx, Brings::ProgrammerFx(fx))
+        })
+    }
+
     /// Publish every effect of one edit in one FIFO chunk. Starts admitted since
     /// prepare participate. Each replacement reserves a return even if the play
     /// naturally ends or keeps its older version before the chunk is applied. The
@@ -5115,9 +5129,13 @@ impl Sender {
                 )
             });
         // the FX of the programmer follow the patch, the stored FX and the intensities of the programmer
-        let has_fx = self.show.has_programmer_fx() || show.is_some_and(Show::has_programmer_fx);
-        let places =
-            effects.iter().map(places).sum::<usize>() + usize::from(grabbing) + usize::from(has_fx);
+        let fx = self.fx_of(
+            show.unwrap_or(&self.show),
+            patch.unwrap_or(self.patch.as_ref()),
+        );
+        let places = effects.iter().map(places).sum::<usize>()
+            + usize::from(grabbing)
+            + usize::from(fx.is_some());
         let mut changed = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
@@ -5199,9 +5217,7 @@ impl Sender {
         if let Some(sets) = &sets {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
-        if has_fx {
-            queued.push(programmer_fx(show.unwrap_or(&self.show), patch));
-        }
+        queued.extend(fx);
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
             (plan, Brings::Plan(v.clone()))
@@ -5246,11 +5262,11 @@ impl Sender {
         cut: Option<GrabSet>,
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
-        let has_fx = self.show.has_programmer_fx();
-        let room = (self.commands).places(raw.len() + 1 + usize::from(has_fx), &self.shared)?;
+        let fx = self.fx_of(&self.show, &self.patch);
+        let places = raw.len() + 1 + usize::from(fx.is_some());
+        let room = (self.commands).places(places, &self.shared)?;
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
-        let fx = has_fx.then(|| programmer_fx(&self.show, &self.patch));
         let commands = (raw.into_iter().map(raw_command)).chain([grabs]).chain(fx);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
@@ -5928,11 +5944,4 @@ fn without_rows(
         }
     }
     left
-}
-
-/// The FX of the programmer of `show` on `patch`, for the output thread. [`Sender::light_dark`] gave the dark
-/// lights their intensity.
-fn programmer_fx(show: &Show, patch: &Patch) -> (EngineCommand, Brings) {
-    let fx = show.programmer_fx(patch, |_| true).map(Arc::new);
-    (EngineCommand::ProgrammerFx, Brings::ProgrammerFx(fx))
 }
