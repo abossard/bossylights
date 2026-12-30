@@ -2,7 +2,9 @@
 //! other light late. This file alone decides which FX gets a thread, and which script does not answer.
 //!
 //! A thread has 1 script and at most 1 ask, and a script that does not answer keeps its thread: nobody
-//! can stop it. So the threads that work are at most [`DRAW`], and all of them are at most [`THREADS`].
+//! can stop it. So the threads that work have a limit ([`Painters::has_room`]), and all of them are at most
+//! [`THREADS`]. The topics that move keep their threads, and take turns when they need more. A topic that
+//! does not move always gets one of [`STILL`].
 //! The heap of a script has at most 64 MiB (`Limits` in `fx-script`): 1 GiB for all of them.
 
 #![expect(
@@ -24,7 +26,11 @@ use std::time::Duration;
 
 /// The threads that work at one time: the scripts of a full cue.
 const DRAW: usize = Cue::FX;
-/// The same with the threads whose script does not answer. With no room, an FX waits.
+/// The threads that a topic that does not move can have when those that move have all of [`DRAW`].
+const STILL: usize = 2;
+/// How long a script of a topic that moves draws, in engine time, before it gives its thread to one that waits.
+const TURN: Duration = Duration::from_secs(2);
+/// All threads, with those whose script does not answer. With no room, an FX waits.
 const THREADS: usize = 2 * DRAW;
 /// The stack of a thread, of which a script takes 512 KiB (`Limits` in `fx-script`).
 const STACK: usize = 2 * 1024 * 1024;
@@ -54,6 +60,10 @@ pub(super) struct Painters {
 struct Painter {
     asks: Sender<Ask>,
     file: Text,
+    /// Whether its topic does not move.
+    still: bool,
+    /// The engine time at which it got the thread.
+    since: Duration,
     /// The start of the script ([`Ask::start`]).
     start: u64,
     asked: Option<FxFrame>,
@@ -129,7 +139,7 @@ impl Painters {
             view.shown = Some(picture);
             view.is_new = true;
             // others can have its place when it did not answer before
-            if !view.still && self.at_work() < DRAW {
+            if !view.still && self.at_work(false) < DRAW {
                 self.painters.insert(number, painter);
             }
         }
@@ -169,11 +179,17 @@ impl Painters {
         }
     }
 
-    /// After the lights: each thread that is free gets its next ask, and goes when it has none. Then the
-    /// FX that wait get a thread, first those that move, while there is room.
+    /// After the lights: each thread that is free gets its next ask, and goes when it has none, or when its
+    /// turn is over and another FX that moves waits. Then the FX that wait get a thread, first those that
+    /// move, while there is room.
     pub(super) fn take_turns(&mut self, is_watched: impl Fn(u64) -> bool) {
-        let (views, now) = (&mut self.views, self.now);
-        views.retain(|(topic, ..), view| view.is_lit && is_watched(*topic));
+        (self.views).retain(|(topic, ..), view| view.is_lit && is_watched(*topic));
+        let free = DRAW.saturating_sub(self.at_work(true) + self.at_work(false));
+        let mut wait = (self.views.iter())
+            .filter(|(key, view)| !view.still && self.painter_of(**key).is_none())
+            .count()
+            .saturating_sub(free);
+        let (views, count, now) = (&mut self.views, &mut self.count, self.now);
         self.painters.retain(|_, painter| {
             let view = painter.serves.and_then(|key| views.get_mut(&key));
             if view.is_none() {
@@ -187,6 +203,13 @@ impl Painters {
                 return false;
             };
             if view.is == Asked::Waits {
+                if wait > 0 && now.saturating_sub(painter.since) >= TURN {
+                    wait -= 1;
+                    // the others that wait come before it
+                    *count += 1;
+                    view.turn = *count;
+                    return false;
+                }
                 painter.draw(view, now);
             }
             true
@@ -208,8 +231,18 @@ impl Painters {
         painters.filter(|one| self.is_silent(one)).count()
     }
 
-    fn at_work(&self) -> usize {
-        self.painters.len() - self.no_answer()
+    /// The threads that work for the topics that do not move, or for those that move.
+    fn at_work(&self, still: bool) -> usize {
+        let painters = self.painters.values();
+        painters
+            .filter(|one| one.still == still && !self.is_silent(one))
+            .count()
+    }
+
+    /// Whether a thread can start for a topic that is `still`, or for one that moves.
+    fn has_room(&self, still: bool) -> bool {
+        let own = self.at_work(still);
+        own + self.at_work(!still) < DRAW || (still && own < STILL)
     }
 
     fn painter_of(&self, key: Key) -> Option<&Painter> {
@@ -240,12 +273,14 @@ impl Painters {
     /// Starts a thread for the next FX that waits. Whether there was one, and room for it. The computer
     /// can refuse a thread: then the FX waits for the next turn.
     fn starts_next(&mut self) -> bool {
-        if self.at_work() >= DRAW || self.painters.len() >= THREADS {
+        if self.painters.len() >= THREADS {
             return false;
         }
+        let [moving, still] = [false, true].map(|still| self.has_room(still));
         let next = (self.views.iter())
             .filter(|(key, view)| {
                 view.is == Asked::Waits
+                    && (if view.still { still } else { moving })
                     && self.painter_of(**key).is_none()
                     && !self.has_no_answer(**key, view)
             })
@@ -262,6 +297,8 @@ impl Painters {
         let mut painter = Painter {
             asks,
             file: view.ask.drawing.script.file,
+            still: view.still,
+            since: self.now,
             start: view.ask.start,
             asked: None,
             rest: None,

@@ -3684,6 +3684,47 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
     }
 }
 
+/// 9 topics move, each with a script, and 8 threads draw for them. A still topic gets its picture at the same
+/// time. The ninth script gets a thread when the turn of another one is over, and then that one waits.
+#[test]
+fn scripts_that_move_take_turns_and_leave_a_thread_to_a_still_preview() {
+    let step = BEAT / 5;
+    let (mut engine, mut sender, wakes) = movers();
+    let (_scripts, load, _draws) = scripts(10);
+    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=10);
+    for cue in 1..=10 {
+        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+    }
+    let [moving, still] = [(); 2].map(|()| Client::new(&previews, &mut sender));
+    let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
+    let press = BEAT * 8;
+    let cue = |id: u32| (2, id.try_into().unwrap());
+    moving.watch((1..=9).map(|id| cue_at(id, cue(id), At::Now)).collect());
+    stage(press);
+    // each script with a thread gives 1 light in a frame
+    let drawn = || {
+        let mut ids: Vec<_> = (0..8).map(|_| moving.drawn().id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(drawn(), (1..=8).collect::<Vec<_>>());
+    still.watch(vec![cue_at(1, cue(10), At::After(vec![0]))]);
+    assert_eq!(strip(&still.drawn())[0][0], 10);
+    let frames: Vec<_> = (1..=45)
+        .map(|steps| {
+            stage(press + step * steps);
+            drawn()
+        })
+        .collect();
+    let has = |id| frames.iter().position(|ids| ids.contains(&id));
+    assert!(has(9).is_some(), "the ninth script draws: {frames:?}");
+    let waits = (1..=8).find(|id| frames.iter().any(|ids| !ids.contains(id)));
+    let waits = waits.expect("a script waits while the ninth one draws");
+    assert!(frames.last().unwrap().contains(&waits), "its next turn");
+    wakes.run();
+}
+
 /// The stage has as many scripts as it can load. A preview of the next one has its picture, and each cue
 /// of the stage starts with that of its own script.
 #[test]
