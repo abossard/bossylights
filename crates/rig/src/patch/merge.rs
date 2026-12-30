@@ -83,7 +83,7 @@ impl Patch {
             writers: Vec::new(),
             table: Box::default(),
             groups: Vec::new(),
-            next_group: self.next_group,
+            next_group: 1,
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),

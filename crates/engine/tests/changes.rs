@@ -306,7 +306,15 @@ fn group_and_palette(restarts: bool) {
     assert_eq!(desk.waits(), [(pair.clone(), true, 2)]);
     restart(&mut desk);
     assert_eq!(desk.light(&[reject(&pair)]), [RED, RED, DARK]);
-    assert_eq!(desk.1.patch().groups().len(), 1);
+    let new = Command::SetGroup {
+        name: text("New"),
+        members: Members::new(&members),
+    };
+    desk.send(&[new]);
+    let ids: Vec<u32> = (desk.1.patch().groups().iter())
+        .map(|group| group.id)
+        .collect();
+    assert_eq!(ids, [1, 2]);
     assert_eq!(
         desk.light(&[palette([0, u16::MAX, 0])]),
         [GREEN, GREEN, DARK]
