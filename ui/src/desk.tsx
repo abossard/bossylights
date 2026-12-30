@@ -9,9 +9,9 @@ import { createStay, type Stay } from "./stay";
 import { ACTIONS } from "./widgets/actions";
 import { WIDGETS } from "./widgets/index";
 import { DOCK, LAYOUTS } from "./widgets/layouts";
-import { TOURS } from "./widgets/tours";
+import { GUIDES } from "./widgets/guides";
 
-const TABLES: Tables = { widgets: WIDGETS, actions: ACTIONS, layouts: LAYOUTS, dock: DOCK, tours: TOURS };
+const TABLES: Tables = { widgets: WIDGETS, actions: ACTIONS, layouts: LAYOUTS, dock: DOCK, guides: GUIDES };
 
 function Connected(props: { stay: Stay }) {
   const engine = connectEngine(engineAddress());

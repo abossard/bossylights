@@ -26,7 +26,7 @@ import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edi
 import { createShow } from "./today-show";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
-import { createTour } from "./tour";
+import { createGuide } from "./guide";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
 import { createWatch, type Topics, type Watch } from "./watch";
@@ -527,7 +527,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
+  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => guide.close() });
 
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),
@@ -574,8 +574,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const [turn, page] = [seen(), show.page()?.id];
     if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });
   });
-  const tour = createTour(engine, { fabric: names, tables, layouts, edit });
-  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
+  const guide = createGuide(engine, { fabric: names, tables, layouts, edit });
+  return { ...names, ...keys, guide, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, offQuantity: adding.offQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

@@ -14,7 +14,7 @@ import { ToAccept } from "./ToAccept";
 import { SongSound } from "./SongSound";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
-import { Start, TourBar, TourMarks } from "./Tours";
+import { Start, GuideBar, GuideMarks } from "./Guides";
 import { Collapsed, Widgets } from "./Widgets";
 import "./fabric.css";
 
@@ -47,7 +47,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
                 <Caught><FileMenu /></Caught>
                 <Caught><ShowName /></Caught>
                 <Caught><ToAccept /></Caught>
-                <span class="f-tours"><Button local label="Tours" onPress={fabric.tour.open} /></span>
+                <span class="f-guides"><Button local label="Guides" onPress={fabric.guide.open} /></span>
                 <Show when={fabric.places() === 0}><Said /></Show>
               </>
             }>
@@ -56,9 +56,9 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
             <Show when={props.lost}><b id={ENGINE_GONE.by} role="alert">{engineGone(engine.stopped())}</b></Show>
             <span data-testid="status" data-status={engine.connection()} data-frame={fabric.drawnFrame()}>{engine.connection()}</span>
           </header>
-          <Caught><TourBar /></Caught>
-          <div class="t-room">
-            <div class="f-main" inert={fabric.tour.isOpen()}>
+          <Caught><GuideBar /></Caught>
+          <div class="g-room">
+            <div class="f-main" inert={fabric.guide.isOpen()}>
               <Collapsed side="left" />
               <Widgets where="layout" />
               <Collapsed side="right" />
@@ -72,7 +72,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
           <Show when={fabric.settings.isOpen()}><Caught><Settings engine={engine} /></Caught></Show>
           <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
           <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" data-top={isTop() ? "" : undefined} aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
-          <Caught><TourMarks /></Caught>
+          <Caught><GuideMarks /></Caught>
         </main>
       </FabricContext.Provider>
     </DeskContext.Provider>

@@ -5,7 +5,7 @@ import { createPalettes } from "../fabric/today-cues";
 import { createFx } from "../fabric/today-fx";
 import { createShow } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
-import type { Place, Step, Way } from "../fabric/tour";
+import type { Place, Step, Way } from "../fabric/guide";
 import type { PhaseRow } from "../fabric/today-song";
 
 const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget }], done: ({ desk }) => desk.isOpen(widget) });
@@ -37,7 +37,7 @@ const SET_UP_COLOURS: Step = { say: "Set up your colours. Click Add 10 colours, 
 const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture lights up.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Click the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) };
 const PRESS_COLOUR: Step = { say: "Click a colour. The fixture changes to this colour.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
-export const TOURS: readonly Way[] = [
+export const GUIDES: readonly Way[] = [
   {
     id: "fixtures", name: "Patch your first fixture", text: "Your first light, in the intensity and colour that you set.", gives: "A lit fixture",
     steps: [

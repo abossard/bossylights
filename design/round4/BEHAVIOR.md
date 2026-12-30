@@ -401,7 +401,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 - On stage puts the FX into the Programmer. While it is there, each change goes to the stage.
 - A new colour takes the place of an FX that drives colour. A dark fixture gets its dimmer at 100, but only a fixture that the FX drives.
 
-**Start from scratch:** a second page with the same code and `data-start="empty"`. It differs from the first page only in its songs and in the devices on the network. See also "The starter guide" at the end. A step is a sentence, a place (widget and thing) and a question to the store. A step with `keep` comes back after Undo. The button Tours is at the top of both pages.
+**Start from scratch:** a second page with the same code and `data-start="empty"`. It differs from the first page only in its songs and in the devices on the network. See also "The starter guide" at the end. A step is a sentence, a place (widget and thing) and a question to the store. A step with `keep` comes back after Undo. The button Guides is at the top of both pages.
 
 **What the engine of the real desk needs** (read in the code, not tested)
 - **Drives:** `FxGives` has Colour or Brightness, 1 at a time. It must be a set of channels: Colour, White, Amber, UV, Lime, Dimmer, Strobe, Zoom, Focus, Iris. A channel that is not in the set keeps its value.
@@ -418,7 +418,7 @@ Code: `scripts.js` (1 script), `shapes.js` (the shapes in the same form), `fxrun
 
 **Not in the mockup:** a script that he adds does not run. Text, image and animation of the QLC+ RGB Matrix. A range for each channel, for example Zoom from 20 to 60.
 
-**Words that GLOSSARY.md needs:** FX library, FX preview (now for the selection), Drives, Arrange, Background, Offset, Order, Hold, Length of 1 round, Follows, On stage, Favourites, Tours.
+**Words that GLOSSARY.md needs:** FX library, FX preview (now for the selection), Drives, Arrange, Background, Offset, Order, Hold, Length of 1 round, Follows, On stage, Favourites, Guides.
 
 # After the 4 operators: Undo and keys
 
@@ -470,8 +470,8 @@ The owner: "I want the tour as new starter guide. If you have a fresh show, to h
 - A fresh show opens with the start view "Where do you want to start?": at the first start, and after New in the menu File. This is the same on both pages. A show with something in it never opens it.
 - The start view is over the widgets. The menu, the line of actions and the dock stay in view. Undo, Blackout and all other keys work.
 - **Skip** is at the top right, and Escape does the same. After Skip, the guide does not come back in this show. Another layout, or the first thing in the show, also ends it.
-- Tours at the top opens the start view at any time. The same button then says "Back to the desk". The card "Show me the empty desk" is gone.
-- What he creates in a tour stays in his show. A way that he finished has "✓ Done", and the end of a tour offers the other ways.
+- Guides at the top opens the start view at any time. The same button then says "Back to the desk". The card "Show me the empty desk" is gone.
+- What he creates in a guide stays in his show. A way that he finished has "✓ Done", and the end of a guide offers the other ways.
 - There is no question: no "Do not show again", and no "Start a new show first".
 - The show keeps the state of the guide: `guide: { seen, done }`. It is no step of Undo. Undo of New brings the old show back with its own state.
 - Check: `harness/out/o37/r4/verdict-1/guide.mjs`. All checks press Skip in their start function.

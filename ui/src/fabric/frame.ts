@@ -4,7 +4,7 @@ import type { How } from "./selection";
 
 const LAYOUT_PART = ".f-layout > .f-widget";
 /** In the order of Tab. The parts of 1 row go from the left to the right. */
-const PARTS = [".f-top:not([data-editing])", ".f-edit", ".t-bar", ".t-start", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
+const PARTS = [".f-top:not([data-editing])", ".f-edit", ".g-bar", ".g-start", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
 const PART = PARTS.join();
 /** A thing in a list or in a table that he can select. */
 export const OPTION = '[role="option"], tr[aria-selected]';

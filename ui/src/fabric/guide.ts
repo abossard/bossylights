@@ -1,11 +1,11 @@
-// The tours: which way he goes, at which step he is, and where the control of this step is on the screen. The steps are data in `widgets/tours.ts`. A tour never presses for him.
+// The guides: which way he goes, at which step he is, and where the control of this step is on the screen. The steps are data in `widgets/guides.ts`. A guide never presses for him.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { Engine } from "../engine";
 import type { Edit } from "./edit";
 import type { Layouts } from "./layouts";
 import type { Fabric } from "./store";
 import type { Tables } from "./tables";
-import { createGuide } from "./today-tours";
+import { createStartRecord } from "./today-guides";
 
 const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input", radio: '[role="radio"]', img: '[role="img"]' } as const;
 
@@ -31,19 +31,19 @@ export interface Step {
   none?: string;
   before?: (desk: Fabric) => unknown;
   done: (asks: Asks) => boolean;
-  /** It made a thing of the show: when Undo takes it away, the tour goes back to this step. */
+  /** It made a thing of the show: when Undo takes it away, the guide goes back to this step. */
   keep?: true;
-  /** It can open another show: the tour goes on there. */
+  /** It can open another show: the guide goes on there. */
   leaves?: true;
 }
 /** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. */
 export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: string; next: readonly string[] }
 
-/** The tour of now. `did`: the steps that he did. `waits`: he does something else. */
+/** The guide of now. `did`: the steps that he did. `waits`: he does something else. */
 type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way };
 interface Mark { word: string; box: DOMRect }
 
-/** A tour that opened another show. The window makes a new desk for each show. */
+/** A guide that opened another show. The window makes a new desk for each show. */
 let carried: Now | undefined;
 
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? (element.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ") || element.textContent) ?? "").trim();
@@ -55,21 +55,21 @@ const find = (selector: string, name?: string | RegExp, last = false) => {
   return all.at(last ? -1 : 0);
 };
 
-export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Tables; layouts: Layouts; edit: Edit }) {
+export function createGuide(engine: Engine, desk: { fabric: Fabric; tables: Tables; layouts: Layouts; edit: Edit }) {
   const { edit, fabric, layouts, tables } = desk;
-  const guide = createGuide(engine);
+  const record = createStartRecord(engine);
   const [isAsked, setAsked] = createSignal(false);
   const [now, setNow] = createSignal<Now>();
   const [marks, setMarks] = createSignal<readonly Mark[]>([], { equals: isSame });
   /** A control of this step is not on the screen. */
   const [isLost, setLost] = createSignal(false);
 
-  const isOpen = createMemo(() => !edit.editing() && (isAsked() || guide.isOffered()));
-  const close = () => { if (!untrack(isOpen)) return false; setAsked(false); guide.see(); return true; };
+  const isOpen = createMemo(() => !edit.editing() && (isAsked() || record.isOffered()));
+  const close = () => { if (!untrack(isOpen)) return false; setAsked(false); record.see(); return true; };
   // He selects a layout: he works already.
   createEffect(on(layouts.chosen, close, { defer: true }));
 
-  if (carried && !guide.isFresh()) setNow(carried);
+  if (carried && !record.isFresh()) setNow(carried);
   carried = undefined;
   onCleanup(() => { const at = now(); carried = at?.is === "step" && at.way.steps[at.step]!.leaves ? at : undefined; });
 
@@ -89,7 +89,7 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     setLost(false);
     const next = way.steps[step];
     if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
-    guide.finish(way.id);
+    record.finish(way.id);
     return setNow({ is: "end", way });
   };
   let scrolled: Step | undefined;
@@ -109,7 +109,7 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     setMarks(all.length < found.length ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "Drop here" : here.word ?? (here.to ? "Drag this" : "Click"), box: boxOf(element, part) })));
   };
   createEffect(look);
-  // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a tour shows a step.
+  // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a guide shows a step.
   const runs = createMemo(() => now()?.is === "step");
   createEffect(() => {
     if (!runs()) return;
@@ -120,10 +120,10 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     window.addEventListener("resize", again);
     onCleanup(() => { changes.disconnect(); window.removeEventListener("scroll", again, true); window.removeEventListener("resize", again); });
   });
-  /** A press beside the marks is his own work: the tour waits, and says so. */
+  /** A press beside the marks is his own work: the guide waits, and says so. */
   const pressed = ({ target, clientX: x, clientY: y }: PointerEvent) => {
     const at = now();
-    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".t-bar, .f-tours")) return;
+    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".g-bar, .f-guides")) return;
     const isOn = marks().some(({ box }) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
     if (isOn === at.waits) setNow({ ...at, waits: !isOn });
   };
@@ -138,12 +138,12 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     return [...from, ...to].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
   };
   return {
-    ways: tables.tours, isDone: guide.isDone, now, marks,
+    ways: tables.guides, isDone: record.isDone, now, marks,
     isOpen, close,
     /** The start view closes for the first time in a new show. */
-    isFirst: guide.isOffered,
+    isFirst: record.isOffered,
     open: () => { setAsked(true); if (now()?.is === "end") setNow(undefined); },
-    start: (id: string) => { const way = tables.tours.find((each) => each.id === id); close(); if (way) go(way, 0); },
+    start: (id: string) => { const way = tables.guides.find((each) => each.id === id); close(); if (way) go(way, 0); },
     leave: () => setNow(undefined),
     /** He goes on without this step. */
     skipStep: () => { const at = now(); if (at?.is === "step") go(at.way, at.step + 1, at.did); },
@@ -159,4 +159,4 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     isHidden: () => hidden() !== undefined,
   };
 }
-export type Tour = ReturnType<typeof createTour>;
+export type Guide = ReturnType<typeof createGuide>;
