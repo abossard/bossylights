@@ -680,10 +680,12 @@ pub fn first_of(row: &show::Row, patch: &Patch) -> Option<GroupValue> {
                 tilt: own.tilt.word(tilt)?,
             })
         }
-        _ => return None,
+        What::Amount { .. } | What::Choice { .. } | What::Palette(_) | What::Raw { .. } => {
+            return None;
+        }
     };
     Some(GroupValue {
-        group: Text::new(&group.name)?,
+        group: Text::new(group.name)?,
         value,
         palette: None,
     })
