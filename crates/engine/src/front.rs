@@ -2851,6 +2851,11 @@ impl Sender {
             }
             Change::Back { play, row } => self.back(play, row)?,
             Change::BackStack { stack } => match self.runs(stack) {
+                Some(play) if self.is_chase(play, stack) => {
+                    let before =
+                        |cue: u16, cues: u16| cue.checked_sub(1).unwrap_or(cues.saturating_sub(1));
+                    self.step_chase(play, stack, before)?
+                }
                 Some(play) => self.back(play, None)?,
                 None => Begun::Queued,
             },
@@ -3464,21 +3469,24 @@ impl Sender {
     /// Go on the cue stack `stack` (A 56). The play that runs starts its next cue. If no play
     /// runs, also when the last play is in its Fade out (A 40), a cue stack with cue timing
     /// starts at `priority` with `plan` as the latest start, with Cue 1 and the full level,
-    /// and each other cue stack of its solo group stops. Chase timing and a play that is
-    /// kept do nothing.
+    /// and each other cue stack of its solo group stops. With chase timing the next cue comes now, and the
+    /// chase goes on from there. A play that is kept does nothing.
     fn go(
         &mut self,
         (stack, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
         match self.runs(stack) {
+            Some(play) if self.is_chase(play, stack) => {
+                self.step_chase(play, stack, engine_core::next_cue)
+            }
             Some(play) => {
                 if let Some(go) = self.live(play).and_then(|live| live.go_of(None)) {
                     self.press_row(play, go)?;
                 }
                 Ok(Begun::Queued)
             }
-            None if plan.go_cues(stack).is_some() => {
+            None => {
                 let play = self.start(
                     (Source::Stack(stack), priority),
                     (When::Now, false, u8::MAX),
@@ -3490,6 +3498,29 @@ impl Sender {
                 self.started((stack, u8::MAX, [0; LEVELS]), None);
                 Ok(Begun::Started { play })
             }
+        }
+    }
+
+    /// Whether `play` of the cue stack `stack` has chase timing.
+    fn is_chase(&self, play: PlayId, stack: u16) -> bool {
+        (self.live(play)).is_some_and(|live| live.current.plan.go_cues(stack).is_none())
+    }
+
+    /// The chase `play` of `stack` goes to the cue that `to` gives for the cue that shows, both counted from
+    /// 0, and the number of its cues.
+    fn step_chase(
+        &mut self,
+        play: PlayId,
+        stack: u16,
+        to: impl Fn(u16, u16) -> u16,
+    ) -> Result<Begun, Refusal> {
+        let Some([shows, ..]) = self.live(play).map(|live| live.rows) else {
+            return Ok(Begun::Queued);
+        };
+        let cues: Vec<u32> = (self.show.things().cues(stack)).map(|(id, _)| id).collect();
+        let count = u16::try_from(cues.len()).unwrap_or(u16::MAX);
+        match cues.get(usize::from(to(shows, count))) {
+            Some(cue) => self.go_to(stack, *cue),
             None => Ok(Begun::Queued),
         }
     }

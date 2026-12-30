@@ -8,7 +8,7 @@ const OUTPUT = 12;
 /** The Mover and the UV wash of the garage rig. */
 const [MOVER, UV] = [1, 3];
 // By hand from the show file: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. The dimmer of the UV wash is at 1/27.
-const REST: Lit = { "1/21": 5 };
+const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5 };
 const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
 /** 50% is the level round(50 × 255 / 100) = 128. */
@@ -364,6 +364,13 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await clock.advance(500);
   await expect(running).toContainText("Cue 2 of 4, next in 2 beats");
   await expect(widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(2)).toContainText("in2");
+  // Back and Go also step a cue stack that goes on by itself.
+  await actionOf(page, "Back").click();
+  await expect(running).toContainText("Cue 1 of 4, next in 2 beats");
+  await clock.advance(300);
+  await afterEngine(lit, "Back: cue 1 of the chase").toEqual(RED);
+  await actionOf(page, "Go").click();
+  await expect(running).toContainText("Cue 2 of 4");
   await button("Colour chase").click();
   await expect(running).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
@@ -380,9 +387,7 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(page.getByRole("status").filter({ hasText: "The page already has all these buttons" })).toBeVisible();
   expect(await count()).toBe(filled);
 
-  // A palette and a movement go from the Library to a cell of a new page, only for the group Front.
-  expect(await send(ENGINE, { SetGroup: { name: "Front", members: [MOVER, UV].map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
-  expect(await send(ENGINE, { SetColourPalette: { name: "Night", red: 0, green: 0, blue: 65535 } })).toBe("Accepted");
+  // The show has no group. A movement goes from the Library to a cell of a new page, for all fixtures.
   await board.getByRole("button", { name: "Add page", exact: true }).click();
   await expect(fill).toBeVisible();
   const pick = async (label: string, name: string) => {
@@ -390,6 +395,13 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
     // A group is also a thing of the Library, below the open list.
     await library.getByRole("option", { name, exact: true }).first().click();
   };
+  await pick("Show", "FX");
+  await drag(page, await middleOf(library.getByRole("option", { name: "Circle", exact: true })), await middleOf(button("Free cell, column 1, row 1")));
+  await expect(button("Circle")).toHaveAttribute("data-cell", "1 1");
+
+  // A palette and a movement go from the Library to a cell, only for the group Front.
+  expect(await send(ENGINE, { SetGroup: { name: "Front", members: [MOVER, UV].map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetColourPalette: { name: "Night", red: 0, green: 0, blue: 65535 } })).toBe("Accepted");
   await pick("For", "Front");
   for (const [part, name, column] of [["Palettes", "Night", 2], ["FX", "Circle", 3]] as const) {
     await pick("Show", part);

@@ -281,8 +281,8 @@ export function createShow(engine: Engine, desk: Fabric) {
       if (typeof deed === "object") { const group = desk.all("Group").find(({ name }) => name === deed.Group.group); if (group) desk.select("Group", [group.id]); return; }
       desk.say(commandError(await engine.doFunction(deed)));
     },
-    /** With cue timing the next cue starts. A cue stack with chase timing starts. */
-    go: ({ id, timing }: Stack) => send(timing === "Cue" ? { Go: { stack: id } } : { StartStack: { stack: id } }),
+    /** The next cue starts, or the cue stack when it does not play. */
+    go: ({ id }: Stack) => send({ Go: { stack: id } }),
     back: ({ id }: Stack) => send({ BackStack: { stack: id } }),
     stop: (id: number) => send({ StopStack: { stack: id } }),
     /** The level in percent. At 0 the engine stops the cue stack. */
