@@ -227,6 +227,30 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   await tints.getByRole("button", { name: "From the cue", exact: true }).click();
   await afterEngine(colourOf, "the colour of the cue").toBeUndefined();
 
+  // Arrange fixtures: a drag in the Rig gives a fixture its place on the stage. The UV wash goes from the floor to the truss. The light stays, and 1 Undo takes it back.
+  const rig = widgetOf(page, "Rig");
+  const wash = rig.getByRole("option", { name: "UV wash", exact: true });
+  const washPlace = async () => (await query(ENGINE)).room?.places.find(({ fixture }) => fixture === UV);
+  expect((await washPlace())?.own).toBe(false);
+  await rig.getByRole("button", { name: "Arrange fixtures", exact: true }).click();
+  // With no truss it goes to the back wall, and with a truss there it hangs on it.
+  const [start, over] = [await middleOf(wash), await middleOf(rig.getByRole("option", { name: "Mover", exact: true }))];
+  for (const on of ["Back", { Truss: 1 }] as const) {
+    if (on !== "Back") {
+      const height = (await query(ENGINE)).room!.size.height;
+      for (const EditRoom of ["AddTruss", { PutTruss: { truss: 1, to: { Height: height - 200 } } }] as const) expect(await send(ENGINE, { EditRoom })).toBe("Accepted");
+    }
+    await drag(page, start, { x: start.x, y: over.y });
+    await afterEngine(async () => { const now = await washPlace(); return [now?.own, now?.on]; }, "the UV wash is up").toEqual([true, on]);
+    await expect.poll(async () => Math.abs((await middleOf(wash)).y - over.y), "the Rig shows it there").toBeLessThan(12);
+    if (on === "Back") await page.keyboard.press("ControlOrMeta+z");
+    if (on === "Back") await afterEngine(async () => (await washPlace())?.own, "Undo").toBe(false);
+  }
+  await expectOutput(REST, "a new place changes no light");
+  await page.keyboard.press("ControlOrMeta+z");
+  await afterEngine(async () => (await washPlace())?.own, "Undo").toBe(false);
+  await rig.getByRole("button", { name: "Arrange fixtures", exact: true }).click();
+
   // The key N makes a cue stack on the next free cell of a new page. Remove page takes only its buttons.
   await board!.getByRole("button", { name: "Add page", exact: true }).click();
   await expect(board!.getByRole("textbox", { name: "Name of the page", exact: true })).toBeFocused();

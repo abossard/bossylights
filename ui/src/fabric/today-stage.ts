@@ -8,6 +8,7 @@ import { NO_ROOM } from "../picture";
 import { commandError } from "../refusals";
 import { edited, shifted } from "../stage-text";
 import type { HandAct } from "../Visualizer3D";
+import type { Stand } from "./drawn";
 import { createUses } from "./uses";
 
 type Place = RoomPicture["places"][number];
@@ -18,6 +19,12 @@ const sum = (one: Point, other: Point, times = 1): Point => [one[0] + other[0] *
 
 /** The height of all rows of a panel. */
 export const heightOf = ({ rows, row_step, width }: PanelForm) => (rows - 1) * row_step + width;
+
+/** So near to a truss or to the floor, as a part of the height of the room, a fixture goes to it. */
+const NEAR = 0.15;
+/** The places that the operator gave, and those of `also`, seen from the front. */
+const standsIn = ({ size: { sides: [left, right], height }, places }: RoomPicture, also: readonly number[]): ReadonlyMap<number, Stand> =>
+  new Map(places.filter(({ fixture, own }) => own || also.includes(fixture)).map(({ fixture, at: [x, y] }) => [fixture, [(x - left) / (right - left), y / height]]));
 
 export function createStage(engine: Engine) {
   const { count, use } = createUses();
@@ -66,6 +73,19 @@ export function createStage(engine: Engine) {
     placeOf: (id: number): Place | undefined => places().get(id),
     /** The operator gave it a place, so it is on the stage. */
     isPlaced: (id: number) => places().get(id)?.own === true,
+    /** The places in the picture of the rig. While he drags there, `standsNow` has the fixture at the mouse. */
+    stands: createMemo(() => standsIn(room(), []), undefined, { equals: (was, now) => JSON.stringify([...was]) === JSON.stringify([...now]) }),
+    standsNow: () => standsIn(shown(), dragged()?.ids ?? []),
+    /** What takes a fixture to a place in the picture of the rig: a truss or the floor when it is near, else the back wall. A panel and a bar always go to the back wall. */
+    standing: (id: number, [across, up]: Stand, isFlat: boolean): HandAct => {
+      const { size: { sides: [left, right, back], height }, trusses } = room();
+      const [x, y] = [Math.round(left + across * (right - left)), Math.round(up * height)];
+      const truss = trusses.reduce<(typeof trusses)[number] | undefined>((best, each) => (best && Math.abs(best.height - y) <= Math.abs(each.height - y) ? best : each), undefined);
+      if (isFlat) return { Place: { On: { on: "Back", at: [x, y, back] } } };
+      const isNear = (to: number) => Math.abs(to - y) < height * NEAR;
+      if (truss && isNear(truss.height)) return { Place: { On: { on: { Truss: truss.truss }, at: [x, truss.height, truss.z] } } };
+      return { Place: { On: isNear(0) ? { on: "Floor", at: [x, 0, places().get(id)?.at[2] ?? 0] } : { on: "Back", at: [x, y, back] } } };
+    },
     shapeOf: (id: number): PanelForm | undefined => shapes().get(id),
     drag: (ids: readonly number[], act: HandAct | undefined) => { setDragged(act && { ids, act }); },
     drop: async (): Promise<string | undefined> => {

@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
-import { drawn, FLAT, placesOf, type Beam, type Drawn, type Place } from "./drawn";
+import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand } from "./drawn";
+import { useFabric } from "./store";
+import { createStage } from "./today-stage";
 
 /** The greys of the picture: a head with no light, and the things that give none. */
 const DARK = [28, 25, 22] as const;
@@ -116,13 +118,15 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
 
 /**
  * The rig with the light of each fixture: the light of the output, or any other. A fixture that `lights` does not have is dark.
- * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it.
+ * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it, and it can ask which place on the stage a point of the picture is.
+ * `stands`: the places while the operator drags a fixture, else those of the show.
  */
-export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; children?: (placeOf: (fixture: number) => Place | undefined) => JSX.Element }) {
+export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: ReadonlyMap<number, Stand>; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
   let box: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
-  const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size()));
+  const stage = useFabric().part(createStage);
+  const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size(), props.stands ?? stage.stands()));
   /** The time of the picture in ms. It goes on only while something in it moves. */
   const [now, setNow] = createSignal(performance.now());
   const picture: Accessor<{ shown: Drawn; work: number }> = createMemo(() => {
@@ -150,7 +154,7 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
   return (
     <div class="f-rig" ref={(element) => { box = element; }}>
       <canvas ref={(element) => { canvas = element; }} role="img" aria-label={props.label} />
-      {props.children?.((fixture) => places().of.get(fixture))}
+      {props.children?.((fixture) => places().of.get(fixture), (x, y) => standAt(places(), [x, y]))}
     </div>
   );
 }

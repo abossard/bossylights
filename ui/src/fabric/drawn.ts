@@ -18,8 +18,12 @@ export interface Place extends Size {
   /** Where its name has room, and how wide it can be. */
   name: { at: "below" | "left"; room: number } | undefined;
 }
+/** Where the operator put a fixture, seen from the front of the stage: from the left side to the right side, and from the floor to the top, each from 0 to 1. */
+export type Stand = readonly [across: number, up: number];
 /** Where all fixtures stand. The truss is at the top, and the floor starts at `floor`. */
 export interface Places extends Size {
+  /** The middle of a body on the truss. */
+  top: number;
   floor: number;
   of: ReadonlyMap<number, Place>;
 }
@@ -69,8 +73,13 @@ function inBlocks(bodies: readonly Body[], { wide }: Size, largest: number, top:
   });
 }
 
-/** Where each fixture stands, by its form: heads on the truss, lamps and hazers on the floor, and panels and bars between them. */
-export function placesOf(bodies: readonly Body[], size: Size): Places {
+/** A point of the picture as a place on the stage. */
+export function standAt({ wide, top, floor }: Places, [x, y]: Point): Stand {
+  return [clamp((x / wide - (1 - USED) / 2) / USED, 0, 1), clamp((floor - y) / (floor - top), 0, 1)];
+}
+
+/** Where each fixture stands: at its place on the stage, else by its form: heads on the truss, lamps and hazers on the floor, and panels and bars between them. */
+export function placesOf(bodies: readonly Body[], size: Size, stands: ReadonlyMap<number, Stand>): Places {
   const { wide, high } = size;
   const [top, middle, low]: [Body[], Body[], Body[]] = [[], [], []];
   for (const body of bodies) (body.form === "Mover" ? top : body.form === "Panel" || body.form === "Bar" ? middle : low).push(body);
@@ -84,7 +93,15 @@ export function placesOf(bodies: readonly Body[], size: Size): Places {
   // Panels leave room for the beams over them.
   const above = Math.max(first + lines(top) * step, last - 2 - high * 0.42);
   const places = [...inLines(top, size, unit, first, step, hasNames), ...(middle.length > 0 ? inBlocks(middle, size, unit * 1.5, above, last - 2) : []), ...inLines(low, size, unit, last, step, hasNames)];
-  return { ...size, floor: last + unit * 0.6, of: new Map(places.map((place) => [place.body.fixture, place])) };
+  const [trussAt, floor] = [first + unit / 2, last + unit * 0.6];
+  const settled = places.map((place): Place => {
+    const stand = stands.get(place.body.fixture);
+    if (!stand) return place;
+    const [across, up] = stand;
+    const [x, y] = [wide * ((1 - USED) / 2 + across * USED), floor - up * (floor - trussAt)];
+    return { ...place, x: clamp(x - place.wide / 2, 0, wide - place.wide), y: clamp(y - place.high / 2, 0, high - place.high) };
+  });
+  return { ...size, top: trussAt, floor, of: new Map(settled.map((place) => [place.body.fixture, place])) };
 }
 
 /** A beam in the haze from the lens to its end, and the spot of its light there. */
