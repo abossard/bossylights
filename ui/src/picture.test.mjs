@@ -28,6 +28,9 @@ const sameExecute = { buttons: null, controls: null, pages: null, locked: null, 
 // A Changed reply with no new part of the rig and the programmer.
 const sameRig = { patch: null, groups: null, group_masters: null, group_properties: null, palettes: null, position_palettes: null, cues: null, layouts: null, room: null, mappings: null, waiting: null, song_cues: null, song_phases: null, songs: null, open_song: null, record_live: null, controller: null, session_log: null, doctor: null, virtualdj: null, programmer: null, lights: [], held_channels: null, record_option: null, load: null };
 
+/** A universe that starts with `values`. */
+const levelsOf = (...values) => [...values, ...Array(512 - values.length).fill(0)];
+
 // [picture before, reply, picture after]
 const table = [
   [undefined, "Accepted", undefined],
@@ -60,7 +63,7 @@ const table = [
         ...sameExecute,
       },
     },
-    { cues: saved, waiting: [], devices: [], searching: false, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, steps: picture.steps, lit: picture.lit, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 0, visualizer_window: true, ddp: [], audio_input: input, unread: [] },
+    { cues: saved, waiting: [], devices: [], searching: false, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, steps: picture.steps, lit: picture.lit, recorded: picture.recorded, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, time_units: picture.time_units, phase_stacks: picture.phase_stacks, colours: picture.colours, default_fade_out: picture.default_fade_out, layouts: picture.layouts, room: picture.room, mappings: picture.mappings, song_cues: picture.song_cues, song_phases: picture.song_phases, songs: picture.songs, open_song: picture.open_song, record_live: picture.record_live, controller: picture.controller, session_log: picture.session_log, doctor: picture.doctor, virtualdj: picture.virtualdj, programmer: picture.programmer, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], levelsOf(0, 0, 9)], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_properties: picture.group_properties, group_masters: [], palettes: [], position_palettes: [], lights: [], held_channels: [], record_option: "ChangedAttributes", load: picture.load, adapters: 0, visualizer_window: true, ddp: [], audio_input: input, unread: [] },
   ],
   // The load of the parts comes with the other state of the desk. A bad load keeps the last one and is unread.
   [
@@ -103,8 +106,6 @@ for (const [change, expected] of [[null, saved], [[], []], [[{ ...saved[0], name
   });
 }
 
-/** A universe that starts with `values`. */
-const levelsOf = (...values) => [...values, ...Array(512 - values.length).fill(0)];
 // [channels, universes after]. A universe that nothing used before has an empty list, or none.
 const merges = [
   [[], [levelsOf(1, 2), []]],
