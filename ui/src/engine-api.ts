@@ -2881,9 +2881,10 @@ last_press: { secs: number, nanos: number } | null, }>, playhead: { count: numbe
  */
 fx: Array<{ 
 /**
- * The name of its cue stack, its cue and its place in the cue.
+ * Its cue stack, its cue and its place in the cue, each from 1. No cue stack: the show of a song.
+ * The session log has the load, and no name of the show.
  */
-name: string, 
+stack: number | null, cue: number, place: number, 
 /**
  * The work of each frame of the engine since it started, with the pictures that came for it.
  */
@@ -3252,7 +3253,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3384,7 +3385,7 @@ upright: boolean, } };
 
 export type StripAct = { "Length": number } | { "SegmentLength": number } | { "Segments": number } | { "Rows": number } | { "Width": number } | { "RowSpacing": number } | { "Start": "Left" | "Right" } | { "Zigzag": boolean } | "General";
 
-export type RoomEdit = { "Side": { side: "Left" | "Right" | "Back" | "Front", to: number, } } | { "Height": number } | { "Haze": number } | { "Add": "Wall" | "Booth" } | { "Put": { thing: number, to: { "At": [number, number] } | { "Turn": number } | { "Size": [number, number, number] }, } } | { "Remove": { thing: number, } };
+export type RoomEdit = { "Side": { side: "Left" | "Right" | "Back" | "Front", to: number, } } | { "Height": number } | { "Haze": number } | { "Add": "Wall" | "Booth" } | { "Put": { thing: number, to: { "At": [number, number] } | { "Turn": number } | { "Size": [number, number, number] }, } } | { "Remove": { thing: number, } } | "AddTruss" | { "PutTruss": { truss: number, to: { "Height": number } | { "Z": number }, } } | { "RemoveTruss": { truss: number, } };
 
 export type RoomPicture = { size: { sides: [number, number, number, number], height: number, }, 
 /**
@@ -3406,7 +3407,11 @@ turn: number,
 /**
  * Its width, its height and its depth.
  */
-size: [number, number, number], }>, rows: Array<{ group: string | null, fixtures: Array<number>, }>, 
+size: [number, number, number], }>, trusses: Array<{ 
+/**
+ * Its number, from 1.
+ */
+truss: number, height: number, z: number, }>, rows: Array<{ group: string | null, fixtures: Array<number>, }>, 
 /**
  * The place of each fixture, by number.
  */
@@ -4032,6 +4037,7 @@ export const LIMITS = {
   tempo: [30,300],
   thing_size: [10,100000],
   things: 16,
+  truss_least: 500,
 } as const;
 
 export const LAYOUTS = ["Show","Programmer","Patch","Outputs","Stage","Song","Engine"] as const;

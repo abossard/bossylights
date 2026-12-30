@@ -12,7 +12,7 @@ import "./stage.css";
 const VIEWS = ["Front", "Above", "Free"] as const;
 type Eye = (typeof VIEWS)[number];
 type At = readonly [number, number];
-const HINTS: Record<Eye, string> = { Front: "Drag a fixture to the side, up or down", Above: "Drag a fixture over the floor", Free: "Drag beside the fixtures to turn the view" };
+const HINTS: Record<Eye, string> = { Front: "Drag a fixture or a truss to move it", Above: "Drag a fixture or a truss to move it", Free: "Drag beside the fixtures to turn the view" };
 
 /** The room for a name in the picture, in px. */
 const NAME = { letter: 7, high: 16 };
@@ -26,7 +26,7 @@ function fitting<T extends { name: string; x: number; y: number }>(names: readon
   return shown;
 }
 
-/** The room with each fixture that is on the stage, and its light at the output. A drag moves the selected fixtures, and a press on a wall or a booth selects it. */
+/** The room with each fixture that is on the stage, and its light at the output. A drag moves the selected fixtures, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
   const { all, get, light, live, part, say, select, selected, target } = useFabric();
   const stage = part(createStage);
@@ -46,7 +46,9 @@ export function Stage() {
   const ids = createMemo(() => selected("Fixture").map(({ id }) => id), undefined, { equals: (one, other) => one.join() === other.join() });
   const placed = createMemo(() => all("Fixture").filter(({ id }) => stage.isPlaced(id)));
   const shown = createMemo(() => { const there = new Set(placed().map(({ id }) => id)); return bodies().filter(({ fixture }) => there.has(fixture)); });
-  const marked = createMemo(() => { const now = stage.thing(); return now === undefined ? undefined : { thing: now }; });
+  /** The truss that the hand took. */
+  const [truss, setTruss] = createSignal<number>();
+  const marked = createMemo(() => { const [bar, now] = [truss(), stage.thing()]; return bar !== undefined ? { truss: bar } : now === undefined ? undefined : { thing: now }; });
   // Selected fixtures take the place of a selected wall or booth.
   createEffect(on(ids, (now) => { if (now.length > 0) stage.selectThing(undefined); }, { defer: true }));
 
@@ -120,6 +122,7 @@ export function Stage() {
           onEye={() => setEye("Free")}
           onGrab={(on) => {
             was = "fixture" in on && ids().includes(on.fixture);
+            setTruss("truss" in on && !more && ids().length === 0 ? on.truss : undefined);
             if ("fixture" in on && !was && !more) select("Fixture", [on.fixture]);
           }}
           press={(on) => {

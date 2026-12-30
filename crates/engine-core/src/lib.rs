@@ -1471,8 +1471,9 @@ pub enum Command {
         members: Members,
         act: room::StripAct,
     },
-    /// Change one setting of the room of the Visualizer (VISUALIZER-ROOM): no fixture moves and the
-    /// output does not change. Refused with the limit of the setting, and with `NoSuchThing`.
+    /// Change one setting of the room of the Visualizer (VISUALIZER-ROOM): the output does not
+    /// change, and only the fixtures on a truss move with it. Refused with the limit of the setting,
+    /// and with `NoSuchThing` and `NoSuchTruss`.
     EditRoom(room::RoomEdit),
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.

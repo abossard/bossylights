@@ -8,6 +8,8 @@ type Three = readonly [number, number, number];
 const BEAM_M = 15;
 /** The light in the beams with no haze. */
 const CLEAR_AIR = 0.3;
+/** The part of the width of the room that a truss has, as in the engine. */
+const TRUSS_LONG = 0.92;
 /** The lens of a dark head. */
 const DARK = 42;
 
@@ -201,6 +203,27 @@ export const thingsOf = (things: RoomPicture["things"]): Thing[] =>
     const size = three(mm, (each) => each / 1000);
     return { thing, stand: { at: [x / 1000, 0, z / 1000], turn: [0, radians(turn / 10), 0] }, at: [0, size[1] / 2, 0], pan: 0, tilt: 0, offset: [0, 0, 0], size };
   });
+
+/** The tubes of a truss, and from one strut to the next, in m. A fixture hangs under its lower tube. */
+const TUBE = 0.05;
+const TRUSS_HIGH = 0.25;
+const STRUT_M = 0.5;
+/** A part of a truss. */
+export interface Tube extends Solid {
+  truss: number;
+}
+/** Each truss of the room: 2 tubes over its length, and the struts between them. */
+export const trussesOf = ({ size: { sides: [left, right] }, trusses }: Pick<RoomPicture, "size" | "trusses">): Tube[] => {
+  const [middle, long] = [(left + right) / 2000, ((right - left) / 1000) * TRUSS_LONG];
+  const struts = Math.max(1, Math.round(long / STRUT_M));
+  return trusses.flatMap(({ truss, height, z }) => {
+    const tube = (x: number, up: number, size: Three): Tube => ({ truss, stand: { at: [middle, height / 1000, z / 1000], turn: [0, 0, 0] }, at: [x, up, 0], pan: 0, tilt: 0, offset: [0, 0, 0], size });
+    return [
+      ...[TUBE / 2, TRUSS_HIGH].map((up) => tube(0, up, [long, TUBE, TUBE])),
+      ...Array.from({ length: struts + 1 }, (_, at) => tube((at / struts - 0.5) * (long - TUBE), TRUSS_HIGH / 2, [TUBE / 2, TRUSS_HIGH, TUBE / 2])),
+    ];
+  });
+};
 
 /** The scene at `now` ms. The haze makes all beams stronger: that of the room, in percent, or the haze that comes out of a real hazer when it is more. */
 export function sceneOf(stands: readonly Stand[], lights: ReadonlyMap<number, Shining>, now: number, percent = 0): Scene {

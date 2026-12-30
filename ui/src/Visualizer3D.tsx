@@ -19,7 +19,7 @@ export interface Drags {
   act: "place" | "angle";
   axis: RoomAxis | undefined;
   marked: RoomPart | undefined;
-  /** The fixtures move to the sides, up and down, and not over the floor. */
+  /** The fixtures move to the sides, up and down, and not over the floor. A truss moves up and down, else to the front and the back. */
   upright?: boolean;
 }
 
@@ -191,10 +191,10 @@ export function Visualizer3D(props: Props) {
     if (hit && drags && !("fixture" in hit.on) && samePart(hit.on, drags.marked)) {
       const { on, point } = hit;
       const room = props.room();
-      const along: Look["target"] | undefined = "thing" in on ? undefined : on.side === "Left" || on.side === "Right" ? [1, 0, 0] : [0, 0, 1];
+      const along: Look["target"] | undefined = "thing" in on ? undefined : "truss" in on ? (drags.upright ? [0, 1, 0] : [0, 0, 1]) : on.side === "Left" || on.side === "Right" ? [1, 0, 0] : [0, 0, 1];
       const move = (to: At) => {
         const by = movedTo(from, point, to, aspect(), along);
-        const change = by && draggedPart(on, room, by);
+        const change = by && draggedPart(on, room, by, drags.upright);
         if (change) props.onDrag({ EditRoom: change });
       };
       drag = { move, ...ends };

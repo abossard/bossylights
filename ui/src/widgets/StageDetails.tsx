@@ -1,10 +1,10 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { PlaceAct, RoomPicture, StripAct } from "../engine-api";
+import { LIMITS, type PlaceAct, type RoomPicture, type StripAct } from "../engine-api";
 import { useFabric } from "../fabric/store";
 import { createStage, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
-import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthIn, lengthText, roomHeightFault, stripLengthFault, thingLengthFault } from "../stage-text";
+import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, roomHeightFault, stripLengthFault, thingLengthFault } from "../stage-text";
 import { spacingOff } from "./stage-actions";
 import "./stage.css";
 
@@ -89,7 +89,7 @@ function ThingFields(props: { of: Thing }) {
   const { part, say } = useFabric();
   const stage = part(createStage);
   const { thing } = props.of;
-  const put = (to: Extract<Parameters<typeof stage.edit>[0], { Put: unknown }>["Put"]["to"]) => stage.edit({ Put: { thing, to } });
+  const put = (to: Extract<Exclude<Parameters<typeof stage.edit>[0], string>, { Put: unknown }>["Put"]["to"]) => stage.edit({ Put: { thing, to } });
   const Size = (field: { label: string; at: 0 | 1 | 2 }) => <Measure label={field.label} value={props.of.size[field.at]} fault={thingLengthFault} onSet={(mm) => put({ Size: props.of.size.map((each, at) => (at === field.at ? mm : each)) as Thing["size"] })} />;
   const Middle = (field: { label: string; at: 0 | 1 }) => {
     const from = () => stage.size().sides[field.at === 0 ? 0 : 2];
@@ -107,7 +107,26 @@ function ThingFields(props: { of: Thing }) {
   );
 }
 
-/** The size of the room, its haze, and its walls and booths. */
+/** The height of a truss and its distance from the back wall. What hangs on it goes with it. */
+function Truss(props: { of: number }) {
+  const { part, say } = useFabric();
+  const stage = part(createStage);
+  const { of: truss } = props;
+  const now = () => stage.room().trusses.find((each) => each.truss === truss);
+  const back = () => stage.size().sides[2];
+  const put = (to: Extract<Exclude<Parameters<typeof stage.edit>[0], string>, { PutTruss: unknown }>["PutTruss"]["to"]) => stage.edit({ PutTruss: { truss, to } });
+  return (
+    <>
+      <header><h4>Truss {truss}</h4><Button label={`Remove Truss ${truss}`} colour="danger" onPress={() => void stage.edit({ RemoveTruss: { truss } }).then(say)} /></header>
+      <div class="w-fields">
+        <Measure label={`Height of Truss ${truss}`} value={now()?.height} fault={lengthBetween(LIMITS.truss_least, stage.size().height)} onSet={(mm) => put({ Height: mm })} />
+        <Measure label={`Truss ${truss} from the back wall`} value={(now()?.z ?? 0) - back()} fault={lengthBetween(0, stage.size().sides[3] - back())} onSet={(mm) => put({ Z: mm + back() })} />
+      </div>
+    </>
+  );
+}
+
+/** The size of the room, its haze, its trusses, and its walls and booths. */
 function Room() {
   const { part, say } = useFabric();
   const stage = part(createStage);
@@ -137,6 +156,8 @@ function Room() {
         <Measure label="Height" value={stage.room().size.height} fault={roomHeightFault} onSet={(mm) => stage.edit({ Height: mm })} />
         <Measure label="Haze" value={stage.room().haze} kind={PERCENT} fault={hazeFault} onSet={(percent) => stage.edit({ Haze: percent })} />
       </div>
+      <For each={stage.room().trusses.map(({ truss }) => truss)}>{(truss) => <Truss of={truss} />}</For>
+      <div class="w-stage-buttons"><Button label="Add truss" onPress={() => void stage.edit("AddTruss").then(say)} /></div>
       <h4>Walls and booths</h4>
       <div class="w-stage-buttons">
         <For each={things()}>{(each) => <Button kind="toggle" label={`${each.kind} ${each.thing}`} state={stage.thing() === each.thing ? "on" : "off"} onPress={() => stage.selectThing(stage.thing() === each.thing ? undefined : each.thing)} />}</For>

@@ -1,7 +1,7 @@
 //! The room of the Visualizer, as each window shows it (VISUALIZER-ROOM).
 
 use alloc::vec::Vec;
-use engine_core::room::{RoomSize, Thing};
+use engine_core::room::{RoomSize, Thing, Truss};
 use rig::Patch;
 use rig::room::{Placed, Row, Shape, Shown, Venue};
 use serde::Serialize;
@@ -15,6 +15,8 @@ pub struct RoomPicture {
     pub haze: u8,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub things: Vec<Thing>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub trusses: Vec<Truss>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub rows: Vec<Row>,
     /// The place of each fixture, by number.
@@ -37,6 +39,7 @@ impl RoomPicture {
             size,
             haze: venue.room().haze,
             things: venue.things().to_vec(),
+            trusses: venue.trusses().to_vec(),
             rows,
             places,
             shapes,

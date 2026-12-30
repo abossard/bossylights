@@ -71,6 +71,7 @@ export const WORDS = {
   ThingLength: ({ least, most }) => `A wall or a booth is from ${least / 10} cm to ${most / 1000} m wide, high and deep.`,
   TooMuchHaze: ({ most }) => `The haze is at most ${most}%.`,
   TooManyThings: ({ most }) => `The room has at most ${most} walls and booths.`,
+  NoSuchTruss: "This truss is not in the room now.",
   NoSuchThing: "This wall or booth is not in the room now.",
   NoGroupSelected: "Select a group with its button first.",
   VisualizerIsOpen: "The Visualizer is open in another window.",

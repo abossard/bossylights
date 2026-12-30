@@ -337,18 +337,15 @@ impl Venue {
     /// A truss in front of the last one, and as high as it. It is at a free place, so no 2 trusses
     /// are the same.
     fn new_truss(&self, size: RoomSize) -> Result<Truss, Refusal> {
-        let truss = next_number(self.trusses.iter().map(|each| each.truss))
-            .ok_or(Refusal::NoSuchTruss)?;
+        let truss =
+            next_number(self.trusses.iter().map(|each| each.truss)).ok_or(Refusal::NoSuchTruss)?;
         let [_, _, back, front] = size.sides;
         let (height, first) = match self.trusses.last() {
             Some(last) => (
                 last.height,
                 (last.z + TRUSS_APART).min(front - TRUSS_FRONT).max(back),
             ),
-            None => (
-                size.height * TRUSS_HEIGHT / 100,
-                i32::midpoint(back, front),
-            ),
+            None => (size.height * TRUSS_HEIGHT / 100, i32::midpoint(back, front)),
         };
         let taken = |z: i32| (self.trusses.iter()).any(|each| (each.height, each.z) == (height, z));
         let z = (back..=first)

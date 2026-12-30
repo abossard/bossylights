@@ -1492,8 +1492,11 @@ async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_
     for _ in 2..16 {
         assert_eq!(command(&mut socket, add("Wall")).await, json!("Accepted"));
     }
+    let truss = edit(json!("AddTruss"));
+    assert_eq!(command(&mut socket, truss).await, json!("Accepted"));
     let full = picture(&mut socket).await["room"].take();
     assert_eq!(full["things"].as_array().unwrap().len(), 16);
+    assert_eq!(full["trusses"].as_array().unwrap().len(), 1);
     let refused = command(&mut socket, add("Wall")).await;
     assert!(refused.get("Refused").is_some(), "17 things: {refused}");
     assert_eq!(picture(&mut socket).await["room"], full);
@@ -1541,7 +1544,10 @@ impl Screens {
     async fn shows(&mut self, event: &str, after: Vec<Value>, undo: bool) {
         let now = picture(&mut self.desk).await;
         assert_eq!(now["screens"], json!(after), "{event}");
-        assert_eq!(now["steps"]["undo"].is_object(), undo, "{event}: a step of Undo");
+        // the values of the programmer are steps too, and they come before these
+        let step = &now["steps"]["undo"];
+        let is_step = step.is_object() && step["of"] != "Values";
+        assert_eq!(is_step, undo, "{event}: a step of Undo");
         if after != self.all {
             let put: Vec<_> = (after.iter())
                 .filter(|screen| !self.all.contains(screen))

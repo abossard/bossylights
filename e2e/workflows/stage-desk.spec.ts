@@ -102,6 +102,26 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await fill("Width of Booth 1", "1.5 m");
   await afterEngine(async () => { const { size: { sides }, things } = await roomOf(); return [sides[1] - sides[0], things.map(({ kind, size }) => [kind, size[0]])]; }, "the room and its booth").toEqual([5000, [["Booth", 1500]]]);
 
+  // A truss with the Mover on it: a drag from the front, with no fixture selected, moves both down. Undo takes both back.
+  await details.getByRole("button", { name: "Add truss", exact: true }).click();
+  await fill("Height of Truss 1", "3 m");
+  await fill("Truss 1 from the back wall", "1 m");
+  const back = async () => (await roomOf()).size.sides[2];
+  await afterEngine(async () => (await roomOf()).trusses, "the truss").toEqual([{ truss: 1, height: 3000, z: (await back()) + 1000 }]);
+  await option("Mover").click();
+  await fill("Height", "3 m");
+  await fill("From the back wall", "1 m");
+  await fill("From the left wall", "1 m");
+  const hung = await placeOf(MOVER);
+  await details.getByRole("button", { name: "Clear selection", exact: true }).click();
+  await room.getByRole("radio", { name: "Front", exact: true }).click();
+  // The truss is from 8 to 24 px over the mounting point of the Mover, and its name is 12 px over this point. The drag starts beside the name.
+  const bar = await middleOf(nameIn("Mover"));
+  await drag(page, { x: bar.x + 70, y: bar.y + 9 }, { x: bar.x + 70, y: bar.y + 69 });
+  await afterEngine(async () => { const { trusses } = await roomOf(); const { at } = await placeOf(MOVER); return [trusses[0]!.height < 3000, at[1] === trusses[0]!.height, at[0] === hung.at[0]]; }, "the truss goes down with the Mover").toEqual([true, true, true]);
+  await page.keyboard.press("Meta+z");
+  await afterEngine(async () => placeOf(MOVER), "Undo takes the truss and the Mover back").toEqual(hung);
+
   // Remove from the stage takes the place away, and the fixture stays in the patch.
   await option("Mover").click();
   await actionOf(page, "Remove from the stage").click();

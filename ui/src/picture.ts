@@ -951,7 +951,7 @@ const isParts = (value: unknown): value is Record<string, unknown> => isObject(v
 const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
 /** The room before the first picture. */
-export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], rows: [], places: [], shapes: [] };
+export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], trusses: [], rows: [], places: [], shapes: [] };
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
@@ -1001,7 +1001,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 }, network_search: null },
   adapters: 0,
   visualizer_window: false,
   ddp: [],

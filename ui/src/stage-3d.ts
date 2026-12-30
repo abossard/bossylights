@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { LIMITS, type RoomPicture } from "./engine-api";
 import { type RoomPart, type RoomPoint, samePart } from "./kit/index";
 import { ANGLE, depthOf, type Extent, eyeOf, type Look, pixelAt, roomExtent } from "./stage-camera";
-import { sceneOf, thingsOf, type Beam, type Face, type Lens, type Part, type Shining, type Solid, type Stand, type Thing } from "./stage-scene";
+import { sceneOf, thingsOf, trussesOf, type Beam, type Face, type Lens, type Part, type Shining, type Solid, type Stand, type Thing, type Tube } from "./stage-scene";
 import { paintSegments, sameSides, sidesOf } from "./stage-strips";
 import { ROOM_SIDES } from "./stage-text";
 
@@ -311,7 +311,7 @@ function createRuler(scene: THREE.Scene) {
 
 /** What is in the room now. */
 export interface Rig {
-  room: Pick<RoomPicture, "size" | "haze" | "things">;
+  room: Pick<RoomPicture, "size" | "haze" | "things" | "trusses">;
   stands: readonly Stand[];
   lights: ReadonlyMap<number, Shining>;
 }
@@ -334,7 +334,7 @@ export interface Stage {
   draw: (rig: Rig, marks: Marks, look: Look, now: number) => boolean;
   /** Puts all things where `rig` says before the next draw, so a press finds each one where it is now. */
   stand: (rig: Rig) => void;
-  /** The nearest fixture, wall or booth at this place of the picture, else the side of the room. `at` goes from 0 at the left and the top to 1. */
+  /** The nearest fixture, wall or booth at this place of the picture, else the truss, else the side of the room. `at` goes from 0 at the left and the top to 1. */
   hitAt: (look: Look, at: readonly [number, number]) => Hit | undefined;
   /** The box around the bodies of `stands`. Undefined when none of them has a body. */
   extentOf: (stands: readonly Stand[], lights: ReadonlyMap<number, Shining>) => Extent | undefined;
@@ -366,6 +366,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   scene.add(floor, sun, new THREE.AmbientLight(0xffffff, 0.9));
   const solids = many<Part>(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: BODY }), () => undefined);
   const things = many<Thing>(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: THING }), () => undefined);
+  const trusses = many<Tube>(scene, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: BODY }), () => undefined);
   const sides = createSides(scene);
   const ruler = createRuler(scene);
   // An edge: the back of a box that is larger on each side by the length of `EDGE` px at its place, so only its rim shows.
@@ -434,8 +435,10 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     }
     return met;
   };
-  /** Puts the walls and booths in the room, and says to the beams where they stop. */
-  const furnish = ({ size, things: all }: Rig["room"]) => {
+  /** Puts the trusses, the walls and the booths in the room, and says to the beams where they stop. */
+  const furnish = (room: Rig["room"]) => {
+    const { size, things: all } = room;
+    trusses.put(trussesOf(room));
     const extent = roomExtent(size);
     stops.least.value.set(...extent.least);
     stops.most.value.set(...extent.most);
@@ -481,6 +484,8 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const [body, thing] = [besideOf(look, solids.hit(ray)), things.hit(ray)];
       if (body && !(thing && thing.distance < body.distance)) return { on: { fixture: body.part.fixture }, point: body.point.toArray() };
       if (thing) return { on: { thing: thing.part.thing }, point: thing.point.toArray() };
+      const truss = trusses.hit(ray);
+      if (truss) return { on: { truss: truss.part.truss }, point: truss.point.toArray() };
       const side = sides.hit(ray);
       return side && { on: { side: side.side }, point: side.point.toArray() };
     },
@@ -492,7 +497,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     dispose() {
       floor.geometry.dispose();
       floor.material.dispose();
-      for (const each of [solids, things, sides, ruler, edges, lenses, beams, faces, renderer]) each.dispose();
+      for (const each of [solids, things, trusses, sides, ruler, edges, lenses, beams, faces, renderer]) each.dispose();
       // The browser has a limit for the number of 3D pictures, so this one gives its place back now.
       renderer.forceContextLoss();
     },

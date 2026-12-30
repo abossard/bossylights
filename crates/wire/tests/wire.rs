@@ -1,6 +1,6 @@
 use engine_core::Changed;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
-use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing};
+use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing, Truss};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction, ChannelNumbers,
     ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve,
@@ -107,6 +107,7 @@ fn limits() -> String {
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
         ("thing_size", json!([Thing::LEAST, Thing::MOST])),
         ("things", json!(Room::THINGS)),
+        ("truss_least", json!(Truss::LEAST)),
     ];
     let joins = [FxJoin::Normal, FxJoin::Mask, FxJoin::Add, FxJoin::Subtract];
     let hides = joins.map(|join| format!("  {join:?}: {},\n", join.hides()));

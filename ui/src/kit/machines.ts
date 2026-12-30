@@ -66,8 +66,8 @@ export interface Asked {
   readonly text: string;
 }
 
-/** A wall or booth by its number, or a side of the room: what a press in Edit room selects and a drag then moves. */
-export type RoomPart = { readonly thing: number } | { readonly side: "Left" | "Right" | "Back" | "Front" };
+/** A wall, a booth or a truss by its number, or a side of the room: what a press in Edit room selects and a drag then moves. */
+export type RoomPart = { readonly thing: number } | { readonly truss: number } | { readonly side: "Left" | "Right" | "Back" | "Front" };
 export const samePart = (one: RoomPart | undefined, other: RoomPart | undefined): boolean => JSON.stringify(one) === JSON.stringify(other);
 /** A point of the room, in m. */
 export type RoomPoint = readonly [number, number, number];

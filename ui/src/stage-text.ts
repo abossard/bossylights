@@ -25,18 +25,18 @@ export function lengthIn(text: string): number | undefined {
 export const lengthFault = (text: string): string | undefined => (lengthIn(text) === undefined ? "Type a length, for example 1.5 m, 150 cm or 1500 mm" : undefined);
 
 /** Says why a text is no length from `least` to `most`, or undefined when it is one. */
-const between = ([least, most]: readonly [number, number]) => (text: string): string | undefined => {
+export const lengthBetween = (least: number, most: number) => (text: string): string | undefined => {
   const mm = lengthIn(text);
   if (mm === undefined) return lengthFault(text);
   return mm < least || mm > most ? `Type a length from ${least / UNITS.m} m to ${most / UNITS.m} m` : undefined;
 };
 /** The coordinate of a place, the height of the room, and the width, the height or the depth of a wall or booth. */
-export const coordinateFault = between(LIMITS.coordinate);
-export const roomHeightFault = between(LIMITS.room_side);
-export const thingLengthFault = between(LIMITS.thing_size);
+export const coordinateFault = lengthBetween(...LIMITS.coordinate);
+export const roomHeightFault = lengthBetween(...LIMITS.room_side);
+export const thingLengthFault = lengthBetween(...LIMITS.thing_size);
 /** The length or the width of a strip or a panel, and the way from one row to the next. */
-export const stripLengthFault = between(LIMITS.strip_length);
-export const rowSpacingFault = between(LIMITS.strip_row_spacing);
+export const stripLengthFault = lengthBetween(...LIMITS.strip_length);
+export const rowSpacingFault = lengthBetween(...LIMITS.strip_row_spacing);
 
 /** The length of a segment, which the engine has in micrometres, for example `62.5 mm`. */
 export const segmentLengthText = (um: number): string => `${um / 1000} mm`;
@@ -173,8 +173,15 @@ type Sides = RoomPicture["size"]["sides"];
 export const ROOM_SIDES = ["Left", "Right", "Back", "Front"] as const satisfies ReadonlyArray<Extract<RoomEdit, { Side: unknown }>["Side"]["side"]>;
 type Side = (typeof ROOM_SIDES)[number];
 
-/** The edit of a drag from `room` that moved `part` by `by`, in m: a wall or a booth over the floor, the left and the right side along X, and the other sides along Z. */
-export function draggedPart(part: { readonly thing: number } | { readonly side: Side }, room: RoomPicture, [x, , z]: readonly [number, number, number]): RoomEdit | undefined {
+/** The edit of a drag from `room` that moved `part` by `by`, in m: a wall or a booth over the floor, the left and the right side along X, the other sides along Z, and a truss up and down when the drag is `upright`, else along Z. */
+export function draggedPart(part: { readonly thing: number } | { readonly truss: number } | { readonly side: Side }, room: RoomPicture, [x, y, z]: readonly [number, number, number], upright = false): RoomEdit | undefined {
+  if ("truss" in part) {
+    const { truss } = part;
+    const now = room.trusses.find((each) => each.truss === truss);
+    const { sides: [, , back, front], height } = room.size;
+    const inside = (mm: number, least: number, most: number) => Math.max(least, Math.min(most, mm));
+    return now && { PutTruss: { truss, to: upright ? { Height: inside(now.height + inCm(y), LIMITS.truss_least, height) } : { Z: inside(now.z + inCm(z), back, front) } } };
+  }
   if ("side" in part) {
     const at = ROOM_SIDES.indexOf(part.side);
     return { Side: { side: part.side, to: room.size.sides[at]! + inCm(at < 2 ? x : z) } };
@@ -183,9 +190,18 @@ export function draggedPart(part: { readonly thing: number } | { readonly side: 
   return thing && { Put: { thing: thing.thing, to: { At: [thing.at[0] + inCm(x), thing.at[1] + inCm(z)] } } };
 }
 
-/** `room` after a drag of a side, a wall or a booth. Each other edit shows when the engine has it. */
+/** `room` after a drag of a side, a truss, a wall or a booth. Each other edit shows when the engine has it. */
 export function edited(room: RoomPicture, edit: RoomEdit): RoomPicture {
+  if (typeof edit === "string") return room;
   if ("Side" in edit) return { ...room, size: { ...room.size, sides: room.size.sides.map((at, side) => (ROOM_SIDES[side] === edit.Side.side ? edit.Side.to : at)) as Sides } };
+  if ("PutTruss" in edit) {
+    const { truss, to } = edit.PutTruss;
+    const was = room.trusses.find((each) => each.truss === truss);
+    if (!was) return room;
+    const now = "Height" in to ? { ...was, height: to.Height } : { ...was, z: to.Z };
+    const hangs = ({ at, own }: RoomPicture["places"][number]) => own && at[1] === was.height && at[2] === was.z;
+    return { ...room, trusses: room.trusses.map((each) => (each === was ? now : each)), places: room.places.map((each) => (hangs(each) ? { ...each, at: [each.at[0], now.height, now.z] } : each)) };
+  }
   if (!("Put" in edit && "At" in edit.Put.to)) return room;
   const { thing, to: { At: at } } = edit.Put;
   return { ...room, things: room.things.map((each) => (each.thing === thing ? { ...each, at } : each)) };
