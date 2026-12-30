@@ -30,12 +30,14 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass. The time of a frame is equal within the noise: 1.2 % more for the frame, 3.1 % less for the chase with its FX, and 2 runs of the same engine differ by 2.5 to 8.6 % (`node harness/out/b4/frame-time.mjs 3`, debug builds, 3 runs each).
 
 - **Preview of a cue at a fixed time:** a client watches a cue and gets its light, and each frame at the output stays the same. The light of the preview is the light at the output after the press. Test: `a_watched_cue_gives_its_light_and_changes_no_frame` in `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs`. It fails when the preview takes the Blackout of the stage, and when a cue of a chase takes the plan of the stage. The code is `crates/engine/src/preview.rs` and `crates/cue-stacks/src/preview.rs`.
-  - For the slice with scripts: a new tempo starts no script again.
 - **Preview of a cue stack that moves:** a client watches a press on a cue stack. A chase changes its colour at each Hold, in seconds and in beats, a head goes along its Circle, and no frame at the output changes. The same id keeps its clock. Tests: `a_watched_chase_moves_keeps_its_clock_and_changes_no_frame` and `a_watched_circle_goes_along_its_path_and_changes_no_frame` in `who_wins_on_the_wire.rs`, and `a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic` in `crates/engine/tests/fx.rs`. 1 planted fault for each contract makes one of them fail.
 
 - **Keep a screen:** a client stores a screen (an id, a name and a text that the engine never reads). It is equal after Undo, after a save and after a new start, and no byte of an output changes. Test: `a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restart` in `crates/engine-server/tests/show.rs`. It fails when a quiet change makes a step of Undo, and when Undo gives back a screen that the step did not change.
   - A save never fails because of the screens: they do not count in the 64 MB of the file. The largest case is 50 removals and 50 times Undo, a file of 40 MB. It opens again with all screens.
 
+- **Preview of an FX with a script:** the preview shows the picture of the script, and each new setting goes into the script that runs. A script that does not answer for 1 second says so, and stops only its own picture. 64 previews with 1 such script change no frame of the output. Tests: 4 in `crates/engine/tests/fx.rs` (`a_setting_changes_the_picture_of_a_watched_script_at_once` and the 3 after it), `the_preview_of_a_cue_shows_what_its_script_draws` in `fx_scripts.rs`, and `sixty_four_previews_and_a_script_that_never_answers_change_no_frame` in `who_wins_on_the_wire.rs`. 4 planted faults make them fail. The code is `crates/engine/src/preview/scripts.rs`.
+  - Largest case: 16 threads, 8 that draw and 8 more that do not answer, with at most 1 GiB of memory.
+  - Not done from the brief: the load of the previews in the load report, and the size of 64 pictures in the garage. This measurement decides if a small picture needs fewer colours. It comes with the first small picture in the window (slice 10).
 - **The new window, slices 1 and 2** (`/desk.html`): the dock has Blackout, the Grand Master and Release, and they also work with a stored dock that cannot be read and after a fault in another widget. On the DMX map he drags a fixture to another address, and the light follows. Used channels say why, Undo brings it back. Tests: `e2e/workflows/window.spec.ts` and `patch.spec.ts`, 5 times in a row. 3 planted faults make them fail. Pictures at 3 sizes: `harness/out/b4/desk`.
   - Open there: "State of the rig" says OK while a universe with fixtures has no output. The mockup shows it in orange. It needs the list of faults from the engine (Devices, Acts).
   - No test yet: Shift and Command in the selection, a drag of several fixtures, Command Z and Command Backspace (slice 6, the keys).
@@ -50,8 +52,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 | Slice | The operator or a client notices | Test at the border |
 |---|---|---|
-| Preview of a cue | A client watches a cue, and gets its light. The output does not change | The light of the preview is the light at the output after the press |
-| Preview of an FX with a script | Each setting changes the picture at once | The FX does not start again. A script that does not answer stops no other preview |
+| Preview of a cue (done) | A client watches a cue, and gets its light. The output does not change | The light of the preview is the light at the output after the press |
+| Preview of an FX with a script (done) | Each setting changes the picture at once | The FX does not start again. A script that does not answer stops no other preview |
 
 ## Screens: contract
 
@@ -111,9 +113,9 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Preview of an FX with a script. Brief: `harness/out/b4/brief-preview.md`, slice 3.
-2. Things, slice 1: the show file reserves no room.
-3. The fabric of the new window, beside the work on the engine: it changes only `ui/`.
+1. Things, slice 1: the show file reserves no room. With it the 2 small changes for Patch. The tests are written.
+2. Things, slice 2: the settings of a cue stack are a record.
+3. The new window, slices 4 and 5 (Edit layout, own layouts), then 3 (the fixture library), beside the work on the engine.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
 

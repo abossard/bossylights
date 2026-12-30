@@ -4,7 +4,7 @@
 use crate::{PLAN_BYTES, Plan, Show};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{LEVELS, Refusal, StackTiming};
+use engine_core::{FxFault, LEVELS, Refusal, StackTiming};
 use rig::Patch;
 use rig::stage::Light;
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,7 @@ pub struct LightAt {
     pub ms: u32,
     /// In the order of the patch.
     pub fixtures: Vec<Light>,
-    /// Each FX whose script gives no picture here.
+    /// Each FX whose script gives no good picture here.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub scripts: Vec<ScriptShown>,
 }
@@ -98,6 +98,9 @@ pub struct ScriptShown {
 pub enum ScriptShows {
     /// It has no picture yet.
     Waits,
+    /// It draws for too long. The last picture stays.
+    NoAnswer,
+    Fault(#[cfg_attr(feature = "ts", ts(inline))] FxFault),
 }
 
 impl Show {

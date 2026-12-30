@@ -4,6 +4,8 @@
 //! ```text
 //! Previews::stage, watch --> inbox: the newest stage and lists --> thread "previews": `light` --> inbox: the
 //! newest light of each topic --> Previews::light
+//!
+//! "previews": an FX with a script --> `scripts`: a thread for each script --> a picture wakes "previews"
 //! ```
 //!
 //! Each topic is an [`Arc`]. It stays the same one in the next list while its values stay, so a light
@@ -15,16 +17,20 @@
     reason = "the output thread never touches the inbox"
 )]
 
+mod scripts;
+
 use crate::front::Hand;
+use crate::fx_lane::LoadDraw;
 use crate::tick::channels;
-use cue_stacks::light::{Frame, FxFrame, Live, Plans, ScriptOf, Scripts, Version, light};
-use cue_stacks::preview::{At, LightAt, ScriptShown, ScriptShows, Topic, TopicLight};
-use cue_stacks::{FxDrawing, Plan, Show};
+use cue_stacks::light::{Frame, Live, Plans, Version, light};
+use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
+use cue_stacks::{Plan, Show};
 use engine_core::{
     ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
     State, Universes, When, update,
 };
 use rig::Patch;
+use scripts::Painters;
 use std::collections::BTreeMap;
 use std::io;
 use std::mem;
@@ -98,7 +104,8 @@ impl Inbox {
 }
 
 impl Previews {
-    pub fn start(universes: Universes) -> io::Result<Self> {
+    /// The scripts of the FX draw with those that `load` gives.
+    pub fn start(universes: Universes, load: &LoadDraw) -> io::Result<Self> {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
         let frame = Frame::new(channels()?);
         let thread = thread::Builder::new()
@@ -107,7 +114,8 @@ impl Previews {
             .stack_size(4 * size_of::<State>() + 2 * 1024 * 1024)
             .spawn({
                 let inbox = Arc::clone(&inbox);
-                move || Previewer::new(universes, frame).run(&inbox)
+                let load = Arc::clone(load);
+                move || Previewer::new(universes, frame, load).run(&inbox)
             })?;
         Ok(Self {
             inbox,
@@ -239,12 +247,15 @@ struct Previewer {
     patch: Option<Arc<Patch>>,
     /// By the number of the id.
     known: BTreeMap<u64, Known>,
+    painters: Painters,
 }
 
-/// A topic with its last light, and what this light was made from.
+/// A topic with its last light.
 struct Known {
     topic: Arc<Topic>,
-    from: Option<MadeFrom>,
+    /// The stage of this light. The light with a new picture is made from it again, so the script gets
+    /// no new ask then.
+    from: Option<Arc<Stage>>,
     /// The plan of its cue alone, with the cue of each row of Go and Back.
     alone: Option<(Arc<Plan>, [u16; LEVELS])>,
     light: Vec<LightAt>,
@@ -259,16 +270,8 @@ struct Run {
     plan: Arc<Plan>,
 }
 
-struct MadeFrom {
-    /// The plan of the cue stack in the show.
-    saved: Option<Arc<Plan>>,
-    patch: Arc<Patch>,
-    bpm: f64,
-    frame: u64,
-}
-
 impl Previewer {
-    fn new(universes: Universes, frame: Frame) -> Self {
+    fn new(universes: Universes, frame: Frame, load: LoadDraw) -> Self {
         let count = usize::from(universes.count());
         Self {
             plans: Plans::new(universes),
@@ -277,6 +280,7 @@ impl Previewer {
             raw: (vec![Levels::ZERO; count], vec![ChannelSet::NONE; count]),
             patch: None,
             known: BTreeMap::new(),
+            painters: Painters::new(load),
         }
     }
 
@@ -295,6 +299,7 @@ impl Previewer {
                     .collect();
                 (inbox.stage.clone(), topics)
             };
+            (self.painters).take_pictures(stage.as_ref().map(|stage| stage.state.now));
             let mut before = mem::take(&mut self.known);
             if let Some(stage) = stage {
                 for (hand, id, topic) in topics {
@@ -308,44 +313,49 @@ impl Previewer {
                             run: last.and_then(|known| known.run),
                         },
                     };
-                    if self.renews(&stage, &mut known) {
+                    if self.renews(id, &stage, &mut known) {
                         tell(inbox, hand, &topic, known.light.clone());
                     }
                     self.known.insert(id, known);
                 }
             }
             drop(before);
+            (self.painters).take_turns(|id| self.known.contains_key(&id));
             thread::park();
         }
     }
 
-    /// Calculates the light of `known` again when the stage has something else for it. A topic that
-    /// moves has that in each frame. Whether it shows something else. A topic that had no light yet and
-    /// is not in the show has none: an edit can be accepted before the stage has it.
-    fn renews(&mut self, stage: &Stage, known: &mut Known) -> bool {
+    /// Calculates the light of `known`, which has the number `id`, again when the stage or a script has
+    /// something else for it. A topic that moves has that in each frame. Whether it shows something else.
+    /// A topic that had no light yet and is not in the show has none: an edit can be accepted before the
+    /// stage has it.
+    fn renews(&mut self, id: u64, newest: &Arc<Stage>, known: &mut Known) -> bool {
         let (stack, _) = known.topic.light.first();
-        let saved = stage.show.plan(stack).ok();
-        let (bpm, frame) = (stage.state.clock().reading().bpm, stage.state.frame);
-        let place = |plan: &Option<Arc<Plan>>| plan.as_ref().map(Arc::as_ptr);
-        match &known.from {
-            Some(from) if place(&from.saved) == place(&saved) => {
+        let saved = |stage: &Stage| stage.show.plan(stack).ok().as_ref().map(Arc::as_ptr);
+        let bpm = |stage: &Stage| stage.state.clock().reading().bpm;
+        let stage = match &known.from {
+            Some(from) if saved(from) == saved(newest) => {
                 let same_time = match known.topic.at {
-                    At::After(_) => from.bpm == bpm,
-                    At::Now => from.frame == frame,
+                    // a new tempo starts no script again: an audio source changes it all the time
+                    At::After(_) => bpm(from) == bpm(newest) || self.painters.draws(id),
+                    At::Now => from.state.frame == newest.state.frame,
                 };
-                if Arc::ptr_eq(&from.patch, &stage.patch) && same_time {
+                if !(Arc::ptr_eq(&from.patch, &newest.patch) && same_time) {
+                    Arc::clone(newest)
+                } else if self.painters.renews(id) {
+                    Arc::clone(from)
+                } else {
                     return false;
                 }
             }
-            _ => known.alone = (stage.show.plan_alone(known.topic.light, &stage.patch)).ok(),
-        }
-        known.from = Some(MadeFrom {
-            saved,
-            patch: Arc::clone(&stage.patch),
-            bpm,
-            frame,
-        });
-        let light = self.lights(stage, known);
+            _ => {
+                known.alone = (newest.show.plan_alone(known.topic.light, &newest.patch)).ok();
+                Arc::clone(newest)
+            }
+        };
+        self.painters.begin(id);
+        let light = self.lights(id, &stage, known);
+        known.from = Some(stage);
         let shows = light.iter().map(LightAt::shows);
         let other = !shows.eq(known.light.iter().map(LightAt::shows));
         known.light = light;
@@ -353,7 +363,7 @@ impl Previewer {
     }
 
     /// The light of `known` at each of its times. Empty when the show does not have it.
-    fn lights(&mut self, stage: &Stage, known: &mut Known) -> Vec<LightAt> {
+    fn lights(&mut self, id: u64, stage: &Stage, known: &mut Known) -> Vec<LightAt> {
         let Some((plan, cues)) = &known.alone else {
             return Vec::new();
         };
@@ -381,13 +391,13 @@ impl Previewer {
         };
         let started = self.after(stage.state.beside(), [start, shows]);
         match &known.topic.at {
-            At::After(times) => (times.iter())
-                .map(|&ms| {
+            At::After(times) => (times.iter().enumerate())
+                .map(|(at, &ms)| {
                     let now = started.now + Duration::from_millis(ms.into());
                     let settle = EngineCommand::Settle { at: now };
                     self.live.state = self.after(started, [EngineCommand::Tick { now }, settle]);
                     self.live.places = FxPlaces::FREE;
-                    self.light_at(stage, ms)
+                    self.light_at(stage, ms, (id, at, true))
                 })
                 .collect(),
             At::Now => {
@@ -405,7 +415,7 @@ impl Previewer {
                     return Vec::new();
                 };
                 let ms = self.live.state.since(play.begun).as_millis();
-                let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX));
+                let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, false));
                 known.run = Some(Run {
                     play,
                     places: self.live.places,
@@ -416,9 +426,10 @@ impl Previewer {
         }
     }
 
-    /// The light of the play in `live` at its time, which is `ms` after the press.
-    fn light_at(&mut self, stage: &Stage, ms: u32) -> LightAt {
-        let mut scripts = NoPictures(Vec::new());
+    /// The light of the play in `live` at its time, which is `ms` after the press. It is the time `at` of
+    /// the topic `id`, which does not move when it is `still`.
+    fn light_at(&mut self, stage: &Stage, ms: u32, (id, at, still): (u64, usize, bool)) -> LightAt {
+        let mut scripts = self.painters.at(id, at, still);
         let (levels, holds) = &self.raw;
         light(
             &self.plans,
@@ -430,7 +441,7 @@ impl Previewer {
         LightAt {
             ms,
             fixtures: stage.patch.lights(self.frame.channels.values()),
-            scripts: scripts.0,
+            scripts: scripts.says,
         }
     }
 
@@ -448,30 +459,5 @@ impl Previewer {
             self.frame.follow(&old, &self.plans.table);
             self.patch = Some(Arc::clone(patch));
         }
-    }
-}
-
-/// No script draws here, so each FX with a script waits for its picture.
-struct NoPictures(Vec<ScriptShown>);
-
-impl Scripts for NoPictures {
-    fn ask(&mut self, _: (usize, u64), of: ScriptOf, _: &Arc<FxDrawing>, _: FxFrame) {
-        let item = of.item();
-        if let (Some(stack), Ok(cue), Ok(at)) = (
-            item.stack,
-            (item.cue + 1).try_into(),
-            (item.at + 1).try_into(),
-        ) {
-            self.0.push(ScriptShown {
-                stack,
-                cue,
-                at,
-                shows: ScriptShows::Waits,
-            });
-        }
-    }
-
-    fn shown(&self, _: usize) -> &[[u8; 3]] {
-        &[]
     }
 }

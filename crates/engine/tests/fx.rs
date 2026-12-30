@@ -12,7 +12,7 @@
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
 use cue_stacks::light::FxFrame;
-use cue_stacks::preview::{At, Of, Topic};
+use cue_stacks::preview::{At, Of, ScriptShown, ScriptShows, Topic, TopicLight};
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
@@ -298,25 +298,103 @@ fn a_new_order_of_the_group_reaches_an_fx_that_plays() {
     wakes.run();
 }
 
+/// A client of `previews`.
+struct Client<'a> {
+    previews: &'a Previews,
+    hand: Hand,
+    told: Receiver<()>,
+}
+
+impl<'a> Client<'a> {
+    fn new(previews: &'a Previews, sender: &mut Sender) -> Self {
+        let hand = sender.hand();
+        let (tell, told) = mpsc::channel();
+        let wake = move || tell.send(()).unwrap_or_default();
+        previews.open(hand, Arc::new(wake));
+        Self {
+            previews,
+            hand,
+            told,
+        }
+    }
+
+    fn watch(&self, topics: Vec<Topic>) {
+        self.previews.watch(self.hand, topics);
+    }
+
+    /// Waits for its next light.
+    fn light(&self) -> TopicLight {
+        loop {
+            if let Some(light) = self.previews.light(self.hand) {
+                return light;
+            }
+            self.told.recv().unwrap();
+        }
+    }
+
+    /// The lights that it did not take yet.
+    fn lights(&self) -> Vec<TopicLight> {
+        std::iter::from_fn(|| self.previews.light(self.hand)).collect()
+    }
+
+    /// Waits for its next light with a picture of each script.
+    fn drawn(&self) -> TopicLight {
+        loop {
+            let light = self.light();
+            if light.at.iter().all(|at| at.scripts.is_empty()) {
+                return light;
+            }
+        }
+    }
+
+    /// Waits until the previews gave each light that they can give without a new picture. It watches
+    /// Cue 1 of cue stack 1, which has no script, as a new topic each time: the first one has its light
+    /// in or after the calculation that takes all of the inbox, and the second one after its end.
+    fn wait(&self) {
+        for id in [1, 2] {
+            self.watch(vec![cue_at(id, (1, 1), At::After(vec![0]))]);
+            self.light();
+        }
+    }
+}
+
+/// The topic `id`, which shows the cue `cue` of the cue stack `stack`.
+fn cue_at(id: u32, (stack, cue): (u16, u16), at: At) -> Topic {
+    let light = Of::Cue { stack, cue };
+    Topic { id, light, at }
+}
+
+/// The previews show the cues on the last frame.
+fn stage(engine: &mut Engine, sender: &Sender, previews: &Previews) {
+    previews.stage(|| Stage {
+        show: sender.show(),
+        patch: sender.patch(),
+        state: engine.latest().performance(),
+    });
+}
+
+/// The same on the frame at `at`.
+fn stage_at(
+    (engine, sender, wakes): (&mut Engine, &Sender, &Wakes),
+    previews: &Previews,
+    at: Duration,
+) {
+    frame_at(engine, wakes, at);
+    stage(engine, sender, previews);
+}
+
 /// 2 topics get a new light before the client takes the next one. The client gets the light of each of
 /// them, and not only that of the lowest id.
 #[test]
 fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
     let (mut engine, mut sender, wakes) = movers();
     send_all(&mut sender, put(FxShape::Circle));
-    let previews = Previews::start(Universes::ONE).unwrap();
-    let [slow, fast] = [(); 2].map(|()| sender.hand());
-    let (tell, told) = mpsc::channel();
-    previews.open(slow, Arc::new(|| {}));
-    previews.open(fast, Arc::new(move || tell.send(()).unwrap_or_default()));
+    let previews = Previews::start(Universes::ONE, &scripts(0).1).unwrap();
+    let [slow, fast] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     // 250 ms after the press the head is at another place of the circle with each tempo
-    let topic = |id| Topic {
-        id,
-        light: Of::Cue { stack: 1, cue: 1 },
-        at: At::After(vec![250]),
-    };
-    previews.watch(slow, vec![topic(1), topic(2)]);
-    previews.watch(fast, vec![topic(1)]);
+    let topic = |id| cue_at(id, (1, 1), At::After(vec![250]));
+    slow.watch(vec![topic(1), topic(2)]);
+    fast.watch(vec![topic(1)]);
     let mut at = wakes.wake().unwrap();
     let mut taken = Vec::new();
     for _ in 0..4 {
@@ -325,17 +403,10 @@ fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
             let bpm = Bpm::new(bpm).unwrap();
             sender.send(Command::SetInternalTempo { bpm }).unwrap();
             at += BEAT;
-            frame_at(&mut engine, &wakes, at);
-            previews.stage(|| Stage {
-                show: sender.show(),
-                patch: sender.patch(),
-                state: engine.latest().performance(),
-            });
-            while previews.light(fast).is_none() {
-                told.recv().unwrap();
-            }
+            stage_at((&mut engine, &sender, &wakes), &previews, at);
+            fast.light();
         }
-        taken.extend(previews.light(slow).map(|light| light.id));
+        taken.extend(previews.light(slow.hand).map(|light| light.id));
     }
     assert!(
         [1, 2].iter().all(|id| taken.contains(id)),
@@ -2807,8 +2878,10 @@ struct Scripts {
     /// The cues whose scripts are loaded now, and the most that were loaded at one time.
     loaded: Mutex<Vec<u8>>,
     most: AtomicUsize,
-    /// The script of Cue 2 loads when nobody holds it.
-    gate: Mutex<()>,
+    /// The loads that began of the script of each cue, from Cue 1 on.
+    loads: Vec<AtomicUsize>,
+    /// The script of a cue loads and draws when nobody holds the gate of the cue.
+    gates: Vec<Mutex<()>>,
     /// Tells the test each picture that the script of a cue draws, from Cue 1 on.
     drew: Vec<mpsc::Sender<()>>,
 }
@@ -2817,16 +2890,23 @@ impl Scripts {
     fn load(self: &Arc<Self>, drawing: &FxDrawing) -> Script {
         let file = drawing.script.file.as_str();
         let cue = file.trim_end_matches(".js").parse().unwrap();
-        if cue == 2 {
-            drop(self.gate.lock());
-        }
+        self.loads[usize::from(cue) - 1].fetch_add(1, SeqCst);
+        self.pass(cue);
         let mut loaded = self.loaded.lock().unwrap();
         loaded.push(cue);
         self.most.fetch_max(loaded.len(), SeqCst);
         Script {
             cue,
+            tells: Tells {
+                drawn: 0,
+                gate: None,
+            },
             of: Arc::clone(self),
         }
+    }
+
+    fn pass(&self, cue: u8) {
+        drop(self.gates[usize::from(cue) - 1].lock());
     }
 
     /// The cues whose script is loaded more than one time now.
@@ -2838,14 +2918,24 @@ impl Scripts {
     }
 }
 
-/// A script that is loaded, until it goes.
+/// A script that is loaded, until it goes. It shows the picture of [`Tells`], with its step in the
+/// second pixel.
 struct Script {
     cue: u8,
+    tells: Tells,
     of: Arc<Scripts>,
 }
 
 impl Draw for Script {
-    fn draw(&mut self, _: &FxDrawing, _: FxFrame, cells: &mut [[u8; 3]]) -> Result<(), FxFault> {
+    fn draw(
+        &mut self,
+        drawing: &FxDrawing,
+        frame: FxFrame,
+        cells: &mut [[u8; 3]],
+    ) -> Result<(), FxFault> {
+        self.of.pass(self.cue);
+        self.tells.draw(drawing, frame, cells)?;
+        cells[1][1] = cells[0][0];
         cells[0][0] = self.cue;
         let _ = self.of.drew[usize::from(self.cue) - 1].send(());
         Ok(())
@@ -2860,19 +2950,26 @@ impl Drop for Script {
     }
 }
 
-/// Draws the FX with the scripts `1.js` to `count.js`. Gives the pictures that each of them draws.
-fn put_scripts(engine: &mut Engine, count: u8) -> (Arc<Scripts>, Vec<Receiver<()>>) {
+/// The scripts `1.js` to `count.js`, what loads them, and the pictures that each of them draws.
+fn scripts(count: u8) -> (Arc<Scripts>, LoadDraw, Vec<Receiver<()>>) {
     let (drew, draws) = (0..count).map(|_| mpsc::channel()).unzip();
     let scripts = Arc::new(Scripts {
         loaded: Mutex::default(),
         most: AtomicUsize::new(0),
-        gate: Mutex::new(()),
+        loads: (0..count).map(|_| AtomicUsize::new(0)).collect(),
+        gates: (0..count).map(|_| Mutex::new(())).collect(),
         drew,
     });
     let load: LoadDraw = {
         let scripts = Arc::clone(&scripts);
         Arc::new(move |drawing| Ok(Box::new(scripts.load(drawing))))
     };
+    (scripts, load, draws)
+}
+
+/// Draws the FX with these [`scripts`].
+fn put_scripts(engine: &mut Engine, count: u8) -> (Arc<Scripts>, Vec<Receiver<()>>) {
+    let (scripts, load, draws) = scripts(count);
     engine.draw_with(&load).unwrap();
     (scripts, draws)
 }
@@ -3142,7 +3239,7 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=3);
     send_all(&mut sender, put_script_of((2, 1), 1));
     load(&mut engine, &wakes);
-    let closed = scripts.gate.lock().unwrap();
+    let closed = scripts.gates[1].lock().unwrap();
     start(&mut sender, 2);
     let mut frames = 0;
     let shown = changes_in(&wakes, cues_of(3), || {
@@ -3166,6 +3263,312 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     });
     assert_eq!(shown, [[1, 1], [2, 0], [3, 3]]);
     drop(closed);
+    wakes.run();
+}
+
+/// What the pixels of the strip show of the picture `drawn` of the script of the cue `cue`, with this
+/// [`FxWhite`] as [`Tells`] gives it: `run` after the press, which is at `press` in engine time. A beat
+/// has 500 ms.
+fn pixels((cue, drawn): (u8, u8), white: u8, press: Duration, run: Duration) -> Vec<u8> {
+    let count = |time: Duration| 1 + u8::try_from(time.as_millis() / BEAT.as_millis()).unwrap();
+    vec![cue, count(press + run), drawn, white, count(run), 0]
+}
+
+/// What the pixels of the strip show in `light`, at each of its times.
+fn strip(light: &TopicLight) -> Vec<&[u8]> {
+    (light.at.iter())
+        .map(|at| at.fixtures[0].rgb.as_slice())
+        .collect()
+}
+
+/// What `light` says of the scripts that give no good picture, at each of its times.
+fn shows(light: &TopicLight) -> Vec<Vec<ScriptShows>> {
+    let shows = |scripts: &[ScriptShown]| scripts.iter().map(|one| one.shows).collect();
+    light.at.iter().map(|at| shows(&at.scripts)).collect()
+}
+
+/// A preview of an FX with a script shows its picture, and each setting changes the picture at once. A
+/// topic that moves draws 60 pictures in a second, and its script goes on with the new setting. A still
+/// one has the first picture of its script, which starts again. A new tempo starts no script again.
+#[test]
+fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
+    let step = BEAT / 5;
+    let (mut engine, mut sender, wakes) = movers();
+    let (scripts, load, _draws) = scripts(2);
+    let previews = Previews::start(Universes::ONE, &load).unwrap();
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=1);
+    send_all(&mut sender, put_script_of((2, 1), 1));
+    let [still, moving, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
+    let late = BEAT * 2 + step;
+    let after = |id, times: &[Duration]| {
+        let ms = |time: &Duration| time.as_millis().try_into().unwrap();
+        cue_at(id, (2, 1), At::After(times.iter().map(ms).collect()))
+    };
+
+    // no picture before the script draws
+    let held = scripts.gates[0].lock().unwrap();
+    still.watch(vec![after(1, &[Duration::ZERO, late])]);
+    moving.watch(vec![cue_at(1, (2, 1), At::Now)]);
+    let press = BEAT * 3 + step;
+    stage_at((&mut engine, &sender, &wakes), &previews, press);
+    let waits = vec![ScriptShows::Waits];
+    let first = still.light();
+    assert_eq!(shows(&first), [waits.clone(), waits.clone()]);
+    assert_eq!(strip(&first), [[0; 6]; 2]);
+    let first = moving.light();
+    assert_eq!(
+        (shows(&first), strip(&first)),
+        (vec![waits], vec![&[0; 6][..]])
+    );
+    drop(held);
+    let at = |run| pixels((1, 1), 1, press, run);
+    assert_eq!(strip(&still.drawn()), [at(Duration::ZERO), at(late)]);
+    assert_eq!(strip(&moving.drawn()), [at(Duration::ZERO)]);
+
+    // the pictures of the script that moves: 6 in each step of 100 ms
+    stage_at((&mut engine, &sender, &wakes), &previews, press + step);
+    let picture = pixels((1, 7), 1, press, step);
+    assert_eq!(strip(&moving.drawn()), [picture]);
+    still.watch(vec![after(2, &[late])]);
+    let picture = pixels((1, 1), 1, press + step, late);
+    assert_eq!(strip(&still.drawn()), [picture]);
+
+    // a setting, then another file
+    let white = set((2, 1, 1), FxChange::White(FxWhite::Rgbw));
+    let file = set((2, 1, 1), FxChange::Script(text("2.js")));
+    for (steps, change, still_shows, moving_shows) in
+        [(2, white, (1, 1), (1, 13)), (3, file, (2, 1), (2, 1))]
+    {
+        sender.send(change).unwrap();
+        stage_at(
+            (&mut engine, &sender, &wakes),
+            &previews,
+            press + step * steps,
+        );
+        let picture = pixels(moving_shows, 2, press, step * steps);
+        assert_eq!(strip(&moving.drawn()), [picture], "{change:?}");
+        let picture = pixels(still_shows, 2, press + step * steps, late);
+        assert_eq!(strip(&still.drawn()), [picture], "{change:?}");
+    }
+
+    // a script that starts again waits here, and after 1 second it is one that does not answer
+    moving.watch(Vec::new());
+    let loads = scripts.loads[1].load(SeqCst);
+    let held = scripts.gates[1].lock().unwrap();
+    let bpm = Bpm::new(60).unwrap();
+    sender.send(Command::SetInternalTempo { bpm }).unwrap();
+    for steps in 4..=16 {
+        stage_at(
+            (&mut engine, &sender, &wakes),
+            &previews,
+            press + step * steps,
+        );
+        other.wait();
+    }
+    assert_eq!(still.lights(), [], "after a new tempo");
+    assert_eq!(scripts.loads[1].load(SeqCst), loads, "after a new tempo");
+    drop(held);
+    wakes.run();
+}
+
+/// A script does not answer, first a still one and then one that moves. After 1 second of engine time
+/// its topic says so and keeps the last picture, and a new topic with this file says so at once and
+/// loads no script. The scripts of the other topics go on. When the script answers, its picture shows.
+#[test]
+fn a_script_that_does_not_answer_stops_only_its_own_picture() {
+    let step = BEAT / 5;
+    let little = step / 10;
+    let (mut engine, mut sender, wakes) = movers();
+    let (scripts, load, _draws) = scripts(2);
+    let previews = Previews::start(Universes::ONE, &load).unwrap();
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
+    for cue in [1, 2] {
+        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+    }
+    let [still, same, moving, other] = [(); 4].map(|()| Client::new(&previews, &mut sender));
+    let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
+    let [waits, no_answer] =
+        [ScriptShows::Waits, ScriptShows::NoAnswer].map(|shows| vec![vec![shows]]);
+    let loads = |cue: usize| scripts.loads[cue - 1].load(SeqCst);
+
+    // only the still topic is there
+    let press = BEAT * 4;
+    let held = scripts.gates[0].lock().unwrap();
+    still.watch(vec![cue_at(1, (2, 1), At::After(vec![0]))]);
+    stage(press);
+    assert_eq!(shows(&still.light()), waits);
+    for steps in 1..10 {
+        stage(press + step * steps);
+    }
+    stage(press + step * 10 - little);
+    other.wait();
+    assert_eq!(still.lights(), [], "before 1 second");
+    stage(press + step * 10 + little);
+    other.wait();
+    let after: Vec<_> = still.lights().iter().map(shows).collect();
+    assert_eq!(after, std::slice::from_ref(&no_answer), "after 1 second");
+
+    // another topic with the same file, and one with another file
+    same.watch(vec![cue_at(1, (2, 1), At::After(vec![500]))]);
+    assert_eq!(shows(&same.light()), no_answer);
+    let press_2 = press + step * 10 + little;
+    moving.watch(vec![cue_at(1, (2, 2), At::Now)]);
+    for steps in 0..3 {
+        // 6 pictures in each step of 100 ms
+        let picture = pixels((2, 1 + 6 * steps), 1, press_2, step * steps.into());
+        assert_eq!(strip(&moving.drawn()), [picture]);
+        stage(press_2 + step * u32::from(steps + 1));
+    }
+    let last = moving.drawn();
+    assert_eq!(strip(&last), [pixels((2, 19), 1, press_2, step * 3)]);
+    other.wait();
+    assert_eq!((still.lights(), same.lights()), (vec![], vec![]));
+    assert_eq!(loads(1), 1, "while the script does not answer");
+    drop(held);
+    assert_eq!(
+        strip(&still.drawn()),
+        [pixels((1, 1), 1, press, Duration::ZERO)]
+    );
+    stage(press_2 + step * 4);
+    assert_eq!(strip(&same.drawn())[0][0], 1);
+    assert_eq!(loads(1), 2, "after its answer");
+
+    // the script that moves stops after its last picture
+    let last = moving.drawn();
+    let begun = press_2 + step * 5;
+    let held = scripts.gates[1].lock().unwrap();
+    for steps in 0..10 {
+        stage(begun + step * steps);
+    }
+    stage(begun + step * 10 - little);
+    other.wait();
+    assert_eq!(moving.lights(), [], "before 1 second");
+    stage(begun + step * 10 + little);
+    other.wait();
+    let after = moving.lights();
+    assert_eq!(after.iter().map(shows).collect::<Vec<_>>(), [no_answer]);
+    assert_eq!(strip(&after[0]), strip(&last), "it keeps its last picture");
+    drop(held);
+    let next = moving.drawn();
+    assert_eq!(strip(&next)[0][0], 2);
+    assert_ne!(strip(&next), strip(&last));
+    assert_eq!((still.lights(), same.lights()), (vec![], vec![]));
+    wakes.run();
+}
+
+/// At most 8 scripts of the previews are loaded at one time. The ninth one waits until one of them has
+/// its picture. When they do not answer, they do not count any more.
+#[test]
+fn a_ninth_script_waits_until_a_thread_is_free() {
+    for answers in [true, false] {
+        let step = BEAT / 5;
+        let (mut engine, mut sender, wakes) = movers();
+        let (scripts, load, _draws) = scripts(9);
+        let previews = Previews::start(Universes::ONE, &load).unwrap();
+        put_chase((&mut engine, &mut sender, &wakes), 2, 1..=9);
+        for cue in 1..=9 {
+            send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        }
+        let [client, other] = [(); 2].map(|()| Client::new(&previews, &mut sender));
+        let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
+        let press = BEAT * 8;
+        let picture = |cue| pixels((cue, 1), 1, press, Duration::ZERO);
+        let mut held: Vec<_> = (scripts.gates[..8].iter())
+            .map(|gate| gate.lock().unwrap())
+            .collect();
+        let topic = |id: u32| cue_at(id, (2, id.try_into().unwrap()), At::After(vec![0]));
+        client.watch((1..=9).map(topic).collect());
+        stage(press);
+        other.wait();
+        let waits: Vec<_> = (client.lights().iter())
+            .map(|light| (light.id, shows(light)))
+            .collect();
+        let all_wait: Vec<_> = (1..=9)
+            .map(|id| (id, vec![vec![ScriptShows::Waits]]))
+            .collect();
+        assert_eq!(waits, all_wait);
+        assert_eq!(scripts.loads[8].load(SeqCst), 0, "no thread is free");
+        let mut left: Vec<u8> = (1..=8).collect();
+        if answers {
+            drop(held.remove(2));
+            left.remove(2);
+            let third = client.drawn();
+            assert_eq!((third.id, strip(&third)), (3, vec![&picture(3)[..]]));
+            stage(press + step);
+            let ninth = client.drawn();
+            assert_eq!((ninth.id, strip(&ninth)[0][0]), (9, 9));
+        } else {
+            for steps in 1..=11 {
+                stage(press + step * steps);
+            }
+            let mut lights = vec![client.light()];
+            while !lights.iter().any(|light| light.id == 9) {
+                lights.push(client.light());
+            }
+            other.wait();
+            lights.extend(client.lights());
+            lights.sort_by_key(|light| light.id);
+            let found: Vec<_> = lights
+                .iter()
+                .map(|light| (light.id, shows(light)))
+                .collect();
+            let mut expected: Vec<_> = (1..=8)
+                .map(|id| (id, vec![vec![ScriptShows::NoAnswer]]))
+                .collect();
+            expected.push((9, vec![vec![]]));
+            assert_eq!(found, expected);
+            assert_eq!(strip(&lights[8])[0][0], 9);
+        }
+        drop(held);
+        let mut came: Vec<_> = (left.iter())
+            .map(|_| client.drawn())
+            .map(|light| (light.id, strip(&light).concat()))
+            .collect();
+        came.sort_unstable();
+        let expected: Vec<_> = (left.iter())
+            .map(|&cue| (u32::from(cue), picture(cue)))
+            .collect();
+        assert_eq!(came, expected);
+        let loads: Vec<_> = scripts.loads.iter().map(|one| one.load(SeqCst)).collect();
+        assert_eq!(loads, [1; 9]);
+        wakes.run();
+    }
+}
+
+/// The stage has as many scripts as it can load. A preview of the next one has its picture, and each cue
+/// of the stage starts with that of its own script.
+#[test]
+fn a_watched_script_takes_no_thread_from_the_stage() {
+    const CUES: u8 = FX_SCRIPTS as u8 + 1;
+    let (mut engine, mut sender, wakes) = movers();
+    let (scripts, load_script, _draws) = scripts(CUES);
+    engine.draw_with(&load_script).unwrap();
+    let previews = Previews::start(Universes::ONE, &load_script).unwrap();
+    put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
+    for cue in 1..=CUES {
+        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+    }
+    load(&mut engine, &wakes);
+    let loaded = || {
+        let mut loaded = scripts.loaded.lock().unwrap().clone();
+        loaded.sort_unstable();
+        loaded
+    };
+    assert_eq!(loaded(), (1..CUES).collect::<Vec<_>>());
+    let client = Client::new(&previews, &mut sender);
+    client.watch(vec![cue_at(1, (2, CUES.into()), At::Now)]);
+    stage(&mut engine, &sender, &previews);
+    assert_eq!(strip(&client.drawn())[0][0], CUES);
+    assert_eq!(loaded(), (1..=CUES).collect::<Vec<_>>());
+    start(&mut sender, 2);
+    let shown = changes_in(&wakes, cues_of(4), || {
+        let cues = cues_shown(&mut engine, &wakes);
+        wakes.written().unwrap();
+        stage(&mut engine, &sender, &previews);
+        cues
+    });
+    assert_eq!(shown, [[1; 2], [2; 2], [3; 2], [4; 2]]);
+    assert_eq!(strip(&client.drawn())[0][0], CUES);
     wakes.run();
 }
 

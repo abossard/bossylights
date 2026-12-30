@@ -89,13 +89,13 @@ pub struct FxPicture {
 }
 
 /// The tick asks for the frames of `drawing` after `from`, up to `to`. With no `from` the FX starts.
-struct Ask {
+pub(crate) struct Ask {
     /// The start of the script ([`FxLane::start`]).
-    start: u64,
-    item: FxItem,
-    drawing: Arc<FxDrawing>,
-    from: Option<FxFrame>,
-    to: FxFrame,
+    pub(crate) start: u64,
+    pub(crate) item: FxItem,
+    pub(crate) drawing: Arc<FxDrawing>,
+    pub(crate) from: Option<FxFrame>,
+    pub(crate) to: FxFrame,
 }
 
 /// The tick's end of a thread, which has one script at a time.
@@ -644,7 +644,7 @@ impl Worker {
 }
 
 /// A script that draws, and its last picture.
-struct RunningFx {
+pub(crate) struct RunningFx {
     start: u64,
     file: Text,
     /// `Err` when the script did not load or needed too much: then the picture is black.
@@ -660,7 +660,7 @@ struct RunningFx {
 
 impl RunningFx {
     /// A script that starts with `ask`.
-    fn new(ask: &Ask, load: &LoadDraw) -> Self {
+    pub(crate) fn new(ask: &Ask, load: &LoadDraw) -> Self {
         Self {
             start: ask.start,
             file: ask.drawing.script.file,
@@ -680,7 +680,7 @@ impl RunningFx {
 
     /// Draws the frames of `ask`, or only its last one when the running FX starts. Whether there was
     /// one: a fast tick can ask again in the same frame.
-    fn draw(&mut self, ask: &Ask) -> bool {
+    pub(crate) fn draw(&mut self, ask: &Ask) -> bool {
         let last = number(ask.to.time);
         match self.drawn.zip(ask.from) {
             None => self.draw_one(ask, ask.to),
@@ -720,7 +720,7 @@ impl RunningFx {
     }
 
     /// The picture for `ask`, with its work and the time that the thread needed for it.
-    fn picture(&self, ask: &Ask, took: Duration, needs: Duration) -> FxPicture {
+    pub(crate) fn picture(&self, ask: &Ask, took: Duration, needs: Duration) -> FxPicture {
         FxPicture {
             start: self.start,
             item: ask.item,

@@ -378,11 +378,9 @@ where
     let (questions, asked) = mpsc::unbounded_channel();
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.show())));
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
-    engine.draw_with(&fx_draw::load_from(
-        fx_scripts.clone(),
-        sources.input.clone(),
-    ))?;
-    let previews = Previews::start(engine.universes())?;
+    let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone());
+    engine.draw_with(&load)?;
+    let previews = Previews::start(engine.universes(), &load)?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);

@@ -12,7 +12,7 @@ mod pseudo_terminal;
 
 use engine::{Engine, Open, Sender};
 use engine_core::{Adapter, OutputKind};
-use engine_server::Virtual;
+use engine_server::{Files, FxFolders, Sources, Virtual};
 use futures_util::{SinkExt, Stream, StreamExt};
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
@@ -356,15 +356,38 @@ pub async fn serve_virtual(
     clock: Virtual,
     fixtures: Option<PathBuf>,
 ) -> SocketAddr {
+    serve_scripts(engine, sender, clock, fixtures, FxFolders::default()).await
+}
+
+/// [`serve_virtual`], with the FX scripts of `fx_scripts`.
+pub async fn serve_scripts(
+    engine: Engine,
+    sender: Sender,
+    clock: Virtual,
+    fixtures: Option<PathBuf>,
+    fx_scripts: FxFolders,
+) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(engine_server::serve_on(
+    let files = Files {
+        fixtures,
+        show: None,
+        song_data: None,
+        copies: None,
+        fx_scripts,
+        engine_rules: None,
+        session_logs: None,
+        doctor: None,
+    };
+    tokio::spawn(engine_server::serve_with(
         listener,
         engine,
         sender,
         Some(clock),
-        fixtures,
+        Sources::default(),
+        files,
         None,
+        false,
     ));
     address
 }

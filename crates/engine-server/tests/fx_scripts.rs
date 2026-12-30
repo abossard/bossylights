@@ -3,7 +3,7 @@
 //! request, and answers each script with its file and its name, and each broken file with its
 //! path and the reason. A file of the operator replaces the shipped file with the same name, so
 //! he can add a script and change one with no build and no restart. The library comes only from
-//! the shipped folder.
+//! the shipped folder. The preview of an FX shows what its script draws, or why it draws nothing.
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -59,14 +59,38 @@ async fn engine(folders: &[(&str, &PathBuf)]) -> (Running, Socket) {
     (running, socket)
 }
 
-/// The reply to the request `FxScripts`.
-async fn reply(socket: &mut Socket) -> Value {
-    socket
-        .send(Message::text(json!("FxScripts").to_string()))
-        .await
-        .unwrap();
+/// The next message of the engine.
+async fn message(socket: &mut Socket) -> Value {
     let message = socket.next().await.unwrap().unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
+/// The next message after `request`.
+async fn ask(socket: &mut Socket, request: Value) -> Value {
+    socket
+        .send(Message::text(request.to_string()))
+        .await
+        .unwrap();
+    message(socket).await
+}
+
+/// Sends `request`, which the engine accepts, and waits for a light whose scripts with no good picture
+/// are `scripts`. A script can wait first, and the first light can be the one from before the last edit.
+async fn preview_with(socket: &mut Socket, request: Value, scripts: Value) -> Value {
+    let mut next = ask(socket, request).await;
+    loop {
+        if next.get("Light").is_none() {
+            assert_eq!(next, "Accepted");
+        } else if next["Light"]["at"][0]["scripts"] == scripts {
+            return next["Light"]["at"][0].clone();
+        }
+        next = message(socket).await;
+    }
+}
+
+/// The reply to the request `FxScripts`.
+async fn reply(socket: &mut Socket) -> Value {
+    ask(socket, json!("FxScripts")).await
 }
 
 /// The file and the name of each script, and the path and the reason of each failure.
@@ -95,14 +119,23 @@ async fn scripts(socket: &mut Socket) -> (Vec<(String, String)>, Vec<(PathBuf, V
     )
 }
 
-/// A script of the operator with this name.
+/// A script of the operator with this name, which draws nothing.
 fn script(name: &str) -> String {
+    script_with(name, "")
+}
+
+/// The same, and `draws` fills its `cells`.
+fn script_with(name: &str, draws: &str) -> String {
     format!(
         r#"(function () {{
     var algo = {{ apiVersion: 3, name: "{name}", usesAudio: false, acceptColors: 1, properties: [] }};
     algo.rgbMapStepCount = function () {{ return 1; }};
     algo.rgbMapSetColors = function () {{}};
-    algo.rgbMap = function (width, height) {{ return new Float32Array(width * height * 3); }};
+    algo.rgbMap = function (width, height) {{
+        var cells = new Float32Array(width * height * 3);
+        {draws}
+        return cells;
+    }};
     return algo;
 }})();"#
     )
@@ -233,4 +266,51 @@ async fn the_library_of_the_operator_is_never_the_library() {
         let (_running, mut socket) = engine(&folders).await;
         assert_eq!(scripts(&mut socket).await, (found, failures));
     }
+}
+
+/// A client watches a cue whose script has no file: the heads are dark in the preview, and it says why.
+/// Then the script gives 1 colour to each cell, and each head has this colour.
+// proves: f-cue-stacks
+#[tokio::test]
+async fn the_preview_of_a_cue_shows_what_its_script_draws() {
+    let own = tempfile::tempdir().unwrap();
+    // the hue 0 with a saturation of 60% at full: green and blue have 40% of the red
+    let cells =
+        "for (var at = 0; at < cells.length; at += 3) { cells[at + 1] = 0.6; cells[at + 2] = 1; }";
+    let source = script_with("One colour", cells);
+    fs::write(own.path().join("one.js"), source).unwrap();
+    let own = own.path().to_path_buf();
+    let (_running, mut socket) = engine(&[("--own-fx-scripts", &own)]).await;
+    let s = &mut socket;
+    let script = |file: &str| {
+        let change = json!({"Script": file});
+        json!({"SetFx": {"stack": 1, "cue": 1, "at": 1, "change": change}})
+    };
+    for command in [
+        json!({"PatchStrip": {
+            "name": "Strip", "pixels": 3, "color": "Rgb", "at": {"universe": 1, "address": 1},
+        }}),
+        json!({"SetGroup": {"name": "strip", "members": [{"Fixture": {"fixture": 1}}]}}),
+        json!({"SetProperty": {
+            "target": {"Group": {"group": "strip"}}, "value": {"Intensity": 65535},
+        }}),
+        json!("Record"),
+        json!({"AddFx": {"stack": 1, "cue": 1, "group": "strip"}}),
+        script("gone.js"),
+    ] {
+        let reply = ask(s, json!({"Send": {"command": command}})).await;
+        assert!(reply.get("Refused").is_none(), "{command}: {reply}");
+    }
+
+    let topic = json!({"id": 1, "light": {"Cue": {"stack": 1, "cue": 1}}, "at": {"After": [0]}});
+    let watch = json!({"Watch": {"topics": [topic]}});
+    let gone = json!({"Fault": {"CannotRead": {"with": null}}});
+    let named = json!([{"stack": 1, "cue": 1, "at": 1, "shows": gone}]);
+    let at = preview_with(s, watch, named).await;
+    assert_eq!(at["fixtures"][0]["rgb"], json!(vec![0; 9]), "{at}");
+
+    let change = json!({"Send": {"command": script("one.js")}});
+    let at = preview_with(s, change, json!([])).await;
+    let head = [255, 102, 102];
+    assert_eq!(at["fixtures"][0]["rgb"], json!([head; 3].concat()), "{at}");
 }
