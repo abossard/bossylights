@@ -3013,7 +3013,7 @@ async fn the_timing_of_a_cue_stack_is_the_next_of_each_cue() {
         (edits(&[copy(7)]), "Go"),
         (
             command_of(json!({"AddStack": {"page": 1, "cell": [1, 3], "name": "Mine"}})),
-            "Hold",
+            "Go",
         ),
     ]) {
         send(s, &request).await;
