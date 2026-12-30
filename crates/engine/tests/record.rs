@@ -617,7 +617,8 @@ fn a_palette_lights_only_a_dark_fixture() {
         sender.send(apply).unwrap();
         let held = sender.held_lights()[0].intensity;
         assert_eq!(held, holds.map(|part| part * 0x101), "{case}");
-        assert_eq!(frame(), [holds.unwrap_or(255) as u8, 0, 0], "{case}");
+        let shown = holds.or(before).unwrap_or_default();
+        assert_eq!(frame(), [shown as u8, 0, 0], "{case}");
     }
 }
 

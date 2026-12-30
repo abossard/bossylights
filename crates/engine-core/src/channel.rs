@@ -1188,6 +1188,19 @@ impl Channels {
         }
     }
 
+    /// `word` on `at` scaled by the intensity of its light, when a play gave the light one.
+    pub(crate) fn lit_by_plays(&self, at: Field, word: u16) -> u16 {
+        let scaled = || {
+            let light = self.light_of(at).filter(|light| !self.grabbed(*light))?;
+            let (coarse, fine) = at.channels();
+            let by = (Some(self.intensity(light)?), [u8::MAX; 2]);
+            let own = if fine.is_some() { word } else { word >> 8 };
+            let lit = self.lit(light, (coarse?, fine), own, by);
+            Some(if fine.is_some() { lit } else { lit << 8 | lit })
+        };
+        scaled().unwrap_or(word)
+    }
+
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
     /// its value at the output ([`Self::is_direct`]) stays, unless the intensity is a value of the
     /// programmer (PROGRAMMER-CHANNELS), or `dims` says that the source of the intensity scales the one

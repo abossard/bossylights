@@ -1127,11 +1127,6 @@ impl Offers<'_> {
         };
         let levels = [fader, level];
         let fade = fade.at_show(fader);
-        let (value, fade) = if self.holds_output(slot, at) {
-            (value.at_output(), fade.at_output())
-        } else {
-            (value, fade)
-        };
         let picture = self.picture_at(at, tag);
         let line = match self.channels.light_of(at) {
             Some(light) => {
@@ -1165,19 +1160,6 @@ impl Offers<'_> {
                 }
             }
         }
-    }
-
-    /// Whether the word on `at` from the source in `slot` is a value at the output: a colour that a
-    /// take holds in the programmer, while the take holds no intensity of its light, or one below this
-    /// colour. As for a colour of the programmer, the intensity of a cue stack does not scale it
-    /// (RECORD-LIVE).
-    fn holds_output(&self, slot: usize, at: Field) -> bool {
-        let held = SongPart::at(slot).filter(|part| part.level == SongLevel::TakeValues);
-        held.zip(self.channels.light_of(at))
-            .is_some_and(|(part, light)| {
-                let by = self.channels.take_intensity(light, part.side);
-                !by.is_some_and(|by| self.ranks.dims(by, slot))
-            })
     }
 
     /// Whether the take of the source in `slot` holds the intensity of `light` over it ([`Ranks::dims`]).
@@ -1437,9 +1419,12 @@ impl Offers<'_> {
         })
     }
 
-    /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
+    /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in. A colour of a light that
+    /// no dimmer carries follows the intensity that the plays gave the light. An intensity of the programmer
+    /// is in `word` already.
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
         self.take_turn(None);
+        let word = self.channels.lit_by_plays(at, word);
         self.offer(
             GRAB_ENTRIES + entry.index(),
             at,

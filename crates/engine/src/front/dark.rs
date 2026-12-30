@@ -119,7 +119,7 @@ impl Sender {
         lit.into_iter().filter_map(run).collect()
     }
 
-    /// A light with no dimmer shows its colour while nothing gives it an intensity, so it is not dark.
+    /// A light with no dimmer that has no intensity gets one too, so that a later cue does not dim it.
     fn is_dark(&self, light: LightNumber, needs: Property) -> bool {
         if self.grabs.holds(light.index(), needs) {
             return false;
@@ -129,7 +129,7 @@ impl Sender {
         let shown = (self.patch.fields(light)).map(|own| own.seen(word, before.intensity(light)));
         shown.is_some_and(|shown| {
             if needs == Property::Intensity {
-                shown.intensity == Some(0)
+                shown.intensity.is_none_or(|part| part == 0)
             } else {
                 shown.colour == Some(Rgb::BLACK)
             }
