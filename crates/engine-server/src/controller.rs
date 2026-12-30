@@ -19,7 +19,7 @@ use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
     ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction,
-    PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
+    Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
@@ -1591,9 +1591,10 @@ fn page_at(picture: &Picture, page: u16) -> Option<&ShownPage> {
 
 /// What a control of the controller `id` does at `place`, with Shift or without: the function of its
 /// mapping, else its default function. With Shift, a control that has no mapping with Shift does
-/// the same as without. The pads mirror a page that has their columns and their rows, and do
-/// nothing on another page. While the controller is the surface of the programmer, a mapping without
-/// Shift counts only on a profile that has no Shift: the operator has no other way to its function.
+/// the same as without. A pad does what the page has at its place: a page with fewer columns or
+/// rows leaves pads with no function, and one with more has cells with no pad. While the controller
+/// is the surface of the programmer, a mapping without Shift counts only on a profile that has no
+/// Shift: the operator has no other way to its function.
 fn faces<'a>(
     id: u32,
     profile: &'a Profile,
@@ -1601,12 +1602,9 @@ fn faces<'a>(
     place: &'a Place,
     shift: bool,
 ) -> impl Fn(&Control) -> Option<Face> + 'a {
-    let [columns, rows] = profile.pads();
     let page = place.page_of(picture);
     let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
     let needs_shift = programs.is_some() && profile.has_shift();
-    let mirrors =
-        page_at(picture, page).is_some_and(|shown| shown.page.size == PageSize(columns, rows));
     let default = move |control: &Control| match control.function.map(action_of) {
         Some(MappingAction::Page { page }) => {
             page_at(picture, page).map(|_| Does::Act(MappingAction::Page { page }))
@@ -1615,11 +1613,11 @@ fn faces<'a>(
         None => {
             let [column, row] = control.place?;
             match control.kind {
-                Kind::Pad if mirrors => cell(picture, page, GridCell(column, row)),
+                Kind::Pad => cell(picture, page, GridCell(column, row)),
                 Kind::Fader => {
                     fader(picture, page, column).map(|level| Does::Act(MappingAction::Level(level)))
                 }
-                Kind::Pad | Kind::Key | Kind::Shift | Kind::Knob | Kind::Any => None,
+                Kind::Key | Kind::Shift | Kind::Knob | Kind::Any => None,
             }
         }
     };

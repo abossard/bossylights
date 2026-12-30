@@ -273,7 +273,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Library | The widget of the layout Show with all that can go on a page: the cue stacks, the palettes, the gobos, the FX and the controls. A drag puts a new button on a cell, and Enter or a double press puts it on the next free cell. The buttons that the cue stack has stay. "Show" selects 1 kind. "For" selects the group that a palette, a gobo or an FX is for. Remove takes the selected cue stack out of the show and off each page. | Virtual Console |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
-| LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 300 of 320. | none |
+| LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 1 to 300 of 320. Free channels between 2 fixtures count too. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. In Edit room, how long an LED strip or a panel is, in m. | none |
 | Letters | The first letters of the manufacturers, beside the fixture library. A click on one shows its first manufacturer. | none |

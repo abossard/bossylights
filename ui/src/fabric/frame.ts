@@ -1,5 +1,6 @@
 // The frame: the control that has the keyboard of the browser. Where it is, and where a key takes it.
 // This file knows only the page. A part is 1 stop of Tab: the line at the top, a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists and tables.
+import type { How } from "./selection";
 
 const LAYOUT_PART = ".f-layout > .f-widget";
 /** In the order of Tab. The parts of 1 row go from the left to the right. */
@@ -102,6 +103,29 @@ export function createFrame(main: () => string | undefined) {
     return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find(isOption) ?? things.find((thing) => thing.closest(".f-body")) ?? things[0];
   };
 
+  /** Goes to the nearest thing. In a list it goes through the list first. False: the field with the frame uses the arrow. */
+  const move = (way: Way): boolean => {
+    const from = at() ?? (pressed?.checkVisibility() ? pressed : undefined);
+    const part = (from && partOf(from)) ?? usedPart();
+    if (!part) return false;
+    if (from && isField(from) && staysInText(from, way)) return false;
+    const start = from ?? startOf(part);
+    if (!start || (!from && !isSelected(start))) { go(start); return true; }
+    const things = thingsIn(part);
+    // From a search, an arrow down goes into its list.
+    const found = isSearch(start) && way.axis === "down" && way.sign > 0 ? optionIn(things) : undefined;
+    if (found) { go(found); return true; }
+    const list = start.closest(LIST);
+    const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
+    if (inList || (list && way.axis === "across")) { go(inList); return true; }
+    const to = nearest(start, things, way);
+    // From outside, a list starts at its selected thing. It can be out of view.
+    const toList = to && isOption(to) && !list?.contains(to) ? to.closest(LIST) : null;
+    go(toList ? optionIn(things.filter((thing) => toList.contains(thing))) : to);
+    return true;
+  };
+  let how: How = "only";
+
   return {
     at, go,
     press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"]') ?? undefined; },
@@ -125,27 +149,14 @@ export function createFrame(main: () => string | undefined) {
       const next = here >= 0 ? list[(here + by + list.length) % list.length] : usedPart();
       if (next) go(startOf(next));
     },
-    /** Goes to the nearest thing. In a list it goes through the list first. False: the field with the frame uses the arrow. */
-    arrow: (way: Way): boolean => {
-      const from = at() ?? (pressed?.checkVisibility() ? pressed : undefined);
-      const part = (from && partOf(from)) ?? usedPart();
-      if (!part) return false;
-      if (from && isField(from) && staysInText(from, way)) return false;
-      const start = from ?? startOf(part);
-      if (!start || (!from && !isSelected(start))) { go(start); return true; }
-      const things = thingsIn(part);
-      // From a search, an arrow down goes into its list.
-      const found = isSearch(start) && way.axis === "down" && way.sign > 0 ? optionIn(things) : undefined;
-      if (found) { go(found); return true; }
-      const list = start.closest(LIST);
-      const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
-      if (inList || (list && way.axis === "across")) { go(inList); return true; }
-      const to = nearest(start, things, way);
-      // From outside, a list starts at its selected thing. It can be out of view.
-      const toList = to && isOption(to) && !list?.contains(to) ? to.closest(LIST) : null;
-      go(toList ? optionIn(things.filter((thing) => toList.contains(thing))) : to);
-      return true;
+    arrow: (way: Way, shift: boolean): boolean => {
+      how = shift ? "row" : "only";
+      const isUsed = move(way);
+      how = "only";
+      return isUsed;
     },
+    /** How a thing that gets the frame now is selected: Shift with an arrow selects the row from the last press to it. */
+    how: () => how,
   };
 }
 export type Frame = ReturnType<typeof createFrame>;

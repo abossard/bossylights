@@ -23,7 +23,7 @@ function CuePicture(props: { stack: number; cue: number }) {
 
 /** The cues of 1 cue stack as a table. A press selects a cue and shows its light in the Rig, a double press on its name opens it, and a drag changes the order. */
 export function CueStack() {
-  const { part, guarded } = useInside();
+  const { frame, part, guarded } = useInside();
   const desk = part(createCues);
   const { active, cues, nextIn, picked, pick, stack, stacks } = desk;
   let body: HTMLTableSectionElement | undefined;
@@ -67,7 +67,7 @@ export function CueStack() {
     /** The time to the next cue, while this cue shows. */
     const left = () => (active() === props.id ? nextIn() : undefined);
     return (
-      <tr aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (!isPicked(props.id)) pick(props.id, "only"); }} onPointerDown={(event) => press(props.id, event)}>
+      <tr aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (frame.how() === "row" || !isPicked(props.id)) pick(props.id, frame.how()); }} onPointerDown={(event) => press(props.id, event)}>
         <td>{active() === props.id ? "▶ " : ""}{cue().number}</td>
         <td><div class="c-name"><Show when={stack()}>{(of) => <CuePicture stack={of().id} cue={cue().number} />}</Show><InPlace label={`Name of ${label()}`} value={nameOfCue(cue())} open={isNaming()} onText={(name) => void desk.rename(cue(), name)} onDone={() => { if (isNaming()) desk.setNaming(undefined); }} /></div></td>
         <td><InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} refuse={seconds} onText={(text) => void desk.setFadeIn(withOthers(cue()), Number(text))} /></td>

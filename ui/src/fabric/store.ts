@@ -396,7 +396,13 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     setSubject("Type");
     holdAgain();
   });
-  const reach: Fabric["reach"] = ({ kind, id }) => { const isThere = selectionOf(kind).ids.includes(id); select(kind, isThere ? selectionOf(kind) : { ids: [id], from: id }, isThere); };
+  const reach: Fabric["reach"] = ({ kind, id }) => {
+    if (keys.frame.how() === "row") {
+      const list = [...offered].find((each) => each.kind === kind && each.element()?.contains(document.activeElement));
+      return select(kind, pressed(selectionOf(kind), id, "row", list?.row().map((each) => each.id) ?? []), true);
+    }
+    const isThere = selectionOf(kind).ids.includes(id); select(kind, isThere ? selectionOf(kind) : { ids: [id], from: id }, isThere);
+  };
   const choose: Fabric["choose"] = (place, spot) => {
     if (subject() === place.takes) select(place.takes, NOTHING);
     hand.choose(place, spot);
@@ -524,7 +530,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
   const io = createIo(engine, {
-    say: (text) => say(() => text), tell: say, failed,
+    say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),
     layoutName: (text) => layouts.ofText(text)?.name ?? "Removed layout",
     selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });

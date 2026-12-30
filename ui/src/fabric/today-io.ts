@@ -1,11 +1,12 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, hearControllers, type Engine, type ShowEdits, type ShowThings } from "../engine";
-import type { Color, Command, MappingAction, OutputKind, Reply, Rgb } from "../engine-api";
-import { actionName, masterName, pageNames } from "../mapping";
+import type { Color, Command, MappingAction, OutputKind, Reply } from "../engine-api";
+import { actionName, actionOf, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
 import { until } from "./today";
+import { cssOf } from "./today-show";
 
 /** Where an output on the network sends, and how. `address` has its port only when it is not the usual one of the type. */
 export interface NetworkNow { type: "DDP" | "Art-Net"; address: string; color: Color; /** The Art-Net universe of its lowest universe. */ first: number }
@@ -23,8 +24,8 @@ export interface OutputNow {
   network?: NetworkNow;
   /** Who made the device on the network, when it says it. */
   maker?: string;
-  /** The LEDs from the first one to the last one that a fixture uses, for example "300 of 320". */
-  leds?: string;
+  /** The number of the last LED that a fixture uses, and the number of LEDs of the device, when it says it. */
+  leds?: { last: number; all: number | null };
   /** The USB serial number of an adapter. */
   serial?: string;
   universes: readonly number[];
@@ -104,7 +105,6 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric
 /** The controls of Generic MIDI are the ones that he used and the ones with a mapping. The name of each one is its message. */
 const genericControls = (names: Iterable<string>): Control[] => [...new Set(names)].sort(byName).map((name) => ({ name, kind: name.startsWith("CC") ? "Any" : "Key", sends: name }));
 
-const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
 const adapterKey = (serial: string) => `usb ${serial}`;
 type DeviceNow = Picture["devices"][number];
 /** Where a device of the network takes its frames. `undefined` for an adapter. */
@@ -115,6 +115,8 @@ const placeOf = ({ kind, address, first }: DeviceNow): FoundNow["to"] | undefine
 };
 type OutputRecord = { id: number } & Extract<ShowThings["things"][number]["is"], { Output: unknown }>["Output"];
 const STATES = { Found: ["ok", "Connected"], Answers: ["ok", "Connected"], Opening: ["warn", "Connecting"], NoAnswer: ["warn", ""], InUse: ["danger", ""], Lost: ["danger", "Not connected. The desk connects again when it finds the device"] } as const;
+/** The USB serial number of the adapter of an output. An old show can have the place of the adapter in its place. */
+const serialOf = (device: OutputKind | null) => { const adapter: unknown = device && "DmxUsbPro" in device ? device.DmxUsbPro.adapter : undefined; return typeof adapter === "string" ? adapter : ""; };
 const deviceOf = ({ address, adapter }: DeviceNow) => ({ DmxUsbPro: { adapter: address === "" ? adapter ?? 1 : address } }) as unknown as OutputKind;
 
 /** The outputs of the show, then each adapter that no output uses. */
@@ -128,11 +130,13 @@ function outputsOf(records: readonly OutputRecord[], picture: Picture, ready: bo
     const says = { NoAnswer: `No answer from ${network?.address}`, InUse: `In use by ${user}`, Lost: network ? STATES.Lost[1] : "Not connected" };
     const [lamp, words] = device === null ? (["warn", "Needs an address"] as const) : STATES[at?.state ?? "Opening"];
     const seen = ready ? { lamp, state: at && at.state in says ? says[at.state as keyof typeof says] : words } : { lamp: "off" as const, state: "Not known" };
-    const kind = network ? { network } : { serial: at?.address ?? "" };
-    const about = network && at ? { maker: at.maker, ...(at.pixels === null ? {} : { leds: [at.pixels, ...(at.leds === null ? [] : [at.leds])].join(" of ") }) } : {};
-    return { id, number, name, universes, ...about, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(at?.address ?? ""), plugged: !network && at?.state === "Answers" };
+    const serial = at?.address ?? serialOf(device);
+    const kind = network ? { network } : { serial };
+    const about = network && at ? { maker: at.maker, ...(at.pixels === null ? {} : { leds: { last: at.pixels, all: at.leds } }) } : {};
+    return { id, number, name, universes, ...about, failed: now?.counters.failed ?? 0, ...(now?.status === "Running" ? { rate: now.rate } : {}), ...seen, ...kind, key: network ? `net ${id}` : adapterKey(serial), plugged: !network && at?.state === "Answers" };
   });
-  const free = ready ? devices.filter(({ kind, state }) => kind === "DmxUsbPro" && state === "Found") : [];
+  // The outputs and the state of the devices arrive in 2 messages, so an adapter belongs to its output by its serial number.
+  const free = ready ? devices.filter(({ kind, address }) => kind === "DmxUsbPro" && !outputs.some(({ serial }) => serial === address)) : [];
   return [...outputs, ...free.map(({ address, adapter }): OutputNow => ({ key: adapterKey(address), name: adapterName(adapter ?? 1), serial: address, universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
 }
 
@@ -303,7 +307,14 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   const idNow = createMemo(() => controller()?.input);
   const messages = createHeard(engine);
   const heard = messages.from(idNow);
-  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? now.mappings.filter((each) => each.input === idNow()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: typeof action === "object" && "Layout" in action ? layoutName(action.Layout.name) : actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const mappings = createMemo((): MappingNow[] => {
+    const now = picture();
+    const colourOf = (action: MappingAction) => now?.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour;
+    return (now?.mappings ?? []).filter((each) => each.input === idNow()).map(({ control, shift, action, colour: own }) => {
+      const colour = own ?? colourOf(action);
+      return { control, shift, action, does: typeof action === "object" && "Layout" in action ? layoutName(action.Layout.name) : actionName(action, now!), colour: colour ? cssOf(colour) : undefined };
+    });
+  }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
   const [answered, setAnswered] = createSignal<{ of: number; controls: ProfileControls }>();
   const [loads, setLoads] = createSignal(0);
@@ -319,24 +330,41 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     return now.controls.map(({ name, kind, place, sends, first }) => ({ name, kind, sends, ...(place === null ? {} : { place }), ...(first === null ? {} : { first: actionName(first, names) }) }));
   }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
-  /** The button of the page under a pad with no mapping, as the engine finds it: the pads show a page of their own size, and a mapping can name 1 cell. */
-  const buttonOf = ({ kind, name, place }: Control, shift: boolean) => {
+  /** With Shift, a control that has no mapping with Shift does the same as without. */
+  const mappingOf = (name: string, shift: boolean) => { const all = mappings().filter(({ control }) => control === name); return all.find((each) => each.shift === shift) ?? all.find((each) => !each.shift); };
+  /** The number of the page that the controller shows, counted from 1. */
+  const pageNumber = (now: Picture) => now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page)) + 1;
+  type OnPage = { page: number; cell: readonly [column: number, row: number]; columns: number; rows: number };
+  /** Finds what the page has under a control, as the engine finds it: at the cell of its mapping, else at the place of a pad. */
+  const under = ({ kind, name, place }: Control, shift: boolean) => {
     const now = picture();
-    if (!now) return undefined;
-    const action = mappings().find((each) => each.control === name && each.shift === shift)?.action;
-    const pads = controls().flatMap((each) => (each.kind === "Pad" && each.place ? [each.place] : []));
-    const shown = now.pages.findIndex(([, , id]) => id === (controller()?.page ?? now.controller.page));
-    const [columns, rows] = now.pages[shown] ?? [];
-    const own = action === undefined && kind === "Pad" && place && columns === Math.max(...pads.map(([column]) => column)) && rows === Math.max(...pads.map(([, row]) => row));
-    const at = typeof action === "object" && "Cell" in action ? action.Cell : own ? { page: shown + 1, cell: place } : undefined;
-    return at && now.buttons.find(({ page, cell: [column, row], columns: across, rows: down }) => page === at.page && column <= at.cell[0] && at.cell[0] < column + across && row <= at.cell[1] && at.cell[1] < row + down);
+    const action = mappingOf(name, shift)?.action;
+    const at = typeof action === "object" && "Cell" in action ? action.Cell : now && action === undefined && kind === "Pad" && place ? { page: pageNumber(now), cell: place } : undefined;
+    return at && (({ page, cell: [column, row], columns, rows }: OnPage) => page === at.page && column <= at.cell[0] && at.cell[0] < column + columns && row <= at.cell[1] && at.cell[1] < row + rows);
+  };
+  const buttonOf = (control: Control, shift: boolean) => { const isIt = under(control, shift); return isIt && picture()?.buttons.find(isIt); };
+  /** What the topmost fader of the page in the column of this fader sets. */
+  const faderOf = ({ kind, place }: Control): MappingAction | undefined => {
+    const now = picture();
+    if (!now || kind !== "Fader" || !place) return undefined;
+    const isIt = ({ page, cell }: OnPage) => page === pageNumber(now) && cell[0] === place[0];
+    const stacks = now.buttons.filter((each) => each.playback === "Fader" && isIt(each)).map(({ cell, stack }) => ({ row: cell[1], sets: { Level: { Stack: { stack } } } }));
+    const masters = now.controls.filter(isIt).flatMap(({ cell, control }) => (typeof control === "object" && "GroupMaster" in control ? [{ row: cell[1], sets: { Level: control } }] : []));
+    return [...stacks, ...masters].sort((a, b) => a.row - b.row)[0]?.sets;
   };
 
-  /** What a control does: its mapping, the button of the page under it, or the function that its profile gives it. */
+  /** What a control does: its mapping, what the page has under it, or the function that its profile gives it. */
   const doesOf = (control: Control, shift: boolean) => {
+    const now = picture();
+    if (!now) return undefined;
     const stack = buttonOf(control, shift)?.stack;
-    if (stack !== undefined) return picture()?.cues.find((each) => each.stack === stack)?.name;
-    return mappings().find((each) => each.control === control.name && each.shift === shift)?.does ?? control.first;
+    if (stack !== undefined) return now.cues.find((each) => each.stack === stack)?.name;
+    const isIt = under(control, shift);
+    const there = isIt && now.controls.find(isIt);
+    const own = there ? actionOf(there.control) : undefined;
+    const does = own ? actionName(own, now) : mappingOf(control.name, shift)?.does ?? control.first;
+    const fader = does === undefined ? faderOf(control) : undefined;
+    return fader ? actionName(fader, now) : does;
   };
 
   /** How the operator gives this fader the control of its level. Nothing while it has the control. */

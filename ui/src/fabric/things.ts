@@ -84,6 +84,8 @@ function runsOf(numbers: readonly number[]) {
   }
   return runs.map(([first, last]) => (first === last ? `${first}` : `${first} to ${last}`));
 }
+/** "universe 1", "universes 1, 3 to 5". */
+export const universesText = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${runsOf(universes).join(", ")}`;
 /** With more gaps than this, the numbers are too long to read. */
 const RUNS = 3;
 

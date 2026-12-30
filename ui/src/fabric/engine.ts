@@ -5,6 +5,7 @@ import { doesOf, listOf, measureName, measureText, reachOf, samePart, timeText, 
 import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { createLit } from "./lit";
 import type { Fabric } from "./store";
+import { universesText } from "./things";
 import type { InputId } from "./today-io";
 import { createEngineNow, type Press } from "./today-engine";
 
@@ -37,11 +38,6 @@ const FEW_MISSED = 2;
 /** Below this Grand Master, in percent, the light is almost off. */
 const LOW_MASTER = 10;
 const lampOf = ({ reaches }: Incident): Lamp => (reaches === "light" ? "danger" : "warn");
-/** "universe 1", "universes 1, 3 to 5". */
-const universesText = (universes: readonly number[]) => {
-  const rows = universes.reduce<[first: number, last: number][]>((list, each) => { const last = list.at(-1); return last && last[1] === each - 1 ? [...list.slice(0, -1), [last[0], each]] : [...list, [each, each]]; }, []);
-  return `universe${universes.length === 1 ? "" : "s"} ${rows.map(([first, last]) => (first === last ? String(first) : `${first} to ${last}`)).join(", ")}`;
-};
 /** "16.7 ms" as the number and the unit. */
 const split = (ms: number | null | undefined, unit: string): Pick<Says, "main" | "unit"> => {
   if (ms === null || ms === undefined) return { main: "–", unit };

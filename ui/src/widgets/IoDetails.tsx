@@ -83,6 +83,7 @@ function NewOutput() {
   );
 }
 
+const ledsText = ({ last, all }: NonNullable<OutputNow["leds"]>) => `${last === 0 ? "none" : `1 to ${last}`}${all === null ? "" : ` of ${all}`}`;
 function Output(props: { key: string; of: OutputNow }) {
   const { io, part } = useFabric();
   const { framesOf } = part(createEngineDesk);
@@ -90,13 +91,14 @@ function Output(props: { key: string; of: OutputNow }) {
   const now = createMemo<OutputNow>((was) => io.output() ?? was, props.of);
   const sent = io.createSent(() => props.key);
   const runs = createMemo(() => { let from = 0; return (sent()?.universes ?? []).map(([universe, count]) => { const run = { universe, from, count }; from += count; return run; }); });
+  const tooFew = () => { const leds = now().leds; return leds && leds.all !== null && leds.last > leds.all ? leds : undefined; };
   const isArtNet = () => now().network?.type === "Art-Net";
   const facts = () => [
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
     ...(now().maker ? [["Manufacturer", now().maker ?? ""] as const] : []),
     ["Universes", now().universes.join(", ") || "none"],
-    ...(now().leds === undefined ? [] : [["LEDs in use", now().leds ?? ""] as const]),
+    ...(now().leds === undefined ? [] : [["LEDs in use", ledsText(now().leds!)] as const]),
     ["Frame rate", String(framesOf(now().number) ?? "Not known")],
     ["Rate setting", now().rate ?? "None"],
     ...(now().failed > 0 ? [["Lost frames", String(now().failed)] as const] : []),
@@ -119,6 +121,7 @@ function Output(props: { key: string; of: OutputNow }) {
         )}
       </Show>
       <Facts rows={facts()} />
+      <Show when={tooFew()}>{(leds) => <p><b>This device has only {leds().all} LEDs.</b> The last fixture ends at LED {leds().last}. The free channels between the fixtures use LEDs too. Use Close gaps in Patch, or connect fewer universes.</p>}</Show>
       <Show when={now().network && now().lamp === "warn" && now().rate}><p>{now().universes.length > 0 ? `The desk sends ${now().network?.type}. This device sends no answer, so the desk cannot confirm the connection. ` : ""}Check the address, the type and the cable.</p></Show>
       <Show when={now().universes.length > 0 && runs().length > 0}>
         <table class="f-table w-goes">
@@ -209,7 +212,7 @@ const NONE = "No mapping";
 const FUNCTIONS = { stack: "Cue stack", page: "Page", layout: "Layout", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
-const WITH_NONE = { Pad: "Default function: the button at the same position on the page.", Fader: "Default function: the first fader of this column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
+const WITH_NONE = { Pad: "Default function: the button at the same position on the page", Fader: "Default function: the first fader of this column on the page", Key: "", Knob: "", Any: "", Shift: "" } as const;
 const DEEDS = Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[];
 const isDeed = (kind: string): kind is keyof typeof FUNCTION_NAMES => kind in FUNCTION_NAMES;
 const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "layout", "none"];
@@ -266,6 +269,11 @@ function Function(props: { control: Control }) {
   // 2 cue stacks can have 1 name, so the number stands before it.
   const nameOf = ({ stack, name }: { stack: number; name: string }) => `${stack}. ${name}`;
   const stackNow = () => { const action = now()?.action; const id = typeof action !== "object" ? undefined : "Stack" in action ? action.Stack.stack : "Level" in action && typeof action.Level === "object" && "Stack" in action.Level ? action.Level.Stack.stack : undefined; const found = io.stacks().find(({ stack }) => stack === id); return found ? nameOf(found) : ""; };
+  const withNone = () => {
+    if (props.control.first) return `Default function: ${props.control.first}. `;
+    const [text, does] = [WITH_NONE[props.control.kind], io.doesOf(props.control, io.shift())];
+    return text === "" ? "" : `${text}${does ? `, now ${does}` : ""}. `;
+  };
   const place = () => { const action = now()?.action; return typeof action === "object" && "Cell" in action ? [action.Cell.page, ...action.Cell.cell].join(", ") : ""; };
   const isPlace = (text: string) => (/^\s*[1-9]\d*\s*,\s*[1-9]\d*\s*,\s*[1-9]\d*\s*$/.test(text) ? undefined : "For example 1, 2, 4 for page 1, column 2, row 4");
   return (
@@ -278,7 +286,7 @@ function Function(props: { control: Control }) {
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
       <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
-      <p>{now() ? "" : props.control.first ? `Default function: ${props.control.first}. ` : `${WITH_NONE[props.control.kind]} `}It sends {props.control.sends}.</p>
+      <p>{now() ? "" : withNone()}It sends {props.control.sends}.</p>
       <Show when={io.waitOf(io.controller()?.input, props.control.name)}>{(text) => <p>{text()}</p>}</Show>
     </section>
   );

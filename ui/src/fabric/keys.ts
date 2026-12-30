@@ -198,7 +198,7 @@ export function createKeys(desk: {
     if (way && desk.files.isOpen() && !frame.at()) return openFile();
     const own = way && !field ? ownArrow(key, shift) : undefined;
     if (own) { run(own); return true; }
-    if (way) return !(field && shift) && frame.arrow(way);
+    if (way) return !(field && shift) && frame.arrow(way, shift);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
     if (key === "Esc") return escape(field);
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY && key !== SETTINGS_KEY) return false;

@@ -3,6 +3,7 @@ import { createComputed, createEffect, createMemo, createSignal, on, untrack } f
 import type { Engine } from "../engine";
 import type { Color, MappingAction } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
+import { universesText } from "./things";
 import { createIoNow, slides, type Control, type ControllerNow, type InputId, type NetworkNow } from "./today-io";
 
 /** What is selected in I/O: 1 kind of thing at a time. `new`: the operator types the address of a new network output. */
@@ -10,10 +11,7 @@ export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: Inpu
 /** After Connect, the line waits for an output or for a universe. */
 export type Wire = "none" | "to an output" | "to a universe";
 
-/** "universe 1", "universes 1, 2". */
-const wordsOf = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${universes.join(", ")}`;
-
-export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; layoutName: (text: string) => string }) {
+export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; /** How a thing that gets the frame is selected. */ how: () => How; layoutName: (text: string) => string }) {
   const now = createIoNow(engine, desk.layoutName);
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
   const [wire, setWire] = createSignal<Wire>("none");
@@ -61,13 +59,14 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     choose({ is: "input", id: "controller" });
     desk.say(`In use: ${names}`);
   };
-  const keyOf = ({ port }: ControllerNow) => `${port?.name}#${port?.id}`;
+  /** 2 controllers of the same kind have the same name of the port, and each one its own number. */
+  const portKey = ({ port }: ControllerNow) => `${port?.name}#${port?.id}`;
   /** The ports that were there before. None while the engine is not connected: the first list is no news. */
   let before: ReadonlySet<string> | undefined;
   createEffect(() => {
     const there = now.devices().filter(({ state }) => state !== "Lost");
-    const come = before ? there.filter((each) => each.state === "Found" && !before!.has(keyOf(each))) : [];
-    before = engine.ready() && engine.picture() ? new Set(there.map(keyOf)) : undefined;
+    const come = before ? there.filter((each) => each.state === "Found" && !before!.has(portKey(each))) : [];
+    before = engine.ready() && engine.picture() ? new Set(there.map(portKey)) : undefined;
     if (come.length === 0) return;
     const say = `${come.map(({ name }) => name).join(", ")} found`;
     setOffer({ say, run: () => void addControllers(come) });
@@ -87,17 +86,18 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       void hear(now.connect(from.key, [to]));
     }
   };
+  const chooseUniverse = (universe: number, how: How, count: number) => {
+    const at = chosen();
+    choose({ is: "universes", list: pressed(at.is === "universes" ? at.list : NOTHING, universe, how, Array.from({ length: count }, (_, each) => each + 1)) });
+  };
   /** Starts the line at what is selected. */
   const start = () => { setAim(undefined); setWire(chosen().is === "output" ? "to a universe" : "to an output"); };
 
   return {
     ...now, chosen, wire, starts, control, shift, universes, output, input, connect, start, stop, setShift,
     choose,
-    chooseUniverse: (universe: number, how: How, count: number) => {
-      const at = chosen();
-      choose({ is: "universes", list: pressed(at.is === "universes" ? at.list : NOTHING, universe, how, Array.from({ length: count }, (_, each) => each + 1)) });
-    },
-    offer, addControllers,
+    chooseUniverse,
+    offer, addControllers, portKey,
     chooseController: (id: number) => { now.showController(id); choose({ is: "input", id: "controller" }); },
     setController: (to: { name?: string; port?: ControllerNow["port"]; page?: number | null }) => void hear(now.setController(to)),
     setProfile: (profile: string, own: string | null = null) => { setControl(undefined); return hear(now.setProfile(profile, own)); },
@@ -108,7 +108,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     reach: (to: string | number, count: number) => {
       if (wire() !== "none") return setAim(to);
       if (typeof to === "string") return choose({ is: "output", key: to });
-      if (!universes().includes(to)) choose({ is: "universes", list: pressed(NOTHING, to, "only", Array.from({ length: count }, (_, each) => each + 1)) });
+      if (desk.how() === "row" || !universes().includes(to)) chooseUniverse(to, desk.how(), count);
     },
     leave: () => setAim(undefined),
     /** The action Connect: it starts the line, gives it the end that has the frame, or ends it. */
@@ -152,13 +152,13 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
       if (wire() === "to a universe") return "Click a universe";
       if (wire() === "to an output") return "Click an output";
       const at = chosen();
-      if (at.is === "universes") { const text = wordsOf(at.list.ids); return text[0]!.toUpperCase() + text.slice(1); }
+      if (at.is === "universes") { const text = universesText(at.list.ids); return text[0]!.toUpperCase() + text.slice(1); }
       if (at.is === "new") return "New network output";
       return output()?.name ?? input()?.name ?? "Inputs and outputs";
     },
     /** The universes that this output would send no more. A DMX USB Pro has 1 universe. */
     replaced: (key: string) => { const to = now.outputs().find((each) => each.key === key); const [first] = universes(); return to && !to.network && first !== undefined ? to.universes.filter((each) => each !== first) : []; },
-    wordsOf,
+    wordsOf: universesText,
   };
 }
 export type Io = ReturnType<typeof createIo>;

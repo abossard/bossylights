@@ -90,7 +90,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
 
   await led.click();
   // By hand: 512 channels of universe 1, then the 80 pixels of LED Matrix line 1 with 4 channels each, are 832 channels, which are 208 RGBW LEDs.
-  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "LEDs in use 208", exact: true })).toHaveCount(1);
+  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "LEDs in use 1 to 208", exact: true })).toHaveCount(1);
   await expect(widgetOf(page, "I/O details").getByRole("row", { name: "Manufacturer Bossylights test", exact: true })).toHaveCount(1);
   await actionOf(page, "Disconnect").click();
   await expectUniverses(page, ENGINE, clock, [[]]);

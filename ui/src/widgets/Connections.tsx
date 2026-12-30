@@ -5,6 +5,7 @@ import { baseOf } from "../fabric/things";
 import { useFabric } from "../fabric/store";
 import { View } from "../fabric/View";
 import { Button, offWith } from "../kit/index";
+import { Found, type FoundDevice } from "./Found";
 
 type Point = readonly [x: number, y: number];
 const curve = ([a, b]: Point, [c, d]: Point) => { const middle = (a + c) / 2; return `M${a} ${b} C${middle} ${b} ${middle} ${d} ${c} ${d}`; };
@@ -81,6 +82,7 @@ export function Connections() {
   // After Connect the frame is on the first end that fits, so the arrows and Enter can end the line.
   createEffect(on(io.starts, () => box.querySelector<HTMLElement>(io.wire() === "to a universe" ? "[data-row]" : "[data-out]")?.focus(), { defer: true }));
 
+  const found = createMemo(() => io.found().map(({ key, to: { type, address }, name, leds }): FoundDevice => ({ key, name: name || (type === "DDP" ? "LED controller" : "Art-Net node"), about: [type, address, ...(leds === null ? [] : [`${leds} LEDs`])].join(" · "), says: address })));
   /** The lamp of the output of a universe. With 2 outputs, the one with a fault. */
   const lampOf = (universe: number) => { const lamps = io.outputs().filter(({ universes }) => universes.includes(universe)).map(({ lamp }) => lamp); return lamps.find((lamp) => lamp !== "ok") ?? lamps[0]; };
   const how = (event: PointerEvent) => (event.shiftKey ? "row" : event.metaKey ? "more" : "only");
@@ -143,7 +145,9 @@ export function Connections() {
               }}
             </For>
           </div>
-          <Found />
+          <Found title="Found on the network" none="No other devices found" of={found()} onAdd={(addresses) => void io.add(addresses)}>
+            <Button label="Search again" {...offWith(io.isSearching() ? "Searching" : undefined)} onPress={() => void io.search()} />
+          </Found>
         </div>
       </View>
       <svg class="w-wires" aria-hidden="true">
@@ -151,33 +155,5 @@ export function Connections() {
         <Show when={pull()}>{(now) => <For each={io.universes()}>{(universe) => <path data-pull d={curve(portOf(universe) ?? now().to, now().to)} />}</For>}</Show>
       </svg>
     </div>
-  );
-}
-
-/** The devices on the network that answer and that no output uses. The operator adds 1 of them, or the marked ones together. */
-function Found() {
-  const { io } = useFabric();
-  const [marked, setMarked] = createSignal<readonly string[]>([]);
-  const mine = createMemo(() => io.found().map(({ key }) => key).filter((key) => marked().includes(key)));
-  const add = (addresses: readonly string[]) => { setMarked([]); void io.add(addresses); };
-  return (
-    <section class="w-found" aria-label="Found on the network">
-      <header>
-        <h4>Found on the network</h4>
-        <Show when={mine().length > 0}><Button label={`Add ${mine().length} selected`} onPress={() => add(mine())} /></Show>
-        <Button label="Search again" {...offWith(io.isSearching() ? "Searching" : undefined)} onPress={() => void io.search()} />
-      </header>
-      <For each={io.found()} fallback={<p class="w-none">No other devices found</p>}>
-        {({ key, to: { type, address }, name, leds }) => (
-          <div>
-            <label>
-              <input type="checkbox" checked={marked().includes(key)} aria-label={`Select ${address}`} onChange={({ currentTarget }) => setMarked((was) => (currentTarget.checked ? [...was, key] : was.filter((each) => each !== key)))} />
-              <span><b>{name || (type === "DDP" ? "LED controller" : "Art-Net node")}</b><small>{[type, address, ...(leds === null ? [] : [`${leds} LEDs`])].join(" · ")}</small></span>
-            </label>
-            <Button label="Add" says={`Add ${address}`} onPress={() => add([key])} />
-          </div>
-        )}
-      </For>
-    </section>
   );
 }
