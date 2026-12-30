@@ -1145,17 +1145,21 @@ impl Wanted {
         self.cells.retain(|_, cell| cell["stack"] != id);
     }
 
-    /// The `Ref` of each thing and its row: the cue stacks, the cues, Page 1 and its cells, by their ids.
+    /// The `Ref` of each thing and its row: the cue stacks, the cues, the output, Page 1 and its cells.
     fn rows(&self) -> Vec<(Value, Value)> {
         let row =
             |kind: &str, id: u32, is: &Value| (of(kind, id), json!({"id": id, "is": {(kind): is}}));
         let mut cues: Vec<_> = self.cues.iter().collect();
         cues.sort_by_key(|(id, _)| *id);
+        let output = json!({
+            "name": "DMX USB Pro", "number": 1, "device": {"DmxUsbPro": {"adapter": 1}},
+            "universes": [1], "rate": null,
+        });
         let page = json!({"name": null, "columns": 8, "rows": 8});
         (self.stacks.iter())
             .map(|(id, is)| row("Stack", *id, is))
             .chain(cues.iter().map(|(id, is)| row("Cue", *id, is)))
-            .chain([row("Page", 1, &page)])
+            .chain([row("Output", 1, &output), row("Page", 1, &page)])
             .chain((self.cells.iter()).map(|(id, is)| row("Cell", *id, is)))
             .collect()
     }
@@ -2529,13 +2533,7 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
 async fn colours(wire: &Wire, spans: &[u64]) -> String {
     let mut film = String::new();
     for span in spans {
-        // the adapter does not get each frame of a long span that runs at once
-        let (seconds, rest) = (span / 1000, span % 1000);
-        let mut last = None;
-        for part in (0..seconds).map(|_| 1000).chain((rest > 0).then_some(rest)) {
-            last = passes(wire, part).await.last().copied().or(last);
-        }
-        film.push(letter(last.unwrap()));
+        film.push(letter(*passes(wire, *span).await.last().unwrap()));
     }
     film
 }
@@ -2571,7 +2569,7 @@ async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
         (8, waits),
     ];
     done(s, &change_cues(&parts)).await;
-    wire.heard.lock().unwrap().clear();
+    passes(&wire, 100).await; // the frames of the requests
 
     let play = tap(s).await;
     assert_eq!(colours(&wire, &[100, 10_000]).await, "RR", "red waits");
@@ -2680,7 +2678,7 @@ async fn an_edit_of_what_comes_next_keeps_the_light_and_counts_from_now() {
         (8, json!({"next": "Go"})),
     ];
     done(s, &change_cues(&parts)).await;
-    wire.heard.lock().unwrap().clear();
+    passes(&wire, 100).await; // the frames of the requests
 
     // The time in ms, and each colour that shows in it. Go is a press and 100 ms.
     type Film = &'static [(u64, &'static str)];
@@ -2791,7 +2789,7 @@ async fn go_and_back_act_on_a_cue_that_came_by_itself_and_on_the_cue_stack_that_
     parts.push((3, json!({"hold": 2})));
     done(s, &change_cues(&parts)).await;
     until_bytes(&wire, [0; 7]).await;
-    wire.heard.lock().unwrap().clear();
+    passes(&wire, 100).await; // the frames of the requests
     let go = || json!({"Go": {"stack": 3}});
     let in_row = |way: &str, play: &Value| json!({(way): {"play": play, "level": 1, "stack": 2}});
     let rows = |cue: u16, next: u16| {
