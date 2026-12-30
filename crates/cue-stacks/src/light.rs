@@ -161,7 +161,7 @@ pub fn light(
                             (targets, &*scripts, &mut *measure),
                             |field, by| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
-                                    offers.picture(entry, field, by);
+                                    by.offer(offers, entry, field);
                                 }
                             },
                         );
@@ -208,7 +208,7 @@ pub fn light(
                 plans,
                 (running, own_fx..running.len()),
                 (targets, &*scripts, &mut *measure),
-                |field, by| offers.picture(PROGRAMMER_FX, field, by),
+                |field, by| by.offer(offers, PROGRAMMER_FX, field),
             );
             own.words
                 .offer(targets, |field, word| offers.programmer_fx(field, word));
@@ -804,6 +804,23 @@ impl RunningFx {
     }
 }
 
+/// What the layers of a cue give a field.
+enum Joined {
+    /// What the pictures add to the word of the play.
+    Picture(InFade<i32>),
+    /// The word of a light with no colour, which only its FX makes bright.
+    White(u16),
+}
+
+impl Joined {
+    fn offer(self, offers: &mut Offers<'_>, entry: usize, field: Field) {
+        match self {
+            Self::Picture(by) => offers.picture(entry, field, by),
+            Self::White(word) => offers.rest(field, word),
+        }
+    }
+}
+
 /// Joins the layers of the cues that a play shows, with the pictures of the scripts of its FX `own` of
 /// `running`: `emit` takes what they add to each field. The FX of a cue run one after the
 /// other, the first one first, and its scripts share the work.
@@ -811,7 +828,7 @@ fn join_layers(
     plans: &Plans,
     (running, own): (&[RunningFx], Range<usize>),
     (targets, scripts, measure): (Targets<'_>, &impl Scripts, &mut impl Measure),
-    mut emit: impl FnMut(Field, InFade<i32>),
+    mut emit: impl FnMut(Field, Joined),
 ) {
     let mut from = own.start;
     let own = running.get(own).unwrap_or_default();
@@ -831,7 +848,12 @@ fn join_layers(
                 (scripts.shown(fx.now.place), part)
             })
         };
-        layers.offsets(&picture, targets, &mut emit);
+        layers
+            .white
+            .offer(targets, |field, word| emit(field, Joined::White(word)));
+        layers.offsets(&picture, targets, |field, by| {
+            emit(field, Joined::Picture(by))
+        });
         measure.ends(work);
     }
 }

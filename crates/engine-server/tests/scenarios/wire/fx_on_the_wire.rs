@@ -218,4 +218,21 @@ async fn the_fx_of_the_programmer_goes_to_the_stage_and_leaves_it() {
     shows(&wire, [0, 255, 0], "Replace").await;
     done(s, json!("ReleaseAll")).await;
     shows(&wire, [0; 3], "Stop all").await;
+
+    // an FX that moves only the intensity: white on a light with no colour, and the colour of the cue below it
+    let mut half = colour([50, 50, 50]);
+    half["drives"] = json!(["Intensity"]);
+    assert_eq!(change(s, give(&all, json!({"Own": half}))).await, none);
+    shows(&wire, [128; 3], "no colour").await;
+    let rows = json!([
+        {"on": [all], "what": {"Amount": {"of": "Intensity", "at": 100}}},
+        {"on": [all], "what": {"Colour": {"red": 100, "green": 0, "blue": 0}}},
+    ]);
+    let put = json!([
+        {"Put": {"new": 1, "is": {"Stack": {"name": "Red"}}}},
+        {"Put": {"new": 2, "is": {"Cue": {"stack": {"New": 1}, "values": {"rows": rows}}}}},
+    ]);
+    let stack = made(&change(s, put).await, "Stack");
+    done(s, json!({"Go": {"stack": stack}})).await;
+    shows(&wire, [128, 0, 0], "over a red cue").await;
 }

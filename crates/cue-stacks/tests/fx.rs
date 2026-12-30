@@ -147,8 +147,14 @@ fn the_picture_sets_only_the_channels_that_the_fx_drives() {
             A,
             [26, 51, 102, 0, 0, 0],
         ),
-        // the dimmer of a lamp with no dimmer channel: its colours are dark, so it shows nothing
-        (one(json!({})), json!(["Intensity"]), "Rgb", A, [0; 6]),
+        // the dimmer of a lamp with no colour: its white is as bright as the brightest part of the picture
+        (
+            one(json!({})),
+            json!(["Intensity"]),
+            "Rgb",
+            A,
+            [0, 0, 0, 204, 0, 0],
+        ),
         // the second layer
         (
             two(json!({"join": "Add"})),

@@ -6,7 +6,7 @@ use crate::fields::Shows;
 use crate::patch::{Entry, Swing};
 use crate::places::{Places, Rank};
 use crate::table::coarse;
-use crate::{Cells, FxLayer, LayerField, LayerLight, LayerLights, LightFields, Patch};
+use crate::{Cells, FxLayer, LayerField, LayerLight, LayerLights, LightFields, Patch, Words};
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
@@ -34,6 +34,9 @@ pub struct FxLights {
     pub lights: LayerLights,
     /// What is under the pictures on each light, in the order of the lights.
     pub under: Vec<(LightNumber, Light)>,
+    /// White for each light with a colour whose FX moves its intensity and not its colour. It shows while
+    /// nothing gives the light a colour.
+    pub white: Words,
 }
 
 /// An FX on its lights.
@@ -63,6 +66,14 @@ struct Tile {
     columns: usize,
 }
 
+const WHITE: Light = Light {
+    colour: Some(Rgb {
+        red: u16::MAX,
+        green: u16::MAX,
+        blue: u16::MAX,
+    }),
+    ..Light::DARK
+};
 /// More lights than this are a wall, as a pixel panel is.
 const WALL: usize = 32;
 /// The file of the shape that a shutter can show.
@@ -99,6 +110,7 @@ impl FxLights {
         let mut bound = Self::default();
         let mut under: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
         let mut first = 0;
+        let mut white_lights = Vec::new();
         for (number, (place, board)) in all.iter().zip(&boards).enumerate() {
             let (Some(fx), Some(board)) = (place.fx, board) else {
                 bound.paints.push(None);
@@ -123,6 +135,11 @@ impl FxLights {
                 }
                 if own.is_empty() {
                     continue;
+                }
+                let is_alone =
+                    fx.drives.contains(&Of::Intensity) && !fx.drives.contains(&Of::Colour);
+                if is_alone && fields.shows(Property::Colour) {
+                    white_lights.push((light, WHITE));
                 }
                 let flashes = flash(fx, fields);
                 let layers: Vec<FxLayer> = (first..)
@@ -166,6 +183,8 @@ impl FxLights {
             first += fx.layers.len();
         }
         bound.under = under.into_values().collect();
+        white_lights.sort_unstable_by_key(|(light, _)| light.index());
+        bound.white = patch.words_of(&white_lights);
         bound
     }
 }

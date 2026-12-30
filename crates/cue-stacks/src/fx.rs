@@ -298,7 +298,7 @@ impl LeafFx {
             moving.push((paint.swings, paint.heads));
             (*fx, paint.cells)
         });
-        let layers = Arc::new(Layers::of(cells, lights.lights));
+        let layers = Arc::new(Layers::of(cells, (lights.lights, lights.white)));
         let each = all
             .iter()
             .zip(moving)

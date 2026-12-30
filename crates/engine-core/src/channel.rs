@@ -920,6 +920,21 @@ impl Channels {
         page.source.get(at).copied()
     }
 
+    /// `word` on the channels of a field that nobody set yet in this frame. The next offer takes its place.
+    pub(crate) fn put_rest(&mut self, coarse: usize, fine: Option<usize>, word: u16) {
+        if self.source_of(coarse) != Some(SourceTag::REST) {
+            return;
+        }
+        self.put(coarse, fine, word);
+        for at in [Some(coarse), fine].into_iter().flatten() {
+            if let Some((page, at)) = self.pages.get_mut(at)
+                && let (Some(plain), Some(value)) = (page.plain.0.get_mut(at), page.value.0.get(at))
+            {
+                *plain = *value;
+            }
+        }
+    }
+
     /// Who set `at` this frame.
     pub fn source(&self, at: Channel) -> SourceTag {
         self.source_of(at.index()).unwrap_or(SourceTag::REST)

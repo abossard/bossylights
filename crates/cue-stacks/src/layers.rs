@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use engine_core::{
     Cue, Field, FxGives, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb,
 };
-use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Patch, Shows, Targets};
+use rig::{Cells, FxLayer, LayerField, LayerLight, LayerLights, Patch, Shows, Targets, Words};
 use show::{Draws, Fx};
 
 const BLACK: Rgb = Rgb {
@@ -23,6 +23,8 @@ pub struct Layers {
     /// Each FX of the cue: `None` for one with no script.
     scripts: Box<[Option<Layer>]>,
     lights: LayerLights,
+    /// The white of each light that has no colour of its own ([`rig::FxLights`]).
+    pub(crate) white: Words,
 }
 
 /// A script as a layer.
@@ -75,13 +77,14 @@ impl Layers {
         Ok(Self {
             scripts: scripts.collect(),
             lights,
+            white: Words::default(),
         })
     }
 
     /// The layers of `all`, the FX of some values one after the other, each with its cells, on `lights`.
     pub(crate) fn of<'a>(
         all: impl IntoIterator<Item = (&'a Fx, Cells)>,
-        lights: LayerLights,
+        (lights, white): (LayerLights, Words),
     ) -> Self {
         let scripts = all.into_iter().flat_map(|(fx, cells)| {
             let mut cells = Some(cells);
@@ -103,6 +106,7 @@ impl Layers {
         Self {
             scripts: scripts.collect(),
             lights,
+            white,
         }
     }
 

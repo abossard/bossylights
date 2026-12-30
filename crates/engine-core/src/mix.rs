@@ -1421,6 +1421,14 @@ impl Offers<'_> {
         }
     }
 
+    /// `word` on `at` while no play and no value of the programmer has set it: the white of a light whose FX
+    /// moves only its intensity.
+    pub fn rest(&mut self, at: Field, word: u16) {
+        if let Some((coarse, fine)) = self.channels.places(at) {
+            self.channels.put_rest(coarse, fine, word);
+        }
+    }
+
     /// What the pictures of the play with the tag `tag` add to its word on `at`.
     fn picture_at(&self, at: Field, tag: SourceTag) -> InFade<i32> {
         let coarse = at.channels().0;
