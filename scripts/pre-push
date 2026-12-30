@@ -1,3 +1,10 @@
 #!/bin/sh
-# The short checks before a push. The full test is `npm test`.
-npm run -s test:checks && cargo fmt --all --check && cargo clippy -q --workspace --all-targets -- -D warnings && npx tsc -p ui && npx tsc -p e2e
+# The short checks before a push, side by side. The full test is `npm test`.
+cargo clippy -q --workspace --all-targets -- -D warnings & parts=$!
+npm run -s test:checks & parts="$parts $!"
+cargo fmt --all --check & parts="$parts $!"
+npx tsc -p ui & parts="$parts $!"
+npx tsc -p e2e & parts="$parts $!"
+bad=0
+for part in $parts; do wait "$part" || bad=1; done
+exit $bad
