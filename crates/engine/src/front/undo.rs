@@ -4,9 +4,7 @@
 //! the same list. Undo takes the last step back.
 
 use super::*;
-
-/// The most steps that Undo takes back (A 92).
-const MOST: usize = 50;
+use cue_stacks::Screens;
 
 /// One step, as it was before it.
 #[derive(Clone)]
@@ -30,6 +28,9 @@ enum Was {
         held: Vec<PatchEffect>,
         /// The new names that the step gave, in their order.
         names: Vec<NameChange>,
+        /// Each screen that the step changed. A screen with a quiet change only is not here, so Undo
+        /// leaves it as it is.
+        screens: Vec<ScreenBefore>,
     },
     /// The layout as the desk showed it.
     Layout(StoredLayout),
@@ -58,7 +59,7 @@ impl Steps {
 
     fn keep(&mut self, step: Step) {
         self.0.push_back(Arc::new(step));
-        if self.0.len() > MOST {
+        if self.0.len() > Screens::UNDOS {
             self.0.pop_front();
         }
     }
@@ -130,6 +131,7 @@ pub(super) struct Before {
     show: Arc<Show>,
     held: Vec<PatchEffect>,
     names: Option<NameChange>,
+    screen: Option<ScreenBefore>,
     protected: bool,
     part: Option<(Hand, u32)>,
 }
@@ -140,7 +142,12 @@ impl Base {
     pub(super) fn undo(&self) -> Result<Prepared, Refusal> {
         let step = Arc::clone(self.step.as_ref().ok_or(Refusal::NothingToUndo)?);
         let (project, change) = match &step.was {
-            Was::Show { patch, show, .. } => (self.project, self.back_to(patch, show)?.into()),
+            Was::Show {
+                patch,
+                show,
+                screens,
+                ..
+            } => (self.project, self.back_to(patch, show, screens)?.into()),
             Was::Layout(_) => (self.project, Change::Nothing),
             Was::Output(command) => {
                 let prepared = self.prepare(**command, &[])?;
@@ -158,12 +165,19 @@ impl Base {
         })
     }
 
-    /// The change from this show to the patch `was` and the show `authored`.
-    fn back_to(&self, was: &Arc<Patch>, authored: &Show) -> Result<Edit, Refusal> {
+    /// The change from this show to the patch `was` and the show `authored`, with `screens` as they
+    /// were.
+    fn back_to(
+        &self,
+        was: &Arc<Patch>,
+        authored: &Show,
+        screens: &[ScreenBefore],
+    ) -> Result<Edit, Refusal> {
         let patch = (*was != self.patch).then(|| Arc::clone(was));
         let show = self
             .show
-            .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?;
+            .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?
+            .with_screens(self.show.screens().back_to(screens));
         let (mut effects, mut invalid) = (Vec::new(), Vec::new());
         if let Some(patch) = &patch {
             effects = self.patch.effects_to(patch);
@@ -183,6 +197,7 @@ impl Base {
             show: Some(show),
             effects,
             invalid,
+            answer: screens.last().map(|(id, _)| Begun::Screen(*id)),
             ..Edit::default()
         })
     }
@@ -204,6 +219,11 @@ impl Sender {
             change,
             Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. }
         );
+        let edit = if let Change::Edit(edit) = change {
+            Some(edit)
+        } else {
+            None
+        };
         Some(Before {
             project: self.project,
             patch: Arc::clone(&self.patch),
@@ -213,11 +233,8 @@ impl Sender {
             } else {
                 Vec::new()
             },
-            names: if let Change::Edit(edit) = change {
-                edit.names
-            } else {
-                None
-            },
+            names: edit.and_then(|edit| edit.names),
+            screen: edit.and_then(|edit| edit.screen.clone()),
             protected: change.protected(),
             part,
         })
@@ -234,19 +251,26 @@ impl Sender {
             return;
         }
         let show = before.show.authored();
-        if before.patch == self.patch && show == self.show.authored() {
+        if before.patch == self.patch && before.screen.is_none() && show == self.show.authored() {
             return;
         }
         if let Some(last) = self.steps.0.back_mut()
             && before.part.is_some()
             && last.part == before.part
+            && let Was::Show { screens: kept, .. } = &last.was
         {
-            let last = Arc::make_mut(last);
-            last.protected |= before.protected;
-            if let Was::Show { names, .. } = &mut last.was {
-                names.extend(before.names);
+            let is_new = |(id, _): &&ScreenBefore| kept.iter().all(|(other, _)| other != id);
+            let new = before.screen.as_ref().filter(is_new);
+            if Screens::one_undo(kept.iter().chain(new)) {
+                let new = new.cloned();
+                let last = Arc::make_mut(last);
+                last.protected |= before.protected;
+                if let Was::Show { names, screens, .. } = &mut last.was {
+                    names.extend(before.names);
+                    screens.extend(new);
+                }
+                return;
             }
-            return;
         }
         self.steps.keep(Step {
             was: Was::Show {
@@ -254,6 +278,7 @@ impl Sender {
                 show: Box::new(show),
                 held: before.held,
                 names: before.names.into_iter().collect(),
+                screens: before.screen.into_iter().collect(),
             },
             protected: before.protected,
             part: before.part,

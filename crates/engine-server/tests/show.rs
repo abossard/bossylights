@@ -168,8 +168,9 @@ async fn assert_save_status(socket: &mut Socket, wanted: &Value) {
 }
 
 /// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
-/// group masters and palettes, the cue stacks with their settings, the layouts and the room.
-const KEPT: [&str; 18] = [
+/// group masters and palettes, the cue stacks with their settings, the layouts, the screens and
+/// the room.
+const KEPT: [&str; 19] = [
     "project",
     "patch",
     "groups",
@@ -187,6 +188,7 @@ const KEPT: [&str; 18] = [
     "timings",
     "default_fade_out",
     "layouts",
+    "screens",
     "room",
 ];
 
@@ -1481,6 +1483,334 @@ async fn each_edit_of_the_room_changes_one_setting_and_a_restart_gives_the_same_
     let again = assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(again["room"], full, "the same room after a restart");
     stop(&mut socket, &mut second).await;
+    let _ = std::fs::remove_file(&file);
+}
+
+/// 2 clients of one engine: `desk` sends, and `stream` only hears what changes. `all` are the
+/// screens that both must have now, and `undo` is whether Undo has a step.
+struct Screens {
+    desk: Socket,
+    stream: Socket,
+    all: Vec<Value>,
+    undo: bool,
+    /// The highest id of a screen until now.
+    last: Option<u64>,
+}
+
+impl Screens {
+    /// 2 new clients of an engine that just started with the screens `all`.
+    async fn at_start(listen: &str, all: Vec<Value>, last: Option<u64>) -> Self {
+        let (desk, mut stream) = (connect(listen).await, connect(listen).await);
+        let start = answer_to(&mut stream, &json!("Subscribe")).await["Picture"].take();
+        assert_eq!(start["show"], "Kept");
+        assert_eq!(start["screens"], json!(all), "all screens at the start");
+        assert_eq!(start["undo"], false, "no step at the start");
+        Self {
+            desk,
+            stream,
+            all,
+            undo: false,
+            last,
+        }
+    }
+
+    /// The picture has the screens `after`, and `stream` hears of those that `event` changed only.
+    async fn shows(&mut self, event: &str, after: Vec<Value>, undo: bool) {
+        let now = picture(&mut self.desk).await;
+        assert_eq!(now["screens"], json!(after), "{event}");
+        assert_eq!(now["undo"], undo, "{event}: a step of Undo");
+        if after != self.all {
+            let put: Vec<_> = (after.iter())
+                .filter(|screen| !self.all.contains(screen))
+                .collect();
+            let gone: Vec<_> = (self.all.iter())
+                .map(|screen| &screen["id"])
+                .filter(|id| after.iter().all(|screen| screen["id"] != **id))
+                .collect();
+            let heard = loop {
+                let mut message = common::message(&mut self.stream).await;
+                let screens = message["Changed"]["screens"].take();
+                if !screens.is_null() {
+                    break screens;
+                }
+            };
+            assert_eq!(heard, json!({"put": put, "gone": gone}), "{event}");
+        }
+        self.all = after;
+        self.undo = undo;
+    }
+
+    /// Sends `request`, which has the answer `reply` and leaves the screens `after`.
+    async fn does(
+        &mut self,
+        event: &str,
+        request: &Value,
+        reply: &Value,
+        after: &[&Value],
+        undo: bool,
+    ) {
+        assert_eq!(answer_to(&mut self.desk, request).await, *reply, "{event}");
+        let after = after.iter().map(|screen| (*screen).clone()).collect();
+        self.shows(event, after, undo).await;
+    }
+
+    /// Sends `request`, which is refused and changes nothing.
+    async fn refuses(&mut self, event: &str, request: &Value, reason: &Value) {
+        let reply = answer_to(&mut self.desk, request).await;
+        assert_eq!(reply, json!({"Refused": {"reason": reason}}), "{event}");
+        let (same, undo) = (self.all.clone(), self.undo);
+        self.shows(event, same, undo).await;
+    }
+
+    /// Puts a new screen: the screen with its id, which no screen had before.
+    async fn adds(&mut self, event: &str, name: &str, data: &str, quiet: bool) -> Value {
+        let mut request = json!({"PutScreen": {"screen": null, "name": name, "data": data}});
+        if quiet {
+            request["PutScreen"]["quiet"] = json!(true);
+        }
+        let reply = answer_to(&mut self.desk, &request).await;
+        let id = (reply["Screen"]["screen"].as_u64())
+            .unwrap_or_else(|| panic!("{event}: no id of a screen in {reply}"));
+        assert!(Some(id) > self.last, "{event}: {id} after {:?}", self.last);
+        self.last = Some(id);
+        let screen = json!({"id": id, "name": name, "data": data});
+        let mut after = self.all.clone();
+        after.push(screen.clone());
+        let undo = self.undo || !quiet;
+        self.shows(event, after, undo).await;
+        screen
+    }
+}
+
+/// A screen is an id, a name and a text that the engine never reads. Each change of a screen is a
+/// step of Undo that takes back only this screen, but a quiet one is no step. A refused change
+/// changes nothing, another client hears only of the screens that changed, and no byte of the
+/// output changes. After a restart all screens are equal, also when Undo took them over the limit.
+#[tokio::test]
+async fn a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restart() {
+    const GRID: &str = r#"{"columns": 48, "rows": 2, "title": "Bühne ✓",
+"widgets": [
+{"widget": "Nobody knows me", "at": [1, 1, 24, 2]},
+{"widget": "Nobody knows me", "at": [25, 1, 24, 2]}]}"#;
+    const MOST: usize = 131_072;
+    // Red at full, and the dimmer at 0x8080 of 0xFFFF, which is 128 of 255.
+    const HELD: [u8; 4] = [255, 0, 0, 128];
+
+    let file = show_file("screens");
+    let (mut first, listen) = engine(&file, true);
+    let mut socket = connect(&listen).await;
+    let mut dimmed = par("PAR 1", 37);
+    dimmed["Patch"]["mode"] = json!("RGB Dimmer");
+    assert_eq!(
+        patch_once_read(&mut socket, dimmed).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let set = json!({"SetOutput": {
+        "output": 1, "kind": ddp, "universes": [1], "rate": null,
+    }});
+    assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    stop(&mut socket, &mut first).await;
+
+    // The second start has the fixture and the output, and no step of Undo.
+    let (mut second, listen) = engine(&file, false);
+    let mut screens = Screens::at_start(&listen, Vec::new(), None).await;
+    let half =
+        json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0x8080}});
+    assert!(taken(&command(&mut screens.desk, half).await));
+    assert!(taken(&command(&mut screens.desk, red_colour()).await));
+    until_ddp(&udp, &HELD).await;
+
+    let put = |screen: &Value| {
+        json!({"PutScreen": {
+            "screen": screen["id"], "name": screen["name"], "data": screen["data"],
+        }})
+    };
+    let put_with = |screen: &Value, key: &str, value: Value| {
+        let mut request = put(screen);
+        request["PutScreen"][key] = value;
+        request
+    };
+    let quiet = |screen: &Value| put_with(screen, "quiet", json!(true));
+    let part = |screen: &Value| put_with(screen, "step", json!(7));
+    let remove = |screen: &Value| json!({"RemoveScreen": {"screen": screen["id"]}});
+    let with = |screen: &Value, key: &str, to: &str| {
+        let mut other = screen.clone();
+        other[key] = json!(to);
+        other
+    };
+    let id_of = |screen: &Value| json!({"Screen": {"screen": screen["id"]}});
+    let send = |command: Value| json!({"Send": {"command": command}});
+    let undo = send(json!("Undo"));
+    let lock = |on: bool| send(json!({"LockExecute": {"on": on}}));
+    let accepted = json!("Accepted");
+    let no_such = json!("NoSuchScreen");
+    let full = json!({"ScreensFull": {"most": MOST}});
+
+    let s = &mut screens;
+    // It has no name, and its text is no JSON.
+    let b = s.adds("a quiet new screen", "", "not a grid {", true).await;
+    let gone = s.adds("a new screen", "Club", GRID, false).await;
+    let other = with(&gone, "data", "another text");
+    s.does(
+        "a new text",
+        &put(&other),
+        &id_of(&gone),
+        &[&b, &other],
+        true,
+    )
+    .await;
+    s.does("Undo of the text", &undo, &id_of(&gone), &[&b, &gone], true)
+        .await;
+    s.does("Undo of the screen", &undo, &id_of(&gone), &[&b], false)
+        .await;
+    s.does("an equal Put", &put(&b), &id_of(&b), &[&b], false)
+        .await;
+    s.refuses("a Put of no screen", &put(&gone), &no_such).await;
+    s.refuses("a quiet Put of no screen", &quiet(&gone), &no_such)
+        .await;
+    s.refuses("a removal of no screen", &remove(&gone), &no_such)
+        .await;
+
+    let a = s.adds("a grid", "Club", GRID, false).await;
+    let c = s.adds("the same name and text", "Club", GRID, false).await;
+    let renamed = with(&a, "name", "Küche \"2\"");
+    s.does(
+        "a name",
+        &put(&renamed),
+        &id_of(&a),
+        &[&b, &renamed, &c],
+        true,
+    )
+    .await;
+    s.does("Undo of the name", &undo, &id_of(&a), &[&b, &a, &c], true)
+        .await;
+
+    let a2 = with(&a, "data", "a 2");
+    let a3 = with(&a, "data", "a 3");
+    let b2 = with(&b, "data", "b 2");
+    let c2 = with(&c, "data", "c 2");
+    let c3 = with(&c, "data", "c 3");
+    s.does("a step of A", &put(&a2), &id_of(&a), &[&b, &a2, &c], true)
+        .await;
+    s.does("B, quiet", &quiet(&b2), &id_of(&b), &[&b2, &a2, &c], true)
+        .await;
+    s.does("Undo of A only", &undo, &id_of(&a), &[&b2, &a, &c], true)
+        .await;
+    s.does("A again", &put(&a2), &id_of(&a), &[&b2, &a2, &c], true)
+        .await;
+    s.does("A, quiet", &quiet(&a3), &id_of(&a), &[&b2, &a3, &c], true)
+        .await;
+    s.does("Undo of all of A", &undo, &id_of(&a), &[&b2, &a, &c], true)
+        .await;
+
+    let groups = picture(&mut s.desk).await["groups"].take();
+    let front = send(json!({"SetGroup": {
+        "name": "front", "members": [{"Fixture": {"fixture": 1}}],
+    }}));
+    s.does("a group", &front, &accepted, &[&b2, &a, &c], true)
+        .await;
+    assert_ne!(picture(&mut s.desk).await["groups"], groups);
+    s.does("C, quiet", &quiet(&c2), &id_of(&c), &[&b2, &a, &c2], true)
+        .await;
+    s.does("Undo, group", &undo, &accepted, &[&b2, &a, &c2], true)
+        .await;
+    assert_eq!(picture(&mut s.desk).await["groups"], groups);
+
+    s.does("part 1", &part(&a2), &id_of(&a), &[&b2, &a2, &c2], true)
+        .await;
+    s.does("part 2", &part(&a3), &id_of(&a), &[&b2, &a3, &c2], true)
+        .await;
+    s.does("part 3", &part(&c3), &id_of(&c), &[&b2, &a3, &c3], true)
+        .await;
+    s.does("Undo, 3 parts", &undo, &id_of(&c), &[&b2, &a, &c2], true)
+        .await;
+    s.does("a removal", &remove(&a), &accepted, &[&b2, &c2], true)
+        .await;
+    s.does("Undo, removal", &undo, &id_of(&a), &[&b2, &a, &c2], true)
+        .await;
+
+    s.does("before Lock", &put(&a2), &id_of(&a), &[&b2, &a2, &c2], true)
+        .await;
+    s.does("Lock", &lock(true), &accepted, &[&b2, &a2, &c2], true)
+        .await;
+    let locked = json!("Locked");
+    s.refuses("a Put while Lock is on", &put(&a3), &locked)
+        .await;
+    s.refuses("a removal while Lock is on", &remove(&a), &locked)
+        .await;
+    s.refuses("Undo while Lock is on", &undo, &locked).await;
+    let all = [&b2, &a3, &c2];
+    s.does("quiet with Lock", &quiet(&a3), &id_of(&a), &all, true)
+        .await;
+    s.does("no Lock", &lock(false), &accepted, &all, true).await;
+
+    let stale = json!("Stale");
+    let show_id = picture(&mut s.desk).await["show_id"].as_u64().unwrap();
+    let another_show = put_with(&a2, "show_id", json!(show_id + 1));
+    s.refuses("a Put for another show", &another_show, &stale)
+        .await;
+    let mut another_show = remove(&a);
+    another_show["RemoveScreen"]["show_id"] = json!(show_id + 1);
+    s.refuses("a removal for another show", &another_show, &stale)
+        .await;
+
+    // Each screen counts the bytes of its name and of its text, and 64 more.
+    let bytes = |screen: &Value| {
+        let of = |key: &str| screen[key].as_str().unwrap().len();
+        of("name") + of("data") + 64
+    };
+    let used: usize = all.into_iter().map(bytes).sum();
+    let room = MOST - used - "Wände".len() - 64;
+    // The first letter has 2 bytes.
+    let text = |bytes: usize| format!("ü{}", "x".repeat(bytes - 2));
+    let over = json!({"id": null, "name": "Wände", "data": text(room + 1)});
+    s.refuses("1 byte too many", &put(&over), &full).await;
+    s.refuses("1 byte too many, quiet", &quiet(&over), &full)
+        .await;
+    let d = s.adds("the last byte", "Wände", &text(room), false).await;
+    let d2 = with(&d, "data", &"y".repeat(room));
+    let all = [&b2, &a3, &c2, &d2];
+    s.does("a text as long", &put(&d2), &id_of(&d), &all, true)
+        .await;
+    let longer = with(&d2, "name", "Wände 1");
+    s.refuses("a longer name", &put(&longer), &full).await;
+    let longer = with(&a3, "data", "a 3 and more");
+    s.refuses("a longer text of A", &put(&longer), &full).await;
+
+    // Undo always works, also over the limit. Only a new change is refused.
+    s.does("room", &remove(&d2), &accepted, &all[..3], true)
+        .await;
+    let e = s.adds("no room again", "Wände", &text(room), true).await;
+    let all = [&b2, &a3, &c2, &d2, &e];
+    s.does("Undo over the limit", &undo, &id_of(&d), &all, true)
+        .await;
+    let empty = json!({"id": null, "name": "", "data": ""});
+    s.refuses("a new one over the limit", &quiet(&empty), &full)
+        .await;
+
+    let udp = udp.into_std().unwrap();
+    let mut packets = common::arrived(&udp);
+    common::advance(listen.parse().unwrap(), 1000).await;
+    let last = common::arrived(&udp);
+    assert!(!last.is_empty(), "the output sends after the last change");
+    packets.extend(last);
+    for packet in packets {
+        assert_eq!(packet.get(10 + 36..10 + 40), Some(&HELD[..]));
+    }
+    stop(&mut screens.desk, &mut second).await;
+
+    let (mut third, listen) = engine(&file, false);
+    let mut screens = Screens::at_start(&listen, screens.all, screens.last).await;
+    let s = &mut screens;
+    s.does("removal", &remove(&e), &accepted, &all[..4], true)
+        .await;
+    s.does("removal", &remove(&d2), &accepted, &all[..3], true)
+        .await;
+    s.adds("a new one after a restart", "Club", GRID, false)
+        .await;
+    stop(&mut screens.desk, &mut third).await;
     let _ = std::fs::remove_file(&file);
 }
 

@@ -47,6 +47,8 @@
 //! | `{"RecordLive": {"on": ...}}` | `"Accepted"`: Record live turns `on` or off (RECORD-LIVE). While it is on and the Playhead of the open song runs, what each press does with a cue stack, a fader, a master, Blackout, a palette or a value of the programmer becomes an action of a take of the song, and `record_live` of the picture has it. The actions come into the take when the Playhead stops or jumps, and when Record live turns off. All that one use of Record live gives a song is 1 step of Undo |
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
+//! | `{"PutScreen": {"screen": ..., "name": ..., "data": ..., "quiet": ..., "step": ...}}` | `{"Screen": {"screen": ...}}`: the show has this name and this text for the screen with this id, or for a new one when `screen` is `null`. The engine never reads the text. With `quiet` it is no step of `Undo`, and Lock does not refuse it. Refused with `NoSuchScreen`, with `ScreensFull` when it makes the screens larger and all of them would be over the limit, with `Locked`, and with `Stale` for another show. `Undo` of a step that changed a screen has the same answer |
+//! | `{"RemoveScreen": {"screen": ..., "step": ...}}` | `"Accepted"`: the show has no such screen any more. Refused with `NoSuchScreen`, `Locked` and `Stale` |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
@@ -117,6 +119,7 @@ pub use song::{
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 
 use cue_stacks::preview::{Topic, TopicLight};
+use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
     FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, Mapping,
@@ -342,6 +345,29 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
+    /// Stores the name and the text `data` of a screen, or of a new one with `None`. The engine never
+    /// reads the text. A `quiet` change is no step of `Undo`, and Lock does not refuse it.
+    PutScreen {
+        screen: Option<u32>,
+        name: String,
+        data: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+        quiet: bool,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+        /// As in `Send`.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        step: Option<u32>,
+    },
+    RemoveScreen {
+        screen: u32,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+        /// As in `Send`.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        step: Option<u32>,
+    },
     /// The desk shows this layout and this page of Execute: the MIDI controller mirrors them
     /// (Q37).
     ShowPlace {
@@ -442,6 +468,8 @@ pub enum Reply<'a> {
     Grabbed { grab: GrabId },
     /// The desk shows this layout: `Undo` took back a change of it, or `AddLayout` made it.
     Layout { layout: StoredLayout },
+    /// `PutScreen` stored this screen, or `Undo` took back a change of it: then it can be gone.
+    Screen { screen: u32 },
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
     /// The server failed while working on it. The picture says what is live.
@@ -532,6 +560,9 @@ pub enum Reply<'a> {
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
         layouts: &'a [StoredLayout],
+        /// The screens that clients stored, in the order of their ids.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        screens: Vec<&'a Screen>,
         /// The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM).
         room: &'a RoomPicture,
         /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
@@ -702,6 +733,9 @@ pub enum Reply<'a> {
         /// The stored layouts when the show changed since the last message, else `None`
         /// (A 72).
         layouts: Option<&'a [StoredLayout]>,
+        /// The screens that changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        screens: Option<ScreensChanged<'a>>,
         /// The room of the Visualizer when it changed since the last message, else `None`.
         room: Option<&'a RoomPicture>,
         /// The mappings when the show changed since the last message, else `None` (Q37).

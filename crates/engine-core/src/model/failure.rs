@@ -145,6 +145,12 @@ pub enum Refusal {
     /// The desk stores no layout of that name that can have another name: a layout of the desk
     /// keeps its name.
     NoSuchLayout,
+    /// The show has no screen with that id.
+    NoSuchScreen,
+    /// All screens together have at most `most` bytes: for each one its name, its text and 64 more.
+    ScreensFull {
+        most: u32,
+    },
     /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
     InvalidLayoutName,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).

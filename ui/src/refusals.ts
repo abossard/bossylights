@@ -40,6 +40,8 @@ export const WORDS = {
   InvalidLayoutName: "Type a name that no layout has.",
   InvalidPageName: "Type a name that no other page has.",
   NoSuchLayout: "This layout is no longer in the show file.",
+  NoSuchScreen: "This layout is no longer in the show file.",
+  ScreensFull: ({ most }) => `All layouts together have at most ${most / 1024} KB. Remove a layout first.`,
   LastPage: "A show keeps its last page.",
   StackCycle: "A loop of cue stacks is not possible.",
   /** For example "Cue stack 4 refers to Cue stack 3." (A 61). */

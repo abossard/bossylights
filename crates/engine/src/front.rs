@@ -8,7 +8,7 @@ use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlig
 use crate::lane::Lane;
 use crate::*;
 use cue_stacks::light::Version;
-use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
+use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, ScreenBefore, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
@@ -293,8 +293,27 @@ pub enum Begun {
     Grabbed { grab: GrabId },
     /// The desk shows this layout: Undo took back a change of it, or it is new.
     Layout(StoredLayout),
+    /// The screen with this id: it is stored, or Undo took back a change of it.
+    Screen(u32),
     /// A device must be opened first: [`Opening::open`], then [`Sender::finish`].
     Opening(Opening),
+}
+
+/// What a client does to a screen of the show. It is no [`Command`], because the text has no fixed
+/// size.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ScreenEdit {
+    /// The name and the text of the screen `screen`, or of a new one with `None`. A `quiet` change is no
+    /// step of Undo, and Lock does not refuse it.
+    Put {
+        screen: Option<u32>,
+        name: String,
+        data: String,
+        quiet: bool,
+    },
+    Remove {
+        screen: u32,
+    },
 }
 
 /// The project, the patch and the show as the front had them: what a command is
@@ -644,8 +663,10 @@ struct Edit {
     holds: Option<Deed>,
     /// What it does to the name of a group or a palette.
     names: Option<NameChange>,
-    /// The layout that comes, for the desk to show.
-    added: Option<StoredLayout>,
+    /// What the client gets as the answer, when it is not [`Begun::Queued`].
+    answer: Option<Begun>,
+    /// The screen that it changes, as it was, for a step of Undo. `None` also for a quiet change.
+    screen: Option<ScreenBefore>,
     /// [`Change::protected`].
     protected: bool,
 }
@@ -989,6 +1010,34 @@ impl Base {
             change: show.map_or_else(Change::Refused, Change::from),
             step: None,
         }
+    }
+
+    /// The change that `edit` makes of the screens.
+    pub fn prepare_screen(&self, edit: &ScreenEdit) -> Result<Prepared, Refusal> {
+        let quiet = matches!(edit, ScreenEdit::Put { quiet: true, .. });
+        let show = if quiet { &self.show } else { self.unlocked()? };
+        let now = show.screens();
+        let (id, next, answer) = match edit {
+            ScreenEdit::Put {
+                screen, name, data, ..
+            } => {
+                let (id, next) = now.put(*screen, name, data)?;
+                (id, next, Some(Begun::Screen(id)))
+            }
+            ScreenEdit::Remove { screen } => (*screen, Some(now.without(*screen)?), None),
+        };
+        Ok(Prepared {
+            base: self.clone(),
+            project: self.project,
+            change: Change::from(Edit {
+                screen: (next.is_some() && !quiet).then(|| now.before(id)),
+                show: next.map(|screens| show.with_screens(screens)),
+                answer,
+                protected: !quiet,
+                ..Edit::default()
+            }),
+            step: None,
+        })
     }
 
     /// This base with the Playhead of the open song at `playhead`.
@@ -1351,7 +1400,7 @@ impl Base {
             Command::AddLayout(layout) => self.protected(|show| {
                 let (show, added) = show.with_added_layout(layout)?;
                 Ok(Edit {
-                    added: Some(added),
+                    answer: Some(Begun::Layout(added)),
                     ..show.into()
                 })
             })?,
@@ -1839,7 +1888,8 @@ impl Sender {
             | Begun::Patched { .. }
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
-            | Begun::Layout(_) => Ok(()),
+            | Begun::Layout(_)
+            | Begun::Screen(_) => Ok(()),
             Begun::Opening(opening) => self.finish(opening.open()),
         }
     }
@@ -2509,8 +2559,8 @@ impl Sender {
                 self.push_all(changes.into_iter().map(raw_command).collect(), &[])?;
                 Begun::Queued
             }
-            Change::Edit(edit) => {
-                let (holds, names, added) = (edit.holds, edit.names, edit.added);
+            Change::Edit(mut edit) => {
+                let (holds, names, answer) = (edit.holds, edit.names, edit.answer.take());
                 let begun = self.install(*edit)?;
                 if let Some(change) = names {
                     self.did(What::Did(Deed::Named(change)));
@@ -2518,7 +2568,7 @@ impl Sender {
                 if let Some(deed) = holds {
                     self.did(What::Did(deed));
                 }
-                added.map_or(begun, Begun::Layout)
+                answer.unwrap_or(begun)
             }
             Change::Undo { step, change } => self.undo(hand, step, *change, project)?,
             Change::KeepLayout(layout) => {
@@ -2662,7 +2712,8 @@ impl Sender {
             gone,
             moved,
             holds: _,
-            added: _,
+            answer: _,
+            screen: _,
             names: _,
             protected: _,
         } = edit;

@@ -32,6 +32,9 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **Preview of a cue at a fixed time:** a client watches a cue and gets its light, and each frame at the output stays the same. The light of the preview is the light at the output after the press. Test: `a_watched_cue_gives_its_light_and_changes_no_frame` in `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs`. It fails when the preview takes the Blackout of the stage, and when a cue of a chase takes the plan of the stage. The code is `crates/engine/src/preview.rs` and `crates/cue-stacks/src/preview.rs`.
   - For the next slice: a new tempo starts no script again, and with a slow client a topic with a high id must also get its turn (`Previews::light` gives the lowest id first).
 
+- **Keep a screen:** a client stores a screen (an id, a name and a text that the engine never reads). It is equal after Undo, after a save and after a new start, and no byte of an output changes. Test: `a_screen_that_the_engine_does_not_know_is_equal_after_undo_and_a_restart` in `crates/engine-server/tests/show.rs`. It fails when a quiet change makes a step of Undo, and when Undo gives back a screen that the step did not change.
+  - A save never fails because of the screens: they do not count in the 64 MB of the file. The largest case is 50 removals and 50 times Undo, a file of 40 MB. It opens again with all screens.
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -54,9 +57,9 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 | Slice | The operator or a client notices | Test at the border |
 |---|---|---|
-| Keep a screen | A client stores a screen that the engine does not know | A screen of 48 x 2 with an unknown widget 2 times is equal after Save, Open and Undo |
-| The open page | "Show this page" needs no layout. The controller shows the same page | The LEDs and the press of the controller follow the page |
-| What the faders set | The faders of a controller set the colour or the position in each layout | A fader moves the correct DMX channel, with no layout named in the request |
+| Keep a screen (done) | A client stores a screen that the engine does not know | A screen of 48 x 2 with an unknown widget 2 times is equal after Save, Open and Undo |
+| The open page. In its final form, with `Act` in Things, slice 5 | "Show this page" needs no layout. The controller shows the same page | The LEDs and the press of the controller follow the page |
+| What the faders set. In its final form, with `Act` | The faders of a controller set the colour or the position in each layout | A fader moves the correct DMX channel, with no layout named in the request |
 | The old layouts go. Together with the old window, when the new layouts replace it | An old show opens with its layouts in the new form | An old file with 1 layout. No name of a layout is in `crates/` |
 
 ## The 22 repairs of the mockup
@@ -103,9 +106,9 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Keep a screen. Brief: `harness/out/b4/brief-screens.md`, slice 1. Its test is written.
-2. Preview of a cue stack that moves. Brief: `harness/out/b4/brief-preview.md`, slice 2.
-3. Preview of an FX with a script. The same brief, slice 3.
+1. Preview of a cue stack that moves. Brief: `harness/out/b4/brief-preview.md`, slice 2. Its tests are written.
+2. Preview of an FX with a script. The same brief, slice 3.
+3. The fabric of the new window, beside the work on the engine: it changes only `ui/`.
 
 After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The changes to the architecture are in `ARCHITECTURE.md`, part 4, piece 3.
 
@@ -113,6 +116,7 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 
 | Decision | What proves it wrong |
 |---|---|
+| "Show this page" and "the faders set this" come 1 time, in their final form (`Act`), and not first as requests of their own | The new window needs them before Things, slice 5 |
 | A running chase stays on its cue after a new order, timing, Time unit or Hold. Today it can jump | He expects that the chase starts its round again |
 | When a page goes, its cue stacks stay in the show, as in the mockup. Today they go with it | He expects that they go |
 | The first save of an old show copies the old file beside the new one. The app of today cannot read the new file | The copy is missing 1 time |

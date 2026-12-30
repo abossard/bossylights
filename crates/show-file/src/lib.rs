@@ -140,12 +140,13 @@
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
+//! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. They do not count in [`MOST_BYTES`] |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
 //! group is set as set group sets it, a colour palette as set colour palette sets it, and
 //! each light of a position palette is patched. A cue refers to a palette by its number. A file that fails a check is not read at all.
 //!
-//! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
+//! A file is at most [`MOST_BYTES`] long without its screens: one over it is not read, and neither is one
 //! whose patch and cue stacks would be written back over it. A patch kept in a file ([`LIMIT`])
 //! reserves [`CUES_ROOM`] for rows of the cues, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range, layouts and mappings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
@@ -168,8 +169,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use cue_stacks::{
-    Action, Correction, DraftPhase, PhaseStacks, Show, SongCue, SongShow, SongStacks, Take, Thing,
-    Unrestored,
+    Action, Correction, DraftPhase, PhaseStacks, Screens, Show, SongCue, SongShow, SongStacks,
+    Take, Thing, Unrestored,
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
@@ -203,6 +204,11 @@ const VERSION: u32 = 1;
 /// | a mode, pretty | 0.2 to 17 KB (the test definitions) | 3 500 modes of 17 KB beside the lines |
 /// | a group of 512 lights | 14 KB | 4 000 groups beside the lines |
 pub const MOST_BYTES: usize = 64 * 1024 * 1024;
+
+/// The longest file that is read: the screens are beside [`MOST_BYTES`], so that they never make a save
+/// fail and take no room from the patch. Each of their bytes is 6 bytes at most, as `\u0001`, and the 64
+/// bytes that each screen counts more are longer than the rest of its line.
+pub const MOST_READ: usize = MOST_BYTES + 6 * Screens::MOST_AFTER_UNDO;
 
 /// The show file to keep a patch in ([`rig::Patch::kept_in`]): a change of the patch
 /// whose file would be over [`MOST_BYTES`] is refused. A change sums the lengths of the
@@ -590,7 +596,7 @@ impl Parts {
 
 /// The text of `patch`, `looks` and `outputs`: its fixtures, their modes, its groups, the
 /// saved cue stacks, the buttons of Execute and the outputs in the order given. `None` when it would be over
-/// [`MOST_BYTES`]: that file would not open.
+/// [`MOST_BYTES`] without its screens: that file would not open.
 pub fn write(patch: &Patch, show: &Show, outputs: &[SavedOutput]) -> Option<String> {
     write_with_masters(patch, show, outputs, &[u8::MAX; GROUP_MASTERS], &[])
 }
@@ -690,7 +696,11 @@ pub fn write_with_masters(
     parts.rows("phases", show.phases().map(PhaseRow::from))?;
     parts.value("rules", &show.rules())?;
     parts.always("outputs", outputs.iter().map(OutputRow::of))?;
-    (parts.len() <= MOST_BYTES).then(|| parts.text())
+    if parts.len() > MOST_BYTES {
+        return None;
+    }
+    parts.rows("screens", show.screens().iter())?;
+    Some(parts.text())
 }
 
 fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
@@ -848,7 +858,7 @@ fn driven_by(saved: &Shown, fixture: u16, channel: u16) -> Vec<(Text, usize)> {
 /// The maker and the model of each mode of `text`, each pair one time: what a reader of the
 /// library looks for before [`read_with_masters`]. None for a file that cannot be read.
 pub fn types(text: &str) -> BTreeSet<(String, String)> {
-    if text.len() > MOST_BYTES {
+    if text.len() > MOST_READ {
         return BTreeSet::new();
     }
     serde_json::from_str(text).map_or_else(
@@ -866,10 +876,16 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     let too_big = Unopened::TooBig {
         most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
     };
-    if text.len() > MOST_BYTES {
+    if text.len() > MOST_READ {
         return Err(too_big);
     }
-    let Counts { cues: cue_count } = serde_json::from_str(text).map_err(broken)?;
+    let Counts {
+        cues: cue_count,
+        screens,
+    } = serde_json::from_str(text).map_err(broken)?;
+    if text.len() > MOST_BYTES && screens.is_empty() {
+        return Err(too_big);
+    }
     if cue_count > CUES {
         return Err(Unopened::Refused {
             reason: Refusal::TooManyCues { most: CUES as u16 },
@@ -903,6 +919,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         audio_input,
         vdj_report_period,
         layouts,
+        screens,
         room,
         places,
         strips,
@@ -1048,7 +1065,8 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     let show = show
         .with_bpm_range(bpm_range)
         .with_audio_input(audio_input)
-        .with_vdj_report_period(vdj_report_period);
+        .with_vdj_report_period(vdj_report_period)
+        .with_screens(screens);
     let settings = Room {
         size: room.size,
         haze: room.haze,
@@ -1709,6 +1727,8 @@ struct Definition<'a> {
 struct Counts {
     #[serde(rename = "looks", deserialize_with = "count_cues")]
     cues: usize,
+    #[serde(default)]
+    screens: Vec<IgnoredAny>,
 }
 
 fn count_cues<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
@@ -1798,6 +1818,8 @@ struct File {
     vdj_report_period: ReportPeriod,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
+    #[serde(default, deserialize_with = "one_screen_each")]
+    screens: Screens,
     #[serde(default, deserialize_with = "room_that_fits")]
     room: RoomRow,
     #[serde(default, deserialize_with = "one_place_each")]
@@ -1818,6 +1840,11 @@ struct File {
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
+}
+
+fn one_screen_each<'de, D: Deserializer<'de>>(d: D) -> Result<Screens, D::Error> {
+    Screens::restored(Vec::deserialize(d)?)
+        .ok_or_else(|| serde::de::Error::custom("two screens with one id"))
 }
 
 fn check_version<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {

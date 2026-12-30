@@ -21,7 +21,15 @@ text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, 
+frame_time: number, } | null } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+/**
+ * As in `Send`.
+ */
+step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number, 
+/**
+ * As in `Send`.
+ */
+step?: number, } } | { "ShowPlace": { layout: string, 
 /**
  * The id of the page ([`ShownPage`]).
  */
@@ -91,7 +99,7 @@ export type Color = "Rgb" | "Rgbw";
 
 export type Rate = "30" | "44" | "60";
 
-export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
+export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
 /**
  * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
  * in the order of their USB serial numbers.
@@ -321,6 +329,10 @@ default_fade_out: Real,
  * The layouts that the operator stored, in the order of storing (A 72).
  */
 layouts: Array<StoredLayout>, 
+/**
+ * The screens that clients stored, in the order of their ids.
+ */
+screens: Array<{ id: number, name: string, data: string, }>, 
 /**
  * The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM).
  */
@@ -1448,6 +1460,10 @@ default_fade_out: Real | null,
  * (A 72).
  */
 layouts: Array<StoredLayout> | null, 
+/**
+ * The screens that changed since the last message, else `None`.
+ */
+screens: { put: Array<{ id: number, name: string, data: string, }>, gone: Array<number>, } | null, 
 /**
  * The room of the Visualizer when it changed since the last message, else `None`.
  */
@@ -2639,7 +2655,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | "WorkLimit" | { "StackInUse": { stack: number, } } | { "TooManyCues": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyXyPads": { most: number, } } | { "TooManyColourPalettes": { most: number, } } | { "TooManyLayouts": { most: number, } } | { "TooManyMappings": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | { "ScreensFull": { most: number, } } | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | { "PageColumns": { least: number, most: number, } } | { "PageRows": { least: number, most: number, } } | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | { "ShowFileFull": { most: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | "WorkLimit" | { "StackInUse": { stack: number, } } | { "TooManyCues": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "NoFreeFx" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3378,6 +3394,7 @@ export const LIMITS = {
   layout_columns: [6,16],
   layout_rows: [4,12],
   report_period: [1,1000],
+  screens: 131072,
   room_side: [1000,100000],
   strip_length: [1,100000],
   strip_row_spacing: [0,100000],

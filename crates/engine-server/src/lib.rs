@@ -20,7 +20,7 @@
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -88,10 +88,10 @@ use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use channel_history::ChannelHistory;
 use cue_stacks::preview::{Topic, TopicLight};
-use cue_stacks::{PhaseMap, Plan, Show, Take, TakeTime};
+use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
     Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, Previews,
-    ProjectView, Readings, Sender, Sends, Snapshot, Stage, TickStatus, ValuesBefore,
+    ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus, ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
@@ -789,6 +789,7 @@ struct Picture {
     audio_input: Option<Text>,
     report_period: ReportPeriod,
     layouts: Arc<[StoredLayout]>,
+    screens: Arc<Screens>,
     room: Arc<RoomPicture>,
     mappings: Arc<[Mapping]>,
     song_cues: Arc<[SongCues]>,
@@ -943,6 +944,7 @@ impl Picture {
                     .layouts
                     .get_or_init(|| moment.show.layouts().collect()),
             ),
+            screens: Arc::clone(moment.show.screens()),
             room: Arc::clone(
                 moment
                     .room
@@ -1640,9 +1642,11 @@ async fn trace_controller(
 
 /// The most bytes of one message, and of one frame, that a connection reads (#550). Above
 /// it the connection closes with 1009. The largest valid command fits: a Save as of the
-/// longest path, each byte escaped as `\u0001` (6 bytes), 96 bytes around it.
+/// longest path, each byte escaped as `\u0001` (6 bytes), 96 bytes around it. So does each
+/// `PutScreen` that the limit of the screens permits.
 const MOST_MESSAGE: usize = 1_048_576;
 const _: () = assert!(6 * show::MOST_PATH_BYTES + 96 <= MOST_MESSAGE);
+const _: () = assert!(6 * Screens::MOST + 160 <= MOST_MESSAGE);
 
 /// The reason of the close for a message above [`MOST_MESSAGE`]. A close frame holds 125
 /// bytes, and the code takes 2 (RFC 6455 section 5.5).
@@ -2116,6 +2120,8 @@ enum Job {
     SaveCorrections,
     /// The audio files of the folder at this path go into the Song list.
     AddFolder(String),
+    /// What a client does to a screen, and the number of its step of Undo.
+    Screen(ScreenEdit, Option<u32>),
     /// The song at this place of the Song list opens.
     OpenSong(u32),
     /// A new recording goes into the Song list and opens.
@@ -2143,7 +2149,7 @@ impl Job {
         match self {
             Self::Send(command, _) => is_edit(command.kind()),
             Self::Program(act, _) => is_edit(act.kind()),
-            Self::Save(_) => true,
+            Self::Save(_) | Self::Screen(..) => true,
             Self::Select(_)
             | Self::Watch(_)
             | Self::AudioHash(_)
@@ -2364,6 +2370,27 @@ async fn take(
         Request::RecordLive { on } => enqueue(Job::RecordLive(on), None),
         Request::PlayAgain { show_id } => enqueue(Job::PlayAgain, show_id),
         Request::ClosePlayAgain { show_id } => enqueue(Job::ClosePlayAgain, show_id),
+        Request::PutScreen {
+            screen,
+            name,
+            data,
+            quiet,
+            show_id,
+            step,
+        } => {
+            let put = ScreenEdit::Put {
+                screen,
+                name,
+                data,
+                quiet,
+            };
+            enqueue(Job::Screen(put, step), show_id)
+        }
+        Request::RemoveScreen {
+            screen,
+            show_id,
+            step,
+        } => enqueue(Job::Screen(ScreenEdit::Remove { screen }, step), show_id),
         Request::ShowPlace { layout, page, turn } => {
             api.place
                 .send_if_modified(|place| place.show(layout, page, turn));
@@ -2474,6 +2501,12 @@ fn worker(
                                 let act = (&act, step);
                                 let sent =
                                     boxed(|| program(&api, act, hand, show_id, arrived)).await;
+                                said(move || std::future::ready(replied(sent)))
+                            }
+                            Job::Screen(change, step) => {
+                                let sent =
+                                    boxed(|| screen(&api, change, (hand, step), show_id, arrived))
+                                        .await;
                                 said(move || std::future::ready(replied(sent)))
                             }
                             Job::Select(press) => said(move || {
@@ -3379,6 +3412,7 @@ async fn begin(
             Begun::Started { play } => Ok(Reply::Started { play }),
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
             Begun::Layout(layout) => Ok(Reply::Layout { layout }),
+            Begun::Screen(screen) => Ok(Reply::Screen { screen }),
         },
         Edited::Refused(reason) => Err(reason),
     };
@@ -3659,6 +3693,46 @@ async fn edit(
         }
     }
     begun
+}
+
+/// Does `change` to a screen as `by`, the hand and its step of Undo, again while another change
+/// replaced its base, [`PREPARES`] times at most.
+async fn screen(
+    api: &Api,
+    change: ScreenEdit,
+    by: (Hand, Option<u32>),
+    show_id: u32,
+    arrived: Arrived,
+) -> Result<Reply<'static>, Refusal> {
+    let change = Arc::new(change);
+    for _ in 0..PREPARES {
+        let base = {
+            let front = api.turn(Turn::Edit).await;
+            if !api.running() {
+                return Ok(Reply::Stopping);
+            }
+            if front.publisher.show_id != show_id {
+                return Err(Refusal::Stale);
+            }
+            front.publisher.sender.base()
+        };
+        let change = Arc::clone(&change);
+        let prepare = move |base: &Base| base.prepare_screen(&change);
+        match admit(api, base, by, arrived, show_id, &mut None, prepare).await {
+            Edited::Begun(begun) => {
+                return Ok(if let Begun::Screen(screen) = *begun {
+                    Reply::Screen { screen }
+                } else {
+                    Reply::Accepted
+                });
+            }
+            Edited::Refused(Refusal::Stale) => {}
+            Edited::Refused(reason) => return Err(reason),
+            Edited::Stopped => return Ok(Reply::Stopping),
+            Edited::Failed => return Ok(failed(api, "an edit")),
+        }
+    }
+    Err(Refusal::Stale)
 }
 
 /// Prepares an edit on `base` with `prepare`, on the blocking pool, and admits it for the hand and as
@@ -4171,6 +4245,7 @@ fn picture(
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
+        screens: now.screens.iter().collect(),
         room: &now.room,
         mappings: &now.mappings,
         song_cues: &now.song_cues,
@@ -4285,6 +4360,11 @@ fn changed(
     let colours = new_show.then_some(now.colours.as_ref());
     let default_fade_out = new_show.then_some(now.default_fade_out);
     let layouts = new_show.then_some(now.layouts.as_ref());
+    let screens = if Arc::ptr_eq(&last.screens, &now.screens) {
+        None
+    } else {
+        now.screens.since(&last.screens)
+    };
     let mappings = new_show.then_some(now.mappings.as_ref());
     // Most frames have the same list, so its content counts only when it was made again.
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
@@ -4343,6 +4423,7 @@ fn changed(
         colours,
         default_fade_out,
         layouts,
+        screens,
         room,
         mappings,
         song_cues,

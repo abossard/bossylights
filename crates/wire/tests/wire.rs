@@ -1,3 +1,4 @@
+use cue_stacks::Screens;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing};
 use engine_core::{
@@ -99,6 +100,8 @@ fn limits() -> String {
             "report_period",
             json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
         ),
+        // The bytes of all screens together.
+        ("screens", json!(Screens::MOST)),
         ("room_side", json!([Room::SIDE_LEAST, Room::SIDE_MOST])),
         ("strip_length", json!([Strip::LEAST, Strip::MOST])),
         ("strip_row_spacing", json!([0, Strip::MOST])),

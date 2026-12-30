@@ -26,6 +26,7 @@ mod pages;
 mod phase_map;
 pub mod preview;
 mod replay;
+mod screens;
 mod song_show;
 mod take;
 mod take_edit;
@@ -57,6 +58,7 @@ pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};
 use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
+pub use screens::{Screen, ScreenBefore, Screens, ScreensChanged};
 pub use song_show::{DraftPhase, Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
@@ -123,6 +125,7 @@ pub struct Show {
     vdj_report_period: ReportPeriod,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
+    screens: Arc<Screens>,
     /// The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM). The free space
     /// for rows is [`Self::room`].
     venue: Arc<Venue>,
@@ -921,6 +924,18 @@ impl Show {
         }
     }
 
+    pub fn screens(&self) -> &Arc<Screens> {
+        &self.screens
+    }
+
+    #[must_use]
+    pub fn with_screens(&self, screens: Screens) -> Self {
+        Self {
+            screens: Arc::new(screens),
+            ..self.clone()
+        }
+    }
+
     /// The room of the Visualizer, with the fixtures that have a place of their own.
     pub fn venue(&self) -> &Venue {
         &self.venue
@@ -1597,8 +1612,8 @@ impl Show {
         }
     }
 
-    /// What Undo gives back of this show: all but the stored layouts of the desk and the id of the
-    /// next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
+    /// What Undo gives back of this show: all but the stored layouts of the desk, the screens and the
+    /// id of the next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
     #[must_use]
     pub fn authored(&self) -> Self {
         self.clone().with_unowned_of(&Self::default())
@@ -1613,6 +1628,7 @@ impl Show {
             hit_plans: live.hit_plans.clone(),
             take_plans: live.take_plans.clone(),
             layouts: live.layouts.clone(),
+            screens: Arc::clone(&live.screens),
             pages: self.pages.numbered_on(&live.pages),
             ..self
         }

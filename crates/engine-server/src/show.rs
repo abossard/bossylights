@@ -143,7 +143,7 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 /// change makes the file. Either way the show is kept in the file from now on
 /// ([`show_file::LIMIT`]): a change that would not fit in it is refused. A file that
 /// cannot be opened is left alone: nothing half opens, no output stays, the patch and the
-/// cue stacks stay empty. Reads at most one byte over [`show_file::MOST_BYTES`]: enough for
+/// cue stacks stay empty. Reads at most one byte over [`show_file::MOST_READ`]: enough for
 /// `read` to say the file is too big, never a file of gigabytes.
 ///
 /// The outputs open in four steps (plan #507, version 5): 1. the whole show is checked on
@@ -211,7 +211,7 @@ fn read_show(
     startup: bool,
 ) -> Result<Shown, Unopened> {
     let mut text = String::new();
-    let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
+    let most = u64::try_from(show_file::MOST_READ).unwrap_or(u64::MAX);
     match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text)) {
         Ok(_) => read_text(&text, fixtures, empty),
         Err(error) if startup && error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
@@ -292,7 +292,8 @@ fn begin_and_open(
             | Begun::Patched { .. }
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
-            | Begun::Layout(_) => {
+            | Begun::Layout(_)
+            | Begun::Screen(_) => {
                 return Err(Refusal::Stale.into());
             }
         }
@@ -422,7 +423,8 @@ impl Kept {
         !Self::of(sender).same_edit(self)
     }
 
-    /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`].
+    /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`]
+    /// without its screens.
     fn text(&self) -> Option<String> {
         let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
         show_file::write_with_masters(
