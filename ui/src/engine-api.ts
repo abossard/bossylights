@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -38,7 +38,7 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Do": { function: "Go" | "Back" | "Stop" | "StopAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Perform" | { "Group": { group: string, } }, show_id?: number, } } | { "TestController": { input: number, functions_off: boolean, leds: boolean, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Output": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> } | { "Fx": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" }, name: string, 
+step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Do": { function: "Go" | "Back" | "Stop" | "StopAll" | "Release" | "NextPage" | "PreviousPage" | "Play" | "RecordLive" | "Perform" | { "Group": { group: string, } }, show_id?: number, } } | { "TestController": { input: number, functions_off: boolean, leds: boolean, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Output": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> } | { "Fx": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" }, name: string, 
 /**
  * The group that shows it. `None`: each fixture that can.
  */
@@ -50,7 +50,12 @@ page: number | null,
 /**
  * `None`: the first free place of the page.
  */
-cell: [column: number, row: number] | null, } } | { "Fill": { page: number, scripts: Array<{ file: string, name: string, }>, } } }>, show_id?: number, 
+cell: [column: number, row: number] | null, } } | { "Fill": { page: number, } } | { "Give": { to: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, }, values: Values, } } | { "TakeFxOut": { from: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number | { New: number, }, }, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -237,7 +242,7 @@ export type Reply = "Accepted" | "Kept" | { "Patched": { fixture: number,
 /**
  * All of them, when the command added more than 1.
  */
-fixtures?: Array<number>, } } | { "Copied": { fixtures: Array<number>, cues: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Aimed": { far: number, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+fixtures?: Array<number>, } } | { "Copied": { fixtures: Array<number>, cues: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Aimed": { far: number, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -332,11 +337,28 @@ stack: number | null,
 /**
  * What it is in the place of a cue stack: it has one of the 2.
  */
-control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } } | { "Do": ButtonFunction } | null, press: Press, held: HeldPress, playback: Playback, start: When, } } | { "Fx": { name: string, fx: Fx, } }, }>, 
+control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } } | { "Do": ButtonFunction } | null, press: Press, held: HeldPress, playback: Playback, start: When, } } | { "Fx": { name: string, fx: Fx, } } | { "Hand": { rows: Array<{ on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, 
+/**
+ * The value of the last place. The places between get the values between.
+ */
+to?: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Palette": number } | { "Raw": { channel: number, value: number, } }, }>, fx?: Array<FxRow>, } }, }>, 
 /**
  * The ids of a kind that has an order of its own.
  */
-order: { [key in "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+order: { [key in "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -489,6 +511,10 @@ palettes: Array<ColourPalette>,
  * Every position palette, in the order they were made.
  */
 position_palettes: Array<PositionPalette>, 
+/**
+ * Every fixture type that the operator made, in the order that he made them.
+ */
+types: Array<MadeType>, 
 /**
  * Every saved cue stack, by number.
  */
@@ -1724,6 +1750,11 @@ palettes: Array<ColourPalette> | null,
  */
 position_palettes: Array<PositionPalette> | null, 
 /**
+ * Every fixture type that the operator made, when the patch changed since the last message,
+ * else `None`.
+ */
+types: Array<MadeType> | null, 
+/**
  * Every saved cue stack when they changed since the last message, else `None`.
  */
 cues: Array<SavedCue> | null, 
@@ -2928,7 +2959,7 @@ mixed: boolean,
 /**
  * The programmer has a value for 1 light or more.
  */
-held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3563,7 +3594,7 @@ export type Cue = { entries: Array<CueEntry>, groups?: Array<{ group: string, va
  */
 fx?: Array<{ group: string, kind: { Colour: CueColour } | { Move: { shape: "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf", width: number, height: number, turn: number, spread: number } } | { Script: { file: string, colours: Array<CueColour>, settings: Record<string, string>, turn: "None" | "Quarter" | "Half" | "ThreeQuarters", mirror: { horizontal: boolean, vertical: boolean, blend: "Flip" | "Max" | "Average" | "Add" }, on_beat: { effect: "Mirror" | "Invert" | "Blackout" | "Whiteout", selection: "Downbeat" | "Walk" | "Random", along: "Rows" | "Columns" } | null, white: "Rgb" | "Rgbw" | "RgbwBrighter", gives: "Colour" | "Brightness", join: "Normal" | "Mask" | "Add" | "Subtract" } }, speed: number, size: number }>, fade_in: Real, hold: Real, note: string, refers_to?: number, };
 
-export type Values = { rows: Array<{ on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+export type Values = { rows: Array<{ on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3586,7 +3617,7 @@ export type FxRow = {
 /**
  * The same number after a change: the FX goes on and does not start again. 0 in a new row.
  */
-key?: number, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+key?: number, on: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3597,7 +3628,7 @@ part?: number, }>,
  */
 without?: Array<Ref>, fx: { "Own": Fx } | { "Stored": number } | "Off", };
 
-export type Ref = { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+export type Ref = { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3914,6 +3945,8 @@ export type Naming = "Group" | "Number" | "Keep";
 
 export type NewFixture = { "Type": { maker: string, model: string, mode: string, } } | { "Panel": Panel } | { "CopyOf": number[] };
 
+export type MadeType = { id: number, name: string, channels: Array<MadeChannel>, };
+
 export type MadeChannel = { does: Work, name?: string, };
 
 export type Work = "NotUsed" | "Dimmer" | "Strobe" | "Red" | "Green" | "Blue" | "White" | "Amber" | "Uv" | "Lime" | "Cyan" | "Magenta" | "Yellow" | "ColourWheel" | "Pan" | "PanFine" | "Tilt" | "TiltFine" | "Speed" | "Gobo" | "Prism" | "Focus" | "Zoom" | "Iris" | "Frost" | "Program" | "Haze" | "Control" | "Unknown";
@@ -4029,7 +4062,7 @@ export type PositionPalette = { name: string, };
 
 export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx", id: number, 
+export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Hand", id: number, 
 /**
  * Empty when the file has no name for it.
  */

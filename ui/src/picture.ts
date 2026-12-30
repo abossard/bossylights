@@ -1,6 +1,6 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LitNow, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LitNow, MadeType, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View, WaitingChange } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 /** What a client stored in the show for its own use. */
@@ -222,6 +222,8 @@ export interface Picture {
   palettes: ColourPalette[];
   /** Every position palette, in the order they were made. */
   position_palettes: PositionPalette[];
+  /** The fixture types that the operator made. */
+  types: MadeType[];
   /** Every light that holds a part in the programmer, by number. */
   lights: HeldLight[];
   /** Every channel that the programmer holds in Channels, as runs of channels (PROGRAMMER-CHANNELS). */
@@ -853,6 +855,7 @@ const isRgb = (colour: unknown): boolean => isObject(colour) && unsigned(colour.
 
 const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name) && isRgb(palette.colour) && (palette.light === undefined || isRgb(palette.light)));
 
+const isTypes = (types: unknown): boolean => Array.isArray(types) && types.every((type) => isObject(type) && isText(type.name) && Array.isArray(type.channels));
 const isPositionPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name));
 
 /** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, whether the light holds each gobo wheel, and its controls. */
@@ -871,6 +874,7 @@ const RIG = {
   group_masters: isGroupMasters,
   palettes: isPalettes,
   position_palettes: isPositionPalettes,
+  types: isTypes,
   cues: areSavedCues,
   layouts: isLayouts,
   room: isRoom,
@@ -920,6 +924,7 @@ const READERS: Record<Part, Place[]> = {
   group_masters: ["Masters"],
   palettes: ["Programmer"],
   position_palettes: ["Programmer"],
+  types: ["Patch"],
   lights: ["Programmer", "Fixture selection"],
   held_channels: ["Programmer", "Fixture selection"],
   cues: ["Execute", "Running", "Programmer", "Why"],
@@ -1002,6 +1007,7 @@ const blank = (library: Library): Picture => ({
   group_masters: [],
   palettes: [],
   position_palettes: [],
+  types: [],
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",

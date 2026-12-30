@@ -144,7 +144,7 @@ use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ButtonFunction, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl,
     ExecutePage, FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState,
-    Levels, Mapping, MappingAction, NewFixture, OutputNumber, PageSize, Patched, PlayId,
+    Levels, MadeType, Mapping, MappingAction, NewFixture, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
     ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
     StackSpeed, StackTimeUnit, State, StoredLayout, Text, Unopened,
@@ -664,6 +664,8 @@ pub enum Reply<'a> {
         palettes: &'a [ColourPalette<'a>],
         /// Every position palette, in the order they were made.
         position_palettes: &'a [PositionPalette<'a>],
+        /// Every fixture type that the operator made, in the order that he made them.
+        types: &'a [MadeType<'a>],
         /// Every saved cue stack, by number.
         cues: &'a [SavedCue],
         /// Every button of Execute, by cue stack.
@@ -839,6 +841,9 @@ pub enum Reply<'a> {
         /// Every position palette when the patch changed since the last message, else
         /// `None`.
         position_palettes: Option<&'a [PositionPalette<'a>]>,
+        /// Every fixture type that the operator made, when the patch changed since the last message,
+        /// else `None`.
+        types: Option<&'a [MadeType<'a>]>,
         /// Every saved cue stack when they changed since the last message, else `None`.
         cues: Option<&'a [SavedCue]>,
         /// Every button of Execute when the show changed since the last message, else

@@ -252,6 +252,7 @@ fn typescript_types_match_the_rust_types() {
             Pixels::decl(&config),
             engine_core::Naming::decl(&config),
             NewFixture::decl(&config),
+            engine_core::MadeType::decl(&config),
             engine_core::MadeChannel::decl(&config),
             engine_core::Work::decl(&config),
             Panel::decl(&config),

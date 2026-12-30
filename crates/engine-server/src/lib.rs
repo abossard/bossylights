@@ -108,7 +108,7 @@ use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
-    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping, NewFixture,
+    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, MadeType, Mapping, NewFixture,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
     ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
     StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
@@ -534,7 +534,7 @@ where
         test_page: test_page(),
         clock: asks,
         #[cfg(feature = "test-support")]
-        turns_waiting: watch::channel(TurnsWaiting::default()).0,
+        turns_waiting: watch::channel(0).0,
     });
     let keeper = tokio::spawn(keeper);
     let engine_view = tokio::spawn(engine_view::run(
@@ -769,7 +769,7 @@ struct Api {
     clock: Option<clock::Asks>,
     /// Under `test-support`: how many turns wait for the gate or the front.
     #[cfg(feature = "test-support")]
-    turns_waiting: watch::Sender<TurnsWaiting>,
+    turns_waiting: watch::Sender<usize>,
 }
 
 /// A frame as every connection shows it: the engine's snapshot, the library, the adapters
@@ -3476,32 +3476,9 @@ pub fn handed_to_the_pool(name: &str) -> bool {
 }
 
 /// Under `test-support`, an edit turn that a test holds: the name of the group, where the
-/// turn gives the turns that wait behind it, and the release.
+/// turn gives the number of turns that wait behind it, and the release.
 #[cfg(feature = "test-support")]
-type HeldTurn = (
-    String,
-    watch::Sender<Option<TurnsWaiting>>,
-    oneshot::Receiver<()>,
-);
-
-/// Under `test-support`: how many turns wait for the gate or the front. An edit turn can also be
-/// one of the engine itself, for example after a search for devices.
-#[cfg(feature = "test-support")]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TurnsWaiting {
-    pub presses: usize,
-    pub edits: usize,
-}
-
-#[cfg(feature = "test-support")]
-impl TurnsWaiting {
-    fn of(&mut self, kind: Turn) -> &mut usize {
-        match kind {
-            Turn::Press => &mut self.presses,
-            Turn::Edit => &mut self.edits,
-        }
-    }
-}
+type HeldTurn = (String, watch::Sender<Option<usize>>, oneshot::Receiver<()>);
 
 /// Under `test-support`, the edit turns that tests hold, in this process.
 #[cfg(feature = "test-support")]
@@ -3509,11 +3486,11 @@ static HELD_TURNS: std::sync::Mutex<Vec<HeldTurn>> = std::sync::Mutex::new(Vec::
 
 /// Under `test-support`: the next edit of the group named `name` holds its edit turn, the
 /// gate and the front, until `release` gives a message or closes. While it holds them,
-/// `waiting` gives the turns that wait behind it for the gate or the front.
+/// `waiting` gives the number of turns that wait behind it for the gate or the front.
 #[cfg(feature = "test-support")]
 pub fn hold_edit_turn(
     name: &str,
-    waiting: watch::Sender<Option<TurnsWaiting>>,
+    waiting: watch::Sender<Option<usize>>,
     release: oneshot::Receiver<()>,
 ) {
     if let Ok(mut held) = HELD_TURNS.lock() {
@@ -3548,20 +3525,20 @@ async fn held_turn(api: &Api, command: &Command) {
 /// Under `test-support`: a turn that waits for the gate or the front, counted in
 /// `turns_waiting` until it has the front.
 #[cfg(feature = "test-support")]
-struct Waits<'a>(&'a watch::Sender<TurnsWaiting>, Turn);
+struct Waits<'a>(&'a watch::Sender<usize>);
 
 #[cfg(feature = "test-support")]
 impl<'a> Waits<'a> {
-    fn new(count: &'a watch::Sender<TurnsWaiting>, kind: Turn) -> Self {
-        count.send_modify(|waiting| *waiting.of(kind) += 1);
-        Self(count, kind)
+    fn new(count: &'a watch::Sender<usize>) -> Self {
+        count.send_modify(|waiting| *waiting += 1);
+        Self(count)
     }
 }
 
 #[cfg(feature = "test-support")]
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
-        self.0.send_modify(|waiting| *waiting.of(self.1) -= 1);
+        self.0.send_modify(|waiting| *waiting -= 1);
     }
 }
 
@@ -4253,7 +4230,7 @@ impl Api {
     /// A turn at the front, of `kind`: an edit turn passes the gate first.
     async fn turn(&self, kind: Turn) -> FrontTurn<'_> {
         #[cfg(feature = "test-support")]
-        let _waits = Waits::new(&self.turns_waiting, kind);
+        let _waits = Waits::new(&self.turns_waiting);
         let gate = match kind {
             Turn::Press => None,
             Turn::Edit => Some(self.edits.lock().await),
@@ -4453,6 +4430,7 @@ fn picture(
             .group_masters(&now.snapshot.performance().group_masters),
         palettes: &now.patch.palettes(),
         position_palettes: &now.patch.position_palettes(),
+        types: &now.patch.types(),
         cues: &now.cues,
         buttons: &now.buttons,
         controls: &now.controls,
@@ -4612,6 +4590,7 @@ fn changed(
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
     let position_palettes: Option<Vec<PositionPalette>> =
         new.then(|| now.patch.position_palettes());
+    let types: Option<Vec<MadeType>> = new.then(|| now.patch.types());
     let new_show = !Weak::ptr_eq(&last.source, &now.source);
     let cues = new_show.then_some(now.cues.as_ref());
     let buttons = new_show.then_some(now.buttons.as_ref());
@@ -4687,6 +4666,7 @@ fn changed(
         group_masters: group_masters.as_deref(),
         palettes: palettes.as_deref(),
         position_palettes: position_palettes.as_deref(),
+        types: types.as_deref(),
         cues,
         buttons,
         controls,

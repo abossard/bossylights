@@ -186,13 +186,14 @@ async fn assert_save_status(socket: &mut Socket, wanted: &Value) {
 /// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
 /// group masters and palettes, the cue stacks with their settings, the layouts, the screens and
 /// the room.
-const KEPT: [&str; 19] = [
+const KEPT: [&str; 20] = [
     "project",
     "patch",
     "groups",
     "group_masters",
     "palettes",
     "position_palettes",
+    "types",
     "cues",
     "buttons",
     "pages",
