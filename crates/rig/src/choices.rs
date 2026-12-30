@@ -22,8 +22,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::{
-    CueColour, CuePosition, Field, HeldLight, Light, LightNumber, Lights, Member, Property, Real,
-    Refusal, Setting, Wheel,
+    CueColour, CuePosition, Field, Gobo, HeldLight, Light, LightNumber, Lights, Member, Property,
+    Real, Refusal, Setting, Wheel,
 };
 use fixture_library::{Byte, Does, Function, Range, Step};
 use serde::Serialize;
@@ -123,7 +123,7 @@ pub struct ChoiceNow {
 }
 
 /// A thing of the selection that gives no fixture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Lost {
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -134,11 +134,17 @@ pub struct Lost {
     pub why: Why,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Why {
     NotInShow,
     NoPart,
+    /// The fixture has no channel for it.
+    NoChannel(#[cfg_attr(feature = "ts", ts(inline))] Of),
+    /// The channel does not have this choice.
+    NoChoice(#[cfg_attr(feature = "ts", ts(inline))] Is),
+    /// The position is past the end of the travel, so the head stops there.
+    PastTheEnd,
 }
 
 /// The values of 1 moment.
@@ -258,7 +264,7 @@ pub fn check(selection: &[Ref], patch: &Patch) -> Result<(), Refusal> {
         }
         Kind::Fixture | Kind::Group => match found(*on, patch) {
             Err(Why::NotInShow) => Err(Refusal::NotInShow),
-            Ok(_) | Err(Why::NoPart) => Ok(()),
+            Ok(_) | Err(_) => Ok(()),
         },
     })
 }
@@ -583,7 +589,7 @@ fn choose(of: Of, is: Is, name: &str) -> ChoiceRange {
 
 /// The ranges of `take` on the field `at` of `entry`, each with the number of its step. A fader has only its
 /// Off, when it has one.
-fn steps_of(entry: &Entry, at: Field, take: &ControlTake) -> Vec<(u8, ChoiceRange)> {
+pub(crate) fn steps_of(entry: &Entry, at: Field, take: &ControlTake) -> Vec<(u8, ChoiceRange)> {
     let of = Of::Control(take.control);
     if take.only_band().is_some() {
         let off = take.off.then(|| (0, choose(of, Is::Open, "Off")));
@@ -648,6 +654,19 @@ fn gobo(entry: &Entry, at: Field, (wheel, slot): (Wheel, u8), value: u8) -> Opti
         picture,
         ..choose(Of::Gobo(wheel), is, &range.label)
     })
+}
+
+/// Each gobo of a light, and open.
+pub(crate) fn gobos_of(entry: &Entry, fields: &LightFields) -> Vec<(Gobo, ChoiceRange)> {
+    let wheels = (1..).map_while(Wheel::new);
+    let slots = wheels.filter_map(|wheel| Some((wheel, fields.wheel(wheel)?)));
+    let each = slots.flat_map(|(wheel, (at, slots))| {
+        slots.filter_map(move |(slot, value)| {
+            let range = gobo(entry, at, (wheel, slot), value)?;
+            Some((Gobo { wheel, slot }, range))
+        })
+    });
+    each.collect()
 }
 
 /// What a selected light shows.

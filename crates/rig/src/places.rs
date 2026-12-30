@@ -4,6 +4,7 @@
 use crate::Patch;
 use crate::choices::Why;
 use crate::patch::{Entry, Parts};
+use crate::stage::{Body, Form};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use engine_core::{Grouped, Member};
@@ -12,10 +13,12 @@ use show::{Kind, Ref};
 pub struct Places<'a> {
     patch: &'a Patch,
     groups: Vec<Grouped<'a>>,
+    /// In the order of the patch.
+    bodies: Vec<Body>,
     /// The place in the patch of each fixture, by its number.
     numbers: BTreeMap<u32, usize>,
     /// The same by its first light.
-    lights: BTreeMap<u16, usize>,
+    lights: BTreeMap<u32, usize>,
 }
 
 /// Which place wins. The highest one has priority: a part of a fixture, the fixture, a small group, a larger
@@ -28,6 +31,7 @@ impl<'a> Places<'a> {
         Self {
             patch,
             groups: patch.groups(),
+            bodies: patch.bodies(),
             numbers: entries().map(|(at, e)| (e.number.into(), at)).collect(),
             lights: (entries())
                 .map(|(at, e)| (Parts::of(e).lights().start, at))
@@ -43,8 +47,8 @@ impl<'a> Places<'a> {
                 let empty = (1..)
                     .zip(&self.groups)
                     .filter(|(_, g)| g.members.is_empty());
-                let lit = self.patch.all_entries().iter().filter(|e| !e.makes_haze());
-                lit.map(|entry| Ref::new(Kind::Fixture, entry.number.into()))
+                let lit = self.bodies.iter().filter(|body| body.form != Form::Hazer);
+                lit.map(|body| Ref::new(Kind::Fixture, body.fixture.into()))
                     .chain(empty.map(|(id, _)| Ref::new(Kind::Group, id)))
                     .collect()
             }
@@ -57,8 +61,7 @@ impl<'a> Places<'a> {
                 member.into_iter().collect()
             }
             (Kind::Fixture, None) => {
-                let entry = self.numbers.get(&of.id).and_then(|at| self.entry(*at));
-                let parts = entry.map(|entry| Parts::of(entry).names());
+                let parts = self.numbers.get(&of.id).map(|at| self.parts(*at));
                 let parts = parts.filter(|parts| parts.len() > 1).unwrap_or_default();
                 let part = |part| Ref {
                     part: Some(part),
@@ -115,6 +118,29 @@ impl<'a> Places<'a> {
         self.patch.all_entries().get(at).map(AsRef::as_ref)
     }
 
+    /// The `part` of a [`Ref`] for each light of the fixture at the place `at`, in their order: what
+    /// [`Parts::place_of`] reads.
+    fn parts(&self, at: usize) -> Vec<u32> {
+        let Some((entry, body)) = self.entry(at).zip(self.bodies.get(at)) else {
+            return Vec::new();
+        };
+        let of = Parts::of(entry);
+        let own = u32::from(of.place_of(0).is_some());
+        let name = |light: u32| {
+            let Some(head) = light.checked_sub(own) else {
+                return 0;
+            };
+            let columns = body.columns.map_or(u32::MAX, u32::from).max(1);
+            let pixel = 1 + head / columns * 1024 + head % columns;
+            let is_pixel = of.place_of(pixel) == usize::try_from(light).ok();
+            if is_pixel { pixel } else { 1 + head }
+        };
+        (0..)
+            .zip(&entry.fields)
+            .map(|(light, _)| name(light))
+            .collect()
+    }
+
     fn group(&self, id: u32) -> Option<&Grouped<'a>> {
         self.groups.get(usize::try_from(id).ok()?.checked_sub(1)?)
     }
@@ -136,8 +162,8 @@ impl<'a> Places<'a> {
             Member::Light { light } => {
                 let (first, at) = self.lights.range(..=light).next_back()?;
                 let entry = self.entry(*at)?;
-                let parts = Parts::of(entry).names();
-                let part = parts.get(usize::from(light - first)).copied()?;
+                let parts = self.parts(*at);
+                let part = parts.get(usize::try_from(light - first).ok()?).copied()?;
                 Some(Ref {
                     part: Some(part),
                     ..Ref::new(Kind::Fixture, entry.number.into())

@@ -140,7 +140,7 @@ fn is_saturated(colour: &CueColour) -> bool {
 /// The values of each light, where a later value takes the place of an earlier one. A colour is complete, so
 /// it also takes the place of the controls that are a part of it.
 fn joined<'a>(given: impl Iterator<Item = &'a Given>, patch: &Patch) -> Vec<(LightNumber, Light)> {
-    let mut lights: BTreeMap<u16, (LightNumber, Light)> = BTreeMap::new();
+    let mut lights: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
     for Given { light, value, .. } in given {
         let (_, held) = (lights.entry(light.index())).or_insert((*light, Light::DARK));
         if matches!(value, Value::Colour(_)) {
@@ -152,7 +152,7 @@ fn joined<'a>(given: impl Iterator<Item = &'a Given>, patch: &Patch) -> Vec<(Lig
 }
 
 fn light_of(entry: &Entry, at: usize) -> Option<(LightNumber, &LightFields)> {
-    let index = entry.first.index().checked_add(u16::try_from(at).ok()?)?;
+    let index = entry.first.index().checked_add(u32::try_from(at).ok()?)?;
     Some((
         LightNumber::new(index, Lights::MOST)?,
         entry.fields.get(at)?,

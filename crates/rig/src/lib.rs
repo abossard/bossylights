@@ -57,7 +57,9 @@ pub mod channels;
 pub mod choices;
 mod controls;
 mod fields;
+mod lower;
 mod patch;
+mod places;
 pub mod room;
 pub mod stage;
 mod table;
@@ -67,11 +69,13 @@ pub mod writer;
 pub use capabilities::{gobos, has_dimmer_and_colours, supports};
 pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
+pub use lower::{Lowered, lower};
 pub use patch::{
     Axis, Cells, ChannelUse, Copied, FxLayer, Given, GroupHold, GroupProperties, GroupValue,
     LayerLight, LayerLights, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed,
     Swing, Unplaced, properties_in,
 };
+pub use places::Places;
 pub use table::{FieldPlan, Targets, Words};
 
 use capabilities::Wheels;
