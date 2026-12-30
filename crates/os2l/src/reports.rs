@@ -33,6 +33,8 @@ pub enum DeckReport<'a> {
     /// Whether the deck has a song.
     Loaded(bool),
     Master(bool),
+    /// The volume fader of the deck, from 0 to 1.
+    Volume(f64),
     /// Whether the deck plays in a loop.
     Looping(bool),
     /// The start of the loop in the song, in ms.
@@ -65,11 +67,12 @@ type ReadMixer = for<'a> fn(Value<'a>) -> Option<Report<'a>>;
 
 /// Each trigger of a deck, after its `deck 1 `. VirtualDJ answers a `subscribe` in this order.
 /// Later it sends each value that changed, and the BPM of a new song can come before its path.
-const OF_A_DECK: [(&str, ReadDeck); 18] = [
+const OF_A_DECK: [(&str, ReadDeck); 19] = [
     ("get_filepath", |value| value.text().map(DeckReport::Path)),
     ("loaded", |value| value.flag().map(DeckReport::Loaded)),
     ("play", |value| value.flag().map(DeckReport::Playing)),
     ("masterdeck", |value| value.flag().map(DeckReport::Master)),
+    ("volume", |value| value.real().map(DeckReport::Volume)),
     ("get_title", |value| value.text().map(DeckReport::Title)),
     ("get_artist", |value| value.text().map(DeckReport::Artist)),
     ("get_bpm", |value| value.real().map(DeckReport::Bpm)),

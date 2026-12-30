@@ -36,6 +36,7 @@ const OF_A_DECK: &[(&str, &str, DeckReport<'static>)] = &[
     ("play", r#""on""#, DeckReport::Playing(true)),
     ("loaded", r#""off""#, DeckReport::Loaded(false)),
     ("masterdeck", "true", DeckReport::Master(true)),
+    ("volume", "0.75", DeckReport::Volume(0.75)),
 ];
 
 /// Each report that is not of a deck, in the same form.

@@ -10,6 +10,7 @@
 //! PERFORM decides which of the two gives the course: the desk while it is off, the deck while
 //! it is on.
 
+use crate::Side;
 use core::time::Duration;
 
 /// The speed of the song file, in millionths of it: 100 %.
@@ -168,6 +169,10 @@ pub struct Follow {
     /// The song of each side. A song whose deck lost it stays, with no deck, until a deck of the side
     /// has another one. A song is on 1 side only, also when decks of both sides have it.
     pub sides: [SongOnDeck; 2],
+    /// The side of the master song: the song of the master deck, while this deck plays and you can hear
+    /// it. It stays while no such deck plays, and it is `None` before the first one. The side has no song
+    /// while the song of the master deck is not in the list.
+    pub master: Option<Side>,
 }
 
 /// What VirtualDJ says, and the report that says it. No report for a change that the desk made, for

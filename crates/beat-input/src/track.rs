@@ -17,6 +17,8 @@ pub(crate) struct Track {
     path: Option<Arc<str>>,
     plays: bool,
     pub(crate) master: bool,
+    /// From 0 to 1. `None` while VirtualDJ did not say it.
+    pub(crate) volume: Option<f64>,
     /// In millionths of the speed of the song file.
     pitch: i32,
     /// `None` until the deck reports the first song time of its song.
@@ -72,6 +74,7 @@ impl Track {
             path: deck.song.path.clone().or_else(|| self.path.take()),
             plays: deck.playing,
             master: deck.master,
+            volume: deck.volume,
             pitch,
             run: match said {
                 Some(said) => Some(SongTime::told(before, said, speed, wraps, time)),
