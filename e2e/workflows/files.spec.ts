@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { expectFrame, expectNoFrame, openDesk, middleOf, spotOf, widgetOf, WINDOWS } from "../desk";
+import { expectFrame, expectNoFrame, openDesk, middleOf, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, start, test as base } from "../engine";
 import { afterEngine, afterFile, afterFolder, afterFrames, fitted, settled } from "../settled";
 
@@ -210,12 +210,14 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expectOutput(ENGINE, GARAGE_OUTPUT, LIT, "after Cancel");
 
   // 3. New: he selects a name and a folder, and nothing else asks him. The garage show is in its file. The new show has no output, so the device of the garage show keeps its last light.
+  await afterFile(garage, () => contents(garage), "the last change is in the file").toContain('"Patch"');
   const before = contents(garage);
   await select(() => entry("New…").click(), friday);
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Friday", "after New");
   expect(await patchOf(ENGINE), "the new show is empty").toEqual([]);
   expect(await playsOf(ENGINE), "nothing plays in the new show").toEqual([]);
+  await showLayout(page, "Patch"); // Each show starts in the layout Show.
   await expect(map.getByRole("option")).toHaveCount(0);
   await expect(library, "the new show has the layout of the desk").toBeVisible();
   expect(contents(garage), "the garage show is as it was").toBe(before);
@@ -236,6 +238,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(menu).toHaveCount(0);
   await expectShow(page, "garage", "after a press on a recent show");
   expect(await patchOf(ENGINE)).toEqual(garagePatch);
+  await showLayout(page, "Patch");
   await expect(map.getByRole("option")).toHaveCount(garagePatch.length);
   await expect(library, "the garage show has its own layout again").toHaveCount(0);
   expect(await playsOf(ENGINE)).toEqual([]);
@@ -316,6 +319,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await select(() => copies.nth(1).click(), recovered);
   await expect(menu).toHaveCount(0);
   await expectShow(page, "Recovered", "after the copy opened");
+  await showLayout(page, "Patch");
   await expect(uvWash).toBeVisible();
   await expectOutput(ENGINE, GARAGE_OUTPUT, REST, "the copy at rest");
   await play(ENGINE);
@@ -414,7 +418,7 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
 });
 
 // 1 press on the name in the top line opens the field "Name of the show" with the name selected. Enter gives the new name, and Escape the old one. The name of the show is the name of its file, so the engine gives the file the new name, in the same folder: harness/out/b4/slice-files/CONTRACT.md.
-test("the name of the show: 1 press in the top line changes it, the file gets the same name, the copies stay, and the light does not change", async ({ page, engine: ENGINE, network, show: garage }) => {
+test("the name of the show: 1 press in the top line changes it, the file gets the same name, the copies stay, and the light does not change", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
   const device = await network.plug("Garage");
   const folder = dirname(garage);
   const [club, friday] = [join(folder, "Club night.bossylights"), join(folder, "Friday.bossylights")];
@@ -424,7 +428,11 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   writeFileSync(friday, "another file");
   await openDesk(page, ENGINE);
   await play(ENGINE);
+  const history = join(desk.copies, garage);
+  const kept = () => (existsSync(history) ? readdirSync(history) : []).filter((file) => file.endsWith(".copy"));
+  await afterFolder(folder, () => kept().some((file) => contents(join(history, file)).includes('"Patch"')), "the last change has a copy").toBe(true);
   await open();
+  await expect(copies).toHaveCount(kept().length);
   const times = await copies.allInnerTexts();
   expect(times.length, "the show has copies").toBeGreaterThan(0);
   await page.keyboard.press("Escape");
@@ -433,7 +441,10 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   await name.click();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("garage");
-  const files = readdirSync(folder).sort();
+  /** A file with `.saving` is there only during a write. */
+  const names = () => readdirSync(folder).filter((file) => !file.endsWith(".saving")).sort();
+  await afterFolder(folder, names, "the files after the first save and the press").toEqual(expect.arrayContaining(["garage (old format).bossylights", "garage.bossylights.playing"]));
+  const files = names();
   for (const [text, reason] of [["Friday", EXISTS], ["Club/night", "A name cannot have the character /."], ["", "Type a name."]] as const) {
     await field.fill(text);
     await page.keyboard.press("Enter");
@@ -442,7 +453,7 @@ test("the name of the show: 1 press in the top line changes it, the file gets th
   }
   await page.keyboard.press("Escape");
   await expectShow(page, "garage", "after Escape");
-  expect(readdirSync(folder).sort()).toEqual(files);
+  expect(names()).toEqual(files);
   expect(contents(friday)).toBe("another file");
 
   // 2. A new name, and Violet plays on.
