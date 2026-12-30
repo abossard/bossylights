@@ -3,7 +3,7 @@ import { holdLetters } from "../fabric/ahead";
 import type { ActionRow } from "../fabric/tables";
 import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
-import { createShow, type Show, type Stack } from "../fabric/today-show";
+import { createShow, type Show } from "../fabric/today-show";
 import { nameOfCues, ORDER_ACTIONS, PLAY_ACTIONS } from "./cues-actions";
 import { nameOfCue } from "./CueStack";
 
@@ -12,18 +12,13 @@ const of = (desk: Fabric) => desk.part(createShow);
 const cuesOf = (desk: Fabric) => desk.part(createCues);
 const played = (show: Show) => { const now = show.chosen(); return now !== undefined && "cell" in now && now.played === true; };
 
-/** The cue stack that Remove takes out of the show after 1 more press. */
-let asked: number | undefined;
-/** Removes a cue stack of the Library from the show. It asks 1 time when the cue stack is on a page. */
-function removeStack(desk: Fabric, { id, name }: Stack) {
-  const { placesOf, removeStack: remove } = of(desk);
-  const count = placesOf(id).length;
-  if (count > 0 && asked !== id) {
-    asked = id;
-    return desk.say(`${name} is on ${count} ${count === 1 ? "button" : "buttons"} of the pages. Click Remove again`);
-  }
-  asked = undefined;
-  void remove(id);
+/** Remove takes the cue stack of the Library out of the show when neither cues nor a button are selected. */
+const stackToRemove = (desk: Fabric) => (cuesOf(desk).picked().length === 0 && !of(desk).cell() ? of(desk).stack() : undefined);
+/** It asks 1 time when the cue stack is on a page. */
+function askStack(desk: Fabric) {
+  const from = stackToRemove(desk);
+  const count = from ? of(desk).placesOf(from.id).length : 0;
+  return from && count > 0 ? `${from.name} is on ${count} ${count === 1 ? "button" : "buttons"} of the pages. Click Remove again` : undefined;
 }
 
 export const fillPage = (desk: Fabric) => { void of(desk).fill(); };
@@ -59,11 +54,11 @@ function rename(desk: Fabric) {
   cues.setNaming(cue?.id ?? "stack");
 }
 function removeChosen(desk: Fabric) {
-  const [{ cell, remove, stack }, { picked, remove: removeCues }] = [of(desk), cuesOf(desk)];
-  const [button, from, cues] = [cell(), stack(), picked()];
+  const [{ cell, remove, removeStack }, { picked, remove: removeCues }, from] = [of(desk), cuesOf(desk), stackToRemove(desk)];
+  const [button, cues] = [cell(), picked()];
   if (cues.length > 0) void removeCues(cues);
   else if (button) void remove(button);
-  else if (from) removeStack(desk, from);
+  else if (from) void removeStack(from.id);
 }
 
 export const SHOW_ACTIONS: readonly ActionRow[] = [
@@ -83,6 +78,6 @@ export const SHOW_ACTIONS: readonly ActionRow[] = [
     line: "show", name: "Remove", key: "⌫", wide: 1.1, last: true, on: "own",
     called: (desk) => (cuesOf(desk).picked().length > 0 ? "Remove cue" : "Remove"),
     off: (desk) => { const show = of(desk); return cuesOf(desk).picked().length > 0 ? undefined : !show.chosen() || show.free() ? NONE : played(show) ? "Right-click the button to select it. Then click Remove." : undefined; },
-    does: removeChosen,
+    asks: askStack, does: removeChosen,
   },
 ];
