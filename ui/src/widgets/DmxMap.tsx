@@ -81,6 +81,9 @@ const VIEWS = ["Map", "List"] as const;
 export function DmxMap() {
   const { all, get, part, selected, target } = useFabric();
   const { of: waiting } = part(createWaiting);
+  /** The word of the filter for the fixtures that need new settings on the rig. */
+  const NEW = "new";
+  const waitingCount = createMemo(() => all("Fixture").filter(({ id }) => waiting(id)).length);
   let body: HTMLDivElement | undefined;
   const [view, setView] = createSignal<(typeof VIEWS)[number]>("Map");
   const [size, setSize] = createSignal<Size>("M");
@@ -90,7 +93,7 @@ export function DmxMap() {
   const groupsOf = (id: number) => all("Group").filter(({ fixtures }) => fixtures.includes(id)).map(({ name }) => name).join(", ");
   const found = createMemo(() => {
     const part = text().trim().toLowerCase();
-    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture)), waiting(fixture.id) ? "new" : ""].some((word) => word.toLowerCase().includes(part)));
+    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture)), waiting(fixture.id) ? NEW : ""].some((word) => word.toLowerCase().includes(part)));
   });
   const ghost = target<number>({
     place: ADDRESS,
@@ -117,6 +120,7 @@ export function DmxMap() {
   return (
     <View name="DMX map" reading={reading()} tools={
       <>
+        <Show when={waitingCount() > 0}><Button kind="toggle" label={`${waitingCount()} ${waitingCount() === 1 ? "needs" : "need"} new settings`} state={text() === NEW ? "on" : "off"} onPress={() => setText(text() === NEW ? "" : NEW)} /></Show>
         <Field kind="search" label="Filter the rig" placeholder="Filter" value={text()} onText={setText} />
         <Show when={view() === "Map"}><Picker kind="segments" label="Size" options={named(Object.keys(SIZES))} picked={size()} onPick={(name) => setSize(name as Size)} /></Show>
         <Picker kind="segments" label="View" options={named(VIEWS)} picked={view()} onPick={(name) => { setHovered(undefined); setView(name as (typeof VIEWS)[number]); }} />
@@ -209,8 +213,8 @@ function Universes(props: { ghost: Accessor<Ghost<number> | undefined>; found: r
   });
   /** By their addresses. */
   const row = () => [...all("Fixture")].sort((a, b) => startOf(a) - startOf(b)).map(({ id }) => ({ kind: "Fixture" as const, id }));
-  offer({ kind: "Fixture", element: () => list, row });
   const isFound = createMemo(() => new Set(props.found.map(({ id }) => id)));
+  offer({ kind: "Fixture", element: () => list, row: () => row().filter(({ id }) => isFound().has(id)) });
 
   const down = (event: PointerEvent) => {
     const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]")?.dataset.fixture;
