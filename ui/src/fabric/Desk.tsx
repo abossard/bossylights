@@ -1,4 +1,4 @@
-import { createEffect, createMemo, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, on, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Engine } from "../engine";
 import { Button, DeskContext, type Desk as Asked } from "../kit/index";
@@ -6,6 +6,7 @@ import { engineGone, ENGINE_GONE } from "../kit/situations";
 import { AddWidget, Caught, EditBar } from "./EditLayout";
 import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
+import { createLit } from "./lit";
 import { Said } from "./Said";
 import { SliderNumber } from "./SliderNumber";
 import { ToAccept } from "./ToAccept";
@@ -25,6 +26,8 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
   const fabric = createFabric(engine, props.tables, props.first);
   const isDrawn = createMemo(() => engine.picture() !== undefined);
   createEffect(() => isDrawn() && props.onLayout(String(fabric.layouts.now().key)));
+  // Highlight ends with the layout.
+  createEffect(on(() => fabric.layouts.now().key, () => fabric.part(createLit).endHighlight(), { defer: true }));
   const live = fabric.live();
   const { edit } = fabric;
   const isMenu = () => { const mode = edit.mode(); return mode.is === "menu" && mode.widget === undefined; };

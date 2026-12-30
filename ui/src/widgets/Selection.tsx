@@ -3,6 +3,7 @@ import { Entry } from "../fabric/Entry";
 import { Press } from "../fabric/Press";
 import { useFabric } from "../fabric/store";
 import { ALL, type Ref } from "../fabric/things";
+import { createLit } from "../fabric/lit";
 import { beside, idsIn } from "../fabric/selection";
 import { View } from "../fabric/View";
 import { Button, InPlace } from "../kit/index";
@@ -13,7 +14,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 
 /** The groups and the fixtures as cards with the light that they give. A press selects one, Shift and Command select more. */
 export function Selection() {
-  const { all, change, fixturesOf, get, groups, hold, isHeld, light, naming, offer, reach, say, select, selected, setNaming, target } = useFabric();
+  const { all, change, fixturesOf, get, groups, hold, isHeld, light, naming, offer, part, reach, say, select, selected, setNaming, target } = useFabric();
   const { lights } = light();
   let groupList: HTMLDivElement | undefined;
   let fixtureList: HTMLDivElement | undefined;
@@ -29,7 +30,7 @@ export function Selection() {
   const ids = () => selected("Fixture").map(({ id }) => id);
   const everyId = () => all("Fixture").map(({ id }) => id);
   const pick = (list: readonly number[]) => select("Fixture", list);
-  const step = (by: 1 | -1) => { const id = beside(ids(), everyId(), by); if (id !== undefined) pick([id]); };
+  const step = (by: 1 | -1) => { const id = beside(ids(), everyId(), by); if (id !== undefined) { part(createLit).moveHighlight(id); pick([id]); } };
   const pickNumbers = (text: string) => {
     const found = idsIn(text, all("Fixture"));
     pick(found);
