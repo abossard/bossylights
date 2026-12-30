@@ -226,7 +226,7 @@ impl Show {
 
     /// The settings of the cue stack `stack`: those of a new one when it is not in the show.
     pub fn stack(&self, stack: u16) -> Stack {
-        (self.things.stack(stack).copied()).unwrap_or_default()
+        (self.things.stack(stack).cloned()).unwrap_or_default()
     }
 
     pub const fn things(&self) -> &Arc<show::Show> {

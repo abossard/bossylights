@@ -176,7 +176,7 @@ impl Show {
             (Part::CueStack, Record::Stack(stack)) => {
                 let is = crate::Stack {
                     name: none,
-                    ..*stack
+                    ..stack.clone()
                 };
                 Some((Record::Stack(is), text(stack.name)))
             }

@@ -1,8 +1,9 @@
+use alloc::string::String;
 use engine_core::{ChaseOrder, PriorityLevel, Real, Rgb, Speed, Text, TimeUnit};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The name and the settings of a cue stack.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Stack {
@@ -21,6 +22,8 @@ pub struct Stack {
     pub unit: TimeUnit,
     /// `None` for the first colour of its light.
     pub colour: Option<Rgb>,
+    /// What the operator wrote about it.
+    pub note: String,
 }
 
 fn solo_group<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Text>, D::Error> {
