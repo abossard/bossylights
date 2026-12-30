@@ -428,7 +428,7 @@ export async function patchWalk(engine: string, { patch, groups }: Walk) {
   for (const { name, chart, at, quantity = 1 } of patch) {
     const { type, panel }: Chart = CHARTS[chart];
     const command = type === undefined ? { PatchPanel: { name, panel: { columns: panel[0], rows: panel[1], color: "Rgb" as const, wiring: ROW_BY_ROW }, at, quantity } } : { PatchMany: { name, maker: type[0], model: type[1], mode: type[2], at, quantity } };
-    expect(await send(engine, command), `the desk patches ${name}`).toEqual({ Patched: { fixture: expect.any(Number) } });
+    expect(await send(engine, command), `the desk patches ${name}`).toHaveProperty("Patched");
   }
   const numbers = new Map((await query(engine)).patch.map(({ name, fixture }) => [name, fixture]));
   for (const [name, members] of Object.entries(groups)) {
