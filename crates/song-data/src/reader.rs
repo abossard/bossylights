@@ -43,9 +43,10 @@ pub enum Found {
 impl Songs {
     /// What the error of the reading of a folder says about it.
     fn of(error: std::io::Error) -> Self {
-        match error.kind() {
-            ErrorKind::NotFound | ErrorKind::NotADirectory => Self::NotFound,
-            _ => Self::Unread,
+        if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+            Self::NotFound
+        } else {
+            Self::Unread
         }
     }
 }
