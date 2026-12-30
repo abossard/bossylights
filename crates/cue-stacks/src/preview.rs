@@ -1,13 +1,14 @@
 //! What a client watches, and the light that it gets before the press. Only data, and the plan that
 //! shows a cue alone: [`crate::light::light`] calculates the light.
 
-use crate::{PLAN_BYTES, Plan, Show};
+use crate::{Plan, Show};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{FxFault, LEVELS, Refusal, StackTiming};
+use engine_core::{FxFault, LEVELS, Refusal};
 use rig::Patch;
 use rig::stage::Light;
 use serde::{Deserialize, Serialize};
+use show::Next;
 
 /// A light that a client watches. The client selects `id`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -116,7 +117,7 @@ impl Show {
     }
 
     /// The plan that shows `of` and nothing else, and the cue of each row of Go and Back, counted
-    /// from 0. In a chase the time selects the cue, so a cue of a chase gets a plan of its own.
+    /// from 0. A cue that goes on after its Hold gets a plan of its own, in which it stays.
     pub fn plan_alone(&self, of: Of, patch: &Patch) -> Result<(Arc<Plan>, [u16; LEVELS]), Refusal> {
         self.has(of)?;
         let (stack, cue) = of.first();
@@ -124,12 +125,12 @@ impl Show {
         let [first, ..] = &mut cues;
         *first = cue - 1;
         let is_whole = matches!(of, Of::Stack { .. });
-        let plan = if is_whole || self.stack(stack).timing == StackTiming::Cue {
+        let waits = || self.things.cues(stack).all(|(_, cue)| cue.next == Next::Go);
+        let plan = if is_whole || waits() {
             self.plan(stack)?
         } else {
             let fade_out = self.stack(stack).fade_out.duration();
-            let room = Plan::content_room(PLAN_BYTES)?;
-            let plan = Plan::cues(stack, fade_out, &|each| self.cues_of(each), patch, room)?;
+            let plan = Plan::cues(stack, fade_out, &|each| self.cues_of(each), patch)?;
             Arc::new(plan.with_cue_timing())
         };
         Ok((plan, cues))

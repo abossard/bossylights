@@ -2,7 +2,7 @@
 //! makes them.
 
 use cue_stacks::Show;
-use engine_core::{Cue, Real, Refusal, SavedCue, Text};
+use engine_core::{Cue, Real, Refusal, SavedCue, StackTiming, Text};
 use rig::Patch;
 use serde_json::{Value, json};
 use show::{Edit, New, Record, Ref, Stack};
@@ -15,12 +15,33 @@ pub fn set(saved: &Show, stack: u16, to: Value, patch: &Patch) -> Result<Show, R
     saved.edited(Edit::Set { of, to }, patch)
 }
 
+/// `saved` with each cue of the cue stack `stack` as the command `SetTiming` sets it: with the timing Cue it
+/// waits for Go, and with Chase it goes on after its Hold.
+pub fn set_timing(
+    saved: &Show,
+    stack: u16,
+    timing: StackTiming,
+    patch: &Patch,
+) -> Result<Show, Refusal> {
+    let next = match timing {
+        StackTiming::Chase => "Hold",
+        StackTiming::Cue => "Go",
+    };
+    let edits: Vec<_> = (saved.things().cues(stack))
+        .map(|(id, _)| Edit::Set {
+            of: Ref::cue(id).into(),
+            to: serde_json::from_value(json!({"next": next})).unwrap(),
+        })
+        .collect();
+    Ok(saved.changed(&edits, patch)?.0)
+}
+
 #[allow(dead_code, reason = "each file of tests uses a part of them")]
 pub trait Edits: Sized {
     fn edited(&self, edit: Edit, patch: &Patch) -> Result<Self, Refusal>;
     /// With the new cue stack `saved.stack`, which has the cue `saved.cue`.
     fn put(&self, saved: SavedCue, patch: &Patch) -> Result<Self, Refusal>;
-    /// With `cue` after the last cue of the cue stack `stack`.
+    /// With `cue` after the last cue of the cue stack `stack`. It takes the `next` of this last cue.
     fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal>;
     /// With the field `name` of the cue `cue` of the cue stack `stack`: Cue 1 is 1.
     fn set_cue(
@@ -66,7 +87,8 @@ impl Edits for Show {
     }
 
     fn record_cue(&self, stack: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
-        let fields = serde_json::to_value(show::Cue::of(stack, &cue)).unwrap();
+        let mut fields = serde_json::to_value(show::Cue::of(stack, &cue)).unwrap();
+        fields.as_object_mut().unwrap().remove("next");
         let is = New::Cue(serde_json::from_value(fields).unwrap());
         self.edited(Edit::Put { new: 1, is }, patch)
     }

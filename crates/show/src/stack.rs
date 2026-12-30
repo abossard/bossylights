@@ -1,4 +1,4 @@
-use engine_core::{ChaseOrder, PriorityLevel, Real, Rgb, Speed, StackTiming, Text, TimeUnit};
+use engine_core::{ChaseOrder, PriorityLevel, Real, Rgb, Speed, Text, TimeUnit};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The name and the settings of a cue stack.
@@ -16,7 +16,6 @@ pub struct Stack {
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub solo_group: Option<Text>,
     pub order: ChaseOrder,
-    pub timing: StackTiming,
     pub speed: Speed,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub unit: TimeUnit,

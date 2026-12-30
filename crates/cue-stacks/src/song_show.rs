@@ -877,7 +877,7 @@ impl Taken {
         let rows = self.rows();
         Own {
             level: level(place),
-            active: (rows.last()).map_or_else(ActiveCues::default, |row| (*row).into()),
+            active: (rows.last()).map_or_else(ActiveCues::default, |row| row.active),
             before: Passed::new(rows, level),
         }
     }
@@ -1053,12 +1053,13 @@ impl Part {
         } else {
             end.saturating_sub(ROUNDING)
         };
+        let since = Since::at_tempo(self.age_at(last), beat);
         Some(Sounding {
             part: Some(self.at),
             rank: self.rank,
             fx_of: Some(self.fx_of),
             plan: self.alone().filter(|_| alone).unwrap_or(&self.plan),
-            since: Since::at_tempo(self.age_at(last), beat),
+            since,
             moving: Since::at_tempo(self.age_at(at), beat),
             beat: Some(
                 Since::at_tempo(self.age_at(at).saturating_add(self.since_bar), beat)
@@ -1071,7 +1072,12 @@ impl Part {
             }),
             at_once: self.full <= at,
             fade_in: self.fade_in,
-            own: (taken.map(|(take, stack)| take.at(last, (stack, hands)))).or_else(|| {
+            own: (taken.map(|(take, stack)| {
+                let own = take.at(last, (stack, hands));
+                let active = self.plan.walked(&own.active, since);
+                Own { active, ..own }
+            }))
+            .or_else(|| {
                 let active = ActiveCues {
                     at: Some(Since::at_tempo(let_go?, beat)),
                     ..ActiveCues::default()
@@ -1869,23 +1875,25 @@ impl Show {
         };
         let mut starts = Vec::from([(whole.start, whole.start)]);
         let mut rows = Vec::from([Rows {
-            cues: of.cues,
-            row: 0,
-            at: None,
+            active: ActiveCues {
+                cues: of.cues,
+                ..ActiveCues::default()
+            },
             place: whole.start,
         }]);
         for press in of.presses {
             let (Some(last), Some((_, order))) = (rows.last(), starts.last()) else {
                 break;
             };
-            if let Some(cues) = whole.plan.stepped(last.cues, (press.row, press.back))
+            let at = Since::at_tempo(whole.age_at(press.at), beat_of(data));
+            if let Some(active) = whole
+                .plan
+                .stepped(&last.active, (press.row, press.back), at)
                 && press.at < whole.end
             {
                 starts.push((press.at, if press.back { *order } else { press.at }));
                 rows.push(Rows {
-                    cues,
-                    row: press.row,
-                    at: Some(Since::at_tempo(whole.age_at(press.at), beat_of(data))),
+                    active,
                     place: press.at,
                 });
             }

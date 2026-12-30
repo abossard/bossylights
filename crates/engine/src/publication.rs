@@ -7,6 +7,10 @@ use std::time::Duration;
 
 const BOXES: usize = 2;
 
+/// The FX for which a picture has room before the first one runs. With more, the reader makes room for
+/// twice as many as it saw, so the picture after it has them all.
+const FX_ROOM: usize = 64;
+
 /// The tick thread's end of the hand-over.
 pub(crate) struct Hand {
     asks: rtrb::Consumer<Box<Snapshot>>,
@@ -98,7 +102,7 @@ impl Reader {
     }
 
     fn ask(&mut self) {
-        let room = 2 * self.latest.fx_count();
+        let room = FX_ROOM.max(2 * self.latest.fx_count());
         if let Some(spare) = &mut self.spare {
             spare.reserve_fx(room);
         }

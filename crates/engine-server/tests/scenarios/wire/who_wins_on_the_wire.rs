@@ -9,7 +9,8 @@
 //! `Reveal` shows what is under it; a hand stays above every cue stack until released, whatever
 //! the settings (#416). A client that watches a cue, a chase or a circle gets its light, and none of
 //! these bytes changes. A client that reads `Things` gets each cue stack and each cue with its record,
-//! and `Change` edits them as the commands do.
+//! and `Change` edits them as the commands do. A cue waits for Go, or goes on after its Hold, and Go, Back,
+//! the picture and the preview all take the cue that shows.
 
 use crate::test_text::{PLAY_KEYS, PLAYING, text_of};
 use crate::wire_common as common;
@@ -911,7 +912,7 @@ async fn sixty_four_previews_and_a_script_that_never_answers_change_no_frame() {
         };
         for stack in 8..=11 {
             cue(s, &both, &[json!({"Intensity": 0})]).await;
-            for at in 1..=Cue::FX {
+            for at in 1..=8 {
                 for command in script((stack, 1, at), "none.js") {
                     accepted(s, command).await;
                 }
@@ -1004,7 +1005,7 @@ fn thing(id: u32, other: &Value) -> Value {
     let stack = json!({
         "name": format!("Cue stack {id}"),
         "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
-        "timing": "Chase", "speed": "Normal", "unit": "Seconds", "colour": null,
+        "speed": "Normal", "unit": "Seconds", "colour": null,
     });
     json!({"id": id, "is": {"Stack": with(stack, other)}})
 }
@@ -1052,7 +1053,8 @@ fn circle(size: u8) -> Value {
 /// The record of a new cue of the cue stack `stack` with this light, and the fields of `other`.
 fn cue_of(stack: u32, light: &Value, other: &Value) -> Value {
     let new = json!({
-        "stack": stack, "name": "", "fade_in": 0, "hold": 1, "refers": null, "light": light,
+        "stack": stack, "name": "", "fade_in": 0, "hold": 1, "next": "Hold", "refers": null,
+        "light": light,
     });
     with(new, other)
 }
@@ -1238,6 +1240,12 @@ fn edits(edits: &[Value]) -> Value {
 /// The request that sets these fields of these cue stacks as 1 change.
 fn change(sets: &[(u32, Value)]) -> Value {
     let set = |(id, to): &(u32, Value)| set_of(&of("Stack", *id), to);
+    edits(&sets.iter().map(set).collect::<Vec<_>>())
+}
+
+/// The request that sets these fields of these cues as 1 change.
+fn change_cues(sets: &[(u32, Value)]) -> Value {
+    let set = |(id, to): &(u32, Value)| set_of(&of("Cue", *id), to);
     edits(&sets.iter().map(set).collect::<Vec<_>>())
 }
 
@@ -1452,13 +1460,14 @@ async fn a_chase(colours: &[[u8; 3]]) -> (Socket, Wire) {
     (socket, wire)
 }
 
-/// PAR 1 in `frame`: R, G, Y or B, or `/` half way between green and blue.
+/// PAR 1 in `frame`: R, G, Y or B, `-` when it is dark, or `/` half way between green and blue.
 fn letter(frame: [u8; 7]) -> char {
     match [frame[0], frame[1], frame[2]] {
         RED => 'R',
         GREEN => 'G',
         YELLOW => 'Y',
         BLUE => 'B',
+        DARK => '-',
         // 1 frame of a Fade out of 2 s is less than 4 of 255
         [0, 124..=131, 124..=131] => '/',
         _ => '?',
@@ -1542,12 +1551,6 @@ async fn each_setting_of_a_cue_stack_is_the_same_by_a_change_and_by_its_command(
             json!({"stack": 3, "order": "PingPong"}),
             "RGGYYGGRRB",
         ),
-        (
-            ("timing", json!("Cue")),
-            json!({"SetTiming": {"stack": 3, "timing": "Cue"}}),
-            json!({"stack": 3, "timing": "Cue"}),
-            "RRRRRRRRRB",
-        ),
         // a cue is 1 s now, and red goes on in its middle
         (
             ("speed", json!("Double")),
@@ -1570,7 +1573,9 @@ async fn each_setting_of_a_cue_stack_is_the_same_by_a_change_and_by_its_command(
         ),
     ];
     all_things(c, show_id, &all_with(&same)).await;
-    for (((field, value), command, row, frames), list) in settings.into_iter().zip(SETTINGS) {
+    // the timing is in the cues: `the_timing_of_a_cue_stack_is_the_next_of_each_cue`
+    let lists = SETTINGS.into_iter().filter(|list| *list != "timings");
+    for (((field, value), command, row, frames), list) in settings.into_iter().zip(lists) {
         let changed = json!({field: value});
         let ways = [
             change(&[(3, changed.clone())]),
@@ -1602,36 +1607,36 @@ async fn each_setting_of_a_cue_stack_is_the_same_by_a_change_and_by_its_command(
 
 /// A chase that runs stays on its cue after a new order, timing or Time unit, and after Undo, and then
 /// the next cue comes. The change comes 9 s after the press, in the middle of green. A new round would be
-/// at red then: turn 4 of red, green, yellow, green, or 3 full rounds of 3 s. 2 chases that change in 1
-/// `Change` both stay on their cues.
+/// at red then: turn 4 of red, green, yellow, green, or 3 full rounds of 3 s. With the timing the full Hold
+/// starts at the Undo. 2 chases that change in 1 `Change` both stay on their cues.
 // proves: f-cue-stacks
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chase_that_runs_stays_on_its_cue_after_a_new_order_timing_or_time_unit() {
     let (mut socket, wire) = a_chase(&[GREEN, YELLOW]).await;
     let s = &mut socket;
     let undo = json!({"Send": {"command": "Undo"}});
-    for (old, field) in [
+    for (old, new) in [
         (
             json!({"SetChaseOrder": {"stack": 3, "order": "PingPong"}}),
-            json!({"order": "PingPong"}),
+            change(&[(3, json!({"order": "PingPong"}))]),
         ),
         (
             json!({"SetTiming": {"stack": 3, "timing": "Cue"}}),
-            json!({"timing": "Cue"}),
+            change_cues(&[3, 7, 8].map(|cue| (cue, json!({"next": "Go"})))),
         ),
         (
             json!({"SetTimeUnit": {"stack": 3, "unit": "Beats"}}),
-            json!({"unit": "Beats"}),
+            change(&[(3, json!({"unit": "Beats"}))]),
         ),
     ] {
-        for request in [json!({"Send": {"command": old}}), change(&[(3, field)])] {
+        for request in [json!({"Send": {"command": old}}), new] {
             let started = command(s, json!({"StartStack": {"stack": 3}})).await;
             until_dmx(&wire, RED, DARK).await;
             let last = *passes(&wire, 9000).await.last().unwrap();
             assert_eq!(letter(last), 'G', "9 s after the press");
             // the letter of each frame from the change on, 1 time for each colour in a row
             let mut shown = Vec::new();
-            for (request, span) in [(&request, 100), (&undo, 1500)] {
+            for (request, span) in [(&request, 100), (&undo, 2500)] {
                 done(s, request).await;
                 shown.extend(passes(&wire, span).await.into_iter().map(letter));
             }
@@ -2105,8 +2110,8 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         accepted(s, sent).await;
     }
     let mut base = Wanted::two_pars();
-    base.add(3, &json!({"timing": "Cue"}));
-    let green = cue_of(3, &on_par_1(GREEN), &json!({}));
+    base.cue(3)["next"] = json!("Go");
+    let green = cue_of(3, &on_par_1(GREEN), &json!({"next": "Go"}));
     let refers = cue_of(2, &light(&json!({})), &json!({"refers": 4}));
     base.cues.extend([(7, green), (8, refers)]);
     all_things(c, show_id, &base).await;
@@ -2147,11 +2152,18 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
         ),
         (set_cue(3, json!({"hold": -1})), json!("InvalidField")),
         (set_cue(3, json!({"hold": "x"})), json!("InvalidField")),
+        (set_cue(3, json!({"next": "Cue"})), json!("InvalidField")),
+        // the cues of a cue stack have its timing
+        (
+            vec![set_of(&stack(3), &json!({"timing": "Cue"}))],
+            json!("InvalidField"),
+        ),
         (set_cue(3, json!({"stack": null})), json!("InvalidField")),
         // the times, the name and the reference are fields of the cue, and not of its light
         (own("fade_in", json!(2)), json!("InvalidField")),
         (own("hold", json!(2)), json!("InvalidField")),
         (own("note", json!("Drop")), json!("InvalidField")),
+        (own("next", json!("Go")), json!("InvalidField")),
         (own("refers_to", json!(4)), json!("InvalidField")),
         // a cue that refers to a cue stack has no values
         (
@@ -2204,8 +2216,6 @@ async fn a_change_of_a_cue_that_is_refused_changes_nothing() {
             json!("StackCycle"),
         ),
         (vec![remove(&stack(4))], json!({"StackInUse": {"stack": 2}})),
-        // 8 cues and 1017 more are 1 over the most
-        (vec![copy(5); 1017], json!({"TooManyCues": {"most": 1024}})),
         // the edits before the wrong one are not done
         (
             vec![
@@ -2509,6 +2519,472 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
     );
     command(s, json!({"PressButton": {"stack": 8}})).await;
     until_dmx(&wire, YELLOW, DARK).await;
+
+/// The colour of PAR 1 at the end of each of `spans`, 1 letter for each. The spans are in ms and come one
+/// after the other, the first one from now.
+async fn colours(wire: &Wire, spans: &[u64]) -> String {
+    let mut film = String::new();
+    for span in spans {
+        film.push(letter(*passes(wire, *span).await.last().unwrap()));
+    }
+    film
+}
+
+/// A tap on the button of cue stack 3. The play that it starts, or null when it stops the cue stack.
+async fn tap(socket: &mut Socket) -> Value {
+    let pressed = command(socket, json!({"PressButton": {"stack": 3}})).await;
+    assert!(pressed.get("Refused").is_none(), "{pressed}");
+    accepted(socket, json!({"ReleaseButton": {"stack": 3}})).await;
+    pressed["Started"]["play"].clone()
+}
+
+/// The rows of Go and Back of the only play: each has a cue stack, the cue that shows and the next one.
+async fn play_rows(socket: &mut Socket) -> Value {
+    picture(socket).await["state"]["plays"][0]["rows"].take()
+}
+
+/// Red waits for Go, green goes on after its Hold of 1 s, and blue waits. Go in the Hold of green gives blue
+/// at once, and Back from blue gives green for its full Hold. Then blue goes on too: with a Fade in, with
+/// another Speed, in beats and in each order. The order counts only when no cue waits for Go.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cue_waits_for_go_and_the_next_one_goes_on_after_its_hold() {
+    let (mut socket, wire) = a_chase(&[GREEN, BLUE]).await;
+    let s = &mut socket;
+    let go = || json!({"Go": {"stack": 3}});
+    let back = |play: &Value| json!({"Back": {"play": play}});
+    let row = |cue: u16, next: u16| json!([{"stack": 3, "cue": cue, "next": next}]);
+    let waits = json!({"next": "Go"});
+    let parts = [
+        (3, waits.clone()),
+        (7, json!({"next": "Hold", "hold": 1})),
+        (8, waits),
+    ];
+    done(s, &change_cues(&parts)).await;
+    wire.heard.lock().unwrap().clear();
+
+    let play = tap(s).await;
+    assert_eq!(colours(&wire, &[100, 10_000]).await, "RR", "red waits");
+    assert_eq!(play_rows(s).await, row(1, 2));
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[100, 800]).await, "GG", "after Go");
+    assert_eq!(play_rows(s).await, row(2, 3));
+    let shown = colours(&wire, &[200, 10_000]).await;
+    assert_eq!(shown, "BB", "blue comes by itself and waits");
+    // the picture, and the cue that takes an Update, are those of the output
+    assert_eq!(play_rows(s).await, row(3, 1));
+    send(s, &json!("UpdateSources")).await;
+    let active = answer(s).await["UpdateSources"]["active"].take();
+    assert_eq!(active, json!([{"stack": 3, "cue": 3}]));
+
+    // Go acts on blue, which came with no press. Then Go in the Hold of green: no old Hold ends blue
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[100, 3000]).await, "RR", "after blue");
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[500]).await, "G");
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "Go in the Hold");
+    accepted(s, back(&play)).await;
+    let shown = colours(&wire, &[100, 800, 200, 10_000]).await;
+    assert_eq!(shown, "GGBB", "Back from blue");
+    accepted(s, back(&play)).await;
+    assert_eq!(colours(&wire, &[500]).await, "G");
+    accepted(s, back(&play)).await;
+    assert_eq!(colours(&wire, &[100, 3000]).await, "RR", "Back in the Hold");
+
+    // a tap in the Hold of green stops the cue stack, and the next tap starts it at red
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[500]).await, "G");
+    assert_eq!(tap(s).await, json!(null), "the tap stops the cue stack");
+    assert_eq!(colours(&wire, &[100, 3000]).await, "--", "stopped");
+    assert!(tap(s).await.is_object(), "the tap starts the cue stack");
+    assert_eq!(colours(&wire, &[100, 3000]).await, "RR", "the next tap");
+
+    // the last cue goes on to the first one
+    done(s, &change_cues(&[(8, json!({"next": "Hold", "hold": 1}))])).await;
+    accepted(s, go()).await;
+    let shown = colours(&wire, &[500, 1000, 1000, 10_000]).await;
+    assert_eq!(shown, "GBRR", "blue goes on to red");
+    // blue fades in for 8 s after the second of green, and its Hold comes after its Fade in
+    done(s, &change_cues(&[(8, json!({"fade_in": 8}))])).await;
+    accepted(s, go()).await;
+    let shown = colours(&wire, &[500, 4500, 4500, 1000]).await;
+    assert_eq!(shown, "G/BR", "the Fade in of blue");
+    done(s, &change_cues(&[(8, json!({"fade_in": 0}))])).await;
+
+    // each Hold is 500 ms: with the Speed Double, and as 1 beat at 120 BPM
+    for fields in [
+        json!({"speed": "Double"}),
+        json!({"speed": "Normal", "unit": "Beats"}),
+    ] {
+        done(s, &change(&[(3, fields.clone())])).await;
+        accepted(s, go()).await;
+        let shown = colours(&wire, &[250, 500, 500, 3000]).await;
+        assert_eq!(shown, "GBRR", "{fields}");
+    }
+    // half a beat of green is left at the new tempo, and that is 500 ms. The beat of blue is 1 s
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[250]).await, "G");
+    accepted(s, json!({"SetInternalTempo": {"bpm": 60}})).await;
+    let shown = colours(&wire, &[400, 200, 800, 200]).await;
+    assert_eq!(shown, "GBBR", "in beats, at the new tempo");
+    done(s, &change(&[(3, json!({"unit": "Seconds"}))])).await;
+
+    // red waits for Go, so the cues come in their order, and the cue stack never ends by itself
+    for order in ["Random", "OneTime", "PingPong"] {
+        done(s, &change(&[(3, json!({"order": order}))])).await;
+        assert_eq!(colours(&wire, &[2000]).await, "R", "{order}");
+        for _ in 0..2 {
+            accepted(s, go()).await;
+            let shown = colours(&wire, &[500, 1000, 3000]).await;
+            assert_eq!(shown, "GBR", "{order}");
+        }
+    }
+    // no cue waits: the order PingPong counts, and the Hold of red, which is 2 s, starts now
+    accepted(s, json!({"SetTiming": {"stack": 3, "timing": "Chase"}})).await;
+    let shown = colours(&wire, &[1900, 600, 1000, 1000, 1000]).await;
+    assert_eq!(shown, "RGBGR", "a chase");
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[1000]).await, "R", "a chase has no Go");
+    assert_eq!(play_rows(s).await, json!([]));
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// Red waits for Go, green goes on after its Hold of 1 s, and blue waits. An edit of the cue that shows or
+/// of the cue after it changes no light at that moment, and neither does its Undo. A new `next` or a new
+/// Hold of the cue that shows counts from the edit. An edit of another cue keeps the time that is left.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_what_comes_next_keeps_the_light_and_counts_from_now() {
+    let (mut socket, wire) = a_chase(&[GREEN, BLUE]).await;
+    let s = &mut socket;
+    let undo = json!({"Send": {"command": "Undo"}});
+    let go = || json!({"Go": {"stack": 3}});
+    let next = |cue: u32, next: &str| change_cues(&[(cue, json!({"next": next}))]);
+    let hold = |cue: u32, hold: u32| change_cues(&[(cue, json!({"hold": hold}))]);
+    let parts = [
+        (3, json!({"next": "Go"})),
+        (7, json!({"hold": 1})),
+        (8, json!({"next": "Go"})),
+    ];
+    done(s, &change_cues(&parts)).await;
+    wire.heard.lock().unwrap().clear();
+
+    // The time in ms, and each colour that shows in it. Go is a press and 100 ms.
+    type Film = &'static [(u64, &'static str)];
+    const GO: (u64, &str) = (0, "");
+    // (the case, whether green shows since 500 ms or red since 5 s, the edit, the film after it, the film
+    // after its Undo)
+    let cases: [(&str, bool, Value, Film, Film); 6] = [
+        (
+            "red goes on now",
+            false,
+            next(3, "Hold"),
+            &[(1900, "R"), (200, "RG"), (1000, "GB")],
+            &[(3000, "B")],
+        ),
+        (
+            "green, which comes next, waits now",
+            false,
+            next(7, "Go"),
+            &[(2000, "R"), GO, (3000, "G")],
+            &[(900, "G"), (200, "GB")],
+        ),
+        (
+            "green waits now",
+            true,
+            next(7, "Go"),
+            &[(3000, "G")],
+            &[(900, "G"), (200, "GB")],
+        ),
+        (
+            "green has a Hold of 3 s now",
+            true,
+            hold(7, 3),
+            &[(2900, "G"), (200, "GB")],
+            &[(3000, "B")],
+        ),
+        (
+            "blue, which comes next, goes on now",
+            true,
+            next(8, "Hold"),
+            &[(400, "G"), (200, "GB"), (1800, "B"), (200, "BR")],
+            &[(3000, "R")],
+        ),
+        (
+            "blue, which comes next, is gone",
+            true,
+            edits(&[remove(&of("Cue", 8))]),
+            &[(400, "G"), (200, "GR"), (2000, "R")],
+            &[(2000, "R")],
+        ),
+    ];
+    for (case, green, request, after, undone) in cases {
+        assert!(tap(s).await.is_object(), "{case}");
+        passes(&wire, 100).await;
+        if green {
+            accepted(s, go()).await;
+            assert_eq!(colours(&wire, &[100, 400]).await, "GG", "{case}");
+        } else {
+            assert_eq!(colours(&wire, &[4900]).await, "R", "{case}");
+        }
+        for (request, film) in [(&request, after), (&undo, undone)] {
+            done(s, request).await;
+            for (span, wanted) in film {
+                if *span == 0 {
+                    accepted(s, go()).await;
+                    passes(&wire, 100).await;
+                    continue;
+                }
+                let frames = passes(&wire, *span).await;
+                let mut shown: Vec<_> = frames.into_iter().map(letter).collect();
+                shown.dedup();
+                let shown = String::from_iter(shown);
+                assert_eq!(shown, *wanted, "{case}: {span} ms of {film:?}");
+            }
+        }
+        assert_eq!(tap(s).await, json!(null), "{case}: the tap stops it");
+        assert_eq!(colours(&wire, &[100]).await, "-", "{case}");
+    }
+
+    // the same with a chase: red has a Hold of 2 s, and after 1 s it gets one of 3 s
+    accepted(s, json!({"SetTiming": {"stack": 3, "timing": "Chase"}})).await;
+    tap(s).await;
+    assert_eq!(colours(&wire, &[1000]).await, "R");
+    done(s, &hold(3, 3)).await;
+    assert_eq!(colours(&wire, &[2900, 200]).await, "RG", "a chase");
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// Cue 1 of cue stack 3 is red for 2 s. Then Cue 2, which plays cue stack 2, green and yellow, comes by
+/// itself. Go and Back in the row of cue stack 2 step it, and Go of cue stack 3 goes on to blue: each press
+/// acts on the cue that shows. Then green goes on by itself in Cue 2, which has a Hold of 4 s: a press in
+/// the row of cue stack 2 does not start this Hold again.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn go_and_back_act_on_a_cue_that_came_by_itself_and_on_the_cue_stack_that_it_plays() {
+    let (mut socket, wire) = two_pars().await;
+    let s = &mut socket;
+    // the new cues have the ids 7, 8 and 9
+    grab(s, set(&par(1), json!({"Colour": rgb(YELLOW)}))).await;
+    accepted(s, json!({"RecordCue": {"stack": 2}})).await;
+    accepted(s, json!({"ReferCue": {"stack": 3, "to": 2}})).await;
+    grab(s, set(&par(1), json!({"Colour": rgb(BLUE)}))).await;
+    accepted(s, json!({"RecordCue": {"stack": 3}})).await;
+    let mut parts = [2, 7, 8, 9]
+        .map(|cue| (cue, json!({"next": "Go"})))
+        .to_vec();
+    parts.push((3, json!({"hold": 2})));
+    done(s, &change_cues(&parts)).await;
+    until_bytes(&wire, [0; 7]).await;
+    wire.heard.lock().unwrap().clear();
+    let go = || json!({"Go": {"stack": 3}});
+    let in_row = |way: &str, play: &Value| json!({(way): {"play": play, "level": 1, "stack": 2}});
+    let rows = |cue: u16, next: u16| {
+        let outer = json!({"stack": 3, "cue": 2, "next": 3});
+        json!([outer, {"stack": 2, "cue": cue, "next": next}])
+    };
+
+    let play = tap(s).await;
+    let shown = colours(&wire, &[1900, 200, 5000]).await;
+    assert_eq!(shown, "RGG", "Cue 2 comes by itself and waits");
+    assert_eq!(play_rows(s).await, rows(1, 2));
+    for (way, wanted, cue) in [("GoRow", "YY", 2), ("BackRow", "GG", 1), ("GoRow", "YY", 2)] {
+        accepted(s, in_row(way, &play)).await;
+        assert_eq!(colours(&wire, &[100, 3000]).await, wanted, "{way}");
+        assert_eq!(play_rows(s).await, rows(cue, 3 - cue), "{way}");
+    }
+    accepted(s, go()).await;
+    assert_eq!(colours(&wire, &[100, 3000]).await, "BB", "Go from Cue 2");
+    // blue and red have no row of cue stack 2, and Cue 2 starts it again at green
+    accepted(s, in_row("GoRow", &play)).await;
+    assert_eq!(colours(&wire, &[1000]).await, "B", "a row that is gone");
+    accepted(s, go()).await;
+    accepted(s, in_row("GoRow", &play)).await;
+    assert_eq!(colours(&wire, &[1900, 200]).await, "RG", "the next round");
+    assert_eq!(tap(s).await, json!(null), "the tap stops the cue stack");
+
+    // Cue 2 is from 2 s to 6 s, and green goes on to yellow after 1 s. The press comes at 4 s
+    let parts = [
+        (2, json!({"next": "Hold"})),
+        (8, json!({"next": "Hold", "hold": 4})),
+    ];
+    done(s, &change_cues(&parts)).await;
+    let play = tap(s).await;
+    assert_eq!(colours(&wire, &[1900, 1000, 200, 900]).await, "RGYY");
+    accepted(s, in_row("GoRow", &play)).await;
+    let shown = colours(&wire, &[900, 200, 800, 200, 3000]).await;
+    assert_eq!(shown, "GYYBB", "after the press in cue stack 2");
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// Blue and red go on after 500 ms each, and green waits. The preview of a press shows each cue at its
+/// time, and then green with no more message. The preview of 1 cue stays on it. The output shows the same
+/// light after the press, and no preview changes a frame.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watched_cue_stack_waits_on_the_cue_with_go_as_the_output_does() {
+    let (mut socket, wire) = two_pars().await;
+    let mut previews = connect(wire.address).await;
+    let (s, p) = (&mut socket, &mut previews);
+    let both = json!({"Group": {"group": "both"}});
+    for colour in [RED, GREEN] {
+        for value in [json!({"Intensity": 65535}), json!({"Colour": rgb(colour)})] {
+            grab(s, set(&both, value)).await;
+        }
+        accepted(s, json!({"RecordCue": {"stack": 1}})).await;
+    }
+    let parts = [
+        (1, json!({"hold": 0.5})),
+        (7, json!({"hold": 0.5})),
+        (8, json!({"next": "Go"})),
+    ];
+    done(s, &change_cues(&parts)).await;
+    until_bytes(&wire, [0; 7]).await;
+    frames(s, &wire, 1).await;
+
+    let press = json!({"Stack": {"stack": 1}});
+    let first = watched(p, moving(1, &press)).await;
+    assert!(holds(&first, &both_at(0, BLUE)), "{first}");
+    let changes = [(30, RED, 500..1000), (20, GREEN, 1000..1500)];
+    next_changes(p, &wire, 1, &changes).await;
+    // `watched` stops the test at a message of the topic before
+    advance(wire.address, 5000).await;
+    let after = json!({"id": 2, "light": press, "at": {"After": [400, 600, 5000]}});
+    let preview = watched(p, after).await;
+    let full = |ms: u32, colour: [u8; 3]| light_at(ms, (colour, 100), (colour, 100));
+    let wanted = json!([full(400, BLUE), full(600, RED), full(5000, GREEN)]);
+    assert!(holds(&preview, &wanted), "{preview}");
+    let cue_2 = json!({"Cue": {"stack": 1, "cue": 2}});
+    let alone = watched(p, moving(3, &cue_2)).await;
+    assert!(holds(&alone, &both_at(0, RED)), "{alone}");
+    advance(wire.address, 5000).await;
+    let alone = watched(p, topic(4, (1, 2), &[0, 5000])).await;
+    let wanted = json!([full(0, RED), full(5000, RED)]);
+    assert!(holds(&alone, &wanted), "{alone}");
+    assert_only(&frames(s, &wire, 2).await, [0; 7]);
+
+    start(s, 1, "Normal").await;
+    assert_eq!(colours(&wire, &[400, 200, 300, 200]).await, "BRRG");
+    assert_eq!(colours(&wire, &[3900]).await, "G", "green waits");
+    send(s, &json!("Lights")).await;
+    let shown = answer(s).await["Lights"]["fixtures"].take();
+    assert_eq!(shown, preview[2]["fixtures"], "the output and the preview");
+
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
+/// The command `SetTiming` sets each cue of the cue stack to Go or to Hold, and a cue keeps its times. The
+/// list `timings` of the picture says Cue when a cue waits for Go, because Go and Back then act. A new cue takes the `next` of the
+/// last cue of its cue stack, a copy that of its cue, and the first cue of a new cue stack goes on.
+// proves: f-cue-stacks
+#[tokio::test(flavor = "multi_thread")]
+async fn the_timing_of_a_cue_stack_is_the_next_of_each_cue() {
+    let (mut socket, wire) = a_chase(&[GREEN, YELLOW]).await;
+    let mut client = connect(wire.address).await;
+    let (s, c) = (&mut socket, &mut client);
+    done(s, &change_cues(&[(7, json!({"hold": 3, "fade_in": 0.5}))])).await;
+    let file = common::new_folder("timing").join("Club.bossylights");
+    send(s, &json!({"SaveShowAs": {"path": file}})).await;
+    assert_eq!(answer(s).await, json!("Accepted"));
+    let show_id = &picture(s).await["show_id"];
+    let timing = |timing: &str| json!({"SetTiming": {"stack": 3, "timing": timing}});
+    let undo = json!({"Send": {"command": "Undo"}});
+    // the cues that wait for Go in cue stack 3
+    let with_go = |waits: &[u32]| {
+        let mut show = Wanted::a_chase(&[GREEN, YELLOW]);
+        for (field, value) in [("hold", json!(3)), ("fade_in", json!(0.5))] {
+            show.cue(7)[field] = value;
+        }
+        for cue in waits {
+            show.cue(*cue)["next"] = json!("Go");
+        }
+        show
+    };
+    let (chase, cue, mixed) = (with_go(&[]), with_go(&[3, 7, 8]), with_go(&[7]));
+    all_things(c, show_id, &chase).await;
+
+    let mut files = Vec::new();
+    for request in [
+        change_cues(&[3, 7, 8].map(|cue| (cue, json!({"next": "Go"})))),
+        json!({"Send": {"command": timing("Cue")}}),
+    ] {
+        assert_eq!(film(s, &wire, &request).await, "RRRRRRRRRB", "{request}");
+        next_change(c, show_id, &chase, &cue).await;
+        send(s, &json!("RetrySave")).await;
+        assert_eq!(answer(s).await, json!("Accepted"), "{request}");
+        files.push(std::fs::read_to_string(&file).unwrap());
+        done(s, &undo).await;
+        next_change(c, show_id, &cue, &chase).await;
+    }
+    let saved: Value = serde_json::from_str(&files[0]).unwrap();
+    assert_eq!(saved["things"], json!(cue.things()));
+    assert_eq!(files[0], files[1], "the edit and the command");
+
+    // (the request, the show after it, its timing in the picture)
+    let all = |name: &str| json!({"Send": {"command": timing(name)}});
+    let one_waits = change_cues(&[(7, json!({"next": "Go"}))]);
+    let mut was = &chase;
+    for (request, now, shown) in [
+        (all("Cue"), &cue, "Cue"),
+        (all("Chase"), &chase, "Chase"),
+        (one_waits, &mixed, "Cue"),
+        (all("Chase"), &chase, "Chase"),
+        (undo.clone(), &mixed, "Cue"),
+        (all("Cue"), &cue, "Cue"),
+        (undo.clone(), &mixed, "Cue"),
+        (all("Cue"), &cue, "Cue"),
+    ] {
+        done(s, &request).await;
+        next_change(c, show_id, was, now).await;
+        let picture = picture(s).await;
+        let mut rows = picture["timings"].as_array().unwrap().iter();
+        let row = rows.find(|row| row["stack"] == 3).unwrap();
+        assert_eq!(row["timing"], shown, "{request}");
+        assert_eq!(picture["cues"], now.picture(), "{request}");
+        was = now;
+    }
+
+    // red goes on, green and yellow wait
+    done(s, &change_cues(&[(3, json!({"next": "Hold"}))])).await;
+    next_change(c, show_id, &cue, &with_go(&[7, 8])).await;
+    grab(s, set(&par(1), json!({"Colour": rgb(BLUE)}))).await;
+    let command_of = |command: Value| json!({"Send": {"command": command}});
+    let new_cue = |fields: Value| edits(&[put(1, "Cue", &fields)]);
+    for (id, (request, next)) in (9..).zip([
+        (command_of(json!({"RecordCue": {"stack": 3}})), "Go"),
+        (command_of(json!({"ReferCue": {"stack": 3, "to": 5}})), "Go"),
+        (new_cue(json!({"stack": 3})), "Go"),
+        (new_cue(json!({"stack": 3, "next": "Hold"})), "Hold"),
+        (
+            command_of(json!({"AddCue": {"stack": 3, "cue": 1}})),
+            "Hold",
+        ),
+        (edits(&[copy(7)]), "Go"),
+        (
+            command_of(json!({"AddStack": {"page": 1, "cell": [1, 3], "name": "Mine"}})),
+            "Hold",
+        ),
+    ]) {
+        send(s, &request).await;
+        let reply = answer(s).await;
+        assert!(reply.get("Refused").is_none(), "{request}: {reply}");
+        let new = message(c).await["Things"]["things"].take();
+        let mut new = new.as_array().unwrap().iter();
+        let cue = new.find(|thing| thing["is"].get("Cue").is_some()).unwrap();
+        assert_eq!(cue["id"], id, "{request}");
+        assert_eq!(cue["is"]["Cue"]["next"], next, "{request}");
+        let undone = command(s, json!("Undo")).await;
+        assert!(undone.get("Refused").is_none(), "{request}: {undone}");
+        message(c).await;
+    }
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));

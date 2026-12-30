@@ -19,6 +19,8 @@ export interface Cue {
   name: string;
   fadeIn: number;
   hold: number;
+  /** It waits for Go. Else the next cue comes after the wait time. */
+  waits: boolean;
 }
 const refOf = (id: number) => ({ kind: "Cue" as const, id });
 
@@ -42,7 +44,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   const [stored, setStored] = createStore<{ cues: Cue[] }>({ cues: [] });
   createComputed(() => setStored("cues", reconcile(order()
     .flatMap((each) => { const record = records().get(each); return record && record.stack === id() ? [{ id: each, record }] : []; })
-    .map(({ id: each, record: { name, fade_in, hold } }, at): Cue => ({ id: each, number: at + 1, name, fadeIn: fade_in, hold })), { key: "id" })));
+    .map(({ id: each, record: { name, fade_in, hold, next } }, at): Cue => ({ id: each, number: at + 1, name, fadeIn: fade_in, hold, waits: next === "Go" })), { key: "id" })));
   const cues = () => stored.cues;
   const ids = () => cues().map((cue) => cue.id);
   /** The cue that shows now, when the engine says it: a cue stack with chase timing has none. */
@@ -75,8 +77,6 @@ export function createCues(engine: Engine, desk: Fabric) {
     await until(() => !engine.ready() || made() !== undefined);
     return untrack(made);
   };
-  /** The values of the programmer become a cue of the cue stack: after its last cue. */
-  const recordInto = (into: number, step: number) => added(() => engine.command({ RecordCue: { stack: into } }, step));
 
   return {
     stack, stacks: show.stacks, cues, active, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
@@ -85,27 +85,21 @@ export function createCues(engine: Engine, desk: Fabric) {
     /** The cue stack that the table shows. With none, Record makes a new one. */
     open: (to: number | undefined) => batch(() => { show.choose(to === undefined ? undefined : { stack: to }); setSelection(NOTHING); setPreviewed(undefined); }),
     pick: (cue: number, how: How) => batch(() => { setSelection((was) => pressed(was, cue, how, ids())); setPreviewed(cue); }),
-    /** The values of the programmer become the next cue of the open cue stack, or the first cue of a new one. The light on the stage stays when the last cue of the cue stack shows. */
+    /** The values of the programmer become the next cue of the open cue stack, or the first cue of a new one. The light on the stage stays: the cue stack goes to the new cue at once. */
     record: async () => {
       const [step, into] = [engine.newStep(), stack()];
-      const isLast = into !== undefined && active() !== undefined && active() === ids().at(-1);
-      const made = await (into ? recordInto(into.id, step) : added(() => engine.command("Record", step)));
+      const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
       const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
       if (made === undefined || of === undefined) return;
       if (!into) {
         // A chase goes on by itself, so 2 recorded cues would run away.
         say(await engine.command({ SetTiming: { stack: of, timing: "Cue" } }, step));
         show.choose({ stack: of });
-      } else if (isLast) say(await engine.command({ Go: { stack: of } }));
+      }
       open(made);
     },
-    /** The selected cue gets the values of the programmer in place of its own. It keeps its id, its name and its times. */
-    replace: async ({ id: cue }: Cue) => {
-      const [step, into] = [engine.newStep(), stack()];
-      const made = into && (await recordInto(into.id, step));
-      const light = made === undefined ? undefined : untrack(records).get(made)?.light;
-      if (made !== undefined && light) await change([{ Set: { of: refOf(cue), to: { refers: null, light } } }, { Remove: refOf(made) }], step);
-    },
+    /** The selected cue gets the values of the programmer in place of its own, and the cue stack goes to it at once. It keeps its id, its name and its times. */
+    replace: async ({ number }: Cue) => { const into = stack(); if (into) say(await engine.command({ RecordAndGo: { stack: into.id, cue: number } })); },
     /** Each value of the programmer goes into the cue that has given it until now, and a value that no cue gives goes into the cue that shows. */
     update: async () => {
       const reply = await engine.updateSources();
@@ -119,11 +113,9 @@ export function createCues(engine: Engine, desk: Fabric) {
     copy: async (cue: Cue) => { const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? []; if (made) open(made.id); },
     /** A new cue stack with 1 cue that has no light yet. */
     addStack: async () => {
-      const step = engine.newStep();
-      const made = await change([{ Put: { new: 1, is: { Stack: {} } } }, { Put: { new: 2, is: { Cue: { stack: { New: 1 } } } } }], step);
+      const made = await change([{ Put: { new: 1, is: { Stack: {} } } }, { Put: { new: 2, is: { Cue: { stack: { New: 1 }, next: "Go" } } } }]);
       const [of, cue] = [made?.find(({ kind }) => kind === "Stack"), made?.find(({ kind }) => kind === "Cue")];
       if (!of || !cue) return;
-      say(await engine.command({ SetTiming: { stack: of.id, timing: "Cue" } }, step));
       show.choose({ stack: of.id });
       open(cue.id);
     },
@@ -136,8 +128,9 @@ export function createCues(engine: Engine, desk: Fabric) {
     renameStack: show.rename,
     setFadeIn: (of: readonly Cue[], seconds: number) => set(of, { fade_in: seconds }),
     setHold: (of: readonly Cue[], seconds: number) => set(of, { hold: seconds }),
-    /** Whether each cue of the cue stack waits for Go, or the next cue comes after the wait time. */
-    setWaits: (waits: boolean) => { const now = stack(); if (now) void show.set(now, { timing: waits ? "Cue" : "Chase" }); },
+    setWaits: (of: readonly Cue[], waits: boolean) => set(of, { next: waits ? "Go" : "Hold" }),
+    /** Starts this cue with its Fade in. A cue stack that is off starts with it. */
+    goTo: async ({ number }: Cue) => { const now = stack(); setPreviewed(undefined); if (now) say(await engine.command({ GoToCue: { stack: now.id, cue: number } })); },
     go: () => { const now = stack(); setPreviewed(undefined); if (now) void show.go(now); },
     back: () => { const now = stack(); setPreviewed(undefined); if (now) void show.back(now); },
     stop: () => { const now = stack(); if (now) void show.stop(now.id); },
@@ -209,7 +202,7 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   const list = { Colour: createMemo<readonly Palette[]>(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: cssOf(light ?? colour) }))), Position: createMemo<readonly Palette[]>(() => (picture()?.position_palettes ?? []).map(({ name }) => ({ name }))) };
   const controlOf = (kind: PaletteKind) => controls().find(({ of }) => of === kind);
   const [naming, setNaming] = createSignal<{ kind: PaletteKind; name: string }>();
-  const send = async (command: Command) => { const why = commandError(await engine.command(command), "cues"); desk.say(why); return why === undefined; };
+  const send = async (command: Command) => { const why = commandError(await engine.command(command)); desk.say(why); return why === undefined; };
   /** Why the selected fixtures cannot take or give a palette of this kind. */
   const off = (kind: PaletteKind) => (desk.targets().length === 0 ? "Select a fixture or a group first" : controlOf(kind) ? undefined : `The selected fixtures have no ${kind.toLowerCase()}`);
   const colourNow = (): PercentColour | undefined => { const control = controlOf("Colour"); const now = control && desk.values.shown(control).now; return now && "Colour" in now ? now.Colour : undefined; };

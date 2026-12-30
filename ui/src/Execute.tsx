@@ -154,7 +154,7 @@ const LOWEST_LAYER = "This is the lowest layer";
 const HIGHEST_LAYER = "This is the highest layer";
 
 /** What the button FX of a cue says: how many FX the cue has. */
-const FX_COUNTS = Array.from({ length: LIMITS.fx_of_a_cue + 1 }, (_, count) => `${count} of ${LIMITS.fx_of_a_cue}`);
+const FX_COUNTS = ["88"];
 
 /** The name in the list of the colours of `colour`, a colour of a cue in percent. */
 const fxColourName = ({ red, green, blue }: FxColour): string => colourNamed({ red: wordOf(red, 100), green: wordOf(green, 100), blue: wordOf(blue, 100) }) ?? "";
@@ -1358,7 +1358,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <Field kind="text" label="Note" clears value={textOf(`note ${number}`)} saves="enter or leave" onText={(text) => void setNote(stack().stack, number, text)} />
                             <Row>
                               <Show when={cue().refers_to === undefined}>
-                                <Button kind="toggle" label="FX" sub={FX_COUNTS[cue().fx?.length ?? 0] ?? ""} holds={FX_COUNTS} state={fxCue() === number ? "on" : "off"} onPress={() => setPickedCue(fxCue() === number ? undefined : number)} />
+                                <Button kind="toggle" label="FX" sub={String(cue().fx?.length ?? 0)} holds={FX_COUNTS} state={fxCue() === number ? "on" : "off"} onPress={() => setPickedCue(fxCue() === number ? undefined : number)} />
                               </Show>
                               <Show when={at > 0}><Button label="Earlier" onPress={() => void moveCue(stack().stack, number, number - 1)} /></Show>
                               <Show when={number < stack().cues.length}><Button label="Later" onPress={() => void moveCue(stack().stack, number, number + 1)} /></Show>
@@ -1392,7 +1392,6 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         return (
                           <Stack title={`FX of Cue ${number}`} opens>
                             <Picker kind="list" label="Add FX" options={named((props.engine.picture()?.groups ?? []).map((group) => group.name))} picked=""
-                              {...offWith(fx().length < LIMITS.fx_of_a_cue ? undefined : `A cue has at most ${LIMITS.fx_of_a_cue} FX.`)}
                               onPick={add} />
                             {/* The controls of a script need the list of the scripts: they all come with it, so none of them moves. */}
                             <Show when={scripts.all() !== undefined || !fx().some(({ kind }) => "Script" in kind)}>

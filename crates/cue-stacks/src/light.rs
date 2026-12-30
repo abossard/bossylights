@@ -332,11 +332,7 @@ impl Plans {
         let stop = (plan.ended(&play.active, since))
             .and_then(|time| play.state.stop(play.play, state.rules, time));
         stop.map(Next::Stops).or_else(|| {
-            let starts = plan.cue_starts(play.active, since)?;
-            (starts != play.active.starts).then_some(Next::Starts(ActiveCues {
-                starts,
-                ..play.active
-            }))
+            plan.active_now(&play.active, since).map(Next::Starts)
         })
     }
 }

@@ -117,10 +117,6 @@ pub enum Refusal {
     NoSuchGroup,
     /// No palette has that name.
     NoSuchPalette,
-    /// A group has at most `most` members ([`crate::Members::MOST`] says why).
-    TooManyMembers {
-        most: u16,
-    },
     /// The desk has at most `most` group masters ([`crate::GROUP_MASTERS`]).
     TooManyGroupMasters {
         most: u16,
@@ -134,10 +130,6 @@ pub enum Refusal {
     NoSuchLayout,
     /// The show has no screen with that id.
     NoSuchScreen,
-    /// All screens together have at most `most` bytes: for each one its name, its text and 64 more.
-    ScreensFull {
-        most: u32,
-    },
     /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
     InvalidLayoutName,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).
@@ -202,14 +194,9 @@ pub enum Refusal {
     NoSuchOutput,
     /// The cue stack would refer to itself through its references: a loop (A 61).
     StackCycle,
-    WorkLimit,
     /// Cue stack `stack` uses it: a saved cue stack's target, or a play of the cue stack.
     StackInUse {
         stack: u16,
-    },
-    /// At most `most` cue stacks are saved.
-    TooManyCues {
-        most: u16,
     },
     /// Record: the programmer holds no value.
     EmptyProgrammer,
@@ -219,10 +206,6 @@ pub enum Refusal {
     NothingToRedo,
     /// `GoLatest`: no cue stack with cue timing runs.
     NothingToGo,
-    /// Record: a cue has at most `most` entries ([`crate::Cue::MOST`]).
-    TooManyEntries {
-        most: u16,
-    },
     /// Every play slot is taken. Release a play first.
     PlayFull,
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
@@ -302,8 +285,6 @@ pub enum Refusal {
     NoSuchThing,
     /// The act needs a group, and no button of a group made the selection.
     NoGroupSelected,
-    /// The cue has [`crate::Cue::FX`] FX, and the command adds one more (FX-ITEM).
-    TooManyLayers,
     /// Another connection draws the Visualizer in its own window.
     VisualizerIsOpen,
 }

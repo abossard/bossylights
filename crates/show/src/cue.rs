@@ -1,6 +1,17 @@
 use alloc::sync::Arc;
-use engine_core::{Cue as Light, Real, Text};
+use engine_core::{Cue as Light, CueOwn, Real, Text};
 use serde::{Deserialize, Serialize};
+
+/// What comes after a cue.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Next {
+    /// The cue waits for Go.
+    Go,
+    /// The next cue comes by itself, after the Fade in and the Hold of this one.
+    #[default]
+    Hold,
+}
 
 /// A cue of a cue stack.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +28,10 @@ pub struct Cue {
     pub fade_in: Real,
     #[serde(default = "Light::first_hold")]
     pub hold: Real,
+    /// With Go it keeps its Hold for later. A new cue takes this from the last cue of its cue stack.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub next: Next,
     /// The cue stack that it plays in place of values of its own.
     #[serde(default)]
     pub refers: Option<u16>,
@@ -33,13 +48,14 @@ impl Cue {
         let (fade_in, hold, name, refers) = cue.own();
         let light = match refers {
             Some(_) => Light::default(),
-            None => cue.with_own(Light::default().own()),
+            None => cue.clone().with_own(Light::default().own()),
         };
         Self {
             stack,
             name,
             fade_in,
             hold,
+            next: Next::default(),
             refers,
             light: Arc::new(light),
         }
@@ -47,7 +63,12 @@ impl Cue {
 
     /// The old form of the cue, for a plan and for the picture.
     pub fn saved(&self) -> Light {
-        (self.light).with_own((self.fade_in, self.hold, self.name, self.refers))
+        Light::clone(&self.light).with_own(self.own())
+    }
+
+    /// What it has beside its values.
+    pub const fn own(&self) -> CueOwn {
+        (self.fade_in, self.hold, self.name, self.refers)
     }
 
     /// Whether no value and no field of the light gets lost in [`Self::saved`] or in a play.

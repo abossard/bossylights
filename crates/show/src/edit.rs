@@ -1,10 +1,10 @@
 use crate::{Add, Fill, Input, Kind, Page, Record, Ref, Show};
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{CUES, Real, Refusal, Text};
+use engine_core::{Real, Refusal, Text};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -74,6 +74,7 @@ pub enum New {
     Stack(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     Cue(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     Input(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    Output(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     Page(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     /// With no `cell` it goes on the first free place of its page, and with no `page` of all pages.
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Fields),
@@ -146,7 +147,11 @@ impl News {
         let filled = fields.iter().map(|(name, value)| {
             let value = match new_in(value) {
                 Some(new) => {
-                    let kind = if name == "page" { Kind::Page } else { Kind::Stack };
+                    let kind = if name == "page" {
+                        Kind::Page
+                    } else {
+                        Kind::Stack
+                    };
                     let id = Id::New { new };
                     self.find(Named { kind, id })?.id.into()
                 }
@@ -172,6 +177,7 @@ impl Show {
                         New::Stack(fields) => (Kind::Stack, fields),
                         New::Cue(fields) => (Kind::Cue, fields),
                         New::Input(fields) => (Kind::Input, fields),
+                        New::Output(fields) => (Kind::Output, fields),
                         New::Page(fields) => (Kind::Page, fields),
                         New::Cell(fields) => (Kind::Cell, fields),
                     };
@@ -207,7 +213,12 @@ impl Show {
             let Fields(place) = Fields::one("page", page)?.and("cell", cell)?;
             fields.extend(place);
         }
-        let fades = fields.contains_key("fade_out");
+        if kind == Kind::Output && !fields.contains_key("number") {
+            let number = self.free_output().ok_or(Refusal::NoSuchOutput)?;
+            let Fields(number) = Fields::one("number", number)?;
+            fields.extend(number);
+        }
+        let (fades, goes_on) = (fields.contains_key("fade_out"), fields.contains_key("next"));
         let mut is = Record::read(kind, fields)?;
         let of = self.new_ref(kind)?;
         if let Record::Stack(stack) = &mut is {
@@ -221,6 +232,15 @@ impl Show {
         }
         if let Record::Input(input) = &mut is {
             input.name = self.name_of(input);
+        }
+        if let Record::Output(output) = &mut is {
+            output.name = self.output_name(output);
+        }
+        if let Record::Cue(cue) = &mut is
+            && !goes_on
+        {
+            let last = self.cues(cue.stack).last();
+            cue.next = last.map_or(cue.next, |(_, last)| last.next);
         }
         self.add(of.id, Arc::new(is));
         self.name_page(of)?;
@@ -275,7 +295,12 @@ impl Show {
             (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
                 is.name = is.name.given(Refusal::InvalidStackName)?;
             }
-            (Record::Input(_), Record::Input(is)) => is.name = is.name.given(Refusal::InvalidField)?,
+            (Record::Input(_), Record::Input(is)) => {
+                is.name = is.name.given(Refusal::InvalidField)?
+            }
+            (Record::Output(_), Record::Output(is)) => {
+                is.name = is.name.given(Refusal::InvalidField)?;
+            }
             (Record::Cue(was), Record::Cue(is)) if was.stack != is.stack => {
                 self.list(was.stack).retain(|cue| *cue != of.id);
                 self.list(is.stack).push(of.id);
@@ -302,7 +327,7 @@ impl Show {
     fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
         let gone = self.things.remove(&of).ok_or(of.missing())?;
         match &*gone {
-            Record::Input(_) | Record::Cell(_) => {}
+            Record::Input(_) | Record::Output(_) | Record::Cell(_) => {}
             Record::Page(_) => self.drop_cells(),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),
             Record::Stack(_) => {
@@ -319,10 +344,8 @@ impl Show {
     /// The cue `of` with its record.
     fn cue_of(&self, of: Ref) -> Result<(u16, &Arc<Record>), Refusal> {
         let is = self.things.get(&of).ok_or(of.missing())?;
-        match &**is {
-            Record::Cue(cue) => Ok((cue.stack, is)),
-            _ => Err(Refusal::InvalidField),
-        }
+        let cue = is.as_cue().ok_or(Refusal::InvalidField)?;
+        Ok((cue.stack, is))
     }
 
     fn order_cue(&mut self, of: Ref, before: Option<Ref>) -> Result<(), Refusal> {
@@ -356,9 +379,9 @@ impl Show {
         let next = self.next.entry(kind).or_insert(1);
         let of = Ref::new(kind, *next);
         if kind == Kind::Stack && u16::try_from(of.id).is_err() {
-            return Err(TOO_MANY);
+            return Err(Refusal::InvalidField);
         }
-        *next = next.checked_add(1).ok_or(TOO_MANY)?;
+        *next = next.checked_add(1).ok_or(Refusal::InvalidField)?;
         Ok(of)
     }
 
@@ -392,16 +415,17 @@ impl Show {
         }
         let mut ports = BTreeMap::new();
         for (id, input) in self.inputs() {
-            let port = input.port.map(|port| (port.name.as_str().to_owned(), port.id));
+            let port = input
+                .port
+                .map(|port| (port.name.as_str().to_owned(), port.id));
             if let Some(input) = port.and_then(|port| ports.insert(port, id)) {
                 return Err(Refusal::PortInUse { input });
             }
         }
-        if self.cues.values().map(Vec::len).sum::<usize>() > CUES {
-            return Err(TOO_MANY);
+        let mut numbers = BTreeSet::new();
+        if (self.outputs()).any(|(_, output)| !numbers.insert(output.number.slot())) {
+            return Err(Refusal::InvalidField);
         }
         self.check_pages(was)
     }
 }
-
-const TOO_MANY: Refusal = Refusal::TooManyCues { most: CUES as u16 };

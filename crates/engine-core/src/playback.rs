@@ -334,12 +334,18 @@ pub struct ActiveCues {
     /// The cue of each row, counted from 0. A press in a row sets each row below it to Cue 1,
     /// because the cue that refers to its cue stack starts again (A 60).
     pub cues: [u16; LEVELS],
-    /// The row of the last press, counted from 0.
+    /// The row of the last press or of the last cue that came by itself, counted from 0.
     pub row: u8,
-    /// The time and the beats from the start of the play to the last press. The cue of its row
-    /// and the cue of each row below it start there. At the start no press came yet. In the values
+    /// The time and the beats from the start of the play to the last press, or to the moment at which a
+    /// cue came by itself after it (`from`). The cue of its row and the cue of each row below it start
+    /// there. At the start no press came yet. In the values
     /// of a take, the time at which the hand let them go: those up to it are gone.
     pub at: Option<Since>,
+    /// The start of the cue of each row, from the start of the play: its Hold counts from there.
+    pub since: [Since; LEVELS],
+    /// The cue of each row before the last cue came by itself, at the end of the Hold of the cue before
+    /// it: the cue of `row` fades in from them. `None` after a press.
+    pub from: Option<[u16; LEVELS]>,
     /// The start of the cue that shows and of the cue before it, from the start of the play, for
     /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start
     /// keeps the time and the beats that it had when its cue came, so a new tempo moves no cue.
@@ -348,8 +354,9 @@ pub struct ActiveCues {
     /// The place of each cue stack whose cues or Speed changed while the play showed it, the last
     /// change first.
     pub chases: [Option<ChasePlace>; CHASES],
-    /// The Fade in of the first cue after the start, in the Time unit of the cue stack, when the start
-    /// has its own: a cue of a song can say how its cue stack fades in.
+    /// The Fade in of the cue that started last, in the Time unit of the cue stack, when the start or the
+    /// press has its own: a cue of a song can say how its cue stack fades in, and Record shows the new cue
+    /// at once.
     pub fade_in: Option<Duration>,
 }
 
@@ -413,6 +420,46 @@ impl ChasePlace {
 }
 
 impl ActiveCues {
+    /// The cues after a press at `at` in a row, which has the cues that `after` gives for `step`: the
+    /// row, and how many cues its cue stack has. `None` for a row past the last one.
+    pub fn stepped(
+        self,
+        after: impl FnOnce([u16; LEVELS], (u8, u16)) -> Option<[u16; LEVELS]>,
+        step: (u8, u16),
+        at: Since,
+    ) -> Option<Self> {
+        let cues = after(self.cues, step)?;
+        let (row, _) = step;
+        Some(Self { cues, ..self }.restart(row, at))
+    }
+
+    /// The cues after the next cue of a row came by itself at `at` ([`Self::stepped`]).
+    pub fn goes_on(self, step: (u8, u16), at: Since) -> Option<Self> {
+        let from = Some(self.cues);
+        let next = self.stepped(rows_after_go, step, at)?;
+        Some(Self { from, ..next })
+    }
+
+    /// The cue of the row `row` starts at `at`, as after a press.
+    pub fn restart(self, row: u8, at: Since) -> Self {
+        let next = Self {
+            row,
+            at: Some(at),
+            from: None,
+            fade_in: None,
+            ..self
+        };
+        next.start_from(row, at)
+    }
+
+    /// The cue of the row `row` and of each row below it starts at `at`.
+    pub fn start_from(mut self, row: u8, at: Since) -> Self {
+        for since in self.since.iter_mut().skip(row.into()) {
+            *since = at;
+        }
+        self
+    }
+
     /// The place of the chase of the cue stack `stack` that started at `start`, in `unit`. `None`
     /// when its cues did not change since then.
     pub fn chase(&self, stack: Option<u16>, start: Since, unit: TimeUnit) -> Option<&ChasePlace> {
@@ -448,6 +495,8 @@ impl From<GoCue> for ActiveCues {
             cues,
             row: 0,
             at: go.at.map(Since::from),
+            since: [go.at.map(Since::from).unwrap_or_default(); LEVELS],
+            from: None,
             starts: Default::default(),
             chases: Default::default(),
             fade_in: None,
@@ -826,9 +875,8 @@ impl Plays {
             .get_mut(press.play.slot())?
             .as_mut()
             .filter(|held| held.play == press.play && held.state.plays())?;
-        stepped.active.cues = after(stepped.active.cues, press.step())?;
-        stepped.active.row = press.row.level;
-        stepped.active.at = Some(stepped.since(clock, now));
+        let at = stepped.since(clock, now);
+        stepped.active = stepped.active.stepped(after, press.step(), at)?;
         Some(stepped)
     }
 
@@ -841,6 +889,14 @@ impl Plays {
             }
             _ => false,
         }
+    }
+
+    /// `play` takes the start order `order`, if it plays: it is the latest (M17). Whether it did.
+    pub fn make_latest(&mut self, play: PlayId, order: u64) -> bool {
+        let now = self.0.get_mut(play.slot()).and_then(Option::as_mut);
+        now.filter(|now| now.play == play && now.state.plays())
+            .map(|now| now.order = order)
+            .is_some()
     }
 
     /// Every play of `stack` takes the priority level `priority` (M16).

@@ -1,7 +1,7 @@
 // The messages of today for the layout FX: the scripts with their films, the FX of 1 cue, its light before it plays, and the command for each change. No widget of the layout knows a message.
 import { createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import type { Engine } from "../engine";
-import { LIMITS, type Command, type Cue, type CueColour, type GridCell, type Reply } from "../engine-api";
+import { type Command, type Cue, type CueColour, type GridCell, type Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { stacksOf } from "../picture";
 import { commandError } from "../refusals";
@@ -84,7 +84,7 @@ export function createFx(engine: Engine, desk: Fabric) {
   /** The number of the selected layer, from 1 for the lowest. 0: the cue has none. */
   const at = createMemo(() => Math.min(layer(), layers().length));
   const fx = createMemo(() => layers()[at() - 1]);
-  createEffect(on(place, () => setLayer(LIMITS.fx_of_a_cue), { defer: true }));
+  createEffect(on(place, () => setLayer(Infinity), { defer: true }));
 
   const groups = createMemo(() => picture()?.groups ?? []);
   const [wanted, setWanted] = createSignal<string>();

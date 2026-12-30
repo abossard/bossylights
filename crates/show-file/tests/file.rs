@@ -55,7 +55,7 @@ fn strip(pixels: u16) -> PatchCommand {
 fn group(name: &str, members: &[Member]) -> PatchCommand {
     PatchCommand::SetGroup {
         name: text(name),
-        members: Members::new(members).unwrap(),
+        members: Members::new(members),
     }
 }
 
@@ -108,7 +108,7 @@ fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
         .0
         .unwrap();
     let mut project: serde_json::Value =
-        serde_json::from_str(&show_file::write(&patch, &Show::new(), &[]).unwrap()).unwrap();
+        serde_json::from_str(&show_file::write(&patch, &Show::new()).unwrap()).unwrap();
     let mut rows = vec![serde_json::json!({
         "look": 1, "name": "red",
         "cue": {"entries": [
@@ -122,7 +122,7 @@ fn a_show_with_many_cue_stacks_that_refer_to_one_opens() {
     }));
     project["looks"] = serde_json::Value::Array(rows);
 
-    let (_, show, _) = show_file::read(&project.to_string(), &empty).unwrap();
+    let (_, show) = show_file::read(&project.to_string(), &empty).unwrap();
     assert_eq!(show.all().len(), 403);
 }
 
@@ -134,7 +134,7 @@ fn patched(commands: Vec<Step>) -> Patch {
     commands
         .into_iter()
         .fold(empty(), |patch, (command, library)| {
-            match patch.update(command, &library) {
+            match patch.update(command.clone(), &library) {
                 Ok((Some(next), _)) => next,
                 Ok((None, _)) => patch,
                 Err(reason) => panic!("{command:?}: {reason:?}"),
@@ -277,7 +277,7 @@ fn named_beams_keep_their_targets_when_moved_or_reopened() {
     let moved = saved
         .update(
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                fixtures: engine_core::Fixtures::new(&[1]),
                 at: at(2, 30),
                 in_line: false,
             },
@@ -327,7 +327,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     assert_eq!(
         keys,
         [
-            "version", "patch", "groups", "things", "rules", "modes", "outputs"
+            "version", "patch", "groups", "things", "rules", "modes"
         ]
     );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
@@ -362,8 +362,7 @@ const DIMMER: &str = r#"{
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
             "pixels":[],"layout":null,"degrees":null
-        }}},
-        "outputs": []
+        }}}
     }"#;
 
 #[test]
@@ -461,7 +460,7 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
                 lib(par("PAR 2", 4)),
                 lib(par("PAR 3", 7)),
                 lib(PatchCommand::Unpatch {
-                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                    fixtures: engine_core::Fixtures::new(&[1]),
                 }),
             ],
         ),
@@ -471,7 +470,7 @@ fn a_patch_written_and_read_back_is_the_same_patch() {
                 lib(par("PAR 1", 1)),
                 lib(par("PAR 2", 4)),
                 lib(PatchCommand::Unpatch {
-                    fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+                    fixtures: engine_core::Fixtures::new(&[1]),
                 }),
                 lib(bar()),
             ],
@@ -684,7 +683,7 @@ fn a_change_of_one_fixture_is_one_line_of_the_file() {
         (
             "move",
             PatchCommand::Move {
-                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                fixtures: engine_core::Fixtures::new(&[2]),
                 at: at(1, 100),
                 in_line: false,
             },
@@ -692,7 +691,7 @@ fn a_change_of_one_fixture_is_one_line_of_the_file() {
         (
             "rename",
             PatchCommand::Rename {
-                fixtures: engine_core::Fixtures::new(&[2]).unwrap(),
+                fixtures: engine_core::Fixtures::new(&[2]),
                 name: text("Back"),
             },
         ),
@@ -706,71 +705,6 @@ fn a_change_of_one_fixture_is_one_line_of_the_file() {
         assert_eq!(old.lines().count(), new.lines().count(), "{case}\n{new}");
         assert_eq!(changed, 1, "{case}\n{new}");
     }
-}
-
-/// One PAR whose red channel's name is `extra` bytes longer: a file of any length.
-fn par_with_a_longer_name(extra: usize) -> Patch {
-    let mut library = library();
-    for mode in &mut library[0].modes {
-        mode.channels[0].name.push_str(&"x".repeat(extra));
-    }
-    patched(vec![(par("PAR 1", 1), library)])
-}
-
-#[test]
-fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
-    let most = show_file::MOST_BYTES;
-    // the show of the file: none, the line of Start on audio beats, and the line of the BPM
-    // range
-    for show in [
-        Show::new(),
-        Show::new().with_start_on_audio(true),
-        Show::new().with_bpm_range(BpmRange::From100To200),
-    ] {
-        let write = |patch: &Patch| show_file::write(patch, &show, &[]);
-        let short = write(&par_with_a_longer_name(0)).unwrap().len();
-        let at_most = par_with_a_longer_name(most - short);
-        let file = write(&at_most).unwrap();
-        assert_eq!(file.len(), most);
-        let too_big = Unopened::TooBig {
-            most: u32::try_from(most).unwrap(),
-        };
-        // (case, bytes over the most, written, read)
-        let cases = [
-            ("at the most", 0, Some(most), Ok(())),
-            ("one byte over", 1, None, Err(too_big)),
-        ];
-        for (case, over, written, read) in cases {
-            let patch = par_with_a_longer_name(most - short + over);
-            assert_eq!(
-                write(&patch).map(|text| text.len()),
-                written,
-                "{case}: written"
-            );
-            // the file at the most, and spaces after it
-            let text = format!("{file}{}", " ".repeat(over));
-            let opened =
-                crate::read(&text, &empty()).map(|read| assert_same_patch(&read, &at_most));
-            assert_eq!(opened, read, "{case}: read");
-        }
-    }
-}
-
-#[test]
-fn a_file_under_the_most_whose_patch_is_written_back_over_it_is_not_read() {
-    let most = show_file::MOST_BYTES;
-    let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let full = write(&par_with_a_longer_name(most - short)).unwrap();
-    // one byte more in the name, two spaces less before "patch": the file is under the
-    // most, its patch is written one byte over it
-    let packed = full
-        .replacen("xx", "xxx", 1)
-        .replacen("\n  \"patch\"", "\n\"patch\"", 1);
-    assert_eq!(packed.len(), most - 1);
-    let too_big = Unopened::TooBig {
-        most: u32::try_from(most).unwrap(),
-    };
-    assert_eq!(read(&packed, &empty()), Err(too_big));
 }
 
 /// The head of the old shows, its mode "14 Channel" changed by `change` in the words of the file.
@@ -836,10 +770,11 @@ fn show_of(fixture: &Fixture) -> Value {
     show["things"] = serde_json::json!([
         {"id": 1, "is": {"Stack": {
             "name": "Cue stack 1", "priority": "Normal", "fade_out": 0, "solo_group": null,
-            "order": "Loop", "timing": "Chase", "speed": "Normal", "unit": "Seconds", "colour": null,
+            "order": "Loop", "speed": "Normal", "unit": "Seconds", "colour": null,
         }}},
         {"id": 1, "is": {"Cue": {
-            "stack": 1, "name": "", "fade_in": 0, "hold": 1, "refers": null, "light": light,
+            "stack": 1, "name": "", "fade_in": 0, "hold": 1, "next": "Hold", "refers": null,
+            "light": light,
         }}},
         page(1, 8, 8, None),
         {"id": 1, "is": {"Cell": {
@@ -867,7 +802,7 @@ fn show_of(fixture: &Fixture) -> Value {
 /// The show that opens from `saved` with `library`, and its file.
 fn opened_with(saved: &Value, library: &[Fixture]) -> Result<(Patch, Value), Unopened> {
     let shown = show_file::read_with_masters(&saved.to_string(), &empty(), library)?;
-    let file = show_file::write(&shown.patch, &shown.show, &shown.outputs).unwrap();
+    let file = show_file::write(&shown.patch, &shown.show).unwrap();
     Ok((shown.patch, serde_json::from_str(&file).unwrap()))
 }
 
@@ -912,7 +847,7 @@ fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
     // (case, a change of the saved show, the library of today, the file of the open show after its
     // next save, from the saved one and the mode of today)
     type Case = (&'static str, Change, Vec<Fixture>, fn(&mut Value, &Value));
-    let cases: [Case; 17] = [
+    let cases: [Case; 16] = [
         ("equal data", equal, of(equal), as_saved),
         ("each channel is a laser", equal, of(lasers), of_lasers),
         (
@@ -1020,12 +955,6 @@ fn a_show_opens_with_the_fixture_data_of_the_library_of_today() {
             as_saved,
         ),
         ("no library", equal, vec![], as_saved),
-        (
-            "the show opens only with its saved data",
-            equal,
-            other(|fixture| fixture.modes[0].channels[0].name = "x".repeat(show_file::MOST_BYTES)),
-            as_saved,
-        ),
     ];
     for (case, change, library, after) in cases {
         let mut saved = show_of(&head(equal));
@@ -1065,7 +994,7 @@ fn a_home_value_does_not_turn_a_laser_on_after_a_change_of_type() {
         let saved = show_of(&head(before));
         let (patch, _) = opened_with(&saved, &[]).unwrap();
         let command = PatchCommand::ChangeType {
-            fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
+            fixtures: engine_core::Fixtures::new(&[1]),
             maker: text("Shehds"),
             model: text("LED Spot 100W"),
             mode: text("14 Channel"),
@@ -1086,17 +1015,14 @@ fn a_home_value_does_not_turn_a_laser_on_after_a_change_of_type() {
 fn a_show_that_does_not_open_says_why_its_saved_data_does_not() {
     let mut saved = show_of(&head(|_| {}));
     saved["groups"][0]["members"] = serde_json::json!([{"Fixture": {"fixture": 9}}]);
-    let mut large = head(lasers);
-    large.modes[0].channels[0].name = "x".repeat(show_file::MOST_BYTES);
     let without = opened_with(&saved, &[]).map(|_| ()).unwrap_err();
-    for library in [vec![head(lasers)], vec![large]] {
-        assert_eq!(opened_with(&saved, &library).map(|_| ()), Err(without));
-    }
+    let opened = opened_with(&saved, &[head(lasers)]);
+    assert_eq!(opened.map(|_| ()), Err(without));
 }
 
 /// The text of `patch` with no cue stacks.
 fn write(patch: &Patch) -> Option<String> {
-    show_file::write(patch, &Show::new(), &[])
+    show_file::write(patch, &Show::new())
 }
 
 /// The patch of `text`; its cue stacks are tested in `cue_stacks.rs`.
@@ -1148,6 +1074,8 @@ const RED: Light = Light {
 /// thing, with the order of the cues beside them, in place of its row in `looks` and in up to 8 lists.
 /// The cues have the ids 1, 2, 3 .. in the order of their rows. The pages, the buttons of `execute` and
 /// the controls are things too, with their ids in the order of their rows: the buttons, then the controls.
+/// The timing of a cue stack goes to each of its cues: with Cue it waits for Go, and with Chase it goes on
+/// after its Hold.
 #[test]
 fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_each_other_byte() {
     let old = include_str!("old_show.bossylights");
@@ -1156,7 +1084,6 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         show_file::write_with_masters(
             &shown.patch,
             &shown.show,
-            &shown.outputs,
             &shown.group_masters,
             &shown.songs,
         )
@@ -1194,6 +1121,10 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         let after = start + kept[start..].find(end).unwrap() + end.len();
         kept.replace_range(start..after, "");
     }
+    // the outputs are things too
+    let start = kept.find(",\n  \"outputs\": [\n").unwrap();
+    let after = start + kept[start..].find("\n  ]").unwrap() + "\n  ]".len();
+    kept.replace_range(start..after, "");
     let (before, rest) = new.split_once("  \"things\": [\n").expect("the things");
     let (things, after) = rest.split_once(end).unwrap();
     let but_things = format!("{before}{after}");
@@ -1223,8 +1154,8 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
     let cue = |id: u32, of: u32, name: &str, [fade_in, hold]: [Value; 2], refers: Value| {
         let at = usize::try_from(id - 1).unwrap();
         serde_json::json!({"id": id, "is": {"Cue": {
-            "stack": of, "name": name, "fade_in": fade_in, "hold": hold, "refers": refers,
-            "light": light(at),
+            "stack": of, "name": name, "fade_in": fade_in, "hold": hold,
+            "next": if of == 2 { "Go" } else { "Hold" }, "refers": refers, "light": light(at),
         }}})
     };
     let new_times = || [0.into(), 1.into()];
@@ -1245,7 +1176,7 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
             1,
             serde_json::json!({
                 "name": "Look 1", "priority": "High", "fade_out": 2.5, "solo_group": "Front", "order": "PingPong",
-                "timing": "Chase", "speed": "Double", "unit": "Beats",
+                "speed": "Double", "unit": "Beats",
                 "colour": {"red": 0, "green": 0, "blue": 65535},
             }),
         ),
@@ -1253,14 +1184,14 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
             2,
             serde_json::json!({
                 "name": "Chaser", "priority": "Low", "fade_out": 0, "solo_group": "Front", "order": "Random",
-                "timing": "Cue", "speed": "Normal", "unit": "Seconds", "colour": null,
+                "speed": "Normal", "unit": "Seconds", "colour": null,
             }),
         ),
         stack(
             3,
             serde_json::json!({
                 "name": "Wave", "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
-                "timing": "Chase", "speed": "Normal", "unit": "Seconds", "colour": null,
+                "speed": "Normal", "unit": "Seconds", "colour": null,
             }),
         ),
         cue(
@@ -1325,6 +1256,28 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
             assert_eq!(plans[0], plans[1], "cue stack {stack}");
         }
     }
+    // each cue keeps its own times when its cue stack has the timing Cue
+    let other = old.replace(
+        r#"{"look":2,"timing":"Cue"}"#,
+        r#"{"look":1,"timing":"Cue"}"#,
+    );
+    assert_ne!(other, old);
+    let other: Value = serde_json::from_str(&write(&open(&other))).unwrap();
+    let times: Vec<_> = (other["things"].as_array().unwrap().iter())
+        .filter_map(|thing| thing["is"].get("Cue"))
+        .map(|cue| serde_json::json!([cue["next"], cue["fade_in"], cue["hold"]]))
+        .collect();
+    assert_eq!(
+        serde_json::json!(times),
+        serde_json::json!([
+            ["Go", 1.5, 4],
+            ["Go", 0, 1],
+            ["Go", 0, 1],
+            ["Hold", 0, 1],
+            ["Hold", 0, 1]
+        ])
+    );
+
     for (case, line, wrong) in [
         (
             "a field that a cue stack does not have",
@@ -1381,13 +1334,13 @@ fn a_show_written_and_read_back_is_the_same_show() {
         let show = all
             .iter()
             .fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
-        let file = show_file::write(&patch, &show, &[]).unwrap();
+        let file = show_file::write(&patch, &show).unwrap();
         if case == "each form of a control" {
             let ends = r#""6":{"In":{"step":1,"amount":0}},"7":{"In":{"step":255,"amount":255}}"#;
             let plain: String = file.split_whitespace().collect();
             assert!(plain.contains(ends), "{file}");
         }
-        let (_, read, _) = show_file::read(&file, &empty()).unwrap();
+        let (_, read) = show_file::read(&file, &empty()).unwrap();
         // The file leaves out the options that are the default, so `read` and `show` differ in
         // them. The rows and the plan of each cue stack give the output.
         assert_eq!(read.all(), show.all(), "{case}: rows");
@@ -1410,8 +1363,8 @@ fn a_removed_id_does_not_come_back_after_a_restart() {
     let show = (two.iter()).fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
     let gone = show::Edit::Remove(show::Ref::stack(2).into());
     let (show, _) = show.changed(&[gone], &patch).unwrap();
-    let file = show_file::write(&patch, &show, &[]).unwrap();
-    let (_, read, _) = show_file::read(&file, &empty()).unwrap();
+    let file = show_file::write(&patch, &show).unwrap();
+    let (_, read) = show_file::read(&file, &empty()).unwrap();
     let new = |show: &Show| {
         let stack = show::Edit::Put {
             new: 1,
@@ -1441,7 +1394,7 @@ fn the_zoom_of_an_old_show_is_a_control() {
         ..Light::DARK
     };
     let show = with_stack(&Show::new(), &saved(1, light), &patch);
-    let file = show_file::write(&patch, &show, &[]).unwrap();
+    let file = show_file::write(&patch, &show).unwrap();
     let mut old: serde_json::Value = serde_json::from_str(&file).unwrap();
     let [things, _] =
         ["things", "order"].map(|key| old.as_object_mut().unwrap().remove(key).unwrap());
@@ -1452,9 +1405,9 @@ fn the_zoom_of_an_old_show_is_a_control() {
     assert!(zoom.is_number(), "the new form: {file}");
     values.as_object_mut().unwrap().remove("controls");
     values["zoom"] = zoom;
-    let (rig, read, outputs) = show_file::read(&old.to_string(), &empty()).unwrap();
+    let (rig, read) = show_file::read(&old.to_string(), &empty()).unwrap();
     assert_eq!(read.all(), show.all());
-    assert_eq!(show_file::write(&rig, &read, &outputs), Some(file));
+    assert_eq!(show_file::write(&rig, &read), Some(file));
 
     let control = Control::new(18).unwrap();
     let setting = half;
@@ -1477,11 +1430,11 @@ fn the_zoom_of_an_old_show_is_a_control() {
 fn a_cue_the_patch_refuses_is_not_read() {
     let patch = patched(vec![lib(par("PAR 1", 1))]);
     let show = with_stack(&Show::new(), &saved(1, RED), &patch);
-    let file = show_file::write(&patch, &show, &[]).unwrap();
+    let file = show_file::write(&patch, &show).unwrap();
     let refused = |reason| Err(Unopened::Refused { reason });
     let row = r#"{"light":1,"count":1"#;
     assert_eq!(file.matches(row).count(), 1, "{file}");
-    let old = show_file::write(&patch, &Show::new(), &[]).unwrap();
+    let old = show_file::write(&patch, &Show::new()).unwrap();
     let old_row = |name| format!(r#"{{"look":1,"name":"{name}","cue":{{"entries":[]}}}}"#);
     let old = old.replacen(
         "  \"rules\"",
@@ -1508,41 +1461,6 @@ fn a_cue_the_patch_refuses_is_not_read() {
     for (case, text, why) in cases {
         let read = show_file::read(&text, &empty());
         assert_eq!(read.map(|_| ()), why, "{case}");
-    }
-}
-
-#[test]
-fn a_file_one_byte_over_the_most_is_not_read() {
-    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
-    let most = show_file::MOST_BYTES;
-    let too_big = Err(Unopened::TooBig {
-        most: u32::try_from(most).unwrap(),
-    });
-    let ddp = |id| show_file::SavedOutput {
-        id: OutputNumber::try_from(id).unwrap(),
-        kind: OutputKind::Ddp {
-            address: "10.0.0.5:4048".parse().unwrap(),
-            color: Color::Rgbw,
-        },
-        rate: Rate::Sixty,
-        universes: UniverseSet::run(1, 1),
-    };
-    // (case, the outputs of the file)
-    for (case, outputs) in [("no output", vec![]), ("two outputs", vec![ddp(1), ddp(2)])] {
-        let write =
-            |extra| show_file::write(&par_with_a_longer_name(extra), &Show::new(), &outputs);
-        let short = write(0).unwrap().len();
-        let at_most = write(most - short).unwrap();
-        assert_eq!(at_most.len(), most, "{case}");
-        assert_eq!(
-            write(most - short + 1),
-            None,
-            "{case}: one byte over is not written"
-        );
-        assert!(read(&at_most, &empty()).is_ok(), "{case}");
-        let over = at_most.replacen("\"name\": \"Red", "\"name\": \"Redx", 1);
-        assert_eq!(over.len(), most + 1, "{case}");
-        assert_eq!(read(&over, &empty()), too_big, "{case}");
     }
 }
 
@@ -1596,11 +1514,11 @@ fn the_most_layouts_with_each_view_are_saved_and_read_back() {
         })
         .collect();
     assert_eq!(layouts.len(), StoredLayout::ROOM);
-    let bare = show_file::write(&empty(), &Show::new(), &[]).unwrap();
+    let bare = show_file::write(&empty(), &Show::new()).unwrap();
     let mut file: serde_json::Value = serde_json::from_str(&bare).unwrap();
     file["layouts"] = layouts.clone().into();
-    let (patch, show, _) = show_file::read(&file.to_string(), &empty()).unwrap();
-    let written = show_file::write(&patch, &show, &[]).unwrap();
+    let (patch, show) = show_file::read(&file.to_string(), &empty()).unwrap();
+    let written = show_file::write(&patch, &show).unwrap();
     let again: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(again["layouts"], serde_json::Value::from(layouts));
 }
@@ -1658,9 +1576,9 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
     let hazy = json!({"haze": 60});
     for (case, room) in [("full", &full), ("garage", &garage), ("only haze", &hazy)] {
         let (places, strips) = (json!([place]), json!([strip]));
-        let (patch, show, _) =
+        let (patch, show) =
             open(&[("room", room), ("places", &places), ("strips", &strips)]).expect(case);
-        let text = show_file::write(&patch, &show, &[]).unwrap();
+        let text = show_file::write(&patch, &show).unwrap();
         let again: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(again["places"], places, "{case}");
         assert_eq!(again["strips"], strips, "{case}");
@@ -1672,7 +1590,7 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         }
         assert_eq!(
             show_file::read(&text, &empty())
-                .map(|(patch, show, _)| { show_file::write(&patch, &show, &[]).unwrap() }),
+                .map(|(patch, show)| { show_file::write(&patch, &show).unwrap() }),
             Ok(text),
             "{case}: the second save is the first one"
         );
@@ -1757,8 +1675,8 @@ fn the_mixer_settings_are_saved_and_read_back() {
         other_end: OtherEnd::Stay,
     };
     for rules in [MixRules::default(), changed] {
-        let file = show_file::write(&empty(), &Show::new().with_rules(rules), &[]).unwrap();
-        let (_, show, _) = show_file::read(&file, &empty()).unwrap();
+        let file = show_file::write(&empty(), &Show::new().with_rules(rules)).unwrap();
+        let (_, show) = show_file::read(&file, &empty()).unwrap();
         assert_eq!(show.rules(), rules);
     }
 }
@@ -1792,21 +1710,21 @@ fn the_audio_input_and_the_report_period_are_saved_and_read_back() {
         let show = Show::new()
             .with_audio_input(input)
             .with_vdj_report_period(period);
-        let file = show_file::write(&empty(), &show, &[]).unwrap();
+        let file = show_file::write(&empty(), &show).unwrap();
         let written: Vec<&str> = file
             .lines()
             .map(|line| line.trim().trim_end_matches(','))
             .filter(|line| line.contains("audio_input") || line.contains("vdj_report_period"))
             .collect();
         assert_eq!(written, lines);
-        let (_, read, _) = show_file::read(&file, &empty()).unwrap();
+        let (_, read) = show_file::read(&file, &empty()).unwrap();
         assert_eq!(
             (read.audio_input(), read.vdj_report_period()),
             (input, period)
         );
     }
     let file =
-        show_file::write(&empty(), &first.with_vdj_report_period(period(1000)), &[]).unwrap();
+        show_file::write(&empty(), &first.with_vdj_report_period(period(1000))).unwrap();
     for wrong in ["0", "1001", "10.5"] {
         let file = file.replace("period\": 1000", &format!("period\": {wrong}"));
         let read = show_file::read(&file, &empty()).map(|_| ());
@@ -1829,7 +1747,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     };
     let patch = empty();
     let levels = [u8::MAX; engine_core::GROUP_MASTERS];
-    let file = show_file::write_with_masters(&patch, &Show::new(), &[], &levels, &[song]).unwrap();
+    let file = show_file::write_with_masters(&patch, &Show::new(), &levels, &[song]).unwrap();
     let mut show: serde_json::Value = serde_json::from_str(&file).unwrap();
     let row = show["songs"][0].as_object().unwrap();
     assert!(!row.contains_key("grids"));
@@ -1849,20 +1767,17 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
     }
 }
 
-/// The outputs of a file, each entry the shape of `SetOutput` with its rate (#507). A
-/// broken entry breaks the file at its line.
+/// The outputs of an old file, each entry the shape of `SetOutput` with its rate (#507), are things of
+/// the show, and the next save has them there. A broken entry breaks the file at its line.
 #[test]
-fn a_file_keeps_its_outputs_each_number_once() {
-    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, UniverseSet};
-    use show_file::SavedOutput;
+fn an_old_file_gives_each_of_its_outputs_to_the_show_each_number_once() {
+    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
 
     let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":[1]}"#;
     let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[2]}"#;
-    let saved = |id, kind, rate, first| SavedOutput {
-        id: OutputNumber::try_from(id).unwrap(),
-        kind,
-        rate,
-        universes: UniverseSet::run(first, 1),
+    let saved = |id: u8, kind: OutputKind, rate: Rate, first| {
+        let number = OutputNumber::try_from(id).unwrap();
+        (number, Some(kind), Some(rate), UniverseSet::run(first, 1))
     };
     let both = vec![
         saved(
@@ -1883,34 +1798,8 @@ fn a_file_keeps_its_outputs_each_number_once() {
             2,
         ),
     ];
-    // each output number with the most universes and the longest address
-    let of_64: Vec<_> = (1..=64).map(|universe| universe.to_string()).collect();
-    let of_64 = of_64.join(",");
-    let numbers = 1..=u8::try_from(MAX_OUTPUTS).unwrap();
-    let longest: Vec<_> = (numbers.clone())
-        .map(|id| {
-            format!(
-                r#"{{"id":{id},"kind":{{"Ddp":{{"address":"255.255.255.255:65535","color":"Rgbw"}}}},"rate":"44","universes":[{of_64}]}}"#
-            )
-        })
-        .collect();
-    let each_longest = numbers
-        .map(|id| SavedOutput {
-            id: OutputNumber::try_from(id).unwrap(),
-            kind: OutputKind::Ddp {
-                address: "255.255.255.255:65535".parse().unwrap(),
-                color: Color::Rgbw,
-            },
-            rate: Rate::FortyFour,
-            universes: UniverseSet::run(1, 64),
-        })
-        .collect();
-    let file = show_file::write(&empty(), &Show::new(), &[]).unwrap();
-    let key = file
-        .lines()
-        .position(|line| line.starts_with("  \"outputs\""))
-        .unwrap();
-    let first = u32::try_from(key + 2).unwrap();
+    let file = show_file::write(&empty(), &Show::new()).unwrap();
+    let first = u32::try_from(file.lines().count() + 1).unwrap();
     let twice = pro.replace(r#""id":2"#, r#""id":1"#);
     let broken = |line| Err(line);
     // (row, the entries, what is read: the outputs, or the line where the file breaks)
@@ -1918,18 +1807,8 @@ fn a_file_keeps_its_outputs_each_number_once() {
         ("R1 none", vec![], Ok(vec![])),
         ("R3 DDP and DMX USB Pro", vec![ddp, pro], Ok(both.clone())),
         (
-            "each number with the longest line",
-            longest.iter().map(String::as_str).collect(),
-            Ok(each_longest),
-        ),
-        (
             "R4 number 0",
             vec![r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
-            broken(first),
-        ),
-        (
-            "R4 number 17",
-            vec![r#"{"id":17,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
             broken(first),
         ),
         // serde names a check of the whole list just after the entry after the second one
@@ -1967,19 +1846,27 @@ fn a_file_keeps_its_outputs_each_number_once() {
         } else {
             format!("[\n    {}\n  ]", entries.join(",\n    "))
         };
-        let text = file.replace(r#""outputs": []"#, &format!(r#""outputs": {list}"#));
-        let read = show_file::read(&text, &empty()).map(|(.., outputs)| outputs);
-        let read = read.map_err(|why| {
+        let text = file.replace("\n}\n", &format!(",\n  \"outputs\": {list}\n}}\n"));
+        let outputs = |show: &Show| -> Vec<_> {
+            let outputs = show.things().outputs().map(|(_, output)| output);
+            outputs
+                .map(|output| (output.number, output.device, output.rate, output.universes))
+                .collect()
+        };
+        let read = show_file::read(&text, &empty());
+        if let Ok((patch, show)) = &read {
+            let again = show_file::write(patch, show).unwrap();
+            assert!(!again.contains("\"outputs\""), "{row}: {again}");
+            let (_, reopened) = show_file::read(&again, &empty()).unwrap();
+            assert_eq!(outputs(&reopened), outputs(show), "{row}: written again");
+        }
+        let read = read.map(|(_, show)| outputs(&show)).map_err(|why| {
             let Unopened::Broken { line, .. } = why else {
                 panic!("{row}: {why:?}");
             };
             line
         });
         assert_eq!(read, expected, "{row}");
-        if let Ok(outputs) = read {
-            let again = show_file::write(&empty(), &Show::new(), &outputs).unwrap();
-            assert_eq!(again, text, "{row}: written again");
-        }
     }
 }
 
@@ -1987,8 +1874,8 @@ fn a_file_keeps_its_outputs_each_number_once() {
 /// its last line (serde names a missing key at the closing brace).
 #[test]
 fn a_file_without_one_of_its_keys_is_broken() {
-    let file = show_file::write(&empty(), &Show::new(), &[]).unwrap();
-    for key in ["patch", "groups", "rules", "modes", "outputs"] {
+    let file = show_file::write(&empty(), &Show::new()).unwrap();
+    for key in ["patch", "groups", "rules", "modes"] {
         let start = file.find(&format!("  \"{key}\"")).unwrap();
         let end = start + file[start..].find('\n').unwrap() + 1;
         let mut without = file.clone();

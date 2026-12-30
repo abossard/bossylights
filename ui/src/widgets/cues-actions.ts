@@ -42,7 +42,8 @@ export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow 
 export const CUE_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "cues", keyOnly: true, ...row })),
   { line: "cues", name: "Go", key: "Space", wide: 1.4, ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" && runs() ? "It goes to the next cue by itself" : undefined), ({ go }) => go()) },
-  { line: "cues", name: "Back", key: "Z", ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" ? "Set Next cue to Go first" : runs() ? undefined : "It does not play"), ({ back }) => back()) },
+  { line: "cues", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
+  { line: "cues", name: "Back", key: "Z", ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" ? "Set Next cue of a cue to Go first" : runs() ? undefined : "It does not play"), ({ back }) => back()) },
   { line: "cues", name: "Stop", key: "X", ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ stop }) => stop()) },
   { line: "cues", name: "New cue", key: "N", ...onCue(() => undefined, (cue, { copy }) => copy(cue)) },
   { line: "cues", name: "Rename", key: "W", ...onStack(({ picked }) => (picked().length > 1 ? ONE : undefined), ({ picked, setNaming }) => setNaming(picked()[0]?.id ?? "stack")), sub: (desk) => { const [cue, ...more] = of(desk).picked(); return more.length > 0 ? undefined : cue ? nameOfCue(cue) : of(desk).stack()?.name; }, wide: 1.4 },

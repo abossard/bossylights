@@ -168,7 +168,7 @@ impl Act {
             | EngineCommand::Release { .. }
             | EngineCommand::StopOnLaunch { .. } => Self::Stop,
             EngineCommand::LongPress { .. } => Self::HeldPress,
-            EngineCommand::Go(_) => Self::Go,
+            EngineCommand::Go(_) | EngineCommand::GoTo { .. } => Self::Go,
             EngineCommand::Back(_) => Self::Back,
             EngineCommand::Level { .. } => Self::Fader,
             EngineCommand::Plan { .. } => Self::CueStack,

@@ -16,7 +16,7 @@ use crate::fx_lane::{ANSWERS, Ask, FxPicture, LoadDraw, RunningFx};
 use cue_stacks::FxDrawing;
 use cue_stacks::light::{FxFrame, ScriptOf, Scripts};
 use cue_stacks::preview::{ScriptShown, ScriptShows};
-use engine_core::{Cue, Text};
+use engine_core::Text;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
@@ -24,8 +24,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, Thread};
 use std::time::Duration;
 
-/// The threads that work at one time: the scripts of a full cue.
-const DRAW: usize = Cue::FX;
+/// The threads that work at one time. The other scripts of the previews wait for their turn.
+const DRAW: usize = 8;
 /// The threads that a topic that does not move can have when those that move have all of [`DRAW`].
 const STILL: usize = 2;
 /// How long a script of a topic that moves draws, in engine time, before it gives its thread to one that waits.

@@ -5,7 +5,7 @@
 
 use crate::compile::Leaf;
 use core::time::Duration;
-use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, LEVELS, Since};
+use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field};
 use rig::Targets;
 
 /// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
@@ -15,22 +15,9 @@ pub(crate) const TRAIL: usize = 8;
 /// The cue of each row of Go and Back from a press of a take on, or from the start of the cue stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rows {
-    pub(crate) cues: [u16; LEVELS],
-    pub(crate) row: u8,
-    pub(crate) at: Option<Since>,
+    pub(crate) active: ActiveCues,
     /// The song time of it.
     pub(crate) place: Duration,
-}
-
-impl From<Rows> for ActiveCues {
-    fn from(rows: Rows) -> Self {
-        Self {
-            cues: rows.cues,
-            row: rows.row,
-            at: rows.at,
-            ..Self::default()
-        }
-    }
 }
 
 /// The cues of a take up to a press, the oldest one first: each one faded in up to the press after

@@ -2,8 +2,8 @@
 //! engine process reads and writes the file (`engine-server`).
 //!
 //! ```text
-//! patch + show + outputs --write--> text
-//! text + an empty patch --read--> the patch with its fixtures and groups, the show, the outputs | Unopened
+//! patch + show --write--> text
+//! text + an empty patch --read--> the patch with its fixtures and groups, the show | Unopened
 //! ```
 //!
 //! What the text looks like. One line per fixture and per group, so moving one fixture
@@ -29,7 +29,7 @@
 //!     {"name":"Drums","heads":[{"light":1,"pan":60681,"tilt":51738}]}
 //!   ],
 //!   "things": [
-//!     {"id":1,"is":{"Stack":{"name":"Cue stack 1","priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","timing":"Chase","speed":"Double","unit":"Beats","colour":null}}},
+//!     {"id":1,"is":{"Stack":{"name":"Cue stack 1","priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","speed":"Double","unit":"Beats","colour":null}}},
 //!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"refers":null,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
 //!   ],
 //!   "order": {"Cue":[7]},
@@ -113,15 +113,12 @@
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
-//! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
-//! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. They do not count in [`MOST_BYTES`] |
+//! | `outputs` | only in an old file: each output as `SetOutput` sets it, with its rate. A new file has the outputs in `things` |
+//! | `screens` | each screen that a client stored, with its `id`, its `name` and its `data`, a text that the engine never reads: one entry for each id. Only when there is one. |
 //!
 //! Reading checks what the commands check: a fixture is placed as patch places it, a
 //! group is set as set group sets it, a colour palette as set colour palette sets it, and
 //! each light of a position palette is patched. A cue refers to a palette by its number. A file that fails a check is not read at all.
-//!
-//! A file is at most [`MOST_BYTES`] long without its screens: a longer one is not written and not
-//! read, and neither is one whose show would be written back over it. No edit is refused for it.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -146,12 +143,13 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, ChannelNumbers, Command, Controls, Cue,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, ChannelNumbers, Controls, Cue,
     CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home,
     Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
     PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed, SavedCue, SavedTiming,
     SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup,
-    StackSpeed, StackTimeUnit, StoredLayout, TempoSource, Text, UniverseSet, Unopened, Wiring,
+    StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text, UniverseSet, Unopened,
+    Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -159,17 +157,9 @@ use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use show::{Input, Record, Stack};
+use show::{Input, Next, Record, Stack};
 
 const VERSION: u32 = 2;
-
-/// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
-/// of gigabytes is not read whole at start.
-pub const MOST_BYTES: usize = 64 * 1024 * 1024;
-
-/// The longest file that is read: the screens are beside [`MOST_BYTES`], so that they never make a save
-/// fail.
-pub const MOST_READ: usize = 2 * MOST_BYTES;
 
 /// The text of a definition as the file has it, under the key of its mode, indented to sit
 /// in the file.
@@ -231,14 +221,6 @@ impl Parts {
         format!("{{\n  \"version\": {VERSION}{keys}\n}}\n")
     }
 
-    /// The length of the file: the same as `self.text().len()`, without making it.
-    fn len(&self) -> usize {
-        (self.0.iter())
-            .map(|(key, value)| ",\n  \"\": ".len() + key.len() + value.len())
-            .sum::<usize>()
-            + Self::frame("").len()
-    }
-
     fn text(&self) -> String {
         let keys: String = (self.0.iter())
             .map(|(key, value)| format!(",\n  \"{key}\": {value}"))
@@ -247,18 +229,17 @@ impl Parts {
     }
 }
 
-/// The text of `patch`, `looks` and `outputs`: its fixtures, their modes, its groups, the
-/// saved cue stacks, the buttons of Execute and the outputs in the order given. `None` when it would be over
-/// [`MOST_BYTES`] without its screens: that file would not open.
-pub fn write(patch: &Patch, show: &Show, outputs: &[SavedOutput]) -> Option<String> {
-    write_with_masters(patch, show, outputs, &[u8::MAX; GROUP_MASTERS], &[])
+/// The text of `patch` and `show`: its fixtures, their modes, its groups, the
+/// things of the show. `None` when a value has no
+/// JSON.
+pub fn write(patch: &Patch, show: &Show) -> Option<String> {
+    write_with_masters(patch, show, &[u8::MAX; GROUP_MASTERS], &[])
 }
 
 /// [`write`], with the level of each group master of `patch`, by slot, and the Song list.
 pub fn write_with_masters(
     patch: &Patch,
     show: &Show,
-    outputs: &[SavedOutput],
     levels: &[u8; GROUP_MASTERS],
     songs: &[Song],
 ) -> Option<String> {
@@ -315,15 +296,11 @@ pub fn write_with_masters(
     parts.rows("phases", show.phases().map(PhaseRow::from))?;
     parts.value("rules", &show.rules())?;
     parts.0.push(("modes", modes));
-    parts.always("outputs", outputs.iter().map(OutputRow::of))?;
-    if parts.len() > MOST_BYTES {
-        return None;
-    }
     parts.rows("screens", show.screens().iter())?;
     Some(parts.text())
 }
 
-/// The parts of `patch`, and the value of `modes`, which goes before `outputs`.
+/// The parts of `patch`, and the value of `modes`, which goes after the settings.
 fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)> {
     // each different mode under its own key, in the order the fixtures name them
     let mut modes: Vec<(String, Definition<'_>)> = Vec::new();
@@ -399,25 +376,21 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)>
     Some((parts, list(&modes, '{', '}')))
 }
 
-/// The patch, the show and the outputs of `text`: `empty` with the file's fixtures and
+/// The patch and the show of `text`: `empty` with the file's fixtures and
 /// groups, the file's cue stacks and buttons, each checked as the engine checks a cue stack it saves and a
-/// button it moves, and the file's outputs
-/// in file order, or why not. Two cue stacks of one number that are not the rows of one cue
+/// button it moves, or why not. Two cue stacks of one number that are not the rows of one cue
 /// stack: `StackTaken`. Two outputs of one
 /// number: `Broken`. `empty`
 /// is the engine's patch with nothing in it, so the file is checked against its
-/// universes and lights. A file whose patch would be written back over [`MOST_BYTES`]
-/// (one with less space in it than this engine writes) is too big too: it could not be
-/// saved.
-pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Show, Vec<SavedOutput>), Unopened> {
-    read_with_masters(text, empty, &[]).map(|shown| (shown.patch, shown.show, shown.outputs))
+/// universes and lights.
+pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Show), Unopened> {
+    read_with_masters(text, empty, &[]).map(|shown| (shown.patch, shown.show))
 }
 
 /// What a show file holds, as [`read_with_masters`] reads it.
 pub struct Shown {
     pub patch: Patch,
     pub show: Show,
-    pub outputs: Vec<SavedOutput>,
     /// The level of each group master of the patch, by slot: full where the patch has none.
     pub group_masters: [u8; GROUP_MASTERS],
     /// The Song list, in the order of the file: empty for a file with no `songs` key.
@@ -479,9 +452,6 @@ fn driven_by(saved: &Shown, fixture: u16, channel: u16) -> Vec<(Text, usize)> {
 /// The maker and the model of each mode of `text`, each pair one time: what a reader of the
 /// library looks for before [`read_with_masters`]. None for a file that cannot be read.
 pub fn types(text: &str) -> BTreeSet<(String, String)> {
-    if text.len() > MOST_READ {
-        return BTreeSet::new();
-    }
     serde_json::from_str(text).map_or_else(
         |_| BTreeSet::new(),
         |Types { modes }| {
@@ -492,23 +462,33 @@ pub fn types(text: &str) -> BTreeSet<(String, String)> {
     )
 }
 
+/// `text` with the timing of each cue stack in the `next` of its cues, as the files of 29 and 30 December
+/// 2026 do not have it. `None` for each other file.
+fn without_timings(text: &str) -> Option<String> {
+    let mut file: Value = serde_json::from_str(text).ok()?;
+    let things = file.get_mut("things")?.as_array_mut()?;
+    let mut timings = BTreeMap::new();
+    for thing in things.iter_mut() {
+        let id = thing.get("id")?.as_u64()?;
+        if let Some(stack) = thing.get_mut("is")?.get_mut("Stack")
+            && let Some(timing) = stack.as_object_mut()?.remove("timing")
+        {
+            timings.insert(id, timing);
+        }
+    }
+    let cues = things.iter_mut().filter_map(|thing| {
+        let cue = thing.get_mut("is")?.get_mut("Cue")?.as_object_mut()?;
+        let timing = timings.get(&cue.get("stack")?.as_u64()?)?;
+        Some((cue, timing == "Cue"))
+    });
+    for (cue, waits) in cues {
+        cue.insert("next".into(), if waits { "Go" } else { "Hold" }.into());
+    }
+    (!timings.is_empty()).then(|| file.to_string())
+}
+
 /// The show of `text` with the data of `library`, or why it does not open so.
 fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Unopened> {
-    let too_big = Unopened::TooBig {
-        most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
-    };
-    if text.len() > MOST_READ {
-        return Err(too_big);
-    }
-    let Counts { old_cues, screens } = serde_json::from_str(text).map_err(broken)?;
-    if text.len() > MOST_BYTES && screens.is_empty() {
-        return Err(too_big);
-    }
-    if old_cues.len() > CUES {
-        return Err(Unopened::Refused {
-            reason: Refusal::TooManyCues { most: CUES as u16 },
-        });
-    }
     let File {
         version,
         patch,
@@ -552,7 +532,13 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         rules,
         modes,
         outputs,
-    } = serde_json::from_str(text).map_err(|error| wrong_thing(text, broken(error)))?;
+    } = match serde_json::from_str(text) {
+        Ok(file) => file,
+        Err(error) => match without_timings(text) {
+            Some(text) => return read_with(&text, empty, library),
+            None => return Err(wrong_thing(text, broken(error))),
+        },
+    };
     let mut travels = Vec::new();
     let mut dark_lasers = Vec::new();
     let placed = patch
@@ -683,9 +669,10 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     for row in chase_orders {
         stacks.entry(row.stack).or_default().order = row.order;
     }
-    for row in timings {
-        stacks.entry(row.stack).or_default().timing = row.timing;
-    }
+    let waits: BTreeSet<u16> = (timings.iter())
+        .filter(|row| row.timing == StackTiming::Cue)
+        .map(|row| row.stack)
+        .collect();
     for row in speeds {
         stacks.entry(row.stack).or_default().speed = row.speed;
     }
@@ -696,9 +683,14 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         stacks.entry(row.stack).or_default().colour = Some(row.colour);
     }
     let old = (stacks.into_iter()).map(|(stack, of)| (stack.into(), Arc::new(Record::Stack(of))));
-    let cues = old_cues
-        .iter()
-        .map(|row| show::Cue::of(row.stack, &row.cue));
+    let cues = old_cues.iter().map(|row| show::Cue {
+        next: if waits.contains(&row.stack) {
+            Next::Go
+        } else {
+            Next::Hold
+        },
+        ..show::Cue::of(row.stack, &row.cue)
+    });
     let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));
     let used = (things.iter()).filter(|thing| matches!(*thing.is, Record::Input(_)));
     let last = used.map(|thing| thing.id).max().unwrap_or(0);
@@ -714,6 +706,9 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
                 stack: u16::try_from(id).unwrap_or(u16::MAX),
             });
         }
+    }
+    for output in &outputs {
+        records.add_output(output.record());
     }
     records.sort(&order);
     if records.pages().next().is_none() {
@@ -764,18 +759,15 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         .and_then(|show| show.with_phases(phases.into_iter().map(PhaseRow::stacks), &patch))
         .map_err(|reason| Unopened::Refused { reason })?;
     let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
-    write_with_masters(&patch, &show, &outputs, &levels, &songs)
-        .map(|_| Shown {
-            patch,
-            show,
-            outputs,
-            group_masters: levels,
-            songs,
-            only_saved_data: None,
-            dark_lasers,
-            old_format: version < VERSION,
-        })
-        .ok_or(too_big)
+    Ok(Shown {
+        patch,
+        show,
+        group_masters: levels,
+        songs,
+        only_saved_data: None,
+        dark_lasers,
+        old_format: version < VERSION,
+    })
 }
 
 /// One song of the Song list (SONG-ADD-FOLDER): an audio file that the desk knows, or a recording.
@@ -1283,7 +1275,7 @@ fn hash_of<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
     Ok(hash)
 }
 
-/// An output as the file keeps it: the shape of `SetOutput`, with its rate.
+/// An output of an old file: the shape of `SetOutput`, with its rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedOutput {
@@ -1294,32 +1286,14 @@ pub struct SavedOutput {
 }
 
 impl SavedOutput {
-    /// The command that sets this output as the file keeps it.
-    pub const fn command(&self) -> Command {
-        Command::SetOutput {
-            output: self.id,
-            kind: self.kind,
+    /// The output of the show. Its name is the one of a new output.
+    fn record(&self) -> show::Output {
+        show::Output {
+            number: self.id,
+            device: Some(self.kind),
             universes: self.universes,
             rate: Some(self.rate),
-        }
-    }
-}
-
-#[derive(Serialize)]
-struct OutputRow<'a> {
-    id: usize,
-    kind: &'a OutputKind,
-    rate: Rate,
-    universes: UniverseSet,
-}
-
-impl<'a> OutputRow<'a> {
-    fn of(output: &'a SavedOutput) -> Self {
-        Self {
-            id: output.id.slot() + 1,
-            kind: &output.kind,
-            rate: output.rate,
-            universes: output.universes,
+            ..show::Output::default()
         }
     }
 }
@@ -1393,16 +1367,6 @@ struct Definition<'a> {
     maker: &'a str,
     model: &'a str,
     mode: &'a Mode,
-}
-
-/// Counts the rows before they are read. All other fields are skipped during this pass,
-/// so an oversized list of cues never materializes a typed project.
-#[derive(Deserialize)]
-struct Counts {
-    #[serde(default, rename = "looks")]
-    old_cues: Vec<IgnoredAny>,
-    #[serde(default)]
-    screens: Vec<IgnoredAny>,
 }
 
 /// The maker and the model of each mode. All other fields are skipped.
@@ -1557,7 +1521,7 @@ struct File {
     phases: Vec<PhaseRow>,
     rules: RulesIn,
     modes: BTreeMap<String, DefinitionIn>,
-    #[serde(deserialize_with = "one_entry_each")]
+    #[serde(default, deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
 }
 

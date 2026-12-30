@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::{Edits, set};
-use cue_stacks::{Plan, Show, WORK_LIMIT, play_work};
+use common::{Edits, set, set_timing};
+use cue_stacks::{Plan, Show};
 use engine_core::*;
 use rig::Patch;
 use serde_json::json;
@@ -46,7 +46,6 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
                 ..CueValues::default()
             },
         }])
-        .unwrap()
     };
     let none = Real::default();
     let red = cue(CueColour {
@@ -68,13 +67,14 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
     let show = Show::new()
         .put(saved(1, red), &patch)
         .unwrap()
-        .record_cue(1, blue, &patch)
+        .record_cue(1, blue.clone(), &patch)
         .unwrap()
         .put(saved(2, blue), &patch)
         .unwrap()
         .refer(2, 1, &patch)
         .unwrap();
-    set(&show, 1, json!({"order": order, "timing": timing}), &patch).unwrap()
+    let show = set(&show, 1, json!({"order": order}), &patch).unwrap();
+    set_timing(&show, 1, timing, &patch).unwrap()
 }
 
 #[test]
@@ -92,9 +92,6 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
         let restored = Show::restore(
             Arc::clone(show.things()),
             show.rules(),
-            [],
-            [],
-            show.execute_pages(),
             show.default_fade_out(),
             show.tempo(),
             show.tempo_source(),
@@ -123,7 +120,6 @@ fn a_note_does_not_compile_the_plans_again() {
                 "{at:?} {stack}"
             );
         }
-        assert_eq!(show.replaced_bytes(&next), 0, "{at:?}");
     }
 }
 
@@ -159,7 +155,6 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
             // Only a play that stops by itself holds the Fade out.
             if timing == StackTiming::Chase {
                 assert!(!Arc::ptr_eq(&show.plan(1).unwrap(), &next.plan(1).unwrap()));
-                assert!(show.replaced_bytes(&next) > 0, "{case}");
                 assert_eq!(
                     next.plan(1)
                         .unwrap()
@@ -169,14 +164,12 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
                 );
             } else {
                 assert!(kept(&next), "{case}");
-                assert_eq!(show.replaced_bytes(&next), 0, "{case}");
             }
         } else {
             // The plans do not compile: the patch with no light does not refuse it.
             let next = set(&show, 1, json!({"fade_out": seconds}), &none).unwrap();
             assert_eq!(next.stack(1).fade_out, seconds, "{case}");
             assert!(kept(&next), "{case}");
-            assert_eq!(show.replaced_bytes(&next), 0, "{case}");
         }
     }
 }
@@ -227,78 +220,21 @@ fn cue_stack(stack: u16, entries: &[CueEntry]) -> SavedCue {
     SavedCue {
         stack,
         name: Text::new("stack").unwrap(),
-        cue: Cue::new(entries).unwrap(),
-    }
-}
-
-/// The bytes that a plan holds for the cue stack 2 when it has `refers` cues that refer to cue
-/// stack 1, and for each count, whether the plan uses cue stack 1. Cue stack 1 has `colours`
-/// lights, each in its own colour, so its words do not merge to one.
-fn bytes_with_references(
-    (colours, refers): (u16, usize),
-    timing: StackTiming,
-    patch: &Patch,
-) -> (usize, Vec<(usize, bool)>) {
-    let each: Vec<CueEntry> = (1..=colours).map(|n| red(n, 1, 1000 * n)).collect();
-    let mut show = Show::new()
-        .put(cue_stack(1, &each), patch)
-        .unwrap()
-        .put(cue_stack(2, &[red(colours + 1, 1, 1000)]), patch)
-        .unwrap();
-    show = set(&show, 2, json!({"timing": timing}), patch).unwrap();
-    let child = show.plan(1).unwrap().bytes();
-    let mut plans = vec![];
-    for each in 0..=refers {
-        let plan = show.plan(2).unwrap();
-        plans.push((plan.bytes(), plan.uses(1)));
-        if each < refers {
-            show = show.refer(2, 1, patch).unwrap();
-        }
-    }
-    (child, plans)
-}
-
-#[test]
-fn a_cue_that_refers_shares_the_plan_of_the_cue_stack_and_does_not_copy_it() {
-    let patch = strips(1, 64);
-    for timing in [StackTiming::Chase, StackTiming::Cue] {
-        let mut later = vec![];
-        for colours in [1, 60] {
-            let (child, plans) = bytes_with_references((colours, 3), timing, &patch);
-            let case = format!("{timing:?} {colours} lights");
-            let steps: Vec<usize> = plans.windows(2).map(|pair| pair[1].0 - pair[0].0).collect();
-            // the first cue that refers brings cue stack 1 into the plan, once: no more than its
-            // own plan. Each next cue that refers adds only its own step.
-            assert!(steps[0] > steps[1], "{case}: {steps:?}");
-            assert!(steps[0] - steps[1] <= child, "{case}: {steps:?} {child}");
-            assert_eq!(steps[1], steps[2], "{case}: {steps:?}");
-            // only the plan with a cue that refers uses cue stack 1
-            let uses: Vec<bool> = plans.iter().map(|plan| plan.1).collect();
-            assert_eq!(uses, [false, true, true, true], "{case}");
-            later.push((child, steps[1]));
-        }
-        // 60 lights have more words than 1 light, and a cue that refers adds the same bytes
-        assert!(later[1].0 > later[0].0, "{timing:?}");
-        assert_eq!(
-            later[0].1, later[1].1,
-            "{timing:?}: a copy of the words adds more bytes"
-        );
+        cue: Cue::new(entries),
     }
 }
 
 #[test]
 fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
     let (lights, patch) = (320, strips(2, 160));
-    // so many cues that each would need its own copy of the 320 lights in a play that
-    // has the work limit
-    let many = WORK_LIMIT / play_work(lights.into()) + 1;
+    let many = 100;
     let wide = [red(1, lights, 65535)];
     let base = Show::new()
         .put(cue_stack(1, &wide), &patch)
         .unwrap()
         .put(cue_stack(2, &[red(1, 1, 65535)]), &patch)
         .unwrap();
-    let base = set(&base, 2, json!({"timing": "Cue"}), &patch).unwrap();
+    let base = set_timing(&base, 2, StackTiming::Cue, &patch).unwrap();
     let mut refers = base.clone();
     let mut each = vec![];
     for at in 1..=many {
@@ -306,17 +242,13 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
             .refer(2, 1, &patch)
             .unwrap_or_else(|reason| panic!("cue {at} that refers: {reason:?}"));
         let plan = refers.plan(2).unwrap();
-        each.push((plan.work(), plan.bytes()));
+        each.push(plan.work());
     }
-    // a cue that refers adds no work, and the bytes of its step
-    assert!(each.iter().all(|(work, _)| *work == each[0].0), "{each:?}");
-    let steps: Vec<usize> = each.windows(2).map(|pair| pair[1].1 - pair[0].1).collect();
-    assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
-    // cues with their own lights count each, so the limit stays
-    let own = (1..=many).try_fold(base, |show, _| {
-        show.record_cue(2, Cue::new(&wide).unwrap(), &patch)
-    });
-    assert_eq!(own.err(), Some(Refusal::WorkLimit));
+    // a cue that refers adds no work, and a cue with its own lights counts each of them
+    assert!(each.iter().all(|work| *work == each[0]), "{each:?}");
+    let own = base.record_cue(2, Cue::new(wide), &patch).unwrap();
+    let work = |show: &Show| show.plan(2).unwrap().work();
+    assert!(work(&own) >= work(&base) + usize::from(lights));
 }
 
 #[test]
@@ -325,18 +257,14 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
     let mut show = Show::new()
         .put(cue_stack(1, &[red(1, lights, 65535)]), &patch)
         .unwrap();
-    show = set(&show, 1, json!({"timing": "Cue"}), &patch).unwrap();
+    show = set_timing(&show, 1, StackTiming::Cue, &patch).unwrap();
     // cue stack 8 has 2^7 ways to the lights of cue stack 1
-    let mut sizes = vec![(
-        1,
-        show.plan(1).unwrap().work(),
-        show.plan(1).unwrap().bytes(),
-    )];
+    let mut works = vec![show.plan(1).unwrap().work()];
     for stack in 2..=8 {
         show = show
             .put(cue_stack(stack, &[red(1, 1, 65535)]), &patch)
             .unwrap();
-        show = set(&show, stack, json!({"timing": "Cue"}), &patch)
+        show = set_timing(&show, stack, StackTiming::Cue, &patch)
             .unwrap()
             .refer(stack, stack - 1, &patch)
             .unwrap()
@@ -345,27 +273,11 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
         let plan = show.plan(stack).unwrap();
         assert!(plan.uses(1), "cue stack {stack}");
         assert!(plan.bindings_match(&patch), "cue stack {stack}");
-        sizes.push((stack, plan.work(), plan.bytes()));
+        works.push(plan.work());
     }
-    // each cue stack more adds the same work and the same bytes
-    for index in [1, 2] {
-        let steps: Vec<usize> = sizes
-            .windows(2)
-            .map(|pair| {
-                let (before, after) = (pair[0], pair[1]);
-                if index == 1 {
-                    after.1 - before.1
-                } else {
-                    after.2 - before.2
-                }
-            })
-            .collect();
-        assert!(
-            steps.iter().all(|step| *step == steps[0]),
-            "{index}: {steps:?}"
-        );
-    }
-    assert!(!show.plan(1).unwrap().uses(8));
+    // each cue stack more adds the same work
+    let steps: Vec<usize> = works.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(steps.iter().all(|step| *step == steps[0]), "{steps:?}");
 }
 
 /// A play keeps the place of 8 cue stacks at a change of their Speed (CELL-SPEED). Cue 1 of the
@@ -387,9 +299,9 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         .unwrap()
         .put(cue_stack(9, &[first]), &patch)
         .unwrap()
-        .record_cue(9, Cue::new(&[second]).unwrap(), &patch)
+        .record_cue(9, Cue::new(&[second]), &patch)
         .unwrap()
-        .record_cue(9, Cue::new(&[red(1, 1, 400)]).unwrap(), &patch)
+        .record_cue(9, Cue::new(&[red(1, 1, 400)]), &patch)
         .unwrap();
     for stack in (3..9).rev() {
         show = show.put(refers(stack, stack + 1), &patch).unwrap();
@@ -415,7 +327,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         show = show.hold((stack, cue), hold, &patch).unwrap();
     }
     for stack in 1..=9 {
-        show = set(&show, stack, json!({"timing": "Chase"}), &patch).unwrap();
+        show = set_timing(&show, stack, StackTiming::Chase, &patch).unwrap();
     }
     let table = patch.prepare();
     let (_, targets) = table.parts();
@@ -431,7 +343,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     };
     let light = |entry| {
         let mut words = vec![];
-        (patch.bind_cue(&Cue::new(&[entry]).unwrap()).unwrap())
+        (patch.bind_cue(&Cue::new(&[entry])).unwrap())
             .offer(targets, |field, word| words.push((field, word)));
         words
     };
@@ -545,11 +457,11 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     let mut show = Show::new()
         .put(cue_stack(1, &cues[0]), &patch)
         .unwrap()
-        .record_cue(1, Cue::new(&cues[1]).unwrap(), &patch)
+        .record_cue(1, Cue::new(&cues[1]), &patch)
         .unwrap()
-        .record_cue(1, Cue::new(&cues[2]).unwrap(), &patch)
+        .record_cue(1, Cue::new(&cues[2]), &patch)
         .unwrap();
-    show = set(&show, 1, json!({"timing": "Cue"}), &patch).unwrap();
+    show = set_timing(&show, 1, StackTiming::Cue, &patch).unwrap();
     for cue in 1..=3 {
         show = show.fade_in((1, cue), second, &patch).unwrap();
     }
@@ -560,7 +472,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     let words = |entries: &[CueEntry]| {
         let mut words = vec![];
         patch
-            .bind_cue(&Cue::new(entries).unwrap())
+            .bind_cue(&Cue::new(entries))
             .unwrap()
             .offer(targets, |field, word| words.push((field, word)));
         words

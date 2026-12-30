@@ -2,6 +2,7 @@ use cue_stacks::Screens;
 use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::room::{Place, PlaceAct, Room, RoomEdit, Strip, StripAct, Thing};
 use engine_core::{
+    ButtonFunction,
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ChannelNumbers, ChaseOrder, Color,
     Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions,
     FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews, Light, Limits,
@@ -77,7 +78,6 @@ fn limits() -> String {
         ("angle", json!([-Place::TURN, Place::TURN])),
         ("beat_offset", json!([BeatOffset::LEAST, BeatOffset::MOST])),
         ("coordinate", json!([Place::LEAST, Place::MOST])),
-        ("fx_of_a_cue", json!(Cue::FX)),
         ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
         ("haze", json!([0, Room::HAZE_MOST])),
@@ -130,6 +130,8 @@ fn typescript_types_match_the_rust_types() {
         [
             Request::decl(&config),
             Steps::decl(&config),
+            WaitingChange::decl(&config),
+            Changed::decl(&config),
             Command::decl(&config),
             ChannelNumbers::decl(&config),
             OutputNumber::decl(&config),
@@ -178,6 +180,7 @@ fn typescript_types_match_the_rust_types() {
             StripAct::decl(&config),
             RoomEdit::decl(&config),
             RoomPicture::decl(&config),
+            ButtonFunction::decl(&config),
             Mapping::decl(&config),
             MappingAction::decl(&config),
             ReadyLed::decl(&config),

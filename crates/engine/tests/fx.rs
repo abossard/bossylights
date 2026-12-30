@@ -11,6 +11,7 @@
 )]
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
+use ::show::{Edit, Fields, Ref};
 use cue_stacks::light::FxFrame;
 use cue_stacks::preview::{At, Of, ScriptShown, ScriptShows, Topic, TopicLight};
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
@@ -18,11 +19,10 @@ use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
     ControlValue, Controls, Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives,
-    FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, Members,
-    OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position,
-    Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck,
-    SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel,
-    When,
+    FxItem, FxJoin, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, Members, OtherEnd,
+    PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
+    PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck, SongScope,
+    StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use std::ops::{Range, RangeInclusive};
@@ -259,6 +259,65 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
             run += step;
             let found = frame_at(&mut engine, &wakes, start + run);
             assert_on_path(found, path, run, [2, 3]);
+        }
+    }
+    wakes.run();
+}
+
+/// Cue 1 waits for Go, and each later cue goes on after its Hold of 1 s: Cue 2 has a Circle, Cue 3 stands
+/// still, and Cue 4 has a Line. A movement counts from the start of the play in each cue. No frame comes
+/// while Cue 3 shows: Cue 4 then starts at the end of the Hold of Cue 3, and not at the late frame. After
+/// more rounds than there are places for FX each movement still runs.
+#[test]
+fn a_movement_runs_while_its_cue_shows_when_the_cue_comes_by_itself() {
+    let (mut engine, mut sender, wakes) = movers();
+    let bpm = Bpm::new(120).unwrap();
+    sender.send(Command::SetInternalTempo { bpm }).unwrap();
+    for _ in 2..=4 {
+        for fixture in [2, 3] {
+            let middle = Command::SetProperty {
+                target: Target::Fixture { fixture },
+                value: Value::Position(Position {
+                    pan: 0x8000,
+                    tilt: 0x8000,
+                }),
+            };
+            sender.send(middle).unwrap();
+        }
+        sender.send(Command::RecordCue { stack: 1 }).unwrap();
+    }
+    sender.send(Command::ReleaseAll).unwrap();
+    send_all(&mut sender, put_at((1, 2, 1), FxShape::Circle));
+    send_all(&mut sender, put_at((1, 4, 1), FxShape::Line));
+    let waits = Edit::Set {
+        of: Ref::cue(1).into(),
+        to: Fields::one("next", "Go").unwrap(),
+    };
+    let prepared = sender.base().prepare_change(&[waits], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+
+    start(&mut sender, 1);
+    let begun = wakes.wake().unwrap();
+    let ms = Duration::from_millis;
+    let still = frame_at(&mut engine, &wakes, begun + ms(5_000));
+    for round in 1..=16 {
+        let go = begun + ms(10_000 * round);
+        wakes.set_time(go);
+        sender.send(Command::Go { stack: 1 }).unwrap();
+        for (after, moves) in [
+            (10, Some(Shape::Circle)),
+            (900, Some(Shape::Circle)),
+            (2_100, Some(Shape::Line)),
+            (2_900, Some(Shape::Line)),
+            (3_100, None),
+            (9_000, None),
+        ] {
+            let at = go + ms(after);
+            let found = frame_at(&mut engine, &wakes, at);
+            match moves {
+                Some(shape) => assert_on_path(found, shape, at - begun, [2, 3]),
+                None => assert_eq!(found, still, "{after} ms after Go {round}"),
+            }
         }
     }
     wakes.run();
@@ -1009,7 +1068,8 @@ fn a_slow_script_holds_up_no_frame_and_tells_the_frames_that_it_missed() {
     wakes.run();
 }
 
-/// The load names the script of an FX that runs, and says when it gives no picture for 1 second.
+/// The load names the script of an FX that runs, and says when it gives no picture for 1 second. The
+/// engine then ends without this script.
 #[test]
 fn a_script_that_gives_no_picture_for_1_second_does_not_answer() {
     let (mut engine, mut sender, wakes) = movers();
@@ -1027,14 +1087,12 @@ fn a_script_that_gives_no_picture_for_1_second_does_not_answer() {
         assert_eq!((now[0].file, now[0].stack), (text("test.js"), Some(1)));
         answers.push(now[0].answers);
     }
-    // before the script goes on, so that a wrong answer leaves no thread at the gate
+    // the script still draws while the engine ends
+    wakes.run();
+    drop(engine);
     gate.wait();
     assert_eq!(answers[..9], [true; 9], "before 1 second");
     assert!(!answers[11], "after 1 second");
-    // its picture comes: else the end of the cue stack starts the script on another thread
-    wakes.written().unwrap();
-    wakes.wake().unwrap();
-    wakes.run();
 }
 
 /// A script whose picture is the same in each frame.
@@ -1146,11 +1204,11 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         value: Value::Position(Position { pan, tilt }),
     };
     let intensity = |percent| Command::SetIntensity {
-        target: both,
+        target: both.clone(),
         intensity: u16::MAX / 100 * percent,
     };
     let zoom = Command::SetChannels {
-        target: first,
+        target: first.clone(),
         channels: ChannelRuns::new(&[(ZOOM, ZOOM)]),
         value: 200,
     };
@@ -1173,9 +1231,9 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
             bpm: Bpm::new(120).unwrap(),
         },
         intensity(100),
-        position(both, 0x4000, 0x4000),
+        position(both.clone(), 0x4000, 0x4000),
         Command::Record,
-        position(both, 0x8000, 0x8000),
+        position(both.clone(), 0x8000, 0x8000),
         Command::RecordCue { stack: STACK },
         intensity(80),
         position(both, 0xa000, 0x6000),
@@ -1239,7 +1297,7 @@ fn busk(
                         stack: STACK,
                         level: *level,
                     },
-                    Does::Sends(command) => **command,
+                    Does::Sends(command) => (**command).clone(),
                 };
                 let begun = sender.begin(command, &[]).unwrap();
                 if let Begun::Started { play: started } = begun {
@@ -1322,7 +1380,7 @@ fn a_take_gives_the_frames_of_the_busk() {
     let (colour, positions) = (PaletteKind::Colour, PaletteKind::Position);
     let to_side = |fade| {
         Does::Sends(Box::new(Command::ApplyPositionPalette {
-            target: both,
+            target: both.clone(),
             palette: side,
             fade: seconds(fade),
         }))
@@ -1368,34 +1426,34 @@ fn a_take_gives_the_frames_of_the_busk() {
             name: "The programmer holds values at the start. Palettes with a Fade, one of them in the Fade of the other, a drag, each property, Release, and Record, which starts a cue stack",
             held: &[
                 Command::ApplyPalette {
-                    target: both,
+                    target: both.clone(),
                     palette: blue,
                     fade: Real::default(),
                 },
                 Command::SetIntensity {
-                    target: first,
+                    target: first.clone(),
                     intensity: share(60),
                 },
             ],
             does: &[
                 (500, Does::Go),
-                (1_000, apply(both, red, 2)),
-                (2_000, apply(strip, blue, 1)),
-                (3_500, set(both, Value::Intensity(share(80)))),
-                (3_600, set(both, Value::Intensity(share(60)))),
-                (3_700, set(both, Value::Intensity(share(40)))),
+                (1_000, apply(both.clone(), red, 2)),
+                (2_000, apply(strip.clone(), blue, 1)),
+                (3_500, set(both.clone(), Value::Intensity(share(80)))),
+                (3_600, set(both.clone(), Value::Intensity(share(60)))),
+                (3_700, set(both.clone(), Value::Intensity(share(40)))),
                 (4_500, to_side(1)),
                 (
                     5_000,
                     set(
-                        first,
+                        first.clone(),
                         Value::Position(Position {
                             pan: 0x9000,
                             tilt: 0x3000,
                         }),
                     ),
                 ),
-                (5_500, set(both, control(ZOOM_LINE, share(70)))),
+                (5_500, set(both.clone(), control(ZOOM_LINE, share(70)))),
                 (
                     6_000,
                     set(
@@ -1406,13 +1464,13 @@ fn a_take_gives_the_frames_of_the_busk() {
                         }),
                     ),
                 ),
-                (6_500, sends(Command::ReleaseColour { target: both })),
+                (6_500, sends(Command::ReleaseColour { target: both.clone() })),
                 (7_000, Does::Go),
                 // a Go starts live from the value below on what the programmer holds, and in a take
                 // from the cue before, so the Release comes after its Fade in
                 (9_100, release(None)),
-                (9_300, apply(strip, red, 1)),
-                (10_300, set(strip, Value::Colour(green(50)))),
+                (9_300, apply(strip.clone(), red, 1)),
+                (10_300, set(strip.clone(), Value::Colour(green(50)))),
                 (10_500, sends(Command::Record)),
                 (11_000, sends(Command::ReleaseAll)),
             ],
@@ -1425,11 +1483,11 @@ fn a_take_gives_the_frames_of_the_busk() {
             name: "The palettes and the group of the take have other names in the replay. A palette, a group and a fixture that are not in the show do nothing",
             held: &[],
             does: &[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (1_500, to_side(1)),
-                (3_000, apply(strip, red, 2)),
-                (6_000, release(Some(both))),
-                (7_000, set(both, Value::Intensity(share(50)))),
+                (3_000, apply(strip.clone(), red, 2)),
+                (6_000, release(Some(both.clone()))),
+                (7_000, set(both.clone(), Value::Intensity(share(50)))),
                 (8_000, sends(Command::ReleaseAll)),
             ],
             hand: 0..0,
@@ -1439,7 +1497,7 @@ fn a_take_gives_the_frames_of_the_busk() {
                     Deed::Palette {
                         kind: colour,
                         palette: blue,
-                        target: both,
+                        target: both.clone(),
                         fade: Duration::ZERO,
                     },
                 ),
@@ -1484,11 +1542,11 @@ fn a_take_gives_the_frames_of_the_busk() {
             name: "The hand holds a colour and lets each value go: those of the take go too, on each light up to the next palette on it",
             held: &[],
             does: &[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (700, to_side(0)),
                 (1_000, Does::Go),
-                (2_000, set(both, Value::Colour(green(100)))),
-                (2_100, set(both, Value::Colour(green(40)))),
+                (2_000, set(both.clone(), Value::Colour(green(100)))),
+                (2_100, set(both.clone(), Value::Colour(green(40)))),
                 (3_000, release(None)),
                 (4_500, apply(strip, blue, 0)),
                 (6_000, to_side(0)),
@@ -1503,9 +1561,9 @@ fn a_take_gives_the_frames_of_the_busk() {
             name: "After a Release by the hand, the next palette of the take fades from the light that the lights have then",
             held: &[],
             does: &[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (1_000, Does::Go),
-                (2_000, set(both, Value::Colour(green(100)))),
+                (2_000, set(both.clone(), Value::Colour(green(100)))),
                 (3_000, release(None)),
                 (4_500, apply(both, blue, 2)),
                 (8_000, sends(Command::ReleaseAll)),
@@ -1521,14 +1579,14 @@ fn a_take_gives_the_frames_of_the_busk() {
             name: "The white and the amber LED have their own values, a Release of the colour keeps them, each new colour lets them go, and the iris goes to 50% at bar 5",
             held: &[],
             does: &[
-                (500, set(flat, Value::Intensity(u16::MAX))),
-                (700, set(flat, Value::Colour(white))),
-                (1_000, set(flat, control(AMBER, 0x8000))),
-                (2_000, sends(Command::ReleaseColour { target: flat })),
-                (3_000, set(flat, Value::Colour(green(100)))),
-                (4_000, set(flat, control(AMBER, 0x8000))),
-                (4_500, set(flat, control(WHITE_LED, 0x8000))),
-                (6_000, apply(flat, blue, 2)),
+                (500, set(flat.clone(), Value::Intensity(u16::MAX))),
+                (700, set(flat.clone(), Value::Colour(white))),
+                (1_000, set(flat.clone(), control(AMBER, 0x8000))),
+                (2_000, sends(Command::ReleaseColour { target: flat.clone() })),
+                (3_000, set(flat.clone(), Value::Colour(green(100)))),
+                (4_000, set(flat.clone(), control(AMBER, 0x8000))),
+                (4_500, set(flat.clone(), control(WHITE_LED, 0x8000))),
+                (6_000, apply(flat.clone(), blue, 2)),
                 (8_000, set(first, control(IRIS, 0x8000))),
                 (9_000, set(flat, control(AMBER, 0x8000))),
                 (10_300, sends(Command::ReleaseAll)),
@@ -1564,7 +1622,7 @@ fn a_take_gives_the_frames_of_the_busk() {
         record_3_cues(&mut engine, &mut sender);
         sender.open_song(SONG, no_phases()).unwrap();
         for command in held {
-            sender.send(*command).unwrap();
+            sender.send(command.clone()).unwrap();
         }
 
         let start = wakes.wake().unwrap() + ms(1_000);
@@ -1586,17 +1644,17 @@ fn a_take_gives_the_frames_of_the_busk() {
         });
         for (case, later, over) in by_hand.into_iter().chain([("the take", 60, Vec::new())]) {
             let hands = |at: Duration| over.iter().any(|(when, _)| ms(*when) == at);
-            let recorded = done.iter().copied().filter(|(at, _)| !hands(*at));
+            let recorded = done.iter().cloned().filter(|(at, _)| !hands(*at));
             let mut presses: Vec<(Duration, Deed)> = (programmer.iter())
-                .map(|deed| (Duration::ZERO, *deed))
+                .map(|deed| (Duration::ZERO, deed.clone()))
                 .chain(recorded)
-                .chain(gone.iter().map(|(at, deed)| (ms(*at), *deed)))
+                .chain(gone.iter().map(|(at, deed)| (ms(*at), deed.clone())))
                 .collect();
             presses.sort_by_key(|(at, _)| *at);
             let take = (sender.base()).prepare_take(SONG, 1, &pass_of(presses), true);
             sender.admit(take).unwrap();
             for command in changes {
-                sender.send(*command).unwrap();
+                sender.send(command.clone()).unwrap();
             }
             let from = start + ms(later * 1_000);
             play_from(&mut sender, &wakes, from);
@@ -1730,7 +1788,7 @@ fn record_bar(sender: &mut Sender) {
         green: u16::MAX,
         blue: u16::MAX,
     };
-    let strobes = vec![white, bar_at(100), of_bar(STROBE), of_bar(RED_LASER)];
+    let strobes = vec![white.clone(), bar_at(100), of_bar(STROBE), of_bar(RED_LASER)];
     for (stack, values) in [(STROBES, strobes), (DIMS, vec![white, bar_at(50)])] {
         send_all(sender, values);
         sender.send(Command::Record).unwrap();
@@ -1807,7 +1865,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         let (red, green, blue) = (0, u16::MAX, 0);
         let value = Value::Colour(Rgb { red, green, blue });
         sends(Command::SetProperty {
-            target: both,
+            target: both.clone(),
             value,
         })
     };
@@ -1853,7 +1911,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Target::Fixture { fixture: 2 },
     );
     let holds = |target, value| sends(Command::SetProperty { target, value });
-    let [amber, iris] = [(flat, AMBER), (head, IRIS)];
+    let [amber, iris] = [(flat.clone(), AMBER), (head, IRIS)];
     let goes =
         |(target, number), percent: u16| holds(target, control(number, 0xffff / 100 * percent));
     let free = |(target, number)| {
@@ -1867,11 +1925,11 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     };
     let white = || {
         let (red, green, blue) = (u16::MAX, u16::MAX, u16::MAX);
-        holds(flat, Value::Colour(Rgb { red, green, blue }))
+        holds(flat.clone(), Value::Colour(Rgb { red, green, blue }))
     };
-    let full = || holds(flat, Value::Intensity(u16::MAX));
+    let full = || holds(flat.clone(), Value::Intensity(u16::MAX));
     let warm = text("Warm");
-    let release_colour = || sends(Command::ReleaseColour { target: flat });
+    let release_colour = || sends(Command::ReleaseColour { target: flat.clone() });
     let later = |action, by| {
         let actions = ActionRuns::new(&[(action, action)]);
         Box::new(TakeEdit::Move { actions, by })
@@ -1902,10 +1960,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The programmer holds a colour while the take has its next palette",
-            take: &[(500, apply(both, red, 0)), (4_000, apply(both, blue, 2))],
+            take: &[(500, apply(both.clone(), red, 0)), (4_000, apply(both.clone(), blue, 2))],
             hand: &[(2_000, green()), (6_000, release())],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, green()),
                 (6_000, release()),
             ]),
@@ -1982,9 +2040,9 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "A cue stack of the hand is above the programmer of the take up to the end of the pass",
-            take: &[(500, apply(both, red, 0))],
+            take: &[(500, apply(both.clone(), red, 0))],
             hand: &[(2_000, on(GREEN))],
-            end: Some((5_000, &[(500, apply(both, red, 0)), (2_000, on(GREEN))])),
+            end: Some((5_000, &[(500, apply(both.clone(), red, 0)), (2_000, on(GREEN))])),
             ..SECOND
         },
         Second {
@@ -2053,13 +2111,13 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Second {
             name: "A short third pass leaves 1 pixel on over a second pass of the full song: the next value of the second pass after it shows",
             take: &[(1_000, on(CIRCLE))],
-            hand: &[(2_000, apply(both, red, 0)), (8_000, green())],
+            hand: &[(2_000, apply(both.clone(), red, 0)), (8_000, green())],
             third: &[(3_000, apply(pixel(1), blue, 0))],
             end: Some((
                 5_000,
                 &[
                     (1_000, on(CIRCLE)),
-                    (2_000, apply(both, red, 0)),
+                    (2_000, apply(both.clone(), red, 0)),
                     (3_000, apply(pixel(1), blue, 0)),
                     (8_000, green()),
                 ],
@@ -2134,28 +2192,28 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Second {
             name: "The programmer of the hand has its colour up to the next palette of the take after the pass, over each cue stack",
             take: &[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (3_000, on(HIGH_RED)),
-                (8_000, apply(both, blue, 0)),
+                (8_000, apply(both.clone(), blue, 0)),
             ],
             hand: &[(2_000, green())],
             end: Some((
                 5_000,
                 &[
-                    (500, apply(both, red, 0)),
+                    (500, apply(both.clone(), red, 0)),
                     (2_000, green()),
                     (3_000, on(HIGH_RED)),
-                    (8_000, apply(both, blue, 0)),
+                    (8_000, apply(both.clone(), blue, 0)),
                 ],
             )),
             ..SECOND
         },
         Second {
             name: "The hand sets 1 pixel over a palette of the take and lets it go: the palette shows again",
-            take: &[(500, apply(both, red, 0))],
+            take: &[(500, apply(both.clone(), red, 0))],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
                 (4_000, apply(pixel(1), red, 0)),
             ]),
@@ -2163,10 +2221,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The take has another colour while the hand has 1 pixel: the pixel shows it after the Release",
-            take: &[(500, apply(both, red, 0)), (3_000, green())],
+            take: &[(500, apply(both.clone(), red, 0)), (3_000, green())],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
                 (3_000, green()),
                 (3_000, apply(pixel(1), blue, 0)),
@@ -2176,11 +2234,11 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The take starts its palette while the hand has 1 pixel",
-            take: &[(3_000, apply(both, red, 0))],
+            take: &[(3_000, apply(both.clone(), red, 0))],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
             like: Some(&[
                 (2_000, apply(pixel(1), blue, 0)),
-                (3_000, apply(both, red, 0)),
+                (3_000, apply(both.clone(), red, 0)),
                 (3_000, apply(pixel(1), blue, 0)),
                 (5_000, apply(pixel(1), red, 0)),
             ]),
@@ -2188,16 +2246,16 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The hand lets 1 pixel go in the middle of a Fade of the take",
-            take: &[(500, apply(both, red, 0)), (3_000, apply(both, blue, 4))],
+            take: &[(500, apply(both.clone(), red, 0)), (3_000, apply(both.clone(), blue, 4))],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
             ..SECOND
         },
         Second {
             name: "The hand has all lights, and then lets 1 pixel go",
-            take: &[(500, apply(both, red, 0))],
+            take: &[(500, apply(both.clone(), red, 0))],
             hand: &[(2_000, green()), (4_000, clear(pixel(1)))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, green()),
                 (4_000, apply(pixel(1), red, 0)),
             ]),
@@ -2206,14 +2264,14 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Second {
             name: "The hand has all lights and lets 1 pixel go, and the take has more palettes on all lights: this pixel shows each of them",
             take: &[
-                (500, apply(both, red, 0)),
-                (3_000, apply(both, blue, 0)),
-                (6_000, apply(both, red, 0)),
-                (9_000, apply(both, blue, 0)),
+                (500, apply(both.clone(), red, 0)),
+                (3_000, apply(both.clone(), blue, 0)),
+                (6_000, apply(both.clone(), red, 0)),
+                (9_000, apply(both.clone(), blue, 0)),
             ],
             hand: &[(2_000, green()), (4_000, clear(pixel(1)))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, green()),
                 (4_000, apply(pixel(1), blue, 0)),
                 (6_000, apply(pixel(1), red, 0)),
@@ -2222,33 +2280,33 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             end: Some((
                 8_000,
                 &[
-                    (500, apply(both, red, 0)),
+                    (500, apply(both.clone(), red, 0)),
                     (2_000, green()),
                     (4_000, apply(pixel(1), blue, 0)),
                     (6_000, apply(pixel(1), red, 0)),
-                    (9_000, apply(both, blue, 0)),
+                    (9_000, apply(both.clone(), blue, 0)),
                 ],
             )),
             ..SECOND
         },
         Second {
             name: "The hand has 1 pixel and lets all lights go: the next palette of the take on this pixel shows",
-            take: &[(500, apply(both, red, 0)), (6_000, apply(pixel(1), red, 0))],
-            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(both))],
+            take: &[(500, apply(both.clone(), red, 0)), (6_000, apply(pixel(1), red, 0))],
+            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(both.clone()))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
-                (4_000, clear(both)),
+                (4_000, clear(both.clone())),
                 (6_000, apply(pixel(1), red, 0)),
             ]),
             ..SECOND
         },
         Second {
             name: "The take lets its palette go while the hand has 1 pixel: the pixel keeps the colour of the hand, and is dark after the Release",
-            take: &[(500, apply(both, red, 0)), (3_000, release())],
+            take: &[(500, apply(both.clone(), red, 0)), (3_000, release())],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
                 (3_000, release()),
                 (3_000, apply(pixel(1), blue, 0)),
@@ -2258,39 +2316,39 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The hand has 1 pixel and lets all lights go: the palette of the take is off up to its next one",
-            take: &[(500, apply(both, red, 0)), (7_000, apply(both, blue, 0))],
+            take: &[(500, apply(both.clone(), red, 0)), (7_000, apply(both.clone(), blue, 0))],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, release())],
             like: Some(&[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
                 (4_000, release()),
-                (7_000, apply(both, blue, 0)),
+                (7_000, apply(both.clone(), blue, 0)),
             ]),
             ..SECOND
         },
         Second {
             name: "The hand has 1 pixel and presses Release all: the take has no value on up to the end of the pass",
             take: &[
-                (500, apply(both, red, 0)),
-                (4_000, apply(both, red, 0)),
-                (8_000, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
+                (4_000, apply(both.clone(), red, 0)),
+                (8_000, apply(both.clone(), red, 0)),
             ],
             hand: &[
                 (2_000, apply(pixel(1), blue, 0)),
                 (3_000, release()),
                 (3_000, release_all()),
             ],
-            end: Some((6_000, &[(8_000, apply(both, red, 0))])),
+            end: Some((6_000, &[(8_000, apply(both.clone(), red, 0))])),
             ..SECOND
         },
         Second {
             name: "The hand has 1 pixel up to the next palette of the take after the end of the pass",
-            take: &[(500, apply(both, red, 0)), (8_000, green())],
+            take: &[(500, apply(both.clone(), red, 0)), (8_000, green())],
             hand: &[(2_000, apply(pixel(1), blue, 0))],
             end: Some((
                 5_000,
                 &[
-                    (500, apply(both, red, 0)),
+                    (500, apply(both.clone(), red, 0)),
                     (2_000, apply(pixel(1), blue, 0)),
                     (8_000, green()),
                 ],
@@ -2300,7 +2358,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Second {
             name: "The take lets 1 pixel that the hand has go after the end of the pass, and then all lights: the pixel is dark, and its palette does not show again",
             take: &[
-                (500, apply(both, red, 0)),
+                (500, apply(both.clone(), red, 0)),
                 (7_000, clear(pixel(1))),
                 (8_500, release()),
             ],
@@ -2308,7 +2366,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             end: Some((
                 5_000,
                 &[
-                    (500, apply(both, red, 0)),
+                    (500, apply(both.clone(), red, 0)),
                     (2_000, apply(pixel(1), blue, 0)),
                     (7_000, clear(pixel(1))),
                     (8_500, release()),
@@ -2318,7 +2376,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The take sets all lights in the same ms in which the hand sets 1 pixel, and a third pass takes only this pixel and lets it go",
-            take: &[(2_000, apply(both, red, 0))],
+            take: &[(2_000, apply(both.clone(), red, 0))],
             hand: &[(2_000, apply(pixel(1), blue, 0))],
             third: &[(3_000, apply(pixel(1), blue, 0)), (4_000, clear(pixel(1)))],
             like: Some(&[
@@ -2401,30 +2459,30 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             take: &[
                 (500, full()),
                 (700, white()),
-                (1_000, goes(amber, 50)),
-                (1_000, goes(iris, 50)),
-                (6_000, goes(amber, 20)),
-                (6_000, goes(iris, 20)),
-                (8_000, apply(flat, blue, 2)),
+                (1_000, goes(amber.clone(), 50)),
+                (1_000, goes(iris.clone(), 50)),
+                (6_000, goes(amber.clone(), 20)),
+                (6_000, goes(iris.clone(), 20)),
+                (8_000, apply(flat.clone(), blue, 2)),
             ],
             hand: &[
-                (2_000, goes(amber, 100)),
-                (2_500, goes(iris, 100)),
-                (4_000, free(amber)),
-                (4_500, free(iris)),
+                (2_000, goes(amber.clone(), 100)),
+                (2_500, goes(iris.clone(), 100)),
+                (4_000, free(amber.clone())),
+                (4_500, free(iris.clone())),
             ],
             like: Some(&[
                 (500, full()),
                 (700, white()),
-                (1_000, goes(amber, 50)),
-                (1_000, goes(iris, 50)),
-                (2_000, goes(amber, 100)),
-                (2_500, goes(iris, 100)),
-                (4_000, free(amber)),
-                (4_500, free(iris)),
-                (6_000, goes(amber, 20)),
-                (6_000, goes(iris, 20)),
-                (8_000, apply(flat, blue, 2)),
+                (1_000, goes(amber.clone(), 50)),
+                (1_000, goes(iris.clone(), 50)),
+                (2_000, goes(amber.clone(), 100)),
+                (2_500, goes(iris.clone(), 100)),
+                (4_000, free(amber.clone())),
+                (4_500, free(iris.clone())),
+                (6_000, goes(amber.clone(), 20)),
+                (6_000, goes(iris.clone(), 20)),
+                (8_000, apply(flat.clone(), blue, 2)),
             ]),
             ..SECOND
         },
@@ -2433,21 +2491,21 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             take: &[
                 (500, full()),
                 (700, white()),
-                (1_000, goes(amber, 50)),
-                (1_000, goes(iris, 50)),
-                (3_000, goes(amber, 20)),
-                (3_000, goes(iris, 20)),
-                (8_000, apply(flat, blue, 2)),
+                (1_000, goes(amber.clone(), 50)),
+                (1_000, goes(iris.clone(), 50)),
+                (3_000, goes(amber.clone(), 20)),
+                (3_000, goes(iris.clone(), 20)),
+                (8_000, apply(flat.clone(), blue, 2)),
             ],
-            hand: &[(2_000, goes(amber, 100)), (2_500, goes(iris, 100))],
+            hand: &[(2_000, goes(amber.clone(), 100)), (2_500, goes(iris.clone(), 100))],
             end: Some((
                 5_000,
                 &[
                     (500, full()),
                     (700, white()),
-                    (2_000, goes(amber, 100)),
+                    (2_000, goes(amber.clone(), 100)),
                     (2_500, goes(iris, 100)),
-                    (8_000, apply(flat, blue, 2)),
+                    (8_000, apply(flat.clone(), blue, 2)),
                 ],
             )),
             ..SECOND
@@ -2457,40 +2515,40 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             take: &[
                 (500, full()),
                 (700, white()),
-                (1_000, goes(amber, 50)),
-                (8_000, goes(amber, 20)),
+                (1_000, goes(amber.clone(), 50)),
+                (8_000, goes(amber.clone(), 20)),
             ],
-            hand: &[(2_000, apply(flat, blue, 1))],
+            hand: &[(2_000, apply(flat.clone(), blue, 1))],
             end: Some((
                 5_000,
                 &[
                     (500, full()),
-                    (2_000, apply(flat, blue, 1)),
-                    (8_000, goes(amber, 20)),
+                    (2_000, apply(flat.clone(), blue, 1)),
+                    (8_000, goes(amber.clone(), 20)),
                 ],
             )),
             ..SECOND
         },
         Second {
             name: "the hand lets only its colour go, over a palette with an amber that the take got in this time: the amber shows",
-            take: &[(500, full()), (4_000, apply(flat, warm, 0))],
-            hand: &[(2_000, apply(flat, blue, 1)), (6_000, release_colour())],
+            take: &[(500, full()), (4_000, apply(flat.clone(), warm, 0))],
+            hand: &[(2_000, apply(flat.clone(), blue, 1)), (6_000, release_colour())],
             ..SECOND
         },
         Second {
             name: "a palette with an amber of the hand over a colour of the take, up to the end of the pass",
             take: &[
                 (500, full()),
-                (1_000, apply(flat, blue, 0)),
+                (1_000, apply(flat.clone(), blue, 0)),
                 (8_000, white()),
             ],
-            hand: &[(2_000, apply(flat, warm, 1))],
+            hand: &[(2_000, apply(flat.clone(), warm, 1))],
             end: Some((
                 5_000,
                 &[
                     (500, full()),
-                    (1_000, apply(flat, blue, 0)),
-                    (2_000, apply(flat, warm, 1)),
+                    (1_000, apply(flat.clone(), blue, 0)),
+                    (2_000, apply(flat.clone(), warm, 1)),
                     (8_000, white()),
                 ],
             )),
@@ -2500,18 +2558,18 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             name: "a palette with an amber over an amber of the same pass, a value of the hand in its Fade, and its release after the Fade",
             take: &[
                 (500, full()),
-                (1_000, goes(amber, 20)),
-                (2_000, apply(flat, warm, 2)),
-                (8_000, goes(amber, 20)),
+                (1_000, goes(amber.clone(), 20)),
+                (2_000, apply(flat.clone(), warm, 2)),
+                (8_000, goes(amber.clone(), 20)),
             ],
-            hand: &[(2_500, goes(amber, 100)), (4_500, free(amber))],
+            hand: &[(2_500, goes(amber.clone(), 100)), (4_500, free(amber.clone()))],
             like: Some(&[
                 (500, full()),
-                (1_000, goes(amber, 20)),
-                (2_000, apply(flat, warm, 2)),
-                (2_500, goes(amber, 100)),
-                (4_500, free(amber)),
-                (8_000, goes(amber, 20)),
+                (1_000, goes(amber.clone(), 20)),
+                (2_000, apply(flat.clone(), warm, 2)),
+                (2_500, goes(amber.clone(), 100)),
+                (4_500, free(amber.clone())),
+                (8_000, goes(amber.clone(), 20)),
             ]),
             ..SECOND
         },
@@ -2520,11 +2578,11 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             take: &[
                 (500, full()),
                 (700, white()),
-                (1_000, goes(amber, 50)),
+                (1_000, goes(amber.clone(), 50)),
                 (6_000, white()),
                 (7_000, goes(amber, 20)),
             ],
-            hand: &[(2_000, apply(flat, blue, 1)), (4_000, clear(flat))],
+            hand: &[(2_000, apply(flat.clone(), blue, 1)), (4_000, clear(flat))],
             ..SECOND
         },
     ] {
@@ -2592,7 +2650,7 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 sender
                     .send(Command::EditTake {
                         take: 2,
-                        edit: **edit,
+                        edit: <TakeEdit as Clone>::clone(&**edit),
                     })
                     .unwrap();
             }
@@ -2751,7 +2809,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     let set = |target, value| Command::SetProperty { target, value };
     let colour = |red, green| {
         let blue = 0;
-        set(strip, Value::Colour(Rgb { red, green, blue }))
+        set(strip.clone(), Value::Colour(Rgb { red, green, blue }))
     };
     let zoom = |target| set(target, control(ZOOM_LINE, u16::MAX));
     let mut now = wakes.wake().unwrap() + Duration::from_secs(1);
@@ -2781,7 +2839,7 @@ fn values_that_the_hand_let_go_stay_away_after_an_edit_of_the_take() {
     now += 10 * BEAT;
     let mut light = |sender: &mut Sender, commands: &[Command]| {
         for command in commands {
-            sender.send(*command).unwrap();
+            sender.send(command.clone()).unwrap();
         }
         now += Duration::from_millis(100);
         channels_at(&mut engine, &wakes, now)
@@ -3300,7 +3358,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     for (steps, change, still_shows, moving_shows) in
         [(2, white, (1, 67), (1, 13)), (3, file, (2, 67), (2, 1))]
     {
-        sender.send(change).unwrap();
+        sender.send(change.clone()).unwrap();
         stage_at(
             (&mut engine, &sender, &wakes),
             &previews,
@@ -4476,7 +4534,7 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
 #[test]
 fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
     const STACKS: u16 = 21;
-    const LIGHTS: u16 = STACKS * Cue::FX as u16;
+    const LIGHTS: u16 = STACKS * 8;
     let (mut engine, mut sender, wakes) =
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
@@ -4484,7 +4542,7 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
     // the queue of the engine has room again after some frames
     let send_all = |engine: &mut Engine, sender: &mut Sender, commands: Vec<Command>| {
         for command in commands {
-            while let Err(refused) = sender.send(command) {
+            while let Err(refused) = sender.send(command.clone()) {
                 assert_eq!(refused, Unsent::Refused(Refusal::QueueFull));
                 engine.latest();
                 wakes.wake().unwrap();

@@ -1505,7 +1505,7 @@ impl Patch {
         let followed = Cue::new(entries)
             .with_groups(groups)
             .with_channels(cue.channels());
-        self.with_values(&cue.clone().with_values_of(followed).with_fx(&fx)?, lights)
+        self.with_values(&cue.clone().with_values_of(followed).with_fx(fx), lights)
     }
 
     /// `values` on this patch, as they are on the patch `now` that a change made of it: each

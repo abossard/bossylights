@@ -41,13 +41,13 @@ use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
     BeatOffset, Bpm, BpmRange, CellControl, ChaseOrder, ControlSet, Cue, CuePhase, Fixtures,
-    GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules,
-    NameChange, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
+    ButtonFunction, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules,
+    NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
     StackTiming, StoredLayout, TempoSource, Text,
 };
 use rig::Patch;
 use rig::room::Venue;
-use show::{Cell, Edit, Fields, Id, New, Ref, Stack};
+use show::{Cell, Edit, Fields, Id, New, Next, Ref, Stack};
 
 use compile::StackSource;
 pub use compile::{Gives, Plan};
@@ -259,7 +259,11 @@ impl Show {
                 Some(CellControl::GroupMaster { group }) => {
                     patch.group_master_slot(group.as_str())?;
                 }
-                Some(CellControl::XyPad { group } | CellControl::ColourPalettes { group })
+                Some(
+                    CellControl::XyPad { group }
+                    | CellControl::ColourPalettes { group }
+                    | CellControl::Do(ButtonFunction::Group { group }),
+                )
                     if !has(&group) =>
                 {
                     return Err(Refusal::NoSuchGroup);
@@ -488,6 +492,15 @@ impl Show {
         }
     }
 
+    /// This show with `change` made to the device of each output.
+    #[must_use]
+    pub fn with_devices(&self, change: impl Fn(OutputKind) -> OutputKind) -> Self {
+        Self {
+            things: Arc::new(self.things.with_devices(change)),
+            ..self.clone()
+        }
+    }
+
     /// The room of the Visualizer, with the fixtures that have a place of their own.
     pub fn venue(&self) -> &Venue {
         &self.venue
@@ -656,7 +669,15 @@ impl Show {
             MappingAction::Level(Level::GroupMaster { group }) => {
                 patch.group_master_slot(group.as_str())?;
             }
+            MappingAction::Do(ButtonFunction::Group { group }) => {
+                let groups = patch.groups();
+                if !groups.iter().any(|each| each.name == group.as_str()) {
+                    return Err(Refusal::NoSuchGroup);
+                }
+            }
             MappingAction::Blackout
+            | MappingAction::Do(_)
+            | MappingAction::Nothing
             | MappingAction::TapTempo
             | MappingAction::Level(Level::GrandMaster) => {}
         }
@@ -764,11 +785,18 @@ impl Show {
     }
 
     /// The cues of the cue stack `stack`, Cue 1 first, its order (A 52), its Speed (A 132), its
-    /// timing (A 54) and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
+    /// timing (A 54), which is Cue when a cue or more waits for Go, and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
+        let cues: Vec<_> = self.things.cues(stack).collect();
+        let waits = cues.iter().any(|(_, cue)| cue.next == Next::Go);
         Ok(StackSource {
-            cues: self.things.cues(stack).collect(),
+            cues,
+            timing: if waits {
+                StackTiming::Cue
+            } else {
+                StackTiming::Chase
+            },
             ..StackSource::of(self.cue_stack(stack)?)
         })
     }

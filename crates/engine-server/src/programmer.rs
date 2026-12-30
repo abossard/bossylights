@@ -16,7 +16,7 @@ use engine::Sender;
 use engine_core::room::PlaceAct;
 use engine_core::{
     ADDRESSES, ChannelRun, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
-    HeldLight, Levels, Light, Member, MemberList, Members, PaletteKind, Patched, Position,
+    HeldLight, Levels, Light, Member, Members, PaletteKind, Patched, Position,
     Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
 };
 use rig::room::fixture_of;
@@ -208,7 +208,10 @@ impl Programmer {
     pub fn follow(&self, command: &Command, was: &Patch, patch: &Patch) -> Self {
         if matches!(
             command,
-            Command::Record | Command::RecordCue { .. } | Command::RecordSongCue
+            Command::Record
+                | Command::RecordCue { .. }
+                | Command::RecordAndGo { .. }
+                | Command::RecordSongCue
         ) {
             return self.with(self.attribute, Selection::default(), self.channel, patch);
         }
@@ -436,7 +439,7 @@ impl Programmer {
     /// controls of the programmer: each window and the MIDI controller ask it. `EmptyGroup` when
     /// nothing is selected and the act needs a fixture.
     pub fn act(&self, act: &Act, now: &Now) -> Result<Change, Refusal> {
-        let command = match *act {
+        let command = match act.clone() {
             Act::Move { fader, to } => return self.moved(fader, to, now),
             Act::Step { channel, band, by } => {
                 let first = *(self.selection.alike.first()).ok_or(Refusal::EmptyGroup)?;
@@ -557,8 +560,7 @@ impl Programmer {
             }
             Act::StorePositions { name } => {
                 let group = self.open_group();
-                let none = Members::new(&[]).map(MemberList::Fits);
-                let members = none.filter(|_| group.is_some());
+                let members = group.is_some().then(|| Members::new(&[]));
                 Command::SetPositionPalette {
                     name,
                     members: members.map_or_else(|| member_list(&self.selection.fixtures), Ok)?,
@@ -570,11 +572,11 @@ impl Programmer {
                 apart,
             },
             Act::Place(act) => Command::Place {
-                members: member_list(&self.selection.fixtures)?.fitting()?,
+                members: member_list(&self.selection.fixtures)?,
                 act,
             },
             Act::Strip(act) => Command::ShapeStrip {
-                members: member_list(&self.selection.fixtures)?.fitting()?,
+                members: member_list(&self.selection.fixtures)?,
                 act,
             },
         };
@@ -1100,7 +1102,7 @@ fn byte_of(channel: u16, fixture: &Patched, picture: &Picture) -> u8 {
 
 /// The act that gives `value` to the channel `channel`.
 fn channel_at(channel: u16, value: u8) -> Result<Act, Refusal> {
-    let channels = ChannelRuns::new(&[(channel, channel)]).ok_or(Refusal::NoSuchChannel)?;
+    let channels = ChannelRuns::new(&[(channel, channel)]);
     Ok(Act::SetChannels { channels, value })
 }
 
@@ -1262,24 +1264,20 @@ impl Selection {
 }
 
 /// `fixtures` as the members of a group.
-fn member_list(fixtures: &[u16]) -> Result<MemberList, Refusal> {
+fn member_list(fixtures: &[u16]) -> Result<Members, Refusal> {
     if fixtures.is_empty() {
         return Err(Refusal::EmptyGroup);
     }
     let members: Vec<_> = (fixtures.iter())
         .map(|&fixture| Member::Fixture { fixture })
         .collect();
-    Ok(Members::new(&members).map_or(MemberList::TooMany, MemberList::Fits))
+    Ok(Members::new(&members))
 }
 
 /// `fixtures` as one target.
 fn members(fixtures: &[u16]) -> Result<Target, Refusal> {
-    match member_list(fixtures)? {
-        MemberList::Fits(members) => Ok(Target::Members { members }),
-        MemberList::TooMany => Err(Refusal::TooManyMembers {
-            most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
-        }),
-    }
+    let members = member_list(fixtures)?;
+    Ok(Target::Members { members })
 }
 
 /// The fixtures of a group, in its order: a member that is a light gives the fixture that has it.

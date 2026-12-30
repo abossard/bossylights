@@ -159,6 +159,7 @@ fn changed_by(command: &EngineCommand, state: &State) -> Option<Part> {
         | EngineCommand::Release { play }
         | EngineCommand::StopOnLaunch { launch: play, .. }
         | EngineCommand::ShowCues { play, .. }
+        | EngineCommand::GoTo { play, .. }
         | EngineCommand::CountOnBeat { play } => of(play),
         EngineCommand::Tick { .. }
         | EngineCommand::Handed { .. }
@@ -765,6 +766,9 @@ impl Ticker {
                     (EngineCommand::Go(press) | EngineCommand::Back(press), _) => {
                         self.step(press, sent.command)
                     }
+                    (EngineCommand::GoTo { play, cue, at_once }, _) => {
+                        self.go_to(play, (cue, at_once), sent.command)
+                    }
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => {
                         if let Some(change) = command.raw() {
@@ -991,8 +995,8 @@ impl Ticker {
         (in_song.min()).unwrap_or_else(|| state.clock().settle(now).until_beat(now))
     }
 
-    /// Cross waiting launches, the ends of One time, the ends of Fade outs and the
-    /// starts of cues before the next FIFO event.
+    /// Cross waiting launches, the ends of One time, the ends of Fade outs, the cues that come by
+    /// themselves and the starts of cues before the next FIFO event.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         self.stop_launched();
@@ -1011,13 +1015,22 @@ impl Ticker {
         }
     }
 
-    /// Gives the front what only the frame tells of each play: whether it launched.
+    /// Gives the front what only the frame tells of each play: whether it launched, and which cues it
+    /// shows.
     fn show_plays(&self) {
-        for (slot, launched) in self.shared.launched.iter().enumerate() {
-            if let Some(play) = self.live.state.play_at(slot)
-                && !play.state.waits()
-            {
+        let shown = self.shared.launched.iter().zip(&self.shared.cues);
+        for (slot, (launched, cues)) in shown.enumerate() {
+            let Some(play) = self.live.state.play_at(slot) else {
+                continue;
+            };
+            if !play.state.waits() {
                 launched.store(play.play.generation, Ordering::Release);
+            }
+            if let Some(Some(version)) = self.plans.plays.get(slot) {
+                let since = self.live.state.sample_since(&play);
+                for (cue, shows) in cues.iter().zip(version.plan.rows_now(&play.active, since)) {
+                    cue.store(shows, Ordering::Release);
+                }
             }
         }
     }
@@ -1106,6 +1119,24 @@ impl Ticker {
         {
             pressed.take(slot, &self.out.channels, &self.live.played[..]);
             self.live.places.press(slot);
+            self.apply(command);
+        }
+    }
+
+    /// `play` goes to a cue of its cue stack, if it plays: first the output now, from which the cue fades,
+    /// as after a Go.
+    fn go_to(&mut self, play: PlayId, to: (u16, bool), command: EngineCommand) {
+        let slot = play.slot();
+        let now = (self.live.state.play_at(slot)).filter(|now| now.play == play);
+        if let Some(now) = now.filter(|now| now.state.plays())
+            && let Some(Some(version)) = self.plans.plays.get(slot)
+            && let since = self.live.state.sample_since(&now)
+            && let Some(active) = version.plan.goes_to(now.active, since, to)
+            && let Some(pressed) = self.live.pressed.get_mut(slot)
+        {
+            pressed.take(slot, &self.out.channels, &self.live.played[..]);
+            self.live.places.press(slot);
+            self.live.state = self.live.state.with_active(play, active);
             self.apply(command);
         }
     }

@@ -39,6 +39,7 @@
 mod adapters;
 mod arrival;
 mod awake;
+mod changes;
 mod channel_history;
 mod choices;
 mod clock;
@@ -147,7 +148,7 @@ use wire::{
     DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
     NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, ScriptLoad,
     SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps,
-    VisualizerDrew, Watched, UndoLoad,
+    VisualizerDrew, Watched, UndoLoad, WaitingChange,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -832,6 +833,7 @@ struct Picture {
     screens: Arc<Screens>,
     room: Arc<RoomPicture>,
     mappings: Arc<[Mapping]>,
+    waiting: Arc<[WaitingChange]>,
     song_cues: Arc<[SongCues]>,
     /// The phases of each song whose corrections Save did not write.
     song_phases: Arc<[SongPhases]>,
@@ -1044,6 +1046,9 @@ impl Picture {
                     .mappings
                     .get_or_init(|| moment.show.mappings().collect()),
             ),
+            waiting: Arc::clone(moment.shown_waiting.get_or_init(|| {
+                changes::shown(&moment.waiting, &moment.patch, &moment.show).into()
+            })),
             song_cues,
             song_phases,
             selected_grids,
@@ -1205,6 +1210,8 @@ struct Moment {
     layouts: OnceLock<Arc<[StoredLayout]>>,
     room: OnceLock<Arc<RoomPicture>>,
     mappings: OnceLock<Arc<[Mapping]>>,
+    waiting: Arc<engine::Waiting>,
+    shown_waiting: OnceLock<Arc<[WaitingChange]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<HeldLights>,
     held_groups: Arc<[HeldGroup]>,
@@ -1349,6 +1356,8 @@ impl Moment {
             layouts: OnceLock::new(),
             room: OnceLock::new(),
             mappings: OnceLock::new(),
+            waiting: Arc::clone(sender.waiting()),
+            shown_waiting: OnceLock::new(),
             held: Arc::new(HeldLights::of(&sender.held_lights())),
             held_groups: programmer::held_groups(sender).into(),
             lights: sender.lights_now(),
@@ -2214,7 +2223,7 @@ enum Job {
     Select(Select),
     /// What the connection watches.
     Watch(Vec<Watched>),
-    Do(engine_core::Function),
+    Do(engine_core::ButtonFunction),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -4404,6 +4413,7 @@ fn picture(
         screens: now.screens.iter().collect(),
         room: &now.room,
         mappings: &now.mappings,
+        waiting: &now.waiting,
         song_cues: &now.song_cues,
         song_phases: &now.song_phases,
         songs: &songs::views(songs, &now.finds.facts, &now.selected_grids),
@@ -4567,6 +4577,8 @@ fn changed(
         now.screens.since(&last.screens)
     };
     let mappings = new_show.then_some(now.mappings.as_ref());
+    let waiting = (!Arc::ptr_eq(&last.waiting, &now.waiting) && last.waiting != now.waiting)
+        .then_some(now.waiting.as_ref());
     // Most frames have the same list, so its content counts only when it was made again.
     let song_phases = (!Arc::ptr_eq(&last.song_phases, &now.song_phases)
         && last.song_phases != now.song_phases)
@@ -4629,6 +4641,7 @@ fn changed(
         screens,
         room,
         mappings,
+        waiting,
         song_cues,
         song_phases,
         songs: songs.as_deref(),

@@ -2,14 +2,15 @@
 //! all of them for the fixtures of the show with Fill the page.
 
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{
     ChaseOrder, Cue, CueColour, CueEntry, CueFx, CueGroupEntry, CueValues, FxChange, FxShape,
-    GridCell, LightNumber, LightRun, Member, Property, Real, Refusal, Rgb, Target, Text,
-    TimeUnit, Value, Wheel,
+    GridCell, LightNumber, LightRun, Member, Property, Real, Refusal, Rgb, Target, Text, TimeUnit,
+    Value, Wheel,
 };
 use rig::Patch;
 use rig::choices::Choices;
@@ -64,29 +65,57 @@ impl On<'_> {
             && run.is_ok_and(|run| self.patch.supports(&[run], Value::Colour(colour)).is_ok())
     }
 
-    /// The cue that gives each light the values that `of` has for it, with the light on. When all lights
-    /// of the group have the same values, the group has them, and so has each fixture that comes into it
-    /// later. `Unsupported` when no light can show them.
+    /// The cue that gives each light the values that `of` has for it, with the light on: also the dimmer
+    /// that a fixture has on another one of its lights. When all lights that have values have the same ones,
+    /// the group has them, and so has each fixture that comes into it later. `Unsupported` when no light
+    /// can show them.
     fn cue(
         &self,
         property: Property,
         of: impl Fn((u16, LightNumber)) -> Option<CueValues>,
     ) -> Result<Cue, Refusal> {
         let lights = self.lights()?;
+        let shown: BTreeMap<u16, CueValues> = (lights.iter())
+            .filter_map(|&light| Some((light.0, of(light)?)))
+            .collect();
+        // these need the dimmer of another light of their fixture
+        let dark: Vec<u16> = (lights.iter())
+            .filter(|(light, at)| {
+                !self.shows(*at, Property::Intensity) && shown.contains_key(light)
+            })
+            .map(|(light, _)| *light)
+            .collect();
+        let fixtures: Vec<_> = (self.patch.fixtures().iter())
+            .map(|each| each.first..each.first.saturating_add(each.lights))
+            .filter(|own| dark.iter().any(|light| own.contains(light)))
+            .collect();
+        let full = Real::of(u16::MAX, 100);
         let values: Vec<(u16, CueValues)> = (lights.iter())
             .filter_map(|&(light, at)| {
-                let lit = CueValues {
-                    intensity: Real::of(u16::MAX, 100).filter(|_| self.shows(at, Property::Intensity)),
-                    ..of((light, at))?
-                };
-                Some((light, lit))
+                let intensity = full.filter(|_| self.shows(at, Property::Intensity));
+                let opens =
+                    || intensity.is_some() && fixtures.iter().any(|own| own.contains(&light));
+                let own = shown.get(&light).copied();
+                let values = own.or_else(|| opens().then(CueValues::default))?;
+                Some((
+                    light,
+                    CueValues {
+                        intensity,
+                        ..values
+                    },
+                ))
             })
             .collect();
-        let &(_, first) = values.first().ok_or(Refusal::Unsupported {
+        let first = *shown.values().next().ok_or(Refusal::Unsupported {
             light: lights.first().map_or(1, |(light, _)| *light),
             property,
         })?;
-        let same = values.len() == lights.len() && values.iter().all(|(_, each)| *each == first);
+        // a light takes from the group only what it can show
+        let same = values.len() == lights.len() && shown.values().all(|each| *each == first);
+        let first = CueValues {
+            intensity: full,
+            ..first
+        };
         Ok(match self.group.filter(|_| same) {
             Some(group) => {
                 let entry = CueGroupEntry {
@@ -168,16 +197,16 @@ impl On<'_> {
             .map(|group| CueFx::added(group).with(change))
             .collect::<Option<Vec<_>>>()
             .ok_or(Refusal::InvalidField)?;
-        Cue::default()
-            .with_fx(&fx)
-            .ok_or(Refusal::TooManyLayers)
+        Ok(Cue::default().with_fx(fx))
     }
 
     fn light(&self, what: &Source) -> Result<Cue, Refusal> {
         match what {
             Source::Colour(number) => {
                 let palettes = self.patch.palettes();
-                let palette = usize::from(*number).checked_sub(1).and_then(|at| palettes.get(at));
+                let palette = usize::from(*number)
+                    .checked_sub(1)
+                    .and_then(|at| palettes.get(at));
                 let colour = palette.ok_or(Refusal::NoSuchPalette)?.colour;
                 self.colour(colour, Some(*number))
             }
@@ -344,14 +373,23 @@ fn rows(patch: &Patch, scripts: &[show::Script], columns: usize) -> Vec<Vec<Made
     rows
 }
 
-/// 1 button for the fixtures of each name that have an intensity and no colour: "UV 1" and "UV 2" are UV.
+/// 1 button for the fixtures of each name that have an intensity and no light with a colour: "UV 1" and
+/// "UV 2" are UV.
 fn lamps(patch: &Patch) -> Vec<Made> {
     let all = On { patch, group: None };
     let base = |name: &str| {
         let short = name.trim_end_matches(|last: char| last.is_ascii_digit() || last == ' ');
         if short.is_empty() { name } else { short }.to_owned()
     };
-    let fixtures = patch.fixtures();
+    let mut fixtures = patch.fixtures();
+    fixtures.retain(|each| {
+        let on = On { patch, group: None };
+        let lights = on.lights().unwrap_or_default();
+        let mut own = lights.iter().filter(|(light, _)| {
+            (each.first..each.first.saturating_add(each.lights)).contains(light)
+        });
+        !own.any(|&(_, at)| on.shows(at, Property::Colour))
+    });
     let mut names: Vec<String> = Vec::new();
     for name in fixtures.iter().map(|each| base(each.name)) {
         if !names.contains(&name) {
@@ -366,15 +404,15 @@ fn lamps(patch: &Patch) -> Vec<Made> {
             })
         };
         let cue = all.cue(Property::Intensity, |(light, at)| {
-            let is_lamp = all.shows(at, Property::Intensity)
-                && !all.shows(at, Property::Colour)
-                && of(light);
-            is_lamp.then(CueValues::default)
+            (all.shows(at, Property::Intensity) && of(light)).then(CueValues::default)
         });
         Some(Made::one(name.clone(), cue.ok()?))
     };
     names.into_iter().filter_map(lamp).collect()
 }
+
+/// The edits of a change so far, and the names of all cue stacks after them.
+type To<'a> = (&'a mut Vec<Edit>, &'a mut Vec<String>);
 
 impl Show {
     /// `edits` with those that put a cue stack, its cues and its button in the place of each thing of the
@@ -385,29 +423,30 @@ impl Show {
         patch: &Patch,
     ) -> Result<(Vec<Edit>, Vec<Ref>), Refusal> {
         let (mut all, mut had) = (Vec::new(), Vec::new());
+        let stacks = self.things.stacks();
+        let mut names: Vec<String> = stacks
+            .map(|(_, stack)| stack.name.as_str().into())
+            .collect();
         for edit in edits {
             match edit {
-                Edit::Do(Deed::Add(add)) => had.extend(self.add(add, patch, &mut all)?),
-                Edit::Do(Deed::Fill(fill)) => self.fill(fill, patch, &mut all)?,
+                Edit::Do(Deed::Add(add)) => {
+                    had.extend(self.add(add, patch, (&mut all, &mut names))?)
+                }
+                Edit::Do(Deed::Fill(fill)) => self.fill(fill, patch, (&mut all, &mut names))?,
                 _ => all.push(edit.clone()),
             }
         }
         Ok((all, had))
     }
 
-    fn add(
-        &self,
-        add: &Add,
-        patch: &Patch,
-        edits: &mut Vec<Edit>,
-    ) -> Result<Option<Ref>, Refusal> {
+    fn add(&self, add: &Add, patch: &Patch, to: To<'_>) -> Result<Option<Ref>, Refusal> {
         let on = On {
             patch,
             group: add.on,
         };
         let made = Made::one(add.name.as_str(), on.light(&add.what)?);
         let had = self.with_light(&made.cues).map(Ref::stack);
-        self.put(made, add.page.map(|page| (page, add.cell)), edits)?;
+        self.put(made, add.page.map(|page| (page, add.cell)), to)?;
         Ok(had)
     }
 
@@ -425,19 +464,17 @@ impl Show {
         &self,
         Made { name, cues }: Made,
         place: Option<(u32, Option<GridCell>)>,
-        edits: &mut Vec<Edit>,
+        (edits, names): To<'_>,
     ) -> Result<(), Refusal> {
         // each Put of a change has a number of its own
         let new = u32::MAX - u32::try_from(edits.len()).unwrap_or(0);
         let mut of = self.with_light(&cues).map(|stack| Id::Of(stack.into()));
         if of.is_none() {
-            let names: Vec<&str> = (self.things.stacks())
-                .map(|(_, stack)| stack.name.as_str())
-                .collect();
             let numbered = (2..).map(|number: u32| alloc::format!("{name} {number}"));
             let mut free = [name.clone()].into_iter().chain(numbered);
-            let name = free.find(|name| !names.contains(&name.as_str()));
-            let mut stack = Fields::one("name", Text::cut(&name.unwrap_or_default()))?;
+            let name = free.find(|name| !names.contains(name)).unwrap_or_default();
+            let mut stack = Fields::one("name", Text::cut(&name))?;
+            names.push(name);
             if cues.len() > 1 {
                 stack = (stack.and("unit", TimeUnit::Beats)?).and("order", ChaseOrder::Loop)?;
             }
@@ -471,20 +508,24 @@ impl Show {
     }
 
     /// Each row goes to a free row of the page while there is one, else to the next free places. A button
-    /// that the page has already is left out.
-    fn fill(&self, fill: &Fill, patch: &Patch, edits: &mut Vec<Edit>) -> Result<(), Refusal> {
+    /// that the page has already is left out, also when it is in 2 rows.
+    fn fill(&self, fill: &Fill, patch: &Patch, (edits, names): To<'_>) -> Result<(), Refusal> {
         let page = self.things.page(fill.page).ok_or(Refusal::NotInShow)?;
         let mut free: Vec<GridCell> = self.things.free_places(fill.page).collect();
         let here: Vec<u16> = (self.things.cells())
             .filter(|(_, cell)| cell.page == fill.page)
             .filter_map(|(_, cell)| cell.stack)
             .collect();
-        for row in rows(patch, &fill.scripts, page.columns.into()) {
-            let is_new = |made: &Made| {
+        let mut seen: Vec<Vec<Cue>> = Vec::new();
+        for mut row in rows(patch, &fill.scripts, page.columns.into()) {
+            row.retain(|made| {
                 let stack = self.with_light(&made.cues);
-                stack.is_none_or(|stack| !here.contains(&stack))
-            };
-            let row: Vec<Made> = row.into_iter().filter(is_new).collect();
+                let cues: Vec<Cue> = made.cues.iter().map(|(_, cue)| cue.clone()).collect();
+                let is_new =
+                    stack.is_none_or(|stack| !here.contains(&stack)) && !seen.contains(&cues);
+                seen.push(cues);
+                is_new
+            });
             let is_free = |row: &u16| {
                 let filled = free.iter().filter(|cell| cell.1 == *row).count();
                 filled == usize::from(page.columns)
@@ -496,7 +537,7 @@ impl Show {
                     return Ok(());
                 }
                 let cell = free.remove(next.unwrap_or(0));
-                self.put(made, Some((fill.page, Some(cell))), edits)?;
+                self.put(made, Some((fill.page, Some(cell))), (edits, names))?;
             }
         }
         Ok(())

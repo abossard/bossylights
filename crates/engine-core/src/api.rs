@@ -1221,7 +1221,7 @@ impl Cue {
     }
 
     pub fn too_many(&self) -> bool {
-        self.fx.too_many() || self.fx().iter().any(CueFx::too_many)
+        self.fx().iter().any(CueFx::too_many)
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry

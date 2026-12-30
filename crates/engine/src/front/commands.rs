@@ -1,8 +1,8 @@
 //! The commands that are edits of the show, until each client sends edits. The names of the fields are
 //! those of the records in the crate `show`.
 
-use ::show::{Cell, Deed, Edit, Fields, Kind, New, Ref, Show};
-use engine_core::{Command, CueFx, Refusal};
+use ::show::{Cell, Deed, Edit, Fields, Kind, New, Next, Ref, Show};
+use engine_core::{Command, CueFx, OutputNumber, Refusal, StackTiming};
 
 /// The show of now, and the one that the client saw when it sent its command: there a command names a cue
 /// by its place.
@@ -12,6 +12,12 @@ pub(super) struct Seen<'a> {
 }
 
 impl Seen<'_> {
+    fn output(&self, number: OutputNumber) -> Option<Ref> {
+        let mut outputs = self.now.outputs();
+        let (id, _) = outputs.find(|(_, output)| output.number == number)?;
+        Some(Ref::new(Kind::Output, id))
+    }
+
     /// The edits of `command`. `None` for a command that changes no record, or more than records.
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -21,6 +27,28 @@ impl Seen<'_> {
         let of_stack = |stack, to: Result<_, _>| set(Ref::stack(stack), to?);
         let of_cue = |stack, cue, to: Result<_, _>| set(self.cue(stack, cue)?, to?);
         let edit = match command {
+            Command::SetOutput {
+                output,
+                kind,
+                universes,
+                rate,
+            } => {
+                let to = Fields::one("device", kind)?
+                    .and("universes", universes)?
+                    .and("rate", rate)?;
+                match self.output(output) {
+                    Some(of) => set(of, to),
+                    None => to.and("number", output).map(new_output),
+                }
+            }
+            Command::AddOutput { kind, universes } => Fields::one("device", kind)?
+                .and("universes", universes)
+                .map(new_output),
+            // an output that a test brought is not in the show
+            Command::RemoveOutput { output } => match self.output(output) {
+                Some(of) => Ok(Edit::Remove(of.into())),
+                None => return Ok(None),
+            },
             Command::SetPriorityLevel { stack, priority } => {
                 of_stack(stack, Fields::one("priority", priority))
             }
@@ -30,7 +58,16 @@ impl Seen<'_> {
             Command::SetSoloGroup { stack, group } => {
                 of_stack(stack, Fields::one("solo_group", group))
             }
-            Command::SetTiming { stack, timing } => of_stack(stack, Fields::one("timing", timing)),
+            Command::SetTiming { stack, timing } => {
+                let next = match timing {
+                    StackTiming::Chase => Next::Hold,
+                    StackTiming::Cue => Next::Go,
+                };
+                self.now.stack(stack).ok_or(Refusal::NoSuchStack)?;
+                let cues = self.now.cues(stack);
+                let edits = cues.map(|(id, _)| set(Ref::cue(id), Fields::one("next", next)?));
+                return edits.collect::<Result<_, _>>().map(Some);
+            }
             Command::SetChaseOrder { stack, order } => of_stack(stack, Fields::one("order", order)),
             Command::SetSpeed { stack, speed } => of_stack(stack, Fields::one("speed", speed)),
             Command::SetTimeUnit { stack, unit } => of_stack(stack, Fields::one("unit", unit)),
@@ -116,9 +153,10 @@ impl Seen<'_> {
                 new: 1,
                 is: New::Page(Fields::default()),
             }),
-            Command::SetPageName { page, name } => {
-                set(Ref::new(Kind::Page, self.page(page)?), Fields::one("name", name)?)
-            }
+            Command::SetPageName { page, name } => set(
+                Ref::new(Kind::Page, self.page(page)?),
+                Fields::one("name", name)?,
+            ),
             Command::SetPageSize {
                 page,
                 columns,
@@ -210,7 +248,7 @@ impl Seen<'_> {
         }
         let mut fx = light.fx().to_vec();
         change(&mut fx).ok_or(Refusal::Stale)?;
-        let light = engine_core::Cue::clone(light).with_fx(&fx).ok_or(Refusal::TooManyLayers)?;
+        let light = engine_core::Cue::clone(light).with_fx(fx);
         set(of, Fields::one("light", light)?)
     }
 }
@@ -227,15 +265,24 @@ fn set(of: Ref, to: Fields) -> Result<Edit, Refusal> {
 /// Whether Lock protects what `edit` does: each thing that goes, and what is on the pages.
 pub(super) fn is_protected(edit: &Edit) -> bool {
     match edit {
-        Edit::Remove(_) => true,
+        Edit::Remove(of) => of.kind != Kind::Output,
         Edit::Put { is, .. } => matches!(is, New::Page(_) | New::Cell(_)),
         Edit::Set { of, to } => match of.kind {
             Kind::Cell => true,
             Kind::Page => !to.are_only("name"),
-            Kind::Stack | Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input => false,
+            Kind::Stack | Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input | Kind::Output => {
+                false
+            }
         },
         Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
         Edit::Order { .. } | Edit::Do(Deed::Copy(_)) | Edit::Saw { .. } => false,
+    }
+}
+
+fn new_output(fields: Fields) -> Edit {
+    Edit::Put {
+        new: 1,
+        is: New::Output(fields),
     }
 }
 

@@ -30,7 +30,6 @@ export function CueStack() {
   const ids = createMemo(() => cues().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const isPicked = (id: number) => picked().some((cue) => cue.id === id);
   const unit = () => (stack()?.unit === "Beats" ? "beats" : "s");
-  const waits = () => stack()?.timing === "Cue";
   createEffect(on([active, () => picked()[0]?.id], ([shown, chosen]) => {
     const id = chosen ?? shown;
     if (id !== undefined && !body?.matches(":hover")) queueMicrotask(() => body?.querySelector(`[data-cue="${id}"]`)?.scrollIntoView({ block: "nearest" }));
@@ -71,8 +70,8 @@ export function CueStack() {
         <td><InPlace press label={`Fade in of ${label()}`} value={String(cue().fadeIn)} refuse={seconds} onText={(text) => void desk.setFadeIn(withOthers(cue()), Number(text))} /></td>
         <td>
           <div class="c-next">
-            <button type="button" aria-label={`Go after ${label()}`} aria-pressed={waits()} title="Each cue of this cue stack waits for Go" onClick={() => desk.setWaits(true)}>Go</button>
-            <Show when={!waits()} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="Each cue of this cue stack starts the next one after its wait time" onClick={() => desk.setWaits(false)}>Wait time</button>}>
+            <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
+            <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue comes after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
               <InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
             </Show>
           </div>
@@ -91,7 +90,7 @@ export function CueStack() {
       <Show when={stack()} fallback={
         <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub="In the next free cell of the page" onPress={() => void (desk.holds() ? desk.record() : desk.addStack())} /></div>
       }>
-        <table class="f-table c-cues" aria-label="Cues" data-waits={waits() ? "" : undefined}>
+        <table class="f-table c-cues" aria-label="Cues" data-waits={cues().some((cue) => cue.waits) ? "" : undefined}>
           <colgroup><col /><col /><col /><col /></colgroup>
           <thead><tr><th>Cue</th><th>Name</th><th>Fade in, {unit()}</th><th>Next cue, {unit()}</th></tr></thead>
           <tbody ref={(element) => { body = element; }}><For each={ids()}>{(id) => <Row id={id} />}</For></tbody>

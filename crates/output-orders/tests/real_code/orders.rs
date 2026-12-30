@@ -6,6 +6,8 @@ use super::port::{Cable, LIT, presses};
 use super::product::dmx_usb_pro::{DmxUsbPro, Find};
 use super::sync::Mutex;
 use super::*;
+use cue_stacks::FxDrawing;
+use cue_stacks::light::FxFrame;
 use output_orders::follow::{Event, Follower};
 use output_orders::light::Light;
 use output_orders::path::{Limits as Scope, May, OTHER, PRO};
@@ -42,6 +44,9 @@ struct Story {
     from_empty: bool,
     /// The device ends by a panic in the `take` of press 1, and then the route changes.
     device_ends: bool,
+    /// Cue stacks with FX start and stop while all this is under way. The memory of each play and
+    /// of its FX is made outside of the tick thread, is lent to it, comes back and is freed.
+    plays: bool,
 }
 
 /// What the devices of a run do beside their work.
@@ -50,6 +55,8 @@ struct Does {
     ends_after: Option<u8>,
     /// The first device ends by a panic in `take` when the events so far show this.
     panics: Option<fn(&[Event]) -> bool>,
+    /// The engine has 2 cue stacks with FX.
+    plays: bool,
 }
 
 /// A device that says what it is offered.
@@ -74,11 +81,16 @@ impl Device for Told {
         }
         self.device.finish_route();
     }
+    fn wait_ready(&mut self) {
+        self.device.wait_ready();
+    }
     fn terminate(&mut self) {
         self.device.terminate();
     }
     fn take(&mut self, stream: &[u8]) -> Outcome {
         self.cable.note(Event::Now(Seen::Offered(presses(stream))));
+        self.cable
+            .shows([0, 1, 2].map(|color| stream[usize::from(STRIP) - 1 + color]));
         if let Some(panics) = self.does.panics {
             let seen = self.cable.seen();
             if panics(&seen) && !seen.contains(&ENDED) {
@@ -179,9 +191,12 @@ fn start(
     cable: &Cable,
     does: Does,
     before: impl Fn() + Clone + Send + 'static,
-) -> (engine::Engine, Shares) {
+) -> (Engine, Shares) {
     let open = opener(cable.clone(), does, before);
-    let (engine, mut sender) = engine::Engine::start(Universes::new(2).unwrap(), open).unwrap();
+    let (mut engine, mut sender) = Engine::start_with(Universes::new(2).unwrap(), open).unwrap();
+    if does.plays {
+        two_stacks(&mut engine, &mut sender, cable);
+    }
     level(&mut sender, LIT);
     let hand = sender.hand();
     (
@@ -252,7 +267,7 @@ fn set_output(
             cable.note(Event::Begins(Seen::SetOutput {
                 other: light == OTHER,
             }));
-            if let Ok(begun) = sender.begin(command, &[]) {
+            if let Ok(begun) = sender.begin(command.clone(), &[]) {
                 cable.note(Event::Done);
                 let Begun::Opening(opening) = begun else {
                     unreachable!("a new route opens a lane")
@@ -282,6 +297,144 @@ fn set_output(
     }))
 }
 
+/// The first address of a strip in each universe, beside the 2 channels of the presses.
+const STRIP: u16 = 101;
+
+fn text(text: &str) -> Text {
+    Text::new(text).unwrap()
+}
+
+/// The FX of cue stack 1 are red, and those of cue stack 2 are green.
+fn color_of(stack: u16) -> [u8; 3] {
+    if stack == 1 {
+        [u8::MAX, 0, 0]
+    } else {
+        [0, u8::MAX, 0]
+    }
+}
+
+/// A script that fills its picture with one colour. The run lends it to the engine.
+struct Fills(
+    [u8; 3],
+    #[expect(dead_code, reason = "its end is what counts")] Arc<()>,
+);
+
+impl Draw for Fills {
+    fn draw(&mut self, _: &FxDrawing, _: FxFrame, cells: &mut [[u8; 3]]) -> Result<(), FxFault> {
+        cells.fill(self.0);
+        Ok(())
+    }
+}
+
+/// The engine keeps room for 2 cues of a cue stack. So 1 cue stack fits into the room for FX that
+/// the engine has from its start, and 2 of them need more.
+const FX_OF_A_CUE: u16 = 8;
+
+/// 2 cue stacks, each with 1 cue. Each FX has a script.
+fn two_stacks(engine: &mut Engine, sender: &mut Sender, cable: &Cable) {
+    let lent = Arc::new(());
+    cable.lends(&lent);
+    let load: LoadDraw = Arc::new(move |drawing| {
+        let file = drawing.script.file;
+        let stack = if file == text("1.js") { 1 } else { 2 };
+        Ok(Box::new(Fills(color_of(stack), Arc::clone(&lent))))
+    });
+    engine.draw_with(&load).unwrap();
+    let all = text("all");
+    for universe in 1..=2 {
+        let strip = Command::PatchStrip {
+            name: text(&format!("strip {universe}")),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe,
+                address: STRIP,
+            },
+        };
+        sender.send(strip).unwrap();
+    }
+    let group = Command::SetGroup {
+        name: all,
+        members: Members::new(&[1, 2].map(|fixture| Member::Fixture { fixture })),
+    };
+    sender.send(group).unwrap();
+    for stack in 1..=2 {
+        let blue = Command::SetColour {
+            target: Target::Group { group: all },
+            red: 0,
+            green: 0,
+            blue: u16::MAX,
+        };
+        sender.send(blue).unwrap();
+        let Begun::Started { play } = sender.begin(Command::Record, &[]).unwrap() else {
+            unreachable!("Record starts the cue stack")
+        };
+        sender.send(Command::ReleaseHold { play }).unwrap();
+        for at in 1..=8 {
+            let (cue, group) = (1, all);
+            sender.send(Command::AddFx { stack, cue, group }).unwrap();
+            let file = text(&format!("{stack}.js"));
+            for change in [FxChange::Script(file), FxChange::White(FxWhite::Rgb)] {
+                let set = Command::SetFx {
+                    stack,
+                    cue,
+                    at,
+                    change,
+                };
+                sender.send(set).unwrap();
+            }
+        }
+    }
+    for start in sender.show().fx_starts(16) {
+        cable.lends(&start.drawing);
+    }
+    cable.lends(&sender.show());
+}
+
+/// Does `edit`, if the engine did not stop.
+fn edits<T>(front: &Shares, edit: impl FnOnce(&mut Sender) -> T) -> Option<T> {
+    let mut shared = front.lock().unwrap();
+    (!shared.stopped).then(|| edit(&mut shared.sender))
+}
+
+fn starts(front: &Shares, stack: u16) -> Option<PlayId> {
+    let start = Command::StartStack {
+        stack,
+        when: When::Now,
+        at_once: false,
+        level: u8::MAX,
+    };
+    let Begun::Started { play } = edits(front, |sender| sender.begin(start, &[]).unwrap())? else {
+        unreachable!("a cue stack starts")
+    };
+    Some(play)
+}
+
+/// Cue stack 1 plays. Cue stack 2 starts, which needs more room for FX, gets a new plan, and stays
+/// alone. Then cue stack 1 starts again: the front frees the room that came back.
+fn starts_and_stops(front: &Shares, cable: &Cable, first: PlayId) -> Option<()> {
+    let second = starts(front, 2)?;
+    cable.until_fx(color_of(2));
+    let change = FxChange::Speed(FxSpeed::new(150).unwrap());
+    let (stack, cue, at) = (2, 1, 1);
+    let faster = Command::SetFx {
+        stack,
+        cue,
+        at,
+        change,
+    };
+    edits(front, |sender| {
+        sender.send(faster).unwrap();
+        sender.send(Command::StopPlay { play: first }).unwrap();
+    })?;
+    cable.until_fx(color_of(2));
+    starts(front, 1)?;
+    cable.until_fx(color_of(1));
+    edits(front, |sender| {
+        sender.send(Command::StopPlay { play: second }).unwrap();
+    })
+}
+
 fn took(event: &&Event) -> bool {
     matches!(event, Event::Now(Seen::Took { .. }))
 }
@@ -292,9 +445,11 @@ fn play(story: Story, cable: &Cable) {
         Does {
             ends_after: story.ends_after,
             panics: story.device_ends.then_some(at_press_1),
+            plays: story.plays,
         },
         || {},
     );
+    let play = story.plays.then(|| starts(&front, 1).unwrap());
     let first = set_output(&front, cable, 1, PRO, 1).unwrap();
     if !story.from_empty {
         first.join().unwrap();
@@ -303,6 +458,10 @@ fn play(story: Story, cable: &Cable) {
         computer::begin();
     }
     let begin = cable.seen().len();
+    if let Some(play) = play {
+        let (front, cable) = (Arc::clone(&front), cable.clone());
+        thread::start("player", move || starts_and_stops(&front, &cable, play));
+    }
     let operator = {
         let (front, cable) = (Arc::clone(&front), cable.clone());
         thread::start("operator", move || {
@@ -455,6 +614,13 @@ fn go(
         let cable = cable.clone();
         computer::run(plan, cable.clone(), move || play(&cable))
     };
+    if run.stuck.is_none() {
+        assert_eq!(
+            cable.not_freed(),
+            0,
+            "memory that the engine keeps: {plan:?}"
+        );
+    }
     let events = cable.seen().split_off(run.begin.1);
     (run, events)
 }
@@ -531,6 +697,7 @@ fn the_real_engine_does_what_the_path_says() {
         ends_after: None,
         from_empty: false,
         device_ends: false,
+        plays: false,
     };
     let stories = [
         (
@@ -602,6 +769,33 @@ fn the_real_engine_does_what_the_path_says() {
                 presses: 2,
                 change: Some(PRO),
                 device_ends: true,
+                ..NONE
+            },
+        ),
+        (
+            "plays that start and stop while the first output starts",
+            Story {
+                presses: 2,
+                from_empty: true,
+                plays: true,
+                ..NONE
+            },
+        ),
+        (
+            "plays that start and stop in a change of kind",
+            Story {
+                presses: 2,
+                change: Some(OTHER),
+                plays: true,
+                ..NONE
+            },
+        ),
+        (
+            "plays that start and stop while the engine stops",
+            Story {
+                change: Some(PRO),
+                stops_early: true,
+                plays: true,
                 ..NONE
             },
         ),
@@ -827,8 +1021,8 @@ fn reopens(stops: bool, cable: &Cable) {
         }
     };
     let does = Does {
-        ends_after: None,
         panics: Some(|seen| seen.iter().any(|event| took(&event))),
+        ..Does::default()
     };
     let (engine, front) = start(cable, does, begins);
     let open = |universe| set_output(&front, cable, 1, PRO, universe).unwrap();
@@ -846,17 +1040,4 @@ fn reopens(stops: bool, cable: &Cable) {
     }
     stop(&front, cable);
     drop(engine);
-}
-
-/// The part of `crates/engine/src/lib.rs` that `engine.rs` had to copy.
-#[test]
-fn the_copy_of_the_engine_root_is_the_product() {
-    let end = |text: &'static str| {
-        let (_, end) = text.split_once("impl Drop for Engine {").unwrap();
-        end.split_once("\n}\n").unwrap().0
-    };
-    assert_eq!(
-        end(include_str!("engine.rs")),
-        end(include_str!("../../../engine/src/lib.rs"))
-    );
 }

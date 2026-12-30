@@ -1,5 +1,5 @@
 // The words of the desk for each refusal of the engine: one table. A new reason of the engine does not compile until it has a line here.
-import { LIMITS, type Refusal, type Reply } from "./engine-api";
+import { type Refusal, type Reply } from "./engine-api";
 import type { Picture } from "./picture";
 
 type NamesOf<R> = R extends string ? R : keyof R;
@@ -23,14 +23,12 @@ export const WORDS = {
   NotACommand: "This text is too long. Type a shorter text.",
   QueueFull: "The engine's command queue is full.",
   PlayFull: "All playback slots are in use.",
-  TooManyLayers: `A cue has at most ${LIMITS.fx_of_a_cue} FX.`,
   NoNextPhase: "The song has no later phase with this label.",
   NoRoomInPhase: "The next phase with this label is too short for this cue.",
   InvalidField: "This value does not fit.",
   NotInShow: "This is no longer in the show.",
   NoSuchStack: "This cue stack is no longer in the show.",
   NoSuchCue: "This cue is no longer in the show.",
-  WorkLimit: "This command exceeds the engine's work limit.",
   EmptyProgrammer: "The programmer holds no value.",
   NothingToUndo: "No change to undo",
   NothingToRedo: "No change to do again",
@@ -45,7 +43,6 @@ export const WORDS = {
   InvalidPageName: "Type a name that no other page has.",
   NoSuchLayout: "This layout is no longer in the show file.",
   NoSuchScreen: "This layout is no longer in the show file.",
-  ScreensFull: ({ most }) => `All layouts together have at most ${most / 1024} KB. Remove a layout first.`,
   LastPage: "A show keeps its last page.",
   StackCycle: "A loop of cue stacks is not possible.",
   /** For example "Cue stack 4 refers to Cue stack 3." (A 61). */
@@ -61,7 +58,6 @@ export const WORDS = {
   ControlInLastRow: "A control is in the last row. Move it first.",
   Perform: "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.",
   Stale: "The show changed. Try again.",
-  TooManyEntries: "The programmer holds too many different values for one cue.",
   TooManyGroupMasters: ({ most }) => `The desk has at most ${most} group masters.`,
   PortInUse: "Another MIDI controller of the show has this port.",
   InvalidProfile: ({ line }) => (line === 0 ? "This is no MIDI profile: a number in it does not fit in a MIDI message." : `This is no MIDI profile: line ${line} has an error.`),
@@ -102,21 +98,15 @@ export const WORDS = {
   TickFailed: null,
   TooFast: null,
   TooManyEdits: null,
-  TooManyCues: null,
-  TooManyMembers: null,
   TooManyUniverses: null,
   TooManyWaiting: null,
   Unsupported: null,
 } satisfies { [N in ReasonName]: Words<N> | null };
 
-/** A change that would give a cue more values than it holds. */
-const CUE_FULL = "A cue has too many different values for this change";
-
 /** The words that only one place has, because the hand did something else there. */
 export const AT = {
   layout: { Locked: "The layout is locked." },
   mapping: { Locked: "The mappings are locked." },
-  cues: { TooManyEntries: CUE_FULL },
   /** A phase or a take that is gone, or a song that closed. */
   song: { NotACommand: WORDS.Stale },
   output: {
@@ -130,7 +120,6 @@ export const AT = {
     PastTheEnd: "The fixture does not fit in the rest of the universe. Select another address.",
     NoSuchUniverse: otherAddress,
     Unsupported: "The desk cannot set the colour of this mode. Select another mode.",
-    TooManyEntries: CUE_FULL,
     Overlaps: ({ fixture }, about) => {
       const its = fixtureOf(about, fixture);
       return its && `${its.name} uses these channels`;
