@@ -894,3 +894,85 @@ test("play from the dock of the new window: Space goes to the next cue of the cu
   await expect(stopAll).toHaveAttribute("aria-disabled", "true");
   expect((await query(ENGINE)).state.plays).toEqual([]);
 });
+
+// What stays when something goes wrong beside the operator. More that the window must have:
+// - the widget Layouts has the way to repair the dock, so it stays in the dock as Blackout does, also in a stored dock without it. A stored dock with no room for a widget that stays gives the dock that comes with the desk;
+// - Undo in Edit layout puts back the layout from before the step, and changes nothing else of the show;
+// - after a new start of the engine, the layout that he selected shows again;
+// - when the engine does not answer, the window says it, and no control works.
+test("the desk stays whole: Layouts stays in the dock, Undo in Edit layout keeps the change of another client, the selected layout comes back with the engine, and an engine that does not answer is not connected", async ({ page, own, show }) => {
+  const ENGINE = own.address;
+  const { bar, editButton, pressIn, gridOf, expectStored, expectShown } = deskOf(page, ENGINE);
+  const layoutButton = (name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+  const alert = page.getByRole("alert").filter({ hasText: "Engine not connected" });
+  await openDesk(page, ENGINE);
+
+  await test.step("Layouts stays in the dock", async () => {
+    await editButton.click();
+    await expect(page.getByRole("button", { name: "Remove Tap tempo", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Remove Layouts", exact: true })).toHaveCount(0);
+  });
+
+  await test.step("Undo in Edit layout", async () => {
+    const undo = bar.getByRole("button", { name: "Undo", exact: true });
+    const groups = async () => (await query(ENGINE)).groups.map(({ name }) => name);
+    const coarse = patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8], details: [10, 0, 2, 8] });
+    await pressIn(bar, "Coarse");
+    await expectStored({ Patch: coarse }, "the first step");
+    await pressIn(bar, "Fine");
+    await expectShown("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32], details: [40, 0, 8, 32] }), "the second step");
+    expect(await send(ENGINE, { SetGroup: { name: "Front", members: [{ Fixture: { fixture: MOVER } }] } })).not.toHaveProperty("Refused");
+    await undo.click();
+    await expectStored({ Patch: coarse }, "Undo of the second step");
+    await undo.click();
+    await expectStored({}, "Undo of the first step");
+    await expectShown("Patch", PATCH, "Undo of the first step");
+    expect(await groups(), "the group of the other client").toEqual(["Front"]);
+    await pressIn(bar, "Done");
+  });
+
+  await test.step("a stored dock", async () => {
+    const put = async (screen: number | null, widgets: Placed[]) => {
+      const data = JSON.stringify({ dock: 1, columns: 48, rows: 2, widgets: widgets.map((each, at) => ({ key: at + 1, ...each })) });
+      const reply = await request(ENGINE, { PutScreen: { screen, name: "Dock", data } });
+      expect(reply).toHaveProperty("Screen");
+      return (await query(ENGINE)).screens.find(({ name }) => name === "Dock")!.id;
+    };
+    const dock = await put(null, [{ widget: "blackout", at: [0, 0, 4, 1] }]);
+    await expect(widgetOf(page, "Tap tempo"), "a dock without Layouts").toHaveCount(0);
+    for (const name of ["Blackout", "Grand Master", "Release", "Layouts"]) await expect(widgetOf(page, name), `${name} in a dock without Layouts`).toHaveCount(1);
+    await put(dock, [{ widget: "blackout", at: [0, 0, 48, 2] }]);
+    await expectShown("Dock", OWN_DOCK, "a dock in which Blackout has all cells");
+  });
+
+  await test.step("a new start of the engine", async () => {
+    // A show that he opened has a higher number than the show of an engine that starts.
+    expect(await request(ENGINE, { OpenShow: { path: show } })).not.toHaveProperty("Refused");
+    await afterEngine(async () => (await query(ENGINE)).show_id, "the opened show").toBe(1);
+    await expect(layoutButton("Show")).toHaveAttribute("aria-pressed", "true");
+    await layoutButton("Patch").click();
+    await expect(gridOf("Patch")).toBeVisible();
+    await own.end();
+    await expect(alert).toBeVisible();
+    await own.startAgain();
+    await expect(alert).toHaveCount(0);
+    expect((await query(ENGINE)).show_id, "the number of the show after the start").toBe(0);
+    await expect(layoutButton("Patch")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  await test.step("an engine that does not answer", async () => {
+    const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    process.kill(own.pid(), "SIGSTOP");
+    try {
+      await expect(alert).toBeVisible();
+      await expect(blackout).toHaveAttribute("aria-disabled", "true");
+    } finally {
+      process.kill(own.pid(), "SIGCONT");
+    }
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await blackout.click();
+    await afterEngine(async () => (await query(ENGINE)).state.blackout, "a press when it answers again").toBe(true);
+  });
+});

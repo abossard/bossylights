@@ -150,6 +150,11 @@ export interface Engine {
 }
 
 const RETRY_MS = 1000;
+/** The time between 2 looks at whether the engine answers. */
+const LOOK_MS = 1000;
+/** The page asks at this look with no message, and the engine does not answer when the look SILENT_AT has none either. A page that stood still misses only 1 look. */
+const ASK_AT = 2;
+const SILENT_AT = 4;
 // The time between 2 questions of a view that shows, on the browser clock, even without a picture.
 const LOAD_MS = 500;
 /** The engine time between 2 messages on a picture that the page drew, at least. */
@@ -192,6 +197,10 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   let port: Port | undefined;
   let opened = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The looks since the last message of the engine, and when the page asked. This time is that of the drawing: a test that moves the timers of the page does not move it. */
+  let silent = 0;
+  let askedAt = 0;
+  const drawTime = () => Number(document.timeline.currentTime ?? 0);
   /** The engine time of the last picture that the page told the engine it drew. */
   let drew = -DREW_NS;
 
@@ -214,6 +223,15 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     setReady(false);
     for (const answer of pending.splice(0)) answer(undefined);
   };
+
+  /** An engine that works sends pictures all the time. After a look with no message, the page asks, because an engine whose clock stands still only answers. */
+  const looks = setInterval(() => {
+    if (!ready()) silent = 0;
+    else if (++silent === ASK_AT) {
+      askedAt = drawTime();
+      void answered("Load");
+    } else if (silent >= SILENT_AT && drawTime() - askedAt > LOOK_MS) send("silent");
+  }, LOOK_MS);
 
   const send = (event: ConnectionEvent) => {
     const [next, effects] = transition(connection(), event);
@@ -256,6 +274,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
           reply: (text) => {
             // A delayed message must not consume the new connection's first answer.
             if (port !== current) return;
+            silent = 0;
             const reply = decode(text);
             if (reply === undefined) send("garbled");
             else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
@@ -421,7 +440,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     select: (press) => answered({ Select: { press, show_id } }),
     program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
-    close: () => send("close"),
+    close: () => { clearInterval(looks); send("close"); },
   });
   return { ...controls(), forShow: controls };
 }
