@@ -13,8 +13,8 @@ import { plugWidget } from "../widget";
 const NEXT_FRAMES_MS = 40;
 /** By hand from the garage show: the Mover is at 1/1. Its dimmers are 1/6 and 1/14, and its Color macro at 1/21 rests at 5. */
 const MOVER = 1;
-const FULL = { "1/6": 255, "1/14": 255, "1/21": 5 };
-const DARK = { "1/21": 5 };
+const FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
+const DARK = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 const outputs = (page: Page) => widgetOf(page, "Connections").getByRole("listbox", { name: "Outputs", exact: true });
 const universe = (page: Page, number: number) => widgetOf(page, "Connections").getByRole("option", { name: `Universe ${number}`, exact: true });
@@ -328,7 +328,7 @@ test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the 
   const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
   const accepted = async (command: Command) => expect(await send(ENGINE, command)).toBe("Accepted");
   // Cue stack 1 has 2 cues: full, then half. By hand: the dimmers of the Mover have 1 channel, and 50% is 128.
-  const HALF = { "1/6": 128, "1/14": 128, "1/21": 5 };
+  const HALF = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
   expect(await send(ENGINE, "Record")).toHaveProperty("Started");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 32768 } })).toHaveProperty("Grabbed");
   await accepted({ RecordCue: { stack: 1 } });

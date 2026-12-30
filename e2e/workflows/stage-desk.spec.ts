@@ -9,7 +9,7 @@ const OUTPUT = 12;
 /** The fixtures of the garage rig, by hand from the show file. */
 const [MOVER, UV, BALL, STROBE, MATRIX] = [1, 3, 4, 5, 6];
 // The Mover is at 1/1: its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5.
-const FULL: Lit = { "1/6": 255, "1/14": 255, "1/21": 5 };
+const FULL: Lit = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 /** Where the beam of the Mover meets the level `height`, as X and Z in mm. It pans 540 and tilts 190 degrees on the channels 1 to 4, turns 0.44 m from its mounting point, and pans before it tilts, as the picture draws it. */
 function beamAt({ at, turn }: { at: readonly number[]; turn: readonly number[] }, lit: Lit, height: number): [x: number, z: number] | undefined {
@@ -208,7 +208,7 @@ test("the layout Stage: the operator puts the fixtures in the room, moves and tu
   await actionOf(page, "Home").click();
   await afterEngine(async () => { const { at } = await placeOf(MOVER); return far([at[0], 0, at[2]]); }, "Home looks straight down").toBeLessThan(50);
   await page.keyboard.press("Meta+Backspace");
-  await afterEngine(async () => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); return lit["1/1"]; }, "Release gives the position back").toBeUndefined();
+  await afterEngine(async () => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); return lit["1/1"]; }, "Release gives the position back").toBe(128);
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
 
   // Remove from the stage takes the place away, and the fixture stays in the patch.
