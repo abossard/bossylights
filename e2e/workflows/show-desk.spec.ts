@@ -401,21 +401,22 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   // The show has no group. A movement goes from the Library to a cell of a new page, for all fixtures.
   await board.getByRole("button", { name: "Add page", exact: true }).click();
   await expect(fill).toBeVisible();
-  const pick = async (label: string, name: string) => {
-    await library.getByRole("combobox", { name: new RegExp(`^${label} `) }).click();
+  const show = (part: string) => library.getByRole("radiogroup", { name: "Show", exact: true }).getByRole("radio", { name: part, exact: true }).click();
+  const pickGroup = async (name: string) => {
+    await library.getByRole("combobox", { name: /^For the group / }).click();
     // A group is also a thing of the Library, below the open list.
     await library.getByRole("option", { name, exact: true }).first().click();
   };
-  await pick("Show", "FX");
+  await show("FX");
   await drag(page, await middleOf(library.getByRole("option", { name: "Circle", exact: true })), await middleOf(button("Free cell, column 1, row 1")));
   await expect(button("Circle")).toHaveAttribute("data-cell", "1 1");
 
   // A palette and a movement go from the Library to a cell, only for the group Front.
   expect(await send(ENGINE, { SetGroup: { name: "Front", members: [MOVER, UV].map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
   expect(await send(ENGINE, { SetColourPalette: { name: "Night", red: 0, green: 0, blue: 65535 } })).toBe("Accepted");
-  await pick("For", "Front");
+  await pickGroup("Front");
   for (const [part, name, column] of [["Palettes", "Night", 2], ["FX", "Circle", 3]] as const) {
-    await pick("Show", part);
+    await show(part);
     await drag(page, await middleOf(library.getByRole("option", { name, exact: true })), await middleOf(button(`Free cell, column ${column}, row 1`)));
     await expect(button(`${name} Front`)).toHaveAttribute("data-cell", `${column} 1`);
   }

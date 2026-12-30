@@ -57,8 +57,8 @@ export function StackLibrary() {
       <div class="s-library">
         <div class="s-search" data-goal="search"><Field kind="search" label="Search the Library" placeholder="Search  ⌘K" value={text()} onText={setText} /></div>
         <div class="s-parts-of">
-          <Picker kind="list" label="Show" options={named([EVERY, ...PARTS])} picked={only()} onPick={setOnly} />
-          <Picker kind="list" label="For" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
+          <Picker kind="segments" label="Show" options={named([EVERY, ...PARTS])} picked={only()} onPick={setOnly} />
+          <Picker kind="list" label="For the group" options={named([EVERY, ...all("Group").map(({ name }) => name)])} picked={library.group()?.name ?? EVERY} onPick={(name) => library.setFor({ kind: "Group", id: all("Group").find((group) => group.name === name)?.id ?? ALL.id })} />
         </div>
         <div class="s-stacks" role="listbox" aria-label="Cue stacks and controls">
           <For each={parts()} fallback={<p>{`Nothing has "${text()}" in its name.`}</p>}>

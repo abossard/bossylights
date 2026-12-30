@@ -156,6 +156,22 @@ struct HoldKey {
 
 /// The plan `plan` for `key`. A plan that stays the same keeps its place, so a play of it keeps
 /// its plan.
+/// The name of the group with each fixture of the show. It is always there, and its id is 0.
+const ALL: &str = "All";
+
+/// The groups that `values` are for, each once.
+fn groups_of(values: &show::Values) -> Vec<u32> {
+    let rows = values.rows.iter().flat_map(|row| &row.on);
+    let fx = values.fx.iter().flat_map(|fx| &fx.on);
+    let mut groups: Vec<u32> = (rows.chain(fx))
+        .filter(|on| on.kind == Kind::Group)
+        .map(|on| on.id)
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    groups
+}
+
 fn keep_plan<K: Ord>(plans: &mut BTreeMap<K, Arc<Plan>>, key: K, plan: Plan) {
     if plans.get(&key).is_none_or(|prior| **prior != plan) {
         plans.insert(key, Arc::new(plan));
@@ -210,6 +226,7 @@ impl Show {
                 stack,
                 name: of.name,
                 cue: self.light_of(id, cue).clone().with_own(cue.own()),
+                groups: groups_of(&cue.values),
             })
         })
     }
@@ -289,6 +306,8 @@ impl Show {
             match cell.control {
                 Some(CellControl::GroupMaster { group }) => {
                     patch.group_master_slot(group.as_str())?;
+                }
+                Some(CellControl::Do(ButtonFunction::Group { group })) if group.as_str() == ALL => {
                 }
                 Some(
                     CellControl::XyPad { group }
@@ -705,7 +724,7 @@ impl Show {
             }
             MappingAction::Do(ButtonFunction::Group { group }) => {
                 let groups = patch.groups();
-                if !groups.iter().any(|each| each.name == group.as_str()) {
+                if group.as_str() != ALL && !groups.iter().any(|each| each.name == group.as_str()) {
                     return Err(Refusal::NoSuchGroup);
                 }
             }

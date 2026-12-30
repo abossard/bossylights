@@ -1075,6 +1075,7 @@ fn saved(stack: u16, values: Light) -> SavedCue {
         stack,
         name: text("red"),
         cue: Cue::new([entry]),
+        groups: Vec::new(),
     }
 }
 

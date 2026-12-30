@@ -52,7 +52,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
     ...scripts().map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
   ]);
-  const groups = list(() => desk.all("Group").map(({ name, fixtures }) => ({ part: "Groups", name, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
+  const groups = list(() => [{ name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ name, fixtures }) => ({ part: "Groups", name, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
 
   return {
@@ -62,7 +62,9 @@ export function createLibrary(engine: Engine, desk: Fabric) {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));
       return list(() => {
         const now = answer();
-        return (now && "Choices" in now ? now.Choices.controls : []).flatMap(({ of, name: wheel, ranges }) => (typeof of === "object" && "Gobo" in of ? ranges : []).flatMap(({ what, name, picture: file }): Item[] => {
+        const wheels = (now && "Choices" in now ? now.Choices.controls : []).filter(({ of }) => typeof of === "object" && "Gobo" in of);
+        return wheels.flatMap(({ of, name: wheel, ranges }, at) => ranges.flatMap(({ what, name: inFile, picture: file }): Item[] => {
+          const name = at === 0 ? inFile : `Wheel ${at + 1}, ${inFile.charAt(0).toLowerCase()}${inFile.slice(1)}`;
           if (typeof of !== "object" || !("Gobo" in of) || !("Choice" in what)) return [];
           const { is } = what.Choice;
           if (typeof is !== "object" || !("Gobo" in is)) return [];

@@ -3471,7 +3471,11 @@ export type Value = { "Intensity": number } | { "Colour": Rgb } | { "Position": 
 
 export type GrabId = { generation: number, };
 
-export type SavedCue = { stack: number, name: string, cue: Cue, };
+export type SavedCue = { stack: number, name: string, cue: Cue, 
+/**
+ * The groups that it has values or FX for, by their ids. 0 is All. A picture has them, and a file does not.
+ */
+groups: Array<number>, };
 
 export type StackPriority = { stack: number, priority: PriorityLevel, };
 

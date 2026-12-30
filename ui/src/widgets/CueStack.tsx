@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
 import { createDrag } from "../fabric/drag";
-import { createBodies, useLightOf } from "../fabric/light-of";
+import { createBodies, useLookOf } from "../fabric/light-of";
 import { RigPicture } from "../fabric/RigPicture";
 import { useInside } from "../fabric/store";
 import { createCues, type Cue } from "../fabric/today-cues";
@@ -17,8 +17,8 @@ export const nameOfCue = ({ name, number }: Cue) => name || `Cue ${number}`;
 /** The light of 1 cue, small. */
 function CuePicture(props: { stack: number; cue: number }) {
   const bodies = useInside().part(createBodies);
-  const lights = useLightOf(() => ({ Cue: { stack: props.stack, cue: props.cue } }));
-  return <span class="c-picture" aria-hidden="true"><RigPicture label={`Preview of cue ${props.cue}`} bodies={bodies()} lights={lights()} /></span>;
+  const look = useLookOf(() => ({ Cue: { stack: props.stack, cue: props.cue } }), () => false);
+  return <span class="c-picture" aria-hidden="true"><RigPicture label={`Preview of cue ${props.cue}`} bodies={bodies()} lights={look.lights()} path={look.path()} /></span>;
 }
 
 /** The cues of 1 cue stack as a table. A press selects a cue and shows its light in the Rig, a double press on its name opens it, and a drag changes the order. */

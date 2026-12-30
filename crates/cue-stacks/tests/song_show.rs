@@ -157,6 +157,7 @@ fn stacks(patch: &Patch) -> Show {
                     stack,
                     name: Text::new("stack").unwrap(),
                     cue: red(seconds(hold)),
+                    groups: Vec::new(),
                 },
                 patch,
             )
@@ -2330,6 +2331,7 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
         stack: LOOP,
         name: Text::new("new").unwrap(),
         cue: red(seconds(1)),
+        groups: Vec::new(),
     };
     for saved in [kept.put(new, &patch).unwrap(), kept] {
         assert_eq!(

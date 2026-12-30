@@ -23,11 +23,48 @@ export function createBodies(engine: Engine): Accessor<readonly Body[]> {
   return bodies;
 }
 
+const lightsOf = ({ fixtures }: { fixtures: readonly StageLight[] }): Lights => new Map(fixtures.map((stage) => [stage.fixture, { stage }] as const));
+
 /** The light of `of` for each fixture. `moves`: it goes on with the time, else it is the light after the fades. */
 export function useLightOf(of: Accessor<LightOf | undefined>, moves = false): Accessor<Lights> {
   const answer = useFabric().watch(() => { const light = of(); return light && { light, at: moves ? "Now" : { After: [STILL] } }; });
   return createMemo(() => {
     const now = answer();
-    return now && "Light" in now ? new Map(now.Light.at[0]?.fixtures.map((stage) => [stage.fixture, { stage }] as const)) : DARK;
+    return now && "Light" in now && now.Light.at[0] ? lightsOf(now.Light.at[0]) : DARK;
   });
+}
+
+/** So long a path is, in ms, and the time between 2 of its points. */
+const PATH = { long: 4000, step: 125 };
+const TIMES = Array.from({ length: PATH.long / PATH.step + 1 }, (_, at) => STILL + at * PATH.step);
+const givesNone = (lights: Lights) => [...lights.values()].every(({ stage }) => !stage.percent && !stage.haze);
+/** The angles of the heads, to compare them. */
+const anglesOf = ({ heads }: StageLight) => heads.map(({ pan, tilt }) => [Math.round(pan), Math.round(tilt)].join()).join(" ");
+const WHITE = 235;
+
+/**
+ * The picture of a cue that he does not play. A cue with no light of its own, for example only with a movement, shows its heads in white, with the path of each one.
+ * `moves`: the picture goes on with the time.
+ */
+export function useLookOf(of: Accessor<LightOf | undefined>, moves: Accessor<boolean>) {
+  const { watch } = useFabric();
+  const at = (times: Accessor<"Now" | { After: number[] } | undefined>) => {
+    const answer = watch(() => { const [light, now] = [of(), times()]; return light && now && { light, at: now }; });
+    return createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at.map(lightsOf) : []; });
+  };
+  const still = at(() => ({ After: [STILL] }));
+  const isOut = createMemo(() => still()[0] !== undefined && givesNone(still()[0]!));
+  const series = at(() => (isOut() ? { After: TIMES } : undefined));
+  const now = at(() => (moves() ? "Now" : undefined));
+  /** A cue that flashes can be dark at the first time. */
+  const lit = createMemo(() => (isOut() ? series().find((lights) => !givesNone(lights)) : still()[0]));
+  const isDark = createMemo(() => isOut() && series().length > 0 && lit() === undefined);
+  /** The fixtures that the cue moves. */
+  const moved = createMemo(() => new Set(isDark() ? [...series()[0]!.keys()].filter((id) => new Set(series().map((lights) => { const light = lights.get(id); return light && anglesOf(light.stage); })).size > 1 || !/^(0,0 ?)*$/.test(anglesOf(series()[0]!.get(id)!.stage).replaceAll("-0", "0"))) : []));
+  const inWhite = (lights: Lights): Lights => new Map([...lights].map(([id, { stage }]) => [id, { stage: moved().has(id) ? { ...stage, rgb: stage.rgb.map(() => WHITE), percent: 100 } : stage }]));
+  return {
+    isDark,
+    lights: createMemo(() => { const shown = (moves() && now()[0]) || lit() || series()[0] || DARK; return isDark() ? inWhite(shown) : shown; }),
+    path: createMemo(() => (isDark() && moved().size > 0 ? series().map(inWhite) : undefined)),
+  };
 }

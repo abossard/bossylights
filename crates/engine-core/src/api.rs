@@ -2560,6 +2560,9 @@ pub struct SavedCue {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
     pub cue: Cue,
+    /// The groups that it has values or FX for, by their ids. 0 is All. A picture has them, and a file does not.
+    #[serde(default, skip_deserializing)]
+    pub groups: alloc::vec::Vec<u32>,
 }
 
 // Commands read a one-based output number. Replies write it with the same numbering.

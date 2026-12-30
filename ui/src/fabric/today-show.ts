@@ -2,6 +2,7 @@
 import { batch, createComputed, createMemo, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits } from "../engine";
+import { BASIC_COLOURS } from "../engine-api";
 import type { Button, ButtonFunction, ChaseOrder, Command, GridCell, HeldPress, Press, PriorityLevel, Reply, Rgb, Speed, StackTiming, When } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { FUNCTION_NAMES, functionName, pageNames } from "../mapping";
@@ -9,6 +10,7 @@ import { masterLevel, masterPercent, shownPage, stacksOf, type ExecuteControl, t
 import { commandError } from "../refusals";
 import { nextFree, placed, regridded, type Size, type Spot } from "./page-grid";
 import type { Fabric } from "./store";
+import { ALL } from "./things";
 
 type Control = ExecuteControl["control"];
 /** A place on a page: a button or a fader of a cue stack, or a control. A cue stack can have several, and each one works in its own way. */
@@ -239,8 +241,19 @@ export function createShow(engine: Engine, desk: Fabric) {
   /** The page whose name is open on its tab. */
   const [namingPage, setNamingPage] = createSignal<number>();
 
+  /** The names of the groups and the fixtures that a cue controls: up to 3, or 2 and how many more. A group with the same fixtures stands for them. */
+  const controlledBy = (id: number, cue: number) => {
+    const saved = cues().filter(({ stack }) => stack === id)[cue - 1];
+    if (!saved) return "";
+    const { entries, channels = [] } = saved.cue;
+    const lit = (picture()?.patch ?? []).filter(({ fixture, first, lights }) => channels.some((channel) => channel.fixture === fixture) || entries.some(({ light, count }) => light < first + lights && light + count > first)).map(({ fixture }) => fixture);
+    const same = lit.length > 1 ? desk.all("Group").find(({ fixtures }) => fixtures.length === lit.length && fixtures.every((fixture) => lit.includes(fixture))) : undefined;
+    const names = [...saved.groups.map((group) => desk.named([{ kind: "Group", id: group }])), ...(saved.groups.length > 0 ? [] : same ? [same.name] : lit.map((fixture) => desk.named([{ kind: "Fixture", id: fixture }])))];
+    return names.length < 4 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+  };
+
   return {
-    stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
+    controlledBy, stacks, stackOf, cues: (id: number) => cues().filter((each) => each.stack === id).map((each) => each.cue),
     cells, placesOf, here, tryPlace, settle, giveUp: () => { setTrial(undefined); },
     /** The place of a cell now, also while he drags. */
     spotOf: (of: Cell): Spot => trial()?.spots.find(({ id }) => id === of.id) ?? of,
@@ -278,7 +291,7 @@ export function createShow(engine: Engine, desk: Fabric) {
     /** Does a function of a button. The window has its own page and its own selected fixtures. */
     run: async (deed: ButtonFunction) => {
       if (deed === "NextPage" || deed === "PreviousPage") { const to = pages()[number() - 1 + (deed === "NextPage" ? 1 : -1)]; if (to) setKept({ id: to.id }); return; }
-      if (typeof deed === "object") { const group = desk.all("Group").find(({ name }) => name === deed.Group.group); if (group) desk.select("Group", [group.id]); return; }
+      if (typeof deed === "object") { desk.select("Group", [(desk.all("Group").find(({ name }) => name === deed.Group.group) ?? ALL).id]); return; }
       desk.say(commandError(await engine.doFunction(deed)));
     },
     /** The next cue starts, or the cue stack when it does not play. */
@@ -303,8 +316,8 @@ export function createShow(engine: Engine, desk: Fabric) {
       const fields = "press" in to ? (to.press === "Fader" ? { playback: "Fader" } : { playback: "Button", press: to.press }) : to;
       await change([{ Set: { of: refOf("Cell", of.id), to: fields } }]);
     },
-    /** The colours that he can select for a button: those of the colour palettes. */
-    tints: createMemo(() => (picture()?.palettes ?? []).map(({ name, light, colour }) => ({ name, colour: light ?? colour }))),
+    /** The colours that he can select for a button: those of the colour palettes, else the basic colours. */
+    tints: createMemo((): readonly { name: string; colour: Rgb }[] => { const palettes = picture()?.palettes ?? []; return palettes.length > 0 ? palettes.map(({ name, light, colour }) => ({ name, colour: light ?? colour })) : BASIC_COLOURS; }),
     rename: (id: number, name: string) => send({ SetName: { stack: id, name } }),
     /** What can go on the page beside the buttons: the tap of the tempo, a master for each group, and the speed of the selected cue stack. */
     offered: createMemo<readonly Offered[]>(() => { const now = stack(); return [

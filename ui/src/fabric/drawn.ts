@@ -37,6 +37,8 @@ export interface Places extends Size {
   floor: number;
   /** How much wider than high the picture shows a length of the room. */
   stretch: number;
+  /** The picture has no room for the names, for example on a button. Then a gobo and the path of a head are large in its middle. */
+  isSmall: boolean;
   of: ReadonlyMap<number, Place>;
 }
 
@@ -116,7 +118,7 @@ export function placesOf(bodies: readonly Body[], size: Size, { shape, at: stand
     const [x, y] = [wide * ((1 - USED) / 2 + across * USED), floor - up * (floor - trussAt)];
     return { ...place, x: clamp(x - place.wide / 2, 0, wide - place.wide), y: clamp(y - place.high / 2, 0, high - place.high) };
   });
-  return { ...size, top: trussAt, floor, stretch: (wide * USED) / shape / Math.max(1, floor - trussAt), of: new Map(settled.map((place) => [place.body.fixture, place])) };
+  return { ...size, isSmall: !hasNames, top: trussAt, floor, stretch: (wide * USED) / shape / Math.max(1, floor - trussAt), of: new Map(settled.map((place) => [place.body.fixture, place])) };
 }
 
 /** A beam in the haze from the lens to its end, and the spot of its light there. */
@@ -133,12 +135,17 @@ export interface Beam {
   spot: number;
   shaft: number;
   look: Look;
+  /** The height of the spot as a part of its width, and whether it is over the bodies. */
+  flat: number;
+  isOver: boolean;
 }
 /** What the picture shows of the rig now. */
 export interface Drawn extends Places {
   beams: Beam[];
   /** The bodies with red, green and blue of each head, from 0 to 255. `smoke`: a hazer that makes haze. */
   bodies: Array<Place & { rgb: readonly number[]; smoke: boolean }>;
+  /** How much haze is in the air, from 0 to 1. */
+  haze: number;
   /** The picture changes with the time also while no light changes: a lit head flashes, or its gobo turns. */
   moves: boolean;
 }
@@ -155,6 +162,8 @@ interface Around {
   air: number;
   crowd: number;
   now: number;
+  /** It shows how the heads move. */
+  isPath: boolean;
 }
 
 /** `[x, y]` turned by `angle` tenths of a degree, from the first axis to the second one. */
@@ -171,8 +180,11 @@ export function wayOf({ pan, tilt }: Pick<Aim, "pan" | "tilt">, [aroundX, around
   return [x, y, z];
 }
 
+/** On a button: the half of the width of a gobo, and how far a head goes at 90 degrees, as parts of the height of the picture. */
+const ON_BUTTON = { radius: 0.2, middle: 0.44, way: 0.55, flat: 0.85 };
+
 /** The beams of a head at `from`: one, or one for each facet of its prism. A beam goes down to the floor or up, as the head looks in the room. */
-function beamsOf({ body, turn }: Place, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
+function beamsOf({ body, turn }: Place, from: Point, lens: number, rgb: Rgb, aim: Aim, { wide, high, floor, stretch, isSmall }: Places, { air, crowd, now, isPath }: Around): Beam[] {
   const level = Math.max(...rgb) / 255;
   if (level === 0) return [];
   const [side, up, near] = wayOf(aim, turn);
@@ -186,13 +198,16 @@ function beamsOf({ body, turn }: Place, from: Point, lens: number, rgb: Rgb, aim
   const width = radians(aim.width);
   const look = lookOf(body, aim, now);
   const { soft } = look;
+  const strength = { rgb: [rgb[0] / level, rgb[1] / level, rgb[2] / level], spot: level * 0.95 * (1 - soft / 3) * crowd, shaft: level * air } as const;
+  if (isSmall && body.form === "Mover" && (isPath || look.gobo !== undefined || aim.facets > 0)) {
+    const { radius, middle, way, flat } = ON_BUTTON;
+    const to: Point = [clamp(from[0] + (aim.pan / 90) * way * high, 0, wide), clamp((middle - (aim.tilt / 90) * way) * high, 0, high)];
+    return [{ ...strength, from, to, lens, radius: radius * high * (isPath ? 0.5 : 1), lands: true, look, flat, isOver: true }];
+  }
   // The picture is low: a narrow beam is wider in it than on the stage, and a wide one narrower.
   const radius = Math.max(lens, 0.5 * Math.sqrt(Math.tan(width / 2)) * (aim.facets === 0 ? 1 : 0.6) * length * (1 + soft / 2) * crowd);
   const beam: Beam = {
-    from, to, lens, radius, lands, look,
-    rgb: [rgb[0] / level, rgb[1] / level, rgb[2] / level],
-    spot: level * 0.95 * (1 - soft / 3) * crowd,
-    shaft: level * air,
+    ...strength, from, to, lens, radius, lands, look, flat: FLAT, isOver: false,
   };
   if (aim.facets === 0) return [beam];
   const out = 1.2 * radius;
@@ -205,14 +220,14 @@ function beamsOf({ body, turn }: Place, from: Point, lens: number, rgb: Rgb, aim
 /** Whether a head that flashes `flash` times in 1000 seconds shows its light at `now` ms. */
 const flashes = (flash: number, now: number) => flash === 0 || ((now * flash) / 1e6) % 1 < 0.5;
 
-/** The picture of `lights` at `now` ms. A fixture with no light there is dark. The haze of a hazer makes all beams stronger. */
-export function drawn(places: Places, lights: ReadonlyMap<number, { stage: StageLight }>, now: number): Drawn {
+/** The picture of `lights` at `now` ms. `isPath`: it shows how the heads move. A fixture with no light there is dark. The haze of a hazer makes all beams stronger. */
+export function drawn(places: Places, lights: ReadonlyMap<number, { stage: StageLight }>, now: number, isPath = false): Drawn {
   const list = [...places.of.values()];
   const lightOf = ({ body }: Place) => lights.get(body.fixture)?.stage;
   const haze = Math.max(0, ...list.map((place) => lightOf(place)?.haze ?? 0)) / 255;
   // With many lit fixtures each beam is narrower and weaker, so that its colour stays.
   const lit = list.filter((place) => place.body.form !== "Panel" && lightOf(place)?.rgb.some((part) => part > 0)).length;
-  const around: Around = { air: CLEAR_AIR + (1 - CLEAR_AIR) * haze, crowd: Math.min(1, 0.3 + 5 / Math.max(1, lit)), now };
+  const around: Around = { air: CLEAR_AIR + (1 - CLEAR_AIR) * haze, crowd: Math.min(1, 0.3 + 5 / Math.max(1, lit)), now, isPath };
   let moves = false;
   const all = list.map((place) => {
     const { body, columns, rows } = place;
@@ -222,8 +237,8 @@ export function drawn(places: Places, lights: ReadonlyMap<number, { stage: Stage
     const aimOf = (head: number) => aims[head] ?? aims[0];
     const rgb = aims.some(({ flash }) => flash > 0) ? stage.rgb.map((part, at) => (flashes(aimOf(Math.floor(at / 3))!.flash, now) ? part : 0)) : stage.rgb;
     moves ||= aims.some(({ flash, gobo, spin }) => flash > 0 || (gobo !== null && spin !== 0)) && stage.rgb.some((part) => part > 0);
-    // Each head of a moving fixture has its own beam. The heads of each other fixture make 1 beam together.
-    const own = body.form === "Mover" ? body.heads : 1;
+    // Each head of a moving fixture has its own beam, but 1 path stands for all of them. The heads of each other fixture make 1 beam together.
+    const own = body.form === "Mover" && !(isPath && places.isSmall) ? body.heads : 1;
     const beams = body.form === "Panel" ? [] : Array.from({ length: own }, (_, head) => {
       const parts = own > 1 ? rgb.slice(head * 3, head * 3 + 3) : rgb;
       const mean = (part: number) => parts.reduce((sum, value, at) => (at % 3 === part ? sum + value : sum), 0) / Math.max(1, parts.length / 3);
@@ -233,5 +248,5 @@ export function drawn(places: Places, lights: ReadonlyMap<number, { stage: Stage
     }).flat();
     return { ...place, rgb, smoke: (stage.haze ?? 0) > 0, beams };
   });
-  return { ...places, bodies: all, beams: all.flatMap(({ beams }) => beams), moves };
+  return { ...places, bodies: all, beams: all.flatMap(({ beams }) => beams), haze, moves };
 }

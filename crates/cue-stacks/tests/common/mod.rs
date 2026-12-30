@@ -74,7 +74,10 @@ impl Edits for Show {
         Ok(self.changed(&[edit], patch)?.0)
     }
 
-    fn put(&self, SavedCue { stack, name, cue }: SavedCue, patch: &Patch) -> Result<Self, Refusal> {
+    fn put(&self, saved: SavedCue, patch: &Patch) -> Result<Self, Refusal> {
+        let SavedCue {
+            stack, name, cue, ..
+        } = saved;
         let mut things = show::Show::clone(self.things());
         let id = things.things().map(|thing| thing.id).max().unwrap_or(0) + 1;
         let settings = Stack {

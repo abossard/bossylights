@@ -1,13 +1,13 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
-import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
+import { drawn, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
 import { FILLS, gobosHere, spotOf } from "./spot";
 import { useFabric } from "./store";
 import { createStage } from "./today-stage";
 
 /** The greys of the picture: a head with no light, and the things that give none. */
 const DARK = [28, 25, 22] as const;
-const GREY = { wall: "#0b0a09", floor: "#151310", truss: "#24211d", body: "#2f2b26", edge: "#3a352f", panel: "#050504", smoke: "#9aa3a8" };
+const GREY = { wall: "#0b0a09", floor: "#151310", truss: "#24211d", body: "#2f2b26", edge: "#3a352f", panel: "#050504", smoke: "#9aa3a8", path: "rgb(244 239 230 / 0.45)" };
 const css = (rgb: readonly number[], alpha = 1) => `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]} / ${alpha})`;
 
 /** How many parts make the soft side of a beam. */
@@ -34,11 +34,11 @@ function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius,
 }
 
 /** The light at the end of a beam: the picture of its gobo, or an open beam. */
-function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, look }: Beam) {
+function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, look, flat }: Beam) {
   const half = radius / FILLS;
   context.save();
   context.translate(...to);
-  context.scale(1, FLAT);
+  context.scale(1, flat);
   context.rotate(look.turned);
   context.imageSmoothingEnabled = true;
   context.globalAlpha = spot;
@@ -82,7 +82,23 @@ function paintBody(context: CanvasRenderingContext2D, image: CanvasRenderingCont
   context.stroke();
 }
 
-function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2D, { wide, high, floor, beams, bodies }: Drawn) {
+/** Haze is thick in the middle of the stage, and thin at the edges. */
+function paintHaze(context: CanvasRenderingContext2D, wide: number, high: number, haze: number) {
+  context.save();
+  context.scale(wide, high);
+  const cloud = context.createRadialGradient(0.5, 0.55, 0, 0.5, 0.55, 0.6);
+  cloud.addColorStop(0, GREY.smoke);
+  cloud.addColorStop(1, "transparent");
+  context.globalAlpha = haze * 0.45;
+  context.fillStyle = cloud;
+  context.fillRect(0, 0, 1, 1);
+  context.restore();
+}
+
+/** The way of the light of 1 head, as points of the picture. */
+type Path = ReadonlyArray<Beam["to"]>;
+
+function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2D, { wide, high, floor, beams, bodies, haze }: Drawn, paths: readonly Path[]) {
   const { canvas } = context;
   const scale = Math.min(2, devicePixelRatio);
   const [width, height] = [Math.round(wide * scale), Math.round(high * scale)];
@@ -95,24 +111,37 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
   context.fillRect(0, floor, wide, high - floor);
   context.fillStyle = GREY.truss;
   context.fillRect(wide * 0.03, Math.max(4, high * 0.05) + 2, wide * 0.94, 4);
-  // The brightest light counts in each point, so red on red stays red.
-  context.globalCompositeOperation = "lighten";
-  for (const beam of beams) {
-    paintShaft(context, beam);
-    if (beam.lands) paintSpot(context, beam);
-  }
-  context.globalCompositeOperation = "source-over";
-  context.globalAlpha = 1;
+  const paintBeams = (isOver: boolean) => {
+    // The brightest light counts in each point, so red on red stays red.
+    context.globalCompositeOperation = "lighten";
+    for (const beam of beams) if (beam.isOver === isOver) {
+      paintShaft(context, beam);
+      if (beam.lands) paintSpot(context, beam);
+    }
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+  };
+  paintBeams(false);
   // The bodies stand before the light, so a dark one stays dark.
   for (const body of bodies) paintBody(context, image, body);
+  if (haze > 0) paintHaze(context, wide, high, haze);
+  context.strokeStyle = GREY.path;
+  context.lineWidth = Math.max(1, high * 0.014);
+  for (const path of paths) {
+    context.beginPath();
+    for (const point of path) context.lineTo(...point);
+    context.stroke();
+  }
+  paintBeams(true);
 }
 
 /**
  * The rig with the light of each fixture: the light of the output, or any other. A fixture that `lights` does not have is dark.
  * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it, and it can ask which place on the stage a point of the picture is.
+ * `path`: the light at times one after the other. The picture then shows the way of each head as a line.
  * `stands`: the places while the operator drags a fixture, else those of the show.
  */
-export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: Stands; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
+export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; stands?: Stands; path?: ReadonlyArray<ReadonlyMap<number, { stage: StageLight }>> | undefined; children?: (placeOf: (fixture: number) => Place | undefined, standAt: (x: number, y: number) => Stand) => JSX.Element }) {
   let box: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
@@ -125,7 +154,11 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
     // The picture of a gobo can come later than the light.
     gobosHere();
     const from = performance.now();
-    return { shown: drawn(at, lights, time), work: performance.now() - from };
+    return { shown: drawn(at, lights, time, props.path !== undefined), work: performance.now() - from };
+  });
+  const paths = createMemo((): Path[] => {
+    const steps = places().isSmall ? (props.path ?? []).map((lights) => drawn(places(), lights, 0, true).beams) : [];
+    return (steps[0] ?? []).map((_, head) => steps.flatMap((beams) => (beams[head] ? [beams[head].to] : [])));
   });
   onMount(() => {
     const [context, image] = [canvas!.getContext("2d")!, document.createElement("canvas").getContext("2d")!];
@@ -135,7 +168,7 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
     createEffect(() => {
       const { shown, work } = picture();
       const from = performance.now();
-      paint(context, image, shown);
+      paint(context, image, shown, paths());
       props.drew?.(work + performance.now() - from);
     });
     createEffect(() => {
