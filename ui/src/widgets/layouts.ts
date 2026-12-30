@@ -3,7 +3,7 @@ import type { Layout } from "../fabric/grid";
 import type { DeskLayout } from "../fabric/tables";
 
 export const LAYOUTS: readonly [DeskLayout, ...DeskLayout[]] = [
-  { of: "Show", columns: 24, rows: 16, widgets: [{ key: 1, widget: "things", at: [0, 0, 4, 16] }, { key: 2, widget: "page", at: [4, 0, 12, 16] }, { key: 3, widget: "rig", at: [16, 0, 8, 4] }, { key: 4, widget: "running", at: [16, 4, 8, 6] }, { key: 5, widget: "preview", at: [16, 10, 4, 6] }, { key: 6, widget: "button", at: [20, 10, 4, 6] }] },
+  { of: "Show", columns: 24, rows: 16, widgets: [{ key: 1, widget: "things", at: [0, 0, 4, 16] }, { key: 2, widget: "page", at: [4, 0, 12, 16] }, { key: 3, widget: "rig", at: [16, 0, 8, 4] }, { key: 4, widget: "running", at: [16, 4, 8, 4] }, { key: 7, widget: "cues", at: [16, 8, 8, 3] }, { key: 5, widget: "preview", at: [16, 11, 4, 5] }, { key: 6, widget: "button", at: [20, 11, 4, 5] }] },
   { of: "Programmer", columns: 24, rows: 16, widgets: [{ key: 1, widget: "rig", at: [0, 0, 18, 4] }, { key: 2, widget: "channels", at: [0, 4, 18, 9] }, { key: 3, widget: "selection", at: [0, 13, 18, 3] }] },
   { of: "Patch", columns: 24, rows: 16, widgets: [{ key: 2, widget: "library", at: [0, 0, 4, 16] }, { key: 1, widget: "map", at: [4, 0, 16, 16] }, { key: 3, widget: "details", at: [20, 0, 4, 16] }] },
   { of: "I/O", columns: 24, rows: 16, widgets: [{ key: 1, widget: "inputs", at: [0, 0, 4, 16] }, { key: 2, widget: "things", at: [0, 6, 4, 10], closed: true }, { key: 3, widget: "controller", at: [4, 0, 7, 16], closed: true }, { key: 4, widget: "connections", at: [4, 0, 15, 16] }, { key: 5, widget: "ioDetails", at: [19, 0, 5, 16] }] },
