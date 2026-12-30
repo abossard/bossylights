@@ -1297,7 +1297,7 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         channels: ChannelRuns,
     },
-    /// Take back the last change of the show, or of a layout that the desk showed (`KeepLayout`). Only
+    /// Take back the last change of the show, or of a screen. Only
     /// what the change did goes: what somebody else changed after it stays. What the change stopped
     /// plays again. A change of a layout is answered with the layout, for the desk to show. An output
     /// that comes back opens its device as `SetOutput` does: the change stays the last one until then.
@@ -1576,31 +1576,6 @@ pub enum Command {
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
-    /// Store the layout (A 72, A 78, A 86): the desk keeps it in the show file. A layout of
-    /// that name that is stored already gets the new regions in its place. Another name
-    /// comes after the last layout. Refused while Execute is locked.
-    StoreLayout(StoredLayout),
-    /// Store the regions of this layout as a new layout, which gets the next free number as its
-    /// name (A 87): answered `Layout` with the new layout. Refused while Execute is locked.
-    AddLayout(StoredLayout),
-    /// Change the name of the stored layout `from` to `to` (A 88). The layout keeps its
-    /// place and its regions. Refused while Execute is locked.
-    RenameLayout {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        from: Text,
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        to: Text,
-    },
-    /// Take the layout `name` out of the show file (A 88). For a layout of the desk it
-    /// takes out the regions that the operator stored, so the layout has its default
-    /// regions again. Refused while Execute is locked.
-    RemoveLayout {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-    },
-    /// Keep the layout as the desk showed it before a change of it (A 92): `Undo` answers with
-    /// it. The show file does not change.
-    KeepLayout(StoredLayout),
     /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
     /// Refused while Execute is locked.
     MapControl(Mapping),
@@ -1849,7 +1824,6 @@ impl Command {
             | Self::Redo
             | Self::Accept { .. }
             | Self::Reject { .. }
-            | Self::KeepLayout(_)
             | Self::ReferCue { .. }
             | Self::AddStack { .. }
             | Self::AddCue { .. }
@@ -1900,10 +1874,6 @@ impl Command {
             | Self::ShapeStrip { .. }
             | Self::EditRoom(_)
             | Self::SetDefaultFadeOut { .. }
-            | Self::StoreLayout(_)
-            | Self::AddLayout(_)
-            | Self::RenameLayout { .. }
-            | Self::RemoveLayout { .. }
             | Self::MapControl(_)
             | Self::SetMapping { .. }
             | Self::UnmapControl { .. }

@@ -117,7 +117,6 @@ fn send(sender: &mut Sender, command: Command) -> Result<Option<u16>, Refusal> {
         | Begun::Kept
         | Begun::Started { .. }
         | Begun::Grabbed { .. }
-        | Begun::Layout(_)
         | Begun::Made(_)
         | Begun::Added(_)
         | Begun::Copied { .. }

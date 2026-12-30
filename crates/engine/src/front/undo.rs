@@ -1,15 +1,13 @@
 //! Undo and Redo of all changes since the show opened. A step has only the things that it changed, as they
 //! were before it and after it. Undo takes this difference out of the show of now, and all that another
 //! client changed stays. A change is a step
-//! when the patch or the show are other after it, so no list says which command is one. The
-//! old window keeps a layout before each change of it with `KeepLayout`, and these steps are in the same
-//! list.
+//! when the patch or the show are other after it, so no list says which command is one.
 
 use super::levels::{self, Levels};
 use super::values::{self, Own, Values};
 use super::waiting::{self, Waiting};
 use super::*;
-use ::show::{Act, Did, How, Part as Of};
+use ::show::{Act, Did, How};
 use cue_stacks::Screens;
 use engine_core::Changed;
 
@@ -39,8 +37,6 @@ enum Is {
     Values(Values, Option<Box<Own>>),
     /// Only levels.
     Levels(Levels),
-    /// The layout as the desk showed it.
-    Layout(StoredLayout),
 }
 
 /// What the step changed, before it and after it. Redo has the 2 the other way round.
@@ -281,18 +277,6 @@ impl Steps {
         self.keep(step(levels));
     }
 
-    /// The layout as the desk showed it before a change of it.
-    pub(super) fn keep_layout(&mut self, layout: StoredLayout) {
-        self.keep(Step {
-            did: Did::one(Act::Change, Of::Layout, layout.name.as_str()),
-            is: Is::Layout(layout),
-            protected: true,
-            who: Hand::ENGINE,
-            gesture: None,
-            bytes: size_of::<Step>(),
-        });
-    }
-
     fn all(&mut self) -> impl Iterator<Item = &mut Arc<Step>> {
         self.undo.iter_mut().chain(&mut self.redo)
     }
@@ -310,32 +294,6 @@ impl Steps {
                 });
             }
         }
-    }
-
-    /// The stored layout `from` has the name `to` in each step (A 93). When it is gone, its
-    /// changes are gone too, so Undo gives back no layout that the show does not have.
-    pub(super) fn follow_layout(&mut self, from: &Text, to: Option<Text>) {
-        for list in [&mut self.undo, &mut self.redo] {
-            list.retain(|step| {
-                to.is_some() || !matches!(&step.is, Is::Layout(layout) if layout.name == *from)
-            });
-        }
-        for step in self.all() {
-            if let (Is::Layout(layout), Some(name)) = (&step.is, to)
-                && layout.name == *from
-            {
-                *step = Arc::new(Step {
-                    is: Is::Layout(StoredLayout { name, ..*layout }),
-                    did: Did::one(Act::Change, Of::Layout, name.as_str()),
-                    ..**step
-                });
-            }
-        }
-        self.change_show(|show| {
-            let mut next = show.clone();
-            next.follow_layout(from, to);
-            (next != *show).then_some(next)
-        });
     }
 
     /// Each step has the show that `change` gives for its own, when it gives some.
@@ -410,9 +368,7 @@ impl Base {
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
             Is::Show(versions) => (self.project.clone(), self.without(versions)?.into()),
-            Is::Layout(_) | Is::Values(..) | Is::Levels(_) => {
-                (self.project.clone(), Change::Nothing)
-            }
+            Is::Values(..) | Is::Levels(_) => (self.project.clone(), Change::Nothing),
         };
         Ok(Prepared {
             base: self.clone(),
@@ -493,7 +449,6 @@ impl Sender {
             return false;
         }
         match &step.is {
-            Is::Layout(_) => false,
             Is::Values(values, own) => {
                 !self.values_back(values).is_empty()
                     || own.as_ref().is_some_and(|own| self.own_back(own).is_some())
@@ -553,11 +508,7 @@ impl Sender {
         who: Hand,
         gesture: Option<u32>,
     ) -> Option<Before> {
-        if matches!(
-            change,
-            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. }
-        ) || change.is_of_programmer()
-        {
+        if matches!(change, Change::Travel { .. }) || change.is_of_programmer() {
             return None;
         }
         let records = matches!(
@@ -703,10 +654,6 @@ impl Sender {
         }
         let versions = match &step.is {
             Is::Show(versions) => versions,
-            Is::Layout(layout) => {
-                self.steps.went(way, &step, None);
-                return Ok(Begun::Layout(*layout));
-            }
             Is::Levels(levels) => {
                 let begun = self.take_levels_back(levels)?;
                 let turned = levels.iter().map(|(of, at)| (of.clone(), turned(*at)));

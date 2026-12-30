@@ -3566,7 +3566,6 @@ async fn begin(
             Begun::Copied { fixtures, cues } => Ok(Reply::Copied { fixtures, cues }),
             Begun::Started { play } => Ok(Reply::Started { play }),
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
-            Begun::Layout(layout) => Ok(Reply::Layout { layout }),
             Begun::Made(made) => Ok(Reply::Made { made }),
             Begun::Screen(screen) => Ok(Reply::Screen { screen }),
         },
@@ -3892,7 +3891,6 @@ async fn change_show(
                     | Begun::Copied { .. }
                     | Begun::Started { .. }
                     | Begun::Grabbed { .. }
-                    | Begun::Layout(_)
                     | Begun::Opening(_) => Reply::Accepted,
                 });
             }

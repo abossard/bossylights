@@ -5,7 +5,7 @@
 //!
 //! | Client sends | Engine answers |
 //! |---|---|
-//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartStack`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
+//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartStack`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `"Alive"` | `"Alive"` at once, before the answers that still wait |
@@ -571,8 +571,6 @@ pub enum Reply<'a> {
     /// The heads look at the point from the very next frame. `far` of them cannot reach it, and they
     /// are at the end of their travel.
     Aimed { far: u16 },
-    /// The desk shows this layout: `Undo` took back a change of it, or `AddLayout` made it.
-    Layout { layout: StoredLayout },
     /// `PutScreen` stored this screen, or `Undo` took back a change of it: then it can be gone.
     Screen { screen: u32 },
     /// The `Change` is done, and it made these things, in the order of its edits.

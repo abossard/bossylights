@@ -628,7 +628,7 @@ impl Show {
     /// gets the new regions in its place, and another name comes after the last layout. A layout
     /// of the desk is stored in the same way, and it is not one of the [`StoredLayout::MOST`]
     /// layouts of the operator.
-    pub fn with_layout(&self, layout: StoredLayout) -> Result<Self, Refusal> {
+    fn with_layout(&self, layout: StoredLayout) -> Result<Self, Refusal> {
         let mut next = self.clone();
         if let Some(stored) = next
             .layouts
@@ -650,62 +650,6 @@ impl Show {
             next.layouts.push(layout);
         }
         Ok(next)
-    }
-
-    /// The show with the regions of `layout` in a new layout after the last one, and the new
-    /// layout. Its name is the first number after the layouts of the desk that no layout has
-    /// (A 87).
-    pub fn with_added_layout(&self, layout: StoredLayout) -> Result<(Self, StoredLayout), Refusal> {
-        let is_taken = |name: &Text| self.layouts.iter().any(|stored| stored.name == *name);
-        let name = (StoredLayout::BUILT_IN.len() + 1..)
-            .map(|number| Text::cut(&alloc::format!("{number}")))
-            .find(|name| !is_taken(name))
-            .unwrap_or_default();
-        let added = StoredLayout { name, ..layout };
-        Ok((self.with_layout(added)?, added))
-    }
-
-    /// The show with the stored layout `from` named `to` (A 88). The layout keeps its place and
-    /// its regions. A layout of the desk keeps its name, and `to` is a name that no layout has.
-    pub fn with_layout_renamed(&self, from: &Text, to: Text) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        let taken = Self::is_built_in(&to) || self.layouts.iter().any(|stored| stored.name == to);
-        let stored = next
-            .layouts
-            .iter_mut()
-            .find(|stored| stored.name == *from && !Self::is_built_in(from))
-            .ok_or(Refusal::NoSuchLayout)?;
-        if taken {
-            return Err(Refusal::InvalidLayoutName);
-        }
-        stored.name = to;
-        next.follow_layout(from, Some(to));
-        Ok(next)
-    }
-
-    /// The mappings of the stored layout `from` follow it to its new name `to`, or go with it.
-    pub fn follow_layout(&mut self, from: &Text, to: Option<Text>) {
-        let of = MappingAction::Layout { name: *from };
-        self.mappings.retain_mut(|mapping| {
-            if mapping.action != of {
-                return true;
-            }
-            if let Some(name) = to {
-                mapping.action = MappingAction::Layout { name };
-            }
-            to.is_some()
-        });
-    }
-
-    /// The show without the stored layout `name` (A 88). For a layout of the desk this takes out
-    /// the regions that the operator stored, so the layout has its default regions again.
-    pub fn without_layout(&self, name: &Text) -> Self {
-        let mut next = self.clone();
-        next.layouts.retain(|stored| stored.name != *name);
-        if !Self::is_built_in(name) {
-            next.follow_layout(name, None);
-        }
-        next
     }
 
     /// The mappings of the MIDI controllers (Q37), the last new control at the end.
@@ -812,7 +756,7 @@ impl Show {
     }
 
     /// Whether `name` is a layout of the desk, which is always there.
-    pub fn is_built_in(name: &Text) -> bool {
+    fn is_built_in(name: &Text) -> bool {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 

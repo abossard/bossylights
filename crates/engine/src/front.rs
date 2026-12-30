@@ -16,7 +16,7 @@ use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
     HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member, NameChange,
     PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay,
-    StoredLayout, Target, Transport, Wish, rows_after_back, rows_after_go,
+    Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -360,8 +360,6 @@ pub enum Begun {
     Started { play: PlayId },
     /// The grab holds from the very next wake.
     Grabbed { grab: GrabId },
-    /// The desk shows this layout: Undo took back a change of it, or it is new.
-    Layout(StoredLayout),
     /// The show has the edits of a client, which made these things.
     Made(Vec<Ref>),
     /// The screen with this id: it is stored, or Undo took back a change of it.
@@ -540,14 +538,6 @@ enum Change {
         step: Arc<Step>,
         change: Box<Change>,
     },
-    /// The layout as the desk showed it before a change of it.
-    KeepLayout(StoredLayout),
-    /// The show in which the stored layout `from` has the name `to`, or is gone.
-    NameLayout {
-        show: Arc<Show>,
-        from: Text,
-        to: Option<Text>,
-    },
     /// The values of the programmer, read when the change is admitted.
     Record,
     /// The values of the programmer, read when the change is admitted, as a new cue after
@@ -719,15 +709,15 @@ impl Prepared {
 }
 
 impl Change {
-    /// Whether Lock protects what it changes (Q23): the layout of Execute, the mappings and the
-    /// stored layouts, and each part of the show that it takes out.
+    /// Whether Lock protects what it changes (Q23): the layout of Execute, the mappings and
+    /// each part of the show that it takes out.
     fn protected(&self) -> bool {
         if let Self::Edit(edit) = self {
             edit.protected
         } else if let Self::Travel { step, .. } = self {
             step.protected
         } else {
-            matches!(self, Self::NameLayout { .. })
+            false
         }
     }
 
@@ -1609,29 +1599,6 @@ impl Base {
             Command::Accept { changes } => self.decide(::show::Act::Accept, changes)?,
             Command::Reject { changes } => self.decide(::show::Act::Reject, changes)?,
             Command::SetReportPeriod { period } => self.show.with_vdj_report_period(period).into(),
-            Command::StoreLayout(layout) => self.protected(|show| show.with_layout(layout))?,
-            Command::AddLayout(layout) => self.protected(|show| {
-                let (show, added) = show.with_added_layout(layout)?;
-                Ok(Chunk {
-                    answer: Some(Begun::Layout(added)),
-                    ..show.into()
-                })
-            })?,
-            Command::RenameLayout { from, to } => Change::NameLayout {
-                show: Arc::new(self.unlocked()?.with_layout_renamed(&from, to)?),
-                from,
-                to: Some(to),
-            },
-            // it has its default regions again, and its changes in Undo stay
-            Command::RemoveLayout { name } if Show::is_built_in(&name) => {
-                self.protected(|show| Ok(show.without_layout(&name)))?
-            }
-            Command::RemoveLayout { name } => Change::NameLayout {
-                show: Arc::new(self.unlocked()?.without_layout(&name)),
-                from: name,
-                to: None,
-            },
-            Command::KeepLayout(layout) => Change::KeepLayout(layout),
             Command::MapControl(mapping) => {
                 let group = if let MappingAction::Level(Level::GroupMaster { group }) = &mapping.action
                 {
@@ -2129,7 +2096,6 @@ impl Sender {
             | Begun::Copied { .. }
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
-            | Begun::Layout(_)
             | Begun::Made(_)
             | Begun::Screen(_) => Ok(()),
             Begun::Opening(opening) => self.finish(opening.open()),
@@ -2934,15 +2900,6 @@ impl Sender {
             }
             Change::Travel { way, step, change } => {
                 self.travel(hand, (way, step), *change, project)?
-            }
-            Change::KeepLayout(layout) => {
-                self.steps.keep_layout(layout);
-                Begun::Queued
-            }
-            Change::NameLayout { show, from, to } => {
-                self.show.set(show);
-                self.steps.follow_layout(&from, to);
-                Begun::Queued
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { stack } => self.record_into(stack)?,

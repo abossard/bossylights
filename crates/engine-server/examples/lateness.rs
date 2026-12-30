@@ -193,7 +193,6 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
                     | Begun::Patched { .. }
                     | Begun::Started { .. }
                     | Begun::Grabbed { .. }
-                    | Begun::Layout(_)
                     | Begun::Made(_)
                     | Begun::Screen(_),
                 ) => return Ok(()),

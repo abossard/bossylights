@@ -12,7 +12,7 @@
 
 use crate::{
     ChannelRuns, Command, EngineCommand, OutputKind, OutputNumber, PatchCommand, Press, Property,
-    Rate, Refusal, Rgb, StoredLayout, Target, Text, UniverseSet, Universes, Value,
+    Rate, Refusal, Rgb, Target, Text, UniverseSet, Universes, Value,
 };
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -598,9 +598,6 @@ impl Project {
                     | Command::ShapeStrip { .. }
                     | Command::EditRoom(_)
                     | Command::SetDefaultFadeOut { .. }
-                    | Command::AddLayout(_)
-                    | Command::RemoveLayout { .. }
-                    | Command::KeepLayout(_)
                     | Command::MapControl(_)
                     | Command::SetMapping { .. }
                     | Command::UnmapControl { .. }
@@ -749,18 +746,6 @@ impl Project {
                         stack,
                         name: name.given(Refusal::InvalidStackName)?,
                     }),
-                    Command::StoreLayout(layout) => {
-                        ProjectEffect::Show(Command::StoreLayout(StoredLayout {
-                            name: layout.name.given(Refusal::InvalidLayoutName)?,
-                            ..layout
-                        }))
-                    }
-                    Command::RenameLayout { from, to } => {
-                        ProjectEffect::Show(Command::RenameLayout {
-                            from,
-                            to: to.given(Refusal::InvalidLayoutName)?,
-                        })
-                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
                     Command::RemoveOutput { output } => {
                         self.idle(output)?;

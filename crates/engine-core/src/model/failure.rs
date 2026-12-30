@@ -111,13 +111,8 @@ pub enum Refusal {
     TooManyGroupMasters { most: u16 },
     /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
     TooManyLayouts { most: u16 },
-    /// The desk stores no layout of that name that can have another name: a layout of the desk
-    /// keeps its name.
-    NoSuchLayout,
     /// The show has no screen with that id.
     NoSuchScreen,
-    /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
-    InvalidLayoutName,
     /// The new name of a cue stack is empty, or another cue stack has it (A 152).
     InvalidStackName,
     /// The new name of a group or of a palette is empty, or another one of its kind has it.
