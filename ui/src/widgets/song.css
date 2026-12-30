@@ -143,6 +143,7 @@
 .w-phase-row[aria-selected="true"] { outline: 2px solid var(--paper); outline-offset: -2px; }
 .w-pieces { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-pieces:empty { display: none; }
+.w-pieces:not(:has(> :not([data-ghost]))) { display: contents; }
 .w-pieces small { color: var(--mute); font-size: var(--text-sm); }
 .w-piece { position: relative; width: calc((100% - 2 * var(--sp-1)) / 3 - 1px); min-width: 4rem; max-height: 3.4rem; aspect-ratio: 2.1; box-sizing: border-box; overflow: hidden; background: var(--well); border: 2px solid var(--line); cursor: grab; }
 .w-piece > .s-picture { position: absolute; inset: 0; }
@@ -152,7 +153,8 @@
 .w-piece .k-btn:hover { color: var(--danger); }
 .w-piece:hover { border-color: var(--paper); }
 .w-piece[data-shared] { border-style: dashed; }
-.w-piece[data-ghost] { border-color: var(--ok); }
+/* It lies over the row, so that no row moves under the pointer. */
+.w-piece[data-ghost] { position: absolute; top: 0.375rem; right: var(--sp-2); z-index: 1; border-color: var(--ok); }
 
 /* the cues */
 .w-no-cues { padding: var(--pad); color: var(--mute); }
