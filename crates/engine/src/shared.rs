@@ -1,11 +1,12 @@
 use crate::before::BeforeMasters;
 use crate::life::{self, EngineLife};
 use crate::output_wait::OutputWaits;
+use crate::wake::Clock;
 use engine_core::PLAYS;
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -18,7 +19,6 @@ pub(crate) struct Shared {
     pub(crate) wake: AtomicU64,
     /// Boxes the free thread freed, so far.
     pub(crate) freed: AtomicU64,
-    pub(crate) plan_bytes_freed: AtomicU64,
     /// Of them, the devices. A plan the tick thread sends back on its own is counted
     /// in `freed` before the front counts it, so an opening counts devices only.
     pub(crate) devices_freed: AtomicU64,
@@ -33,6 +33,9 @@ pub(crate) struct Shared {
     pub(crate) fading: [AtomicU32; PLAYS],
     /// The last generation in each slot that no longer waits for its Start: it takes Go and Back.
     pub(crate) launched: [AtomicU32; PLAYS],
+    /// The cue of each row of Go and Back of the play in each slot, in the last frame, and in a chase the
+    /// cue that shows in the place of the first row.
+    pub(crate) cues: [[AtomicU16; engine_core::LEVELS]; PLAYS],
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     pub(crate) applied: AtomicU64,
     /// The output of the last frame before the masters: the tick writes it, the front reads
@@ -44,6 +47,27 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Nothing happened yet.
+    pub(crate) fn new(clock: &Clock) -> Self {
+        Self {
+            life: Arc::new(EngineLife::new()),
+            waits: Arc::new(OutputWaits::new(clock.clone())),
+            wake: AtomicU64::new(0),
+            freed: AtomicU64::new(0),
+            devices_freed: AtomicU64::new(0),
+            revision: AtomicU64::new(0),
+            ended: [const { AtomicU32::new(0) }; PLAYS],
+            kept: [const { AtomicU64::new(0) }; PLAYS],
+            fading: [const { AtomicU32::new(0) }; PLAYS],
+            launched: [const { AtomicU32::new(0) }; PLAYS],
+            cues: [const { [const { AtomicU16::new(0) }; engine_core::LEVELS] }; PLAYS],
+            applied: AtomicU64::new(0),
+            before_masters: BeforeMasters::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            stalled: AtomicBool::new(false),
+        }
+    }
+
     /// Order FIFO publication against the tick's next cutoff. Both operations
     /// update this same atomic so a later cutoff sees the published command.
     pub(crate) fn published(&self) -> Option<u64> {
