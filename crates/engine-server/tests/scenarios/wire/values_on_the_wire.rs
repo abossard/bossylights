@@ -496,9 +496,17 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     let state =
         |now: Value, mixed: bool, held: bool| json!({"now": now, "mixed": mixed, "held": held});
 
+    // a colour on the dark Strobe, which has no dimmer, gives light at 100 %
+    let cyan = json!({"Colour": {"red": 0, "green": 65535, "blue": 65535}});
+    hold(s, 5, cyan).await;
+    let lit = watched(p, "Choices", &[choices(9, &[fixture(5)])]).await;
+    let whole = state(amount(100), false, false);
+    assert!(holds(control(&lit[0], &intensity), &whole), "{lit:?}");
+    done(s, json!({"Release": {"target": null, "fade": 0}})).await;
+
     let both = choices(1, &[fixture(1), fixture(5)]);
     let mut last = watched(p, "Choices", &[both]).await.remove(0);
-    // the light at rest: the Strobe has no dimmer, and no source gives it an intensity
+    // the light at rest: no source gives the Strobe an intensity
     for (of, now) in [
         (&intensity, amount(0)),
         (&strobe, open(&strobe)),

@@ -1217,8 +1217,18 @@ impl<'a> Shown<'a> {
         match of {
             Of::Intensity => {
                 let own = held.and_then(|held| held.intensity);
-                // a light with no dimmer has no intensity while nothing gives it one
-                let word = own.or(self.light.intensity).unwrap_or(0);
+                // a light with no dimmer shows a colour of the programmer at 100 %, and each colour while
+                // nothing gives it an intensity
+                let of_hand = held.and_then(|held| held.colour);
+                let whole = if self.fields.intensity().is_none() {
+                    None
+                } else if of_hand.is_some() || self.light.intensity.is_none() {
+                    of_hand.or(self.light.colour)
+                } else {
+                    None
+                };
+                let whole = whole.map(|colour| if colour == Rgb::BLACK { 0 } else { u16::MAX });
+                let word = own.or(whole).or(self.light.intensity).unwrap_or(0);
                 (amount(of, word, 100), own.is_some())
             }
             Of::Colour => {
