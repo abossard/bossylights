@@ -459,6 +459,11 @@ fn load(api: &Api, now: Duration, records_lost: u64, lines_lost: &AtomicU64) -> 
     let picture = Arc::clone(&api.pictures.borrow());
     let answer = load_report(api, &picture);
     let mut answer = answer.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let scripts = (answer.as_mut()).and_then(|answer| answer.pointer_mut("/Load/scripts"));
+    let scripts = scripts.and_then(Value::as_array_mut).into_iter().flatten();
+    for script in scripts.filter_map(Value::as_object_mut) {
+        script.retain(|field, _| field != "file" && field != "fault"); // the texts of the operator
+    }
     Line::Load {
         at: u64::try_from(now.as_nanos()).unwrap_or(u64::MAX),
         load: Load {

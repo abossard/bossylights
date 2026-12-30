@@ -1041,8 +1041,8 @@ function metricsOf(value: unknown, keys: string[] = [], entry = ""): Array<[stri
   if ("secs" in value) return [[keys.join(".") + entry, Number(value.secs) + Number((value as { nanos?: number }).nanos) / 1e9]];
   return Object.entries(value).flatMap(([key, each]) => (key === "output" ? [] : metricsOf(each, [...keys, key], entry)));
 }
-/** The places of the FX that a load has a value of. A free place is null, and it has none. */
-const placesOfFx = (metrics: Array<[string, number]>) => metrics.flatMap(([name]) => /^fx\.count (\d)$/.exec(name)?.slice(1) ?? []);
+/** The places in the list of the load of the FX that run. */
+const placesOfFx = (metrics: Array<[string, number]>) => metrics.flatMap(([name]) => /^fx\.work\.count (\d)$/.exec(name)?.slice(1) ?? []);
 /** How many presses each output took, from the metrics of a load. */
 const pressesTaken = (metrics: Array<[string, number]>) => Object.fromEntries(metrics.filter(([name]) => name.startsWith("outputs.press.count ")));
 
@@ -1053,6 +1053,9 @@ async function loadOf(engine: string): Promise<object> {
   expect(Load.outputs.map(({ output }) => output)).toEqual([DDP_OUTPUT, USB_OUTPUT]);
   return Load;
 }
+
+/** `load` as the session log has it: a script has no file name and no text of its fault. */
+const inLog = (load: object) => ({ ...load, scripts: (load as { scripts: object[] }).scripts.map((script) => Object.fromEntries(Object.entries(script).filter(([field]) => field !== "file" && field !== "fault"))) });
 
 /** The engine time of a press, and the time of the first frame of each output after it, in whole µs. */
 type Followed = { at: number; outputs: Array<{ output: number; at: number }> };
@@ -1176,7 +1179,7 @@ withLogs.describe(() => {
     const lines = linesOf(text);
     expect(lines.map(({ n }) => n), "each line has its number").toEqual(lines.map((_, at) => at + 1));
     const session = (choice: string) => ({ session: { id: name.replace(".jsonl", ""), start: expect.any(Number), version: expect.stringMatching(/^\d+\.\d+\.\d+$/), choice } });
-    const load = (at: number) => ({ load: { ...loads[at], at: expect.any(Number), records_lost: 0, lines_lost: 0 } });
+    const load = (at: number) => ({ load: { ...inLog(loads[at]), at: expect.any(Number), records_lost: 0, lines_lost: 0 } });
     expect(choicesOf(lines), "each choice writes the load that GET /load gives").toEqual([session("Metrics"), load(0), session("Traces"), load(1), load(2)]);
     expect(new Set(choicesOf(lines).flatMap(({ session }) => session?.start ?? [])).size, "one session has one start").toBe(1);
 
@@ -1218,7 +1221,7 @@ withLogs.describe(() => {
     await expectCollector(shown, "answers");
     const lastLoad = () => linesOf(only().text).filter(({ load }) => load).at(-1)!;
     const selected = lastLoad();
-    expect(placesOfFx(metricsOf(selected.load)), "the file has the load of each FX at its place").toEqual(["1", "2"]);
+    expect(placesOfFx(metricsOf(selected.load)), "the file has the load of the FX that still runs").toEqual(["1"]);
     await afterEmitted(collector.heard, "request", collector.metrics, "the metrics are the numbers of the load in the file").toEqual(Object.fromEntries(metricsOf(selected.load)));
 
     sameAsOff(await pressTwice());

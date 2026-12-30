@@ -1,7 +1,6 @@
 //! What the engine reports about the work of its running parts, and the audio hash that
 //! `AudioHash` answers.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
 use engine_core::{Draws, FxFault, OutputNumber, Text, health::OutputWait};
@@ -67,8 +66,11 @@ pub struct UndoLoad {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FxLoad {
-    /// The name of its cue stack, its cue and its place in the cue.
-    pub name: String,
+    /// Its cue stack, its cue and its place in the cue, each from 1. No cue stack: the show of a song.
+    /// The session log has the load, and no name of the show.
+    pub stack: Option<u16>,
+    pub cue: usize,
+    pub place: usize,
     /// The work of each frame of the engine since it started, with the pictures that came for it.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub work: Option<Summary>,

@@ -36,8 +36,12 @@ const NAMES: Record<string, string> = {
 };
 const wordsOf = (path: readonly string[]) => { const text = path.join(" ").replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 
+/** The fields that say whose load it is. The engine gives no name, because the session log has the load too. */
+const WHOSE = ["output", "input", "stack", "cue", "place"];
+type FxAt = Pick<EngineLoad["fx"][number], "stack" | "cue" | "place">;
+
 /** Each number of the load, whatever parts the engine has: a new part of the load shows with no change here. */
-export function readLoad(load: EngineLoad, outputNamed: (output: number) => string, controllerNamed: (input: number) => string): { work: Work[]; readings: Reading[] } {
+export function readLoad(load: EngineLoad, outputNamed: (output: number) => string, controllerNamed: (input: number) => string, fxNamed: (fx: FxAt) => string): { work: Work[]; readings: Reading[] } {
   const work: Work[] = [];
   const readings: Reading[] = [];
   const read = (value: unknown, path: readonly string[], owner: string) => {
@@ -46,9 +50,9 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
     else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;
-      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : String(at + 1));
+      read(each, path, path[0] === "fx" ? fxNamed(each as FxAt) : isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : String(at + 1));
     });
-    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output" && key !== "input" && key !== "scripts") read(each, [...path, key], owner); }
+    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (!WHOSE.includes(key) && key !== "scripts") read(each, [...path, key], owner); }
     else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
   };
   read(load, [], "");
@@ -70,18 +74,6 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   const newestLoad = engine.observeLoad(() => true);
   const loadNow = createMemo<EngineLoad | undefined>((was) => newestLoad() ?? was);
   const controllerNamed = (id: number) => picture()?.controller.devices.find(({ input }) => input === id)?.name ?? "MIDI controller";
-  const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed, controllerNamed) : { work: [], readings: [] }; });
-
-  /** The names of the scripts by their files. It asks again when a script runs that it does not know. */
-  const [names, setNames] = createSignal<ReadonlyMap<string, string>>(new Map());
-  const files = createMemo(() => (loadNow()?.scripts ?? []).map(({ file }) => file).sort().join("\n"));
-  createEffect(() => {
-    if (files() === "" || files().split("\n").every((file) => untrack(names).has(file))) return;
-    void engine.fxScripts().then((reply) => { if (typeof reply === "object" && "FxScripts" in reply) setNames(new Map(reply.FxScripts.scripts.map(({ file, name }) => [file, name]))); });
-  });
-  /** The scripts of the FX that run, and those of a preview that do not answer. */
-  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: names().get(script.file) ?? script.file, fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
-
   const nameOf = ({ kind, number }: Part): string => {
     const now = picture();
     switch (kind) {
@@ -103,6 +95,19 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
       case "group": return now?.groups[number - 1]?.name ?? `Group ${number}`;
     }
   };
+  const fxNamed = ({ stack, cue, place }: FxAt) => `${stack === null ? "Song" : nameOf({ kind: "cuestack", number: stack })}, cue ${cue}, FX ${place}`;
+  const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed, controllerNamed, fxNamed) : { work: [], readings: [] }; });
+
+  /** The names of the scripts by their files. It asks again when a script runs that it does not know. */
+  const [names, setNames] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const files = createMemo(() => (loadNow()?.scripts ?? []).map(({ file }) => file).sort().join("\n"));
+  createEffect(() => {
+    if (files() === "" || files().split("\n").every((file) => untrack(names).has(file))) return;
+    void engine.fxScripts().then((reply) => { if (typeof reply === "object" && "FxScripts" in reply) setNames(new Map(reply.FxScripts.scripts.map(({ file, name }) => [file, name]))); });
+  });
+  /** The scripts of the FX that run, and those of a preview that do not answer. */
+  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: names().get(script.file) ?? script.file, fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
+
   /** The last presses, the newest first: also those that the engine no longer tells. */
   const presses = createMemo<{ from: EngineAnswer | undefined; list: readonly Press[] }>((was) => {
     const now = answer();
