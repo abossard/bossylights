@@ -20,7 +20,7 @@ Done means all of this at the same time:
 ## What I approve now
 
 You need no further yes from me for these:
-- **Models and effort:** choose them for each piece of work, including Claude Fable 5.2, and change them when the evidence says so.
+- **Models and effort:** choose them for each piece of work, and change them when the evidence says so.
 - **Agents and workflows:** use a workflow or subagents when work is independent, or when somebody who did not write the code must judge it.
 - **`main`:** commit and push to it as often as a piece is whole. The full test before each push is the gate.
 - **Changes inside the goal:** replace or delete code, tests, rules and decisions that disagree with the goal. Say in the commit what replaces them.
@@ -36,14 +36,14 @@ Start with this table. Raise the effort 1 level, or go to the next model, only a
 
 | Work | Model | Effort |
 |---|---|---|
-| Lead: plan, contracts, borders between modules, final judgement | Fable 5.2 | high |
+| Lead: plan, contracts, borders between modules, final judgement | Opus 5.6 | high |
 | Output loop, light calculation, the way of a change, data forms, concurrency | Opus 5.6 | high |
 | Tests at the public border, UX primitives, widgets with real interaction | Opus 5.6 | medium |
 | A widget from finished primitives, moving call sites, relocks, texts, screenshots | Sonnet 5.6 | medium |
 | Run a command and report its result, count, search, sort logs | Haiku 5.5 | low |
-| Review of a border or of the output path, judge of the operators | Fable 5.2, or Opus 5.6 when Fable wrote the piece | high |
+| Review of a border or of the output path, judge of the operators | Opus 5.6, with a fresh context | high |
 
-Use `xhigh` only for a fault that 2 attempts at `high` did not solve. A reviewer never has the context of the builder.
+Use `xhigh` only for a fault that 2 attempts at `high` did not solve. When `xhigh` fails too, ask Fable 5.2 at `high` 1 time for a second opinion: it costs 2 times as much, and the published coding results do not show it ahead of Opus 5.6. A reviewer never has the context of the builder.
 
 ## How to build: foundations first, whole slices always
 
