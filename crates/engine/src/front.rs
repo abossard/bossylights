@@ -2664,11 +2664,12 @@ impl Sender {
         }
         let before = self.before(&change, hand, step);
         let level = self.level_before(&change);
+        let mut lit = Vec::new();
         if let Change::Edit(edit) = &mut change {
             let fx = (edit.show.as_ref()).filter(|_| edit.programmer == InProgrammer::Fx);
             let fx = fx.map_or_else(Vec::new, |show| self.new_light(show));
             if edit.programmer != InProgrammer::Exact {
-                self.light_dark(&mut edit.effects, &fx);
+                lit = self.light_dark(&mut edit.effects, &fx);
             }
             self.last_hand(&mut edit.effects, None);
         }
@@ -2678,6 +2679,9 @@ impl Sender {
         } else {
             self.apply(hand, change, &project)
         }?;
+        for deed in lit {
+            self.did(What::Did(deed));
+        }
         self.follow_recorded();
         if routes {
             self.project = project;
@@ -4342,16 +4346,8 @@ impl Sender {
             return Err(Refusal::EmptyGroup);
         }
         let own = self.show.with_row(row, &self.patch);
-        let mut taken = Vec::new();
-        for effect in &held {
-            if let PatchEffect::Grab { value, runs, .. } = effect
-                && let Some(target) = self.patch.target_of(None, runs)
-            {
-                let value = *value;
-                taken.push(Deed::Value { target, value });
-            }
-        }
-        self.light_dark(&mut held, &[]);
+        let mut taken = self.values_of(&held);
+        taken.extend(self.light_dark(&mut held, &[]));
         self.last_hand(&mut held, None);
         held.extend(raw);
         let begun = self.publish(held, None, None, &[])?;

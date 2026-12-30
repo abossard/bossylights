@@ -7,8 +7,8 @@ use engine_core::Rgb;
 
 impl Sender {
     /// Adds to the `effects` of a press what the dark lights need: an intensity for a colour and for the lights
-    /// `fx`, which a new FX gives light, and white for an intensity.
-    pub(super) fn light_dark(&self, effects: &mut Vec<PatchEffect>, fx: &[LightRun]) {
+    /// `fx`, which a new FX gives light, and white for an intensity. Gives what it added, for the take of a song.
+    pub(super) fn light_dark(&self, effects: &mut Vec<PatchEffect>, fx: &[LightRun]) -> Vec<Deed> {
         let mut needs = Vec::new();
         if !fx.is_empty() {
             needs.push((Property::Colour, fx, Duration::ZERO));
@@ -56,7 +56,23 @@ impl Sender {
                 })
             })
             .collect();
+        let deeds = self.values_of(&light);
         effects.extend(light);
+        deeds
+    }
+
+    /// The values of `effects` as the presses that give them.
+    pub(super) fn values_of(&self, effects: &[PatchEffect]) -> Vec<Deed> {
+        let value = |effect: &PatchEffect| {
+            if let PatchEffect::Grab { value, runs, .. } = effect {
+                let target = self.patch.target_of(None, runs)?;
+                let value = *value;
+                Some(Deed::Value { target, value })
+            } else {
+                None
+            }
+        };
+        effects.iter().filter_map(value).collect()
     }
 
     /// The lights that the FX of the programmer of `show` give light, and those of now do not.
