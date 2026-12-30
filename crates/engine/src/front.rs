@@ -8,7 +8,7 @@ use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlig
 use crate::lane::Lane;
 use crate::lit::Lit;
 use crate::*;
-use ::show::{Edit, Fields, Ref, Row};
+use ::show::{Act, Did, Edit, Fields, Part as Of, Ref, Row};
 use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongMaps};
 use engine_core::record::PartKind;
@@ -25,12 +25,14 @@ mod commands;
 use commands::Seen;
 mod dark;
 mod levels;
+mod named;
 mod opening;
 mod queue;
 mod show;
 mod undo;
 mod values;
 mod waiting;
+use named::{act_of, named};
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -759,6 +761,8 @@ struct Chunk {
     quiet: bool,
     /// The operator accepts or rejects these changes.
     decides: Option<(::show::Act, Vec<engine_core::Changed>)>,
+    /// The name of its step of Undo, when the 2 shows do not say it.
+    named: Option<::show::Did>,
     /// [`Change::protected`].
     protected: bool,
     programmer: InProgrammer,
@@ -1359,7 +1363,9 @@ impl Base {
     /// One change of the cue stacks of the phases (SONG-SHOW).
     fn phase_edit(&self, edit: PhaseEdit) -> Result<Change, Refusal> {
         let song = self.song.as_ref().map(|song| &song.hash);
-        Ok((self.show).with_phase_edit(song, edit, &self.patch)?.into())
+        let did = self.phase_stack_did(&edit);
+        let show = (self.show).with_phase_edit(song, edit, &self.patch)?;
+        Ok(named(show, did))
     }
 
     /// The button at `spot` goes down, with `press` in place of its setting "Press". A cue stack that is
@@ -1483,18 +1489,19 @@ impl Base {
             }
             Command::SetNoHit { of, on } => self.phase_edit(PhaseEdit::NoHit { of, on })?,
             Command::SetInstead { of, on } => self.phase_edit(PhaseEdit::Instead { of, on })?,
-            Command::CorrectPhase { change } => self.with_phase_change(|_| change)?.into(),
+            Command::CorrectPhase { change } => {
+                named(self.with_phase_change(|_| change)?, self.phase_did(change)?)
+            }
             Command::DiscardCorrections => {
                 let (song, data) = self.open_phases()?;
-                self.show.with_no_draft(song, data).into()
+                let did = Did::one(Act::Discard, Of::Phase, "");
+                named(self.show.with_no_draft(song, data), Some(did))
             }
             Command::LabelPlayhead { label } => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
-                let put = |data: &PhaseMap| PhaseChange::Put {
-                    at: data.place_of(playhead),
-                    label,
-                };
-                self.with_phase_change(put)?.into()
+                let at = self.open_phases()?.1.place_of(playhead);
+                let change = PhaseChange::Put { at, label };
+                named(self.with_phase_change(|_| change)?, self.phase_did(change)?)
             }
             Command::SelectGrid { grid } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
@@ -1505,9 +1512,15 @@ impl Base {
             Command::EditSongCues { edit } => {
                 let song = self.song.as_ref().ok_or(Refusal::NotACommand)?;
                 let data = song.phases(&self.show);
-                (self.show)
-                    .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
-                    .into()
+                let did = self.song_cue_did(&song.hash, data, &edit);
+                let show = (self.show).with_song_cue_edit(
+                    &song.hash,
+                    data,
+                    self.playhead,
+                    edit,
+                    &self.patch,
+                )?;
+                named(show, did)
             }
             Command::FillPhases { all } => {
                 let open = self.song.as_ref().map(|song| &song.hash);
@@ -1516,7 +1529,8 @@ impl Base {
                 } else {
                     Some(open.ok_or(Refusal::NotACommand)?)
                 };
-                (self.show).with_filled_phases(song, &self.patch)?.into()
+                let show = (self.show).with_filled_phases(song, &self.patch)?;
+                named(show, Some(Did::one(Act::Fill, Of::Phase, "")))
             }
             Command::EditTake { take, edit } => {
                 (self.show).with_take_edit(take, edit, &self.patch)?.into()
@@ -1527,19 +1541,25 @@ impl Base {
                     .with_chosen_take(song.hash, take, &self.patch)?
                     .into()
             }
-            Command::Place { members, act } => self
-                .show
-                .with_placed(members.as_slice(), act, &self.patch)?
-                .into(),
-            Command::PlaceAsGroup { group, apart } => self
-                .show
-                .with_placed_as_group(group.as_str(), apart, &self.patch)?
-                .into(),
-            Command::ShapeStrip { members, act } => self
-                .show
-                .with_strip_shaped(members.as_slice(), act, &self.patch)?
-                .into(),
-            Command::EditRoom(edit) => self.show.with_room_edited(edit, &self.patch)?.into(),
+            Command::Place { members, act } => {
+                let did = self.placed_did(act_of(act), members.as_slice());
+                let show = (self.show).with_placed(members.as_slice(), act, &self.patch)?;
+                named(show, Some(did))
+            }
+            Command::PlaceAsGroup { group, apart } => {
+                let did = Did::one(Act::Move, Of::Group, group.as_str());
+                let show = (self.show).with_placed_as_group(group.as_str(), apart, &self.patch)?;
+                named(show, Some(did))
+            }
+            Command::ShapeStrip { members, act } => {
+                let did = self.placed_did(Act::Change, members.as_slice());
+                let show = (self.show).with_strip_shaped(members.as_slice(), act, &self.patch)?;
+                named(show, Some(did))
+            }
+            Command::EditRoom(edit) => {
+                let did = self.room_did(edit);
+                named(self.show.with_room_edited(edit, &self.patch)?, did)
+            }
             Command::SetDefaultFadeOut { seconds } => {
                 self.show.with_default_fade_out(seconds).into()
             }
@@ -3038,6 +3058,7 @@ impl Sender {
             names: _,
             protected: _,
             programmer: _,
+            named: _,
         } = edit;
         // The show of a song on a deck ends when its song has none any more (DECK-SHOWS).
         let unlinked = (show.as_ref()).map_or_else(Vec::new, |show| self.shows_without_song(show));

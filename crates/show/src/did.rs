@@ -17,8 +17,10 @@ pub struct Did {
     pub of: Part,
     /// The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
     pub name: String,
-    /// How many things: 1 for a setting.
+    /// How many things: 1 for a setting. Of [`Part::Values`] the fixtures, 0 when it says none.
     pub count: usize,
+    /// Of [`Part::Values`], what the values are of: "Intensity", "Colour". Empty for the others.
+    pub properties: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -39,6 +41,14 @@ pub enum Act {
     /// A change that waited.
     Accept,
     Reject,
+    /// A phase of a song is 2 phases now.
+    Split,
+    /// A phase is again as the data of the song gives it.
+    Reset,
+    /// Fill the phases.
+    Fill,
+    /// The changes of the phases that Save did not write go.
+    Discard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -61,6 +71,13 @@ pub enum Part {
     Phase,
     Take,
     Stage,
+    Wall,
+    Booth,
+    Truss,
+    Room,
+    Haze,
+    /// A cue stack on the phases of a song.
+    PhaseStack,
     Layout,
     Output,
     Setting,
@@ -80,6 +97,7 @@ impl Did {
             of,
             name: name.into(),
             count: 1,
+            properties: Vec::new(),
         }
     }
 
@@ -124,6 +142,7 @@ impl Did {
             of,
             name,
             count,
+            properties: Vec::new(),
         })
     }
 }

@@ -83,23 +83,31 @@ sources: Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"],
  */
 palette: boolean, }>, cue: { stack: number, cue: number } | null, } }, show_id?: number, step?: number, } } | { "Learn": { action: MappingAction | null, show_id?: number, } };
 
-export type Steps = { undo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Stage" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
+export type Steps = { undo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill" | "Discard", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
 /**
  * The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
  */
 name: string, 
 /**
- * How many things: 1 for a setting.
+ * How many things: 1 for a setting. Of [`Part::Values`] the fixtures, 0 when it says none.
  */
-count: number, } | null, redo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Stage" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
+count: number, 
+/**
+ * Of [`Part::Values`], what the values are of: "Intensity", "Colour". Empty for the others.
+ */
+properties: Array<string>, } | null, redo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill" | "Discard", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
 /**
  * The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
  */
 name: string, 
 /**
- * How many things: 1 for a setting.
+ * How many things: 1 for a setting. Of [`Part::Values`] the fixtures, 0 when it says none.
  */
-count: number, } | null, 
+count: number, 
+/**
+ * Of [`Part::Values`], what the values are of: "Intensity", "Colour". Empty for the others.
+ */
+properties: Array<string>, } | null, 
 /**
  * `Undo` changes the light now.
  */
@@ -1571,6 +1579,11 @@ failed: boolean, } | null,
  */
 old_file: string | null, 
 /**
+ * The files and the folders that the engine waits for: macOS asks the operator whether the
+ * app may use a folder, or a disk is slow or gone. The oldest wait is first.
+ */
+file_waits: Array<string>, 
+/**
  * The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
  * Empty when there is nothing to play again.
  */
@@ -2852,6 +2865,10 @@ failed: boolean, } | null,
  * As in the picture, when the files of the show changed since the last message, else `None`.
  */
 old_file: string | null, 
+/**
+ * As in the picture, when they changed since the last message, else `None`.
+ */
+file_waits: Array<string> | null, 
 /**
  * The cue stacks that `PlayAgain` starts when they changed since the last message,
  * else `None`.

@@ -202,6 +202,13 @@ impl Show {
         (self.things.did(&was.things))
             .or(takes)
             .or_else(|| whole(self.phases != was.phases, Part::Phase))
+            .or_else(|| {
+                let cues = |show: &Self| -> usize {
+                    show.song_shows.values().map(|of| of.cues.len()).sum()
+                };
+                let added = cues(self) > cues(was);
+                added.then(|| Did::one(Act::Add, Part::Cue, ""))
+            })
             .or_else(|| whole(self.song_shows != was.song_shows, Part::Song))
             .or(mappings)
             .or_else(|| whole(self.venue != was.venue, Part::Stage))

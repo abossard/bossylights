@@ -186,7 +186,7 @@ impl Steps {
         who: Hand,
         gesture: Option<u32>,
         (values, own): (Values, Option<Box<Own>>),
-        did: Did,
+        name: impl FnOnce(&Values, Option<&Own>) -> Did,
     ) {
         let open = self.undo.iter().rposition(|step| step.who == who);
         let last = open.and_then(|at| Some((at, self.undo.get(at)?)));
@@ -204,7 +204,7 @@ impl Steps {
                 (first, own) => own.or_else(|| first.clone()),
             };
             let step = Step {
-                did,
+                did: name(&whole, own.as_deref()),
                 bytes: size_of::<Step>() + values::bytes(&whole),
                 is: Is::Values(whole, own),
                 ..**last
@@ -237,7 +237,7 @@ impl Steps {
             return;
         }
         self.keep(Step {
-            did,
+            did: name(&values, own.as_deref()),
             bytes: size_of::<Step>() + values::bytes(&values),
             is: Is::Values(values, own),
             protected: false,
@@ -395,6 +395,8 @@ pub(super) struct Before {
     gesture: Option<u32>,
     /// What the client did, when the show does not say it.
     act: Option<Act>,
+    /// The name of the step, when the show does not say it.
+    named: Option<Did>,
 }
 
 impl Base {
@@ -590,6 +592,7 @@ impl Sender {
             who,
             gesture,
             act,
+            named: edit.and_then(|edit| edit.named.clone()),
         })
     }
 
@@ -637,10 +640,10 @@ impl Sender {
         if versions.is_nothing() {
             return;
         }
-        let did = Did {
+        let did = before.named.clone().unwrap_or(Did {
             act: before.act.unwrap_or(did.act),
             ..did
-        };
+        });
         let open = (self.steps.undo.iter())
             .rposition(|step| step.who == before.who)
             .filter(|_| before.gesture.is_some());
@@ -659,11 +662,11 @@ impl Sender {
                 let name = (Some(of_all.name).filter(|name| !name.is_empty()))
                     .unwrap_or_else(|| last.did.name.clone());
                 let step = Step {
-                    did: Did {
+                    did: before.named.unwrap_or(Did {
                         name,
                         act: before.act.unwrap_or(of_all.act),
                         ..of_all
-                    },
+                    }),
                     bytes: whole.bytes(),
                     is: Is::Show(Box::new(whole)),
                     protected: last.protected || before.protected,

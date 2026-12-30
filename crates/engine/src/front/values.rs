@@ -181,6 +181,56 @@ fn runs_of(all: &[u32]) -> Vec<LightRun> {
     .collect()
 }
 
+/// The name of a step of the Programmer: what the values are of, and on how many fixtures.
+fn did_with(patch: &Patch, [before, after]: &Values, own: Option<&Own>) -> Did {
+    let is_gone = own.is_none_or(|[_, own]| own.is_empty());
+    let act = if after.is_empty() && is_gone {
+        Act::Release
+    } else {
+        Act::Set
+    };
+    let of = if after.is_empty() { before } else { after };
+    let mut properties: Vec<(Option<Property>, String)> = (of.iter())
+        .map(|effect| {
+            let property = match effect {
+                PatchEffect::Grab { value, .. } => Some(value.property()),
+                PatchEffect::GroupValue(of) => Some(of.value.property()),
+                PatchEffect::Patched { .. }
+                | PatchEffect::Copied(_)
+                | PatchEffect::Fields(_)
+                | PatchEffect::Send(_)
+                | PatchEffect::Release { .. }
+                | PatchEffect::Gone { .. }
+                | PatchEffect::Rebind { .. } => None,
+            };
+            let name = property.map_or_else(|| "Channels".to_owned(), |of| patch.name_of(of));
+            (property, name)
+        })
+        .collect();
+    properties.sort_unstable();
+    properties.dedup();
+    let mut properties: Vec<String> = properties.into_iter().map(|(_, name)| name).collect();
+    if properties.is_empty() {
+        properties.push("FX".to_owned());
+    }
+    let runs = of.iter().flat_map(|effect| match effect {
+        PatchEffect::Grab { runs, .. } => runs.as_slice(),
+        PatchEffect::Patched { .. }
+        | PatchEffect::Copied(_)
+        | PatchEffect::Fields(_)
+        | PatchEffect::Send(_)
+        | PatchEffect::Release { .. }
+        | PatchEffect::Gone { .. }
+        | PatchEffect::Rebind { .. }
+        | PatchEffect::GroupValue(_) => &[],
+    });
+    Did {
+        count: patch.fixtures_on(runs),
+        properties,
+        ..Did::one(act, Of::Values, "")
+    }
+}
+
 impl Sender {
     /// Does `press` of the client `who`. What it changes in the Programmer is a step of Undo: a part of the
     /// step of the same `gesture`, and for a control with no gesture a part of its last step while it moves
@@ -213,8 +263,11 @@ impl Sender {
         let values = changed(&before, &self.held_values());
         if values.is_some() || own.is_some() {
             let values = values.unwrap_or_default();
-            let did = did.unwrap_or_else(|| self.did_with(&values, own.as_deref()));
-            self.steps.keep_values(who, gesture, (values, own), did);
+            let patch = &self.patch;
+            let name = |whole: &Values, own: Option<&Own>| {
+                did.unwrap_or_else(|| did_with(patch, whole, own))
+            };
+            self.steps.keep_values(who, gesture, (values, own), name);
         }
         pressed
     }
@@ -234,40 +287,6 @@ impl Sender {
         }
         self.show.set(Arc::new(show));
         Ok(())
-    }
-
-    fn did_with(&self, [before, after]: &Values, own: Option<&Own>) -> Did {
-        let is_gone = own.is_none_or(|[_, own]| own.is_empty());
-        let act = if after.is_empty() && is_gone {
-            Act::Release
-        } else {
-            Act::Set
-        };
-        let of = if after.is_empty() { before } else { after };
-        let mut names: Vec<String> = (of.iter())
-            .map(|effect| match effect {
-                PatchEffect::Grab { value, .. } => self.patch.name_of(value.property()),
-                PatchEffect::GroupValue(of) => self.patch.name_of(of.value.property()),
-                PatchEffect::Patched { .. }
-                | PatchEffect::Copied(_)
-                | PatchEffect::Fields(_)
-                | PatchEffect::Send(_)
-                | PatchEffect::Release { .. }
-                | PatchEffect::Gone { .. }
-                | PatchEffect::Rebind { .. } => "Channels".to_owned(),
-            })
-            .collect();
-        names.dedup();
-        if names.is_empty() {
-            names.push("FX".to_owned());
-        }
-        let count = names.len();
-        Did {
-            act,
-            of: Of::Values,
-            name: names.into_iter().next().unwrap_or_default(),
-            count,
-        }
     }
 
     /// The values of the Programmer without the step from `before` to `after`. A value that is no longer as

@@ -8,7 +8,8 @@ use alloc::vec::Vec;
 use core::mem::{size_of, size_of_val};
 use core::ops::Range;
 use engine_core::{
-    Changed, Controls, Grid, GridCell, LightNumber, Member, Position, Property, Refusal, Rgb,
+    Changed, Controls, Grid, GridCell, LightNumber, LightRun, Member, Position, Property, Refusal,
+    Rgb,
 };
 use show::{Act, Did, How, Part, trim_list};
 
@@ -301,6 +302,18 @@ impl Patch {
             || self.palettes != after.palettes
             || self.position_palettes != after.position_palettes
             || self.groups != after.groups
+    }
+
+    /// How many fixtures have a light of `runs`.
+    pub fn fixtures_on<'a>(&self, runs: impl Iterator<Item = &'a LightRun> + Clone) -> usize {
+        let fixtures = self.fixtures.iter().filter(|entry| {
+            let (from, lights) = (entry.first.index(), entry.lights);
+            (runs.clone()).any(|run| {
+                let first = run.first().index();
+                first < from + lights && from < first + run.count()
+            })
+        });
+        fixtures.count()
     }
 
     /// The name of `property` for a step of the Programmer.
