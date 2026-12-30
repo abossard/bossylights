@@ -44,7 +44,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     const now = picked();
     if (!now || off() !== undefined) return undefined;
     const into = group() && desk.ask.get(group()!);
-    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), into: into ? [into.name] : [] } as const;
+    const shared = { kind: "Fixture", name: nameOfPicked(now), quantity: Number(quantity()), group: into?.name, into: [] } as const;
     if (now === "panel") {
       return { new: { ...shared, of: { panel: panel() }, channels: sizeOf(panel()) } };
     }

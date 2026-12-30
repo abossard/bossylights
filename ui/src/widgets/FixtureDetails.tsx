@@ -8,7 +8,7 @@ import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "
 import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
-import { baseOf, freeName, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
+import { baseOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
 import { createWaiting, entriesOf } from "../fabric/waiting";
 import { Button, Field, InPlace, named, Picker } from "../kit/index";
@@ -177,7 +177,7 @@ export function FixtureDetails() {
   );
   const NewGroup = () => {
     const make = async () => {
-      const { made: [group] = [] } = await change([{ Put: { kind: "Group", is: { name: freeName(all("Group")), fixtures: selected("Fixture").map(({ id }) => id) } } }]);
+      const { made: [group] = [] } = await change([{ Put: { kind: "Group", is: { fixtures: selected("Fixture").map(({ id }) => id) } } }]);
       setNaming(group?.id);
     };
     return <Button label="+ New group" onPress={() => void make()} />;

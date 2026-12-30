@@ -8,7 +8,7 @@
 //! ```
 
 use crate::api::List;
-use crate::{ChannelNumbers, Color, Controls, Property, Refusal, Rgb, Text, Value};
+use crate::{ChannelNumbers, Color, Controls, Property, Rgb, Text, Value};
 use alloc::collections::BTreeSet;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -97,6 +97,7 @@ pub enum PatchCommand {
         mode: Text,
         at: ChannelNumbers,
         quantity: NonZeroU16,
+        into: Option<Text>,
     },
     PatchStrip {
         name: Text,
@@ -109,11 +110,17 @@ pub enum PatchCommand {
         panel: Panel,
         at: ChannelNumbers,
         quantity: NonZeroU16,
+        into: Option<Text>,
     },
     Move {
         fixtures: Fixtures,
         at: ChannelNumbers,
         in_line: bool,
+    },
+    CopyFixtures {
+        fixtures: Fixtures,
+        at: ChannelNumbers,
+        quantity: NonZeroU16,
     },
     ChangeType {
         fixtures: Fixtures,
@@ -151,6 +158,15 @@ pub enum PatchCommand {
     SetGroup {
         name: Text,
         members: Members,
+    },
+    /// `None`: a new group.
+    AddToGroup {
+        group: Option<Text>,
+        fixtures: Fixtures,
+    },
+    RemoveFromGroup {
+        group: Text,
+        fixtures: Fixtures,
     },
     RenameGroup {
         from: Text,

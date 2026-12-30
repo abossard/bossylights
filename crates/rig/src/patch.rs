@@ -543,11 +543,20 @@ pub enum Given {
     },
 }
 
+/// A fixture that is a copy of the fixture `of`: it has as many lights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Copied {
+    pub of: u16,
+    pub fixture: u16,
+}
+
 /// What follows a change, as data, in the order the front does it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PatchEffect {
     /// The fixture was patched with this number: the reply says it.
     Patched { fixture: u16 },
+    /// These copies were patched: the cues follow ([`Patch::cue_with_copies`]).
+    Copied(Vec<Copied>),
     /// The field table of the whole patch, to swap in on the tick thread.
     Fields(FieldPlan),
     /// Send this to the tick thread.
@@ -657,6 +666,7 @@ impl Patch {
                     mode,
                     at,
                     quantity: NonZeroU16::MIN,
+                    into: None,
                 },
                 library,
             ),
@@ -667,9 +677,19 @@ impl Patch {
                 mode,
                 at,
                 quantity,
+                into,
             } => {
                 let kind = mode_of(library, (maker.as_str(), model.as_str(), mode.as_str()))?;
                 let (patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
+                let group = match into {
+                    Some(into) => Some(into.as_str().to_string()),
+                    None if numbers.len() > 1 => patch.group_of(name.as_str(), &numbers),
+                    None => None,
+                };
+                let patch = match group {
+                    Some(group) => patch.with_in_group(&group, &numbers)?,
+                    None => patch,
+                };
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchStrip {
@@ -690,6 +710,7 @@ impl Patch {
                 panel,
                 at,
                 quantity,
+                into,
             } => {
                 let (model, mode) = self.panel(&panel)?;
                 let kind = Kind {
@@ -702,6 +723,9 @@ impl Patch {
                     let members = vec![Member::Fixture { fixture }];
                     patch.groups.push(Group::list(name, members));
                 }
+                if let Some(into) = into {
+                    patch = patch.with_in_group(into.as_str(), &numbers)?;
+                }
                 Ok(patch.patched(&numbers))
             }
             PatchCommand::Move {
@@ -709,6 +733,36 @@ impl Patch {
                 at,
                 in_line,
             } => Ok((Some(self.moved(&fixtures, at, in_line)?), vec![])),
+            PatchCommand::CopyFixtures {
+                fixtures,
+                at,
+                quantity,
+            } => {
+                let of = self.by_address(&fixtures)?;
+                let of = || (0..quantity.get()).flat_map(|_| of.iter().copied());
+                let mut names: BTreeMap<&str, u32> = BTreeMap::new();
+                let mut news = Vec::new();
+                for entry in of() {
+                    let base = base_of(&entry.name);
+                    // a name with no number is the first one
+                    let number = (names.entry(base))
+                        .or_insert_with(|| self.next_name(base, &[]).max(2));
+                    news.push(New {
+                        name: nth_name(base, Some(*number), 0)?,
+                        kind: entry.kind(),
+                        options: entry.options.clone(),
+                    });
+                    *number += 1;
+                }
+                let (mut patch, numbers) = self.with_new(news, at)?;
+                let copies = of().zip(numbers).map(|(entry, fixture)| Copied {
+                    of: entry.number,
+                    fixture,
+                });
+                let copies: Vec<Copied> = copies.collect();
+                patch.copy_members(&copies);
+                Ok((Some(patch), vec![PatchEffect::Copied(copies)]))
+            }
             PatchCommand::ChangeType {
                 fixtures,
                 maker,
@@ -750,7 +804,16 @@ impl Patch {
                 for (nth, entry) in (0..).zip(&entries) {
                     names.insert(entry.number, nth_name(name.as_str(), numbered, nth)?);
                 }
-                let patch = self.changed(names, |entry, name| entry.name = name);
+                let renamed = self.renamed_group(&fixtures, name.as_str());
+                let numbers: Vec<u16> = names.keys().copied().collect();
+                let mut patch = self.changed(names, |entry, name| entry.name = name);
+                if let Some(from) = renamed {
+                    patch = patch.with_group_renamed(from, name)?;
+                } else if numbers.len() > 1
+                    && let Some(group) = patch.group_of(name.as_str(), &numbers)
+                {
+                    patch = patch.with_in_group(&group, &numbers)?;
+                }
                 Ok((Some(patch), vec![]))
             }
             PatchCommand::SetOption { fixtures, option } => {
@@ -798,13 +861,7 @@ impl Patch {
                     Ok(group) => group.stored(members),
                     Err(_) => Group::list(name.as_str().to_string(), members),
                 };
-                let patch = self.with_group(group);
-                let patch = if self.mastered(name.as_str()) {
-                    patch.remastered()
-                } else {
-                    patch
-                };
-                Ok((Some(patch), vec![]))
+                Ok((Some(self.with_group(group)), vec![]))
             }
             PatchCommand::SetGroupGrid {
                 name,
@@ -835,18 +892,28 @@ impl Patch {
                 };
                 Ok((Some(self.arranged(name.as_str(), grid)?), vec![]))
             }
+            PatchCommand::AddToGroup { group, fixtures } => {
+                let name = match group {
+                    Some(group) => group.as_str().to_string(),
+                    None => {
+                        let mut names =
+                            (self.groups.len() + 1..).map(|number| format!("Group {number}"));
+                        names
+                            .find(|name| self.group(name).is_err())
+                            .unwrap_or_default()
+                    }
+                };
+                let numbers: Vec<u16> = fixtures.numbers().collect();
+                Ok((Some(self.with_in_group(&name, &numbers)?), vec![]))
+            }
+            PatchCommand::RemoveFromGroup { group, fixtures } => {
+                let gone = self.entries(&fixtures)?;
+                let mut left = self.group(group.as_str())?.clone();
+                left.leave(|member| gone.iter().any(|entry| entry.holds(*member)));
+                Ok((Some(self.with_group(left)), vec![]))
+            }
             PatchCommand::RenameGroup { from, to } => {
-                let mut patch = self.clone();
-                let groups = patch.groups.iter_mut().map(|group| &mut group.name);
-                rename(groups, (from, to), Refusal::NoSuchGroup)?;
-                let masters = patch.group_masters.iter_mut();
-                for master in masters.filter(|group| *group == from.as_str()) {
-                    *master = to.as_str().to_string();
-                }
-                if self.mastered(from.as_str()) {
-                    patch = patch.remastered();
-                }
-                Ok((Some(patch), vec![]))
+                Ok((Some(self.with_group_renamed(from, to)?), vec![]))
             }
             PatchCommand::RemoveGroup { name } => {
                 let mut patch = self.clone();
@@ -1586,6 +1653,89 @@ impl Patch {
             cue.clone()
                 .updated(&Cue::new(missing), self.controls.parts()),
         )
+    }
+
+    /// Each light of the fixture `of` of a copy with the light of the copy that is the same part, both
+    /// counted from 1.
+    fn copied_lights(&self, copies: &[Copied]) -> Vec<(u16, u16)> {
+        let lights = |number: u16| Some(Parts::of(self.entry(number).ok()?).lights());
+        (copies.iter())
+            .filter_map(|copy| Some(lights(copy.of)?.zip(lights(copy.fixture)?)))
+            .flatten()
+            .collect()
+    }
+
+    /// Each copy goes into the groups of its fixture, with the same heads, and each position palette
+    /// holds the same position for it.
+    fn copy_members(&mut self, copies: &[Copied]) {
+        let lights = self.copied_lights(copies);
+        let same = |member: &Member| -> Vec<Member> {
+            let of_light = |light: u16| {
+                let of = lights.iter().filter(move |(of, _)| *of == light);
+                of.map(|&(_, light)| Member::Light { light })
+            };
+            match *member {
+                Member::Light { light } => of_light(light).collect(),
+                Member::Fixture { fixture } => (copies.iter())
+                    .filter(|copy| copy.of == fixture)
+                    .map(|copy| Member::Fixture {
+                        fixture: copy.fixture,
+                    })
+                    .collect(),
+            }
+        };
+        let mut patch = self.clone();
+        for group in &self.groups {
+            let news: Vec<Member> = group.members.iter().flat_map(same).collect();
+            if !news.is_empty() {
+                patch = patch.with_members(&group.name, news);
+            }
+        }
+        for palette in &mut patch.position_palettes {
+            let heads = palette.heads.iter().flat_map(|&(head, at)| {
+                let of = move |(of, _): &&(u16, u16)| *of == head.index() + 1;
+                (lights.iter().filter(of)).map(move |&(_, light)| (light, at))
+            });
+            let heads: Vec<(u16, Position)> = heads.collect();
+            palette.heads.extend(heads.into_iter().filter_map(|(light, at)| {
+                Some((LightNumber::new(light.checked_sub(1)?, self.lights)?, at))
+            }));
+        }
+        *self = patch;
+    }
+
+    /// `cue`, a cue on the patch `before`, after the fixtures `copies` were added there: it gives each
+    /// copy what it gives its fixture. What a group entry already gives a copy needs no entry of its own.
+    pub fn cue_with_copies(&self, before: &Self, copies: &[Copied], cue: &Cue) -> Option<Cue> {
+        let cued = before.cue_values(cue).ok()?;
+        let lights: BTreeMap<u16, CueValues> = (self.copied_lights(copies).into_iter())
+            .filter_map(|(of, light)| Some((light, *cued.get(&of)?)))
+            .collect();
+        let of_copies = copies.iter().flat_map(|copy| {
+            let its = cue.channels().iter().filter(|each| each.fixture == copy.of);
+            its.map(|each| CueChannels {
+                fixture: copy.fixture,
+                ..*each
+            })
+        });
+        let mut channels: Vec<CueChannels> = cue.channels().to_vec();
+        channels.extend(of_copies);
+        channels.sort_by_key(|each| (each.fixture, each.channel));
+        self.with_values(&cue.clone().with_channels(channels), lights)
+    }
+
+    /// Whether `cue` gives one of the fixtures `numbers` a value, itself or by one of its groups.
+    pub fn is_in(&self, cue: &Cue, numbers: &[u16]) -> bool {
+        let values = self.cue_values(cue).unwrap_or_default();
+        let mut entries = numbers.iter().filter_map(|number| self.entry(*number).ok());
+        entries.any(|entry| values.keys().any(|light| entry.has(*light)))
+            || (cue.channels().iter()).any(|each| numbers.contains(&each.fixture))
+    }
+
+    /// The number of each fixture that `next` has and this patch does not.
+    pub fn added_in(&self, next: &Self) -> Vec<u16> {
+        let numbers = next.fixtures.iter().map(|entry| entry.number);
+        numbers.filter(|number| self.entry(*number).is_err()).collect()
     }
 
     /// This patch after [`Self::add`] added the fixtures `numbers`, and the reply, which says the
@@ -2480,6 +2630,10 @@ impl Patch {
     pub fn name_change(&self, command: &PatchCommand) -> Option<NameChange> {
         if let PatchCommand::RenameGroup { from, to } = *command {
             return Some(NameChange::GroupRenamed { from, to });
+        }
+        if let PatchCommand::Rename { fixtures, name } = command {
+            let from = self.renamed_group(fixtures, name.as_str())?;
+            return Some(NameChange::GroupRenamed { from, to: *name });
         }
         if let PatchCommand::RemoveGroup { name: group } = *command {
             return (self.group(group.as_str()).is_ok())
@@ -3379,14 +3533,108 @@ impl Patch {
             .ok_or(Refusal::NoSuchGroup)
     }
 
-    /// This patch with `group` in place of the one of its name, or added last.
+    /// This patch with `group` in place of the one of its name, or added last. Its group master
+    /// follows its members.
     fn with_group(&self, group: Group) -> Self {
         let mut patch = self.clone();
+        let mastered = self.mastered(&group.name);
         match patch.groups.iter_mut().find(|g| g.name == group.name) {
             Some(made) => *made = group,
             None => patch.groups.push(group),
         }
-        patch
+        if mastered { patch.remastered() } else { patch }
+    }
+
+    /// This patch with the fixtures `numbers` in the group `name`, which is a new one when it is not
+    /// there. A fixture with a member in it stays as it is.
+    fn with_in_group(&self, name: &str, numbers: &[u16]) -> Result<Self, Refusal> {
+        let there = self.group(name).map_or(&[][..], |group| &group.members);
+        let mut news = Vec::new();
+        for &fixture in numbers {
+            let entry = self.entry(fixture)?;
+            if !there.iter().any(|member| entry.holds(*member)) {
+                news.push(Member::Fixture { fixture });
+            }
+        }
+        Ok(self.with_members(name, news))
+    }
+
+    /// This patch with `news` in the group `name`, after its members.
+    fn with_members(&self, name: &str, news: Vec<Member>) -> Self {
+        let group = self.group(name).ok();
+        let mut members = group.map_or(Vec::new(), |group| group.members.clone());
+        members.extend(news);
+        self.with_group(match group {
+            Some(group) => group.stored(members),
+            None => Group::list(name.to_string(), members),
+        })
+    }
+
+    /// The name of the group for the fixtures `numbers` of this patch, which got the name `name` with a
+    /// number after it. It is `name`, or the name that the operator gave the group of the other fixtures
+    /// with this name and this type. `None` when the fixtures have more than one type, or when each of
+    /// them is in a group and none has the name.
+    fn group_of(&self, name: &str, numbers: &[u16]) -> Option<String> {
+        let entries: Vec<&Entry> = (numbers.iter())
+            .map(|number| self.entry(*number).ok())
+            .collect::<Option<_>>()?;
+        let first = entries.first()?;
+        if !entries.iter().all(|entry| entry.same_type_name(first)) {
+            return None;
+        }
+        if self.group(name).is_ok() {
+            return Some(name.to_string());
+        }
+        let has = |group: &Group, entry: &Entry| group.members.iter().any(|m| entry.holds(*m));
+        if entries.iter().all(|e| self.groups.iter().any(|group| has(group, e))) {
+            return None;
+        }
+        let others: BTreeSet<u16> = (self.fixtures.iter())
+            .filter(|entry| base_of(&entry.name) == name && entry.same_type_name(first))
+            .map(|entry| entry.number)
+            .filter(|number| !numbers.contains(number))
+            .collect();
+        let of_others = |group: &&Group| !others.is_empty() && self.fixtures_of(group) == others;
+        let renamed = self.groups.iter().find(of_others);
+        Some(renamed.map_or(name, |group| group.name.as_str()).to_string())
+    }
+
+    /// The number of each fixture with a member in `group`.
+    fn fixtures_of(&self, group: &Group) -> BTreeSet<u16> {
+        let its = |entry: &&Arc<Entry>| group.members.iter().any(|m| entry.holds(*m));
+        (self.fixtures.iter().filter(its))
+            .map(|entry| entry.number)
+            .collect()
+    }
+
+    /// The group that follows `fixtures` to their new name `name`: it has only them, and the name that
+    /// they had together. No other group has the new name.
+    fn renamed_group(&self, fixtures: &Fixtures, name: &str) -> Option<Text> {
+        let entries = self.entries(fixtures).ok()?;
+        let was = base_of(&entries.first()?.name);
+        let group = self.group(was).ok()?;
+        let numbers: BTreeSet<u16> = entries.iter().map(|entry| entry.number).collect();
+        let is_theirs = entries.len() > 1
+            && entries.iter().all(|entry| base_of(&entry.name) == was)
+            && self.fixtures_of(group) == numbers
+            && self.group(name).is_err();
+        is_theirs.then(|| Text::new(was)).flatten()
+    }
+
+    /// This patch with another name for the group `from` and its group master.
+    fn with_group_renamed(&self, from: Text, to: Text) -> Result<Self, Refusal> {
+        let mut patch = self.clone();
+        let groups = patch.groups.iter_mut().map(|group| &mut group.name);
+        rename(groups, (from, to), Refusal::NoSuchGroup)?;
+        let masters = patch.group_masters.iter_mut();
+        for master in masters.filter(|group| *group == from.as_str()) {
+            *master = to.as_str().to_string();
+        }
+        Ok(if self.mastered(from.as_str()) {
+            patch.remastered()
+        } else {
+            patch
+        })
     }
 
     /// Prepare the whole patch for the engine's tick thread.
@@ -3644,6 +3892,11 @@ impl Entry {
             self.first,
             self.options.clone(),
         )
+    }
+
+    /// Whether `other` is of the same type, in any mode.
+    fn same_type_name(&self, other: &Self) -> bool {
+        (&self.maker, &self.model) == (&other.maker, &other.model)
     }
 
     /// Whether `other` has the same type and the same lights. Its name, its address, its options
@@ -4010,6 +4263,14 @@ fn free_number(fixtures: &[Arc<Entry>]) -> Option<NonZeroU16> {
         number = number.checked_add(1)?;
     }
     Some(number)
+}
+
+/// `name` without the number at its end: "Wash" for "Wash 8".
+fn base_of(name: &str) -> &str {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    (name.rsplit_once(' '))
+        .filter(|(_, number)| is_number(number))
+        .map_or(name, |(base, _)| base)
 }
 
 /// The first light, an index, and the number of lights of each fixture, in the order of the lights.

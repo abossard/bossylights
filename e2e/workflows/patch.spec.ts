@@ -491,13 +491,16 @@ test.describe(() => {
     await expectLightAt([4, 5, 6], "3 times Enter in Quantity");
     await releaseAll();
 
-    // 5. Quantity 4 and Add: 4 fixtures in a row, all selected. 1 Undo takes all 4 back, with their light.
+    // 5. Quantity 4 and Add: 4 fixtures in a row, all selected. Each value of the Programmer is a step of Undo, and the step before them takes all 4 back.
     await quantity.fill("4");
     await actionOf(page, "Add").click();
     await expect(lineOf(page)).toContainText("4 fixtures");
     await expectPatched([...seven, 7, 8, 9, 10], "Quantity 4");
     await expect(quantity).toHaveValue("1");
     await expectLightAt([7, 8, 9, 10], "Quantity 4");
+    for (let value = 0; value < 4; value++) await press("Undo and Redo", "Undo");
+    await expectOutput({}, "Undo of the 4 values");
+    await expectPatched([...seven, 7, 8, 9, 10], "Undo of the 4 values");
     await press("Undo and Redo", "Undo");
     await expectPatched(seven, "1 Undo of Quantity 4");
     await expectOutput({}, "1 Undo of Quantity 4");
@@ -655,19 +658,21 @@ test.describe(() => {
     await expect(details).toContainText("4 selected");
     await expect(quantity).toHaveValue("1");
     await expectOutput(strobes(1, 15, 29, 43), "4 new moving heads");
+    await expectGroups({ "Rush MH6 Wash": [1, 2, 3, 4] }, "4 new fixtures of 1 type are a group with their name");
     await rename("Names", "Mover");
+    await expectGroups({ Mover: [1, 2, 3, 4] }, "the group gets the new name of its fixtures");
     await expectRig({ "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" }, "the names of 4 fixtures");
     await fullAt(1);
     const mover = { "1/2": 255, "1/3": 255 };
     await expectOutput({ ...strobes(1, 15, 29, 43), ...mover }, "Mover 1 at full");
-    await groupIn(page, "+ New group").click();
-    await expect(groupName).toBeFocused();
-    await page.keyboard.type("Movers");
+    // The first Escape ends the field, and the second one ends the selection.
+    for (const _ of ["the field", "the selection"]) await key("Escape");
+    await details.getByRole("button", { name: "Mover", exact: true }).click();
+    await groupName.fill("Movers");
     await key("Enter");
-    await expectGroups({ Movers: [1, 2, 3, 4] }, "a group of the 4 moving heads");
+    await expectGroups({ Movers: [1, 2, 3, 4] }, "the operator gives the group another name");
 
     // An empty group, for fixtures that come later.
-    await key("Escape");
     await details.getByRole("button", { name: "+ New group", exact: true }).click();
     await expect(groupName).toBeFocused();
     await page.keyboard.type("Front");
@@ -756,8 +761,8 @@ test.describe(() => {
     // Blackout also closes the shutter of a moving head: 0 is the first value of its range "Closed".
     await expectOutput(halves, "the copies of 2 fixtures in Blackout");
     await blackout.click();
-    for (let step = 0; step < 3; step++) await pressUndo();
-    await expectOutput({ ...others, "1/125": 255 }, "1 Undo of the copies, and 2 of the options");
+    for (let step = 0; step < 5; step++) await pressUndo();
+    await expectOutput({ ...others, "1/125": 255 }, "2 Undo of the values, 1 of the copies, and 2 of the options");
 
     // 2 copies of the dimmer pack in universe 2. They are in its group, and 1 Undo takes both away.
     const movers = { "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" };
@@ -866,6 +871,59 @@ test.describe(() => {
     await expectOutput(strobes(1, 15, 29), "Undo of Remove");
   });
 
+  test("groups and copies: 2 people change a group at the same time and no change goes away, and copies have the next names, the groups and the light of their fixture in each cue, all of them or none", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    const expectOutput = await plugIn(ENGINE, device.address, [1]);
+    const { press, rowOf, show } = listOf(page);
+    const { quantity } = libraryOf(page);
+    const line = lineOf(page);
+    const key = (name: string) => page.keyboard.press(name);
+    const groups = async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member)).sort()]));
+    const rig = async () => (await query(ENGINE)).patch.map(({ name, universe, address }) => `${name}, ${universe}/${address}`);
+    const WASH = { name: "Wash", maker: "Proel", model: DIMMER, mode: "6Ch Mode", at: { universe: 1, address: 1 }, quantity: 3 };
+    expect(await send(ENGINE, { PatchMany: WASH })).toEqual({ Patched: { fixture: 1, fixtures: [1, 2, 3] } });
+    expect(await send(ENGINE, { SetGroup: { name: "Front", members: [] } })).toBe("Accepted");
+    await openDesk(page, ENGINE);
+    await show("List");
+
+    // The operator presses the group, and 2 other people change it at the same time.
+    const front = groupIn(page, "Front");
+    await press("Wash 1");
+    await Promise.all([front.click(), ...[2, 3].map((fixture) => send(ENGINE, { AddToGroup: { group: "Front", fixtures: [fixture] } }))]);
+    await afterEngine(groups, "3 people put 3 fixtures into Front").toEqual({ Wash: [1, 2, 3], Front: [1, 2, 3] });
+    await expect(front).toHaveAttribute("aria-pressed", "true");
+    await Promise.all([front.click(), ...[2, 3].map((fixture) => send(ENGINE, { RemoveFromGroup: { group: "Front", fixtures: [fixture] } }))]);
+    await afterEngine(groups, "3 people take them out").toEqual({ Wash: [1, 2, 3], Front: [] });
+
+    // A cue lights Wash 1. Its 2 copies have the same light in this cue.
+    const fullFor = (...addresses: number[]) => Object.assign({}, ...addresses.map((address) => fullFrom(1, address, address + 5))) as Lit;
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: 1 } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    await expectOutput(fullFor(1), "the cue lights Wash 1");
+    const washes = ["Wash 1, 1/1", "Wash 2, 1/7", "Wash 3, 1/13"];
+    const copy = async (address: string) => {
+      await press("Wash 1");
+      await quantity.fill("2");
+      await actionOf(page, "Copy").click();
+      await page.keyboard.type(address);
+      await key("Enter");
+    };
+    await copy("1/101");
+    await afterEngine(rig, "2 copies").toEqual([...washes, "Wash 4, 1/101", "Wash 5, 1/107"]);
+    await expect(line).toContainText("The copies have the light of their fixtures in 1 cue");
+    for (const name of ["Wash 4", "Wash 5"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
+    expect(await groups()).toEqual({ Wash: [1, 2, 3, 4, 5], Front: [] });
+    await expectOutput(fullFor(1, 101, 107), "the cue lights the copies too");
+    await key("Meta+z");
+    await afterEngine(rig, "1 Undo of both copies").toEqual(washes);
+    await expectOutput(fullFor(1), "1 Undo of both copies");
+
+    // Universe 8 is the last one, and it has a place for only 1 copy there.
+    await copy("8/507");
+    await expect(line).toContainText("There is no free place from 8/507 on");
+    expect(await rig(), "no copy when 1 of them has no place").toEqual(washes);
+  });
+
   // A pixel panel, and a patch from a table. More that the window must have:
   // - the button "File" at the top opens the dialog "File" with the button "Import a patch from a CSV file…". It opens the file selector of the browser (`<input type="file">`), and in the app the web view of macOS opens its own selector for it;
   // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Maker, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels".
@@ -946,10 +1004,10 @@ test.describe(() => {
     await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255, "1/200": 255 }, "another type for a row");
     await details.getByRole("button", { name: "Close", exact: true }).click();
     await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toHaveCount(0);
-    await pressUndo();
-    await expectRig(imported, "Undo of the other type");
-    await pressUndo();
-    await expectRig({}, "1 Undo of the import");
+    for (let step = 0; step < 3; step++) await pressUndo();
+    await expectRig(imported, "Undo of 2 values and of the other type");
+    for (let step = 0; step < 5; step++) await pressUndo();
+    await expectRig({}, "Undo of 4 values and 1 Undo of the import");
     await afterEngine(groups, "1 Undo of the import").toEqual({});
 
     // Titles that the desk does not know: he selects the columns.
@@ -1407,7 +1465,7 @@ test.describe(() => {
     await expect(rows).toHaveCount(9);
     await expect(rowOf("Mover")).toHaveAttribute("aria-selected", "true");
     const output = `DDP to ${device.address}`;
-    await expect(rowOf("Back wash").getByRole("cell")).toHaveText(["3", "Back wash", "1/300", "Thunderwash 600 UV", /4 Channel$/, "4", "", output]);
+    await expect(rowOf("Back wash").getByRole("cell")).toHaveText(["3", "Back wash", /^1\/300/, "Thunderwash 600 UV", /4 Channel$/, "4", "", output]);
     await expect(rowOf("Haze").getByRole("cell")).toHaveText(["2", "Haze", "1/25", "Hz-200 DMX", "Default", "2", "", output]);
     await expect(rowOf("LED Matrix line 4").getByRole("cell")).toHaveText(["9", "LED Matrix line 4", "5/1", "RGBW strip", "80 pixels", "320", "", "no output"]);
 
@@ -1642,7 +1700,7 @@ test.describe(() => {
       await expect(line).not.toContainText("new address");
     });
 
-    await test.step("Remove says which cue stacks used the fixture, and Command Shift Z is not Undo", async () => {
+    await test.step("Remove says which cue stacks used the fixture, and Command Shift Z does the step again", async () => {
       expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: 4 } }, intensity: FULL } })).toHaveProperty("Grabbed");
       expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
       const count = async () => (await query(ENGINE)).patch.length;
@@ -1657,8 +1715,7 @@ test.describe(() => {
       await key("Meta+z");
       await afterEngine(count, "Command Z").toBe(3);
       await key("Meta+Shift+z");
-      await settled(page);
-      expect(await count(), "Command Shift Z").toBe(3);
+      await afterEngine(count, "Command Shift Z").toBe(2);
     });
   });
 });

@@ -19,7 +19,7 @@ import { createLayouts } from "./layouts";
 import { isSame } from "./library";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Subject, Tables } from "./tables";
-import { ALL, freeName, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
+import { ALL, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
 import { createTour } from "./tour";
@@ -232,16 +232,19 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     }
   };
   const change: Fabric["change"] = async (edits) => {
-    const groups = new Set(untrack(() => all("Group").map(({ id }) => id)));
     const answer = await send(engine, edits, nameOf);
-    const { why, made = [] } = answer;
+    const { why, cues = 0 } = answer;
+    const made = (kind: Kind) => (answer.made ?? []).filter((ref) => ref.kind === kind).map(({ id }) => id);
+    const fixtures = made("Fixture");
     if (why !== undefined) say(() => why);
-    if (made.length > 0) batch(() => {
-      select("Fixture", { ids: made.map(({ id }) => id) });
+    else if (cues > 0) say(() => `${fixtures.length === 1 ? "The copy has" : "The copies have"} the light of ${fixtures.length === 1 ? "its fixture" : "their fixtures"} in ${cues} ${cues === 1 ? "cue" : "cues"}`);
+    if (fixtures.length > 0) batch(() => {
+      select("Fixture", { ids: fixtures });
       adding.added();
     });
-    const put = edits.some((edit) => "Put" in edit) ? untrack(() => all("Group").filter(({ id }) => !groups.has(id))) : [];
-    return { ...answer, made: [...made, ...put.map(({ id }) => ({ kind: "Group" as const, id }))] };
+    // The engine names a new group by its place in the show.
+    const groups = made("Group").flatMap((place) => untrack(() => all("Group")[place - 1]) ?? []);
+    return { ...answer, made: [...fixtures.map((id) => ({ kind: "Fixture" as const, id })), ...groups.map(({ id }) => ({ kind: "Group" as const, id }))] };
   };
   /** The change that waits for a second press, and the one that the press before asked for. */
   const [asked, setAsked] = createSignal<Change | ActionRow>();
@@ -288,13 +291,13 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const held = createHeld(engine);
   const isHeld: Fabric["isHeld"] = ({ kind, id }) => (kind === "Fixture" ? held().fixtures.has(id) : held().groups.has(nameOf({ kind: "Group", id })));
   const [naming, setNaming] = createSignal<Ref>();
-  /** Fixtures go into a group. A new group gets a name that is free, and its name is open. */
+  /** Fixtures go into a group. The engine gives a new group a free name, and this name is open. */
   const GROUPS: Place<GroupSpot> = {
     name: "groups in the widget Selection", takes: "Fixture",
     room: async (_, at = "new") => ({ at }),
     edits: (items, at) => {
       const fixtures = refsOf(items) ?? [];
-      return at === "new" ? [{ Put: { kind: "Group", is: { name: freeName(all("Group")), fixtures: fixtures.map(({ id }) => id) } } }] : [{ Do: { Join: { fixtures, group: { kind: "Group", id: at } } } }];
+      return at === "new" ? [{ Put: { kind: "Group", is: { fixtures: fixtures.map(({ id }) => id) } } }] : [{ Do: { Join: { fixtures, group: { kind: "Group", id: at } } } }];
     },
     put: async (items, at) => {
       const answer = await change(GROUPS.edits(items, at, ask));

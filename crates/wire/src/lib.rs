@@ -207,7 +207,8 @@ pub enum Request {
     /// Change the state. Answered at once, before the frame that carries it.
     /// A view names its show so a late edit cannot affect another show. The edits that a
     /// connection sends one after the other with one number in `step` are one change for `Undo`:
-    /// the stores of one Confirm, one take or one drag.
+    /// the stores of one Confirm, one take or one drag. A value of the programmer with no number is
+    /// no step.
     Send {
         command: Command,
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -548,7 +549,15 @@ pub enum Reply<'a> {
     /// `Undo` or `Redo` is done, but a part that somebody changed later stays as it is.
     Kept,
     /// The fixture is patched as `fixture`; its writers are queued for the very next frame.
-    Patched { fixture: u16 },
+    Patched {
+        fixture: u16,
+        /// All of them, when the command added more than 1.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<u16>>", optional))]
+        fixtures: Vec<u16>,
+    },
+    /// The copies are patched as these fixtures, and `cues` cues use them.
+    Copied { fixtures: Vec<u16>, cues: usize },
     /// The cue stack plays as `play` from the very next frame.
     Started { play: PlayId },
     /// The grab holds from the very next frame.

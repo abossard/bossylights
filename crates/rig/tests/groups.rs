@@ -4,11 +4,12 @@ mod common;
 
 use common::{fixture, these};
 use engine_core::{
-    ChannelNumbers, LightRun, Lights, Member, Members, PatchCommand, Property, Refusal, Rgb,
-    Target, Text, Universes, Value,
+    ChannelNumbers, Fixtures, LightRun, Lights, Member, Members, PatchCommand, Property, Refusal,
+    Rgb, Target, Text, Universes, Value,
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
+use std::num::NonZeroU16;
 use std::time::Duration;
 
 fn text(text: &str) -> Text {
@@ -50,7 +51,7 @@ const fn l(light: u16) -> Member {
 fn set(name: &str, members: &[Member]) -> PatchCommand {
     PatchCommand::SetGroup {
         name: text(name),
-        members: Members::new(members).unwrap(),
+        members: Members::new(members),
     }
 }
 
@@ -88,6 +89,7 @@ fn said(effect: &PatchEffect) -> String {
     };
     match effect {
         PatchEffect::Patched { fixture } => format!("patched {fixture}"),
+        PatchEffect::Copied(copies) => format!("copied {}", copies.len()),
         PatchEffect::Fields(_) => "fields".to_string(),
         PatchEffect::Send(command) => format!("{command:?}"),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
@@ -147,10 +149,90 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         Done,
         &'static [&'static str],
     );
-    let cases: [Case; 24] = [
+    let add = |group: Option<&str>, fixtures: &[u16]| PatchCommand::AddToGroup {
+        group: group.map(text),
+        fixtures: Fixtures::new(fixtures),
+    };
+    let take = |group: &str, fixtures: &[u16]| PatchCommand::RemoveFromGroup {
+        group: text(group),
+        fixtures: Fixtures::new(fixtures),
+    };
+    let at = ChannelNumbers {
+        universe: 2,
+        address: 101,
+    };
+    let two = NonZeroU16::new(2).unwrap();
+    let cases: [Case; 33] = [
+        // fixtures go into a group after its members, and out of it: each other member stays
+        (
+            with(&[front.clone(), set("one", &[f(3)])]),
+            add(Some("one"), &[3, 1]),
+            Ok(&[]),
+            &["front: F3 F1 F2", "one: F3 F1"],
+        ),
+        (
+            with(&[back.clone()]),
+            add(Some("back"), &[4, 2]),
+            Ok(&[]),
+            &["back: L6 L5 F1 F2"],
+        ),
+        (
+            with(&[front.clone()]),
+            add(None, &[1, 2]),
+            Ok(&[]),
+            &["front: F3 F1 F2", "Group 2: F1 F2"],
+        ),
+        (with(&[]), add(Some("new"), &[1]), Ok(&[]), &["new: F1"]),
+        (
+            with(&[back.clone()]),
+            take("back", &[4]),
+            Ok(&[]),
+            &["back: F1"],
+        ),
+        (
+            with(&[]),
+            take("back", &[4]),
+            Err(Refusal::NoSuchGroup),
+            &[],
+        ),
+        // a copy goes into the groups of its fixture with the same heads: it has the lights 13 to 21
+        (
+            with(&[back.clone()]),
+            PatchCommand::CopyFixtures {
+                fixtures: Fixtures::new(&[4]),
+                at,
+                quantity: NonZeroU16::MIN,
+            },
+            Ok(&["copied 1", "fields"]),
+            &["back: L6 L5 F1 L15 L14"],
+        ),
+        // fixtures of one type that get one name together are a group
+        (
+            with(&[]),
+            PatchCommand::PatchMany {
+                name: text("Wash"),
+                maker: text("Generic"),
+                model: text("Generic RGB"),
+                mode: text("RGB"),
+                at,
+                quantity: two,
+                into: None,
+            },
+            Ok(&["patched 5", "fields"]),
+            &["Wash: F5 F6"],
+        ),
+        (
+            with(&[set("PAR", &[f(1), f(2)])]),
+            PatchCommand::Rename {
+                fixtures: Fixtures::new(&[1, 2]),
+                name: text("Wash"),
+            },
+            Ok(&[]),
+            &["Wash: F1 F2"],
+        ),
         // set group: members in the order given, each patched
-        (with(&[]), front, Ok(&[]), &["front: F3 F1 F2"]),
-        (with(&[]), back, Ok(&[]), &["back: L6 L5 F1"]),
+        (with(&[]), front.clone(), Ok(&[]), &["front: F3 F1 F2"]),
+        (with(&[]), back.clone(), Ok(&[]), &["back: L6 L5 F1"]),
         (with(&[]), set("empty", &[]), Ok(&[]), &["empty:"]),
         (
             with(&[]),
@@ -159,7 +241,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["twice: F1 F1"],
         ),
         (
-            with(&[front]),
+            with(&[front.clone()]),
             set("x", &[f(1), f(5)]),
             Err(Refusal::NotPatched),
             &["front: F3 F1 F2"],
@@ -173,27 +255,27 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         (with(&[]), set("x", &[l(0)]), Err(Refusal::NoSuchLight), &[]),
         // a group of the same name is replaced in its place
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             set("front", &[f(2)]),
             Ok(&[]),
             &["front: F2", "back: L6 L5 F1"],
         ),
         // remove group
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             remove("front"),
             Ok(&[]),
             &["back: L6 L5 F1"],
         ),
         (
-            with(&[front]),
+            with(&[front.clone()]),
             remove("back"),
             Ok(&[]),
             &["front: F3 F1 F2"],
         ),
         // unpatching a fixture takes it, and each of its lights, out of every group
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             PatchCommand::Unpatch {
                 fixtures: these(&[1]),
             },
@@ -201,7 +283,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["front: F3 F2", "back: L6 L5"],
         ),
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             PatchCommand::Unpatch {
                 fixtures: these(&[4]),
             },
@@ -218,7 +300,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         ),
         // the order survives any other change of the patch
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             PatchCommand::Move {
                 fixtures: these(&[1]),
                 at: ChannelNumbers {
@@ -231,7 +313,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["front: F3 F1 F2", "back: L6 L5 F1"],
         ),
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             PatchCommand::Rename {
                 fixtures: these(&[3]),
                 name: text("PAR 9"),
@@ -240,14 +322,14 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["front: F3 F1 F2", "back: L6 L5 F1"],
         ),
         (
-            with(&[front, back]),
+            with(&[front.clone(), back.clone()]),
             par("PAR 5", 1, 10),
             Ok(&["patched 5", "fields"]),
             &["front: F3 F1 F2", "back: L6 L5 F1"],
         ),
         // set light takes a group: its lights in the fewest runs, lowest first, sent as one
         (
-            with(&[front]),
+            with(&[front.clone()]),
             red("front"),
             Ok(&["colour 0+3"]),
             &["front: F3 F1 F2"],
@@ -276,7 +358,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["back: L6 L5 F1"],
         ),
         (
-            with(&[front]),
+            with(&[front.clone()]),
             PatchCommand::Release {
                 target: Target::Group {
                     group: text("front"),
@@ -315,10 +397,10 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
     for (before, command, expected, after) in cases {
         let empty = Patch::new(Universes::new(2).unwrap(), Lights::new(64).unwrap());
         let patch = before.iter().fold(empty, |patch, command| {
-            let (new, _) = patch.update(*command, &library).unwrap();
+            let (new, _) = patch.update(command.clone(), &library).unwrap();
             new.unwrap_or(patch)
         });
-        let updated = patch.update(command, &library);
+        let updated = patch.update(command.clone(), &library);
         let effects = updated
             .as_ref()
             .map(|(_, effects)| effects.iter().map(said).collect::<Vec<_>>())

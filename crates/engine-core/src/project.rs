@@ -386,6 +386,7 @@ impl Project {
                         mode,
                         at,
                         quantity,
+                        into,
                     } => ProjectEffect::Patch(PatchCommand::PatchMany {
                         name: name.given(Refusal::InvalidName)?,
                         maker,
@@ -393,6 +394,7 @@ impl Project {
                         mode,
                         at,
                         quantity,
+                        into: into.map(|into| into.given(Refusal::InvalidName)).transpose()?,
                     }),
                     Command::PatchStrip {
                         name,
@@ -410,11 +412,13 @@ impl Project {
                         panel,
                         at,
                         quantity,
+                        into,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
                         name: name.given(Refusal::InvalidName)?,
                         panel,
                         at,
                         quantity,
+                        into: into.map(|into| into.given(Refusal::InvalidName)).transpose()?,
                     }),
                     Command::Move {
                         fixtures,
@@ -424,6 +428,15 @@ impl Project {
                         fixtures,
                         at,
                         in_line,
+                    }),
+                    Command::CopyFixtures {
+                        fixtures,
+                        at,
+                        quantity,
+                    } => ProjectEffect::Patch(PatchCommand::CopyFixtures {
+                        fixtures,
+                        at,
+                        quantity,
                     }),
                     Command::ChangeType {
                         fixtures,
@@ -593,6 +606,16 @@ impl Project {
                             name: name.given(Refusal::InvalidName)?,
                             members,
                         })
+                    }
+                    Command::AddToGroup { group, fixtures } => {
+                        let group = group.map(|group| group.given(Refusal::InvalidName));
+                        ProjectEffect::Patch(PatchCommand::AddToGroup {
+                            group: group.transpose()?,
+                            fixtures,
+                        })
+                    }
+                    Command::RemoveFromGroup { group, fixtures } => {
+                        ProjectEffect::Patch(PatchCommand::RemoveFromGroup { group, fixtures })
                     }
                     Command::RenameGroup { from, to } => {
                         ProjectEffect::Patch(PatchCommand::RenameGroup {

@@ -17,7 +17,7 @@ use engine_core::{
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, rows_after_back, rows_after_go,
 };
-use rig::{ControlLines, FieldPlan, Part, PatchEffect};
+use rig::{ControlLines, Copied, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commands;
@@ -329,6 +329,10 @@ pub enum Begun {
     Kept,
     /// Patched as `fixture`, its writers queued for the very next wake.
     Patched { fixture: u16 },
+    /// Patched as these fixtures, more than one.
+    Added(Vec<u16>),
+    /// Patched as these copies, and how many cues use one of them.
+    Copied { fixtures: Vec<u16>, cues: usize },
     /// The cue stack plays as `play` from the very next wake.
     Started { play: PlayId },
     /// The grab holds from the very next wake.
@@ -736,6 +740,15 @@ impl From<Show> for Chunk {
     }
 }
 
+/// The copies that a change of the patch made.
+fn copies_in(effects: &[PatchEffect]) -> &[Copied] {
+    let copies = effects.iter().find_map(|effect| match effect {
+        PatchEffect::Copied(copies) => Some(copies.as_slice()),
+        _ => None,
+    });
+    copies.unwrap_or_default()
+}
+
 /// What `command` does in the programmer, for a take of a song.
 fn held_by(command: &PatchCommand) -> Option<Deed> {
     let palette = |kind, target, palette, fade| {
@@ -909,6 +922,9 @@ impl Base {
                 let show = patch
                     .as_ref()
                     .map(|new| match (command.clone(), names) {
+                        (PatchCommand::CopyFixtures { .. }, _) => {
+                            self.show.with_copies(copies_in(&effects), &self.patch, new)
+                        }
                         (
                             PatchCommand::ChangeType { fixtures, .. }
                             | PatchCommand::ChangePanel { fixtures, .. },
@@ -923,6 +939,9 @@ impl Base {
                     .as_ref()
                     .map_or(Ok(Vec::new()), |new| self.invalid_on(new))?;
                 Change::from(Chunk {
+                    answer: patch
+                        .as_ref()
+                        .and_then(|new| self.made_in(&command, new, show.as_ref())),
                     patch: patch.map(Arc::new),
                     show,
                     effects,
@@ -969,6 +988,34 @@ impl Base {
             change,
             step: None,
         })
+    }
+
+    /// What `command` made in the patch `new`, for a client that needs more than `Accepted` or the
+    /// number of 1 fixture.
+    fn made_in(
+        &self,
+        command: &PatchCommand,
+        new: &Patch,
+        show: Option<&Show>,
+    ) -> Option<Begun> {
+        match command {
+            PatchCommand::CopyFixtures { .. } => {
+                let fixtures = self.patch.added_in(new);
+                let cues = show.map_or(0, |show| show.cues_with(&fixtures, new));
+                Some(Begun::Copied { fixtures, cues })
+            }
+            PatchCommand::PatchMany { quantity, .. } | PatchCommand::PatchPanel { quantity, .. }
+                if quantity.get() > 1 =>
+            {
+                Some(Begun::Added(self.patch.added_in(new)))
+            }
+            // a new group is the last one
+            PatchCommand::AddToGroup { group: None, .. } => {
+                let id = u32::try_from(new.groups().len()).unwrap_or(u32::MAX);
+                Some(Begun::Made(vec![Ref::new(::show::Kind::Group, id)]))
+            }
+            _ => None,
+        }
     }
 
     /// The change that `edits` make of the show: all of them, or none. The answer has what they made.
@@ -1549,6 +1596,7 @@ impl Base {
             | Command::PatchStrip { .. }
             | Command::PatchPanel { .. }
             | Command::Move { .. }
+            | Command::CopyFixtures { .. }
             | Command::ChangeType { .. }
             | Command::ChangePanel { .. }
             | Command::Unpatch { .. }
@@ -1566,6 +1614,8 @@ impl Base {
             | Command::StoreColourPalette { .. }
             | Command::ApplyPalette { .. }
             | Command::ApplyPositionPalette { .. }
+            | Command::AddToGroup { .. }
+            | Command::RemoveFromGroup { .. }
             | Command::RenameGroup { .. }
             | Command::RemoveGroup { .. }
             | Command::RenamePalette { .. }
@@ -1903,6 +1953,8 @@ impl Sender {
             Begun::Queued
             | Begun::Kept
             | Begun::Patched { .. }
+            | Begun::Added(_)
+            | Begun::Copied { .. }
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
             | Begun::Layout(_)
@@ -2060,6 +2112,7 @@ impl Sender {
                 Some(self.patch.channels_given(runs, value.property(), moved))
             }
             PatchEffect::Patched { .. }
+            | PatchEffect::Copied(_)
             | PatchEffect::Fields(_)
             | PatchEffect::Send(_)
             | PatchEffect::Release { .. }
@@ -4700,6 +4753,7 @@ impl Sender {
         for effect in effects {
             match effect {
                 PatchEffect::Patched { fixture } => begun = Begun::Patched { fixture },
+                PatchEffect::Copied(_) => {}
                 PatchEffect::Fields(table) => {
                     queued.push((EngineCommand::Fields, Brings::Fields(table)));
                 }
@@ -5404,6 +5458,7 @@ fn places(effect: &PatchEffect) -> usize {
     match effect {
         PatchEffect::Fields(_) | PatchEffect::Send(_) => 1,
         PatchEffect::Patched { .. }
+        | PatchEffect::Copied(_)
         | PatchEffect::Release { .. }
         | PatchEffect::Gone { .. }
         | PatchEffect::Grab { .. }

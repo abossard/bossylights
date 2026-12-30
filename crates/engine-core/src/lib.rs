@@ -857,8 +857,10 @@ pub enum Command {
     /// Add `quantity` fixtures one after the other, the first at `at`, as `Patch` adds one:
     /// all or none. One fixture has the name `name`. More have the names "`name` 1",
     /// "`name` 2" and so on, after the highest one in use. Each one after the first goes to the
-    /// next free place, past the fixtures that are there. The reply carries the number of the
-    /// first.
+    /// next free place, past the fixtures that are there. More than one with no `into` go into the
+    /// group that has their name, or a new one: not when the operator put fixtures with this name and
+    /// this type into another group. The reply carries the number of the first, and with more than one
+    /// all numbers.
     PatchMany {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -871,6 +873,10 @@ pub enum Command {
         at: ChannelNumbers,
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         quantity: NonZeroU16,
+        /// The group that they go into. A group that is not there is a new one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "string", optional))]
+        into: Option<Text>,
     },
     /// Add a generic strip of `pixels` pixels, each red, green, blue (and white for
     /// `Rgbw`), from `at` on: one light per pixel, no definition file. As `Patch` otherwise.
@@ -891,6 +897,10 @@ pub enum Command {
         at: ChannelNumbers,
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         quantity: NonZeroU16,
+        /// The group that they go into. A group that is not there is a new one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "string", optional))]
+        into: Option<Text>,
     },
     /// Give fixtures a new address. The first one, by its address of now, goes to `at`, and the
     /// others keep their distance to it. Refused with `Overlaps` when another fixture is there.
@@ -903,6 +913,17 @@ pub enum Command {
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         in_line: bool,
+    },
+    /// Copy fixtures, `quantity` copies of each: all or none. They go one after the other in the order
+    /// of their addresses, the first one to `at` and each other one to the next free place. A copy
+    /// has the type, the mode, the options and the groups of its fixture, the next free number after its
+    /// name, for example "Wash 8", and the same light in each cue: answered `Copied`.
+    CopyFixtures {
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+        at: ChannelNumbers,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        quantity: NonZeroU16,
     },
     /// Give fixtures another mode of their type, or another type of the library. Each keeps its
     /// number, name, groups, options and cues: the values of a cue go to the channels of the new
@@ -933,7 +954,8 @@ pub enum Command {
         fixtures: Fixtures,
     },
     /// Give fixtures the name `name`. More than one get a number after it, as with `PatchMany`,
-    /// in the order of the list.
+    /// in the order of the list, and go into the group with this name as new ones do. The group with the
+    /// name that they had together gets the new name, when it has only these fixtures.
     Rename {
         #[cfg_attr(feature = "ts", ts(type = "number[]"))]
         fixtures: Fixtures,
@@ -989,6 +1011,23 @@ pub enum Command {
         name: Text,
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
         members: Members,
+    },
+    /// Put fixtures into a group, after the members that are there. A fixture that is there already, also
+    /// with only some of its heads, stays as it is. A group that is not there is a new one. With no
+    /// `group` it is a new one with the first free name "Group 1", also with no fixture: answered `Made`.
+    AddToGroup {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(type = "string", optional))]
+        group: Option<Text>,
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
+    },
+    /// Take fixtures out of a group, each with all its heads. The other members stay.
+    RemoveFromGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+        #[cfg_attr(feature = "ts", ts(type = "number[]"))]
+        fixtures: Fixtures,
     },
     /// Make a colour palette, or replace the one of this name. It holds one general
     /// colour, 16 bits each (M8).
@@ -1670,12 +1709,15 @@ impl Command {
             | Self::PatchStrip { .. }
             | Self::PatchPanel { .. }
             | Self::Move { .. }
+            | Self::CopyFixtures { .. }
             | Self::ChangeType { .. }
             | Self::ChangePanel { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
             | Self::SetOption { .. }
             | Self::SetGroup { .. }
+            | Self::AddToGroup { .. }
+            | Self::RemoveFromGroup { .. }
             | Self::RenameGroup { .. }
             | Self::RemoveGroup { .. }
             | Self::RenamePalette { .. }

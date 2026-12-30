@@ -81,6 +81,7 @@ fn said(effect: &PatchEffect) -> String {
         |runs: &[engine_core::LightRun]| runs.iter().map(|r| run(*r)).collect::<Vec<_>>().join(" ");
     match effect {
         PatchEffect::Patched { fixture } => format!("patched {fixture}"),
+        PatchEffect::Copied(copies) => format!("copied {}", copies.len()),
         PatchEffect::Fields(_) => "fields".to_string(),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
         PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
@@ -151,7 +152,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         (
             many,
             vec![],
-            par_3,
+            par_3.clone(),
             Ok(&["patched 1", "fields"]),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
@@ -200,8 +201,8 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // a bar of 8 pixels is 9 lights: the bar, then each pixel
         (
             many,
-            vec![par_3],
-            bar,
+            vec![par_3.clone()],
+            bar.clone(),
             Ok(&["patched 2", "fields"]),
             &[
                 "1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1",
@@ -210,22 +211,22 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             Lights::new(9).unwrap(),
-            vec![par_3],
-            bar,
+            vec![par_3.clone()],
+            bar.clone(),
             Err(Refusal::NoLightsLeft),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
         // on its channels: refused, nothing changed (more in `patches_never_overlap`)
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             par("PAR 4", 1, 39),
             Err(Refusal::Overlaps { fixture: 1 }),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             par("PAR 4", 1, 40),
             Ok(&["patched 2", "fields"]),
             &[
@@ -236,7 +237,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // move: a new address, the same lights
         (
             many,
-            vec![par_3, par("PAR 4", 1, 40)],
+            vec![par_3.clone(), par("PAR 4", 1, 40)],
             PatchCommand::Move {
                 fixtures: these(&[2]),
                 at: at(2, 100),
@@ -250,7 +251,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             PatchCommand::Move {
                 fixtures: these(&[1]),
                 at: at(2, 511),
@@ -261,7 +262,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             PatchCommand::Move {
                 fixtures: these(&[2]),
                 at: at(1, 1),
@@ -364,7 +365,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // unpatch: its writers and its held values go, the others keep their lights
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar.clone()],
             PatchCommand::Unpatch {
                 fixtures: these(&[1]),
             },
@@ -373,7 +374,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             PatchCommand::Unpatch {
                 fixtures: these(&[2]),
             },
@@ -384,8 +385,8 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         (
             many,
             vec![
-                par_3,
-                bar,
+                par_3.clone(),
+                bar.clone(),
                 PatchCommand::Unpatch {
                     fixtures: these(&[1]),
                 },
@@ -399,7 +400,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             PatchCommand::Rename {
                 fixtures: these(&[1]),
                 name: text("Front left"),
@@ -420,7 +421,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // light commands: checked against the patch, sent to the tick thread
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar.clone()],
             red(fixture_(2)),
             Ok(&["colour 1+9"]),
             &[
@@ -430,7 +431,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar.clone()],
             PatchCommand::Grab {
                 target: Target::Light { light: 10 },
                 value: Value::Intensity(7),
@@ -443,7 +444,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar.clone()],
             red(Target::Light { light: 11 }),
             Err(Refusal::NoSuchLight),
             &[
@@ -454,7 +455,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // a colour wheel without black: it shows the nearest colour (Q13)
         (
             many,
-            vec![spot],
+            vec![spot.clone()],
             black(fixture_(1)),
             Ok(&["colour 0+1"]),
             &["1 Spot: LED Spot 100W, 14 Channel at 1.1 (14) lights 1+1"],
@@ -468,14 +469,14 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             red(Target::Light { light: 0 }),
             Err(Refusal::NoSuchLight),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             red(fixture_(2)),
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
@@ -483,7 +484,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         // a release names its lights as a set does, and changes no patch
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar.clone()],
             PatchCommand::Release {
                 target: fixture_(2),
                 property: Property::Colour,
@@ -497,7 +498,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3, bar],
+            vec![par_3.clone(), bar],
             PatchCommand::Release {
                 target: Target::Light { light: 10 },
                 property: Property::Intensity,
@@ -511,7 +512,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         ),
         (
             many,
-            vec![par_3],
+            vec![par_3.clone()],
             PatchCommand::Release {
                 target: Target::Light { light: 2 },
                 property: Property::Intensity,
@@ -535,10 +536,10 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
     for (lights, before, command, expected, after) in cases {
         let empty = Patch::new(two, lights);
         let project = before.iter().fold(empty, |patch, command| {
-            let (new, _) = patch.update(*command, &library).unwrap();
+            let (new, _) = patch.update(command.clone(), &library).unwrap();
             new.unwrap_or(patch)
         });
-        let updated = project.update(command, &library);
+        let updated = project.update(command.clone(), &library);
         let effects = updated
             .as_ref()
             .map(|(_, effects)| effects.iter().map(said).collect::<Vec<_>>())
@@ -580,37 +581,52 @@ fn patches_never_overlap() {
     };
     // (name, patch before, command, refused or not)
     let cases = [
-        ("touching before", vec![par_3], par("X", 1, 34), Ok(())),
-        ("touching after", vec![par_3], par("X", 1, 40), Ok(())),
-        ("one apart", vec![par_3], par("X", 1, 41), Ok(())),
-        ("same address", vec![par_3], par("X", 1, 37), overlaps),
+        (
+            "touching before",
+            vec![par_3.clone()],
+            par("X", 1, 34),
+            Ok(()),
+        ),
+        (
+            "touching after",
+            vec![par_3.clone()],
+            par("X", 1, 40),
+            Ok(()),
+        ),
+        ("one apart", vec![par_3.clone()], par("X", 1, 41), Ok(())),
+        (
+            "same address",
+            vec![par_3.clone()],
+            par("X", 1, 37),
+            overlaps,
+        ),
         (
             "last channel on its first",
-            vec![par_3],
+            vec![par_3.clone()],
             par("X", 1, 35),
             overlaps,
         ),
         (
             "first channel on its last",
-            vec![par_3],
+            vec![par_3.clone()],
             par("X", 1, 39),
             overlaps,
         ),
         (
             "a strip spanning into it",
-            vec![par_3],
+            vec![par_3.clone()],
             strip(3, 1, 30),
             overlaps,
         ),
         (
             "a strip spanning over it",
-            vec![par_3],
+            vec![par_3.clone()],
             strip(5, 1, 30),
             overlaps,
         ),
         (
             "a strip ending right before it",
-            vec![par_3],
+            vec![par_3.clone()],
             strip(2, 1, 31),
             Ok(()),
         ),
@@ -622,19 +638,19 @@ fn patches_never_overlap() {
         ),
         (
             "move onto another",
-            vec![par_3, par("X", 1, 41)],
+            vec![par_3.clone(), par("X", 1, 41)],
             move_(2, 1, 39),
             overlaps,
         ),
         (
             "move onto its own channels",
-            vec![par_3, par("X", 1, 41)],
+            vec![par_3.clone(), par("X", 1, 41)],
             move_(1, 1, 38),
             Ok(()),
         ),
         (
             "move next to another",
-            vec![par_3, par("X", 1, 41)],
+            vec![par_3.clone(), par("X", 1, 41)],
             move_(2, 1, 40),
             Ok(()),
         ),
@@ -648,7 +664,7 @@ fn patches_never_overlap() {
     for (name, before, command, expected) in cases {
         let empty = Patch::new(two, Lights::new(64).unwrap());
         let project = before.iter().fold(empty, |patch, command| {
-            let (new, _) = patch.update(*command, &library).unwrap();
+            let (new, _) = patch.update(command.clone(), &library).unwrap();
             new.unwrap_or(patch)
         });
         let updated = project.update(command, &library).map(|_| ());
@@ -773,7 +789,7 @@ fn a_cue_binds_its_values_to_the_lights_of_its_entries() {
             count: 1,
             values: CueValues::of(&red, 0, 0).unwrap(),
         };
-        let words = patched.bind_cue(&Cue::new(&[entry]).unwrap()).unwrap();
+        let words = patched.bind_cue(&Cue::new(&[entry])).unwrap();
         let mut out = [Levels::ZERO];
         words.offer(patched.prepare().targets(), |field, word| {
             common::offer(&mut out, field, word);

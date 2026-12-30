@@ -10,7 +10,7 @@ import { createSaving } from "../saving";
 import { addressOf, channelOf } from "./channels";
 import { changed } from "./panel";
 import { stepName } from "./steps";
-import { ALL, baseOf } from "./things";
+import { ALL } from "./things";
 import type { Act, Answer, Deeds, Edit, FixtureType, Items, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
 /** The commands of each act. `level` is in percent. */
@@ -51,43 +51,26 @@ export interface Now {
   picture: Picture;
   nameOf: (group: Ref<"Group">) => string;
 }
-/** The members of a group with `fixtures` in it, or without them. */
-function membersOf(patch: readonly Patched[], groups: readonly Grouped[], name: string, fixtures: readonly number[], isIn: boolean): Member[] {
-  const group = groups.find((each) => each.name === name) ?? { name, members: [] };
-  if (!isIn) return group.members.filter((member) => !fixtures.includes(fixtureOf(member, patch) ?? 0));
-  const there = fixturesOf(group, patch);
-  return [...group.members, ...fixtures.filter((id) => !there.includes(id)).map(memberOf)];
-}
-const joined = ({ picture: { patch, groups }, nameOf }: Now, { fixtures, group }: Deeds["Join"], isIn: boolean): Command => { const name = nameOf(group); return { SetGroup: { name, members: membersOf(patch, groups, name, idsOf(fixtures), isIn) } }; };
 
 /** The deeds that are 1 command. */
 const DEEDS: { [K in Exclude<keyof Deeds, "Patch" | "Copy" | "ChangePanel" | "CloseGaps">]: (deed: Deeds[K], now: Now) => Command } = {
   Move: ({ fixtures, at, inLine = false }) => ({ Move: { fixtures: idsOf(fixtures), at, in_line: inLine } }),
   Rename: ({ fixtures, name }) => ({ Rename: { fixtures: idsOf(fixtures), name } }),
   ChangeType: ({ fixtures, type: { maker, model }, mode }) => ({ ChangeType: { fixtures: idsOf(fixtures), maker, model, mode } }),
-  Join: (deed, now) => joined(now, deed, true),
-  Leave: (deed, now) => joined(now, deed, false),
+  Join: ({ fixtures, group }, { nameOf }) => ({ AddToGroup: { group: nameOf(group), fixtures: idsOf(fixtures) } }),
+  Leave: ({ fixtures, group }, { nameOf }) => ({ RemoveFromGroup: { group: nameOf(group), fixtures: idsOf(fixtures) } }),
 };
 function commandOf(edit: Edit, now: Now): Command {
-  if ("Put" in edit) return { SetGroup: { name: edit.Put.is.name, members: edit.Put.is.fixtures.map(memberOf) } };
+  if ("Put" in edit) return { AddToGroup: { fixtures: edit.Put.is.fixtures } };
   if ("Set" in edit) return { RenameGroup: { from: now.nameOf(edit.Set.of), to: edit.Set.to.name } };
   if ("Remove" in edit) return { RemoveGroup: { name: now.nameOf({ kind: "Group", id: edit.Remove.id }) } };
   const [[name, of]] = Object.entries(edit.Do) as [[keyof typeof DEEDS, never]];
   return DEEDS[name](of, now);
 }
-const patchPanel = (panel: Panel, { name, quantity }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity } });
-const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity } });
+const patchPanel = (panel: Panel, { name, quantity, group }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity, ...(group && { into: group }) } });
+const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity, group }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity, ...(group && { into: group }) } });
 const patchOf = (fixtures: NewFixtures, at: ChannelNumbers) => { const { of } = fixtures; return "panel" in of ? patchPanel(of.panel, fixtures, at) : patchType(of, fixtures, at); };
 const unpatch = (fixtures: number[]): Command => ({ Unpatch: { fixtures } });
-/** The options that a copy gets from its fixture. */
-function optionsOf({ options: { exclude_grand_master, exclude_blackout, dimmer_curve, maximum_intensity, pan, tilt, home } }: Patched) {
-  return [
-    ...(exclude_grand_master ? [{ ExcludeGrandMaster: true }] : []), ...(exclude_blackout ? [{ ExcludeBlackout: true }] : []),
-    ...(dimmer_curve === "Linear" ? [] : [{ DimmerCurve: dimmer_curve }]), ...(maximum_intensity === 100 ? [] : [{ MaximumIntensity: maximum_intensity }]),
-    ...(pan ? [{ MinimumPan: pan.min }, { MaximumPan: pan.max }] : []), ...(tilt ? [{ MinimumTilt: tilt.min }, { MaximumTilt: tilt.max }] : []),
-    ...home.map((each) => ({ Home: each })),
-  ];
-}
 
 /**
  * Does the edits of 1 gesture, one after the other: they are 1 change for Undo. A refused edit does not stop the others. The answer comes when the picture has the change.
@@ -112,44 +95,31 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     const { patch } = now();
     const reply = await engine.command(command, step);
     if (commandError(reply) !== undefined) { if (edit !== undefined) refused.set(edit, reply); }
-    else if (typeof reply !== "object") await until(() => isGone() || engine.picture()!.patch !== patch);
+    else if (typeof reply !== "object" || "Made" in reply) await until(() => isGone() || engine.picture()!.patch !== patch);
     return reply;
   };
   const made: number[] = [];
+  /** The new groups, each by its place in the show. */
+  const groups: Ref[] = [];
+  /** How many cues use the copies. */
+  let cues = 0;
   /** The new fixtures of each group, with the edits that they come from. */
   const into = new Map<string, { fixtures: number[]; edits: number[] }>();
   /** The new fixtures with no name of their own, by the name of their type. */
   const nameless = new Map<string, number[]>();
   const add = async (fixtures: NewFixtures, at: ChannelNumbers, edit: number) => {
-    const before = new Set(now().patch.map(({ fixture }) => fixture));
     const reply = await send(patchOf(fixtures, at), edit);
-    if (typeof reply !== "object" || !("Patched" in reply)) return [];
-    const { fixture: first } = reply.Patched;
-    if (fixtures.quantity > 1) await has([first]);
-    const news = fixtures.quantity === 1 ? [first] : now().patch.flatMap(({ fixture }) => (before.has(fixture) || made.includes(fixture) ? [] : [fixture]));
+    if (typeof reply !== "object" || !("Patched" in reply)) return;
+    const { fixture, fixtures: news = [fixture] } = reply.Patched;
     made.push(...news);
     for (const name of fixtures.into) { const { fixtures: ids, edits } = into.get(name) ?? { fixtures: [], edits: [] }; into.set(name, { fixtures: [...ids, ...news], edits: [...edits, edit] }); }
     if (fixtures.isNameless) nameless.set(fixtures.name, [...(nameless.get(fixtures.name) ?? []), ...news]);
-    return news;
   };
   const copy = async ({ fixtures, quantity, at }: Deeds["Copy"], edit: number) => {
-    let next: ChannelNumbers | null = at;
-    for (const { id } of fixtures) {
-      const { patch, groups } = now();
-      const of = patch.find(({ fixture }) => fixture === id);
-      if (!of || refused.has(edit)) return;
-      const { name, maker, model, mode, channels, panel } = of;
-      // The first copy goes exactly there. The copies of each other fixture start at the first free place after them.
-      const [first] = next === at ? [channelOf(at)] : (await places(engine, { copies: [{ kind: "Fixture", id }], quantity: 1 }, channelOf(next))).at;
-      const free = first === undefined ? null : addressOf(first);
-      if (!free) return void refused.set(edit, { Refused: { reason: { PastTheEnd: { channels } } } });
-      // The engine numbers more than 1 copy after the fixtures with the same name.
-      const news = await add({ kind: "Fixture", name: quantity > 1 ? baseOf(name) : name, of: panel ? { panel } : { maker, model, mode }, channels, quantity, into: groups.flatMap((group) => (fixturesOf(group, patch).includes(id) ? [group.name] : [])) }, free, edit);
-      await has(news);
-      if (news.length > 0) for (const option of optionsOf(of)) await send({ SetOption: { fixtures: news, option } }, edit);
-      const last = now().patch.find(({ fixture }) => fixture === news.at(-1))?.runs.at(-1);
-      if (last) next = addressOf(last.start + last.count);
-    }
+    const reply = await send({ CopyFixtures: { fixtures: idsOf(fixtures), at, quantity } }, edit);
+    if (typeof reply !== "object" || !("Copied" in reply)) return;
+    made.push(...reply.Copied.fixtures);
+    cues += reply.Copied.cues;
   };
   // The engine takes a whole panel, and each one keeps its other settings.
   const changePanel = async ({ fixtures, to }: Deeds["ChangePanel"], edit: number) => {
@@ -172,17 +142,17 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
     else if ("Do" in edit && "Copy" in edit.Do) await copy(edit.Do.Copy, at);
     else if ("Do" in edit && "ChangePanel" in edit.Do) await changePanel(edit.Do.ChangePanel, at);
     else if ("Do" in edit && "CloseGaps" in edit.Do) await closeGaps(edit.Do.CloseGaps, at);
-    else if (!("Remove" in edit) || edit.Remove.kind !== "Fixture") await send(commandOf(edit, { picture: now(), nameOf }), at);
+    else if (!("Remove" in edit) || edit.Remove.kind !== "Fixture") { const reply = await send(commandOf(edit, { picture: now(), nameOf }), at); if (typeof reply === "object" && "Made" in reply) groups.push(...reply.Made.made.map(({ id }): Ref => ({ kind: "Group", id }))); }
   }
   await has(made);
-  for (const [name, fixtures] of nameless) if (fixtures.length > 1) await send({ Rename: { fixtures, name } });
   const groupWhys: (string | undefined)[] = [];
   for (const [name, { fixtures, edits: from }] of into) {
-    const why = commandError(await send({ SetGroup: { name, members: membersOf(now().patch, now().groups, name, fixtures, true) } }), "patch", { picture: engine.picture() });
+    const why = commandError(await send({ AddToGroup: { group: name, fixtures } }), "patch", { picture: engine.picture() });
     if (why !== undefined) for (const edit of from) groupWhys[edit] = why;
   }
+  for (const [name, fixtures] of nameless) if (fixtures.length > 1) await send({ Rename: { fixtures, name } });
   const whys = edits.map((_, at) => (refused.has(at) ? commandError(refused.get(at), "patch", { picture: engine.picture() }) : undefined));
-  return { why: [...whys, ...groupWhys].find((why) => why !== undefined), whys, groupWhys, made: made.map((id) => ({ kind: "Fixture", id })) };
+  return { why: [...whys, ...groupWhys].find((why) => why !== undefined), whys, groupWhys, made: [...made.map((id): Ref => ({ kind: "Fixture", id })), ...groups], cues };
 }
 
 const newOf = ({ of }: NewFixtures) => ("panel" in of ? { Panel: of.panel } : { Type: of });

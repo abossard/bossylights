@@ -68,7 +68,7 @@ pub use capabilities::{gobos, has_dimmer_and_colours, supports};
 pub use controls::{ControlFault, ControlKind, ControlLine, ControlLines, ControlPlace};
 pub use fields::{ColourTake, IntensityTake, LayerField, LightFields, Shows};
 pub use patch::{
-    Axis, Cells, ChannelUse, FxLayer, Given, GroupHold, GroupProperties, GroupValue, LayerLight,
+    Axis, Cells, ChannelUse, Copied, FxLayer, Given, GroupHold, GroupProperties, GroupValue, LayerLight,
     LayerLights, LitFixture, NewTravel, PaletteNumbers, Patch, PatchEffect, Placed, Swing,
     Unplaced, properties_in,
 };

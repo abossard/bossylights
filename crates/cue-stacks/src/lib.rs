@@ -45,7 +45,7 @@ use engine_core::{
     NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
     StackTiming, StoredLayout, TempoSource, Text,
 };
-use rig::Patch;
+use rig::{Copied, Patch};
 use rig::room::Venue;
 use show::{Cell, Edit, Fields, Id, New, Next, Ref, Stack};
 
@@ -1013,6 +1013,27 @@ impl Show {
             let cue = patch.cue_from(before, fixtures, cue)?;
             Some(cue.without_channels(|fixture| changed.contains(&fixture)))
         })
+    }
+
+    /// The whole graph after a copy of fixtures, compiled against `patch`, the patch after `before`:
+    /// each cue gives a copy what it gives its fixture ([`Patch::cue_with_copies`]). A failed
+    /// rebind as [`Self::without_lights`].
+    pub fn with_copies(
+        &self,
+        copies: &[Copied],
+        before: &Patch,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.pruned(patch, |cue| patch.cue_with_copies(before, copies, cue))
+    }
+
+    /// How many cues give one of the fixtures `fixtures` of `patch` a value.
+    pub fn cues_with(&self, fixtures: &[u16], patch: &Patch) -> usize {
+        let of_songs = self.song_shows.values().flat_map(|show| &show.cues);
+        (self.all().iter().map(|each| &each.cue))
+            .chain(of_songs.map(|each| &each.cue))
+            .filter(|cue| patch.is_in(cue, fixtures))
+            .count()
     }
 
     /// The whole graph after `change`, compiled against `patch`, the patch that the change made

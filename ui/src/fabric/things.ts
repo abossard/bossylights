@@ -65,8 +65,8 @@ export type Holdable = keyof typeof WORD_OF;
 /** A name without its number: "Mover" for "Mover 2". */
 export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
-/** The first name for a new group, or for another new thing with a `word`, that no thing of the list has. */
-export function freeName(list: readonly { name: string }[], word = "Group") {
+/** The first name for a new thing with a `word` that no thing of the list has. */
+export function freeName(list: readonly { name: string }[], word: string) {
   let number = list.length + 1;
   while (list.some(({ name }) => name === `${word} ${number}`)) number++;
   return `${word} ${number}`;
@@ -95,7 +95,9 @@ export interface NewFixtures {
   of: (TypeName & { mode: string }) | { panel: Panel };
   channels: number;
   quantity: number;
-  /** The names of the groups that they go into. A group that is not there is a new one. */
+  /** The name of the group that they go into. With none, several of them go into the group with their name. */
+  group?: string | undefined;
+  /** The names of more groups that they go into, as a table gives them. A group that is not there is a new one. */
   into: readonly string[];
   /** Nobody gave them a name, so `name` is that of the type. Several of them in 1 change get numbers. */
   isNameless?: boolean;
@@ -106,7 +108,7 @@ export type Items = { refs: readonly Ref<"Fixture">[] } | { copies: readonly Ref
 export const refsOf = (items: Items) => ("refs" in items ? items.refs : "copies" in items ? items.copies : undefined);
 
 /** A change of the show. */
-export type Edit = { Put: { kind: "Group"; is: Pick<Things["Group"], "name" | "fixtures"> } } | { Set: { of: Ref<"Group">; to: { name: string } } } | { Remove: Ref } | { Do: Deed };
+export type Edit = { Put: { kind: "Group"; is: Pick<Things["Group"], "fixtures"> } } | { Set: { of: Ref<"Group">; to: { name: string } } } | { Remove: Ref } | { Do: Deed };
 /** The settings of a pixel panel that get another value. */
 export type PanelChange = Partial<Omit<Panel, "wiring">> & { wiring?: Partial<Wiring> };
 /** What each deed says. */
@@ -125,12 +127,12 @@ export interface Deeds {
 /**
  * A change that only the engine can calculate, from what the hand did.
  * Move: the first fixture, by its address, goes to `at`, and the others keep their distance to it, or with `inLine` they follow with no gap. Patch: the first new fixture goes to `at`, and each other one to the next free place.
- * Copy: the copies have the type, the mode, the options and the groups of their fixture. Rename: more than 1 fixture get the name with a number.
+ * Copy: the copies have the type, the mode, the options, the groups and the light in the cues of their fixture, and the next free names. Rename: more than 1 fixture get the name with a number.
  * CloseGaps: the first fixture of each line stays, and the others follow it with no gap.
  */
 export type Deed = { [K in keyof Deeds]: { [Name in K]: Deeds[K] } }[keyof Deeds];
-/** `why`: the engine refused it, in words. `whys` has the words for each edit. `groupWhys`: the new fixtures of this edit are in the show, but the engine refused a group of them. `made`: the new things. */
-export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; groupWhys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
+/** `cues`: how many cues use the copies. `why`: the engine refused it, in words. `whys` has the words for each edit. `groupWhys`: the new fixtures of this edit are in the show, but the engine refused a group of them. `made`: the new things. */
+export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; groupWhys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined; cues?: number };
 
 /** What the operator does now. It is no change of the show, but for Undo and Redo. */
 export type Act = "Blackout" | "Go" | "Grand Master" | "Redo" | "Release" | "Stop all" | "Tap" | "Undo";
