@@ -14,12 +14,13 @@ async function timed<T>(times: Record<string, number>, part: string, run: () => 
 
 /**
  * Builds the shell and the engine, and puts where cargo put them into the environment. The workers read it from there.
+ * With `E2E_PROGRAMS` set, it builds nothing and the tests use those programs: { name: path } as JSON.
  * Then it loads the page of the tests: the web server prepares its files at the first load, so no test waits for that.
  * The report of the run reads the time of each part from the environment (`report.ts`).
  */
 export default async function setup() {
   const times: Record<string, number> = {};
-  process.env.E2E_PROGRAMS = JSON.stringify(await timed(times, "build", () => cargoBuild(["-q", "--profile", "browser-tests", "-p", "shell", "-p", "engine-server"])));
+  process.env.E2E_PROGRAMS ??= JSON.stringify(await timed(times, "build", () => cargoBuild(["-q", "--profile", "browser-tests", "-p", "shell", "-p", "engine-server"])));
   const browser = await timed(times, "browser", () => chromium.launch());
   const page = await browser.newPage();
   page.setDefaultTimeout(0);

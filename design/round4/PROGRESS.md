@@ -110,12 +110,17 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 2. Preview of an FX with a script. The same brief, slice 3.
 3. The fabric of the new window, beside the work on the engine: it changes only `ui/`.
 
+The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
+
 After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The changes to the architecture are in `ARCHITECTURE.md`, part 4, piece 3.
 
 ## Decisions taken for now (D3)
 
 | Decision | What proves it wrong |
 |---|---|
+| Blackout, the Grand Master and Release cannot be removed from the dock. In the mockup only Blackout stays | He wants to take the Grand Master out of the dock |
+| Command B is Blackout, and Space is Go or Play, as in the mockup. Today Space is Blackout. Tell the owner before the new window replaces the old one | His hand presses Space for Blackout in a show |
+| A press on an action that is off says why. The mockup says nothing at a press with the mouse | - |
 | "Show this page" and "the faders set this" come 1 time, in their final form (`Act`), and not first as requests of their own | The new window needs them before Things, slice 5 |
 | A running chase stays on its cue after a new order, timing, Time unit or Hold. Today it can jump | He expects that the chase starts its round again |
 | When a page goes, its cue stacks stay in the show, as in the mockup. Today they go with it | He expects that they go |
