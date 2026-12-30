@@ -43,7 +43,7 @@ async fn begun(api: &Api) -> (Vec<Opening>, bool) {
 }
 
 async fn steps(api: Arc<Api>, show_id: u32, mut openings: Vec<Opening>) -> bool {
-    let mut waiting_since = Instant::now();
+    let since = Instant::now();
     loop {
         if openings.is_empty() {
             // the last switch of an output is not at its device yet
@@ -57,8 +57,8 @@ async fn steps(api: Arc<Api>, show_id: u32, mut openings: Vec<Opening>) -> bool 
             });
             match begin.await {
                 None => return false,
-                Some(Ok(())) if waiting_since.elapsed() < CUTOVER_WAIT => {}
-                Some(_) => return true,
+                Some(Ok(())) => {}
+                Some(Err(_)) => return true,
             }
         } else {
             let opened: Vec<_> = (openings.into_iter())
@@ -69,11 +69,11 @@ async fn steps(api: Arc<Api>, show_id: u32, mut openings: Vec<Opening>) -> bool 
                     return false;
                 }
             }
-            waiting_since = Instant::now();
         }
         let goes_on;
         (openings, goes_on) = begun(&api).await;
-        if openings.is_empty() && !goes_on {
+        // One that does not end is left, and the next edit tries it again.
+        if (openings.is_empty() && !goes_on) || since.elapsed() >= CUTOVER_WAIT {
             return true;
         }
     }

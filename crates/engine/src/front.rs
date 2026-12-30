@@ -5008,7 +5008,10 @@ impl Sender {
             ProjectEvent::OpenFailed { output }
         };
         self.project = self.project.update(event)?.0;
-        if sent.is_err() {
+        // A switch that got no room or waited too long begins again at once.
+        if let Err(Refusal::CannotOpen { why }) = sent
+            && why != OpenFailure::Unavailable
+        {
             self.not_open.push((output, kind));
         }
         sent

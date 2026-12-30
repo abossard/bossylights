@@ -131,8 +131,7 @@ pub fn until_answered(device: &DmxUsbPro) {
 pub fn answer_ask(end: &mut TTYPort) {
     let mut asked = [0; ASKED.len()];
     if end.read_exact(&mut asked).is_ok() && asked == ASKED {
-        // firmware 1.44, then break, mark after break, rate
-        let _ = end.write_all(&[0x7E, 3, 5, 0, 44, 1, 9, 1, 40, 0xE7]);
+        let _ = end.write_all(&SETTINGS);
     }
 }
 
@@ -146,10 +145,28 @@ pub fn end(mut ours: TTYPort) -> io::Result<TTYPort> {
 /// Label 3, "get widget parameters", no user memory (API p.3): the port thread asks it
 /// at each new port, before its first message.
 pub const ASKED: [u8; 7] = [0x7E, 3, 2, 0, 0, 0, 0xE7];
+/// The answer to [`ASKED`]: firmware 1.44, then break, mark after break, rate.
+const SETTINGS: [u8; 10] = [0x7E, 3, 5, 0, 44, 1, 9, 1, 40, 0xE7];
 
 /// The next whole message on the test's end, past any label 3 request.
 pub fn read_message(end: &mut TTYPort) -> [u8; MESSAGE] {
     next_message(end).expect("hang: no whole message came")
+}
+
+/// [`read_message`] of a widget that answers each question, as a real one does: the engine closes the
+/// port when an answer comes late, and asks again at the next one.
+pub fn read_and_answer(end: &mut TTYPort) -> [u8; MESSAGE] {
+    let mut message = [0; MESSAGE];
+    let (head, rest) = message.split_at_mut(ASKED.len());
+    loop {
+        end.read_exact(head).expect("hang: no whole message came");
+        if *head != ASKED {
+            break;
+        }
+        end.write_all(&SETTINGS).expect("the engine has the port");
+    }
+    end.read_exact(rest).expect("hang: no whole message came");
+    message
 }
 
 /// [`read_message`], or why the port brings no whole message.

@@ -6,7 +6,7 @@ import { delimiter, resolve } from "node:path";
 import { query } from "../api";
 import { openDesk, widgetOf } from "../desk";
 import { expect, test } from "../engine";
-import { afterPicture } from "../settled";
+import { afterPicture, answered } from "../settled";
 
 /** In this time each output sends a frame of the last change. */
 const NEXT_FRAMES_MS = 40;
@@ -19,7 +19,7 @@ test.describe("a WLED on the network", () => {
     response.end(JSON.stringify(request.url === "/json/info" ? { name: "Wall left", leds: { count: 144 } } : {}));
   });
   /** It takes DDP packets at the port of each WLED. */
-  const ddp = createSocket("udp4");
+  const ddp = createSocket({ type: "udp4", reuseAddr: true }); // 2 tests at the same time can have it
   let port = 0;
   const listen = () => new Promise<void>((ready) => wled.listen(port, ADDRESS, ready));
   const close = () => new Promise<void>((closed) => { wled.close(() => closed()); wled.closeAllConnections(); });
@@ -52,6 +52,7 @@ test.describe("a WLED on the network", () => {
 
     await found.getByRole("button", { name: `Add ${ADDRESS}`, exact: true }).click();
     await expect(found, "a device in use is not in the list").not.toContainText("Wall left");
+    await answered(page); // the device is open
     await clock.advance(NEXT_FRAMES_MS);
     await afterPicture(ENGINE, stateOf(`${ADDRESS}:4048`), "the WLED is in use and answers").toEqual([["Answers", expect.any(Number)]]);
     const details = widgetOf(page, "I/O details");

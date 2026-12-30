@@ -137,7 +137,7 @@ const engineOf = (page: Page) => {
  * Ends when the engine has answered each request that the page sent before the call. It does not wait for a frame, so it also ends on a page that shows a bad reply of the engine.
  * The page runs the check in the task of each message, so the wait has no time and no loop.
  */
-async function answered(page: Page): Promise<void> {
+export async function answered(page: Page): Promise<void> {
   if (engineOf(page) === undefined) return;
   await page.evaluate(
     () =>

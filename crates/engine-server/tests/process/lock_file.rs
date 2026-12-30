@@ -136,8 +136,7 @@ async fn a_new_engine_gets_the_port_after_the_devices_of_the_old_one_ended() {
     ] {
         assert!(taken(&command(&mut desk, edit).await));
     }
-    usb::answer_ask(&mut widget);
-    while usb::read_message(&mut widget)[5] != 200 {}
+    while usb::read_and_answer(&mut widget)[5] != 200 {}
     drop(port); // Only the engine has the port open now.
 
     send(&mut desk, &json!("Stop")).await;
