@@ -36,7 +36,7 @@ use std::io;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, JoinHandle, Thread};
+use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 /// The scripts that wait at one time with their first picture, beside the scripts of the FX that run: those of
@@ -285,7 +285,8 @@ impl FxLane {
     /// Whether its script answers at the engine time `now` ([`ANSWERS`]). No FX that starts gets the thread
     /// of a script that does not.
     fn answers(&self, now: Duration) -> bool {
-        self.open.is_none_or(|since| now.saturating_sub(since) < ANSWERS)
+        self.open
+            .is_none_or(|since| now.saturating_sub(since) < ANSWERS)
     }
 
     fn script_now(&self) -> Option<ScriptNow> {
@@ -760,8 +761,8 @@ struct Worker {
     clock: Clock,
 }
 
-/// The threads of the scripts. Its drop ends them, and comes after the end of the tick, which has
-/// the other ends.
+/// The threads of the scripts. Its drop ends them and waits for none: a script that never answers has
+/// its thread until the program ends.
 pub(crate) struct FxThreads(SharedThreads);
 
 #[expect(clippy::disallowed_types, reason = "the tick has only its lanes")]
@@ -773,7 +774,7 @@ struct Threads {
     load: Option<LoadDraw>,
     /// Until then.
     ends: Vec<End>,
-    threads: Vec<JoinHandle<()>>,
+    threads: Vec<Thread>,
     /// The engine ends, and each thread too.
     over: Arc<AtomicBool>,
 }
@@ -802,8 +803,7 @@ impl Drop for FxThreads {
         let mut threads = lock(&self.0);
         threads.over.store(true, Ordering::Release);
         for thread in threads.threads.drain(..) {
-            thread.thread().unpark();
-            drop(thread.join());
+            thread.unpark();
         }
     }
 }
@@ -834,7 +834,8 @@ impl Threads {
         let thread = thread::Builder::new()
             .name(format!("FX {}", self.threads.len() + 1))
             .spawn(move || worker.run(&load, &over))?;
-        let _ = comes.push(thread.thread().clone()); // there is room for this one
+        let thread = thread.thread().clone();
+        let _ = comes.push(thread.clone()); // there is room for this one
         self.threads.push(thread);
         Ok(())
     }
