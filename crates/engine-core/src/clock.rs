@@ -1166,6 +1166,8 @@ pub struct Clock {
     taps: Taps,
     /// The source of the tempo that the operator selected: only Number takes taps.
     selected: TempoSource,
+    /// Whether PERFORM is on: the source is then VirtualDJ, and `selected` stays for after it.
+    performs: bool,
     /// The Beat offset: how much later than rule E gives it the grid of Audio is.
     offset: BeatOffset,
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
@@ -1204,6 +1206,7 @@ impl Clock {
         source: Source::Feed,
         taps: Taps::first(0),
         selected: TempoSource::Number,
+        performs: false,
         offset: BeatOffset(0),
         start_on_audio: false,
         bpm_range: BpmRange::From72To144,
@@ -1224,10 +1227,39 @@ impl Clock {
 
     /// The operator selects `selected` as the source of the tempo. The grid, its bar, the
     /// tempo and the taps stay as they are. Rule E and the rule of VirtualDJ start again:
-    /// the beats and the beat lengths of before count no more.
+    /// the beats and the beat lengths of before count no more. While PERFORM is on, the
+    /// selection counts from the end of PERFORM.
     pub fn select(self, selected: TempoSource) -> Self {
+        let clock = Self { selected, ..self };
+        if self.performs {
+            clock
+        } else {
+            clock.restarted()
+        }
+    }
+
+    /// PERFORM turns on or off (SONG-PERFORM). While it is on, VirtualDJ gives the tempo.
+    pub fn perform(self, performs: bool) -> Self {
+        let clock = Self { performs, ..self };
+        if clock.chosen() == self.chosen() {
+            clock
+        } else {
+            clock.restarted()
+        }
+    }
+
+    /// The source of the tempo now.
+    fn chosen(&self) -> TempoSource {
+        if self.performs {
+            TempoSource::VirtualDJ
+        } else {
+            self.selected
+        }
+    }
+
+    /// The clock at the start of a source.
+    fn restarted(self) -> Self {
         Self {
-            selected,
             heard: Heard::NONE,
             dj: Dj::NONE,
             beat_came: None,
@@ -1242,7 +1274,7 @@ impl Clock {
     pub fn offset(self, offset: BeatOffset) -> Self {
         let later = i128::from(offset.nanos()) - i128::from(self.offset.nanos());
         let clock = Self { offset, ..self };
-        if later == 0 || self.selected != TempoSource::Audio {
+        if later == 0 || self.chosen() != TempoSource::Audio {
             return clock;
         }
         let at = i64::try_from(self.at.as_nanos()).unwrap_or(i64::MAX);
@@ -1361,7 +1393,7 @@ impl Clock {
         match when {
             When::Now => None,
             When::Beat | When::Bar
-                if self.selected == TempoSource::Audio && !self.start_on_audio =>
+                if self.chosen() == TempoSource::Audio && !self.start_on_audio =>
             {
                 None
             }
@@ -1423,7 +1455,7 @@ impl Clock {
     /// A tap, sent when the last settle asked for: its interval counts from the time it
     /// was sent, the beat it marks is now. Another source than Number drops it.
     pub fn tap(self) -> Self {
-        if self.selected != TempoSource::Number {
+        if self.chosen() != TempoSource::Number {
             return self;
         }
         let sent = self.sent;
@@ -1460,7 +1492,7 @@ impl Clock {
     /// a beat of VirtualDJ the rule of [`Clock::dj`] (VDJ-BEATS). The beat ends the taps and
     /// marks no change, so the next beat applies as this one.
     pub fn beat(self, beat: SourceBeat) -> Self {
-        if beat.source != self.selected {
+        if beat.source != self.chosen() {
             return self;
         }
         let beat_came = match beat.mark {
@@ -1479,7 +1511,7 @@ impl Clock {
     /// beat, and for a beat more than 1/4 beat off: the sound can have one between 2 beats, and
     /// the clock does not follow it.
     pub fn off(&self, beat: &SourceBeat) -> Option<i32> {
-        if beat.source != self.selected || !matches!(beat.mark, Mark::Beat { .. }) {
+        if beat.source != self.chosen() || !matches!(beat.mark, Mark::Beat { .. }) {
             return None;
         }
         let Tempo { beats, .. } = self.origin.tempo;
@@ -1500,7 +1532,7 @@ impl Clock {
     /// Whether the selected source is not Number and sends no beat (BEAT-MARKS): none since
     /// the operator selected it, or none in the last 2 s.
     fn no_beat(&self) -> bool {
-        self.selected != TempoSource::Number
+        self.chosen() != TempoSource::Number
             && self
                 .beat_came
                 .is_none_or(|came| self.at.saturating_sub(came) > LAPSE)
@@ -1660,7 +1692,7 @@ impl Clock {
             bpm: 60e9 * self.origin.tempo.beats as f64 / self.origin.tempo.span.max(1) as f64,
             feed: self.feed,
             source: self.source(),
-            selected: self.selected,
+            selected: self.chosen(),
             beat_offset: self.offset.ms(),
             no_beat: self.no_beat(),
             start_on_audio: self.start_on_audio,

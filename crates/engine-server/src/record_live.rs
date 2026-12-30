@@ -161,8 +161,6 @@ struct Recorder {
     last: Option<Seen>,
     /// What no picture has yet.
     waiting: VecDeque<Done>,
-    /// The song time at which the pass started that does not know yet what the programmer holds.
-    begun: Option<Duration>,
 }
 
 impl Recorder {
@@ -273,7 +271,6 @@ impl Recorder {
         let phases = picture.phases_of(&song).cloned();
         let pass = (Pass::starting(at, on).in_song(phases)).with_masters(at, masters_of(picture));
         self.run = Some(Run { song, pass });
-        self.begun = Some(at);
         for (number, play) in plays {
             let (level, cues) = (play.level, play.active.cues);
             self.press(
@@ -286,14 +283,6 @@ impl Recorder {
                 picture,
             );
         }
-    }
-
-    /// The programmer held what `held` gives when the pass started at `at`.
-    fn holds(&mut self, at: Duration, held: Vec<Deed>, picture: &Picture) {
-        for deed in held {
-            self.press(at, deed, picture);
-        }
-        self.tail = self.recorded();
     }
 
     fn press(&mut self, at: Duration, deed: Deed, picture: &Picture) {
@@ -537,10 +526,6 @@ pub(crate) async fn keep(api: Arc<Api>, told: mpsc::UnboundedReceiver<Told>) {
             None => {}
         }
         let mut ended = recorder.hear(turns, &picture);
-        if let Some(at) = recorder.begun.take() {
-            let held = (api.turn(Turn::Press).await.publisher.sender).programmer();
-            recorder.holds(at, held, &picture);
-        }
         if last || leaves.is_some() {
             // the stop takes these too, and only for a pass that runs
             for change in recorder.waiting.iter().filter_map(name_in) {

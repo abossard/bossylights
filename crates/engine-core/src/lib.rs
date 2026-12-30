@@ -2398,6 +2398,7 @@ impl State {
                 }
                 // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
                 if self.song.perform() != performed {
+                    self.clock = self.clock.perform(self.song.perform());
                     self.sides =
                         (self.sides).map(|side| side.after(transport, now).with_new_show(now));
                 }
