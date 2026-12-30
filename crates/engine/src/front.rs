@@ -2936,14 +2936,17 @@ impl Sender {
                 fade,
             } => {
                 let raw = self.raw_leave(channels, fade);
+                if property.is_none()
+                    && let Some(show) = self.show.without_programmer_on(&target, &self.patch)
+                {
+                    self.take_own(show)?;
+                }
                 self.let_go((Some(*target), property), &runs, raw, fade)?;
                 Begun::Queued
             }
             Change::ReleaseHeld { fade } => {
                 if self.show.things().hand().is_some() {
-                    let show = self.show.without_programmer();
-                    self.publish(Vec::new(), Some(&show), None, &[])?;
-                    self.show.set(Arc::new(show));
+                    self.take_own(self.show.without_programmer())?;
                 }
                 let runs = self.patch.light_runs();
                 // with no Fade also a channel that is in the fade of an earlier release ends
@@ -4357,8 +4360,7 @@ impl Sender {
         held.extend(self.raw_of(light)?);
         let show = self.show.with_programmer(of.values.clone());
         let back = self.values_back(&[held, self.held_values()]);
-        self.publish(Vec::new(), Some(&show), None, &[])?;
-        self.show.set(Arc::new(show));
+        self.take_own(show)?;
         self.take_values_back(back)?;
         Ok(Begun::Queued)
     }

@@ -5,7 +5,7 @@ use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Cue, LightNumber, Property, Refusal};
+use engine_core::{Cue, LightNumber, Property, Refusal, Target};
 use rig::{Lowered, Patch, Places};
 use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
@@ -70,6 +70,16 @@ impl Show {
     #[must_use]
     pub fn without_programmer(&self) -> Self {
         self.with_programmer(Values::default())
+    }
+
+    /// This show with no row and no FX of the programmer on `target`. `None` when it had none there.
+    pub fn without_programmer_on(&self, target: &Target, patch: &Patch) -> Option<Self> {
+        let was = self.things().hand()?;
+        let on = patch.refs_of(target).ok()?;
+        let places = Places::of(patch);
+        let mut own = was.clone();
+        own.take_out(&on, None, &|of| places.inside(of));
+        (own != *was).then(|| self.with_programmer(own))
     }
 
     /// The rows and the FX of the programmer after `row`.

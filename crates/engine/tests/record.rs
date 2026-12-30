@@ -7,7 +7,7 @@ use engine_core::{
     ChannelNumbers, Color, Command, Member, Members, Pixels, Real, Rgb, StackTiming, Target, Text,
     Universes, Value, When,
 };
-use show::{Edit, Fields, Kind, New, Of, Ref, What};
+use show::{Deed, Edit, Fields, FxRow, Kind, New, Of, Ref, Values, What, Which};
 use std::time::Duration;
 
 /// Record with Go: the light of the programmer stays in each frame, also over a cue stack that shows another
@@ -334,4 +334,86 @@ fn a_cue_follows_the_palette_that_the_programmer_had() {
         change(&mut sender, Edit::Remove(of));
         assert_eq!(reds(), shown, "newer: {newer}, the palette is gone");
     }
+}
+
+/// The programmer has an FX as it has a value: Record stores it, Edit cue brings it back, Record into the cue keeps it, and
+/// a release of its fixture takes it away. Undo brings it back each time.
+#[test]
+fn the_programmer_has_an_fx_as_it_has_a_value() {
+    let (_engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let strip = |at| Command::PatchStrip {
+        name: Text::new("strip").unwrap(),
+        pixels: Pixels::try_from(2).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: at,
+        },
+    };
+    for command in [strip(1), strip(11)] {
+        sender.send(command).unwrap();
+    }
+    let hand = sender.hand();
+    let on = [1, 2].map(|id| Ref::new(Kind::Fixture, id));
+    let row = FxRow {
+        key: 0,
+        on: on.to_vec(),
+        without: Vec::new(),
+        fx: Which::Off,
+    };
+    let values = Values {
+        rows: Vec::new(),
+        fx: vec![row],
+    };
+    let give = Edit::Do(Deed::Give {
+        to: Ref::HAND.into(),
+        values,
+    });
+    let prepared = sender.base().prepare_change(&[give], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+    // the places of the FX of the programmer and of the cue
+    let has = |sender: &engine::Sender| {
+        let show = sender.show();
+        let places = |of: Option<&Values>| -> Vec<Ref> {
+            (of.into_iter().flat_map(|of| &of.fx))
+                .flat_map(|row| {
+                    let left = |on: &&Ref| row.without.iter().all(|gone| gone.id != on.id);
+                    row.on.iter().filter(left).copied()
+                })
+                .collect()
+        };
+        let cue = show.things().cues(1).next().map(|(_, cue)| &cue.values);
+        (places(show.things().hand()), places(cue))
+    };
+    let both = on.to_vec();
+    let send = |sender: &mut engine::Sender, step, command| {
+        sender.values_by(hand, Some(step), |sender| {
+            sender.send(command).unwrap();
+        });
+    };
+    assert_eq!(has(&sender), (both.clone(), vec![]));
+    let target = Some(Target::Fixture { fixture: 1 });
+    let fade = Real::default();
+    send(&mut sender, 1, Command::Release { target, fade });
+    assert_eq!(has(&sender), (vec![on[1]], vec![]), "1 fixture lets it go");
+    sender.send(Command::Undo).unwrap();
+    assert_eq!(has(&sender), (both.clone(), vec![]), "Undo of the release");
+    sender.send(Command::Record).unwrap();
+    assert_eq!(has(&sender), (vec![], both.clone()), "Record");
+    send(&mut sender, 2, Command::EditCue { stack: 1, cue: 1 });
+    assert_eq!(has(&sender), (both.clone(), both.clone()), "Edit cue");
+    sender.send(Command::Undo).unwrap();
+    assert_eq!(has(&sender), (vec![], both.clone()), "Undo of Edit cue");
+    sender.send(Command::Redo).unwrap();
+    let cue = Some(1);
+    sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
+    assert_eq!(has(&sender), (vec![], both.clone()), "Record into the cue");
+    sender.send(Command::Undo).unwrap();
+    assert_eq!(has(&sender), (both.clone(), both), "Undo of Record");
+    sender
+        .send(Command::Release { target: None, fade })
+        .unwrap();
+    assert_eq!(has(&sender).0, [], "Release");
 }

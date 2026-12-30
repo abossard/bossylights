@@ -6,7 +6,7 @@
 //! list.
 
 use super::levels::{self, Levels};
-use super::values::{self, Values};
+use super::values::{self, Own, Values};
 use super::waiting::{self, Waiting};
 use super::*;
 use ::show::{Act, Did, How, Part as Of};
@@ -35,8 +35,8 @@ pub(super) struct Step {
 
 enum Is {
     Show(Box<Versions>),
-    /// Only values of the Programmer.
-    Values(Values),
+    /// Only values of the Programmer, and its rows and FX when they changed.
+    Values(Values, Option<Box<Own>>),
     /// Only levels.
     Levels(Levels),
     /// The layout as the desk showed it.
@@ -185,21 +185,28 @@ impl Steps {
         &mut self,
         who: Hand,
         gesture: Option<u32>,
-        values: Values,
+        (values, own): (Values, Option<Box<Own>>),
         did: Did,
     ) {
         let open = self.undo.iter().rposition(|step| step.who == who);
         let last = open.and_then(|at| Some((at, self.undo.get(at)?)));
         if let Some((at, last)) = last
             && last.gesture == gesture
-            && let Is::Values(first) = &last.is
+            && let Is::Values(first, first_own) = &last.is
             && (gesture.is_some() || values::same_place(first, &values))
         {
             let whole = values::joined(first, values);
+            let own = match (first_own, own) {
+                (Some(first), Some(own)) => {
+                    let ([before, _], [_, after]) = (*first.clone(), *own);
+                    Some(Box::new([before, after]))
+                }
+                (first, own) => own.or_else(|| first.clone()),
+            };
             let step = Step {
                 did,
                 bytes: size_of::<Step>() + values::bytes(&whole),
-                is: Is::Values(whole),
+                is: Is::Values(whole, own),
                 ..**last
             };
             self.redo.clear();
@@ -232,7 +239,7 @@ impl Steps {
         self.keep(Step {
             did,
             bytes: size_of::<Step>() + values::bytes(&values),
-            is: Is::Values(values),
+            is: Is::Values(values, own),
             protected: false,
             who,
             gesture,
@@ -401,7 +408,7 @@ impl Base {
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
             Is::Show(versions) => (self.project.clone(), self.without(versions)?.into()),
-            Is::Layout(_) | Is::Values(_) | Is::Levels(_) => {
+            Is::Layout(_) | Is::Values(..) | Is::Levels(_) => {
                 (self.project.clone(), Change::Nothing)
             }
         };
@@ -485,7 +492,10 @@ impl Sender {
         }
         match &step.is {
             Is::Layout(_) => false,
-            Is::Values(values) => !self.values_back(values).is_empty(),
+            Is::Values(values, own) => {
+                !self.values_back(values).is_empty()
+                    || own.as_ref().is_some_and(|own| self.own_back(own).is_some())
+            }
             Is::Levels(levels) => self.levels_change_light(levels),
             Is::Show(versions) => self.changes_light(versions),
         }
@@ -705,17 +715,24 @@ impl Sender {
                 self.steps.went(way, &step, Some(back));
                 return Ok(begun);
             }
-            Is::Values(values) => {
+            Is::Values(values, own) => {
                 let back = self.values_back(values);
-                let begun = if back.kept {
+                let show = own.as_ref().and_then(|own| self.own_back(own));
+                let begun = if back.kept || own.is_some() && show.is_none() {
                     Begun::Kept
                 } else {
                     Begun::Queued
                 };
                 self.take_values_back(back)?;
+                if let Some(show) = show {
+                    self.take_own(show)?;
+                }
                 let [before, after] = values.clone();
                 let back = Step {
-                    is: Is::Values([after, before]),
+                    is: Is::Values(
+                        [after, before],
+                        own.clone().map(|own| Box::new(turned(*own))),
+                    ),
                     did: step.did.clone(),
                     gesture: None,
                     ..*step

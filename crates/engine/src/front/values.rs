@@ -8,6 +8,9 @@ use ::show::{Act, Did, How, Part as Of};
 /// The values before a press and after it.
 pub(super) type Values = [Vec<PatchEffect>; 2];
 
+/// The rows and the FX of the Programmer before a press and after it.
+pub(super) type Own = [::show::Values; 2];
+
 /// 1 light with 1 property, a group that has no light for the property, or 1 channel.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum At {
@@ -188,19 +191,43 @@ impl Sender {
         gesture: Option<u32>,
         press: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let (before, steps) = (self.held_values(), self.steps_load().0);
+        let (before, steps, show) = (self.held_values(), self.steps_load().0, self.show());
         let pressed = press(self);
-        if self.steps_load().0 == steps
-            && let Some(values) = changed(&before, &self.held_values())
-        {
-            let did = self.did_with(&values);
-            self.steps.keep_values(who, gesture, values, did);
+        if self.steps_load().0 != steps {
+            return pressed;
+        }
+        let own = [&show, &self.show].map(|show| show.things().hand());
+        let own =
+            (own[0] != own[1]).then(|| Box::new(own.map(|own| own.cloned().unwrap_or_default())));
+        let values = changed(&before, &self.held_values());
+        if values.is_some() || own.is_some() {
+            let values = values.unwrap_or_default();
+            let did = self.did_with(&values, own.as_deref());
+            self.steps.keep_values(who, gesture, (values, own), did);
         }
         pressed
     }
 
-    fn did_with(&self, [before, after]: &Values) -> Did {
-        let act = if after.is_empty() {
+    /// The show with the rows and the FX of before the step `own`. `None` when they are other now than the step left
+    /// them.
+    pub(super) fn own_back(&self, [before, after]: &Own) -> Option<Show> {
+        let now = self.show.things().hand();
+        let same = now.map_or(after.is_empty(), |now| now == after);
+        same.then(|| self.show.with_programmer(before.clone()))
+    }
+
+    /// Takes `show`, whose Programmer has other rows and FX.
+    pub(super) fn take_own(&mut self, show: Show) -> Result<(), Refusal> {
+        if self.show.has_programmer_fx() || show.has_programmer_fx() {
+            self.publish(Vec::new(), Some(&show), None, &[])?;
+        }
+        self.show.set(Arc::new(show));
+        Ok(())
+    }
+
+    fn did_with(&self, [before, after]: &Values, own: Option<&Own>) -> Did {
+        let is_gone = own.is_none_or(|[_, own]| own.is_empty());
+        let act = if after.is_empty() && is_gone {
             Act::Release
         } else {
             Act::Set
@@ -220,6 +247,9 @@ impl Sender {
             })
             .collect();
         names.dedup();
+        if names.is_empty() {
+            names.push("FX".to_owned());
+        }
         let count = names.len();
         Did {
             act,
