@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, Function as Deed, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, ButtonFunction, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -98,7 +98,7 @@ export interface Engine {
   /** The controls of the MIDI controller with this id in the show. */
   profileControls: (input: number) => Promise<Reply | undefined>;
   /** A press on a button with this function, as a control of a MIDI controller does it. */
-  doFunction: (deed: Deed) => Promise<Reply | undefined>;
+  doFunction: (deed: ButtonFunction) => Promise<Reply | undefined>;
   /** Tests the MIDI controller with this id, or ends the tests. */
   testController: (input: number, test: { functions_off: boolean; leds: boolean }) => Promise<Reply | undefined>;
   holdVisualizer: () => Promise<Reply | undefined>;

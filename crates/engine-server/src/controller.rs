@@ -18,13 +18,13 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
-    CellControl, Command, ExecuteControl, Function, GridCell, Level, Mapping, MappingAction,
+    ButtonFunction, CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction,
     PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
-    Control, Event, Function as FirstUse, Input, Kind, LedPicture, Leds, Light, Port, Ports,
-    Profile, Profiles, ShiftUse, Shows, Want, assigned,
+    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Port, Ports, Profile, Profiles,
+    ShiftUse, Shows, Want, assigned,
 };
 use rig::Part;
 use serde::Serialize;
@@ -114,15 +114,18 @@ impl Place {
         self.learn.take().is_some()
     }
 
-    /// Learn waits for nothing when `command` took away what it waits with, and Stop all ends each
-    /// test. Gives whether this is a change.
+    /// Learn waits for nothing when `command` took away what it waits with. Gives whether this is a
+    /// change.
     pub fn forget(&mut self, command: &Command) -> bool {
         let lost = |(_, action): (Hand, MappingAction)| action.is_lost_by(command);
-        let ends = matches!(command, Command::StopAll) && !self.tests.is_empty();
-        if ends {
-            self.tests.clear();
-        }
-        self.learn.is_some_and(lost) && self.end_learn() || ends
+        self.learn.is_some_and(lost) && self.end_learn()
+    }
+
+    /// Ends the test of each controller. Gives whether this is a change.
+    pub fn end_tests(&mut self) -> bool {
+        let ends = !self.tests.is_empty();
+        self.tests.clear();
+        ends
     }
 
     /// The controller `input` has the test `test`.
@@ -1314,7 +1317,7 @@ impl Plugged {
         api: &Arc<Api>,
         trace: &mut Trace,
         at: usize,
-        function: Function,
+        function: ButtonFunction,
         picture: &Picture,
         arrived: Duration,
     ) {
@@ -1393,7 +1396,9 @@ impl Plugged {
         arrived: Duration,
     ) -> Option<u64> {
         let from = by_controller(arrived);
-        let Taken { change, sent } = hold(api, change, (self.hand, None), show_id, from).await?.ok()?;
+        let Taken { change, sent } = hold(api, change, (self.hand, None), show_id, from)
+            .await?
+            .ok()?;
         self.took(api, arrived);
         for command in change.commands() {
             trace.gave(self.id, at, command, sent);
@@ -1425,7 +1430,11 @@ impl Plugged {
             mappings.any(|each| each.input == self.id && each.control.as_str() == control.name)
         };
         // Generic MIDI has thousands of controls, and only a mapping gives one a function
-        let face = |control| (!generic || is_mapped(control)).then(|| face(control)).flatten();
+        let face = |control| {
+            (!generic || is_mapped(control))
+                .then(|| face(control))
+                .flatten()
+        };
         self.profile.controls.iter().map(face).collect()
     }
 
@@ -1458,12 +1467,15 @@ impl Plugged {
         self.guide(picture, place.page_of(picture), &faces, &mut leds);
         if test.leds {
             let colour = TEST[usize::try_from(now.as_secs() % 4).unwrap_or(0)];
-            leds.fill(Some(LedPicture {
+            let led = LedPicture {
                 shows: Shows::Running,
                 colour,
                 ready: None,
                 running: Some(Light::Bright),
-            }));
+            };
+            for (control, shown) in self.profile.controls.iter().zip(&mut leds) {
+                *shown = self.profile.led(control, None, false).map(|_| led);
+            }
         }
         let painted = Some((leds, first_half));
         if self.painted == painted {
@@ -1681,11 +1693,11 @@ fn faces<'a>(
 }
 
 /// The function of a control in its profile, as a mapping has it.
-const fn action_of(function: FirstUse) -> MappingAction {
+const fn action_of(function: Function) -> MappingAction {
     match function {
-        FirstUse::Page(page) => MappingAction::Page { page },
-        FirstUse::Blackout => MappingAction::Blackout,
-        FirstUse::GrandMaster => MappingAction::Level(Level::GrandMaster),
+        Function::Page(page) => MappingAction::Page { page },
+        Function::Blackout => MappingAction::Blackout,
+        Function::GrandMaster => MappingAction::Level(Level::GrandMaster),
     }
 }
 
@@ -1716,10 +1728,10 @@ fn surface(
         .collect();
     move |control| {
         match control.function {
-            Some(FirstUse::GrandMaster) => {
+            Some(Function::GrandMaster) => {
                 return Some(Does::Act(MappingAction::Level(Level::GrandMaster)));
             }
-            Some(FirstUse::Blackout) if keeps_blackout => return Some(blackout),
+            Some(Function::Blackout) if keeps_blackout => return Some(blackout),
             _ => {}
         }
         let [column, row] = control.place?;

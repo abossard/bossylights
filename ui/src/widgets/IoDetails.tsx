@@ -8,7 +8,7 @@ import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
 import { MessageTable } from "./Messages";
 import { ProfileChoice } from "./ProfileChoice";
-import { isLevel } from "../mapping";
+import { FUNCTION_NAMES, isLevel } from "../mapping";
 import { Button, Field, named, Picker } from "../kit/index";
 
 const COLOURS: Record<Color, string> = { Rgbw: "RGBW", Rgb: "RGB" };
@@ -199,16 +199,20 @@ function Audio() {
 
 const NONE = "No mapping";
 /** The functions of a control that need no more choice, and those with one. */
-const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master" } as const;
+const FUNCTIONS = { stack: "Cue stack", page: "Page", cell: "Button of a page", blackout: "Blackout", tap: "Tap", master: "Grand Master", level: "Fader of a cue stack", group: "Group master", select: "Group", ...FUNCTION_NAMES, none: "No function" } as const;
 type Kind = keyof typeof FUNCTIONS;
 /** What a control does with no mapping, when its profile gives it no function. */
 const WITH_NONE = { Pad: "With no mapping, the pad plays the button at its place on the page.", Fader: "With no mapping, the fader sets the first fader of its column on the page.", Key: "", Knob: "", Any: "", Shift: "" } as const;
-const FOR_BUTTON: readonly Kind[] = ["stack", "cell", "page", "blackout", "tap"];
-const FOR_FADER: readonly Kind[] = ["master", "stack", "group"];
+const DEEDS = Object.keys(FUNCTION_NAMES) as (keyof typeof FUNCTION_NAMES)[];
+const isDeed = (kind: string): kind is keyof typeof FUNCTION_NAMES => kind in FUNCTION_NAMES;
+const FOR_BUTTON: readonly Kind[] = ["stack", "select", ...DEEDS, "blackout", "tap", "page", "cell", "none"];
+const FOR_FADER: readonly Kind[] = ["master", "stack", "group", "none"];
 function kindOf(action: MappingAction | undefined): Kind | undefined {
   if (action === undefined) return undefined;
   if (action === "Blackout") return "blackout";
   if (action === "TapTempo") return "tap";
+  if (action === "Nothing") return "none";
+  if ("Do" in action) return typeof action.Do === "string" ? action.Do : "select";
   if ("Stack" in action) return "stack";
   if ("Page" in action) return "page";
   if ("Cell" in action) return "cell";
@@ -228,7 +232,11 @@ function Function(props: { control: Control }) {
   const first = (kind: Kind): MappingAction | undefined => {
     const [stack] = io.stacks();
     const [group] = io.masters();
+    if (isDeed(kind)) return { Do: kind };
+    const [all] = io.groups();
     switch (kind) {
+      case "none": return "Nothing";
+      case "select": return all === undefined ? undefined : { Do: { Group: { group: all } } };
       case "stack": return stack && ofStack(stack.stack);
       case "level": return stack && { Level: { Stack: { stack: stack.stack } } };
       case "page": return { Page: { page: 1 } };
@@ -240,8 +248,8 @@ function Function(props: { control: Control }) {
     }
   };
   const kind = () => { const found = kindOf(now()?.action); return found === "stack" && isAny() && isLevel(now()!.action) ? "level" : found; };
-  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", level: "The show has no cue stack", group: "The show has no group master" };
-  const kinds = () => (isAny() ? [...FOR_BUTTON, "master", "level", "group"] as const : isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
+  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", level: "The show has no cue stack", select: "The show has no group", group: "The show has no group master" };
+  const kinds = () => (isAny() ? [...FOR_BUTTON.slice(0, -1), "master", "level", "group", "none"] as const : isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
   const pick = (name: string) => {
     if (name === (kind() ? FUNCTIONS[kind()!] : NONE)) return;
     const next = kinds().find((each) => each.name === name)?.kind;
@@ -257,6 +265,7 @@ function Function(props: { control: Control }) {
       <h4>{io.shift() ? "Shift and " : ""}{props.control.name}</h4>
       <Picker kind="list" label="Function" options={[{ name: NONE }, ...kinds()]} picked={kind() ? FUNCTIONS[kind()!] : (now()?.does ?? NONE)} onPick={pick} />
       <Show when={kind() === "stack" || kind() === "level"}><Picker kind="list" label="Cue stack" options={named(io.stacks().map(nameOf))} picked={stackNow()} onPick={(name) => { const found = io.stacks().find((each) => nameOf(each) === name); if (found) learn(kind() === "level" ? { Level: { Stack: { stack: found.stack } } } : ofStack(found.stack)); }} /></Show>
+      <Show when={kind() === "select"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does} onPick={(group) => learn({ Do: { Group: { group } } })} /></Show>
       <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.masters())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
@@ -296,6 +305,8 @@ function ControllerDetails() {
       <Button label="Map controls" kind="toggle" state={isOpen("controller") ? "on" : "off"} onPress={() => mapControls(desk)} />
       <Picker kind="list" label="Page" options={named([OPEN_PAGE, ...io.pages().map(always)])} picked={pageNow()} onPick={(name) => io.setController({ page: io.pageIds()[io.pages().findIndex((page) => always(page) === name)] ?? null })} />
       <Show when={io.isPlugged()}>
+        <Picker kind="segments" label="Functions" options={named(["On", "Off"])} picked={io.test().functions_off ? "Off" : "On"} onPick={(name) => io.setTest({ functions_off: name === "Off" })} />
+        <Picker kind="segments" label="Controller LEDs" options={named(["Page", "Test"])} picked={io.test().leds ? "Test" : "Page"} onPick={(name) => io.setTest({ leds: name === "Test" })} />
         <Facts rows={[["Received from", io.controller()?.profile === "Generic MIDI" ? `${io.heard.arrived().size} controls` : `${io.heard.arrived().size} of ${io.controls().length} controls`]]} />
         <Button label="Start again" off={io.heard.arrived().size === 0 ? { by: "" } : undefined} onPress={io.heard.clear} />
       </Show>

@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, de::Error};
 const NOTE_OFF: u8 = 0x80;
 const NOTE_ON: u8 = 0x90;
 const CONTROLLER: u8 = 0xB0;
+const PROGRAM: u8 = 0xC0;
+const PITCH: u8 = 0xE0;
 /// A data byte of a message, and a number of a colour, is less than this.
 const DATA: u8 = 0x80;
 const CHANNELS: u8 = 16;
@@ -101,7 +103,7 @@ struct States {
     running: Light,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Light {
     Off,
     /// As `Bright` on an LED with one colour.
@@ -130,6 +132,8 @@ pub struct Control {
     /// What it does while the operator gives it no other function.
     pub function: Option<Function>,
     pub shift: Option<ShiftUse>,
+    /// The colour of its LED, when the LED has only one.
+    colour: Option<Colour>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -162,12 +166,14 @@ impl Control {
     /// The message that it sends, for example "CC 7, channel 2".
     pub fn sends(&self) -> String {
         let (what, number) = match self.address {
-            Address::Note(number) => ("Note", number),
-            Address::Controller(number) => ("CC", number),
+            Address::Note(number) => ("Note", format!(" {number}")),
+            Address::Controller(number) => ("CC", format!(" {number}")),
+            Address::Program(number) => ("Program", format!(" {number}")),
+            Address::Pitch => ("Pitch bend", String::new()),
         };
         match self.channel {
-            1 => format!("{what} {number}"),
-            channel => format!("{what} {number}, channel {channel}"),
+            1 => format!("{what}{number}"),
+            channel => format!("{what}{number}, channel {channel}"),
         }
     }
 }
@@ -177,6 +183,10 @@ impl Control {
 enum Address {
     Note(u8),
     Controller(u8),
+    /// A program change. It has no message for its end.
+    Program(u8),
+    /// The pitch bend of the channel: a fader.
+    Pitch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -192,6 +202,8 @@ pub enum Function {
 pub enum Input {
     Down,
     Up,
+    /// Pressed it, and the controller does not say when the press ends.
+    Tap,
     /// Moved it to this position, from 0 to [`Input::MOST`].
     Position(u8),
 }
@@ -217,7 +229,7 @@ pub enum Shows {
 }
 
 /// What an LED shows.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LedPicture {
     pub shows: Shows,
     /// Red, green and blue. An LED shows the nearest colour that it has.
@@ -266,6 +278,23 @@ fn starts_exclusive(bytes: &[u8]) -> bool {
     matches!(bytes, [EXCLUSIVE, data @ ..] if data.iter().all(|byte| *byte < DATA))
 }
 
+impl States {
+    /// The states of a control with no LED: the drawing shows them.
+    const DRAWN: Self = Self {
+        ready: Light::Dim,
+        waiting: Light::Beat,
+        running: Light::Bright,
+    };
+
+    fn light(self, picture: LedPicture) -> Light {
+        match picture.shows {
+            Shows::Ready => picture.ready.unwrap_or(self.ready),
+            Shows::Waiting => self.waiting,
+            Shows::Running => picture.running.unwrap_or(self.running),
+        }
+    }
+}
+
 impl Led {
     /// Whether each number has room at its place in a message.
     fn fits(&self) -> bool {
@@ -311,6 +340,7 @@ impl Profile {
                     channel,
                     function: None,
                     shift: None,
+                    colour: None,
                 };
                 Control {
                     name: control.sends(),
@@ -320,7 +350,10 @@ impl Profile {
             let notes = (0..DATA).map(move |number| control(Kind::Key, Address::Note(number)));
             let others =
                 (0..DATA).map(move |number| control(Kind::Any, Address::Controller(number)));
-            notes.chain(others)
+            let programs =
+                (0..DATA).map(move |number| control(Kind::Key, Address::Program(number)));
+            let pitch = control(Kind::Fader, Address::Pitch);
+            notes.chain(others).chain(programs).chain([pitch])
         });
         Self {
             name: Self::GENERIC.into(),
@@ -373,7 +406,10 @@ impl Profile {
     /// Whether each number has room at its place in a message.
     fn fits(&self) -> bool {
         let mut addresses = self.controls.iter().map(|each| match each.address {
-            Address::Note(number) | Address::Controller(number) => number,
+            Address::Note(number) | Address::Controller(number) | Address::Program(number) => {
+                number
+            }
+            Address::Pitch => 0,
         });
         let whole = |message: &Message| {
             message.0.is_empty() || message.0.strip_suffix(&[END]).is_some_and(starts_exclusive)
@@ -394,11 +430,15 @@ impl Profile {
         let address = match status {
             NOTE_ON | NOTE_OFF => Address::Note(number),
             CONTROLLER => Address::Controller(number),
+            PROGRAM => Address::Program(number),
+            PITCH => Address::Pitch,
             _ => return None,
         };
         let is_it = |control: &Control| control.address == address && control.channel == channel;
         let at = self.controls.iter().position(is_it)?;
         let input = match status {
+            PROGRAM => Input::Tap,
+            PITCH => Input::Position(value),
             CONTROLLER if self.controls[at].kind.takes(true) => Input::Position(value),
             NOTE_OFF => Input::Up,
             _ if value > 0 => Input::Down,
@@ -438,6 +478,39 @@ impl Profile {
             .unwrap_or(0)
     }
 
+    /// The colour that the LED of `control` gives for `picture`, as [`Self::led`] sets it, and whether
+    /// the controller blinks it. A control with no LED has the colour for the drawing.
+    pub fn shown(
+        &self,
+        control: &Control,
+        picture: LedPicture,
+        first_half: bool,
+    ) -> ([u8; 3], bool) {
+        let led = match control.kind {
+            Kind::Pad => self.pad_led.as_ref(),
+            Kind::Key => self.key_led.as_ref(),
+            Kind::Shift | Kind::Fader | Kind::Knob | Kind::Any => None,
+        };
+        let light = led.map_or(States::DRAWN, Led::states).light(picture);
+        let one = matches!(led, Some(Led::OneColour(_)));
+        let full = match led {
+            Some(Led::Palette(_)) => {
+                let nearest = self.palette.get(usize::from(self.nearest(picture.colour)));
+                nearest.map_or(picture.colour, |Colour(colour)| *colour)
+            }
+            Some(Led::OneColour(_)) => control.colour.map_or([u8::MAX; 3], |Colour(own)| own),
+            Some(Led::Rgb(_)) | None => picture.colour,
+        };
+        let colour = match light {
+            Light::Dim if !one => full.map(|part| part / 2),
+            Light::Dim | Light::Bright => full,
+            Light::Blink if one => full,
+            Light::Blink | Light::Beat if first_half => full,
+            Light::Off | Light::Blink | Light::Beat => [0; 3],
+        };
+        (colour, one && matches!(light, Light::Blink))
+    }
+
     /// The message that sets the LED of `control` to `picture`, off with none. `first_half` says
     /// whether a beat is in its first half. `None` for a control with no LED.
     pub fn led(
@@ -454,13 +527,9 @@ impl Profile {
         let (status, number) = match control.address {
             Address::Note(number) => (NOTE_ON, number),
             Address::Controller(number) => (CONTROLLER, number),
+            Address::Program(_) | Address::Pitch => return None,
         };
-        let states = led.states();
-        let light = picture.map_or(Light::Off, |picture| match picture.shows {
-            Shows::Ready => picture.ready.unwrap_or(states.ready),
-            Shows::Waiting => states.waiting,
-            Shows::Running => picture.running.unwrap_or(states.running),
-        });
+        let light = picture.map_or(Light::Off, |picture| led.states().light(picture));
         Some(match led {
             Led::Palette(led) => {
                 let colour = picture.map_or(0, |picture| self.nearest(picture.colour));

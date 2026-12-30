@@ -788,7 +788,15 @@
     {"name": "Top 10", "kind": "Key", "address": {"Note": 92}},
     {"name": "Bottom 9", "kind": "Key", "address": {"Note": 93}},
     {"name": "Bottom 10", "kind": "Key", "address": {"Note": 94}},
-    {"name": "Bottom 10 Upper Shift", "kind": "Key", "address": {"Note": 95}}
+    {"name": "Bottom 10 Upper Shift", "kind": "Key", "address": {"Note": 95}},
+    {"name": "Slider 1", "kind": "Fader", "address": "Pitch"},
+    {"name": "Slider 2", "kind": "Fader", "address": "Pitch", "channel": 2},
+    {"name": "Slider 3", "kind": "Fader", "address": "Pitch", "channel": 3},
+    {"name": "Slider 4", "kind": "Fader", "address": "Pitch", "channel": 4},
+    {"name": "Slider 5", "kind": "Fader", "address": "Pitch", "channel": 5},
+    {"name": "Slider 6", "kind": "Fader", "address": "Pitch", "channel": 6},
+    {"name": "Slider 7", "kind": "Fader", "address": "Pitch", "channel": 7},
+    {"name": "Slider 8", "kind": "Fader", "address": "Pitch", "channel": 8}
   ] },
   { "name": "BCR2000", "maker": "Behringer", "source": "QLC+", "port": "BCR2000", "controls": [
     {"name": "Top Group 1 - Knob 1", "kind": "Knob", "address": {"Controller": 1}},
@@ -1134,7 +1142,9 @@
     {"name": "Button Loop B", "kind": "Key", "address": {"Note": 106}},
     {"name": "Button Rec B", "kind": "Key", "address": {"Note": 107}},
     {"name": "Button Stop B", "kind": "Key", "address": {"Note": 108}},
-    {"name": "Button Play B", "kind": "Key", "address": {"Note": 109}}
+    {"name": "Button Play B", "kind": "Key", "address": {"Note": 109}},
+    {"name": "Layer A", "kind": "Key", "address": {"Program": 0}},
+    {"name": "Layer B", "kind": "Key", "address": {"Program": 1}}
   ] },
   { "name": "X-Touch Extender", "maker": "Behringer", "source": "QLC+", "port": "X-Touch Extender", "controls": [
     {"name": "Channel 1 slider", "kind": "Fader", "address": {"Controller": 70}},
@@ -1936,7 +1946,15 @@
     {"name": "Up", "kind": "Key", "address": {"Note": 96}},
     {"name": "Down", "kind": "Key", "address": {"Note": 97}},
     {"name": "Left", "kind": "Key", "address": {"Note": 98}},
-    {"name": "Right", "kind": "Key", "address": {"Note": 99}}
+    {"name": "Right", "kind": "Key", "address": {"Note": 99}},
+    {"name": "Fader 1", "kind": "Fader", "address": "Pitch"},
+    {"name": "Fader 2", "kind": "Fader", "address": "Pitch", "channel": 2},
+    {"name": "Fader 3", "kind": "Fader", "address": "Pitch", "channel": 3},
+    {"name": "Fader 4", "kind": "Fader", "address": "Pitch", "channel": 4},
+    {"name": "Fader 5", "kind": "Fader", "address": "Pitch", "channel": 5},
+    {"name": "Fader 6", "kind": "Fader", "address": "Pitch", "channel": 6},
+    {"name": "Fader 7", "kind": "Fader", "address": "Pitch", "channel": 7},
+    {"name": "Fader 8", "kind": "Fader", "address": "Pitch", "channel": 8}
   ] },
   { "name": "SMC-PAD", "maker": "M-VAVE", "source": "QLC+", "port": "SMC-PAD", "controls": [
     {"name": "Left (<)", "kind": "Key", "address": {"Controller": 25}},
@@ -3513,6 +3531,15 @@
     {"name": "Arrow-Up", "kind": "Key", "address": {"Note": 96}},
     {"name": "Arrow-Down", "kind": "Key", "address": {"Note": 97}},
     {"name": "Arrow-Left", "kind": "Key", "address": {"Note": 98}},
-    {"name": "Arrow-Right", "kind": "Key", "address": {"Note": 99}}
+    {"name": "Arrow-Right", "kind": "Key", "address": {"Note": 99}},
+    {"name": "Fader 1", "kind": "Fader", "address": "Pitch"},
+    {"name": "Fader 2", "kind": "Fader", "address": "Pitch", "channel": 2},
+    {"name": "Fader 3", "kind": "Fader", "address": "Pitch", "channel": 3},
+    {"name": "Fader 4", "kind": "Fader", "address": "Pitch", "channel": 4},
+    {"name": "Fader 5", "kind": "Fader", "address": "Pitch", "channel": 5},
+    {"name": "Fader 6", "kind": "Fader", "address": "Pitch", "channel": 6},
+    {"name": "Fader 7", "kind": "Fader", "address": "Pitch", "channel": 7},
+    {"name": "Fader 8", "kind": "Fader", "address": "Pitch", "channel": 8},
+    {"name": "Fader - Master", "kind": "Fader", "address": "Pitch", "channel": 9}
   ] }
 ]

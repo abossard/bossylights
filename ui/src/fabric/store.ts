@@ -459,7 +459,10 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   };
   const keys = createKeys({ files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
-  const io = createIo(engine, { say: (text) => say(() => text), failed });
+  const io = createIo(engine, {
+    say: (text) => say(() => text), failed,
+    selectGroup: (name) => { const group = all("Group").find((each) => each.name === name); if (group) select("Group", { ids: [group.id], from: group.id }); },
+  });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);
   const isOpen: Fabric["isOpen"] = (widget) => { const found = placed(widget); return found !== undefined && !found.closed; };
   const setOpen: Fabric["setOpen"] = (widget, open) => {

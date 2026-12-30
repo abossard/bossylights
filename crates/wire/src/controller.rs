@@ -24,6 +24,9 @@ pub struct Controller<'a> {
     pub page: u32,
     /// What the next control that fits gets with Learn. `None` while Learn waits for none.
     pub learn: Option<MappingAction>,
+    /// The group that a control or a button selected last.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub picked: Option<Picked>,
 }
 
 /// A MIDI controller that is plugged in, or that the show has.
@@ -43,6 +46,45 @@ pub struct Device {
     pub profile: String,
     /// The id of the page of Execute that it shows. `None` for the page that the desk shows.
     pub page: Option<u32>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub test: ControllerTest,
+}
+
+/// A test of a controller. It is not in the show, and Stop all ends it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ControllerTest {
+    /// Its controls have no function: they only show their messages.
+    pub functions_off: bool,
+    /// All its LEDs show red, green, blue and white, 1 second each.
+    pub leds: bool,
+}
+
+impl ControllerTest {
+    pub const fn runs(self) -> bool {
+        self.functions_off || self.leds
+    }
+}
+
+/// A press that selected a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Picked {
+    /// Goes up at each such press.
+    pub count: u32,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub group: Text,
+}
+
+/// What a control of a controller shows now, as its LED gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LedShown {
+    pub control: String,
+    /// Red, green and blue, from 0 to 255.
+    pub colour: [u8; 3],
+    /// The controller blinks it.
+    pub blinks: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

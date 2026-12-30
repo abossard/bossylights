@@ -1,9 +1,9 @@
-//! What each [`Function`] does, for a button of a page, a control of a MIDI controller and a window:
+//! What each [`ButtonFunction`] does, for a button of a page, a control of a MIDI controller and a window:
 //! 1 list for all of them.
 
 use crate::{Api, Picture, press, transport};
 use engine::{Arrived, Hand, Sender};
-use engine_core::{Command, Function, Real, Refusal, Text};
+use engine_core::{ButtonFunction, Command, Real, Refusal, Text};
 use midi::Shows;
 use std::sync::Arc;
 use wire::Reply;
@@ -21,7 +21,11 @@ pub(crate) enum Act {
 
 /// What `function` does in `picture` for a hand that sees the page `page`, counted from 1. It is a
 /// calculation.
-pub(crate) fn act_of(function: Function, picture: &Picture, page: u16) -> Result<Act, Refusal> {
+pub(crate) fn act_of(
+    function: ButtonFunction,
+    picture: &Picture,
+    page: u16,
+) -> Result<Act, Refusal> {
     let state = picture.snapshot.performance();
     let latest = || state.latest().ok_or(Refusal::NothingToGo);
     let page_at = |at: Option<usize>| {
@@ -32,39 +36,39 @@ pub(crate) fn act_of(function: Function, picture: &Picture, page: u16) -> Result
     };
     let here = usize::from(page).checked_sub(1);
     let command = match function {
-        Function::Go => Command::GoLatest,
-        Function::Back => Command::BackStack { stack: latest()? },
-        Function::Stop => Command::StopStack { stack: latest()? },
-        Function::StopAll => Command::StopAll,
-        Function::Release => Command::Release {
+        ButtonFunction::Go => Command::GoLatest,
+        ButtonFunction::Back => Command::BackStack { stack: latest()? },
+        ButtonFunction::Stop => Command::StopStack { stack: latest()? },
+        ButtonFunction::StopAll => Command::StopAll,
+        ButtonFunction::Release => Command::Release {
             target: None,
             fade: Real::default(),
         },
-        Function::NextPage => return page_at(here.map(|at| at + 1)),
-        Function::PreviousPage => return page_at(here.and_then(|at| at.checked_sub(1))),
-        Function::Play => return Ok(Act::Play(!state.playhead().runs())),
-        Function::Perform => return Ok(Act::Perform(!state.playhead().perform())),
-        Function::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
-        Function::Group { group } => return Ok(Act::Select(group)),
+        ButtonFunction::NextPage => return page_at(here.map(|at| at + 1)),
+        ButtonFunction::PreviousPage => return page_at(here.and_then(|at| at.checked_sub(1))),
+        ButtonFunction::Play => return Ok(Act::Play(!state.playhead().runs())),
+        ButtonFunction::Perform => return Ok(Act::Perform(!state.playhead().perform())),
+        ButtonFunction::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
+        ButtonFunction::Group { group } => return Ok(Act::Select(group)),
     };
     Ok(Act::Command(command))
 }
 
 /// Whether a control shows that `function` is on.
-pub(crate) fn shows(function: Function, picture: &Picture) -> Shows {
+pub(crate) fn shows(function: ButtonFunction, picture: &Picture) -> Shows {
     let playhead = picture.snapshot.performance().playhead();
     let is_on = match function {
-        Function::Play => playhead.runs(),
-        Function::Perform => playhead.perform(),
-        Function::RecordLive => picture.finds.record_live.on,
-        Function::Release => picture.holds_value(),
-        Function::Go
-        | Function::Back
-        | Function::Stop
-        | Function::StopAll
-        | Function::NextPage
-        | Function::PreviousPage
-        | Function::Group { .. } => false,
+        ButtonFunction::Play => playhead.runs(),
+        ButtonFunction::Perform => playhead.perform(),
+        ButtonFunction::RecordLive => picture.finds.record_live.on,
+        ButtonFunction::Release => picture.holds_value(),
+        ButtonFunction::Go
+        | ButtonFunction::Back
+        | ButtonFunction::Stop
+        | ButtonFunction::StopAll
+        | ButtonFunction::NextPage
+        | ButtonFunction::PreviousPage
+        | ButtonFunction::Group { .. } => false,
     };
     if is_on { Shows::Running } else { Shows::Ready }
 }
@@ -110,7 +114,7 @@ pub(crate) async fn run(
 /// The press of a window on a button with `function`.
 pub(crate) async fn pressed(
     api: &Arc<Api>,
-    function: Function,
+    function: ButtonFunction,
     hand: Hand,
     show_id: u32,
     arrived: Arrived,

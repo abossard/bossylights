@@ -77,6 +77,11 @@
 .w-controller [data-kind] { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--well-line); border-radius: 0.1875rem; cursor: pointer; }
 .w-controller [data-kind] > b { position: absolute; z-index: 1; inset: auto 0 0; max-height: 100%; padding: 1px 2px 3px; overflow: hidden; font: 700 clamp(0.625rem, 2.7cqw, 0.9375rem) / 1.02 var(--font-display); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .w-controller [data-mapped] { background: color-mix(in srgb, var(--own, var(--paper)) 36%, var(--well-line)); }
+/* the light of the LED, as the controller shows it: its middle is bright, so that its name stays readable */
+.w-controller [data-lit]:not([data-kind="Key"]) { background: linear-gradient(color-mix(in srgb, var(--led) 82%, var(--well-line)), color-mix(in srgb, var(--led) 40%, var(--well-line))); }
+.w-controller [data-kind="Key"][data-lit]::after { background: var(--led); box-shadow: 0 0 0.5rem var(--led); }
+.w-controller [data-blinks]::after { animation: w-led 0.5s steps(2, jump-none) infinite alternate; }
+@keyframes w-led { to { opacity: 0.15; } }
 .w-controller [data-mapped] > b { border-bottom: 3px solid var(--paper); }
 /* a round button has its lamp in the middle and its name under it */
 .w-controller [data-kind="Key"] { background: none; }

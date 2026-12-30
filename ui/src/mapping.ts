@@ -1,5 +1,5 @@
 // The mappings of the MIDI controller, as the desk names them (Learn, Q37). Calculations.
-import type { Mapping, MappingAction, Reply } from "./engine-api";
+import type { ButtonFunction, Mapping, MappingAction, Reply } from "./engine-api";
 
 /** What the desk reads to name a function: the name of each cue stack and of each page. */
 type Names = Pick<Extract<Reply, { Picture: unknown }>["Picture"], "cues" | "pages">;
@@ -28,10 +28,16 @@ export const pageNumber = (page: number): string => `Page ${page}`;
 /** The text on the tab of each page of Execute: its name or its number (PAGE-NAMES). */
 export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , name], at) => name ?? pageNumber(at + 1));
 
+/** The functions that a button of a page and a control of a MIDI controller can have, with their names. */
+export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Release: "Release", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
+export const functionName = (deed: ButtonFunction): string => (typeof deed === "string" ? FUNCTION_NAMES[deed] : deed.Group.group);
+
 /** The name of the function, as its control on the screen has it. */
 export function actionName(action: MappingAction, { cues, pages }: Names): string {
   if (action === "Blackout") return "Blackout";
   if (action === "TapTempo") return "Tap";
+  if (action === "Nothing") return "No function";
+  if ("Do" in action) return functionName(action.Do);
   if ("Layout" in action) return action.Layout.name;
   if ("Page" in action) return pageNames(pages)[action.Page.page - 1] ?? "";
   if ("Cell" in action) return `${pageNames(pages)[action.Cell.page - 1] ?? ""}, column ${action.Cell.cell[0]}, row ${action.Cell.cell[1]}`;

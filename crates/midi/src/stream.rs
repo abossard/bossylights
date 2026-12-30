@@ -6,7 +6,7 @@ const REAL_TIME: u8 = 0xF8;
 const SYSTEM: u8 = 0xF0;
 const STATUS: u8 = 0x80;
 
-/// Finds the channel messages with 2 data bytes. One read can hold a part of a message, or more
+/// Finds the notes, the controller changes, the program changes and the pitch bends. One read can hold a part of a message, or more
 /// than one. It drops each other message.
 #[derive(Default)]
 pub(crate) struct Stream {
@@ -27,9 +27,11 @@ impl Stream {
             }
             _ => {
                 let status = self.status?;
-                // Program change and channel pressure have 1 data byte.
-                if matches!(status, 0xC0..=0xDF) {
-                    return None;
+                // Channel pressure and program change have 1 data byte. A pressure is no control.
+                match status {
+                    0xC0..=0xCF => return Some([status, byte, 0]),
+                    0xD0..=0xDF => return None,
+                    _ => {}
                 }
                 let Some(first) = self.first.take() else {
                     self.first = Some(byte);

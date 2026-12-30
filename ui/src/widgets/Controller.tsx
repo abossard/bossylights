@@ -38,9 +38,10 @@ export function Controller() {
   const isFader = (control: Control) => slides(control) || (control.kind === "Any" && does(control) !== undefined && level(control) > 0);
   const Cell = (props: { of: Control; area?: string }) => {
     const control = props.of;
+    const led = () => io.led(control.name);
     return (
-      <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined}
-        style={{ "grid-area": props.area, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
+      <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={slides(control) ? "Fader" : control.kind === "Any" ? "Pad" : control.kind} data-over={over()?.name === control.name ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined} data-lit={led() ? "" : undefined} data-blinks={led()?.blinks ? "" : undefined}
+        style={{ "grid-area": props.area, "--led": led() && `rgb(${led()!.colour.join(" ")})`, "--own": mapping(control)?.colour, "--at": isFader(control) ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
         <b>{control.kind === "Shift" ? "Shift" : drawn() ? does(control) : `${control.name}${does(control) ? `: ${does(control)}` : ""}`}</b>
       </div>
     );

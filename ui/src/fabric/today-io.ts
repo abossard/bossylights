@@ -24,6 +24,8 @@ export interface OutputNow {
   /** The adapter is plugged in, so it stays in the list. */
   plugged: boolean;
 }
+/** What the LED of a control shows. */
+export interface LedNow { control: string; colour: [number, number, number]; blinks: boolean }
 export type InputId = "controller" | "virtualdj" | "audio";
 export interface InputNow {
   id: InputId;
@@ -111,6 +113,7 @@ function outputsOf(picture: Picture, ready: boolean): OutputNow[] {
   return [...outputs, ...free.map((adapter): OutputNow => ({ key: adapterKey(adapter), name: adapterName(adapter), universes: [], lamp: "ok", state: "Connected", failed: 0, plugged: true }))];
 }
 
+const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
 const SOUND = { Off: ["off", "No input selected"], Lost: ["danger", "The device is not there"], Silent: ["warn", "No sound"], Sound: ["ok", "Receives sound"] } as const;
 
 /** What the commands of 1 message did, in words. A page that the controller turned is no command. */
@@ -126,7 +129,7 @@ function didOf(commands: readonly Command[], picture: Picture | undefined): stri
   return picture.cues.find(({ stack }) => stack === of.stack)?.name ?? "";
 }
 
-type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number };
+type Line = { MidiIn: { input: number; message: [number, number, number]; control: string | null; commands: Command[] } } | { MidiOut: unknown } | { MidiMissed: number } | { Leds: { input: number; lit: LedNow[]; dark: string[] } };
 const MOST_ROWS = 40;
 const NOTE_OFF = 0x80;
 const CONTROLLER = 0xb0;
@@ -136,6 +139,14 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   /** The controls that sent something, by the id of their controller. */
   const [arrived, setArrived] = createSignal<ReadonlyMap<number, ReadonlySet<string>>>(new Map());
   const [last, setLast] = createSignal<Heard>();
+  /** What the LEDs show, by the id of the controller and the name of the control. */
+  const [leds, setLeds] = createSignal<ReadonlyMap<number, ReadonlyMap<string, LedNow>>>(new Map());
+  const paint = ({ input, lit, dark }: Extract<Line, { Leds: unknown }>["Leds"]) => setLeds((was) => {
+    const next = new Map(was.get(input));
+    for (const control of dark) next.delete(control);
+    for (const led of lit) next.set(led.control, led);
+    return new Map(was).set(input, next);
+  });
   const add = ({ input: controller, message: [status, number, value], control, commands }: Extract<Line, { MidiIn: unknown }>["MidiIn"]) => {
     const kind = status & 0xf0;
     const isCc = kind === CONTROLLER;
@@ -154,8 +165,9 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   createEffect(() => {
     const address = engineAddress();
     if (!isUsed() || !engine.ready() || !("url" in address)) return;
-    const socket = new WebSocket(new URL("/controller", address.url));
-    socket.onmessage = ({ data }) => { const line = JSON.parse(String(data)) as Line; if ("MidiIn" in line) add(line.MidiIn); };
+    const socket = new WebSocket(new URL("/controller?leds", address.url));
+    setLeds(new Map());
+    socket.onmessage = ({ data }) => { const line = JSON.parse(String(data)) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); };
     onCleanup(() => socket.close());
   });
   /** What the controller `of` sent. */
@@ -164,7 +176,7 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
     arrived: createMemo((): ReadonlySet<string> => arrived().get(of() ?? 0) ?? new Set()),
     clear: () => { const gone = untrack(of); setRows((was) => was.filter(({ controller }) => controller !== gone)); setArrived((was) => new Map([...was].filter(([id]) => id !== gone))); },
   });
-  return { rows, last, from };
+  return { rows, last, leds, from };
 }
 
 /** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. `isHeard`: a widget shows the messages of the controller. */
@@ -328,7 +340,12 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
     inputs, controls, mappings, heard, map, stacks, pages, masters,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    devices, controller, foundControllers, addControllers, setController, setProfile, profiles, showController: setShown,
+    /** What the LED of this control shows now, as on the controller. */
+    led: (control: string) => messages.leds().get(idNow() ?? 0)?.get(control),
+    test: createMemo(() => controller()?.test ?? NO_TEST),
+    setTest: async (to: Partial<ControllerNow["test"]>) => { const now = untrack(controller); return now ? commandError(await engine.testController(now.input, { ...now.test, ...to })) : undefined; },
+    groups: createMemo(() => (picture()?.groups ?? []).map(({ name }) => name)),
+    devices, controllers, controller, foundControllers, addControllers, setController, setProfile, profiles, showController: setShown,
     removeController: async () => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Remove: { kind: "Input", id } }])).why; },
     isPlugged: () => controller()?.state === "Answers",
     /** The page that the controller shows. */

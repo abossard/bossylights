@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { query, send } from "../api";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { lowerKey, padAt, rightKey } from "../controller";
 import type { Network } from "../ddp";
 import { litOf } from "../delta";
@@ -102,7 +103,7 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] } })).toBe("Accepted");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
   const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
-  const heard = page.waitForEvent("websocket", (socket) => socket.url().endsWith("/controller"));
+  const heard = page.waitForEvent("websocket", (socket) => new URL(socket.url()).pathname === "/controller");
   await openDesk(page, ENGINE, "I/O");
   await heard;
   const controller = await midi.connect();
@@ -282,4 +283,164 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
   await opened;
   box.send(0x91, 36, 127, 0x81, 36, 0);
   await blackout(true);
+});
+
+/** Gives the control that the operator used last this function, in I/O details. */
+async function giveFunction(page: Page, name: string, group?: string) {
+  const details = widgetOf(page, "I/O details");
+  await details.getByRole("combobox", { name: /^Function / }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+  if (group === undefined) return;
+  await details.getByRole("combobox", { name: /^Group / }).click();
+  await page.getByRole("option", { name: group, exact: true }).click();
+}
+
+test("I/O: controls of the controller do Go, Back, Stop, Stop all, Release, the next page and a group, down to the DMX values", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await stripWith(network, ENGINE);
+  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
+  const accepted = async (command: Command) => expect(await send(ENGINE, command)).toBe("Accepted");
+  // Cue stack 1 has 2 cues: full, then half. By hand: the dimmers of the Mover have 1 channel, and 50% is 128.
+  const HALF = { "1/6": 128, "1/14": 128, "1/21": 5 };
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 32768 } })).toHaveProperty("Grabbed");
+  await accepted({ RecordCue: { stack: 1 } });
+  await accepted({ SetTiming: { stack: 1, timing: "Cue" } });
+  await accepted({ SetGroup: { name: "Movers", members: [{ Fixture: { fixture: MOVER } }] } });
+  await accepted({ Release: { target: null, fade: 0 } });
+  await accepted({ StopStack: { stack: 1 } });
+  await openDesk(page, ENGINE, "I/O");
+  const controller = await midi.plug();
+  await widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true }).click();
+  const jobs = ["Go", "Back", "Stop", "Stop all", "Release", "Next page", "Previous page"];
+  for (const [at, name] of jobs.entries()) {
+    controller.tap(lowerKey(at + 1));
+    await expect(widgetOf(page, "I/O details").getByRole("heading", { name: `Below ${at + 1}`, exact: true })).toBeVisible();
+    await giveFunction(page, name);
+  }
+  await afterEngine(async () => (await query(ENGINE)).mappings.length).toBe(jobs.length);
+  const [go, back, stop, stopAll, release, next, previous] = jobs.map((_, at) => lowerKey(at + 1)) as [number, number, number, number, number, number, number];
+  /** The message shows when the engine did its command. */
+  const tap = async (key: number) => { controller.tap(key); await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText(`Below ${key - lowerKey(0)}, value 127, 0`); };
+  await expectStrip(DARK, "before the first press");
+
+  expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
+  await expectStrip(FULL, "Cue 1");
+  await tap(go);
+  await expectStrip(HALF, "Go to Cue 2");
+  await tap(back);
+  await expectStrip(FULL, "Back to Cue 1");
+  await tap(stop);
+  await expectStrip(DARK, "Stop");
+  expect(await send(ENGINE, { StartStack: { stack: 1, when: "Now", at_once: true, level: 255 } })).toHaveProperty("Started");
+  await expectStrip(FULL, "the cue stack plays again");
+  await tap(stopAll);
+  await expectStrip(DARK, "Stop all");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  await expectStrip(FULL, "a value in the programmer");
+  await tap(release);
+  await expectStrip(DARK, "Release");
+
+  await accepted("AddPage");
+  const pageNow = ({ controller: now }: { controller: { page: number } | null }) => now?.page;
+  const [first, second] = (await query(ENGINE)).pages.map(([, , id]) => id);
+  controller.tap(next);
+  await afterPicture(ENGINE, pageNow, "Next page").toBe(second);
+  controller.tap(previous);
+  await afterPicture(ENGINE, pageNow, "Previous page").toBe(first);
+
+  // A group: the window selects it, and a value then goes to its fixture.
+  controller.tap(lowerKey(8));
+  await expect(widgetOf(page, "I/O details").getByRole("heading", { name: "Below 8", exact: true })).toBeVisible();
+  await afterPicture(ENGINE, ({ state }) => state.blackout, "Blackout is the function of the profile").toBe(true);
+  controller.tap(lowerKey(8));
+  await giveFunction(page, "Group", "Movers");
+  await afterEngine(async () => (await query(ENGINE)).mappings.at(-1)?.action).toEqual({ Do: { Group: { group: "Movers" } } });
+  controller.tap(lowerKey(8));
+  await afterPicture(ENGINE, ({ controller: now }) => now?.picked?.group).toBe("Movers");
+  await page.keyboard.press("Meta+2");
+  await expect(widgetOf(page, "Selection").getByRole("option", { name: /^Movers/ })).toHaveAttribute("aria-selected", "true");
+});
+
+test("I/O: the drawing shows the lights of the controller, a control can have no function, and the tests of the functions and of the LEDs end with Stop all", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await stripWith(network, ENGINE);
+  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
+  await openDesk(page, ENGINE, "I/O");
+  const controller = await midi.plug();
+  await widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true }).click();
+  await actionOf(page, "Map controls").click();
+  const drawn = (name: string) => widgetOf(page, "Controller").getByRole("option", { name, exact: true });
+  const colourOf = (name: string) => drawn(name).evaluate((element) => element.style.getPropertyValue("--led"));
+  // By hand from the profile: the buttons at the right are green, and the ones below are red.
+  await expect.poll(() => colourOf("Right 1"), "the page that shows").toBe("rgb(24 216 56)");
+  await expect(drawn("Below 8")).not.toHaveAttribute("data-lit");
+  controller.tap(lowerKey(8));
+  await expect(drawn("Below 8"), "Blackout is on").toHaveAttribute("data-lit");
+  await afterEmitted(controller.leds, "led", () => controller.lit()[lowerKey(8)]).toBeDefined();
+  await expectStrip(DARK, "Blackout");
+  controller.tap(lowerKey(8));
+  await expect(drawn("Below 8")).not.toHaveAttribute("data-lit");
+
+  // Functions Off: the message shows, and the light stays.
+  const details = widgetOf(page, "I/O details");
+  const choose = (group: string, name: string) => details.getByRole("radiogroup", { name: group, exact: true }).getByRole("radio", { name, exact: true }).click();
+  await choose("Functions", "Off");
+  await afterPicture(ENGINE, ({ controller: now }) => now?.devices[0]?.test.functions_off).toBe(true);
+  controller.tap(lowerKey(7));
+  controller.tap(lowerKey(8));
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText("Below 8, value 127, 0");
+  await expectStrip(FULL, "Blackout with the functions off");
+  // The LED test: the pads are red, green, blue and white, 1 second each.
+  await choose("Controller LEDs", "Test");
+  const colours = new Set<string>();
+  for (let second = 0; second < 4; second += 1) {
+    await clock.advance(1000);
+    await expect.poll(async () => { const now = await colourOf("Pad 1, 1"); return now !== "" && !colours.has(now); }).toBe(true);
+    colours.add(await colourOf("Pad 1, 1"));
+    expect(new Set(Array.from({ length: 64 }, (_, note) => controller.lit()[note])).size, "all pads show 1 colour").toBe(1);
+  }
+  await page.keyboard.press("Meta+.");
+  await afterPicture(ENGINE, ({ controller: now }) => now?.devices[0]?.test, "Stop all ends the tests").toEqual({ functions_off: false, leds: false });
+  await expect(drawn("Pad 1, 1")).not.toHaveAttribute("data-lit");
+  controller.tap(lowerKey(8));
+  await expectStrip(DARK, "Blackout works again");
+  controller.tap(lowerKey(8));
+
+  // No function: the button of the profile does nothing any more.
+  await giveFunction(page, "No function");
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ action }) => action)).toEqual(["Nothing"]);
+  controller.tap(lowerKey(8));
+  await expectStrip(FULL, "a control with no function");
+  await actionOf(page, "Remove mapping").click();
+  await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
+  controller.tap(lowerKey(8));
+  await expectStrip(DARK, "the function of the profile is back");
+});
+
+test("I/O: a fader that sends a pitch bend and a button that sends a program change have functions", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await stripWith(network, ENGINE);
+  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
+  await openDesk(page, ENGINE, "I/O");
+  // Fader 1 of the Zoom R16 is the pitch bend of channel 1. The desk proposes its profile by the name of the port.
+  const zoom = await midi.connect("Zoom R16");
+  await widgetOf(page, "Inputs").getByRole("button", { name: "Add R16", exact: true }).click();
+  await zoom.opened;
+  zoom.send(0xe0, 0, 127);
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "R16", exact: true })).toContainText("Fader 1");
+  await giveFunction(page, "Grand Master");
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ action }) => action)).toEqual([{ Level: "GrandMaster" }]);
+  await expectStrip(FULL, "before the move");
+  zoom.send(0xe0, 0, 126, 0xe0, 0, 0);
+  await expectStrip(DARK, "the fader is at its end");
+  zoom.send(0xe0, 0, 127);
+  await expectStrip(FULL, "the fader is at the top");
+
+  const touch = await midi.connect("X-Touch Compact", 2);
+  await widgetOf(page, "Inputs").getByRole("button", { name: "Add X-Touch Compact", exact: true }).click();
+  await touch.opened;
+  touch.send(0xc0, 1);
+  await expect(widgetOf(page, "Inputs").getByRole("option", { name: "X-Touch Compact", exact: true })).toContainText("Layer B");
+  await giveFunction(page, "Blackout");
+  await afterEngine(async () => (await query(ENGINE)).mappings.length).toBe(2);
+  touch.send(0xc0, 1);
+  await expectStrip(DARK, "the program change");
 });

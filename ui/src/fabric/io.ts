@@ -13,7 +13,7 @@ export type Wire = "none" | "to an output" | "to a universe";
 /** "universe 1", "universes 1, 2". */
 const wordsOf = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${universes.join(", ")}`;
 
-export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void }) {
+export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void }) {
   const [listeners, setListeners] = createSignal(0);
   const now = createIoNow(engine, createMemo(() => listeners() > 0));
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
@@ -36,6 +36,16 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
   createComputed(() => { const last = now.lastHeard(); if (last?.control !== undefined) { now.showController(last.controller); setControl(last.control); } });
 
   const hear = (answer: Promise<string | undefined>) => answer.then((why) => { if (why !== undefined) desk.say(why); return why; }, (error: unknown) => { desk.failed(error); return undefined; });
+
+  // A control of a controller selects a group: the window selects it too.
+  let last: number | undefined;
+  createEffect(() => {
+    const now = engine.picture()?.controller;
+    if (!now) return;
+    const { count, group } = now.picked ?? { count: 0, group: "" };
+    if (last !== undefined && count !== last && count > 0) untrack(() => desk.selectGroup(group));
+    last = count;
+  });
 
   /** What the line of actions offers while it says `say`: to add the controllers that he plugged in now. */
   const [offer, setOffer] = createSignal<{ say: string; run: () => void }>();
@@ -86,6 +96,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
     chooseController: (id: number) => { now.showController(id); choose({ is: "input", id: "controller" }); },
     setController: (to: { name?: string; port?: ControllerNow["port"]; page?: number | null }) => void hear(now.setController(to)),
     setProfile: (profile: string, own: string | null = null) => { setControl(undefined); return hear(now.setProfile(profile, own)); },
+    setTest: (to: { functions_off?: boolean; leds?: boolean }) => void hear(now.setTest(to)),
     removeController: () => void hear(now.removeController()),
     chooseControl: (name: string) => { choose({ is: "input", id: "controller" }); setControl(name); },
     /** A thing gets the frame: it is selected, or while the line waits it is the end that Enter takes. */

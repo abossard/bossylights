@@ -93,7 +93,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }));
   const ownFaults = createMemo((): Fault[] => {
     const live = desk.live();
+    const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
     return [
+      ...(tested.length > 0 ? [{ key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : []),
       ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All light is off. The cue stacks go on in the dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
       ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
       ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. The light goes on.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
