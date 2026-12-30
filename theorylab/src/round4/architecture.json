@@ -224,7 +224,7 @@
     "name": "Preview",
     "side": "engine",
     "does": {
-     "text": "It calculates the light that is not on the stage. It runs beside the output loop and shares nothing with it that can change.",
+     "text": "It calculates the values for the previews. It runs beside the output loop and shares nothing with it that can change.",
      "level": 3,
      "code": "engine/preview.rs"
     },
@@ -2623,6 +2623,6 @@
   "You press a button in a widget or on the controller.",
   "The command goes in at the entrance of the engine. The show changes.",
   "The values of the show become a DMX plan.",
-  "The output loop plays the plan and sends the light to the stage."
+  "The output loop plays the plan and sends the DMX values to the outputs."
  ]
 }

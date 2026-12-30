@@ -11,8 +11,8 @@ export const ABOUT: Record<MapPart, { name: string; does: string }> = {
   desk: { name: "Entrance of the engine", does: "All commands come in here. When the engine refuses a command, it says why." },
   show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it stores each change in the show file." },
   values: { name: "Values", does: "The Programmer keeps the values that you set until you record or release them." },
-  preview: { name: "Preview", does: "It calculates light that is not on the stage. It runs beside the output loop and does not stop it." },
-  light: { name: "Light calculation", does: "It calculates the light from the cue stacks, the FX, the song and the tempo." },
+  preview: { name: "Preview", does: "It calculates the values for the previews. It runs beside the output loop and does not stop it." },
+  light: { name: "Light calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo." },
   output: { name: "Output loop", does: "It calculates each engine frame and gives it to the outputs. A window that fails does not stop it." },
   devices: { name: "Devices", does: "Each output sends DMX to its device, and the device gives it to the fixtures." },
 };
