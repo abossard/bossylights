@@ -106,7 +106,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   messages: { name: "Messages", view: Messages, least: [2, 1], ...ENGINE },
   doctor: { name: "Doctor", view: Doctor, least: [2, 2] },
   changes: { name: "Changes", view: Changes, least: [3, 2] },
-  actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
+  actions: { name: "Actions", view: Actions, least: [24, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true, stays: true },
   tap: { name: "Tap tempo", view: Tap, least: [3, 1], dock: true },

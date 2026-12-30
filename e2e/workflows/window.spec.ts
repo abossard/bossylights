@@ -542,7 +542,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   const least: Kept = {
     ...OWN_DOCK,
     widgets: [
-      { widget: "actions", at: [0, 0, 20, 1] },
+      { widget: "actions", at: [0, 0, 24, 1] },
       { widget: "blackout", at: [0, 1, 3, 1] },
       { widget: "layouts", at: [3, 1, 14, 1] },
       { widget: "undo", at: [17, 1, 4, 1] },
