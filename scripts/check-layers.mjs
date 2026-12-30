@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { CRATES, UI_FILES, UI_LAYERS, crateViolations, sourceViolations, uiViolations } from "./layers.mjs";
+import { CRATES, OUTPUT_THREAD, UI_FILES, UI_LAYERS, crateViolations, outputThreadViolations, sourceViolations, uiViolations } from "./layers.mjs";
 
 const UI_SRC = "ui/src";
 
@@ -38,7 +38,9 @@ const uiSources = Object.fromEntries(
 );
 const ui = uiViolations(uiSources, UI_FILES, UI_LAYERS);
 
-const violations = [...crates, ...ui];
+const outputThread = OUTPUT_THREAD.map((file) => `crates/engine/src/${file}`).flatMap((file) => outputThreadViolations(file, readFileSync(file, "utf8")));
+
+const violations = [...crates, ...outputThread, ...ui];
 for (const v of violations) console.error(`layers: ${v}`);
 console.log(`${metadata.packages.length} crates, ${Object.keys(uiSources).length} ui files, ${violations.length} violations`);
 process.exit(violations.length ? 1 : 0);

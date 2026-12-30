@@ -131,7 +131,7 @@ fn times_in(folder: &Path) -> io::Result<Vec<u64>> {
 }
 
 /// Whether the file at `path` has exactly `text`. A file of another length is not read.
-fn holds(path: &Path, text: &[u8]) -> bool {
+pub(crate) fn holds(path: &Path, text: &[u8]) -> bool {
     u64::try_from(text.len()).is_ok_and(|length| {
         fs::metadata(path).is_ok_and(|info| info.len() == length)
             && fs::read(path).is_ok_and(|kept| kept == text)

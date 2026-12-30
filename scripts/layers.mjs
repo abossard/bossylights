@@ -21,16 +21,17 @@
 export const CRATES = {
   "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
+  show: { kind: "calc", deps: ["engine-core", "serde", "serde_json", "ts-rs"] }, // the records of the show, and the show after an edit or why not. No light, no plan, no channel. serde: a record has one form in the show, in the show file and in the API. serde_json: an edit has only the fields that it changes. ts-rs: optional, feature `ts`, as in engine-core
   rig: { kind: "calc", deps: ["engine-core", "fixture-library", "serde", "ts-rs"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture. serde: the body and the light of a fixture have one form here and in the API
-  "cue-stacks": { kind: "calc", deps: ["engine-core", "fx-move", "rig", "serde", "ts-rs"] }, // saved cue stacks: checked against the patch, compiled into plans for the core. serde: a take has one form in the show file and in the API. ts-rs: optional, feature `ts`, as in engine-core
-  "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "cue-stacks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
-  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "cue-stacks", "measure", "projection", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
+  "cue-stacks": { kind: "calc", deps: ["engine-core", "fx-move", "rig", "serde", "show", "ts-rs"] }, // saved cue stacks: checked against the patch, compiled into plans for the core. serde: a take has one form in the show file and in the API. ts-rs: optional, feature `ts`, as in engine-core
+  "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "cue-stacks", "serde", "serde_json", "show"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
+  wire: { kind: "calc", deps: ["engine-core", "fixture-library", "cue-stacks", "measure", "projection", "rig", "serde", "show", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe of a release build: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "output-orders": { kind: "action", deps: ["engine-core"] }, // tests: every order of events from a press to the frame that a device takes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
-  engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "cue-stacks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
-  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "fx-2d", "fx-script", "cue-stacks", "matrix-preview", "measure", "midi", "opentelemetry", "opentelemetry-proto", "opentelemetry_sdk", "outputs", "projection", "rig", "rt-thread", "show-file", "song-data", "song-fingerprint", "wire"] }, // reads the fixture folder, loads the FX scripts of the script folders, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
+  engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "cue-stacks", "show", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
+  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "fx-2d", "fx-script", "cue-stacks", "matrix-preview", "measure", "midi", "opentelemetry", "opentelemetry-proto", "opentelemetry_sdk", "outputs", "projection", "rig", "rt-thread", "show", "show-file", "song-data", "song-fingerprint", "wire"] }, // reads the fixture folder, loads the FX scripts of the script folders, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
   "song-data": { kind: "action", deps: ["serde", "serde_json"] }, // reads the analysis and the corrections of a song that another program made, and writes only the file of the corrections of Bossylights
   "beat-input": { kind: "action", deps: ["audio", "cpal", "engine-core", "measure", "os2l", "rtrb", "rubato"] }, // the samples of a sound, or of the input device that the operator chose, through the audio analysis, each kick event a beat of the source Audio for the clock; the OS2L bytes of VirtualDJ, beats of the source VirtualDJ, from a TCP port with a Bonjour announcement. In virtual time it reads no device and no socket, and its only clock times the decoder for its load
   midi: { kind: "action", deps: ["core-foundation", "coremidi", "engine-core", "measure", "serde", "serde_json"] }, // the MIDI controllers: a profile as data, the bytes of a port to presses, the states of the desk to LEDs. Opens a port of the system only with the flag of the engine
@@ -155,8 +156,10 @@ export function crateViolations(name, deps, crates) {
 
 /** The workspace crates whose items a source gives a second path with `pub use`. `pub(crate) use` stays inside. */
 function reexportsOf(source, crates) {
-  const found = source.matchAll(/^\s*pub\s+use\s+(?:::)?([a-z][a-z0-9_]*)::/gm);
-  return [...new Set([...found].map((m) => m[1].replaceAll("_", "-")))].filter((crate) => crates.includes(crate));
+  // when the source has a module with the name of a crate, only `::name` is the crate
+  const isModule = (name) => new RegExp(`^\\s*(?:pub(?:\\(\\w+\\))?\\s+)?mod\\s+${name}\\b`, "m").test(source);
+  const found = [...source.matchAll(/^\s*pub\s+use\s+(::)?([a-z][a-z0-9_]*)::/gm)].filter(([, root, name]) => root || !isModule(name));
+  return [...new Set(found.map(([, , name]) => name.replaceAll("_", "-")))].filter((crate) => crates.includes(crate));
 }
 
 /**
@@ -176,6 +179,14 @@ export function sourceViolations(name, kind, source, crates = []) {
     violations.push(`${name} has alloc: no \`extern crate alloc\` in a core crate`);
   }
   return violations;
+}
+
+/** The files of the engine whose code runs on the output thread: it gets plans, and never the show or an edit. */
+export const OUTPUT_THREAD = ["tick.rs", "lane.rs", "cutover.rs"];
+
+/** What is wrong with a file of the output thread: it does not name the crate `show`. */
+export function outputThreadViolations(file, source) {
+  return /\bshow\s*::|::\s*show\b/.test(source.replace(/\/\/.*$/gm, "")) ? [`${file} runs on the output thread: it does not name the crate show`] : [];
 }
 
 /** True when a line says `extern crate std` and the line before it is not `#[cfg(test)]`, also inside a test module. */

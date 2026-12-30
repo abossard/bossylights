@@ -172,33 +172,15 @@ impl Base {
         was: &Arc<Patch>,
         authored: &Show,
         screens: &[ScreenBefore],
-    ) -> Result<Edit, Refusal> {
+    ) -> Result<Chunk, Refusal> {
         let patch = (*was != self.patch).then(|| Arc::clone(was));
         let show = self
             .show
             .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?
             .with_screens(self.show.screens().back_to(screens));
-        let (mut effects, mut invalid) = (Vec::new(), Vec::new());
-        if let Some(patch) = &patch {
-            effects = self.patch.effects_to(patch);
-            invalid = self.invalid_on(patch)?;
-        }
-        effects.extend(
-            show::changed_settings(&self.show, &show)
-                .into_iter()
-                .map(PatchEffect::Send),
-        );
-        Ok(Edit {
-            gone: (self.show.numbers())
-                .filter(|stack| show.get(*stack).is_none())
-                .collect(),
-            moved: self.show.moved_to(&show),
-            patch,
-            show: Some(show),
-            effects,
-            invalid,
+        Ok(Chunk {
             answer: screens.last().map(|(id, _)| Begun::Screen(*id)),
-            ..Edit::default()
+            ..self.handover(patch, show)?
         })
     }
 }

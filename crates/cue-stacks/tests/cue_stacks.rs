@@ -1,8 +1,12 @@
 //! The saved cue stack graph through the public API of the crate.
 
+mod common;
+
+use common::set;
 use cue_stacks::{CueMove, Plan, Show, WORK_LIMIT, play_work};
 use engine_core::*;
 use rig::Patch;
+use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,7 +65,7 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
         cue,
     };
     let patch = patch();
-    Show::new()
+    let show = Show::new()
         .put(saved(1, red), &patch)
         .unwrap()
         .record_cue(1, blue, &patch)
@@ -69,11 +73,8 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
         .put(saved(2, blue), &patch)
         .unwrap()
         .refer(2, 1, &patch)
-        .unwrap()
-        .with_chase_order(1, order, &patch)
-        .unwrap()
-        .with_timing(1, timing, &patch)
-        .unwrap()
+        .unwrap();
+    set(&show, 1, json!({"order": order, "timing": timing}), &patch).unwrap()
 }
 
 #[test]
@@ -90,16 +91,11 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
         assert_eq!(show.bpm_range(), range, "set to {range:?}");
         let restored = Show::restore(
             show.all(),
+            Arc::clone(show.things()),
             show.rules(),
             [],
             [],
             show.execute_pages(),
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
             show.default_fade_out(),
             show.tempo(),
             show.tempo_source(),
@@ -155,12 +151,12 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
         if order == ChaseOrder::OneTime {
             // The plan compiles against the patch: a patch with no light refuses it.
             assert_eq!(
-                show.with_fade_out(1, seconds, &none).err(),
+                set(&show, 1, json!({"fade_out": seconds}), &none).err(),
                 Some(Refusal::NoSuchLight),
                 "{case}"
             );
-            let next = show.with_fade_out(1, seconds, &patch).unwrap();
-            assert_eq!(next.fade_out(1), seconds, "{case}");
+            let next = set(&show, 1, json!({"fade_out": seconds}), &patch).unwrap();
+            assert_eq!(next.stack(1).fade_out, seconds, "{case}");
             // Only a play that stops by itself holds the Fade out.
             if timing == StackTiming::Chase {
                 assert!(!Arc::ptr_eq(&show.plan(1).unwrap(), &next.plan(1).unwrap()));
@@ -178,8 +174,8 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
             }
         } else {
             // The plans do not compile: the patch with no light does not refuse it.
-            let next = show.with_fade_out(1, seconds, &none).unwrap();
-            assert_eq!(next.fade_out(1), seconds, "{case}");
+            let next = set(&show, 1, json!({"fade_out": seconds}), &none).unwrap();
+            assert_eq!(next.stack(1).fade_out, seconds, "{case}");
             assert!(kept(&next), "{case}");
             assert_eq!(show.replaced_bytes(&next), 0, "{case}");
         }
@@ -249,9 +245,8 @@ fn bytes_with_references(
         .put(cue_stack(1, &each), patch)
         .unwrap()
         .put(cue_stack(2, &[red(colours + 1, 1, 1000)]), patch)
-        .unwrap()
-        .with_timing(2, timing, patch)
         .unwrap();
+    show = set(&show, 2, json!({"timing": timing}), patch).unwrap();
     let child = show.plan(1).unwrap().bytes();
     let mut plans = vec![];
     for each in 0..=refers {
@@ -303,9 +298,8 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
         .put(cue_stack(1, &wide), &patch)
         .unwrap()
         .put(cue_stack(2, &[red(1, 1, 65535)]), &patch)
-        .unwrap()
-        .with_timing(2, StackTiming::Cue, &patch)
         .unwrap();
+    let base = set(&base, 2, json!({"timing": "Cue"}), &patch).unwrap();
     let mut refers = base.clone();
     let mut each = vec![];
     for at in 1..=many {
@@ -331,9 +325,8 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
     let (lights, patch) = (320, strips(2, 160));
     let mut show = Show::new()
         .put(cue_stack(1, &[red(1, lights, 65535)]), &patch)
-        .unwrap()
-        .with_timing(1, StackTiming::Cue, &patch)
         .unwrap();
+    show = set(&show, 1, json!({"timing": "Cue"}), &patch).unwrap();
     // cue stack 8 has 2^7 ways to the lights of cue stack 1
     let mut sizes = vec![(
         1,
@@ -343,8 +336,8 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
     for stack in 2..=8 {
         show = show
             .put(cue_stack(stack, &[red(1, 1, 65535)]), &patch)
-            .unwrap()
-            .with_timing(stack, StackTiming::Cue, &patch)
+            .unwrap();
+        show = set(&show, stack, json!({"timing": "Cue"}), &patch)
             .unwrap()
             .refer(stack, stack - 1, &patch)
             .unwrap()
@@ -423,7 +416,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         show = show.hold((stack, cue), hold, &patch).unwrap();
     }
     for stack in 1..=9 {
-        show = show.with_timing(stack, StackTiming::Chase, &patch).unwrap();
+        show = set(&show, stack, json!({"timing": "Chase"}), &patch).unwrap();
     }
     let table = patch.prepare();
     let (_, targets) = table.parts();
@@ -450,7 +443,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         .into_iter()
         .chain((3..=9).map(|stack| (stack, 15, &second)))
     {
-        let next = show.with_speed(stack, Speed::Half, &patch).unwrap();
+        let next = set(&show, stack, json!({"speed": "Half"}), &patch).unwrap();
         let (plan, half) = (show.plan(1).unwrap(), next.plan(1).unwrap());
         let since = Duration::from_secs(at);
         assert_eq!(
@@ -556,9 +549,8 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         .record_cue(1, Cue::new(&cues[1]).unwrap(), &patch)
         .unwrap()
         .record_cue(1, Cue::new(&cues[2]).unwrap(), &patch)
-        .unwrap()
-        .with_timing(1, StackTiming::Cue, &patch)
         .unwrap();
+    show = set(&show, 1, json!({"timing": "Cue"}), &patch).unwrap();
     for cue in 1..=3 {
         show = show.fade_in((1, cue), second, &patch).unwrap();
     }

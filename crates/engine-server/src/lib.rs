@@ -74,6 +74,7 @@ pub use clock::Virtual;
 pub use fx_scripts::FxFolders;
 pub use way::Way;
 
+use ::show::Edit;
 use arrival::{Arrival, Arrivals};
 use axum::Router;
 use axum::extract::State;
@@ -355,7 +356,10 @@ where
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
         Some(Ok(path)) => match show::open_with_songs(path, fixtures.as_deref(), &mut sender) {
-            Ok(opened) => opened,
+            Ok((opened, listed, old_format)) => {
+                location.old_format = old_format;
+                (opened, listed)
+            }
             // Nothing stops the outputs before the API serves (plan #507, row O13).
             Err(show::Stopping) => {
                 drop(tokio::task::spawn_blocking(move || drop((sender, engine))));
@@ -756,6 +760,7 @@ struct Picture {
     recorded: Option<u16>,
     /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
     waits_for_cue: Option<CueStart>,
+    things: Arc<::show::Show>,
     cues: Arc<[SavedCue]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
@@ -820,6 +825,7 @@ impl Picture {
         let programmer_controls =
             programmer.controls(&moment.patch, held, &moment.held_groups, shown);
         let source = Arc::downgrade(&moment.show);
+        let settings = || (moment.show.numbers()).map(|stack| (stack, moment.show.stack(stack)));
         let (song_cues, song_phases, selected_grids) = last
             .filter(|last| Weak::ptr_eq(&last.source, &source))
             .filter(|last| last.finds.facts.same_songs(&finds.facts))
@@ -875,6 +881,7 @@ impl Picture {
             undo: moment.undo,
             recorded: moment.recorded,
             waits_for_cue: moment.waits_for_cue,
+            things: Arc::clone(moment.show.things()),
             cues: Arc::clone(moment.rows.get_or_init(|| moment.show.all().into())),
             buttons: Arc::clone(
                 moment
@@ -893,37 +900,64 @@ impl Picture {
             default_fade_out: moment.show.default_fade_out(),
             audio_input: moment.show.audio_input(),
             report_period: moment.show.vdj_report_period(),
-            priorities: Arc::clone(
-                moment
-                    .priorities
-                    .get_or_init(|| moment.show.priorities().collect()),
-            ),
-            fade_outs: Arc::clone(
-                moment
-                    .fade_outs
-                    .get_or_init(|| moment.show.fade_outs().collect()),
-            ),
-            solo_groups: Arc::clone(
-                moment
-                    .solo_groups
-                    .get_or_init(|| moment.show.solo_groups().collect()),
-            ),
-            chase_orders: Arc::clone(
-                moment
-                    .chase_orders
-                    .get_or_init(|| moment.show.chase_orders().collect()),
-            ),
-            timings: Arc::clone(
-                moment
-                    .timings
-                    .get_or_init(|| moment.show.timings().collect()),
-            ),
-            speeds: Arc::clone(moment.speeds.get_or_init(|| moment.show.speeds().collect())),
-            time_units: Arc::clone(
-                moment
-                    .time_units
-                    .get_or_init(|| moment.show.time_units().collect()),
-            ),
+            priorities: Arc::clone(moment.priorities.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| StackPriority {
+                        stack,
+                        priority: of.priority,
+                    })
+                    .collect()
+            })),
+            fade_outs: Arc::clone(moment.fade_outs.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| StackFadeOut {
+                        stack,
+                        seconds: of.fade_out,
+                    })
+                    .collect()
+            })),
+            solo_groups: Arc::clone(moment.solo_groups.get_or_init(|| {
+                settings()
+                    .filter_map(|(stack, of)| {
+                        Some(StackSoloGroup {
+                            stack,
+                            group: of.solo_group?,
+                        })
+                    })
+                    .collect()
+            })),
+            chase_orders: Arc::clone(moment.chase_orders.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| StackChaseOrder {
+                        stack,
+                        order: of.order,
+                    })
+                    .collect()
+            })),
+            timings: Arc::clone(moment.timings.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| SavedTiming {
+                        stack,
+                        timing: of.timing,
+                    })
+                    .collect()
+            })),
+            speeds: Arc::clone(moment.speeds.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| StackSpeed {
+                        stack,
+                        speed: of.speed,
+                    })
+                    .collect()
+            })),
+            time_units: Arc::clone(moment.time_units.get_or_init(|| {
+                settings()
+                    .map(|(stack, of)| StackTimeUnit {
+                        stack,
+                        unit: of.unit,
+                    })
+                    .collect()
+            })),
             phase_rows: Arc::clone(
                 moment
                     .phase_rows
@@ -1827,6 +1861,7 @@ enum Later {
         channels: u16,
         quantity: u16,
     },
+    Things,
     Sent {
         output: OutputNumber,
     },
@@ -1872,12 +1907,13 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     let mut named = api.saves.files.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
+    let mut things: Option<LastThings> = None;
     let mut stopped = api.life.subscribe();
     let (jobs, mut results) = worker(Arc::clone(&api), hand);
     let mut waiting = Waiting::new();
     loop {
         while let Next::Reply(reply, times) = waiting
-            .next(|later| answer(&api, later, &mut pictures, &mut subscription))
+            .next(|later| answer(&api, later, &mut pictures, &mut subscription, &mut things))
             .await
         {
             if !deliver_times(&api, &mut socket, reply, times).await {
@@ -1886,7 +1922,7 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
         }
         tokio::select! {
             () = async { let _ = stopped.wait_for(|life| life.ending()).await; } => {
-                drain(&api, &mut socket, waiting, results, pictures, subscription).await;
+                drain(&api, &mut socket, waiting, results, pictures, (subscription, things)).await;
                 return;
             }
             message = socket.recv() => match message {
@@ -1933,16 +1969,19 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                     result = shown.changed() => result,
                     result = named.changed() => result,
                 }
-            }, if subscription.is_some() => {
+            }, if subscription.is_some() || things.is_some() => {
                 let now = Arc::clone(&pictures.borrow_and_update());
                 let show = *shown.borrow_and_update();
                 let files = Arc::clone(&named.borrow_and_update());
                 let at = api.waits.now();
+                let changed_things = things.as_mut().and_then(|last| last.changed(&now));
                 let changed = subscription
                     .as_mut()
                     .and_then(|sub| sub.changed(at, now, show, files));
-                if !deliver(&api, &mut socket, changed).await {
-                    return;
+                for message in [changed, changed_things] {
+                    if !deliver(&api, &mut socket, message).await {
+                        return;
+                    }
                 }
             }
         }
@@ -1968,11 +2007,11 @@ async fn drain(
     mut waiting: Waiting,
     mut results: mpsc::UnboundedReceiver<Option<String>>,
     mut pictures: watch::Receiver<Arc<Picture>>,
-    mut subscription: Option<Subscription>,
+    (mut subscription, mut things): (Option<Subscription>, Option<LastThings>),
 ) {
     loop {
         match waiting
-            .next(|later| answer(api, later, &mut pictures, &mut subscription))
+            .next(|later| answer(api, later, &mut pictures, &mut subscription, &mut things))
             .await
         {
             Next::Reply(reply, times) => {
@@ -2118,6 +2157,8 @@ enum Job {
     AddFolder(String),
     /// What a client does to a screen, and the number of its step of Undo.
     Screen(ScreenEdit, Option<u32>),
+    /// The edits of 1 change of the show, and the number of its step of Undo.
+    Change(Vec<Edit>, Option<u32>),
     /// The song at this place of the Song list opens.
     OpenSong(u32),
     /// A new recording goes into the Song list and opens.
@@ -2145,7 +2186,7 @@ impl Job {
         match self {
             Self::Send(command, _) => is_edit(command.kind()),
             Self::Program(act, _) => is_edit(act.kind()),
-            Self::Save(_) | Self::Screen(..) => true,
+            Self::Save(_) | Self::Screen(..) | Self::Change(..) => true,
             Self::Select(_)
             | Self::Watch(_)
             | Self::AudioHash(_)
@@ -2388,6 +2429,12 @@ async fn take(
             show_id,
             step,
         } => enqueue(Job::Screen(ScreenEdit::Remove { screen }, step), show_id),
+        Request::Things => Slot::Later(Later::Things),
+        Request::Change {
+            edits,
+            show_id,
+            step,
+        } => enqueue(Job::Change(edits, step), show_id),
         Request::ShowPlace { layout, page, turn } => {
             api.place
                 .send_if_modified(|place| place.show(layout, page, turn));
@@ -2500,10 +2547,30 @@ fn worker(
                                     boxed(|| program(&api, act, hand, show_id, arrived)).await;
                                 said(move || std::future::ready(replied(sent)))
                             }
-                            Job::Screen(change, step) => {
-                                let sent =
-                                    boxed(|| screen(&api, change, (hand, step), show_id, arrived))
-                                        .await;
+                            Job::Screen(edit, step) => {
+                                let prepare = move |base: &Base| base.prepare_screen(&edit);
+                                let by = (hand, step);
+                                let sent = boxed(|| {
+                                    change_show(
+                                        &api,
+                                        prepare,
+                                        Reply::Accepted,
+                                        by,
+                                        show_id,
+                                        arrived,
+                                    )
+                                });
+                                let sent = sent.await;
+                                said(move || std::future::ready(replied(sent)))
+                            }
+                            Job::Change(edits, step) => {
+                                let prepare = move |base: &Base| base.prepare_change(&edits);
+                                let made = Reply::Made { made: Vec::new() };
+                                let by = (hand, step);
+                                let sent = boxed(|| {
+                                    change_show(&api, prepare, made, by, show_id, arrived)
+                                });
+                                let sent = sent.await;
                                 said(move || std::future::ready(replied(sent)))
                             }
                             Job::Select(press) => said(move || {
@@ -2915,6 +2982,7 @@ async fn answer(
     later: Later,
     pictures: &mut watch::Receiver<Arc<Picture>>,
     subscription: &mut Option<Subscription>,
+    things: &mut Option<LastThings>,
 ) -> Option<String> {
     match later {
         Later::Query => {
@@ -2931,6 +2999,10 @@ async fn answer(
             let reply = picture(&now, show, api.hashes.made_load(), &api.songs.all(), &files);
             *subscription = Some(Subscription::new(now, show, files));
             reply
+        }
+        Later::Things => {
+            let now = api.newest().await;
+            things.insert(LastThings::of(&now)).message(None)
         }
         Later::Search { text } => api.shelf.borrow().found(text.as_str()),
         Later::Types => api.shelf.borrow().types(),
@@ -3693,16 +3765,18 @@ async fn edit(
     begun
 }
 
-/// Does `change` to a screen as `by`, the hand and its step of Undo, again while another change
-/// replaced its base, [`PREPARES`] times at most.
-async fn screen(
+/// Does the change that `prepare` makes on a base, as `by`, the hand and its step of Undo, again while
+/// another change replaced this base, [`PREPARES`] times at most. The answer is the screen that it
+/// stored, else `done`.
+async fn change_show(
     api: &Api,
-    change: ScreenEdit,
+    prepare: impl Fn(&Base) -> Result<Prepared, Refusal> + Send + Sync + 'static,
+    done: Reply<'static>,
     by: (Hand, Option<u32>),
     show_id: u32,
     arrived: Arrived,
 ) -> Result<Reply<'static>, Refusal> {
-    let change = Arc::new(change);
+    let prepare = Arc::new(prepare);
     for _ in 0..PREPARES {
         let base = {
             let front = api.turn(Turn::Edit).await;
@@ -3714,14 +3788,14 @@ async fn screen(
             }
             front.publisher.sender.base()
         };
-        let change = Arc::clone(&change);
-        let prepare = move |base: &Base| base.prepare_screen(&change);
+        let prepare = Arc::clone(&prepare);
+        let prepare = move |base: &Base| prepare(base);
         match admit(api, base, by, arrived, show_id, &mut None, prepare).await {
             Edited::Begun(begun) => {
                 return Ok(if let Begun::Screen(screen) = *begun {
                     Reply::Screen { screen }
                 } else {
-                    Reply::Accepted
+                    done
                 });
             }
             Edited::Refused(Refusal::Stale) => {}
@@ -4312,6 +4386,46 @@ impl Subscription {
             return None;
         }
         changed(at, &last, &self.last, show, new.then_some(&files))
+    }
+}
+
+/// The things that a connection got last.
+struct LastThings {
+    show_id: u32,
+    show: Arc<::show::Show>,
+}
+
+impl LastThings {
+    fn of(picture: &Picture) -> Self {
+        Self {
+            show_id: picture.show_id,
+            show: Arc::clone(&picture.things),
+        }
+    }
+
+    /// The things that `now` has other: all of them for another show.
+    fn changed(&mut self, now: &Picture) -> Option<String> {
+        let last = std::mem::replace(self, Self::of(now));
+        if last.show_id != self.show_id {
+            return self.message(None);
+        }
+        // `==` of an `Arc` compares the pointers first
+        (last.show != self.show).then(|| self.message(Some(&last.show)))?
+    }
+
+    /// What is other than in `last`, or all things.
+    fn message(&self, last: Option<&::show::Show>) -> Option<String> {
+        let (things, removed) = match last {
+            Some(last) => self.show.changed_from(last),
+            None => (self.show.things().collect(), Vec::new()),
+        };
+        json(&Reply::Things {
+            show_id: self.show_id,
+            all: last.is_none(),
+            things,
+            order: BTreeMap::new(),
+            removed,
+        })
     }
 }
 

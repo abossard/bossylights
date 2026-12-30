@@ -1,5 +1,5 @@
 //! The saved cue stack graph, its immutable playback plans, the button of each cue stack in
-//! Execute, the controls in the other cells of Execute, the priority level of each cue stack and
+//! Execute, the controls in the other cells of Execute, the settings of each cue stack and
 //! the layouts that the operator stored. Edits compile off the tick thread. A new
 //! revision shares every plan outside the edited cue stack's parent chain.
 
@@ -43,13 +43,12 @@ use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CUES, CellControl, ChaseOrder, Command, ControlSet, Cue,
     CueFx, CuePhase, ExecuteControl, ExecutePage, Fixtures, FxChange, GridCell, HeldPress,
     HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules, NameChange,
-    PageSize, PhaseLabel, Playback, Press, PriorityLevel, Property, Real, Refusal, ReportPeriod,
-    Rgb, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority,
-    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
-    TimeUnit, When,
+    PageSize, PhaseLabel, Playback, Press, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue,
+    StackColour, StackTiming, StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 use rig::room::Venue;
+use show::{Record, Ref, Stack};
 
 use compile::StackSource;
 pub use compile::{CueMove, Gives, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
@@ -104,8 +103,8 @@ pub struct Show {
     controls: Vec<ExecuteControl>,
     /// The pages of Execute, each with its size and its name.
     pages: Pages,
-    /// The options of each cue stack that the operator set, by cue stack.
-    options: BTreeMap<u16, StackOptions>,
+    /// The settings of each cue stack.
+    things: Arc<show::Show>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
     default_fade_out: Real,
     /// The internal tempo that the operator set: the show file keeps it.
@@ -181,23 +180,6 @@ fn replaced<K: Ord>(before: &BTreeMap<K, Arc<Plan>>, after: &BTreeMap<K, Arc<Pla
         .filter(|(key, old)| after.get(key).is_none_or(|new| !Arc::ptr_eq(old, new)))
         .map(|(_, old)| old.bytes())
         .sum()
-}
-
-/// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
-/// M21), its solo group (A 48), its timing (A 54), its order (A 52), its Speed (A 132), its
-/// Time unit (CHASE-BEATS) and its colour (A 242). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in
-/// no solo group, with Chase timing, in the order Loop, at the Speed Normal, in
-/// Seconds, in the colour of its Cue 1.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct StackOptions {
-    priority: PriorityLevel,
-    fade_out: Real,
-    solo_group: Option<Text>,
-    timing: StackTiming,
-    order: ChaseOrder,
-    speed: Speed,
-    unit: TimeUnit,
-    colour: Option<Rgb>,
 }
 
 impl Show {
@@ -563,77 +545,43 @@ impl Show {
         Ok(next)
     }
 
-    /// The priority level of `stack`: Normal when the operator set none (M14).
-    pub fn priority(&self, stack: u16) -> PriorityLevel {
-        self.options(stack).priority
+    /// The settings of the cue stack `stack`: those of a new one when it is not in the show.
+    pub fn stack(&self, stack: u16) -> Stack {
+        (self.things.stack(stack.into()).copied()).unwrap_or_default()
     }
 
-    /// The priority level of each saved cue stack, by cue stack.
-    pub fn priorities(&self) -> impl Iterator<Item = StackPriority> + '_ {
-        self.saved.keys().map(|&stack| StackPriority {
-            stack,
-            priority: self.priority(stack),
-        })
+    pub const fn things(&self) -> &Arc<show::Show> {
+        &self.things
     }
 
-    /// Set the priority level of the saved cue stack `stack` (M16).
-    pub fn prioritise(&self, stack: u16, priority: PriorityLevel) -> Result<Self, Refusal> {
-        if self.get(stack).is_none() {
-            return Err(Refusal::NoSuchStack);
+    /// This show with `things`. A cue stack compiles again when its plan needs a setting that is other,
+    /// and so does each one that refers to it.
+    pub fn with_things(&self, things: Arc<show::Show>, patch: &Patch) -> Result<Self, Refusal> {
+        let mut next = Self {
+            things,
+            ..self.clone()
+        };
+        // the plan of a hit has the Fade out in each order
+        let fades = |stack| self.stack(stack).fade_out != next.stack(stack).fade_out;
+        let roots: BTreeSet<u16> = (self.numbers())
+            .filter(|&stack| {
+                self.needs_other(&next, stack)
+                    || self.hit_plans.contains_key(&stack) && fades(stack)
+            })
+            .collect();
+        if !roots.is_empty() {
+            let roots = next.with_parents(roots);
+            next.recompile(patch, &roots, false)?;
         }
-        let mut next = self.clone();
-        next.options.entry(stack).or_default().priority = priority;
         Ok(next)
     }
 
-    /// The Fade out of `stack`: 0 s when the operator set none (M21).
-    pub fn fade_out(&self, stack: u16) -> Real {
-        self.options(stack).fade_out
-    }
-
-    /// The Fade out of each saved cue stack, by cue stack.
-    pub fn fade_outs(&self) -> impl Iterator<Item = StackFadeOut> + '_ {
-        self.saved.keys().map(|&stack| StackFadeOut {
-            stack,
-            seconds: self.fade_out(stack),
-        })
-    }
-
-    /// The show with the Fade out of the cue stack `stack` set to `seconds` (M9, M21). Its
-    /// plan takes it only in the order One time, for the stop after one round (A 52): the
-    /// plans stay as they are in each other order.
-    pub fn with_fade_out(&self, stack: u16, seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
-        let change = |options: &mut StackOptions| options.fade_out = seconds;
-        if self.chase_order(stack) == ChaseOrder::OneTime {
-            self.change_options(stack, change, patch)
-        } else {
-            self.set_options(stack, change)
-        }
-    }
-
-    /// The solo group of `stack`: none when the operator set none (A 48).
-    pub fn solo_group(&self, stack: u16) -> Option<Text> {
-        self.options(stack).solo_group
-    }
-
-    /// The solo group of each saved cue stack in a solo group, by cue stack.
-    pub fn solo_groups(&self) -> impl Iterator<Item = StackSoloGroup> + '_ {
-        self.saved.keys().filter_map(|&stack| {
-            self.solo_group(stack)
-                .map(|group| StackSoloGroup { stack, group })
-        })
-    }
-
-    /// The show with the cue stack `stack` in the solo group `group`, or in none when
-    /// `group` is empty (Q28, A 48).
-    pub fn with_solo_group(&self, stack: u16, group: Text) -> Result<Self, Refusal> {
-        if self.get(stack).is_none() {
-            return Err(Refusal::NoSuchStack);
-        }
-        let mut next = self.clone();
-        next.options.entry(stack).or_default().solo_group =
-            Some(group).filter(|group| !group.as_str().is_empty());
-        Ok(next)
+    /// Whether the plan of `stack` needs a setting that is other in `next`. It needs the Fade out only in
+    /// the order One time, for the stop after one round (A 52).
+    fn needs_other(&self, next: &Self, stack: u16) -> bool {
+        let (now, new) = (self.stack(stack), next.stack(stack));
+        StackSource::of(&now) != StackSource::of(&new)
+            || new.order == ChaseOrder::OneTime && now.fade_out != new.fade_out
     }
 
     /// The show with the cue stack `stack` named `name` on each of its rows (STACK-NAME, A 151).
@@ -666,108 +614,11 @@ impl Show {
         })
     }
 
-    /// The timing of the cue stack `stack`: Chase timing when the operator set none (A 54).
-    pub fn timing(&self, stack: u16) -> StackTiming {
-        self.options(stack).timing
-    }
-
-    /// The timing of each saved cue stack, by cue stack.
-    pub fn timings(&self) -> impl Iterator<Item = SavedTiming> + '_ {
-        self.saved.keys().map(|&stack| SavedTiming {
-            stack,
-            timing: self.timing(stack),
-        })
-    }
-
-    /// The show with the timing of the cue stack `stack` set to `timing`, and its plan
-    /// compiled again (M3, A 54). Refused for a cue stack that is not saved.
-    pub fn with_timing(
-        &self,
-        stack: u16,
-        timing: StackTiming,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.cue_stack(stack)?;
-        self.change_options(stack, |options| options.timing = timing, patch)
-    }
-
-    /// The order of the cue stack `stack`: Loop when the operator set none (A 52).
-    pub fn chase_order(&self, stack: u16) -> ChaseOrder {
-        self.options(stack).order
-    }
-
-    /// The order of each saved cue stack, by cue stack.
-    pub fn chase_orders(&self) -> impl Iterator<Item = StackChaseOrder> + '_ {
-        self.saved.keys().map(|&stack| StackChaseOrder {
-            stack,
-            order: self.chase_order(stack),
-        })
-    }
-
-    /// The show with the order of the cue stack `stack` set to `order`, and its plan
-    /// compiled again (Q19, A 52). Refused for a cue stack that is not saved.
-    pub fn with_chase_order(
-        &self,
-        stack: u16,
-        order: ChaseOrder,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.cue_stack(stack)?;
-        self.change_options(stack, |options| options.order = order, patch)
-    }
-
-    /// The Speed of the cue stack `stack`: Normal when the operator set none (A 132).
-    pub fn speed(&self, stack: u16) -> Speed {
-        self.options(stack).speed
-    }
-
-    /// The Speed of each saved cue stack, by cue stack.
-    pub fn speeds(&self) -> impl Iterator<Item = StackSpeed> + '_ {
-        self.saved.keys().map(|&stack| StackSpeed {
-            stack,
-            speed: self.speed(stack),
-        })
-    }
-
-    /// The show with the Speed of the cue stack `stack` set to `speed`, and its plan compiled
-    /// again: the plan holds the Fade in and the Hold of each cue as the Speed gives them
-    /// (STACK-SPEED, Q30, A 132). Refused for a cue stack that is not saved.
-    pub fn with_speed(&self, stack: u16, speed: Speed, patch: &Patch) -> Result<Self, Refusal> {
-        self.cue_stack(stack)?;
-        self.change_options(stack, |options| options.speed = speed, patch)
-    }
-
-    /// The Time unit of the cue stack `stack`: Seconds when the operator set none (CHASE-BEATS).
-    pub fn time_unit(&self, stack: u16) -> TimeUnit {
-        self.options(stack).unit
-    }
-
-    /// The Time unit of each saved cue stack, by cue stack.
-    pub fn time_units(&self) -> impl Iterator<Item = StackTimeUnit> + '_ {
-        self.saved.keys().map(|&stack| StackTimeUnit {
-            stack,
-            unit: self.time_unit(stack),
-        })
-    }
-
-    /// The show with the Time unit of the cue stack `stack` set to `unit`, and its plan compiled
-    /// again: the plan reads the time or the beats of a play in this unit (CHASE-BEATS). Refused
-    /// for a cue stack that is not saved.
-    pub fn with_time_unit(
-        &self,
-        stack: u16,
-        unit: TimeUnit,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.cue_stack(stack)?;
-        self.change_options(stack, |options| options.unit = unit, patch)
-    }
-
     /// The colour of the cue stack `stack` for its controls (STACK-COLOUR, A 242): the one that
     /// the operator chose, else the first colour of Cue 1 that gives light, else the colour of
     /// the cue stack that Cue 1 refers to. `None` when there is none.
     fn colour(&self, stack: u16, patch: &Patch) -> Option<Rgb> {
-        self.options(stack).colour.or_else(|| {
+        self.stack(stack).colour.or_else(|| {
             let cue = &self.get(stack)?.cue;
             // the references make no loop (A 61)
             colour::lit_colour(cue, patch).or_else(|| self.colour(cue.refers_to()?, patch))
@@ -780,43 +631,9 @@ impl Show {
             self.colour(stack, patch).map(|colour| StackColour {
                 stack,
                 colour,
-                set: self.options(stack).colour.is_some(),
+                set: self.stack(stack).colour.is_some(),
             })
         })
-    }
-
-    /// The show with the colour of the cue stack `stack` set to `colour`, or to the colour of
-    /// its Cue 1 when `colour` is `None`. A plan keeps no colour of a control, so the plans
-    /// stay as they are. Refused for a cue stack that is not saved.
-    pub fn with_colour(&self, stack: u16, colour: Option<Rgb>) -> Result<Self, Refusal> {
-        self.cue_stack(stack)?;
-        self.set_options(stack, |options| options.colour = colour)
-    }
-
-    /// The show with the options of `stack` changed by `change`, and its plan compiled
-    /// again.
-    fn change_options(
-        &self,
-        stack: u16,
-        change: impl FnOnce(&mut StackOptions),
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        let rows = Arc::clone(self.saved.get(&stack).ok_or(Refusal::NoSuchStack)?);
-        self.set_options(stack, change)?.replace(stack, rows, patch)
-    }
-
-    /// The show with the options of `stack` changed by `change`, and the plans as they are.
-    fn set_options(
-        &self,
-        stack: u16,
-        change: impl FnOnce(&mut StackOptions),
-    ) -> Result<Self, Refusal> {
-        if !self.saved.contains_key(&stack) {
-            return Err(Refusal::NoSuchStack);
-        }
-        let mut next = self.clone();
-        change(next.options.entry(stack).or_default());
-        Ok(next)
     }
 
     /// The Default Fade out: the Fade out of each new cue stack (M21).
@@ -1163,10 +980,6 @@ impl Show {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
-    fn options(&self, stack: u16) -> StackOptions {
-        self.options.get(&stack).copied().unwrap_or_default()
-    }
-
     /// The show with the Fade in of the cue `cue` of the cue stack `stack` set to `seconds`
     /// (M9): Cue 1 is `cue` 1. Refused for a cue stack that is not saved.
     pub fn fade_in(
@@ -1471,13 +1284,9 @@ impl Show {
     /// timing (A 54) and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
     /// to it (A 60).
     fn cues_of(&self, stack: u16) -> Result<StackSource<'_>, Refusal> {
-        let cues = self.cue_stack(stack)?.iter().map(|row| &row.cue).collect();
         Ok(StackSource {
-            cues,
-            order: self.chase_order(stack),
-            speed: self.speed(stack),
-            timing: self.timing(stack),
-            unit: self.time_unit(stack),
+            cues: self.cue_stack(stack)?.iter().map(|row| &row.cue).collect(),
+            ..StackSource::of(&self.stack(stack))
         })
     }
 
@@ -1607,7 +1416,11 @@ impl Show {
         } else {
             Self::room(self.rows().count())?;
             let mut base = self.clone();
-            base.options.entry(stack).or_default().fade_out = self.default_fade_out;
+            let settings = Stack {
+                fade_out: self.default_fade_out,
+                ..Stack::default()
+            };
+            Arc::make_mut(&mut base.things).add(stack.into(), Arc::new(Record::Stack(settings)));
             base.replace(stack, Arc::from([saved]), patch)
         }
     }
@@ -1643,14 +1456,15 @@ impl Show {
         next.rebind(patch)
     }
 
-    /// How the cues go when `next` takes the place of this show: for the first cue stack that has
-    /// other cues or options there, so a play of it goes on from the cue that it shows.
-    pub fn moved_to(&self, next: &Self) -> Option<CueMove> {
-        self.saved.iter().find_map(|(stack, now)| {
+    /// How the cues go when `next` takes the place of this show: for each cue stack whose plan gets
+    /// other cues or settings there, so a play of it goes on from the cue that it shows.
+    pub fn moved_to(&self, next: &Self) -> Vec<CueMove> {
+        let move_of = |(stack, now): (&u16, &Arc<[SavedCue]>)| {
             let next_rows = next.saved.get(stack)?;
-            (now != next_rows || self.options(*stack) != next.options(*stack))
+            (now != next_rows || self.needs_other(next, *stack))
                 .then(|| CueMove::between(*stack, now, next_rows))
-        })
+        };
+        self.saved.iter().filter_map(move_of).collect()
     }
 
     /// The show with the rows `rows` for `stack`, and each cue stack that refers to it compiled
@@ -1658,23 +1472,27 @@ impl Show {
     fn replace(&self, stack: u16, rows: Arc<[SavedCue]>, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
         next.saved.insert(stack, rows);
-        let mut parents = BTreeSet::from([stack]);
+        let roots = next.with_parents(BTreeSet::from([stack]));
+        next.recompile(patch, &roots, false)?;
+        Ok(next)
+    }
+
+    /// The cue stacks `stacks`, and each one that refers to one of them, also through others.
+    fn with_parents(&self, mut stacks: BTreeSet<u16>) -> BTreeSet<u16> {
         loop {
-            let before = parents.len();
-            for (&id, rows) in &next.saved {
+            let before = stacks.len();
+            for (&id, rows) in &self.saved {
                 if rows
                     .iter()
-                    .any(|row| row.cue.refers_to().is_some_and(|id| parents.contains(&id)))
+                    .any(|row| row.cue.refers_to().is_some_and(|id| stacks.contains(&id)))
                 {
-                    parents.insert(id);
+                    stacks.insert(id);
                 }
             }
-            if parents.len() == before {
-                break;
+            if stacks.len() == before {
+                return stacks;
             }
         }
-        next.recompile(patch, &parents, false)?;
-        Ok(next)
     }
 
     fn room(count: usize) -> Result<(), Refusal> {
@@ -1685,26 +1503,20 @@ impl Show {
         }
     }
 
-    /// Restore the complete graph before following references, then the pages of Execute
-    /// with the size and the name of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
-    /// order, the timing and the Speed of each cue stack, the Default Fade out, the tempo, its source, the Beat offset and the switch Start on audio beats. File order is by ID, so a child can occur after its
-    /// parents.
+    /// Restore the complete graph with the settings of `things` before following references, then the
+    /// pages of Execute with the size and the name of each, its buttons and its controls. File order is
+    /// by ID, so a child can occur after its parents. A cue stack with no settings has those of a new one.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the show file"
     )]
     pub fn restore(
         saved: impl IntoIterator<Item = SavedCue>,
+        things: Arc<show::Show>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
         controls: impl IntoIterator<Item = ExecuteControl>,
         pages: impl IntoIterator<Item = ExecutePage>,
-        priorities: impl IntoIterator<Item = StackPriority>,
-        fade_outs: impl IntoIterator<Item = StackFadeOut>,
-        solo_groups: impl IntoIterator<Item = StackSoloGroup>,
-        chase_orders: impl IntoIterator<Item = StackChaseOrder>,
-        timings: impl IntoIterator<Item = SavedTiming>,
-        speeds: impl IntoIterator<Item = StackSpeed>,
         default_fade_out: Real,
         tempo: Bpm,
         tempo_source: TempoSource,
@@ -1714,6 +1526,7 @@ impl Show {
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let mut all = Self {
+            things,
             rules,
             tempo,
             tempo_source,
@@ -1748,7 +1561,15 @@ impl Show {
             .into_iter()
             .map(|(stack, rows)| (stack, Arc::from(rows)))
             .collect();
-        let ids = all.saved.keys().copied().collect();
+        let ids: BTreeSet<u16> = all.saved.keys().copied().collect();
+        let known = |(id, _)| u16::try_from(id).is_ok_and(|id| ids.contains(&id));
+        if !all.things.stacks().all(known) {
+            return Err(Unrestored::Refused(Refusal::NoSuchStack));
+        }
+        let things = Arc::make_mut(&mut all.things);
+        for &id in &ids {
+            things.add(id.into(), Arc::new(Record::Stack(Stack::default())));
+        }
         all.recompile(patch, &ids, false)
             .map_err(Unrestored::Refused)?;
         let all = buttons.into_iter().try_fold(all, |all, button| {
@@ -1756,30 +1577,6 @@ impl Show {
         })?;
         let all = controls.into_iter().try_fold(all, |all, at| {
             all.put_control(at.page, at.cell, at.control, patch)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = priorities.into_iter().try_fold(all, |all, row| {
-            all.prioritise(row.stack, row.priority)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = fade_outs.into_iter().try_fold(all, |all, row| {
-            all.with_fade_out(row.stack, row.seconds, patch)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = solo_groups.into_iter().try_fold(all, |all, row| {
-            all.with_solo_group(row.stack, row.group)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = chase_orders.into_iter().try_fold(all, |all, row| {
-            all.with_chase_order(row.stack, row.order, patch)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = timings.into_iter().try_fold(all, |all, row| {
-            all.with_timing(row.stack, row.timing, patch)
-                .map_err(Unrestored::Refused)
-        })?;
-        let all = speeds.into_iter().try_fold(all, |all, row| {
-            all.with_speed(row.stack, row.speed, patch)
                 .map_err(Unrestored::Refused)
         })?;
         let all = all.with_default_fade_out(default_fade_out);
@@ -1812,7 +1609,7 @@ impl Show {
             next.plans.remove(stack);
             next.hit_plans.remove(stack);
             next.buttons.remove(stack);
-            next.options.remove(stack);
+            Arc::make_mut(&mut next.things).remove(Ref::stack((*stack).into()));
             next.unmap(&[
                 MappingAction::Stack { stack: *stack },
                 MappingAction::Level(Level::Stack { stack: *stack }),
@@ -1970,7 +1767,7 @@ impl Show {
             })?;
             let plan = Plan::cues(
                 stack,
-                self.fade_out(stack).duration(),
+                self.stack(stack).fade_out.duration(),
                 &|stack| self.cues_of(stack),
                 patch,
                 room,
@@ -2104,7 +1901,7 @@ impl Show {
                     source
                 })
             };
-            let fade_out = self.fade_out(stack).duration();
+            let fade_out = self.stack(stack).fade_out.duration();
             let plan = Plan::cues(stack, fade_out, &one_pass, patch, room)?;
             bytes += plan.bytes();
             keep_plan(&mut self.hit_plans, stack, plan);

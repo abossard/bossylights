@@ -369,7 +369,7 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
         fixture_library::Function::Other("Dimmer".into())
     );
     let mut expected: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
-    expected["version"] = 1.into();
+    expected["version"] = 2.into();
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
     assert_eq!(written, expected);
 }
@@ -544,6 +544,12 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             "\"patch\": ",
             "\"version\": 10, \"patch\": ",
             "\"version\"",
+        ),
+        (
+            "a version of a later desk",
+            "\"version\": 2",
+            "\"version\": 3",
+            "\"version\": 3",
         ),
         (
             "not JSON",
@@ -810,6 +816,10 @@ fn show_of(fixture: &Fixture) -> Value {
         }}, "speed": 100, "size": 100}],
         "fade_in": 0, "hold": 1, "note": "",
     }}]);
+    show["things"] = serde_json::json!([{"id": 1, "is": {"Stack": {
+        "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
+        "timing": "Chase", "speed": "Normal", "unit": "Seconds", "colour": null,
+    }}}]);
     show["execute"] = serde_json::json!([{
         "look": 1, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
         "held": "AtOnce", "playback": "Button", "start": "Now",
@@ -1095,22 +1105,103 @@ const RED: Light = Light {
 
 /// The file is of the build of 2026-12-28. It has each key that names a cue stack or an FX: the
 /// names of the code change, and the keys and the bytes of a show stay. The settings `look` and
-/// `stack` are names that the script of an operator has: they are no key of the desk. Only the
-/// universes of an output have a new form: a list.
+/// `stack` are names that the script of an operator has: they are no key of the desk. 3 parts have a
+/// new form: the version, the universes of an output are a list, and the settings of each cue stack are
+/// 1 thing in place of a row in up to 8 lists.
 #[test]
-fn an_old_show_that_is_saved_again_has_a_list_of_universes_and_each_other_byte() {
+fn an_old_show_that_is_saved_again_has_its_cue_stacks_as_things_and_each_other_byte() {
     let old = include_str!("old_show.bossylights");
-    let shown = show_file::read_with_masters(old, &empty(), &[]).unwrap();
-    let again = show_file::write_with_masters(
-        &shown.patch,
-        &shown.show,
-        &shown.outputs,
-        &shown.group_masters,
-        &shown.songs,
+    let open = |text: &str| show_file::read_with_masters(text, &empty(), &[]).unwrap();
+    let write = |shown: &show_file::Shown| {
+        show_file::write_with_masters(
+            &shown.patch,
+            &shown.show,
+            &shown.outputs,
+            &shown.group_masters,
+            &shown.songs,
+        )
+        .unwrap()
+    };
+    let shown = open(old);
+    let new = write(&shown);
+
+    let mut kept = old.to_string();
+    for (from, to) in [
+        (r#""universes":{"first":1,"count":1}"#, r#""universes":[1]"#),
+        ("  \"version\": 1,\n", "  \"version\": 2,\n"),
+    ] {
+        assert_eq!(kept.matches(from).count(), 1);
+        kept = kept.replace(from, to);
+    }
+    let end = "\n  ],\n";
+    for key in [
+        "priorities",
+        "fade_outs",
+        "solo_groups",
+        "chase_orders",
+        "timings",
+        "speeds",
+        "time_units",
+        "colours",
+    ] {
+        let start = kept.find(&format!("  \"{key}\": [\n")).unwrap();
+        let after = start + kept[start..].find(end).unwrap() + end.len();
+        kept.replace_range(start..after, "");
+    }
+    let (before, rest) = new.split_once("  \"things\": [\n").expect("the things");
+    let (things, after) = rest.split_once(end).unwrap();
+    assert!(
+        after.starts_with("  \"execute\""),
+        "the things are after the cues"
     );
-    let (run, list) = (r#""universes":{"first":1,"count":1}"#, r#""universes":[1]"#);
-    assert_eq!(old.matches(run).count(), 1);
-    assert_eq!(again, Some(old.replace(run, list)));
+    assert_eq!(format!("{before}{after}"), kept);
+
+    let stack = |id: u32, is: Value| serde_json::json!({"id": id, "is": {"Stack": is}});
+    let wanted = [
+        stack(
+            1,
+            serde_json::json!({
+                "priority": "High", "fade_out": 2.5, "solo_group": "Front", "order": "PingPong",
+                "timing": "Chase", "speed": "Double", "unit": "Beats",
+                "colour": {"red": 0, "green": 0, "blue": 65535},
+            }),
+        ),
+        stack(
+            2,
+            serde_json::json!({
+                "priority": "Low", "fade_out": 0, "solo_group": "Front", "order": "Random",
+                "timing": "Cue", "speed": "Normal", "unit": "Seconds", "colour": null,
+            }),
+        ),
+        stack(
+            3,
+            serde_json::json!({
+                "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
+                "timing": "Chase", "speed": "Normal", "unit": "Seconds", "colour": null,
+            }),
+        ),
+    ];
+    let lines: Vec<&str> = things.lines().collect();
+    let rows: Vec<Value> = (lines.iter())
+        .map(|line| serde_json::from_str(line.trim_end_matches(',')).unwrap())
+        .collect();
+    assert_eq!(rows, wanted, "1 line for each cue stack");
+
+    // a field that is not in the file has the value of a new cue stack
+    let short = new.replace(lines[2], r#"    {"id":3,"is":{"Stack":{}}}"#);
+    for text in [&new, &short] {
+        let read = open(text);
+        assert_eq!(write(&read), new);
+        assert_eq!(read.show.all(), shown.show.all());
+        for stack in 1..=3 {
+            let plans = [&read, &shown].map(|shown| shown.show.plan(stack));
+            assert!(plans[0].is_ok(), "cue stack {stack}");
+            assert_eq!(plans[0], plans[1], "cue stack {stack}");
+        }
+    }
+    let unknown = new.replace(lines[2], r#"    {"id":3,"is":{"Stack":{"prio":"Low"}}}"#);
+    let read = show_file::read(&unknown, &empty()).map(|_| ());
+    assert!(matches!(read, Err(Unopened::Broken { .. })), "{read:?}");
 }
 
 #[test]
@@ -1847,7 +1938,7 @@ fn the_cue_stacks_read_back_are_compared_by_the_plan_of_each_cue_stack() {
 }
 
 /// The broken place comes from the written text: no number gives a line or a column.
-/// The test keeps `Unopened::Broken` and its 5 cases.
+/// The test keeps `Unopened::Broken` and its 6 cases.
 #[test]
 fn the_broken_place_of_a_file_comes_from_the_written_text() {
     const NAME: &str = "a_file_that_fails_a_check_of_the_commands_is_not_read";
@@ -1863,6 +1954,7 @@ fn the_broken_place_of_a_file_comes_from_the_written_text() {
     );
     for case in [
         "a version key",
+        "a version of a later desk",
         "not JSON",
         "a key it does not know",
         "fixture 0",

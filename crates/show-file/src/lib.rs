@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! {
-//!   "version": 1,
+//!   "version": 2,
 //!   "patch": [
 //!     {"fixture":1,"name":"PAR 1","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":37},"first":1}
 //!   ],
@@ -31,35 +31,14 @@
 //!   "looks": [
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":1.5}}
 //!   ],
+//!   "things": [
+//!     {"id":1,"is":{"Stack":{"priority":"High","fade_out":2.5,"solo_group":"Front","order":"PingPong","timing":"Chase","speed":"Double","unit":"Beats","colour":null}}}
+//!   ],
 //!   "execute": [
 //!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid","held":"AtOnce","playback":"Button","start":"Now"}
 //!   ],
 //!   "controls": [
 //!     {"page":1,"cell":[1,1],"control":{"GroupMaster":{"group":"front"}}}
-//!   ],
-//!   "priorities": [
-//!     {"look":1,"priority":"High"}
-//!   ],
-//!   "fade_outs": [
-//!     {"look":1,"seconds":2.5}
-//!   ],
-//!   "solo_groups": [
-//!     {"look":1,"group":"Front"}
-//!   ],
-//!   "chase_orders": [
-//!     {"look":1,"order":"PingPong"}
-//!   ],
-//!   "timings": [
-//!     {"look":1,"timing":"Cue"}
-//!   ],
-//!   "speeds": [
-//!     {"look":1,"speed":"Double"}
-//!   ],
-//!   "time_units": [
-//!     {"look":1,"unit":"Beats"}
-//!   ],
-//!   "colours": [
-//!     {"look":1,"colour":{"red":0,"green":0,"blue":65535}}
 //!   ],
 //!   "pages": [[8,8],[12,8,"Strobes"]],
 //!   "default_fade_out": 2,
@@ -102,23 +81,17 @@
 //!
 //! | Key | Holds |
 //! |---|---|
-//! | `version` | the show file format number. The desk opens version 1 and older files without this key (A 188) |
+//! | `version` | the show file format number. The desk opens versions 1 and 2, and older files without this key (A 188). It writes version 2 |
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved cue stack by number: its name and a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
+//! | `things` | each thing with its `id` and its record, by kind and id. The number of a cue stack is its id. A field that is not there has the value of a new thing. Only when there is one |
 //! | `execute` | the button of each cue stack, by cue stack: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
 //! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
-//! | `priorities` | the priority level of each cue stack that is not Normal, by cue stack (M14, M16). Only when there is one |
-//! | `fade_outs` | the Fade out of each cue stack that is not 0, in seconds, by cue stack (M21, A 40). Only when there is one |
-//! | `solo_groups` | the solo group of each cue stack in a solo group, by cue stack (A 48). Only when there is one |
-//! | `chase_orders` | the order of each cue stack that is not Loop, by cue stack (A 52). Only when there is one |
-//! | `timings` | the timing of each cue stack that is not Chase timing, by cue stack (M3, A 54). Only when there is one |
-//! | `speeds` | the Speed of each cue stack that is not Normal, by cue stack (STACK-SPEED, A 132). Only when there is one |
-//! | `time_units` | the Time unit of each cue stack that is not Seconds, by cue stack (CHASE-BEATS). Only when there is one |
-//! | `colours` | the colour of each cue stack for which the operator chose one, by cue stack (STACK-COLOUR, A 242). Only when there is one: a cue stack with no row has the colour of its Cue 1 |
+//! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
 //! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells and no name. When a page has another size or a name: each page, Page 1 first, as `[columns, rows]` or `[columns, rows, name]`, for example `[[8,8],[12,8,"Strobes"]]`, with 4 to 12 columns and 4 to 12 rows (A 149, PAGE-NAMES). Only when Execute has more than Page 1, a page that is not 8 by 8 or a page with a name |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
@@ -163,6 +136,7 @@ extern crate alloc;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use cue_stacks::{
@@ -171,21 +145,21 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, ChannelNumbers, ChaseOrder, Command,
-    Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid,
-    GridCell, Home, Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
-    PatchCommand, PhaseLabel, Position, PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb,
-    SavedCue, SavedTiming, SelectedGrid, SongScope, Speed, StackChaseOrder, StackColour,
-    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming,
-    StoredLayout, TempoSource, Text, TimeUnit, UniverseSet, Unopened, Wiring,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, ChannelNumbers, Command, Controls, Cue,
+    CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home,
+    Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
+    PhaseLabel, Position, Rate, Real, Refusal, ReportPeriod, Rgb, SavedCue, SavedTiming,
+    SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup,
+    StackSpeed, StackTimeUnit, StoredLayout, TempoSource, Text, UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
 use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use show::{Record, Stack};
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
@@ -289,41 +263,9 @@ pub fn write_with_masters(
 ) -> Option<String> {
     let (mut parts, modes) = parts(patch, levels)?;
     parts.always("looks", show.rows())?;
+    parts.rows("things", show.things().things())?;
     parts.rows("execute", show.buttons())?;
     parts.rows("controls", show.controls())?;
-    let priorities = show.priorities();
-    parts.rows(
-        "priorities",
-        priorities.filter(|row| row.priority != PriorityLevel::Normal),
-    )?;
-    let fade_outs = show.fade_outs();
-    parts.rows(
-        "fade_outs",
-        fade_outs.filter(|row| row.seconds != Real::default()),
-    )?;
-    parts.rows("solo_groups", show.solo_groups())?;
-    let orders = show.chase_orders();
-    parts.rows(
-        "chase_orders",
-        orders.filter(|row| row.order != ChaseOrder::Loop),
-    )?;
-    let timings = show.timings();
-    parts.rows(
-        "timings",
-        timings.filter(|row| row.timing != StackTiming::Chase),
-    )?;
-    let speeds = show.speeds();
-    parts.rows("speeds", speeds.filter(|row| row.speed != Speed::Normal))?;
-    let units = show.time_units();
-    parts.rows(
-        "time_units",
-        units.filter(|row| row.unit != TimeUnit::Seconds),
-    )?;
-    let colours = show.colours(patch).filter(|row| row.set);
-    parts.rows(
-        "colours",
-        colours.map(|StackColour { stack, colour, .. }| ColourRow { stack, colour }),
-    )?;
     // each page, or only how many there are when none has its own size or name
     let pages: Vec<ExecutePage> = show.execute_pages().collect();
     if pages.iter().any(|page| !is_default(page)) {
@@ -483,6 +425,8 @@ pub struct Shown {
     pub only_saved_data: Option<Unopened>,
     /// The channels that lost their home value, because they drive a laser today.
     pub dark_lasers: Vec<DarkLaser>,
+    /// The file has the format from before [`VERSION`], and the next save writes the new one.
+    pub old_format: bool,
 }
 
 /// A channel that drives a laser in the library of today, and had another use in the show file. Its
@@ -568,13 +512,14 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         });
     }
     let File {
-        version: (),
+        version,
         patch,
         groups,
         group_masters,
         colour_palettes,
         position_palettes,
         cues: saved,
+        things,
         execute,
         controls,
         priorities,
@@ -714,18 +659,48 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             .restored_position_palette(palette.name.as_str(), &heads, palette.other)
             .map_err(|reason| Unopened::Refused { reason })?;
     }
+    let mut stacks: BTreeMap<u16, Stack> = BTreeMap::new();
+    for row in priorities {
+        stacks.entry(row.stack).or_default().priority = row.priority;
+    }
+    for row in fade_outs {
+        stacks.entry(row.stack).or_default().fade_out = row.seconds;
+    }
+    for row in solo_groups {
+        let group = Some(row.group).filter(|group| !group.as_str().is_empty());
+        stacks.entry(row.stack).or_default().solo_group = group;
+    }
+    for row in chase_orders {
+        stacks.entry(row.stack).or_default().order = row.order;
+    }
+    for row in timings {
+        stacks.entry(row.stack).or_default().timing = row.timing;
+    }
+    for row in speeds {
+        stacks.entry(row.stack).or_default().speed = row.speed;
+    }
+    for row in time_units {
+        stacks.entry(row.stack).or_default().unit = row.unit;
+    }
+    for row in colours {
+        stacks.entry(row.stack).or_default().colour = Some(row.colour);
+    }
+    let old = (stacks.into_iter()).map(|(stack, of)| (stack.into(), Arc::new(Record::Stack(of))));
+    let mut records = show::Show::default();
+    for (id, is) in (things.into_iter().map(|thing| (thing.id, thing.is))).chain(old) {
+        if !records.add(id, is) {
+            return Err(Unopened::StackTaken {
+                stack: u16::try_from(id).unwrap_or(u16::MAX),
+            });
+        }
+    }
     let show = Show::restore(
         saved,
+        Arc::new(records),
         rules.into(),
         execute,
         controls,
         pages.each(),
-        priorities,
-        fade_outs,
-        solo_groups,
-        chase_orders,
-        timings,
-        speeds,
         default_fade_out,
         tempo,
         tempo_source,
@@ -762,21 +737,9 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     )
     .map_err(|reason| Unopened::Refused { reason })?;
     let show = show.with_venue(venue);
-    let show = colours
+    let show = mappings
         .into_iter()
-        .try_fold(show, |show, row| {
-            show.with_colour(row.stack, Some(row.colour))
-        })
-        .and_then(|show| {
-            time_units.into_iter().try_fold(show, |show, row| {
-                show.with_time_unit(row.stack, row.unit, &patch)
-            })
-        })
-        .and_then(|show| {
-            mappings
-                .into_iter()
-                .try_fold(show, |show, row| show.with_mapping(row, &patch))
-        })
+        .try_fold(show, |show, row| show.with_mapping(row, &patch))
         .and_then(|show| show.with_takes(takes.into_iter().map(TakeIn::take)))
         .and_then(|show| show.with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch))
         .and_then(|show| show.with_phases(phases.into_iter().map(PhaseRow::stacks), &patch))
@@ -791,6 +754,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             songs,
             only_saved_data: None,
             dark_lasers,
+            old_format: version < VERSION,
         })
         .ok_or(too_big)
 }
@@ -1442,8 +1406,8 @@ struct TypeIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    #[serde(default, deserialize_with = "check_version")]
-    version: (),
+    #[serde(default = "first_version", deserialize_with = "known_version")]
+    version: u32,
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     #[serde(default)]
@@ -1454,6 +1418,8 @@ struct File {
     position_palettes: Vec<PositionPaletteIn>,
     #[serde(rename = "looks")]
     cues: Vec<SavedCue>,
+    #[serde(default)]
+    things: Vec<show::Thing>,
     #[serde(default)]
     execute: Vec<Button>,
     #[serde(default)]
@@ -1523,10 +1489,17 @@ fn one_screen_each<'de, D: Deserializer<'de>>(d: D) -> Result<Screens, D::Error>
         .ok_or_else(|| serde::de::Error::custom("two screens with one id"))
 }
 
-fn check_version<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
-    match u32::deserialize(d)? {
-        VERSION => Ok(()),
-        _ => Err(serde::de::Error::custom("unsupported show file version")),
+/// The version of a file with no `version` (A 188).
+const fn first_version() -> u32 {
+    1
+}
+
+fn known_version<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let version = u32::deserialize(d)?;
+    if (first_version()..=VERSION).contains(&version) {
+        Ok(version)
+    } else {
+        Err(serde::de::Error::custom("unsupported show file version"))
     }
 }
 
@@ -1598,7 +1571,7 @@ fn one_fixture_each<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// The colour that the operator chose for a cue stack, as the file has it (A 242).
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ColourRow {
     #[serde(alias = "look")]

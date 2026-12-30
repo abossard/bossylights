@@ -3,7 +3,8 @@
 //! the engine cannot open is left alone and the picture says why. A save that cannot be
 //! written leaves the file as it was, and the picture says so until the next save. So
 //! it is with a show that is too large for its file. A refused edit saves nothing.
-//! An edit made before the keeper first looks is saved. With `--show-locator` the show is
+//! An edit made before the keeper first looks is saved. The first save of a show of version 1 keeps
+//! the old file beside the new one, or does not happen. With `--show-locator` the show is
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
 mod common;
@@ -2002,6 +2003,139 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
         assert!(text.contains(name), "{name}: {text}");
     }
     let _ = std::fs::remove_file(&file);
+}
+
+/// A show of version 1 with the line `version`, in bytes that no writer makes.
+fn old_show(version: &str) -> String {
+    format!(
+        r#"{{ {version} "patch": [],  "groups": [], "looks": [],
+"rules": {{"other_end": "Stay"}}, "modes": {{}}, "outputs": [] }}"#
+    )
+}
+
+/// The app of last year cannot open the new file, so the first save of an old show copies the old file:
+/// 1 time, with each byte, also when it has no version. The copy never takes the place of another file. Save
+/// as leaves the old file as it is, so it needs no copy, and a file of version 2 needs none.
+#[tokio::test]
+async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
+    let folder = common::new_folder("old-format");
+    let file = |name: &str| folder.join(format!("{name}.bossylights"));
+    let copy = |name: &str| file(&format!("{name} (old format)"));
+    let old = [
+        ("Club", old_show(r#""version": 1,"#)),
+        ("Bar", old_show("")),
+        ("Hall", old_show(r#""version": 1,"#)),
+    ];
+    for (name, text) in &old {
+        std::fs::write(file(name), text).unwrap();
+    }
+    std::fs::write(copy("Bar"), "another file").unwrap();
+    let mut files = names_in(&folder);
+    let (mut running, listen) = engine(&file("Club"), false);
+    let mut socket = connect(&listen).await;
+    assert_show(&mut socket, &json!("Kept")).await;
+    let mut address = 0;
+    let open = |name: &str| json!({"OpenShow": {"path": file(name)}});
+    let save_as = |name: &str| json!({"SaveShowAs": {"path": file(name)}});
+    // (the requests, the show that the operator edits after them, the copy of its old file)
+    for (requests, name, kept) in [
+        (vec![], "Club", Some("Club (old format).bossylights")),
+        (
+            vec![open("Bar")],
+            "Bar",
+            Some("Bar (old format 2).bossylights"),
+        ),
+        (vec![open("Club")], "Club", None),
+        (vec![open("Hall"), save_as("New")], "New", None),
+    ] {
+        for request in requests {
+            let reply = answer_to(&mut socket, &request).await;
+            assert_eq!(reply, json!("Accepted"), "{request}");
+        }
+        if name == "New" {
+            files.push("New.bossylights".into());
+            files.sort();
+        }
+        assert_eq!(names_in(&folder), files, "{name} before an edit");
+        if let Some(kept) = kept {
+            files.push(kept.into());
+            files.sort();
+        }
+        for edit in ["A", "B", "C"] {
+            address += 10;
+            let patched = command(&mut socket, strip(edit, address)).await;
+            assert!(patched["Patched"].is_object(), "{name}, {edit}: {patched}");
+            assert_save_status(&mut socket, &json!("Kept")).await;
+            let saved: Value =
+                serde_json::from_str(&saved_text(&file(name), &format!("\"{edit}\""))).unwrap();
+            assert_eq!(saved["version"], 2, "{name}, {edit}");
+            assert_eq!(names_in(&folder), files, "{name}, {edit}");
+        }
+    }
+    stop(&mut socket, &mut running).await;
+    let bar = file("Bar (old format 2)");
+    for ((_, text), kept) in old.iter().zip([copy("Club"), bar, file("Hall")]) {
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            *text,
+            "{}",
+            kept.display()
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(copy("Bar")).unwrap(),
+        "another file"
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// An old show is not saved while its copy or its new file cannot be written: the old file stays, and the
+/// picture says it. The next save after that is as the first one.
+#[tokio::test]
+async fn an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save() {
+    for case in ["the folder is read only", "the show is read only"] {
+        let folder = common::new_folder("not-kept");
+        let file = folder.join("Club.bossylights");
+        let copy = folder.join("Club (old format).bossylights");
+        let old = old_show(r#""version": 1,"#);
+        std::fs::write(&file, &old).unwrap();
+        let closed = if case == "the folder is read only" {
+            &folder
+        } else {
+            &file
+        };
+        let permissions = std::fs::metadata(closed).unwrap().permissions();
+        let mut readonly = permissions.clone();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(closed, readonly).unwrap();
+        let (mut running, listen) = engine(&file, false);
+        let mut socket = connect(&listen).await;
+        assert_show(&mut socket, &json!("Kept")).await;
+        assert_eq!(
+            command(&mut socket, strip("A", 1)).await,
+            json!({"Patched": {"fixture": 1}})
+        );
+        wait_for_saves(&mut socket).await;
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{case}");
+        assert_show(&mut socket, &json!("NotSaved")).await;
+        assert_eq!(
+            answer_to(&mut socket, &json!("RetrySave")).await,
+            json!({"SaveFailed": {"why": "CannotWrite"}}),
+            "{case}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{case}");
+
+        std::fs::set_permissions(closed, permissions).unwrap();
+        assert_eq!(
+            command(&mut socket, strip("B", 20)).await,
+            json!({"Patched": {"fixture": 2}})
+        );
+        assert_save_status(&mut socket, &json!("Kept")).await;
+        saved_text(&file, "\"B\"");
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), old, "{case}");
+        stop(&mut socket, &mut running).await;
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }
 
 /// Hand-worked recovery rows from docs/history/process/plans/399.md. A failed Save As leaves the old

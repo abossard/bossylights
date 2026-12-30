@@ -202,6 +202,8 @@ pub enum Refusal {
     LastCue,
     /// The group has no such member.
     NotInGroup,
+    /// The thing has no such field, or the value does not fit in it.
+    InvalidField,
     /// No cue stack is saved with that number.
     NoSuchStack,
     /// The cue stack `stack` is not saved, or it has no cue `cue`, counted from 1.

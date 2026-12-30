@@ -3,7 +3,7 @@
 //! holds: the `show-file` crate.
 
 use crate::Api;
-use crate::copies::Copies;
+use crate::copies::{Copies, holds};
 use crate::library;
 use cue_stacks::{Pass, Show};
 use engine::{Begun, Opened, Opening, Sender, Unsent};
@@ -46,6 +46,8 @@ pub(crate) struct Location {
     recent: Arc<[String]>,
     /// The copies of the active show file.
     pub(crate) copies: Copies,
+    /// The active show file has the format of an older desk: the next save keeps it first.
+    pub(crate) old_format: bool,
 }
 
 impl Source {
@@ -151,16 +153,17 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 ///
 /// Each fixture has the data of the file: there is no library here.
 pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
-    open_with_songs(path, None, sender).map(|(opened, _)| opened)
+    open_with_songs(path, None, sender).map(|(opened, ..)| opened)
 }
 
 /// [`open`], with the fixture data of today from the definitions in the folder `fixtures`, and with
-/// the Song list of the file: empty when the file has none, or is left alone.
+/// the Song list of the file: empty when the file has none, or is left alone. And whether the file has
+/// the format of an older desk.
 pub(crate) fn open_with_songs(
     path: &Path,
     fixtures: Option<&Path>,
     sender: &mut Sender,
-) -> Result<(ShowFile, Vec<Song>), Stopping> {
+) -> Result<(ShowFile, Vec<Song>, bool), Stopping> {
     let empty = sender.patch();
     // The cues are large values, and reading them needs most of a stack. The start of the engine
     // already uses a part of its own one, so this has another one.
@@ -179,13 +182,14 @@ pub(crate) fn open_with_songs(
                 songs,
                 only_saved_data: _,
                 dark_lasers: _,
+                old_format,
             } = shown;
             match start(sender, patch, show, &outputs, group_masters)? {
-                Ok(()) => (ShowFile::Kept, songs),
-                Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
+                Ok(()) => (ShowFile::Kept, songs, old_format),
+                Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
             }
         }
-        Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
+        Err(why) => (ShowFile::LeftAlone { why }, Vec::new(), false),
     })
 }
 
@@ -198,6 +202,7 @@ fn empty_show(empty: Patch) -> Shown {
         songs: Vec::new(),
         only_saved_data: None,
         dark_lasers: Vec::new(),
+        old_format: false,
     }
 }
 
@@ -733,9 +738,13 @@ impl Disk {
 
     async fn write(&mut self, now: Kept) -> Result<(), SaveFailure> {
         let path = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
+        let old_format = self.location.old_format;
         let result = tokio::task::spawn_blocking(move || {
             #[cfg(feature = "test-support")]
             held_write(&path);
+            if old_format {
+                keep_old_format(&path)?;
+            }
             write_snapshot(&path, &now, false)?;
             Ok(now)
         })
@@ -744,6 +753,7 @@ impl Disk {
         self.state
             .send_modify(|status| *status = status.saved(result.is_ok()));
         self.saved = result?;
+        self.location.old_format = false;
         Ok(())
     }
 
@@ -827,7 +837,7 @@ impl Disk {
         };
         let location = self.location.clone();
         let previous = self.path.clone();
-        let (path, recent, saved) = tokio::task::spawn_blocking(move || {
+        let (path, recent, saved, old_format) = tokio::task::spawn_blocking(move || {
             #[cfg(feature = "test-support")]
             if new {
                 held_write(&path);
@@ -844,6 +854,7 @@ impl Disk {
             let switch = base
                 .map(|(base, start)| Switch::prepare(base, &target, api.fixtures.as_deref(), start))
                 .transpose()?;
+            let old_format = switch.as_ref().is_some_and(|switch| switch.old_format);
             if switch.is_none() {
                 write_snapshot(&target, &now, true)?;
             }
@@ -856,7 +867,7 @@ impl Disk {
                     let _ = std::fs::remove_file(&target);
                 }
             })?;
-            Ok::<_, Trouble>((target, recent, saved))
+            Ok::<_, Trouble>((target, recent, saved, old_format))
         })
         .await
         .map_err(|_| SaveFailure::CannotWrite)??;
@@ -868,6 +879,7 @@ impl Disk {
         self.saved = saved;
         self.copied = None;
         self.location.recent = recent;
+        self.location.old_format = old_format;
         self.location.copies = self.location.copies.of_show(&path);
         self.path = Some(path);
         self.state.send_replace(ShowFile::Kept);
@@ -908,6 +920,30 @@ fn copied(saved: &Kept, list: Option<&wire::ShowCopies>) -> Option<Kept> {
     (!failed).then(|| saved.clone())
 }
 
+/// Copies the show file `path` of an older desk to `<name> (old format).bossylights` beside it, because
+/// that desk cannot open the file of this one. When another file has this name, the copy is
+/// `<name> (old format 2).bossylights`, and so on.
+fn keep_old_format(path: &Path) -> Result<(), SaveFailure> {
+    let old = match std::fs::read(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        read => read.map_err(|_| SaveFailure::CannotWrite)?,
+    };
+    let mut number = 1;
+    loop {
+        let mut name = path.file_stem().unwrap_or_default().to_owned();
+        name.push(match number {
+            1 => " (old format).bossylights".to_owned(),
+            _ => format!(" (old format {number}).bossylights"),
+        });
+        let copy = path.with_file_name(name);
+        match write_file(&copy, &old, true) {
+            Err(SaveFailure::AlreadyExists) if !holds(&copy, &old) => number += 1,
+            Ok(()) | Err(SaveFailure::AlreadyExists) => return Ok(()),
+            Err(why) => return Err(why),
+        }
+    }
+}
+
 fn write_snapshot(path: &Path, kept: &Kept, fresh: bool) -> Result<(), SaveFailure> {
     let text = kept.text().ok_or(SaveFailure::CannotWrite)?;
     write_file(path, &text, fresh)
@@ -916,6 +952,8 @@ fn write_snapshot(path: &Path, kept: &Kept, fresh: bool) -> Result<(), SaveFailu
 struct Switch {
     show: engine::Replacement,
     songs: Arc<[Song]>,
+    /// [`Location::old_format`] of its file.
+    old_format: bool,
 }
 
 impl Switch {
@@ -952,6 +990,7 @@ impl Switch {
         Ok(Self {
             show,
             songs: shown.songs.into(),
+            old_format: shown.old_format,
         })
     }
 

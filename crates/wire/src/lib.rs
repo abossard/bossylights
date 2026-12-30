@@ -50,6 +50,8 @@
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"PutScreen": {"screen": ..., "name": ..., "data": ..., "quiet": ..., "step": ...}}` | `{"Screen": {"screen": ...}}`: the show has this name and this text for the screen with this id, or for a new one when `screen` is `null`. The engine never reads the text. With `quiet` it is no step of `Undo`, and Lock does not refuse it. Refused with `NoSuchScreen`, with `ScreensFull` when it makes the screens larger and all of them would be over the limit, with `Locked`, and with `Stale` for another show. `Undo` of a step that changed a screen has the same answer |
 //! | `{"RemoveScreen": {"screen": ..., "step": ...}}` | `"Accepted"`: the show has no such screen any more. Refused with `NoSuchScreen`, `Locked` and `Stale` |
+//! | `"Things"` | `{"Things": {"show_id": ..., "all": true, "things": [{"id": 1, "is": {"Stack": {...}}}], "order": {}, "removed": []}}`: each thing of the show with its record, as the show file has it. Then the same with `"all": false` after each change, with only the things that changed and those that are gone in `removed`. Another show comes with `"all": true` again |
+//! | `{"Change": {"edits": [{"Set": {"of": {"kind": "Stack", "id": 1}, "to": {"priority": "High"}}}], "step": ...}}` | `{"Made": {"made": []}}`: the show has all of `edits`, and `made` names the things that they made. `to` has only the fields that change. When one edit is refused, the show has none of them: `InvalidField` for a field that the record does not have or a value that does not fit, `NoSuchStack`, and `Stale` for another show |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
@@ -68,6 +70,7 @@
 extern crate alloc;
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -133,6 +136,8 @@ use projection::Question;
 use rig::GroupProperties;
 use rig::stage::{Body, Light};
 use serde::{Deserialize, Serialize, Serializer};
+use show::{Edit, Kind, Ref, Thing};
+
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
@@ -370,6 +375,18 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         step: Option<u32>,
     },
+    /// The things of the show, now and after each change ([`Reply::Things`]).
+    Things,
+    /// Makes all of `edits`, or none of them.
+    Change {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        edits: Vec<Edit>,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+        /// As in `Send`.
+        #[cfg_attr(feature = "ts", ts(optional))]
+        step: Option<u32>,
+    },
     /// The desk shows this layout and this page of Execute: the MIDI controller mirrors them
     /// (Q37).
     ShowPlace {
@@ -472,6 +489,23 @@ pub enum Reply<'a> {
     Layout { layout: StoredLayout },
     /// `PutScreen` stored this screen, or `Undo` took back a change of it: then it can be gone.
     Screen { screen: u32 },
+    /// The `Change` is done, and it made these things, in the order of its edits.
+    Made {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        made: Vec<Ref>,
+    },
+    /// All things of the show `show_id`, or those that changed since the last message.
+    Things {
+        show_id: u32,
+        all: bool,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        things: Vec<Thing>,
+        /// The ids of a kind that has an order of its own.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        order: BTreeMap<Kind, Vec<u32>>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        removed: Vec<Ref>,
+    },
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
     /// The server failed while working on it. The picture says what is live.

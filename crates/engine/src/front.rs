@@ -7,6 +7,7 @@ use crate::fx_lane::LiveShow;
 use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
 use crate::*;
+use ::show::Edit;
 use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, ScreenBefore, SongMaps};
 use engine_core::record::PartKind;
@@ -19,6 +20,7 @@ use engine_core::{
 use rig::{ControlLines, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod commands;
 mod opening;
 mod queue;
 mod show;
@@ -449,7 +451,7 @@ enum Change {
         hold: ChannelHold,
     },
     /// Another patch, other cue stacks or values of the programmer.
-    Edit(Box<Edit>),
+    Edit(Box<Chunk>),
     /// The show as it was before `step`, which `change` gives back.
     Undo {
         step: Arc<Step>,
@@ -480,7 +482,7 @@ enum Change {
     },
     /// The stores of Update or 1 of them, on top of `edit`: all of them, or none.
     Stores {
-        edit: Box<Edit>,
+        edit: Box<Chunk>,
         stores: Vec<Store>,
     },
     StartStack {
@@ -645,7 +647,7 @@ impl Change {
 /// Another patch, other cue stacks or values of the programmer, made before it is admitted. All of it
 /// goes in one chunk of the queue, or nothing ([`Sender::install`]).
 #[derive(Default)]
-struct Edit {
+struct Chunk {
     /// `None` when it stays.
     patch: Option<Arc<Patch>>,
     /// `None` when they stay.
@@ -657,8 +659,9 @@ struct Edit {
     /// The show that go: each play of them ends.
     gone: Vec<u16>,
     /// The cue that goes, comes or takes another place (CUE-REMOVE, CUE-ORDER), or the cue stack
-    /// in which each cue goes on from its place, as after a new Speed (CELL-SPEED).
-    moved: Option<CueMove>,
+    /// in which each cue goes on from its place, as after a new Speed (CELL-SPEED). One for each cue
+    /// stack.
+    moved: Vec<CueMove>,
     /// What a press on a value or on a palette does in the programmer (RECORD-LIVE).
     holds: Option<Deed>,
     /// What it does to the name of a group or a palette.
@@ -671,7 +674,7 @@ struct Edit {
     protected: bool,
 }
 
-impl Edit {
+impl Chunk {
     /// `show` with the setting that `command` gives the tick.
     fn setting(show: Show, command: EngineCommand) -> Self {
         Self {
@@ -682,7 +685,7 @@ impl Edit {
 
     fn moving(show: Show, moved: CueMove) -> Self {
         Self {
-            moved: Some(moved),
+            moved: vec![moved],
             ..Self::from(show)
         }
     }
@@ -697,7 +700,7 @@ impl From<Store> for Change {
     }
 }
 
-impl From<Show> for Edit {
+impl From<Show> for Chunk {
     fn from(show: Show) -> Self {
         Self {
             show: Some(show),
@@ -737,7 +740,7 @@ fn held_by(command: &PatchCommand) -> Option<Deed> {
     }
 }
 
-impl<E: Into<Edit>> From<E> for Change {
+impl<E: Into<Chunk>> From<E> for Change {
     fn from(edit: E) -> Self {
         Self::Edit(Box::new(edit.into()))
     }
@@ -873,7 +876,7 @@ impl Base {
                 let invalid = patch
                     .as_ref()
                     .map_or(Ok(Vec::new()), |new| self.invalid_on(new))?;
-                Change::from(Edit {
+                Change::from(Chunk {
                     patch: patch.map(Arc::new),
                     show,
                     effects,
@@ -881,7 +884,7 @@ impl Base {
                     holds: held_by(&command),
                     names,
                     protected,
-                    ..Edit::default()
+                    ..Chunk::default()
                 })
             }
             Some(ProjectEffect::Keep {
@@ -919,6 +922,44 @@ impl Base {
             project,
             change,
             step: None,
+        })
+    }
+
+    /// The change that `edits` make of the show: all of them, or none.
+    pub fn prepare_change(&self, edits: &[Edit]) -> Result<Prepared, Refusal> {
+        Ok(Prepared {
+            base: self.clone(),
+            project: self.project,
+            change: self.changed(edits)?.into(),
+            step: None,
+        })
+    }
+
+    fn changed(&self, edits: &[Edit]) -> Result<Chunk, Refusal> {
+        let (things, _) = self.show.things().after(edits)?;
+        self.handover(None, self.show.with_things(Arc::new(things), &self.patch)?)
+    }
+
+    /// What the engine thread must get when `patch` and `show` take the place of those of now. `None` for
+    /// a patch that stays.
+    fn handover(&self, patch: Option<Arc<Patch>>, show: Show) -> Result<Chunk, Refusal> {
+        let (mut effects, mut invalid) = (Vec::new(), Vec::new());
+        if let Some(patch) = &patch {
+            effects = self.patch.effects_to(patch);
+            invalid = self.invalid_on(patch)?;
+        }
+        let settings = show::changed_settings(&self.show, &show);
+        effects.extend(settings.into_iter().map(PatchEffect::Send));
+        Ok(Chunk {
+            gone: (self.show.numbers())
+                .filter(|stack| show.get(*stack).is_none())
+                .collect(),
+            moved: self.show.moved_to(&show),
+            patch,
+            show: Some(show),
+            effects,
+            invalid,
+            ..Chunk::default()
         })
     }
 
@@ -971,11 +1012,11 @@ impl Base {
     }
 
     /// The edit that `edit` makes of the show, a change that Lock protects.
-    fn protected<E: Into<Edit>>(
+    fn protected<E: Into<Chunk>>(
         &self,
         edit: impl FnOnce(&Show) -> Result<E, Refusal>,
     ) -> Result<Change, Refusal> {
-        Ok(Change::from(Edit {
+        Ok(Change::from(Chunk {
             protected: true,
             ..edit(self.unlocked()?)?.into()
         }))
@@ -1016,12 +1057,12 @@ impl Base {
         Ok(Prepared {
             base: self.clone(),
             project: self.project,
-            change: Change::from(Edit {
+            change: Change::from(Chunk {
                 screen: (next.is_some() && !quiet).then(|| now.before(id)),
                 show: next.map(|screens| show.with_screens(screens)),
                 answer,
                 protected: !quiet,
-                ..Edit::default()
+                ..Chunk::default()
             }),
             step: None,
         })
@@ -1051,7 +1092,7 @@ impl Base {
     pub fn prepare_stores(&self, commands: &[Command]) -> Result<Prepared, Refusal> {
         // each palette of a colour is on the base with the palettes before it
         let mut after = self.clone();
-        let (mut edit, mut stores) = (Edit::default(), Vec::new());
+        let (mut edit, mut stores) = (Chunk::default(), Vec::new());
         for command in commands {
             let change = after.prepare(*command, &[])?.change;
             if let Change::Stores { stores: more, .. } = change {
@@ -1065,7 +1106,7 @@ impl Base {
                 if let Some(show) = &palette.show {
                     after.show = Arc::new(show.clone());
                 }
-                edit = Edit {
+                edit = Chunk {
                     patch: palette.patch,
                     show: palette.show,
                     ..edit
@@ -1112,7 +1153,7 @@ impl Base {
         let button = self.show.button(stack).ok_or(Refusal::NoSuchStack)?;
         Ok(Change::PressButton {
             stack,
-            priority: self.show.priority(stack),
+            priority: self.show.stack(stack).priority,
             plan: self.show.plan(stack)?,
             press: press.unwrap_or(button.press),
             held: button.held,
@@ -1121,9 +1162,12 @@ impl Base {
     }
 
     fn stack(&self, command: Command) -> Result<Change, Refusal> {
+        if let Some(edits) = commands::edits_of(command)? {
+            return Ok(self.changed(&edits)?.into());
+        }
         Ok(match command {
             Command::RemoveStack { stack } => self.protected(|show| {
-                Ok(Edit {
+                Ok(Chunk {
                     gone: vec![stack],
                     ..show.remove(stack)?.into()
                 })
@@ -1137,11 +1181,11 @@ impl Base {
             },
             Command::RemoveCue { stack, cue } => self.protected(|show| {
                 let (show, moved) = show.move_cue((stack, cue), None, &self.patch)?;
-                Ok(Edit::moving(show, moved))
+                Ok(Chunk::moving(show, moved))
             })?,
             Command::MoveCue { stack, cue, to } => {
                 let (show, moved) = self.show.move_cue((stack, cue), Some(to), &self.patch)?;
-                Edit::moving(show, moved).into()
+                Chunk::moving(show, moved).into()
             }
             Command::UpdateCue {
                 stack,
@@ -1169,15 +1213,15 @@ impl Base {
                 let cue = Cue::new(&[]).ok_or(Refusal::NotACommand)?;
                 let place = Some((page, cell));
                 let (show, _) = self.show.with_stack(cue, &name, place, &self.patch)?;
-                Edit::from(show).into()
+                Chunk::from(show).into()
             }
             Command::AddCue { stack, cue } => {
                 let (show, moved) = self.show.copy_cue((stack, cue), &self.patch)?;
-                Edit::moving(show, moved).into()
+                Chunk::moving(show, moved).into()
             }
             Command::ReferCue { stack, to } => {
                 let show = self.show.refer(stack, to, &self.patch)?;
-                Edit::moving(show, CueMove::in_place(stack)).into()
+                Chunk::moving(show, CueMove::in_place(stack)).into()
             }
             Command::SetPositionPalette {
                 name,
@@ -1212,9 +1256,9 @@ impl Base {
             Command::SetPageName { page, name } => self.show.name_page(page, name)?.into(),
             Command::RemovePage { page } => self.protected(|show| {
                 let (show, gone) = show.remove_page(page)?;
-                Ok(Edit {
+                Ok(Chunk {
                     gone,
-                    ..Edit::from(show)
+                    ..Chunk::from(show)
                 })
             })?,
             Command::PutControl {
@@ -1237,11 +1281,6 @@ impl Base {
             Command::SetButtonStart { stack, start } => {
                 self.protected(|show| show.set_start(stack, start))?
             }
-            Command::SetPriorityLevel { stack, priority } => Edit::setting(
-                self.show.prioritise(stack, priority)?,
-                EngineCommand::Priority { stack, priority },
-            )
-            .into(),
             Command::SetFadeIn {
                 stack,
                 cue,
@@ -1273,21 +1312,6 @@ impl Base {
                 .move_fx((stack, cue), (at, to), &self.patch)?
                 .into(),
             Command::SetNote { stack, cue, note } => self.show.note((stack, cue), note)?.into(),
-            Command::SetFadeOut { stack, seconds } => {
-                self.show.with_fade_out(stack, seconds, &self.patch)?.into()
-            }
-            Command::SetTiming { stack, timing } => {
-                self.show.with_timing(stack, timing, &self.patch)?.into()
-            }
-            Command::SetChaseOrder { stack, order } => self
-                .show
-                .with_chase_order(stack, order, &self.patch)?
-                .into(),
-            Command::SetSpeed { stack, speed } => Edit::moving(
-                self.show.with_speed(stack, speed, &self.patch)?,
-                CueMove::in_place(stack),
-            )
-            .into(),
             Command::PutPhaseStack { cell, stack, alone } => {
                 self.phase_edit(PhaseEdit::Put { cell, stack, alone })?
             }
@@ -1335,16 +1359,7 @@ impl Base {
                     .with_chosen_take(song.hash, take, &self.patch)?
                     .into()
             }
-            Command::SetTimeUnit { stack, unit } => {
-                self.show.with_time_unit(stack, unit, &self.patch)?.into()
-            }
-            Command::SetSoloGroup { stack, group } => {
-                self.show.with_solo_group(stack, group)?.into()
-            }
             Command::SetName { stack, name } => self.show.with_name(stack, name)?.into(),
-            Command::SetStackColour { stack, colour } => {
-                self.show.with_colour(stack, colour)?.into()
-            }
             Command::Place { members, act } => self
                 .show
                 .with_placed(members.as_slice(), act, &self.patch)?
@@ -1366,7 +1381,7 @@ impl Base {
             Command::StoreLayout(layout) => self.protected(|show| show.with_layout(layout))?,
             Command::AddLayout(layout) => self.protected(|show| {
                 let (show, added) = show.with_added_layout(layout)?;
-                Ok(Edit {
+                Ok(Chunk {
                     answer: Some(Begun::Layout(added)),
                     ..show.into()
                 })
@@ -1409,7 +1424,7 @@ impl Base {
                 let plan = self.show.plan(stack)?;
                 Change::StartStack {
                     stack,
-                    priority: self.show.priority(stack),
+                    priority: self.show.stack(stack).priority,
                     when,
                     plan,
                     at_once,
@@ -1421,14 +1436,14 @@ impl Base {
             Command::ReleaseButton { stack } => Change::ReleaseButton { stack },
             Command::SetFader { stack, level } => Change::SetFader {
                 stack,
-                priority: self.show.priority(stack),
+                priority: self.show.stack(stack).priority,
                 plan: self.show.plan(stack)?,
                 level,
             },
             Command::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
             Command::Go { stack } => Change::Go {
                 stack,
-                priority: self.show.priority(stack),
+                priority: self.show.stack(stack).priority,
                 plan: self.show.plan(stack)?,
             },
             Command::Back { play } => Change::Back { play, row: None },
@@ -1446,27 +1461,27 @@ impl Base {
             Command::ReleaseAll => Change::ReleaseAll,
             Command::SetOtherEnd { other_end } => {
                 let rules = MixRules { other_end };
-                Edit::setting(self.show.with_rules(rules), EngineCommand::Rules { rules }).into()
+                Chunk::setting(self.show.with_rules(rules), EngineCommand::Rules { rules }).into()
             }
             Command::SetInternalTempo { bpm } => {
-                Edit::setting(self.show.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
+                Chunk::setting(self.show.with_tempo(bpm), EngineCommand::Feed { bpm }).into()
             }
-            Command::SetTempoSource { source } => Edit::setting(
+            Command::SetTempoSource { source } => Chunk::setting(
                 self.show.with_tempo_source(source),
                 EngineCommand::Select { source },
             )
             .into(),
-            Command::SetBeatOffset { offset } => Edit::setting(
+            Command::SetBeatOffset { offset } => Chunk::setting(
                 self.show.with_beat_offset(offset),
                 EngineCommand::Offset { offset },
             )
             .into(),
-            Command::SetStartOnAudio { on } => Edit::setting(
+            Command::SetStartOnAudio { on } => Chunk::setting(
                 self.show.with_start_on_audio(on),
                 EngineCommand::StartOnAudio { on },
             )
             .into(),
-            Command::SetBpmRange { range } => Edit::setting(
+            Command::SetBpmRange { range } => Chunk::setting(
                 self.show.with_bpm_range(range),
                 EngineCommand::BpmRange { range },
             )
@@ -1519,7 +1534,16 @@ impl Base {
             | Command::SetRecordOption { .. }
             | Command::Undo
             | Command::LockExecute { .. }
-            | Command::TapTempo => {
+            | Command::TapTempo
+            // the edits of `commands`
+            | Command::SetPriorityLevel { .. }
+            | Command::SetFadeOut { .. }
+            | Command::SetSoloGroup { .. }
+            | Command::SetTiming { .. }
+            | Command::SetChaseOrder { .. }
+            | Command::SetSpeed { .. }
+            | Command::SetTimeUnit { .. }
+            | Command::SetStackColour { .. } => {
                 return Err(Refusal::NotACommand);
             }
         })
@@ -1709,7 +1733,7 @@ impl Live {
         keeps: bool,
     ) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.plan.ends())
-            && show.is_some_and(|show| self.new_plan(show, songs, None).is_some());
+            && show.is_some_and(|show| self.new_plan(show, songs, &[]).is_some());
         self.versions().skip(usize::from(replaced))
     }
 
@@ -1717,13 +1741,13 @@ impl Live {
     /// when it keeps its plan, because its state takes none, because its plan stays the same or because
     /// `show` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
     /// because the place of the cue that it shows can be another.
-    fn new_plan(&self, show: &Show, songs: Songs<'_>, moved: Option<CueMove>) -> Option<Arc<Plan>> {
+    fn new_plan(&self, show: &Show, songs: Songs<'_>, moved: &[CueMove]) -> Option<Arc<Plan>> {
         if !self.state.takes_plan() {
             return None;
         }
         let plan = self.source.plan(show, songs).ok()?;
         let plan = plan.after(&self.current.plan);
-        let shows = moved.is_some_and(|moved| plan.uses(moved.stack));
+        let shows = moved.iter().any(|moved| plan.uses(moved.stack));
         (shows || plan != self.current.plan).then_some(plan)
     }
 
@@ -1920,7 +1944,7 @@ impl Sender {
             return Err(reason);
         }
         self.last_hand(&mut grabs, moved);
-        self.publish(grabs, None, None, &[], None)?;
+        self.publish(grabs, None, None, &[], &[])?;
         self.follow_recorded();
         for deed in taken {
             self.did(What::Did(deed));
@@ -2113,7 +2137,7 @@ impl Sender {
                     .map(|(_, level)| Some(level)),
                 Held::Stack(stack) => {
                     let runs = self.runs(stack).is_some();
-                    deed.takes((stack, runs), |stack| self.show.solo_group(stack))
+                    deed.takes((stack, runs), |stack| self.show.stack(stack).solo_group)
                 }
                 Held::Values(name) => self.lets_go(deed, name).then_some(None),
             };
@@ -2669,8 +2693,8 @@ impl Sender {
 
     /// Queues `edit` in one chunk and takes its patch and its cue stacks, or refuses it and changes
     /// nothing. `StackInUse` when a play that stays keeps a plan that is not right after it.
-    fn install(&mut self, edit: Edit) -> Result<Begun, Refusal> {
-        let Edit {
+    fn install(&mut self, edit: Chunk) -> Result<Begun, Refusal> {
+        let Chunk {
             patch,
             show,
             mut effects,
@@ -2733,7 +2757,7 @@ impl Sender {
         // The light of Doctor is on the channels that the fixtures had before.
         let doctor = patch.as_ref().and_then(|_| self.doctor.end());
         effects.extend(doctor.map(PatchEffect::Send));
-        let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[], moved)?;
+        let begun = self.publish(effects, show.as_ref(), patch.as_deref(), &[], &moved)?;
         if doctor.is_some() {
             self.doctor_ended();
         }
@@ -3237,7 +3261,7 @@ impl Sender {
             let work = self.playing_work() + cue_stacks::play_work(plan.work());
             let record = self.check_work(work, 0, false).is_err();
             self.start_at(
-                (Source::Stack(stack), self.show.priority(stack), cues),
+                (Source::Stack(stack), self.show.stack(stack).priority, cues),
                 (When::Now, false, level),
                 plan,
                 None,
@@ -3345,7 +3369,7 @@ impl Sender {
             // The data of the song can be newer than the one that its deck gave. With no room for it the
             // show keeps its plan up to the next change: the song is open.
             let show = self.show();
-            let _ = self.publish(Vec::new(), Some(&show), None, &[], None);
+            let _ = self.publish(Vec::new(), Some(&show), None, &[], &[]);
         }
         self.start_side_shows();
         Ok(())
@@ -3415,7 +3439,7 @@ impl Sender {
             let ends = (gone.iter())
                 .map(|&play| PatchEffect::Send(EngineCommand::Release { play }))
                 .collect();
-            if let Err(refused) = self.publish(ends, Some(&show), None, &[], None) {
+            if let Err(refused) = self.publish(ends, Some(&show), None, &[], &[]) {
                 self.sides = before;
                 return Err(refused);
             }
@@ -3515,7 +3539,7 @@ impl Sender {
         let hash = before.hash;
         self.last_song = Some(Arc::new(OpenSong { hash, maps }));
         let show = self.show();
-        let published = self.publish(Vec::new(), Some(&show), None, &[], None);
+        let published = self.publish(Vec::new(), Some(&show), None, &[], &[]);
         if published.is_err() {
             self.last_song = Some(before);
         }
@@ -3640,7 +3664,7 @@ impl Sender {
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.
         let play = self.start(
-            (Source::Stack(stack), show.priority(stack)),
+            (Source::Stack(stack), show.stack(stack).priority),
             (When::Now, false, u8::MAX),
             plan,
             None,
@@ -3835,7 +3859,7 @@ impl Sender {
         effects.extend(
             (released.raw.iter()).map(|change| PatchEffect::Send(EngineCommand::Raw(*change))),
         );
-        let begun = self.publish(effects, Some(&show), None, &released.runs, moved)?;
+        let begun = self.publish(effects, Some(&show), None, &released.runs, moved.as_slice())?;
         self.show.set(Arc::new(show));
         Ok(begun)
     }
@@ -3843,7 +3867,7 @@ impl Sender {
     /// Makes each of `stores` on top of `edit`, in their order, as one change: all of them, or none.
     /// The programmer keeps its values, so the output does not change until it lets them go
     /// (UPDATE-CUE). Each running cue stack that refers to a palette takes its new positions (Q21).
-    fn store_all(&mut self, mut edit: Edit, stores: Vec<Store>) -> Result<Begun, Refusal> {
+    fn store_all(&mut self, mut edit: Chunk, stores: Vec<Store>) -> Result<Begun, Refusal> {
         for store in stores {
             let patch = edit.patch.as_ref().unwrap_or(&self.patch);
             let show = edit.show.as_ref().unwrap_or(&self.show);
@@ -4174,14 +4198,15 @@ impl Sender {
 
     /// What stops `live`, as Stop does: its Fade out is the one of its cue stack.
     fn stop_of(&self, live: &Live) -> Option<Stop> {
-        let fade_out = (live.source.stack())
-            .map_or(Duration::ZERO, |stack| self.show.fade_out(stack).duration());
+        let fade_out = (live.source.stack()).map_or(Duration::ZERO, |stack| {
+            self.show.stack(stack).fade_out.duration()
+        });
         (live.state).stop(live.play, self.show.rules(), fade_out)
     }
 
     /// What stops each other cue stack of the solo group of `stack` that runs (A 48).
     fn solo_stops(&self, stack: u16) -> Vec<Stop> {
-        let Some(group) = self.show.solo_group(stack) else {
+        let Some(group) = self.show.stack(stack).solo_group else {
             return Vec::new();
         };
         self.plays
@@ -4189,7 +4214,7 @@ impl Sender {
             .flatten()
             .filter(|live| {
                 live.source.stack().is_some_and(|other| {
-                    other != stack && self.show.solo_group(other) == Some(group)
+                    other != stack && self.show.stack(other).solo_group == Some(group)
                 })
             })
             .filter_map(|live| self.stop_of(live))
@@ -4343,15 +4368,19 @@ impl Sender {
     /// naturally ends or keeps its older version before the chunk is applied. The
     /// programmer lets go of `released` in the same chunk, as Record does (M12): their
     /// holds are booked already, so they add no work to the check. `moved` is the cue that
-    /// moved or went in `show`.
+    /// moved or went in each cue stack of `show`.
     fn publish(
         &mut self,
         effects: Vec<PatchEffect>,
         show: Option<&Show>,
         patch: Option<&Patch>,
         released: &[LightRun],
-        moved: Option<CueMove>,
+        moved: &[CueMove],
     ) -> Result<Begun, Refusal> {
+        let moved_in = |plan: &Plan| {
+            let own = moved.iter().find(|moved| plan.uses(moved.stack));
+            own.or(moved.first()).copied()
+        };
         let news = patch.map(|patch| self.grabs.news(&self.patch, patch));
         let news = news.unwrap_or_default();
         let grabbing = !released.is_empty()
@@ -4374,7 +4403,7 @@ impl Sender {
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
                 if let Some(plan) = live.new_plan(show, self.songs(), moved) {
-                    let rows = moved.map_or(live.rows, |moved| {
+                    let rows = moved_in(&plan).map_or(live.rows, |moved| {
                         let active = ActiveCues {
                             cues: live.rows,
                             ..ActiveCues::default()
@@ -4485,7 +4514,7 @@ impl Sender {
         }
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
-            (plan, Brings::Plan(v.clone(), moved))
+            (plan, Brings::Plan(v.clone(), moved_in(&v.plan)))
         }));
         room.send(queued, self.clock.now(), self.arrival);
         if grabbing {

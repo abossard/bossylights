@@ -54,6 +54,11 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Open there: the frame is lost when Undo or another client takes the fixture with the frame to another universe.
   - No test yet: 2 maps with the keys, Escape in the number field of a slider, another type while Place waits.
 
+- **The settings of a cue stack are a record** (Things, slice 2): a client reads them with `Things` and sets them with `Change`, and each old command goes the same way. The light of a cue stack that runs follows with no new press, 1 change is 1 step of Undo, and a refused change changes nothing. A chase that runs stays on its cue after a new order, timing or Time unit. Tests: the 3 with "cue_stack" or "chase" and `Change` in `who_wins_on_the_wire.rs`. The first save of an old show keeps the old file as `<name> (old format).bossylights`: `the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one` and `an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save` in `crates/engine-server/tests/show.rs`. `compare` with the engine before round 4: 0 frames, answers or LEDs differ, on both rigs.
+  - **Gate 1, case 1: 1 file** (`crates/show/src/stack.rs`). The goal was 3.
+  - For slice 3, no test yet: 2 chases that change in 1 `Change` (the second one must not jump), and a cue stack of a phase with a new Fade out.
+  - Open: when a show does not open because of a wrong record, the window says "The engine could not apply the settings in this show". It must name the cue stack. The new window repairs it (slice 9, menu File).
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -125,8 +130,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Things, slice 2: the settings of a cue stack are a record.
-2. Things, slice 3: a cue is a thing.
+1. Things, slice 3: a cue is a thing. Then slice 4: "Go" for this cue, a time for the next.
+2. Things, slice 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there.
 3. The new window, slices 7 and 8: details, names in place, the list, and all that is left of the layout Patch, beside the work on the engine.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).

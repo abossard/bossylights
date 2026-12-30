@@ -815,7 +815,7 @@ impl Stacks for Today<'_> {
     }
 
     fn solo_group(&self, stack: u16) -> Option<Text> {
-        self.show.solo_group(stack)
+        self.show.stack(stack).solo_group
     }
 }
 
@@ -1709,7 +1709,7 @@ impl Show {
                 Some(Run::new(stack, start, end))
             })
             .collect();
-        stacks.sort_by_key(|run| (self.priority(run.stack), run.start));
+        stacks.sort_by_key(|run| (self.stack(run.stack).priority, run.start));
         let stacks = self.parts(SongLevel::Cues, 1, &stacks, data);
         let mut values: Vec<(Duration, u32, usize)> = (show.own_values().enumerate())
             .map(|(n, (each, length))| (start(each), length, n))
@@ -1820,7 +1820,7 @@ impl Show {
             }
         }
         let (levels, rows) = (Arc::new(of.levels), Arc::<[Rows]>::from(rows));
-        let priority = self.priority(of.run.stack);
+        let priority = self.stack(of.run.stack).priority;
         let ends = (starts.iter().skip(1)).map(|(start, _)| Some(*start));
         let mut parts = Vec::new();
         for (shows, (&(start, own), next)) in starts.iter().zip(ends.chain([None])).enumerate() {
@@ -1880,7 +1880,7 @@ impl Show {
         let end = pass(&plan, beat_of(data)).map_or(run.stops(), |pass| {
             (run.stops()).min(run.start.saturating_add(pass.saturating_sub(run.age)))
         });
-        let fade_out = self.fade_out(run.stack).duration();
+        let fade_out = self.stack(run.stack).fade_out.duration();
         Some(Part {
             fade_out,
             until: end.saturating_add(fade_out).min(run.gone),

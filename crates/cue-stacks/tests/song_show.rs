@@ -2,9 +2,13 @@
 //! sound at a place of the song, from its phases and from what the show file and This song have
 //! for them.
 
+mod common;
+
+use common::set;
 use cue_stacks::*;
 use engine_core::*;
 use rig::Patch;
+use serde_json::json;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
@@ -170,20 +174,17 @@ fn stacks(patch: &Patch) -> Show {
     ]
     .into_iter()
     .fold(saved, |saved, (stack, order)| {
-        saved.with_chase_order(stack, order, patch).unwrap()
+        set(&saved, stack, json!({"order": order}), patch).unwrap()
     });
     let saved = [FADES, ONCE, RANDOM, BEATS]
         .into_iter()
         .fold(saved, |saved, stack| {
-            saved.with_fade_out(stack, seconds(2), patch).unwrap()
+            set(&saved, stack, json!({"fade_out": 2}), patch).unwrap()
         });
-    [ONCE_BEATS, BEATS]
-        .into_iter()
-        .fold(saved, |saved, stack| {
-            saved.with_time_unit(stack, TimeUnit::Beats, patch).unwrap()
-        })
-        .with_timing(BY_GO, StackTiming::Cue, patch)
-        .unwrap()
+    let saved = [ONCE_BEATS, BEATS].into_iter().fold(saved, |saved, stack| {
+        set(&saved, stack, json!({"unit": "Beats"}), patch).unwrap()
+    });
+    set(&saved, BY_GO, json!({"timing": "Cue"}), patch).unwrap()
 }
 
 /// What the hand did with a thing of the take: the song time in ms, the thing, and the level that it
@@ -1512,9 +1513,8 @@ struct CueCase<'a> {
 #[test]
 fn a_cue_of_a_song_plays_for_its_length_at_the_place_of_its_phase() {
     let patch = patch();
-    let saved = stacks(&patch)
-        .prioritise(BY_GO, PriorityLevel::High)
-        .unwrap();
+    let high = json!({"priority": "High"});
+    let saved = set(&stacks(&patch), BY_GO, high, &patch).unwrap();
     let data = song_of(0, 2000, &PHASES);
     let own = red(seconds(1));
     let show = |cues: &[SongCue]| SongShow {
@@ -1842,9 +1842,9 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
     };
     let group = Text::new("Back").unwrap();
     // LOOP and BY_GO are in one solo group. BEATS starts on a beat, and ONCE_BEATS on a bar.
-    let saved = stacks(&patch)
-        .with_solo_group(LOOP, group)
-        .and_then(|saved| saved.with_solo_group(BY_GO, group))
+    let solo = json!({"solo_group": group});
+    let saved = set(&stacks(&patch), LOOP, solo.clone(), &patch)
+        .and_then(|saved| set(&saved, BY_GO, solo, &patch))
         .and_then(|saved| saved.place(button(BEATS, When::Beat)))
         .and_then(|saved| saved.place(button(ONCE_BEATS, When::Bar)))
         .unwrap();

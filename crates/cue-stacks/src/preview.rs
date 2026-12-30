@@ -124,12 +124,12 @@ impl Show {
         let [first, ..] = &mut cues;
         *first = cue - 1;
         let plan = if matches!(of, Of::Stack { .. })
-            || self.timing(stack) == StackTiming::Cue
+            || self.stack(stack).timing == StackTiming::Cue
             || self.cue_stack(stack)?.len() == 1
         {
             self.plan(stack)?
         } else {
-            let fade_out = self.fade_out(stack).duration();
+            let fade_out = self.stack(stack).fade_out.duration();
             let room = Plan::content_room(PLAN_BYTES)?;
             let plan = Plan::cues(stack, fade_out, &|each| self.cues_of(each), patch, room)?;
             Arc::new(plan.with_cue_timing())

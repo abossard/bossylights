@@ -219,10 +219,12 @@ fn settings_of(show: &Show) -> [EngineCommand; 6] {
 /// sets it.
 pub(super) fn changed_settings(now: &Show, next: &Show) -> Vec<EngineCommand> {
     let priorities = (now.numbers())
-        .filter(|&stack| next.get(stack).is_some() && next.priority(stack) != now.priority(stack))
+        .filter(|&stack| {
+            next.get(stack).is_some() && next.stack(stack).priority != now.stack(stack).priority
+        })
         .map(|stack| EngineCommand::Priority {
             stack,
-            priority: next.priority(stack),
+            priority: next.stack(stack).priority,
         });
     (settings_of(next).into_iter().zip(settings_of(now)))
         .filter(|(next, now)| next != now)

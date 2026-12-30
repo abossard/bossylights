@@ -786,6 +786,7 @@ dependencies = [
  "rig",
  "serde",
  "serde_json",
+ "show",
  "ts-rs",
 ]
 
@@ -1071,6 +1072,7 @@ dependencies = [
  "rig",
  "rt-thread",
  "rtrb",
+ "show",
 ]
 
 [[package]]
@@ -1115,6 +1117,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serialport",
+ "show",
  "show-file",
  "song-data",
  "song-fingerprint",
@@ -2977,6 +2980,7 @@ dependencies = [
  "rig",
  "rtrb",
  "serialport",
+ "show",
 ]
 
 [[package]]
@@ -4099,6 +4103,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "show"
+version = "0.0.0"
+dependencies = [
+ "engine-core",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "show-file"
 version = "0.0.0"
 dependencies = [
@@ -4108,6 +4122,7 @@ dependencies = [
  "rig",
  "serde",
  "serde_json",
+ "show",
 ]
 
 [[package]]
@@ -5913,6 +5928,7 @@ dependencies = [
  "rig",
  "serde",
  "serde_json",
+ "show",
  "ts-rs",
  "wire",
 ]

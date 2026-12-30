@@ -377,12 +377,26 @@ const RANDOM_CUES: usize = 16;
 
 /// What a plan needs of a saved cue stack: its cues, Cue 1 first, its order (A 52), its Speed
 /// (A 132), its timing (A 54) and its Time unit (CHASE-BEATS).
+#[derive(PartialEq)]
 pub(crate) struct StackSource<'a> {
     pub(crate) cues: Vec<&'a Cue>,
     pub(crate) order: ChaseOrder,
     pub(crate) speed: Speed,
     pub(crate) timing: StackTiming,
     pub(crate) unit: TimeUnit,
+}
+
+impl StackSource<'_> {
+    /// What a plan needs of the settings `stack`, with no cues.
+    pub(crate) const fn of(stack: &show::Stack) -> Self {
+        Self {
+            cues: Vec::new(),
+            order: stack.order,
+            speed: stack.speed,
+            timing: stack.timing,
+            unit: stack.unit,
+        }
+    }
 }
 
 /// Each cue stack of the show, by cue stack.
@@ -2017,7 +2031,9 @@ impl Plan {
     /// change `moved` of the cues of a cue stack (CUE-REMOVE, CUE-ORDER), and whether the cue then
     /// fades from the output of the last frame. The cue that shows stays the active cue at its new
     /// place, also in a cue stack that a cue refers to. When it is gone, the next cue starts, after
-    /// the last cue Cue 1, as after Go. A new Speed keeps each cue at its place too (CELL-SPEED).
+    /// the last cue Cue 1, as after Go. A new Speed, order, timing or Time unit keeps each cue at its
+    /// place too (CELL-SPEED): a cue in its Fade in fades on from the output when its row of Go and Back
+    /// comes or goes with the timing.
     /// `moment` is the last frame and now, since the start of the play, and `None` for a play that
     /// waits for its Start.
     pub fn active_after(
@@ -2042,9 +2058,14 @@ impl Plan {
             };
             let since = row.stack.count(row.number, span, &active);
             let showed = (row.cue, since, Duration::ZERO);
-            let Some((cue, place, stays)) = next
-                .stack_of(after, moved.stack)
-                .and_then(|stack| (row.stack).place_after(moved, stack, showed, (span, false)))
+            let Some(stack) = next.stack_of(after, moved.stack) else {
+                return (active, false);
+            };
+            // the chase of the play itself counts from its start, and not from the last press
+            let runs = level == 0 && stack.timing == Timing::Chase;
+            let start = if runs { Since::default() } else { span.start };
+            let goes_on = (Span { start, ..span }, false);
+            let Some((cue, place, stays)) = row.stack.place_after(moved, stack, showed, goes_on)
             else {
                 return (active, false);
             };
@@ -2055,9 +2076,15 @@ impl Plan {
             if !stays {
                 each.for_each(|below| *below = 0);
             }
+            if runs {
+                (active.row, active.at) = (0, None);
+            }
             return match moment {
                 None => (active, false),
-                Some(_) if stays => (active.with_chase(place, &shows), false),
+                Some(_) if stays => {
+                    let fades = runs && since < row.stack.fade_in(row.cue);
+                    (active.with_chase(place, &shows), fades)
+                }
                 Some((_, now)) => {
                     active.row = level;
                     active.at = Some(now);
@@ -2096,10 +2123,24 @@ impl Plan {
             };
             let begins = run.fades || run.shown.from_output.is_some_and(|from| from.begins);
             let goes_on = (Span { start, now }, begins);
-            let Some((_, place, stays)) = run.stack.place_after(moved, stack, showed, goes_on)
+            let Some((cue, place, stays)) = run.stack.place_after(moved, stack, showed, goes_on)
             else {
                 continue;
             };
+            let row = (after.rows(next.number, active.cues))
+                .position(|row| row.number == Some(run.number));
+            if let Some(level) = row {
+                let mut each = active.cues.iter_mut().skip(level);
+                if let Some(shows) = each.next() {
+                    *shows = u16::try_from(cue).unwrap_or(u16::MAX);
+                }
+                each.for_each(|below| *below = 0);
+                if run.fades || !stays {
+                    active.row = u8::try_from(level).unwrap_or(u8::MAX);
+                    active.at = Some(now);
+                    return (active, true);
+                }
+            }
             active = active.with_chase(place, &shows);
             if !stays {
                 return (active, true);

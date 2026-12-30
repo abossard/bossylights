@@ -40,6 +40,7 @@ matrix-preview = { path = "../matrix-preview" } # what an FX script draws on
 projection = { path = "../projection" } # what the records of the engine say, for the view Engine
 rig = { path = "../rig" }
 rt-thread = { path = "../rt-thread" } # the thread that gives each press its arrival at the engine
+show = { path = "../show" }
 show-file = { path = "../show-file" }
 song-data = { path = "../song-data" } # the data of a song that another program made
 song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file

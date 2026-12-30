@@ -157,11 +157,11 @@ const TOGETHER_MS = 4300;
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 const expectOutput = (engine: string, debug: Locator, lit: Lit) => expectSent(engine, OUTPUT, debug, lit);
 
-/** The setting of Cue stack 1 in the show file `file`: the `field` of its line in `list`. The file has no line for the first value of a setting (Loop, Normal, Seconds): then it is `none`. */
-function stackSetting(file: string, list: "chase_orders" | "speeds" | "time_units", field: "order" | "speed" | "unit", none: string): string {
+/** The setting `field` of Cue stack 1 in the show file `file`. */
+function stackSetting(file: string, field: "order" | "speed" | "unit"): string {
   const show = JSON.parse(readFileSync(file, "utf8"));
   const { look } = show.looks.find(({ name }: { name: string }) => name === "Cue stack 1");
-  return (show[list] ?? []).find((line: { look: number }) => line.look === look)?.[field] ?? none;
+  return show.things.find(({ id }: { id: number }) => id === look).is.Stack[field];
 }
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
@@ -1210,7 +1210,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
   // Set One time. The show file then changes: it keeps the Order. Start Cue stack 1 alone: Cue 1, Cue 2 and Cue 3 once, then it stops by itself.
   await setOrder(page, ENGINE, debug, "Random", "One time");
-  await afterFile(show, () => stackSetting(show, "chase_orders", "order", "Loop")).toBe("OneTime");
+  await afterFile(show, () => stackSetting(show, "order")).toBe("OneTime");
   await runsOneTime(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
@@ -1271,7 +1271,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   for (const speed of ["Double", "Half", "Normal"] as const) {
     await setChoice(page, current.desk.engine, current.debug, "Speed", was, speed);
     await expectSpeedCell(page, speed);
-    await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe(speed);
+    await afterFile(current.file, () => stackSetting(current.file, "speed")).toBe(speed);
     await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
     await openAgain(`speed-${speed}.bossylights`, { Speed: speed });
     await expectSpeedCell(page, speed);
@@ -1283,11 +1283,11 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await runsThroughSpeeds(page, current.desk, current.debug, device.name, check);
   await setChoice(page, current.desk.engine, current.debug, "Speed", "Half", "Normal");
 
-  // CHASE-BEATS: the options show the Time unit Seconds, and a show file with only Seconds says nothing about it. The operator types a new tempo in the Hold of Cue 1: with Seconds each frame is the same as at the tempo before.
+  // CHASE-BEATS: the options and the show file have the Time unit Seconds. The operator types a new tempo in the Hold of Cue 1: with Seconds each frame is the same as at the tempo before.
   const inSeconds = await optionsOf(page, "Cue stack 1");
   await expectChoice(inSeconds, "Time unit", "Seconds");
   await toggle(optionsButton(page), false);
-  expect(readFileSync(current.file, "utf8"), "a show file with only Seconds has no Time unit").not.toContain("time_units");
+  expect(stackSetting(current.file, "unit"), "the show file has the Time unit").toBe("Seconds");
   await openTempo(page);
   await runs(page, current.desk, current.debug, device.name, check, 1, async () => {
     await toTime(current.desk.clock, (await current.desk.clock.now()) + BEFORE_SECOND_MS);
@@ -1296,7 +1296,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
   // Select Beats. The cues keep the typed numbers, and the show file has the Time unit. The field Hold refuses a text that is no number of beats, and it keeps its number.
   await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats");
-  await afterFile(current.file, () => stackSetting(current.file, "time_units", "unit", "Seconds")).toBe("Beats");
+  await afterFile(current.file, () => stackSetting(current.file, "unit")).toBe("Beats");
   const refusing = await optionsOf(page, "Cue stack 1");
   const hold = cueIn(refusing, 1).getByLabel("Hold", { exact: true });
   await hold.fill("half");
@@ -1325,7 +1325,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
   // The Speed Double makes the beats half as long, and Half makes them twice as long. The desk opens a copy of the show file in a new engine: it keeps Beats, Double, the typed numbers and the tempo, and the same button gives the same frames.
   await setChoice(page, current.desk.engine, current.debug, "Speed", "Normal", "Double");
-  await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe("Double");
+  await afterFile(current.file, () => stackSetting(current.file, "speed")).toBe("Double");
   await runs(page, current.desk, current.debug, device.name, check, paceOf(SLOW) * SPEEDS.Double);
   await openAgain("beats.bossylights", { "Time unit": "Beats", Speed: "Double" });
   await useLayout(page, "Show");

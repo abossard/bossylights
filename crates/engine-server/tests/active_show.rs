@@ -108,9 +108,12 @@ async fn check_locator(case: &str, active: &Path, bytes: &[u8], recent: Option<&
         fs::read(&locator).unwrap() == bytes,
         "{case}: locator changed"
     );
+    // The first case edits the old show, so its copy is there from then on.
+    let copy = active.with_file_name("Garage (old format).bossylights");
+    assert!(fs::read(copy).unwrap() == GARAGE, "{case}");
     assert_eq!(
         fs::read_dir(active.parent().unwrap()).unwrap().count(),
-        2,
+        3,
         "{case}"
     );
 }

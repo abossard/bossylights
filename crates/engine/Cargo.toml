@@ -16,6 +16,7 @@ rt-thread = { path = "../rt-thread" }
 outputs = { path = "../outputs" }
 rig = { path = "../rig" }
 cue-stacks = { path = "../cue-stacks" }
+show = { path = "../show" }
 fixture-library = { path = "../fixture-library" }
 rtrb = "0.4.1"
 engine-slot = { path = "../engine-slot", optional = true } # test-support: an engine takes the machine's one slot

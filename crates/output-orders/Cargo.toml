@@ -21,5 +21,6 @@ serialport = { version = "4.10.1", default-features = false }
 nix = { version = "0.26.4", default-features = false, features = ["fs", "net"] }
 fixture-library = { path = "../fixture-library" }
 cue-stacks = { path = "../cue-stacks" }
+show = { path = "../show" }
 measure = { path = "../measure" }
 rig = { path = "../rig" }

@@ -2679,7 +2679,7 @@ test.describe(() => {
 
     // The show of the new engine has fewer pages than the number that showed: its last page shows.
     await showPage(pages, "Four");
-    await restart(() => writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), ...pagesShow(["One"]) })));
+    await restart(() => writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), things: [], ...pagesShow(["One"]) })));
     await plays(["One"], "One", "a new engine with 1 page");
   });
 });
@@ -3294,7 +3294,9 @@ test("A cue stack has the colour of its Cue 1: its button has an edge in this co
   // The operator saves the show with "Save as…". The show file has one colour: the Blue that the operator picked for Cue stack 2.
   const saved = testInfo.outputPath("stack-colour.bossylights");
   await saveAs(page, saved);
-  expect((JSON.parse(readFileSync(saved, "utf8")) as { colours?: unknown }).colours, "the show file has the colour that the operator picked, and no other").toEqual([{ look: 2, colour: { red: 0, green: 0, blue: 65535 } }]);
+  const { things } = JSON.parse(readFileSync(saved, "utf8")) as { things: Array<{ id: number; is: { Stack: { colour: unknown } } }> };
+  const picked = things.flatMap(({ id, is }) => (is.Stack.colour === null ? [] : [{ id, colour: is.Stack.colour }]));
+  expect(picked, "the show file has the colour that the operator picked, and no other").toEqual([{ id: 2, colour: { red: 0, green: 0, blue: 65535 } }]);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest. Cue stack 1 has a red edge, as a cue stack of a show from before this item, and Cue stack 2 has the blue edge.
   const copy = testInfo.outputPath("reopened-stack-colour.bossylights");
