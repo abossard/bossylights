@@ -36,6 +36,8 @@ const got = (frames: Frame[]) => ({
   values: [...new Set(frames.map(({ channels }) => JSON.stringify(lit(channels))))].sort().map((values) => JSON.parse(values) as number[][]),
   gaps: [...new Set(frames.slice(1).map((frame, at) => Math.round(frame.t! - frames[at].t!)))].sort((a, b) => a - b),
 });
+/** The time from the last frame before `now` to its first one, in ms of the engine time. */
+const waitBefore = (all: Frame[], now: Frame[]) => (now.length > 0 && all.length > now.length ? now[0].t! - all[all.length - now.length - 1].t! : 0);
 export type Got = ReturnType<typeof got>;
 
 /** The Red of the Strobe, which the chase of the test takes from 255 to 0 and back in 1 beat. */
@@ -43,8 +45,8 @@ const STROBE_RED = 81;
 const RED_HALF = 128;
 /** The engine time of each frame in which Red goes up through its half. */
 const passesIn = (frames: Frame[]) => frames.slice(1).flatMap(({ channels, t }, at) => (frames[at].channels[STROBE_RED - 1] < RED_HALF && channels[STROBE_RED - 1] >= RED_HALF ? [t!] : []));
-/** What both devices got. `passes` is the engine time of each frame of the DMX USB Pro in which a new pass of the chase on the Strobe begins. */
-export type Span = { usb: Got; strips: Got; passes: number[] };
+/** What both devices got. `passes` is the engine time of each frame of the DMX USB Pro in which a new pass of the chase on the Strobe begins. `waits` is the time that each device had no frame before the first one of the span. */
+export type Span = { usb: Got; strips: Got; passes: number[]; waits: { usb: number; strips: number } };
 
 /** The pages whose messages to the engine wait in the test (`slowWindow`). */
 export const slow = new Set<Page>();
@@ -89,8 +91,9 @@ export const test = base.extend<{ extra: object; devices: { strips: DdpDevice; u
       await clock.now(gone);
       const [usbBefore, stripsBefore] = [of(usb.name).length, of(strips.name).length];
       await act();
-      const now = of(usb.name).slice(usbBefore);
-      return { usb: got(now), strips: got(of(strips.name).slice(stripsBefore)), passes: passesIn(now) };
+      const [usbAll, stripsAll] = [of(usb.name), of(strips.name)];
+      const [usbNow, stripsNow] = [usbAll.slice(usbBefore), stripsAll.slice(stripsBefore)];
+      return { usb: got(usbNow), strips: got(stripsNow), passes: passesIn(usbNow), waits: { usb: waitBefore(usbAll, usbNow), strips: waitBefore(stripsAll, stripsNow) } };
     });
   },
 });

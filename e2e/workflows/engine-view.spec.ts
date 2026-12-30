@@ -536,8 +536,9 @@ const FAULTS: Fault[] = [
     chain: [/^\+0\.0 s\s*Engine\s*the computer is busy\b.*\busual\b/, /^\+\d+\.\d s\s*DDP to .* and DMX USB Pro\s*miss(es)? frames/, /^\+\d+\.\d s\s*Mover, .* and LED Matrix line 4\s*keep their last values$/],
     dmx: (now, before) => {
       for (const output of ["usb", "strips"] as const) {
-        expect(now[output].count, `${output} gets frames`).toBeGreaterThan(0);
-        expect(now[output].count, `${output} gets fewer frames than before`).toBeLessThan(before[output].count);
+        // The engine sends the late frames after that, so the rate holds, and the count of 2 s does not say what the device missed.
+        expect(now.waits[output], `${output} gets no frame while the engine is late`).toBeGreaterThan(LATE_MS);
+        expect(before.waits[output], `${output} gets each frame in time before`).toBeLessThan(LATE_MS / 2);
         expect(now[output].values, `${output} gets the values from before`).toEqual(before[output].values);
       }
     },
