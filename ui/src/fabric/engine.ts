@@ -1,7 +1,7 @@
 // The state of the layout Engine and of Doctor: the list of what is wrong, which part is selected, and what each part of the map says now. The Engine map, Doctor and the dock read the same list, so a fault has the same name and the same colour in all of them.
 import { createMemo, createSignal, onCleanup } from "solid-js";
 import type { Engine, LogSetting } from "../engine";
-import { doesOf, measureName, measureText, reachOf, samePart, timeText, titleOf, wayOf, type Incident, type Part } from "../incidents";
+import { doesOf, listOf, measureName, measureText, reachOf, samePart, timeText, titleOf, wayOf, type Incident, type Part } from "../incidents";
 import { ABOUT, PLACE_OF, type EnginePart, type MapPart } from "./engine-map";
 import { createLit } from "./lit";
 import type { Fabric } from "./store";
@@ -115,6 +115,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     const [says, why] = !answers ? ["does not answer", "It gave no picture for 1 second. Use another script."] : fault !== undefined ? ["has an error", fault] : ["is too slow", `It missed ${missed} frames in the last second. Use it on fewer pixels, or use another script.`];
     return [{ key: `script ${at} ${file} ${stack}`, at, lamp: preview || (answers && fault === undefined) ? "warn" : "danger", name: `${name} ${says}`, why: `${where} ${why}`, button: "Show it", press: () => { desk.goTo("engine"); show(at); }, inMap: true }];
   }).map((fault) => [fault.key, fault])).values()]);
+  /** The parts that need the most time in a frame, the slowest first. */
+  const slowest = () => now.parts().filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song")).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+  const mostTime = () => { const list = slowest().slice(0, 3); return list.length > 0 ? `${listOf(list.map((one) => `${nameOf(one)} (${timeText(one.value ?? 0)})`))} ${list.length > 1 ? "need" : "needs"} the most time.` : ""; };
   /** An incident that no other fault of the list names. */
   const others = createMemo(() => {
     const outputs = new Set(outputFaults().map(({ output }) => output));
@@ -124,7 +127,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       const at = cause ? PLACE_OF[cause.kind] : "output";
       const output = cause?.kind === "output" ? io.outputs().find(({ number }) => number === cause.number) : undefined;
       const place = output ? { button: "Show the output", press: () => showOutput(output.key) } : { button: "Show it", press: () => { desk.goTo("engine"); show(at, cause); }, inMap: true as const };
-      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: titleOf(incident, nameOf), why: reachOf(incident, nameOf), ...place } satisfies Fault };
+      return { reaches: incident.reaches, fault: { key: `incident ${incident.id}`, at, lamp: lampOf(incident), name: titleOf(incident, nameOf), why: cause?.kind === "frame" ? `${reachOf(incident, nameOf)} ${mostTime()}` : reachOf(incident, nameOf), ...place } satisfies Fault };
     });
   });
   /** All that is wrong with the light or with the show, the worst first. */
@@ -178,11 +181,10 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       case "values": { const held = members(place).reduce((sum, { controls }) => sum + controls.length, 0); return { main: String(held), unit: held === 1 ? "light" : "lights", more: "In the Programmer" }; }
       case "preview": { const [round] = workAt(place); return { main: readingsAt(place).find(({ key }) => key.endsWith("previews.watched"))?.value ?? "0", unit: "in view", more: round ? `${round.name}: ${round.usual}` : "" }; }
       case "light": {
-        const runs = members(place).filter(({ kind, runs }) => runs && (kind === "cuestack" || kind === "fx" || kind === "song"));
-        const [slowest] = [...runs].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-        return { main: String(runs.length), unit: "playing", more: slowest?.value ? `Slowest: ${nameOf(slowest)}, ${timeText(slowest.value)}` : "" };
+        const [first, ...rest] = slowest();
+        return { main: String(first ? rest.length + 1 : 0), unit: "playing", more: first?.value ? `Slowest: ${nameOf(first)}, ${timeText(first.value)}` : "" };
       }
-      case "output": { const late = valueOf("engine"); return { ...split(valueOf("frame"), "for 1 frame"), more: typeof late === "number" ? `Starts ${timeText(late)} late` : "" }; }
+      case "output": { const late = valueOf("engine"); const load = valueOf("frame"); return { main: typeof load === "number" ? measureText("load", load) : "–", unit: "load", more: typeof late === "number" ? `Starts ${timeText(late)} late` : "" }; }
       case "devices": return { main: String(io.outputs().filter(({ universes }) => universes.length > 0).length), unit: "in use", more: "No output is in use" };
     }
   };

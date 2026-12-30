@@ -177,12 +177,12 @@ impl PartState {
         &self.hands
     }
 
-    /// The part has `value` in this reading: frames that did not go out add up, and of the other
+    /// The part has `value` in this reading: frames that did not go out and the load add up, and of the other
     /// measures the highest value counts.
     pub(crate) fn put(&mut self, measure: Measure, value: f64) {
         match self.values.iter_mut().find(|(each, _)| *each == measure) {
             None => self.values.push((measure, value)),
-            Some((Measure::Missed | Measure::Flips, sum)) => *sum += value,
+            Some((Measure::Missed | Measure::Flips | Measure::Load, sum)) => *sum += value,
             Some((_, most)) => *most = most.max(value),
         }
     }
@@ -193,9 +193,12 @@ impl PartState {
         match measure {
             Measure::State => Some(code(self.worst)),
             Measure::Missed | Measure::Flips => Some(value().map_or(0.0, |(_, value)| *value)),
-            Measure::Late | Measure::Time | Measure::Gap | Measure::Jitter | Measure::Control => {
-                value().map(|(_, value)| *value)
-            }
+            Measure::Late
+            | Measure::Load
+            | Measure::Time
+            | Measure::Gap
+            | Measure::Jitter
+            | Measure::Control => value().map(|(_, value)| *value),
         }
     }
 
@@ -287,7 +290,7 @@ impl PartState {
                 None => self.newest.push((measure, value)),
             }
             let time = match measure {
-                Measure::Late | Measure::Time | Measure::Jitter => Some(value),
+                Measure::Late | Measure::Load | Measure::Time | Measure::Jitter => Some(value),
                 Measure::Gap => ended,
                 Measure::Missed | Measure::Flips | Measure::Control | Measure::State => None,
             };

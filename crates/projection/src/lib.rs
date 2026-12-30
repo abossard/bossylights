@@ -382,6 +382,8 @@ impl Projection {
             });
             self.fold(record.at / READING, (record.at, work));
             self.part(Part::ENGINE).put(Measure::Late, time(late));
+            let load = 100.0 * time(all) / in_ms(READING);
+            self.part(FRAME).put(Measure::Load, load);
             self.part(FRAME).put(Measure::Time, time(own));
         }
     }
@@ -683,6 +685,7 @@ impl Projection {
                                 Some(named(vec![PROGRAMMER], held.collect()))
                             }
                             Measure::Late
+                            | Measure::Load
                             | Measure::Time
                             | Measure::Missed
                             | Measure::Gap

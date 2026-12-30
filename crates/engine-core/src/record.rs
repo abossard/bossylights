@@ -334,6 +334,8 @@ impl Group {
 pub enum Measure {
     /// How late the computer woke it.
     Late,
+    /// The part of the time that the engine works, in percent. Above 100 it sends fewer frames.
+    Load,
     Time,
     /// Frames that did not go out.
     Missed,
@@ -349,8 +351,9 @@ pub enum Measure {
 }
 
 impl Measure {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Late,
+        Self::Load,
         Self::Time,
         Self::Missed,
         Self::Gap,
@@ -363,6 +366,7 @@ impl Measure {
     pub const fn word(self) -> &'static str {
         match self {
             Self::Late => "late",
+            Self::Load => "load",
             Self::Time => "time",
             Self::Missed => "missed",
             Self::Gap => "gap",
@@ -431,7 +435,7 @@ part_kinds! {
     CueStack   "cuestack"   Play   [Time Control]      None;
     Song       "song"       Play   [Time Control]      None;
     Fx         "fx"         Play   [Time]              None;
-    Frame      "frame"      Frame  [Time]              None;
+    Frame      "frame"      Frame  [Load Time]         None;
     Output     "output"     Output [Time Missed State] Some(Need::Needed);
     Light      "light"      Light  [Flips State]       None;
     LightGroup "group"      Light  []                  None;

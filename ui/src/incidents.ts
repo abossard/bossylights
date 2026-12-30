@@ -53,6 +53,8 @@ export function titleOf(incident: Incident, nameOf: NameOf): string {
   return `${cause}: ${incident.says}`;
 }
 
+/** Nobody reads the names of more lights than this: the first 3 show, and the number of the others. */
+const MANY = 10;
 /** How far an incident goes: "Mover and Ball keep their last values." */
 export function reachOf(incident: Incident, nameOf: NameOf): string {
   if (incident.reaches === "desk") return "It reaches no light.";
@@ -63,7 +65,7 @@ export function reachOf(incident: Incident, nameOf: NameOf): string {
   const found = firstOf(incident);
   const lights = new Map<string, string[]>();
   for (const { part, says } of found) if (part.kind === "light") lights.set(says, [...(lights.get(says) ?? []), nameOf(part)]);
-  return [...lights].map(([says, names]) => `${listOf(names)} ${sayOf(says, names.length)}.`).join(" ");
+  return [...lights].map(([says, names]) => `${listOf(names.length > MANY ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} ${sayOf(says, names.length)}.`).join(" ");
 }
 
 /** Parts whose findings begin at most so many ms apart share a line. */
@@ -104,7 +106,7 @@ export const cardsOf = (incidents: readonly Incident[]): Incident[] => [...incid
 type PartNow = EngineAnswer["parts"][number];
 type Measure = EngineAnswer["readings"][number]["measure"];
 
-const MEASURES: Record<string, string> = { late: "Late", time: "Time", gap: "Gap", jitter: "Not steady by", missed: "Missed", flips: "Changes", control: "Control" };
+const MEASURES: Record<string, string> = { late: "Late", load: "Load", time: "Time", gap: "Gap", jitter: "Not steady by", missed: "Missed", flips: "Changes", control: "Control" };
 
 /** The name of a measure at a part. The time of an output is how late its device got the frame. */
 export const measureName = (kind: Part["kind"], measure: Measure): string => (kind === "output" && measure === "time" ? "Late" : (MEASURES[measure] ?? measure));
@@ -114,6 +116,7 @@ export function measureText(measure: Measure, value: number | null): string {
   if (value === null) return "none";
   if (measure === "missed") return `${value} ${value === 1 ? "frame" : "frames"}`;
   if (measure === "flips") return `${value} times`;
+  if (measure === "load") return `${value.toFixed(value < 10 ? 1 : 0)}%`;
   if (measure === "control") return `${Math.round(value)}%`;
   return timeText(value);
 }
@@ -153,6 +156,7 @@ export function doesOf({ kind, state, runs, value, controls, lights }: PartNow):
   if (kind === "programmer") return controls.length > 0 ? "holds a light" : "holds nothing";
   if (state === "lost") return "not connected";
   if (value === null) return "";
+  if (kind === "frame") return `load ${measureText("load", value)}`;
   return (WORKS[kind] ?? ((time: string) => `takes ${time}`))(timeText(value));
 }
 
