@@ -70,6 +70,18 @@ async function faderTo(page: Page, name: string, to: number) {
   }
 }
 
+/** The values of the programmer are steps too. Takes back the ones that came after the last change of the show, then this change, and lets the values go. */
+async function undoChange(page: Page) {
+  const engine = new URL(page.url()).searchParams.get("engine")!.replace(/^ws:\/\/|\/api$/g, "");
+  const last = async () => (await query(engine)).steps.undo;
+  for (let step = await last(); step?.of === "Values"; step = await last()) {
+    const before = (await query(engine)).load.undo.steps;
+    expect(await send(engine, "Undo")).toBeDefined();
+    expect((await query(engine)).load.undo.steps).toBe(before);
+  }
+  await pressUndo(page);
+  expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted");
+}
 /** Checks that Undo is on: the Update that Confirm stored is a change. */
 const expectUndoOn = (page: Page) => expect(undoOf(page), "Undo is on after Confirm").not.toHaveAttribute("aria-disabled", "true");
 
@@ -263,7 +275,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     // Then Cue stack 2 stops and starts again, and Go and Back go to the other cue and back: each cue gives its value from before this Update.
     if (undo) {
       await toggle(lockOf(page), true);
-      await pressUndo(page);
+      await undoChange(page);
       await toggle(lockOf(page), false);
       stored.uv[cue - 1] = before.uv;
       stored.blue = before.blue;
@@ -285,11 +297,11 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   };
   await moveEarlier();
   // UNDO: the first press gives the order back: the active cue is Cue 2 again, and its light stays. The second press takes back the second Update: Cue 1 and the Blue of Cue stack 2 have their values from before it.
-  await pressUndo(page);
+  await undoChange(page);
   stored.uv.reverse();
   await expectActive(page, "Cue stack 1", 2);
   await expectOutput(ENGINE, debug, lit(stored.uv[1], stored.blue));
-  await pressUndo(page);
+  await undoChange(page);
   stored.uv[0] = FIRST.uv[0];
   stored.blue = ROUNDS[0].blue.dmx;
   await expectOutput(ENGINE, debug, lit(stored.uv[1], stored.blue));
@@ -392,11 +404,11 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expect(toolsOf(page).getByRole("alert")).toHaveText("The layout is locked.");
   await toggle(lockOf(page), false);
   // UNDO: the first press gives Cue 2 back, with its light at Go, and the light of Cue 1 stays. The second press takes back the Update for both cue stacks.
-  await pressUndo(page);
+  await undoChange(page);
   await expectOutput(again.engine, debugAgain, lit(153, 255));
   await goTo(page, again.engine, debugAgain, 1, 2, { ...added, "1/83": 255 });
   await goTo(page, again.engine, debugAgain, 2, 1, lit(153, 255));
-  await pressUndo(page);
+  await undoChange(page);
   await expectOutput(again.engine, debugAgain, lit(stored.uv[0], stored.blue));
   await removeSecond();
 
@@ -423,11 +435,11 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expectOutput(again.engine, debugAgain, lit(153, 255));
   await addCue();
   await expectOutput(again.engine, debugAgain, lit(153, 255));
-  // UNDO: 4 presses take the 4 changes back, the last one first: the name, the note, the new cue and the Update. The programmer was empty, so it holds the values of the new cue again, as before Record, until Release.
-  await pressUndo(page);
+  // UNDO: 4 presses take the 4 changes back, the last one first: the name, the note, the new cue and the Update. The programmer holds the values of the new cue again, as before Record, until Release. Each value is a step too, so the last one comes after them.
+  await undoChange(page);
   await expect(cuesIn(named), "the first press gives the name back").toHaveCount(2);
   await expect(noteIn(named), "the first press keeps the note").toHaveValue("Verse");
-  await pressUndo(page);
+  await undoChange(page);
   await expect(noteIn(named), "the second press takes the note back").toHaveValue("");
   await expect(cuesIn(named), "the second press keeps the new cue").toHaveCount(2);
   await expectOutput(again.engine, debugAgain, lit(153, 255));
@@ -435,12 +447,12 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await pressUndo(page);
   await expect(cuesIn(named), "the third press takes the new cue back").toHaveCount(1);
   await expectOutput(again.engine, debugAgain, { ...lit(255, 255), ...mover });
-  await pressUndo(page);
-  await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
   await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "UV wash"), true);
   await toggle(fixtureOf(page, "Mover"), true);
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(again.engine, debugAgain, lit(153, 255));
+  await undoChange(page);
   await expectOutput(again.engine, debugAgain, lit(stored.uv[0], stored.blue));
   // The same changes again: Go gives the light of the new cue.
   await useLayout(page, "Show");
@@ -453,7 +465,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   // PROGRAMMER-CHANNELS: Cue 2 also has a channel value, channel 5 of the Mover. An Update of the UV wash and its Undo keep it.
   await updateTo(40, 100);
   await expectOutput(again.engine, debugAgain, { ...lit(102, 255), ...mover });
-  await pressUndo(page);
+  await undoChange(page);
   await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
 
   // UPDATE-ADD: Cue stack 3 gives the UV wash 20% and starts after Walls. The operator holds the dimmer channel of the UV wash, and Update names the cue that gives the channel: the brighter one, Cue 2 of Walls.
@@ -691,7 +703,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
 
     // Undo: the palettes and the cue have their values and their references from before this Update. The cue stack that plays gives them at once, and so does each other cue stack.
     if (round.undo) {
-      await pressUndo(page);
+      await undoChange(page);
       Object.assign(palettes, was.palettes);
       own.splice(0, own.length, ...was.own);
       await expectOutput(desk.engine, desk.debug, expectedOf(running));
@@ -908,11 +920,11 @@ test.describe(() => {
     expect(removed).toBe("Accepted");
     await expect(lines).toHaveCount(2);
     expect((await query(ENGINE)).cues, "a refused Confirm changes no cue").toEqual(before.filter(({ stack: look }) => look !== 2));
-    // The other client takes the removal back, and the operator starts Cue stack 2 again: the list names its cue.
+    // The other client takes the removal back, and Cue stack 2 plays again: the list names its cue.
     expect(await send(ENGINE, "Undo")).toBe("Accepted");
     expect((await query(ENGINE)).cues).toEqual(before);
     await useLayout(page, "Show");
-    await toggle(buttonOf(page, "Cue stack 2"), true);
+    await expect(buttonOf(page, "Cue stack 2"), "Undo gives back what played").toHaveAttribute("aria-pressed", "true");
     await useLayout(page, "Programmer");
     await expect(lines).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
     // Confirm: Cue 2 has the held value at the output after Release, and Cue 1 keeps its value.
