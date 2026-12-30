@@ -78,13 +78,18 @@ fn engine_with(show: Option<(&str, &Path)>, library: bool) -> (Running, String) 
 
 /// As [`engine_with`], with the definitions in the folder `fixtures`.
 fn engine_with_fixtures(show: Option<(&str, &Path)>, fixtures: Option<&Path>) -> (Running, String) {
+    let fixtures = fixtures.map(|folder| ("--fixtures", folder));
+    engine_with_flags(show.into_iter().chain(fixtures))
+}
+
+/// An engine with these flags, each with its file or folder.
+fn engine_with_flags<'a>(
+    flags: impl IntoIterator<Item = (&'a str, &'a Path)>,
+) -> (Running, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
     command.args(["--listen", "127.0.0.1:0", "--clock", "virtual"]);
-    if let Some((flag, path)) = show {
+    for (flag, path) in flags {
         command.arg(flag).arg(path);
-    }
-    if let Some(folder) = fixtures {
-        command.arg("--fixtures").arg(folder);
     }
     let cwd = tempfile::tempdir().unwrap();
     let mut running = Running {
@@ -1919,6 +1924,8 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
     let _ = std::fs::remove_file(&file);
 }
 
+/// The reason is the same at the start and for Open. A wrong record says which thing it is, by its number
+/// and its name, and which field is wrong: a cue also has its cue stack, or none when that is not there.
 #[tokio::test]
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
@@ -1928,6 +1935,43 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
     let past = format!(
         r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#
     );
+    // The cue stack Violet with the cue Drop. `change` makes 1 fault in it.
+    let with_things = |change: fn(&mut Value)| {
+        let mut show = json!({
+            "version": 2, "patch": [], "groups": [],
+            "things": [
+                {"id": 4, "is": {"Stack": {
+                    "name": "Violet", "priority": "Normal", "fade_out": 0, "solo_group": null,
+                    "order": "Loop", "timing": "Chase", "speed": "Normal", "unit": "Seconds",
+                    "colour": null,
+                }}},
+                {"id": 7, "is": {"Cue": {
+                    "stack": 4, "name": "Drop", "fade_in": 0, "hold": 1, "refers": null,
+                }}},
+            ],
+            "order": {"Cue": [7]},
+            "execute": [{
+                "look": 4, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
+                "held": "AtOnce", "playback": "Button", "start": "Now",
+            }],
+            "rules": {"brightness": "Latest", "other_end": "Reveal"}, "modes": {}, "outputs": [],
+        });
+        change(&mut show);
+        show.to_string()
+    };
+    let stack = |field: &str| json!({"Thing": {"kind": "Stack", "id": 4, "name": "Violet", "stack": null, "field": field}});
+    let cue = |id: u32, stack: Value, field: &str| json!({"Thing": {"kind": "Cue", "id": id, "name": "Drop", "stack": stack, "field": field}});
+    let violet = json!({"id": 4, "name": "Violet"});
+
+    // With no fault it opens, so each reason below comes from its fault.
+    let folder = common::new_folder("left-alone");
+    let file = |name: &str| folder.join(format!("{name}.bossylights"));
+    std::fs::write(file("correct"), with_things(|_| {})).unwrap();
+    let (mut running, listen) = engine(&file("correct"), false);
+    let mut socket = connect(&listen).await;
+    assert_show(&mut socket, &json!("Kept")).await;
+    stop(&mut socket, &mut running).await;
+
     // (case, the file, why)
     let cases = [
         (
@@ -1945,14 +1989,52 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
             empty.clone() + &" ".repeat(show_file::MOST_BYTES + 1 - empty.len()),
             json!({"TooBig": {"most": show_file::MOST_BYTES}}),
         ),
+        (
+            "a_cue_stack_with_a_wrong_value",
+            with_things(|show| show["things"][0]["is"]["Stack"]["fade_out"] = json!(-3)),
+            stack("fade_out"),
+        ),
+        (
+            "a_cue_stack_with_a_field_that_is_not_known",
+            with_things(|show| show["things"][0]["is"]["Stack"]["volume"] = json!(1)),
+            stack("volume"),
+        ),
+        (
+            "a_cue_with_a_wrong_value",
+            with_things(|show| show["things"][1]["is"]["Cue"]["hold"] = json!("long")),
+            cue(7, violet.clone(), "hold"),
+        ),
+        (
+            "a_cue_with_a_field_that_is_not_known",
+            with_things(|show| show["things"][1]["is"]["Cue"]["volume"] = json!(1)),
+            cue(7, violet, "volume"),
+        ),
+        (
+            "a_cue_of_a_cue_stack_that_is_not_there",
+            // Violet keeps its own cue, so this is the only fault.
+            with_things(|show| {
+                let mut cue = show["things"][1].clone();
+                cue["id"] = json!(8);
+                cue["is"]["Cue"]["stack"] = json!(9);
+                show["things"].as_array_mut().unwrap().push(cue);
+                show["order"]["Cue"] = json!([7, 8]);
+            }),
+            cue(8, Value::Null, "stack"),
+        ),
     ];
     for (case, text, why) in cases {
-        let file = show_file(case);
+        let file = file(case);
         std::fs::write(&file, &text).unwrap();
         let (mut running, listen) = engine(&file, false);
         let mut socket = connect(&listen).await;
         let picture = assert_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
         assert_eq!(picture["patch"], json!([]), "{case}");
+        let open = json!({"OpenShow": {"path": file}});
+        assert_eq!(
+            answer_to(&mut socket, &open).await,
+            json!({"OpenFailed": {"why": why}}),
+            "{case}"
+        );
         // a change is not saved
         assert_eq!(
             command(&mut socket, strip("Strip", 1)).await,
@@ -1962,8 +2044,8 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
         stop(&mut socket, &mut running).await;
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "{case}");
         assert!(!saving(&file).exists(), "{case}");
-        let _ = std::fs::remove_file(&file);
     }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[tokio::test]
@@ -2015,7 +2097,8 @@ fn old_show(version: &str) -> String {
 
 /// The app of last year cannot open the new file, so the first save of an old show copies the old file:
 /// 1 time, with each byte, also when it has no version. The copy never takes the place of another file. Save
-/// as leaves the old file as it is, so it needs no copy, and a file of version 2 needs none.
+/// as leaves the old file as it is, so it needs no copy, and a file of version 2 needs none. `old_file` of
+/// the picture is the name of the copy, from this save until another show opens.
 #[tokio::test]
 async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
     let folder = common::new_folder("old-format");
@@ -2034,6 +2117,8 @@ async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
     let (mut running, listen) = engine(&file("Club"), false);
     let mut socket = connect(&listen).await;
     assert_show(&mut socket, &json!("Kept")).await;
+    let mut watching = connect(&listen).await;
+    assert!(answer_to(&mut watching, &json!("Subscribe")).await["Picture"].is_object());
     let mut address = 0;
     let open = |name: &str| json!({"OpenShow": {"path": file(name)}});
     let save_as = |name: &str| json!({"SaveShowAs": {"path": file(name)}});
@@ -2057,6 +2142,12 @@ async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
             files.sort();
         }
         assert_eq!(names_in(&folder), files, "{name} before an edit");
+        let opened = assert_show(&mut socket, &json!("Kept")).await;
+        assert_eq!(
+            opened.get("old_file"),
+            Some(&Value::Null),
+            "{name} before an edit"
+        );
         if let Some(kept) = kept {
             files.push(kept.into());
             files.sort();
@@ -2065,11 +2156,21 @@ async fn the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one() {
             address += 10;
             let patched = command(&mut socket, strip(edit, address)).await;
             assert!(patched["Patched"].is_object(), "{name}, {edit}: {patched}");
-            assert_save_status(&mut socket, &json!("Kept")).await;
+            wait_for_saves(&mut socket).await;
+            let picture = assert_show(&mut socket, &json!("Kept")).await;
+            assert_eq!(
+                picture.get("old_file"),
+                Some(&json!(kept)),
+                "{name}, {edit}"
+            );
             let saved: Value =
                 serde_json::from_str(&saved_text(&file(name), &format!("\"{edit}\""))).unwrap();
             assert_eq!(saved["version"], 2, "{name}, {edit}");
             assert_eq!(names_in(&folder), files, "{name}, {edit}");
+        }
+        // A client that only listens gets the name too.
+        if let Some(kept) = kept {
+            until_changed(&mut watching, "/old_file", &json!(kept)).await;
         }
     }
     stop(&mut socket, &mut running).await;
@@ -2117,7 +2218,8 @@ async fn an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save() {
         );
         wait_for_saves(&mut socket).await;
         assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "{case}");
-        assert_show(&mut socket, &json!("NotSaved")).await;
+        let picture = assert_show(&mut socket, &json!("NotSaved")).await;
+        assert_eq!(picture.get("old_file"), Some(&Value::Null), "{case}");
         assert_eq!(
             answer_to(&mut socket, &json!("RetrySave")).await,
             json!({"SaveFailed": {"why": "CannotWrite"}}),
@@ -2130,7 +2232,12 @@ async fn an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save() {
             command(&mut socket, strip("B", 20)).await,
             json!({"Patched": {"fixture": 2}})
         );
-        assert_save_status(&mut socket, &json!("Kept")).await;
+        wait_for_saves(&mut socket).await;
+        let picture = assert_show(&mut socket, &json!("Kept")).await;
+        assert_eq!(
+            picture["old_file"], "Club (old format).bossylights",
+            "{case}"
+        );
         saved_text(&file, "\"B\"");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), old, "{case}");
         stop(&mut socket, &mut running).await;
@@ -3580,6 +3687,207 @@ async fn a_show_saved_as_opens_from_the_locator_and_lights_up() {
     assert!(taken(&command(&mut socket, red).await));
     until_ddp(&udp, &[255, 0, 0]).await;
     stop(&mut socket, &mut second).await;
+}
+
+/// The bytes of output 1 for the strip at address 37, in the last frame.
+async fn strip_bytes(socket: &mut Socket) -> Value {
+    let sent = answer_to(socket, &json!({"Sent": {"output": 1}})).await;
+    json!(sent["Sent"]["bytes"].as_array().unwrap()[36..45])
+}
+
+/// The picture after the newest copy in `history` has the state of the show file `show`.
+async fn until_copied(socket: &mut Socket, show: &Path, history: &Path) -> Value {
+    wait_for_saves(socket).await;
+    let saved = std::fs::read(show).unwrap();
+    loop {
+        let picture = answer_to(socket, &json!("Query")).await["Picture"].take();
+        let newest = &picture["copies"]["times"][0];
+        if bytes_of(&history.join(format!("{newest}.copy"))).as_ref() == Some(&saved) {
+            return picture;
+        }
+    }
+}
+
+/// The show files in `folder`. While a cue stack plays, `<name>.bossylights.playing` is there too, for Play
+/// again.
+fn shows_in(folder: &Path) -> Vec<String> {
+    let mut names = names_in(folder);
+    names.retain(|name| name.ends_with(".bossylights"));
+    names
+}
+
+/// What a new name of the show must not change in `picture`.
+fn unnamed(picture: &Value) -> [Value; 6] {
+    let parts = [
+        "/show_id",
+        "/show",
+        "/state/plays",
+        "/patch",
+        "/recent_files",
+        "/copies",
+    ];
+    parts.map(|part| picture.pointer(part).unwrap().clone())
+}
+
+/// A name that is refused: the case, the name, why, what stops the write, and what lets it go on.
+type Refused<'a> = (&'a str, &'a str, &'a str, &'a dyn Fn(), &'a dyn Fn());
+
+/// The new name of a show is the new name of its file. Its copies go with it, the locator names the new
+/// file, the old name is no recent show, and what plays goes on in the same show. A refused name changes
+/// nothing on the disk, in the picture and at the output.
+#[tokio::test]
+async fn a_new_name_of_the_show_renames_its_file_and_its_copies_or_changes_nothing() {
+    let root = common::new_folder("rename-show").canonicalize().unwrap();
+    let [shows, copies, state] = ["shows", "copies", "state"].map(|name| root.join(name));
+    for folder in [&shows, &copies, &state] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    let locator = state.join(LOCATOR);
+    let file = |name: &str| shows.join(format!("{name}.bossylights"));
+    // The copies of a show are in a folder with the full path of its file.
+    let history = |name: &str| copies.join(file(name).strip_prefix("/").unwrap());
+    let start = || engine_with_flags([("--show-locator", &*locator), ("--copies", &*copies)]);
+    let rename = |name: &str| json!({"RenameShow": {"name": name}});
+    write_locator(
+        &locator,
+        format!("{}\n", file("Garage").display()).as_bytes(),
+    );
+
+    // Friday is a recent show. Garage has a red strip in a cue stack that plays, and 2 or more copies.
+    let (mut first, listen) = start();
+    let mut socket = connect(&listen).await;
+    for request in [
+        json!({"SaveShowAs": {"path": file("Friday")}}),
+        json!({"NewShow": {"path": file("Garage")}}),
+    ] {
+        assert_eq!(
+            answer_to(&mut socket, &request).await,
+            json!("Accepted"),
+            "{request}"
+        );
+    }
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
+    let set = json!({"SetOutput": {"output": 1, "kind": ddp, "universes": [1], "rate": null}});
+    assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+    assert_eq!(
+        command(&mut socket, strip("Strip", 37)).await,
+        json!({"Patched": {"fixture": 1}})
+    );
+    common::saved_cue(&mut socket, [255, 0, 0]).await;
+    let play = command(&mut socket, json!({"StartStack": {"stack": 1}})).await;
+    assert!(play["Started"].is_object(), "{play}");
+    let red = json!([255, 0, 0, 255, 0, 0, 255, 0, 0]);
+    // The next command runs 1 more frame.
+    let before_edit = strip("Next frame", 100);
+    assert_eq!(
+        command(&mut socket, before_edit).await,
+        json!({"Patched": {"fixture": 2}})
+    );
+    assert_eq!(strip_bytes(&mut socket).await, red);
+    let before = until_copied(&mut socket, &file("Garage"), &history("Garage")).await;
+    assert_eq!(before["show_name"], "Garage");
+    assert_eq!(before["recent_files"], json!([file("Friday")]));
+    let times = before["copies"]["times"].as_array().unwrap().clone();
+    assert!(times.len() >= 2, "{times:?}");
+    let kept_copies = names_in(&history("Garage"));
+
+    let nothing = || {};
+    let refused: [Refused; 5] = [
+        (
+            "a name that exists",
+            "Friday",
+            "AlreadyExists",
+            &nothing,
+            &nothing,
+        ),
+        ("an empty name", "", "EmptyName", &nothing, &nothing),
+        ("a slash", "Club/night", "SlashInName", &nothing, &nothing),
+        (
+            "a folder that cannot be written",
+            "Club night",
+            "CannotWrite",
+            &|| set_mode(&shows, 0o555),
+            &|| set_mode(&shows, 0o755),
+        ),
+        (
+            "a locator that cannot be written",
+            "Club night",
+            "CannotWrite",
+            &|| std::fs::create_dir(saving(&locator)).unwrap(),
+            &|| std::fs::remove_dir(saving(&locator)).unwrap(),
+        ),
+    ];
+    let disk = || {
+        (
+            shows_in(&shows),
+            names_in(&history("Garage")),
+            bytes_of(&locator),
+            bytes_of(&file("Garage")),
+            bytes_of(&file("Friday")),
+        )
+    };
+    let on_disk = disk();
+    for (case, name, why, stops, goes_on) in refused {
+        stops();
+        let reply = answer_to(&mut socket, &rename(name)).await;
+        goes_on();
+        assert_eq!(reply, json!({"SaveFailed": {"why": why}}), "{case}");
+        assert!(disk() == on_disk, "{case}: a file changed");
+        let after = assert_show(&mut socket, &json!("Kept")).await;
+        assert_eq!(after["show_name"], "Garage", "{case}");
+        assert_eq!(unnamed(&after), unnamed(&before), "{case}");
+        assert_eq!(strip_bytes(&mut socket).await, red, "{case}");
+    }
+
+    // The new name.
+    assert_eq!(
+        answer_to(&mut socket, &rename("Club night")).await,
+        json!("Accepted")
+    );
+    let after = until_picture(&mut socket, "show_name", &json!("Club night")).await;
+    assert_eq!(unnamed(&after), unnamed(&before));
+    assert_eq!(
+        shows_in(&shows),
+        ["Club night.bossylights", "Friday.bossylights"]
+    );
+    assert_eq!(bytes_of(&file("Club night")), on_disk.3);
+    assert_eq!(names_in(&history("Club night")), kept_copies);
+    assert!(
+        !history("Garage").exists(),
+        "a new show Garage starts with no copies"
+    );
+
+    // The next edit runs 1 more frame, with the same light. It goes into the new file.
+    assert_eq!(
+        command(&mut socket, strip("After", 200)).await,
+        json!({"Patched": {"fixture": 3}})
+    );
+    assert_eq!(strip_bytes(&mut socket).await, red);
+    let edited = until_copied(&mut socket, &file("Club night"), &history("Club night")).await;
+    saved_text(&file("Club night"), "\"After\"");
+    assert!(!file("Garage").exists());
+    let more = edited["copies"]["times"].as_array().unwrap();
+    assert_eq!(more[1..], times[..], "1 more copy");
+    stop(&mut socket, &mut first).await;
+
+    // Nothing of the old name is left, also not the file for Play again.
+    let mut left = names_in(&shows);
+    left.retain(|name| name.starts_with("Garage"));
+    assert_eq!(left, [""; 0]);
+
+    // The next start opens the file with the new name. A copy from before the new name opens.
+    let (mut second, listen) = start();
+    let mut socket = connect(&listen).await;
+    let opened = assert_show(&mut socket, &json!("Kept")).await;
+    assert_eq!(opened["show_name"], "Club night");
+    assert_eq!(opened["recent_files"], json!([file("Friday")]));
+    assert_eq!(opened["patch"].as_array().unwrap().len(), 3);
+    let recover = json!({"RecoverCopy": {"copy": times[0], "path": file("Back")}});
+    assert_eq!(answer_to(&mut socket, &recover).await, json!("Accepted"));
+    assert_eq!(bytes_of(&file("Back")), on_disk.3);
+    stop(&mut socket, &mut second).await;
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 /// The text of one test: its doc comment, its attribute and its body. The doc comment

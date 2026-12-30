@@ -5,6 +5,7 @@
 use crate::Api;
 use crate::copies::{Copies, holds};
 use crate::library;
+use crate::played;
 use cue_stacks::{Pass, Show};
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, ShowFile, Unopened};
@@ -14,7 +15,7 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tempfile::{Builder, NamedTempFile};
+use tempfile::{Builder, NamedTempFile, TempPath};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use wire::SaveFailure;
@@ -48,6 +49,8 @@ pub(crate) struct Location {
     pub(crate) copies: Copies,
     /// The active show file has the format of an older desk: the next save keeps it first.
     pub(crate) old_format: bool,
+    /// The name of the file that this save kept.
+    old_file: Option<String>,
 }
 
 impl Source {
@@ -441,6 +444,8 @@ impl Kept {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
     Current,
+    /// The show file gets this name, in its folder.
+    Rename(String),
     SaveAs(PathBuf),
     New(PathBuf),
     Open(PathBuf),
@@ -477,6 +482,19 @@ pub(crate) fn file_path(text: String) -> Result<PathBuf, SaveFailure> {
     }
 }
 
+/// The name `text` of a show, as the name of its file has it.
+pub(crate) fn file_name(text: &str) -> Result<String, SaveFailure> {
+    let name = text.trim();
+    if name.is_empty() {
+        Err(SaveFailure::EmptyName)
+    } else if name.contains(std::path::is_separator) {
+        Err(SaveFailure::SlashInName)
+    } else {
+        Ok(format!("{name}.bossylights"))
+    }
+}
+
+#[expect(clippy::large_enum_variant, reason = "as `Unopened`")]
 pub(crate) enum Trouble {
     Save(SaveFailure),
     Open(Unopened),
@@ -527,21 +545,24 @@ pub(crate) struct Files {
     pub(crate) recent: Arc<[String]>,
     /// The copies of the file.
     copies: Option<wire::ShowCopies>,
+    /// [`Location::old_file`].
+    old_file: Option<String>,
 }
 
 impl Files {
     fn of(
         show_id: u32,
         path: Option<&Path>,
-        recent: &Arc<[String]>,
+        location: &Location,
         copies: Option<wire::ShowCopies>,
     ) -> Arc<Self> {
         let name = path.and_then(Path::file_stem);
         Arc::new(Self {
             show_id,
             name: name.map(|name| name.to_string_lossy().into_owned()),
-            recent: Arc::clone(recent),
+            recent: Arc::clone(&location.recent),
             copies,
+            old_file: location.old_file.clone(),
         })
     }
 
@@ -554,6 +575,11 @@ impl Files {
     /// The copies for a picture of the show `show_id`, as [`Files::name`].
     pub(crate) fn copies(&self, show_id: u32) -> Option<&wire::ShowCopies> {
         self.copies.as_ref().filter(|_| self.show_id == show_id)
+    }
+
+    /// The old file for a picture of the show `show_id`, as [`Files::name`].
+    pub(crate) fn old_file(&self, show_id: u32) -> Option<&str> {
+        self.old_file.as_deref().filter(|_| self.show_id == show_id)
     }
 }
 
@@ -613,7 +639,7 @@ pub(crate) fn keep_at(
         None => location.copies.list(),
     };
     let copied = copied(&saved, copies.as_ref());
-    let first = Files::of(saved.show_id, path.as_deref(), &location.recent, copies);
+    let first = Files::of(saved.show_id, path.as_deref(), &location, copies);
     let (tell, files) = watch::channel(first);
     let first = path.as_deref().map(|path| (saved.show_id, path.into()));
     let (activate, active) = watch::channel(first);
@@ -660,7 +686,9 @@ pub(crate) fn keep_at(
                     // The show that the desk leaves gets the pass of Record live that runs, and no
                     // pass changes it from its last save to the switch.
                     let _leaving = match destination {
-                        Destination::Current | Destination::SaveAs(_) => None,
+                        Destination::Current | Destination::Rename(_) | Destination::SaveAs(_) => {
+                            None
+                        }
                         Destination::New(_)
                         | Destination::Open(_)
                         | Destination::Recover { .. } => Some(api.record_live.leave().await),
@@ -743,18 +771,26 @@ impl Disk {
         let result = tokio::task::spawn_blocking(move || {
             #[cfg(feature = "test-support")]
             held_write(&path);
-            if old_format {
-                keep_old_format(&path)?;
-            }
+            let old_file = if old_format {
+                keep_old_format(&path)?
+            } else {
+                None
+            };
             write_snapshot(&path, &now, false)?;
-            Ok(now)
+            Ok((now, old_file))
         })
         .await
         .unwrap_or(Err(SaveFailure::CannotWrite));
         self.state
             .send_modify(|status| *status = status.saved(result.is_ok()));
-        self.saved = result?;
+        let (saved, old_file) = result?;
+        self.saved = saved;
         self.location.old_format = false;
+        if old_file.is_some() {
+            self.location.old_file = old_file;
+            let copies = self.files.borrow().copies.clone();
+            self.tell_files(copies);
+        }
         Ok(())
     }
 
@@ -787,17 +823,22 @@ impl Disk {
             return;
         };
         self.copied = copied(&of, list.as_ref());
+        self.tell_files(list);
+        // A copy that failed waits for the next save. Only a save during the copy starts one now.
+        if !of.same_work(&self.saved) {
+            self.start_copy();
+        }
+    }
+
+    /// Tells the clients of the file, with the list `copies` of its copies.
+    fn tell_files(&self, copies: Option<wire::ShowCopies>) {
         let (id, path) = (self.saved.show_id, self.path.as_deref());
-        let now = Files::of(id, path, &self.location.recent, list);
+        let now = Files::of(id, path, &self.location, copies);
         self.files.send_if_modified(|files| {
             let other = *files != now;
             *files = now;
             other
         });
-        // A copy that failed waits for the next save. Only a save during the copy starts one now.
-        if !of.same_work(&self.saved) {
-            self.start_copy();
-        }
     }
 
     async fn finish_copies(&mut self) {
@@ -819,6 +860,7 @@ impl Disk {
                 self.start_copy();
                 return Ok(());
             }
+            Destination::Rename(name) => return self.rename(name, now).await,
             Destination::SaveAs(path) => (path, None),
             Destination::New(path) => (path, Some(Start::Empty)),
             Destination::Open(path) => (path, Some(Start::File)),
@@ -881,6 +923,7 @@ impl Disk {
         self.copied = None;
         self.location.recent = recent;
         self.location.old_format = old_format;
+        self.location.old_file = None;
         self.location.copies = self.location.copies.of_show(&path);
         self.path = Some(path);
         self.state.send_replace(ShowFile::Kept);
@@ -890,6 +933,25 @@ impl Disk {
         }
         self.start_copy();
         self.finish_copies().await;
+        Ok(())
+    }
+
+    /// The show goes on in its file with the name `name`, after a save of the last edit.
+    async fn rename(&mut self, name: String, now: Kept) -> Result<(), Trouble> {
+        let from = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
+        self.flush(now).await?;
+        let (location, saved) = (self.location.clone(), self.saved.clone());
+        let renamed =
+            tokio::task::spawn_blocking(move || location.rename(&from, &name, &saved)).await;
+        let (path, recent) = renamed.map_err(|_| SaveFailure::CannotWrite)??;
+        self.active
+            .send_replace(Some((self.saved.show_id, path.as_path().into())));
+        self.location.recent = recent;
+        self.location.copies = self.location.copies.of_show(&path);
+        self.path = Some(path);
+        let copies = self.files.borrow().copies.clone();
+        self.tell_files(copies);
+        self.start_copy();
         Ok(())
     }
 
@@ -923,10 +985,10 @@ fn copied(saved: &Kept, list: Option<&wire::ShowCopies>) -> Option<Kept> {
 
 /// Copies the show file `path` of an older desk to `<name> (old format).bossylights` beside it, because
 /// that desk cannot open the file of this one. When another file has this name, the copy is
-/// `<name> (old format 2).bossylights`, and so on.
-fn keep_old_format(path: &Path) -> Result<(), SaveFailure> {
+/// `<name> (old format 2).bossylights`, and so on. Gives the name, or none when there is no show file.
+fn keep_old_format(path: &Path) -> Result<Option<String>, SaveFailure> {
     let old = match std::fs::read(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         read => read.map_err(|_| SaveFailure::CannotWrite)?,
     };
     let mut number = 1;
@@ -936,10 +998,12 @@ fn keep_old_format(path: &Path) -> Result<(), SaveFailure> {
             1 => " (old format).bossylights".to_owned(),
             _ => format!(" (old format {number}).bossylights"),
         });
-        let copy = path.with_file_name(name);
+        let copy = path.with_file_name(&name);
         match write_file(&copy, &old, true) {
             Err(SaveFailure::AlreadyExists) if !holds(&copy, &old) => number += 1,
-            Ok(()) | Err(SaveFailure::AlreadyExists) => return Ok(()),
+            Ok(()) | Err(SaveFailure::AlreadyExists) => {
+                return Ok(Some(name.to_string_lossy().into_owned()));
+            }
             Err(why) => return Err(why),
         }
     }
@@ -1051,12 +1115,12 @@ impl Location {
 
     /// Commit the choice before switching the front. Never hold a turn for disk I/O.
     /// A refusal at the front restores the old locator, including the one-line format.
-    fn select(
+    fn select<T>(
         &self,
         target: &Path,
         recent: &[String],
-        activate: impl FnOnce() -> Result<Kept, Trouble>,
-    ) -> Result<Kept, Trouble> {
+        activate: impl FnOnce() -> Result<T, Trouble>,
+    ) -> Result<T, Trouble> {
         let Some(locator) = &self.locator else {
             return activate();
         };
@@ -1099,6 +1163,78 @@ impl Location {
         }
         result
     }
+
+    /// Gives the show file `from` the name `name` in its folder, and its path and the recent shows.
+    ///
+    /// ```text
+    /// the new file, its file of Play again and its copies, each beside the old one
+    ///   --> the locator names the new file --> the old file goes --> the old copies go
+    /// ```
+    ///
+    /// A step up to the end of the old file can fail. Then the new files go and the locator names
+    /// the old file again. After a power cut the locator names a whole show with its copies, the old
+    /// one or the new one, and files of the other name can stay. `now` is the show, for a file that
+    /// is not there yet.
+    fn rename(
+        &self,
+        from: &Path,
+        name: &str,
+        now: &Kept,
+    ) -> Result<(PathBuf, Arc<[String]>), Trouble> {
+        let to = from.with_file_name(name);
+        let recent = self.previous(None, &to);
+        if to == from {
+            return Ok((to, recent));
+        }
+        let copies = self.copies.of_show(&to);
+        let same = same_file(from, &to);
+        // Each file goes when this ends before the show has its new name.
+        let mut new: Vec<TempPath> = Vec::new();
+        if !same {
+            let bytes = match std::fs::read(from) {
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    now.text().ok_or(SaveFailure::CannotWrite)?.into_bytes()
+                }
+                read => read.map_err(|_| SaveFailure::CannotWrite)?,
+            };
+            publish_file(&to, bytes, true)?;
+            new.push(new_file(&to)?);
+            played::share(from, &to, &mut new)?;
+            sync_folder(&to).map_err(|_| SaveFailure::CannotWrite)?;
+        }
+        self.copies.share(&copies, &mut new)?;
+        self.select(&to, &recent, || {
+            let done = if same {
+                std::fs::rename(from, &to)
+            } else {
+                std::fs::remove_file(from)
+            };
+            match done {
+                Err(error) if error.kind() != ErrorKind::NotFound => {
+                    Err(SaveFailure::CannotWrite.into())
+                }
+                _ => Ok(()),
+            }
+        })?;
+        for file in &mut new {
+            file.disable_cleanup(true);
+        }
+        // The show has its new name. When one of these fails, only old files stay.
+        let _ = sync_folder(&to);
+        self.copies.leave(&copies);
+        Ok((to, recent))
+    }
+}
+
+/// The file at `path`, which goes again when nobody disables that.
+pub(crate) fn new_file(path: &Path) -> Result<TempPath, SaveFailure> {
+    TempPath::try_from_path(path).map_err(|_| SaveFailure::CannotWrite)
+}
+
+/// Whether 2 names are 1 file: many file systems take an upper case and a lower case letter as the same.
+pub(crate) fn same_file(from: &Path, to: &Path) -> bool {
+    let real = (from.canonicalize(), to.canonicalize());
+    !to.is_symlink() && matches!(real, (Ok(from), Ok(to)) if from == to)
 }
 
 /// Resolve only the folder so a new filename stays available for no-replace publication.

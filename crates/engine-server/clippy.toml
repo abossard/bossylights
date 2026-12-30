@@ -1,2 +1,2 @@
-# A fault of an FX script has its text in place, 132 bytes, because the tick hands it on and allocates nothing.
-large-error-threshold = 136
+# `Unopened` names a thing of a show with its texts in place, about 400 bytes. The desk opens 1 show at a time.
+large-error-threshold = 512

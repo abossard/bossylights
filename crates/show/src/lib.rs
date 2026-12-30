@@ -15,6 +15,7 @@ extern crate alloc;
 mod cue;
 mod edit;
 mod stack;
+mod wrong;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -22,17 +23,12 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 pub use cue::Cue;
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
+pub use engine_core::ThingKind as Kind;
 use engine_core::{Cue as Light, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use stack::Stack;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Kind {
-    Stack,
-    Cue,
-}
+pub use wrong::wrong;
 
 /// A thing of the show. The id of a cue stack is its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -6,11 +6,13 @@
 //!
 //! A new copy is complete on the disk before an old one goes. The show file is only read.
 
-use crate::show::write_file;
+use crate::show::{new_file, same_file, write_file};
 use std::fs;
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tempfile::TempPath;
+use wire::SaveFailure;
 
 /// The number of states that each show keeps.
 const KEPT: usize = 10;
@@ -69,6 +71,49 @@ impl Copies {
     pub(crate) fn read(&self, time: u64) -> io::Result<String> {
         let (_, folder) = self.place().ok_or(ErrorKind::NotFound)?;
         fs::read_to_string(file(&folder, time))
+    }
+
+    /// Gives the same copies to `to`, the same show with a new name. `new` gets each file that it
+    /// makes. Blocks on the disk.
+    pub(crate) fn share(&self, to: &Self, new: &mut Vec<TempPath>) -> Result<(), SaveFailure> {
+        let Some((from, to)) = self.folders(to) else {
+            return Ok(());
+        };
+        let times = times_in(&from).map_err(|_| SaveFailure::CannotWrite)?;
+        if !times.is_empty() {
+            fs::create_dir_all(&to).map_err(|_| SaveFailure::CannotWrite)?;
+        }
+        for time in times {
+            let text = fs::read(file(&from, time)).map_err(|_| SaveFailure::CannotWrite)?;
+            let copy = file(&to, time);
+            write_file(&copy, text, false)?;
+            new.push(new_file(&copy)?);
+        }
+        Ok(())
+    }
+
+    /// After [`Self::share`], `to` has only these copies, and the old name has none. Copies that `to` had
+    /// before are of a show file that is no longer there. Blocks on the disk.
+    pub(crate) fn leave(&self, to: &Self) {
+        let Some((from, to)) = self.folders(to) else {
+            return;
+        };
+        let (Ok(shared), Ok(all)) = (times_in(&from), times_in(&to)) else {
+            return;
+        };
+        for time in all.iter().filter(|time| !shared.contains(time)) {
+            let _ = fs::remove_file(file(&to, *time));
+        }
+        for time in shared {
+            let _ = fs::remove_file(file(&from, time));
+        }
+        let _ = fs::remove_dir(&from);
+    }
+
+    /// The folders of the copies of this show and of `to`. None when they are 1 folder.
+    fn folders(&self, to: &Self) -> Option<(PathBuf, PathBuf)> {
+        let ((_, from), (_, to)) = (self.place()?, to.place()?);
+        (!same_file(&from, &to)).then_some((from, to))
     }
 
     /// The show file and the folder of its copies.

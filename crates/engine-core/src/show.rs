@@ -8,10 +8,11 @@
 //! | `NotSaved` | saved | `Kept` | `NotSaved` |
 //! | `LeftAlone` | not saved: the file is never written | | |
 
-use crate::Refusal;
-use serde::Serialize;
+use crate::{Refusal, Text};
+use serde::{Deserialize, Serialize};
 
 /// Whether the engine keeps its patch in a show file.
+#[expect(clippy::large_enum_variant, reason = "as `Unopened`")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ShowFile {
@@ -27,6 +28,10 @@ pub enum ShowFile {
 }
 
 /// Why a show file was not opened.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "`Copy`, and there is 1 at a time"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Unopened {
@@ -36,12 +41,43 @@ pub enum Unopened {
     Broken { line: u32, column: u32 },
     /// The fixture has the number or one of the lights of another fixture.
     Taken { fixture: u16 },
+    /// A thing of the file has a wrong value or a value that is not known, in its field `field`.
+    Thing {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: ThingKind,
+        id: u32,
+        /// Empty when the file has no name for it.
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        /// The cue stack of a cue. `None` for a cue stack, and when the file does not have it.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        stack: Option<NamedStack>,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        field: Text,
+    },
     /// Another saved cue stack has this number.
     StackTaken { stack: u16 },
     /// A fixture or a group of the file is refused as its command would be.
     Refused { reason: Refusal },
     /// Longer than the `most` bytes a show file has.
     TooBig { most: u32 },
+}
+
+/// What a thing of the show is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ThingKind {
+    Stack,
+    Cue,
+}
+
+/// A cue stack as the operator finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct NamedStack {
+    pub id: u32,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub name: Text,
 }
 
 impl ShowFile {

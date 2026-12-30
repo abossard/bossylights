@@ -2333,6 +2333,10 @@ async fn take(
         } => enqueue(Job::Send(command, step), show_id),
         Request::Pressed { .. } => refused(Refusal::NotACommand),
         Request::RetrySave => enqueue(Job::Save(Ok(show::Destination::Current)), None),
+        Request::RenameShow { name, show_id } => enqueue(
+            Job::Save(show::file_name(&name).map(show::Destination::Rename)),
+            show_id,
+        ),
         Request::SaveShowAs { path, show_id } => enqueue(
             Job::Save(show::file_path(path).map(show::Destination::SaveAs)),
             show_id,
@@ -4347,6 +4351,7 @@ fn picture(
         show_name: files.name(now.show_id),
         recent_files: &files.recent,
         copies: files.copies(now.show_id),
+        old_file: files.old_file(now.show_id),
         play_again: &now.finds.play_again(),
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -4575,6 +4580,7 @@ fn changed(
         show_name: files.and_then(|files| files.name(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),
         copies: files.and_then(|files| files.copies(now.show_id)),
+        old_file: files.and_then(|files| files.old_file(now.show_id)),
         play_again: play_again.as_deref(),
         channels: &channels,
         frame: now.snapshot.bytes(),

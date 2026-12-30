@@ -9,7 +9,7 @@
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
-//! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
+//! | `"RetrySave"`, `{"RenameShow":{"name":"..."}}` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
@@ -201,6 +201,13 @@ pub enum Request {
     StopAndKeep,
     /// Write the current show to its active file, even without a further edit.
     RetrySave,
+    /// Give the show file the name `name` in its folder. Its copies and what `PlayAgain` starts go with
+    /// it, and the show goes on.
+    RenameShow {
+        name: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// Write the current show to a fresh file on the engine and autosave there.
     SaveShowAs {
         path: String,
@@ -435,6 +442,8 @@ pub enum SaveFailure {
     InvalidPath,
     AlreadyExists,
     CannotWrite,
+    EmptyName,
+    SlashInName,
 }
 
 /// A page of Execute in a picture: its columns and rows, its id, and its name when the operator gave
@@ -644,6 +653,9 @@ pub enum Reply<'a> {
         /// no copies, and until the engine tells the file of a new show.
         #[cfg_attr(feature = "ts", ts(inline))]
         copies: Option<&'a ShowCopies>,
+        /// The name of the file that the first save of a show from an older desk kept beside the show
+        /// file. `None` without one.
+        old_file: Option<&'a str>,
         /// The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
@@ -820,6 +832,8 @@ pub enum Reply<'a> {
         /// message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         copies: Option<&'a ShowCopies>,
+        /// As in the picture, when the files of the show changed since the last message, else `None`.
+        old_file: Option<&'a str>,
         /// The cue stacks that `PlayAgain` starts when they changed since the last message,
         /// else `None`.
         play_again: Option<&'a [u16]>,

@@ -112,7 +112,7 @@ pub use playback::{
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
-pub use show::{ShowFile, Unopened};
+pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
 use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;

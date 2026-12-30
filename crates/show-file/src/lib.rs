@@ -157,6 +157,7 @@ use rig::room::Venue;
 use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use show::{Record, Stack};
 
 const VERSION: u32 = 2;
@@ -563,7 +564,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         rules,
         modes,
         outputs,
-    } = serde_json::from_str(text).map_err(broken)?;
+    } = serde_json::from_str(text).map_err(|error| wrong_thing(text, broken(error)))?;
     let mut travels = Vec::new();
     let mut dark_lasers = Vec::new();
     let placed = patch
@@ -737,7 +738,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         layouts,
         &patch,
     )
-    .map_err(|reason| Unopened::Refused { reason })?;
+    .map_err(|reason| wrong_thing(text, Unopened::Refused { reason }))?;
     let show = show
         .with_bpm_range(bpm_range)
         .with_audio_input(audio_input)
@@ -1410,6 +1411,13 @@ struct TypeIn {
     model: String,
 }
 
+/// The things of a file that does not open, each as it is. All other fields are skipped.
+#[derive(Deserialize)]
+struct Things {
+    #[serde(default)]
+    things: Vec<Value>,
+}
+
 /// The whole file as it is read, each cue stack an `L`. A key it does not know: the file is
 /// broken.
 #[derive(Deserialize)]
@@ -1774,6 +1782,13 @@ fn list(lines: &[String], open: char, close: char) -> String {
         return format!("{open}{close}");
     }
     format!("{open}\n    {}\n  {close}", lines.join(",\n    "))
+}
+
+/// `why` the show of `text` does not open, or the thing that is wrong in it.
+fn wrong_thing(text: &str, why: Unopened) -> Unopened {
+    let read = serde_json::from_str(text).ok();
+    read.and_then(|Things { things }| show::wrong(&things))
+        .unwrap_or(why)
 }
 
 /// Where the text stopped being a show file.

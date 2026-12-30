@@ -14,14 +14,16 @@
 //! thread nor the API thread touches the disk for it.
 
 use crate::Picture;
-use crate::show::{Active, saving};
+use crate::show::{Active, new_file, saving, write_file};
 use cue_stacks::Show;
 use engine_core::{LEVELS, Playback, Press};
 use serde::{Deserialize, Serialize};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tempfile::TempPath;
 use tokio::sync::watch;
+use wire::SaveFailure;
 
 /// The cue stacks that play, in the order of their starts, and the level of the Grand Master.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +136,24 @@ pub(crate) fn read(show: &Path) -> Option<Played> {
     serde_json::from_slice(&std::fs::read(file_of(show)).ok()?).ok()
 }
 
+/// Gives what the file of `from` holds to that of `to`, the same show with a new name. `new` gets the file
+/// that it makes. [`keep`] removes the old one.
+pub(crate) fn share(from: &Path, to: &Path, new: &mut Vec<TempPath>) -> Result<(), SaveFailure> {
+    let file = file_of(to);
+    match std::fs::read(file_of(from)) {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            remove(to);
+            Ok(())
+        }
+        Err(_) => Err(SaveFailure::CannotWrite),
+        Ok(text) => {
+            write_file(&file, text, false)?;
+            new.push(new_file(&file)?);
+            Ok(())
+        }
+    }
+}
+
 /// Nothing plays in `show`: its file goes.
 pub(crate) fn remove(show: &Path) {
     let file = file_of(show);
@@ -188,14 +208,15 @@ pub(crate) async fn keep(
                 let before = std::mem::replace(&mut last, next.clone());
                 let _ = tokio::task::spawn_blocking(move || {
                     let Some((show, played)) = next else { return };
-                    match &played {
-                        Some(played) => write(&show, played),
-                        None => remove(&show),
-                    }
+                    // First, because 2 names that differ only in the case of a letter can be 1 file.
                     if let Some((before, _)) = before
                         && before != show
                     {
                         remove(&before);
+                    }
+                    match &played {
+                        Some(played) => write(&show, played),
+                        None => remove(&show),
                     }
                 })
                 .await;

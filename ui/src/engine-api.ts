@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", }>, } } | "Load" | { "Engine": { 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", }>, } } | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -1180,6 +1180,11 @@ times: Array<number>,
  */
 failed: boolean, } | null, 
 /**
+ * The name of the file that the first save of a show from an older desk kept beside the show
+ * file. `None` without one.
+ */
+old_file: string | null, 
+/**
  * The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
  * Empty when there is nothing to play again.
  */
@@ -2314,6 +2319,10 @@ times: Array<number>,
  */
 failed: boolean, } | null, 
 /**
+ * As in the picture, when the files of the show changed since the last message, else `None`.
+ */
+old_file: string | null, 
+/**
  * The cue stacks that `PlayAgain` starts when they changed since the last message,
  * else `None`.
  */
@@ -2703,7 +2712,7 @@ level: number,
  */
 values: [number, number] | null, }>, slot: number, } } | { "ChannelHistory": { channel: ChannelNumbers, slots: Array<[number, number]>, now: number, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>, active: Array<{ stack: number, cue: number }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
 
-export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
+export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite" | "EmptyName" | "SlashInName";
 
 export type Origin = "Home" | "Programmer" | "Doctor" | { "CueStack": { playing_stack: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { song: string | null, level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", 
 /**
@@ -3299,7 +3308,15 @@ export type PositionPalette = { name: string, };
 
 export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "StackTaken": { stack: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
+export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue", id: number, 
+/**
+ * Empty when the file has no name for it.
+ */
+name: string, 
+/**
+ * The cue stack of a cue. `None` for a cue stack, and when the file does not have it.
+ */
+stack: { id: number, name: string, } | null, field: string, } } | { "StackTaken": { stack: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
 export type Waveform = { 
 /**

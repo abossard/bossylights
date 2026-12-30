@@ -123,12 +123,6 @@ export function keptPage(kept: KeptPage, pages: readonly ExecutePage[], ready: b
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
-/** The answers for a new name of the show, a wrong record and an old show file: a local type until the engine has it. */
-export type RenameShow = { RenameShow: { name: string } };
-type NoName = "EmptyName" | "SlashInName";
-/** `stack` is null for a cue stack, and for a cue whose cue stack is not there. */
-type WrongThing = { Thing: { kind: string; id: number; name: string; stack: { id: number; name: string } | null; field: string } };
-
 export interface Picture {
   state: StateRead;
   project: Pick<Project, "outputs">;
@@ -1112,14 +1106,14 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
 }
 
 /** Names the record as the operator finds it. He does not see the number of a cue in the show. */
-function wrongThing({ kind, id, name, stack, field }: WrongThing["Thing"]): string {
+function wrongThing({ kind, id, name, stack, field }: Extract<Unopened, { Thing: unknown }>["Thing"]): string {
   const cueStack = (of: { id: number; name: string }) => `cue stack ${of.id} "${of.name}"`;
   const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
   const what = capital(kind === "Stack" ? cueStack({ id, name }) : `${kind}${name && ` "${name}"`}${stack ? ` of ${cueStack(stack)}` : ""}`);
   return kind === "Cue" && field === "stack" ? `${what} has no cue stack.` : `${what} has a wrong value: ${capital(field.replaceAll("_", " "))}.`;
 }
 
-function unopenedReason(why: Unopened | WrongThing, by: "engine" | "desk"): string {
+function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   if (why === "CannotRead") return `The ${by} could not read the show file.`;
   if ("Thing" in why) return wrongThing(why.Thing);
   if ("Broken" in why) return `The show file has an error at line ${why.Broken.line}, column ${why.Broken.column}.`;
@@ -1158,7 +1152,7 @@ const SAVE_FAILURE = {
   CannotWrite: "Could not write the show. Choose a writable folder or check the disk space.",
   EmptyName: "Type a name.",
   SlashInName: "A name cannot have the character /.",
-} satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"] | NoName, string>;
+} satisfies Record<Extract<Reply, { SaveFailed: unknown }>["SaveFailed"]["why"], string>;
 
 /** Some system file choosers return the bare name even when a file type was selected. */
 export function nativeShowPath(path: string): string {
