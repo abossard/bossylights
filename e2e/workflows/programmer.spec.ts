@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { actionOf, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
+import { actionOf, coloursIn, countLightQuestions, drag, expectFrame, expectWhole, fixturesIn, lightIn, middleOf, middleOfRed, openDesk, pictureIn, storeLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { boxOf } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
@@ -185,6 +185,21 @@ test("the widget Rig in an own layout: it shows the light of the output, follows
   await blackout.click();
   await expect(rig).not.toContainText("Blackout");
   await expectLight(rig, onlyLit({ Mover: "red" }), "after Blackout");
+
+  // The Rig shows how bright the light is. By hand: at an intensity of 50% the 2 dimmers of the Mover send 128 of 255, and with the Grand Master at 50% too they send 128 × 128 / 255 = 64. Red stays at 255. The numbers of the picture can differ by the rounding.
+  const dimmers = async () => { const { "1/6": spot, "1/14": wash, "1/16": red } = await stage.lit(); return [spot, wash, red]; };
+  for (const { intensity, master, bytes, why } of [
+    { intensity: FULL, master: 255, bytes: [255, 255, 255], why: "full" },
+    { intensity: 32768, master: 255, bytes: [128, 128, 255], why: "50%" },
+    { intensity: 32768, master: 128, bytes: [64, 64, 255], why: "50% with the Grand Master at 50%" },
+    { intensity: FULL, master: 255, bytes: [255, 255, 255], why: "full again" },
+  ]) {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, { SetMaster: { level: master } })).toBe("Accepted");
+    await afterEngine(dimmers, `the Mover at ${why}`).toEqual(bytes);
+    const { Mover: [red, green, blue] } = await coloursIn(rig, ["Mover"]) as { Mover: [number, number, number] };
+    expect([Math.abs(red - bytes[0]!) <= 3, green, blue], `the Mover at ${why} in the Rig: red is ${red}`).toEqual([true, 0, 0]);
+  }
 
   // 5. A second Rig at the free place shows the same light and the same selection, and the page asks no more often than for 1.
   const oneRig = await questionsFor(() => stage.colour(MOVER, GREEN));
