@@ -229,3 +229,10 @@ His words: "All the 7 tour options sound very stupid: "I have a room" are you ki
 
 - No name starts with "I have" or "I want". Each name is the task that the operator does. These names replace the examples in "Start from scratch".
 - The lead selected these names, and the owner has not confirmed them: "Patch your first fixture", "Program without fixtures", "Connect outputs and controllers", "Program a song", "Aim a moving head", "Build your own FX", "Open a show or import a patch".
+
+# Nobody uses the app yet, the owner, 30 December 2026
+
+His words: "I don't have my own show you dummy", "The stuff was barely working until today", and: "Stop with the pretentnouus bullshit as if we would be working on a established app that I or anyone would already use productive".
+
+- No work that protects or converts old shows, settings or files, and no old way that stays beside a new one.
+- Tests use the real app.
