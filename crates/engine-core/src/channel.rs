@@ -4,25 +4,28 @@
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
 use crate::mix::{Ends, InFade, Side};
-use crate::{DimmerCurve, FadeStart, GrabEntry, MAX_LIGHTS, Refusal};
+use crate::pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
+use crate::{DimmerCurve, FadeStart, GrabEntry, Refusal};
+use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Addresses in one universe.
 pub const ADDRESSES: usize = 512;
-/// The most universes an engine can have: 64 × 170 RGB pixels fit.
-pub const MAX_UNIVERSES: u16 = 64;
+/// The highest number of a universe: that of sACN. Art-Net has fewer.
+pub const MAX_UNIVERSES: u16 = 63_999;
 
-/// How many universes this engine has, 1 to [`MAX_UNIVERSES`]. A setting, fixed while
-/// the engine runs.
+/// The universes that a number can name, from 1 up to this one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Universes(u16);
 
 impl Universes {
     pub const ONE: Self = Self(1);
-    /// What an engine has when no one asks for another count: the largest rig of Q7.
+    /// The universes that the desk shows before the show uses more.
     pub const DEFAULT: Self = Self(8);
+    /// Each universe that a protocol can address.
+    pub const ALL: Self = Self(MAX_UNIVERSES);
 
     /// `None` outside 1 to [`MAX_UNIVERSES`].
     pub const fn new(count: u16) -> Option<Self> {
@@ -61,22 +64,6 @@ impl Channel {
     }
 }
 
-/// The channels of the one space: every universe the engine can have.
-pub const CHANNELS: usize = MAX_UNIVERSES as usize * ADDRESSES;
-
-/// Room for the intensity of each light that no dimmer carries: one 16-bit pair for each
-/// light, after the channels ([`Pair::intensity`]). The Mixer mixes it as it mixes a
-/// dimmer, then scales the colour channels of the light with it ([`Dimmed`]). No output
-/// sends it.
-pub const INTENSITIES: usize = 2 * crate::MAX_LIGHTS as usize;
-
-/// What the Mixer holds: the channels, then the intensities.
-pub(crate) const SPACE: usize = CHANNELS + INTENSITIES;
-
-/// The rows of [`ADDRESSES`] that the Mixer holds: one for each universe, then the rows
-/// of the intensities.
-pub const ROWS: usize = SPACE / ADDRESSES;
-
 /// Modifier slots: how much shows, one level each. 0 Master (full until `SetMaster`
 /// comes), 1 Blackout, 2 to 7 the group masters.
 pub const MODIFIERS: usize = 8;
@@ -91,7 +78,7 @@ pub const GROUP_MASTERS: usize = MODIFIERS - GROUP_MASTER;
 
 /// Who set a channel's value this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceTag(u16);
+pub struct SourceTag(u32);
 
 impl SourceTag {
     /// Nobody: the channel shows its rest, or a default the writers give it.
@@ -102,7 +89,7 @@ impl SourceTag {
     /// Entry `entry` of the source table (`crate::mix`). `None` past it.
     pub const fn of(entry: usize) -> Option<Self> {
         if entry < crate::mix::ENTRIES {
-            Some(Self(entry as u16 + 2))
+            Some(Self(entry as u32 + 2))
         } else {
             None
         }
@@ -118,7 +105,7 @@ impl SourceTag {
 
     /// The tag of the grab at `entry`.
     pub const fn of_grab(entry: GrabEntry) -> Option<Self> {
-        Self::of(crate::PLAYS + entry.index())
+        Self::of(crate::mix::GRAB_ENTRIES + entry.index())
     }
 
     /// Whether it names the programmer: one of its values, or a raw hold.
@@ -129,7 +116,7 @@ impl SourceTag {
     /// Whether it names a grab: a value of the programmer.
     fn is_grab(self) -> bool {
         self.entry()
-            .is_some_and(|entry| (crate::PLAYS..crate::SOURCES).contains(&entry))
+            .is_some_and(|entry| (crate::mix::GRAB_ENTRIES..crate::SOURCES).contains(&entry))
     }
 }
 
@@ -143,8 +130,8 @@ pub struct Pair {
 impl Pair {
     /// The pair that holds the intensity of light `light` (an index) in the Mixer, after
     /// the channels ([`INTENSITIES`]).
-    pub const fn intensity(light: u16) -> Self {
-        let coarse = (CHANNELS + 2 * light as usize) as u32;
+    pub const fn intensity(light: u32) -> Self {
+        let coarse = INTENSITIES as u32 + 2 * light;
         Self {
             coarse,
             fine: coarse + 1,
@@ -152,10 +139,9 @@ impl Pair {
     }
 }
 
-/// The light, an index, whose intensity the Mixer holds at the coarse channel `at`
-/// ([`Pair::intensity`]).
-fn light_at(at: usize) -> Option<usize> {
-    at.checked_sub(CHANNELS).map(|at| at / 2)
+/// Whether `at` is the index of an intensity, and not of a channel.
+fn is_intensity(at: usize) -> bool {
+    at >= INTENSITIES
 }
 
 /// Where an offer goes: one channel, or a coarse and fine pair as one 16-bit word.
@@ -181,24 +167,24 @@ impl Field {
     /// Whether it holds the intensity of a light that no dimmer carries ([`Pair::intensity`]):
     /// a field is all in the channels or all in the intensities.
     pub fn is_intensity(self) -> bool {
-        self.channels().0.is_some_and(|at| at >= CHANNELS)
+        self.channels().0.is_some_and(is_intensity)
     }
 
-    /// Takes its channels, both channels of a pair, from `sets`, one set for each universe.
-    pub fn take_from(self, sets: &mut [ChannelSet]) {
+    /// Takes its channels, both channels of a pair, from `sets`.
+    pub fn take_from(self, sets: &mut Pages<ChannelSet>) {
         self.put(sets, false);
     }
 
-    /// Puts its channels, both channels of a pair, into `sets`, one set for each universe.
-    pub fn put_in(self, sets: &mut [ChannelSet]) {
+    /// Puts its channels, both channels of a pair, into `sets`.
+    pub fn put_in(self, sets: &mut Pages<ChannelSet>) {
         self.put(sets, true);
     }
 
-    fn put(self, sets: &mut [ChannelSet], on: bool) {
+    fn put(self, sets: &mut Pages<ChannelSet>, on: bool) {
         let (coarse, fine) = self.channels();
         for at in [coarse, fine].into_iter().flatten() {
-            if let Some(set) = sets.get_mut(at / ADDRESSES) {
-                set.put(at % ADDRESSES, on);
+            if let Some((set, at)) = sets.get_mut(at) {
+                set.put(at, on);
             }
         }
     }
@@ -217,131 +203,140 @@ impl Field {
 }
 
 /// The output at a press on Go or Back of a play (A 55): the channels that the play had
-/// control of in the last frame, one set for each row ([`ROWS`]), and the value of each
+/// control of in the last frame, and the value of each
 /// channel in that frame after the offers of the plays, before the intensity of a light
-/// scales its colour ([`Dimmed`]), limits, raw holds and modifiers. The rows after the
-/// universes hold the intensities of the lights that no dimmer carries. The next cue of the
-/// play fades from there. `direct` is as in [`Channels::direct`].
+/// scales its colour ([`Dimmed`]), limits, raw holds and modifiers. It also has the intensities of the
+/// lights that no dimmer carries. The next cue of the
+/// play fades from there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AtPress(Pages<PressRow>);
+
+/// A page of [`AtPress`]. `direct` is as in [`Channels::hold_direct`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AtPress {
-    controlled: [ChannelSet; ROWS],
-    direct: [ChannelSet; MAX_UNIVERSES as usize],
-    values: [Levels; ROWS],
+pub struct PressRow {
+    controlled: ChannelSet,
+    direct: ChannelSet,
+    values: Levels,
+}
+
+impl PressRow {
+    const NONE: Self = Self {
+        controlled: ChannelSet::NONE,
+        direct: ChannelSet::NONE,
+        values: Levels::ZERO,
+    };
 }
 
 impl AtPress {
-    pub const NONE: Self = Self {
-        controlled: [ChannelSet::NONE; ROWS],
-        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-        values: [Levels::ZERO; ROWS],
-    };
+    /// Nothing pressed, with room for `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        Self(Pages::new(rows, had, || PressRow::NONE))
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.0.take_room(&mut room.0);
+    }
+
+    /// No press, for a play that starts.
+    pub fn clear(&mut self) {
+        for (_, row) in self.0.iter_mut() {
+            *row = PressRow::NONE;
+        }
+    }
 
     /// The output now for entry `entry` of the source table: the channels that it won in
     /// the last frame of `channels`, and `mixed`, the values of that frame after the offers
-    /// of the plays, one row for each of [`ROWS`].
-    pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &[Levels]) {
+    /// of the plays.
+    pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &Pages<Levels>) {
         let tag = SourceTag::of(entry);
-        let sources = channels.source.as_chunks::<ADDRESSES>().0;
-        for (set, sources) in self.controlled.iter_mut().zip(sources) {
-            *set = ChannelSet::NONE;
-            for (address, source) in sources.iter().enumerate() {
+        self.0.each_with(&channels.pages, |row, page| {
+            row.controlled = ChannelSet::NONE;
+            for (address, source) in page.source.iter().enumerate() {
                 if Some(*source) == tag {
-                    set.put(address, true);
+                    row.controlled.put(address, true);
                 }
             }
-        }
-        for (row, mixed) in self.values.iter_mut().zip(mixed) {
-            *row = *mixed;
-        }
-        self.direct = channels.direct;
-    }
-
-    /// The channels that the play had control of, one set for each universe.
-    pub fn controlled(&self) -> &[ChannelSet] {
-        &self.controlled
+            row.direct = page.direct;
+        });
+        self.0.each_with(mixed, |row, mixed| row.values = *mixed);
     }
 
     /// A Move took each field of `moves` from its old field to its new field: the control
     /// and the value of each old channel go to the new channel, and the old channel has
     /// none, so the next cue of the play fades on from the value at the old channels. The new
-    /// channels keep nothing of a light that stood there before.
-    pub fn follow(&mut self, moves: impl Iterator<Item = (Field, Field)> + Clone) {
+    /// channels keep nothing of a light that stood there before. `before` has the memory for the output
+    /// at the press while the channels move.
+    pub fn follow(
+        &mut self,
+        moves: impl Iterator<Item = (Field, Field)> + Clone,
+        before: &mut Self,
+    ) {
         if moves.clone().next().is_none() {
             return;
         }
-        let before = self.clone();
+        before.0.each_with(&self.0, PressRow::clone_from);
         for (from, _) in channel_pairs(moves.clone()) {
             self.put(from, (false, false, 0));
         }
         for (from, to) in channel_pairs(moves) {
-            self.put(to, before.get(from));
+            self.put(to, before.at(from));
         }
     }
 
     /// Whether the play had control of channel `at` (counted from 0 over the space), whether it
-    /// had a value at the output ([`Channels::direct`]), and its value at the press.
-    fn get(&self, at: usize) -> (bool, bool, u8) {
-        let (controlled, direct) = (has(&self.controlled, at), has(&self.direct, at));
-        let value = self
-            .values
-            .get(at / ADDRESSES)
-            .and_then(|row| row.0.get(at % ADDRESSES))
-            .copied()
-            .unwrap_or(0);
-        (controlled, direct, value)
+    /// had a value at the output ([`Channels::is_direct`]), and its value at the press.
+    fn at(&self, at: usize) -> (bool, bool, u8) {
+        self.0.get(at).map_or((false, false, 0), |(row, at)| {
+            let value = row.values.0.get(at).copied().unwrap_or(0);
+            (row.controlled.has(at), row.direct.has(at), value)
+        })
     }
 
     fn put(&mut self, at: usize, (controlled, direct, value): (bool, bool, u8)) {
-        if let Some(set) = self.controlled.get_mut(at / ADDRESSES) {
-            set.put(at % ADDRESSES, controlled);
+        if let Some((row, at)) = self.0.get_mut(at) {
+            row.controlled.put(at, controlled);
+            row.direct.put(at, direct);
+            if let Some(slot) = row.values.0.get_mut(at) {
+                *slot = value;
+            }
         }
-        if let Some(set) = self.direct.get_mut(at / ADDRESSES) {
-            set.put(at % ADDRESSES, direct);
-        }
-        if let Some(slot) = self
-            .values
-            .get_mut(at / ADDRESSES)
-            .and_then(|row| row.0.get_mut(at % ADDRESSES))
-        {
-            *slot = value;
-        }
+    }
+
+    /// Puts the channels that the play had control of into `sets`.
+    pub fn controlled(&self, sets: &mut Pages<ChannelSet>) {
+        sets.each_with(&self.0, |set, row| *set = row.controlled);
     }
 
     /// The value of `field` at the press as the channel has it, a byte or the word of a
     /// pair, when the play had control of its channel.
     pub fn word(&self, field: Field) -> Option<u16> {
+        self.held(field).map(|(word, _)| word)
+    }
+
+    /// [`Self::word`], and whether it was a value at the output.
+    fn held(&self, field: Field) -> Option<(u16, bool)> {
         let (coarse, fine) = field.channels();
-        let coarse = coarse?;
-        if !has(&self.controlled, coarse) {
+        let (controlled, direct, high) = self.at(coarse?);
+        if !controlled {
             return None;
         }
-        let at = |at: usize| {
-            self.values
-                .get(at / ADDRESSES)
-                .and_then(|row| row.0.get(at % ADDRESSES))
-                .copied()
+        let word = match field {
+            Field::Byte(_) => u16::from(high),
+            Field::Word(_) => u16::from_be_bytes([high, self.at(fine?).2]),
         };
-        match field {
-            Field::Byte(_) => at(coarse).map(u16::from),
-            Field::Word(_) => Some(u16::from_be_bytes([at(coarse)?, at(fine?)?])),
-        }
+        Some((word, direct))
     }
 
     /// Where the Fade in of the next cue of the play starts on `field`: the value at the press
     /// when the play had control of its channel, else the value below.
     pub fn start(&self, field: Field) -> FadeStart {
-        let direct = field.channels().0.is_some_and(|at| has(&self.direct, at));
-        match self.word(field) {
-            Some(word) if direct => FadeStart::OutputDirect(word),
-            Some(word) => FadeStart::Output(word),
+        match self.held(field) {
+            Some((word, true)) => FadeStart::OutputDirect(word),
+            Some((word, false)) => FadeStart::Output(word),
             None => FadeStart::Below,
         }
     }
-}
-
-/// Whether the channel `at`, counted from 0 over the space, is in `sets`, one set for each row.
-fn has(sets: &[ChannelSet], at: usize) -> bool {
-    (sets.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES))
 }
 
 /// The channels of each moved field, from its old channel to its new channel: the coarse
@@ -361,22 +356,29 @@ fn channel_pairs(
 /// that started on it last with a Fade, and the value of the channel in the frame before
 /// that start, after the offers, before limits, raw holds and modifiers. The fade channels
 /// of the grab fade from there.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GrabStarts([Option<(GrabEntry, u8)>; CHANNELS]);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GrabStarts(Pages<[Option<(GrabEntry, u8)>; ADDRESSES]>);
 
 impl GrabStarts {
-    pub const NONE: Self = Self([None; CHANNELS]);
+    /// No grab started, with room for `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        Self(Pages::new(rows, had, || [None; ADDRESSES]))
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.0.take_room(&mut room.0);
+    }
 
     /// The grab at `entry` starts on `field`: the channels of `field` keep their values in
     /// `mixed`, the values of the last frame after the offers.
-    pub fn take(&mut self, entry: GrabEntry, field: Field, mixed: &[Levels]) {
+    pub fn take(&mut self, entry: GrabEntry, field: Field, mixed: &Pages<Levels>) {
         let (coarse, fine) = field.channels();
         for at in [coarse, fine].into_iter().flatten() {
-            let value = mixed
-                .get(at / ADDRESSES)
-                .and_then(|row| row.0.get(at % ADDRESSES));
-            if let (Some(start), Some(value)) = (self.0.get_mut(at), value) {
-                *start = Some((entry, *value));
+            if let Some((row, place)) = self.0.get_mut(at)
+                && let Some(start) = row.get_mut(place)
+            {
+                *start = Some((entry, mixed.byte(at)));
             }
         }
     }
@@ -384,9 +386,10 @@ impl GrabStarts {
     /// The value of `field` at the start of the grab at `entry` as the channel has it, a
     /// byte or the word of a pair, when that grab started on it last.
     pub fn word(&self, entry: GrabEntry, field: Field) -> Option<u16> {
-        let at = |at: usize| match self.0.get(at).copied().flatten() {
-            Some((by, value)) if by == entry => Some(value),
-            Some(_) | None => None,
+        let at = |at: usize| {
+            let (row, at) = self.0.get(at)?;
+            let (by, value) = (*row.get(at)?)?;
+            (by == entry).then_some(value)
         };
         let (coarse, fine) = field.channels();
         let coarse = at(coarse?)?;
@@ -680,104 +683,136 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
     }
 }
 
-/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 12 bytes
-/// each and 22 more for each channel, as a struct of arrays: a pass touches only the arrays
-/// it needs. Made once, before the tick starts; the frame writes `value` and `source`, the
-/// patch the others (owner decision q1, `docs/design/channel-model.md`).
+/// Every channel of the universes that the show uses and each intensity ([`INTENSITIES`]), on
+/// pages. The frame writes the values and who set them, and the patch the others (owner decision q1,
+/// `docs/design/channel-model.md`).
 ///
 /// A frame visits only the patched channels and the raw holds, so its work follows the
 /// rig, not the size of the space: a channel nobody patched or holds stays at its rest, 0,
 /// which is also its dark.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channels {
-    /// The byte that goes out. Kept as rows of a universe while outputs take rows. The
-    /// rows after the universes hold the intensities.
-    pub(crate) value: [Levels; ROWS],
-    /// What shows when nothing plays: 0 for an intensity.
-    rest: [u8; CHANNELS],
-    /// Where a follower goes when its modifiers are at 0: 0 for an intensity.
-    pub(crate) dark: [u8; CHANNELS],
-    /// The bits of [`Flags`], and the bands of each channel: an intensity fades over all values.
-    flags: [u8; SPACE],
-    bands: [Bands; CHANNELS],
-    pub(crate) follows: [Follows; SPACE],
-    pub(crate) source: [SourceTag; SPACE],
+    pages: Pages<Page>,
+    /// What only the intensities have.
+    lights: Pages<LightPage>,
+    /// Whether there was a raw hold in the last frame: most frames have none.
+    raw: bool,
+}
+
+/// The channels of a universe, or the intensities of some lights.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// The byte that goes out.
+    value: Levels,
     /// `value` without the pictures of the scripts (FX-LAYERS).
-    pub(crate) plain: [Levels; ROWS],
+    plain: Levels,
+    source: [SourceTag; ADDRESSES],
+    /// What shows when nothing plays: 0 for an intensity.
+    rest: Levels,
+    /// Where a follower goes when its modifiers are at 0: 0 for an intensity.
+    dark: Levels,
+    flags: [Flags; ADDRESSES],
+    follows: [Follows; ADDRESSES],
     /// What the pictures of the scripts of a play add to its word on a field, in 16 bits, at the
     /// coarse channel of the field, and the play.
-    picture: [PictureStep; SPACE],
-    pictured: [SourceTag; SPACE],
+    pictures: [(SourceTag, InFade<i32>); ADDRESSES],
     /// The light (an index) of a colour channel that its intensity scales ([`Dimmed`]),
     /// else [`NO_LIGHT`].
-    pub(crate) light: [u16; CHANNELS],
-    /// The dimmer curve and the maximum intensity, in percent, of the fixture of each light with
-    /// such a colour channel.
-    dimming: [(DimmerCurve, u8); MAX_LIGHTS as usize],
+    light: [u32; ADDRESSES],
     /// The level of the play that holds such a colour channel in this frame, and the level
     /// of its item: they scale the colour of a light with no intensity.
-    levels: [[u8; 2]; CHANNELS],
-    /// The fade of the intensity of each light that no dimmer carries, of the play that holds
-    /// this intensity in this frame.
-    fades: [LightEnds; MAX_LIGHTS as usize],
-    /// The highest part of a take that offered the intensity of a light, for each side, also when another
-    /// source has it.
-    held: [[SourceTag; MAX_LIGHTS as usize]; 2],
+    levels: [[u8; 2]; ADDRESSES],
     /// The channels that a play holds in this frame with a channel value of its cue, or in a
     /// fade of a colour from or to one (PROGRAMMER-CHANNELS). Such a channel has its value at
     /// the output: the intensity of a cue does not scale it.
-    direct: [ChannelSet; MAX_UNIVERSES as usize],
+    direct: ChannelSet,
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
-    raw: Raw,
+    raw: ChannelSet,
+}
+
+impl Page {
+    /// Every channel has rest 0, dark 0, jumping, no owner, and follows Blackout only.
+    /// Under Blackout, a raw hold on a channel that no light uses goes dark.
+    const NEW: Self = Self {
+        value: Levels::ZERO,
+        plain: Levels::ZERO,
+        source: [SourceTag::REST; ADDRESSES],
+        rest: Levels::ZERO,
+        dark: Levels::ZERO,
+        flags: [Flags::NONE; ADDRESSES],
+        follows: [Follows::BLACKOUT; ADDRESSES],
+        pictures: [(SourceTag::REST, InFade { now: 0, to: 0 }); ADDRESSES],
+        light: [NO_LIGHT; ADDRESSES],
+        levels: [[u8::MAX; 2]; ADDRESSES],
+        direct: ChannelSet::NONE,
+        raw: ChannelSet::NONE,
+    };
+
+    /// The bytes that go out.
+    pub const fn values(&self) -> &Levels {
+        &self.value
+    }
+
+    /// Who set each channel in this frame.
+    pub const fn sources(&self) -> &[SourceTag; ADDRESSES] {
+        &self.source
+    }
+
+    /// The channels that a play holds with a channel value of its cue in this frame, or in a
+    /// fade of a colour from or to one.
+    pub const fn direct(&self) -> &ChannelSet {
+        &self.direct
+    }
+}
+
+/// What the Mixer has for the lights of a page of intensities.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LightPage {
+    /// The dimmer curve and the maximum intensity, in percent, of the fixture of each light with
+    /// a colour channel that its intensity scales.
+    dimming: [(DimmerCurve, u8); LIGHTS_OF_PAGE],
+    /// The fade of the intensity of each light that no dimmer carries, of the play that holds
+    /// this intensity in this frame.
+    fades: [LightEnds; LIGHTS_OF_PAGE],
+    /// The highest part of a take that offered the intensity of a light, for each side, also when another
+    /// source has it.
+    held: [[SourceTag; 2]; LIGHTS_OF_PAGE],
+}
+
+impl LightPage {
+    const NEW: Self = Self {
+        dimming: [(DimmerCurve::Linear, 100); LIGHTS_OF_PAGE],
+        fades: [NO_ENDS; LIGHTS_OF_PAGE],
+        held: [[SourceTag::REST; 2]; LIGHTS_OF_PAGE],
+    };
 }
 
 /// What the lower of the 2 shows of the decks has on the fields with the highest offer that the upper
 /// show offers on too (DECK-SHOWS). The upper show mixes alone on them, from their rest, and
-/// [`Channels::join_shows`] then keeps the higher light. There is a place for each field with the highest
-/// offer: a dimmer has a channel of its own, and so has a light that no dimmer carries. Only a frame with
-/// 2 shows makes it ([`crate::frame`]), because [`Channels`] with it does not fit on a stack.
-pub(crate) struct Aside {
-    fields: [AsideField; CHANNELS],
-    count: usize,
-    /// The fields of these with a value at the output, as [`Channels::direct`].
-    direct: [ChannelSet; MAX_UNIVERSES as usize],
-    /// The fades of these that are the intensity of a light, by light, as [`Channels::fades`].
-    fades: [LightEnds; MAX_LIGHTS as usize],
-}
+/// [`Channels::join_shows`] then keeps the higher light. Its memory has a place for each field with the
+/// highest offer.
+#[derive(Debug, Default)]
+pub struct Aside(Vec<AsideField>);
 
 impl Aside {
-    pub(crate) const NONE: Self = Self {
-        fields: [AsideField::NONE; CHANNELS],
-        count: 0,
-        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-        fades: [NO_ENDS; MAX_LIGHTS as usize],
-    };
+    /// Room for `fields` fields.
+    pub fn new(fields: usize) -> Self {
+        Self(Vec::with_capacity(fields))
+    }
 }
 
-/// One field of [`Aside`], in 10 bytes.
-#[derive(Clone, Copy)]
+/// One field of [`Aside`].
+#[derive(Clone, Copy, Debug)]
 struct AsideField {
-    coarse: u16,
-    /// The fine channel of a pair, else `coarse` again.
-    fine: u16,
+    coarse: usize,
+    fine: Option<usize>,
     value: u16,
     plain: u16,
     source: SourceTag,
-}
-
-impl AsideField {
-    const NONE: Self = Self {
-        coarse: 0,
-        fine: 0,
-        value: 0,
-        plain: 0,
-        source: SourceTag::REST,
-    };
-
-    fn places(self) -> (usize, Option<usize>) {
-        let fine = (self.fine != self.coarse).then_some(usize::from(self.fine));
-        (usize::from(self.coarse), fine)
-    }
+    /// It has a value at the output ([`Channels::is_direct`]).
+    direct: bool,
+    /// Its fade, when it is the intensity of a light.
+    fade: LightEnds,
 }
 
 /// The ends of the fade of an intensity, in 6 bytes. The intensity 0 is 1 of 65535 here ([`end`]): both
@@ -796,36 +831,8 @@ const NO_ENDS: LightEnds = Ends {
     to: None,
 };
 
-/// What pictures add to a word, from -65535 to 65535, in 4 bytes, because [`Channels`] has one for each
-/// field and must fit on a stack: 17 bits for this frame, then 15 bits for the end of the
-/// Fade in, in steps of 4.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PictureStep(i32);
-
-impl PictureStep {
-    const LOW: i32 = 15;
-    const HIGH: i32 = 32 - Self::LOW;
-    const END: i32 = 4;
-
-    fn new(InFade { now, to }: InFade<i32>) -> Self {
-        let most = i32::from(u16::MAX);
-        let [now, to] = [now, to].map(|step| step.clamp(-most, most));
-        Self((now << Self::LOW) | ((to / Self::END) & ((1 << Self::LOW) - 1)))
-    }
-
-    fn steps(self) -> InFade<i32> {
-        InFade {
-            now: self.0 >> Self::LOW,
-            to: ((self.0 << Self::HIGH) >> Self::HIGH) * Self::END,
-        }
-    }
-}
-
 /// A channel that the intensity of no light scales.
-const NO_LIGHT: u16 = u16::MAX;
-
-/// Nobody set a channel: what [`Channels::sources`] gives when it has no channels.
-static NOBODY: [SourceTag; CHANNELS] = [SourceTag::REST; CHANNELS];
+const NO_LIGHT: u32 = u32::MAX;
 
 /// A colour channel, or a pair, of a light that no dimmer carries: after the offers of the
 /// plays, the intensity that the Mixer mixed for the light ([`Pair::intensity`]) scales it
@@ -834,19 +841,10 @@ static NOBODY: [SourceTag; CHANNELS] = [SourceTag::REST; CHANNELS];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dimmed {
     /// The light, an index.
-    pub light: u16,
+    pub light: u32,
     pub colour: Field,
     pub curve: DimmerCurve,
     pub maximum: u8,
-}
-
-/// The raw holds of the last frame, and whether there was one at all: most frames have
-/// none, and then the reset and the modifiers walk no universe for them. Applying the
-/// holds still looks at each universe's set once.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Raw {
-    sets: [ChannelSet; MAX_UNIVERSES as usize],
-    any: bool,
 }
 
 /// The step `by` of an intensity that follows `scale`, as [`scale()`] moves it.
@@ -863,55 +861,68 @@ pub(crate) fn scale_step(by: i32, scale: Scale) -> i32 {
 }
 
 impl Channels {
-    /// Every channel has rest 0, dark 0, jumping, no owner, and follows Blackout only.
-    /// Under Blackout, a raw hold on a channel that no light uses goes dark.
-    pub const NEW: Self = Self {
-        value: [Levels::ZERO; ROWS],
-        rest: [0; CHANNELS],
-        dark: [0; CHANNELS],
-        flags: [Flags::NONE.0; SPACE],
-        bands: [Flags::NONE.1; CHANNELS],
-        follows: [Follows::BLACKOUT; SPACE],
-        source: [SourceTag::REST; SPACE],
-        plain: [Levels::ZERO; ROWS],
-        picture: [PictureStep(0); SPACE],
-        pictured: [SourceTag::REST; SPACE],
-        light: [NO_LIGHT; CHANNELS],
-        dimming: [(DimmerCurve::Linear, 100); MAX_LIGHTS as usize],
-        levels: [[u8::MAX; 2]; CHANNELS],
-        fades: [NO_ENDS; MAX_LIGHTS as usize],
-        held: [[SourceTag::REST; MAX_LIGHTS as usize]; 2],
-        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-        raw: Raw {
-            sets: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-            any: false,
-        },
-    };
-
-    /// The bytes that go out, universe by universe.
-    pub fn values(&self) -> &[Levels] {
-        self.value
-            .get(..usize::from(MAX_UNIVERSES))
-            .unwrap_or_default()
+    /// Every channel at rest, with room for `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        let lights = |rows: &Rows| rows.only_lights();
+        Self {
+            pages: Pages::new(rows, had, || Page::NEW),
+            lights: Pages::new(&lights(rows), &lights(had), || LightPage::NEW),
+            raw: false,
+        }
     }
 
-    /// Who set each channel of the space this frame, by [`Channel::index`].
-    pub fn sources(&self) -> &[SourceTag; CHANNELS] {
-        self.source.first_chunk().unwrap_or(&NOBODY)
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.pages.take_room(&mut room.pages);
+        self.lights.take_room(&mut room.lights);
     }
 
-    /// Who set `at` this frame, counted from 0 over the space: also an intensity after the
-    /// channels ([`Pair::intensity`]).
+    /// Each universe that the show uses, counted from 0, with its channels.
+    pub fn universes(&self) -> impl Iterator<Item = (usize, &Page)> {
+        self.pages.universes()
+    }
+
+    /// The page of the universe `universe`, counted from 0. `None` when the show does not use it.
+    pub fn universe(&self, universe: usize) -> Option<&Page> {
+        self.pages.universe(universe)
+    }
+
+    /// The bytes of the universe `universe`, counted from 0. `None` when the show does not use it.
+    pub fn values(&self, universe: usize) -> Option<&Levels> {
+        self.pages.universe(universe).map(Page::values)
+    }
+
+    /// The bytes of each page, into `to`.
+    pub fn copy_values(&self, to: &mut Pages<Levels>) {
+        to.each_with(&self.pages, |to, page| *to = page.value);
+    }
+
+    /// The channels that a play holds with a channel value of its cue ([`Self::hold_direct`]).
+    pub fn direct(&self) -> impl Iterator<Item = (usize, &ChannelSet)> {
+        let pages = self.pages.universes();
+        pages.map(|(universe, page)| (universe, &page.direct))
+    }
+
+    /// The bytes of each page without the pictures of the scripts, into `to`.
+    pub(crate) fn copy_plain(&self, to: &mut Pages<Levels>) {
+        to.each_with(&self.pages, |to, page| *to = page.plain);
+    }
+
+    /// Who set each channel and each intensity in this frame, into `to`.
+    pub fn copy_sources(&self, to: &mut Pages<[SourceTag; ADDRESSES]>) {
+        to.each_with(&self.pages, |to, page| *to = page.source);
+    }
+
+    /// Who set `at` this frame, counted from 0 over the space: also an intensity
+    /// ([`Pair::intensity`]).
     pub(crate) fn source_of(&self, at: usize) -> Option<SourceTag> {
-        self.source.get(at).copied()
+        let (page, at) = self.pages.get(at)?;
+        page.source.get(at).copied()
     }
 
     /// Who set `at` this frame.
     pub fn source(&self, at: Channel) -> SourceTag {
-        self.source
-            .get(at.index())
-            .copied()
-            .unwrap_or(SourceTag::REST)
+        self.source_of(at.index()).unwrap_or(SourceTag::REST)
     }
 
     /// The patch's channels: those of `old` go back to rest 0, dark 0, jumping, following
@@ -925,51 +936,65 @@ impl Channels {
             flags: Flags::NONE,
             follows: Follows::BLACKOUT,
         };
-        for at in old.iter().filter_map(|c| usize::try_from(c.at).ok()) {
+        for at in old.iter().map(|c| c.at as usize) {
             self.set(at, NOBODYS);
-            for rows in [&mut self.value, &mut self.plain] {
-                if let Some(value) = byte(rows, at) {
-                    *value = 0;
-                }
-            }
-            if let Some(source) = self.source.get_mut(at) {
-                *source = SourceTag::REST;
-            }
+            self.show(at, None, (0, 0), (SourceTag::REST, false));
         }
         for c in new {
-            if let Ok(at) = usize::try_from(c.at) {
-                self.set(at, *c);
-            }
+            self.set(c.at as usize, *c);
         }
     }
 
     fn set(&mut self, at: usize, c: Configured) {
-        if let (Some(f), Some(w)) = (self.flags.get_mut(at), self.follows.get_mut(at)) {
-            (*f, *w) = (c.flags.0, c.follows);
-        }
-        if let (Some(r), Some(d), Some(b)) = (
-            self.rest.get_mut(at),
-            self.dark.get_mut(at),
-            self.bands.get_mut(at),
+        let Some((page, at)) = self.pages.get_mut(at) else {
+            return;
+        };
+        if let (Some(rest), Some(dark), Some(flags), Some(follows)) = (
+            page.rest.0.get_mut(at),
+            page.dark.0.get_mut(at),
+            page.flags.get_mut(at),
+            page.follows.get_mut(at),
         ) {
-            (*r, *d, *b) = (c.rest, c.dark, c.flags.1);
+            (*rest, *dark, *flags, *follows) = (c.rest, c.dark, c.flags, c.follows);
         }
     }
 
     /// How `at` moves, counted from 0 over the space.
     pub(crate) fn flags(&self, at: usize) -> Option<Flags> {
-        let bits = *self.flags.get(at)?;
-        let band = self.bands.get(at).copied().unwrap_or(Flags::NONE.1);
-        Some(Flags(bits, band))
+        let (page, at) = self.pages.get(at)?;
+        page.flags.get(at).copied()
+    }
+
+    /// The byte that `at` goes to at a level of 0.
+    fn dark_of(&self, at: usize) -> u8 {
+        let page = self.pages.get(at);
+        page.and_then(|(page, at)| page.dark.0.get(at).copied())
+            .unwrap_or(0)
+    }
+
+    /// The dark of `coarse`, or with `fine` the word of the pair.
+    pub(crate) fn dark(&self, coarse: usize, fine: Option<usize>) -> u16 {
+        word_of(|at| self.dark_of(at), coarse, fine)
+    }
+
+    fn rest(&self, coarse: usize, fine: Option<usize>) -> u16 {
+        let rest = |at| {
+            let page = self.pages.get(at);
+            page.and_then(|(page, at)| page.rest.0.get(at).copied())
+                .unwrap_or(0)
+        };
+        word_of(rest, coarse, fine)
     }
 
     /// The colour channels of `old` no longer follow the intensity of a light; each of
     /// `new` follows the intensity of its light. The engine calls this when the patch
     /// changes, not each frame.
     pub fn scaled(&mut self, old: &[Dimmed], new: &[Dimmed]) {
-        let mut put = |colour: Field, light: u16| {
+        let pages = &mut self.pages;
+        let mut put = |colour: Field, light: u32| {
             if let (Some(at), _) = colour.channels()
-                && let Some(slot) = self.light.get_mut(at)
+                && let Some((page, at)) = pages.get_mut(at)
+                && let Some(slot) = page.light.get_mut(at)
             {
                 *slot = light;
             }
@@ -979,17 +1004,19 @@ impl Channels {
         }
         for dimmed in new {
             put(dimmed.colour, dimmed.light);
-            if let Some(dimming) = self.dimming.get_mut(usize::from(dimmed.light)) {
+            if let Some((page, at)) = self.lights.get_mut(place_of(dimmed.light))
+                && let Some(dimming) = page.dimming.get_mut(at / 2)
+            {
                 *dimming = (dimmed.curve, dimmed.maximum);
             }
         }
     }
 
     /// The light whose intensity scales the colour channel of `at`, if any ([`Dimmed`]).
-    pub(crate) fn light_of(&self, at: Field) -> Option<u16> {
-        let (at, _) = at.channels();
-        self.light
-            .get(at?)
+    pub(crate) fn light_of(&self, at: Field) -> Option<u32> {
+        let (page, at) = self.pages.get(at.channels().0?)?;
+        page.light
+            .get(at)
             .copied()
             .filter(|light| *light != NO_LIGHT)
     }
@@ -997,55 +1024,45 @@ impl Channels {
     /// The play with the tag `tag` offered the colour channel of `at`: when it holds the
     /// channel, the channel keeps `levels`, the level of the play and of its item.
     pub(crate) fn hold_levels(&mut self, at: Field, tag: SourceTag, levels: [u8; 2]) {
-        let (Some(at), _) = at.channels() else {
-            return;
-        };
-        if self.source.get(at) == Some(&tag)
-            && let Some(held) = self.levels.get_mut(at)
+        if let (Some(at), _) = at.channels()
+            && let Some((page, at)) = self.pages.get_mut(at)
+            && page.source.get(at) == Some(&tag)
+            && let Some(held) = page.levels.get_mut(at)
         {
             *held = levels;
         }
     }
 
-    /// The channels that a play holds with a channel value of its cue in this frame, or in a
-    /// fade of a colour from or to one, one set for each universe.
-    pub fn direct(&self) -> &[ChannelSet] {
-        &self.direct
-    }
-
-    /// Whether the channel `at` is in [`Self::direct`].
+    /// Whether a play holds the channel `at` with a channel value of its cue in this frame, or in a
+    /// fade of a colour from or to one ([`Page::direct`]).
     pub(crate) fn is_direct(&self, at: usize) -> bool {
-        has(&self.direct, at)
+        (self.pages.get(at)).is_some_and(|(page, at)| page.direct.has(at))
     }
 
-    /// The channel `at` is in [`Self::direct`], or not.
+    /// The channel `at` is [`Self::is_direct`], or not.
     pub(crate) fn hold_direct(&mut self, at: usize, direct: bool) {
-        if let Some(set) = self.direct.get_mut(at / ADDRESSES) {
-            set.put(at % ADDRESSES, direct);
+        if let Some((page, at)) = self.pages.get_mut(at) {
+            page.direct.put(at, direct);
         }
     }
 
     /// Whether the intensity of light `light`, a light that no dimmer carries, is a value of the
     /// programmer in this frame.
-    pub(crate) fn grabbed(&self, light: u16) -> bool {
+    pub(crate) fn grabbed(&self, light: u32) -> bool {
         self.intensity_source(light).is_some_and(SourceTag::is_grab)
     }
 
     /// Who set the intensity of light `light`, a light that no dimmer carries, in this frame.
-    pub(crate) fn intensity_source(&self, light: u16) -> Option<SourceTag> {
-        let (coarse, _) = Field::Word(Pair::intensity(light)).channels();
-        self.source_of(coarse?)
+    pub(crate) fn intensity_source(&self, light: u32) -> Option<SourceTag> {
+        self.source_of(place_of(light))
     }
 
     /// The part `by` of a take on `side` offers `at`: the last one offers it as the highest.
     pub(crate) fn hold_intensity(&mut self, at: Field, side: Side, by: SourceTag) {
-        let [left, right] = &mut self.held;
-        let held = match side {
-            Side::Left => left,
-            Side::Right => right,
-        };
-        if let Some(held) =
-            (at.channels().0.and_then(light_at)).and_then(|light| held.get_mut(light))
+        if let (Some(at), _) = at.channels()
+            && let Some((page, at)) = self.lights.get_mut(at)
+            && let Some(held) = page.held.get_mut(at / 2)
+            && let Some(held) = held.get_mut(side as usize)
         {
             *held = by;
         }
@@ -1053,14 +1070,20 @@ impl Channels {
 
     /// The highest part of the take on `side` that offered the intensity of light `light`, a light that no
     /// dimmer carries, in this frame.
-    pub(crate) fn take_intensity(&self, light: u16, side: Side) -> Option<SourceTag> {
-        side.of(&self.held).get(usize::from(light)).copied()
+    pub(crate) fn take_intensity(&self, light: u32, side: Side) -> Option<SourceTag> {
+        let (page, at) = self.lights.get(place_of(light))?;
+        Some(*side.of(page.held.get(at / 2)?))
+    }
+
+    fn fade_mut(&mut self, at: usize) -> Option<&mut LightEnds> {
+        let (page, at) = self.lights.get_mut(at)?;
+        page.fades.get_mut(at / 2)
     }
 
     /// The play that holds the intensity `at` of a light that no dimmer carries fades it
     /// between `ends`.
     pub(crate) fn hold_fade(&mut self, at: usize, ends: Ends<Option<u16>>) {
-        if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
+        if let Some(fade) = self.fade_mut(at) {
             *fade = Ends {
                 below: end(ends.below),
                 from: end(ends.from),
@@ -1072,7 +1095,7 @@ impl Channels {
     /// An intensity `word` at `at` is less than the intensity of the play that holds it: it
     /// shows when that play goes.
     pub(crate) fn under_fade(&mut self, at: usize, word: u16) {
-        if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
+        if let Some(fade) = self.fade_mut(at) {
             fade.below = fade.below.max(end(Some(word)));
         }
     }
@@ -1080,8 +1103,9 @@ impl Channels {
     /// The intensity of light `light`, a light that no dimmer carries, at each end of a fade of
     /// the play with the tag `by`: the ends of the fade of this intensity when that play holds
     /// it, else the intensity in this frame. `None` where no source offers one (A 19).
-    pub(crate) fn intensity_ends(&self, light: u16, by: SourceTag) -> Ends<Option<u16>> {
-        match self.fades.get(usize::from(light)) {
+    pub(crate) fn intensity_ends(&self, light: u32, by: SourceTag) -> Ends<Option<u16>> {
+        let page = self.lights.get(place_of(light));
+        match page.and_then(|(page, at)| page.fades.get(at / 2)) {
             Some(ends) if self.intensity_source(light) == Some(by) => Ends {
                 below: ends.below.map(NonZeroU16::get),
                 from: ends.from.map(NonZeroU16::get),
@@ -1100,23 +1124,16 @@ impl Channels {
 
     /// The intensity of light `light` (an index), a light that no dimmer carries
     /// ([`Pair::intensity`]), in this frame: `None` when no source offered one (A 19).
-    pub fn intensity(&self, light: u16) -> Option<u16> {
-        let Pair { coarse, fine } = Pair::intensity(light);
-        let (coarse, fine) = (usize::try_from(coarse).ok()?, usize::try_from(fine).ok()?);
-        let offered = *self.source.get(coarse)? != SourceTag::REST;
-        let at = |at: usize| {
-            self.value
-                .get(at / ADDRESSES)
-                .and_then(|row| row.0.get(at % ADDRESSES))
-                .copied()
-                .unwrap_or(0)
-        };
-        offered.then(|| u16::from_be_bytes([at(coarse), at(fine)]))
+    pub fn intensity(&self, light: u32) -> Option<u16> {
+        let coarse = place_of(light);
+        let offered = self.source_of(coarse)? != SourceTag::REST;
+        offered.then(|| self.value_word(coarse, Some(coarse + 1)))
     }
 
     /// The levels of the play that holds the colour channel `at`: full when no play holds it.
     pub(crate) fn levels_of(&self, at: usize) -> [u8; 2] {
-        match self.source.get(at).zip(self.levels.get(at)) {
+        let page = self.pages.get(at);
+        match page.and_then(|(page, at)| page.source.get(at).zip(page.levels.get(at))) {
             Some((source, levels)) if *source != SourceTag::REST => *levels,
             Some(_) | None => [u8::MAX; 2],
         }
@@ -1130,17 +1147,19 @@ impl Channels {
     /// it, as the level of a play scales an intensity (A 19, A 45).
     pub(crate) fn lit(
         &self,
-        light: u16,
+        light: u32,
         (at, fine): (usize, Option<usize>),
         value: u16,
         (intensity, [play, item]): (Option<u16>, [u8; 2]),
     ) -> u16 {
         let wide = |byte: u16| (byte << 8) | byte;
-        let dark = word_of(&self.dark, at, fine);
-        let (curve, maximum) =
-            (self.dimming.get(usize::from(light)).copied()).unwrap_or((DimmerCurve::Linear, 100));
+        let dark = self.dark(at, fine);
         match intensity {
             Some(intensity) => {
+                let page = self.lights.get(place_of(light));
+                let (curve, maximum) = page
+                    .and_then(|(page, at)| page.dimming.get(at / 2).copied())
+                    .unwrap_or((DimmerCurve::Linear, 100));
                 let by = intensity_scale(dimmed(intensity, curve, maximum));
                 match fine {
                     Some(_) => scale(value, dark, true, by),
@@ -1155,7 +1174,7 @@ impl Channels {
     }
 
     /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
-    /// its value at the output ([`Self::direct`]) stays, unless the intensity is a value of the
+    /// its value at the output ([`Self::is_direct`]) stays, unless the intensity is a value of the
     /// programmer (PROGRAMMER-CHANNELS), or `dims` says that the source of the intensity scales the one
     /// of the channel.
     pub(crate) fn dim_colours(
@@ -1183,12 +1202,11 @@ impl Channels {
     /// The highest offer wins on each of `dimmers` among equals. Called when the patch
     /// changes.
     pub fn highest(&mut self, dimmers: impl IntoIterator<Item = u32>) {
-        for at in dimmers
-            .into_iter()
-            .filter_map(|at| usize::try_from(at).ok())
-        {
-            if let Some(flags) = self.flags.get_mut(at) {
-                *flags |= Flags::HIGHEST.0;
+        for at in dimmers {
+            if let Some((page, at)) = self.pages.get_mut(at as usize)
+                && let Some(flags) = page.flags.get_mut(at)
+            {
+                *flags = flags.with(Flags::HIGHEST);
             }
         }
     }
@@ -1196,26 +1214,36 @@ impl Channels {
     /// Every patched channel, and every channel a raw hold set last frame, back to its
     /// rest and nobody's. Every other channel is at rest already.
     pub(crate) fn reset(&mut self, patched: &[Configured]) {
-        self.direct.fill(ChannelSet::NONE);
-        let held = held(&self.raw);
-        let ats = patched.iter().filter_map(|c| usize::try_from(c.at).ok());
-        for at in ats.chain(held) {
-            let rest = self.rest.get(at).copied().unwrap_or(0);
-            if let (Some(value), Some(plain), Some(source), Some(pictured)) = (
-                byte(&mut self.value, at),
-                byte(&mut self.plain, at),
-                self.source.get_mut(at),
-                self.pictured.get_mut(at),
+        fn rest(page: &mut Page, at: usize) {
+            if let (Some(rest), Some(value), Some(plain), Some(source), Some((pictured, _))) = (
+                page.rest.0.get(at),
+                page.value.0.get_mut(at),
+                page.plain.0.get_mut(at),
+                page.source.get_mut(at),
+                page.pictures.get_mut(at),
             ) {
-                (*value, *plain) = (rest, rest);
+                (*value, *plain) = (*rest, *rest);
                 (*source, *pictured) = (SourceTag::REST, SourceTag::REST);
             }
-            if let Some(light) = light_at(at) {
-                for held in &mut self.held {
-                    if let Some(by) = held.get_mut(light) {
-                        *by = SourceTag::REST;
-                    }
+            page.direct.put(at, false);
+        }
+        if core::mem::take(&mut self.raw) {
+            for (_, page) in self.pages.iter_mut() {
+                let held = core::mem::replace(&mut page.raw, ChannelSet::NONE);
+                for at in held.addresses() {
+                    rest(page, at);
                 }
+            }
+        }
+        for at in patched.iter().map(|c| c.at as usize) {
+            if let Some((page, at)) = self.pages.get_mut(at) {
+                rest(page, at);
+            }
+            if is_intensity(at)
+                && let Some((page, at)) = self.lights.get_mut(at)
+                && let Some(held) = page.held.get_mut(at / 2)
+            {
+                *held = [SourceTag::REST; 2];
             }
         }
     }
@@ -1224,14 +1252,7 @@ impl Channels {
     /// goes out as the limit.
     pub(crate) fn limit(&mut self, limited: &[Limited]) {
         for &Limited { field, low, high } in limited {
-            let (coarse, fine) = match field {
-                Field::Byte(at) => (at, None),
-                Field::Word(pair) => (pair.coarse, Some(pair.fine)),
-            };
-            let (Ok(coarse), Ok(fine)) = (
-                usize::try_from(coarse),
-                fine.map(usize::try_from).transpose(),
-            ) else {
+            let (Some(coarse), fine) = field.channels() else {
                 continue;
             };
             let (low, high) = match fine {
@@ -1250,40 +1271,22 @@ impl Channels {
     pub(crate) fn apply_winners(
         &mut self,
         followers: &[Field],
-        raw: &[Levels],
-        holds: &[ChannelSet],
+        raw: &RawHolds,
         levels: [u8; MODIFIERS],
     ) {
-        // the raw holds, a universe that has one at a time; `reset` gave last frame's back
-        if self.raw.any {
-            self.raw.sets.fill(ChannelSet::NONE);
-            self.raw.any = false;
-        }
         let (blackout, scaled) = blackout_apart(levels);
-        let rows = self
-            .value
-            .iter_mut()
-            .zip(self.source.as_chunks_mut::<ADDRESSES>().0);
-        let held_rows = raw.iter().zip(holds).zip(self.raw.sets.iter_mut());
-        let rules = self
-            .follows
-            .as_chunks::<ADDRESSES>()
-            .0
-            .iter()
-            .zip(self.dark.as_chunks::<ADDRESSES>().0);
-        for (((value, source), ((raw, holds), last)), (follows, dark)) in
-            rows.zip(held_rows).zip(rules)
-        {
-            if *holds == ChannelSet::NONE {
-                continue;
+        let any = &mut self.raw;
+        self.pages.each_with(&raw.0, |page, raw| {
+            if raw.held == ChannelSet::NONE {
+                return;
             }
-            for address in holds.addresses() {
+            for at in raw.held.addresses() {
                 if let (Some(value), Some(source), Some(raw), Some(follows), Some(dark)) = (
-                    value.0.get_mut(address),
-                    source.get_mut(address),
-                    raw.0.get(address),
-                    follows.get(address),
-                    dark.get(address),
+                    page.value.0.get_mut(at),
+                    page.source.get_mut(at),
+                    raw.levels.0.get(at),
+                    page.follows.get(at),
+                    page.dark.0.get(at),
                 ) {
                     *value = if blackout && follows.has(Follows::BLACKOUT) {
                         *dark
@@ -1293,32 +1296,27 @@ impl Channels {
                     *source = SourceTag::RAW;
                 }
             }
-            *last = *holds;
-            self.raw.any = true;
-        }
+            page.raw = raw.held;
+            *any = true;
+        });
         if levels == [u8::MAX; MODIFIERS] {
             return;
         }
         let by = scales(scaled);
         for field in followers {
-            let (coarse, fine) = match *field {
-                Field::Byte(at) => (at, None),
-                Field::Word(pair) => (pair.coarse, Some(pair.fine)),
-            };
-            let (Ok(coarse), Ok(fine)) = (
-                usize::try_from(coarse),
-                fine.map(usize::try_from).transpose(),
-            ) else {
+            let (Some(coarse), fine) = field.channels() else {
                 continue;
             };
-            let (Some(&follows), Some(flags)) = (self.follows.get(coarse), self.flags(coarse))
-            else {
+            let Some((page, at)) = self.pages.get(coarse) else {
+                continue;
+            };
+            let (Some(&follows), Some(&flags)) = (page.follows.get(at), page.flags.get(at)) else {
                 continue;
             };
             let Some(by) = by.get(usize::from(follows.0)) else {
                 continue;
             };
-            let dark = word_of(&self.dark, coarse, fine);
+            let dark = self.dark(coarse, fine);
             let blacked = blackout && follows.has(Follows::BLACKOUT);
             let value = self.value_word(coarse, fine);
             let out = mastered_by((value, dark), (flags, fine.is_some()), (blacked, *by));
@@ -1328,22 +1326,30 @@ impl Channels {
 
     /// The pictures of the source `tag` add `by` more to its word at `coarse`.
     pub(crate) fn add_picture(&mut self, coarse: usize, tag: SourceTag, by: InFade<i32>) {
-        let before = self.picture_of(coarse, tag);
-        if let (Some(picture), Some(of)) =
-            (self.picture.get_mut(coarse), self.pictured.get_mut(coarse))
+        let most = i32::from(u16::MAX);
+        let sum = |before: i32, by| before.saturating_add(by).clamp(-most, most);
+        if let Some((page, at)) = self.pages.get_mut(coarse)
+            && let Some((of, picture)) = page.pictures.get_mut(at)
         {
-            let all = InFade {
-                now: before.now.saturating_add(by.now),
-                to: before.to.saturating_add(by.to),
+            let before = if *of == tag {
+                *picture
+            } else {
+                InFade::default()
             };
-            (*picture, *of) = (PictureStep::new(all), tag);
+            *of = tag;
+            *picture = InFade {
+                now: sum(before.now, by.now),
+                to: sum(before.to, by.to),
+            };
         }
     }
 
     /// What the pictures of the source `tag` add to its word at `coarse`.
     pub(crate) fn picture_of(&self, coarse: usize, tag: SourceTag) -> InFade<i32> {
-        let of = self.pictured.get(coarse).filter(|of| **of == tag);
-        (of.and(self.picture.get(coarse))).map_or_else(InFade::default, |step| step.steps())
+        let page = self.pages.get(coarse);
+        page.and_then(|(page, at)| page.pictures.get(at))
+            .filter(|(of, _)| *of == tag)
+            .map_or_else(InFade::default, |(_, picture)| *picture)
     }
 
     /// The upper show of the decks offers on the field `coarse`, which the lower show has: what the
@@ -1354,35 +1360,22 @@ impl Channels {
         coarse: usize,
         fine: Option<usize>,
     ) -> bool {
-        let (Some(source), Ok(first), Ok(second)) = (
-            self.source_of(coarse),
-            u16::try_from(coarse),
-            u16::try_from(fine.unwrap_or(coarse)),
-        ) else {
+        let Some(source) = self
+            .source_of(coarse)
+            .filter(|_| aside.0.len() < aside.0.capacity())
+        else {
             return false;
         };
-        let field = AsideField {
-            coarse: first,
-            fine: second,
+        aside.0.push(AsideField {
+            coarse,
+            fine,
             value: self.value_word(coarse, fine),
-            plain: word_in(&self.plain, coarse, fine),
+            plain: self.plain_word(coarse, fine),
             source,
-        };
-        let Some(place) = aside.fields.get_mut(aside.count) else {
-            return false;
-        };
-        *place = field;
-        aside.count += 1;
-        let direct = self.is_direct(coarse);
-        if let Some(set) = aside.direct.get_mut(coarse / ADDRESSES) {
-            set.put(coarse % ADDRESSES, direct);
-        }
-        if let Some(light) = light_at(coarse)
-            && let (Some(fade), Some(apart)) = (self.fades.get(light), aside.fades.get_mut(light))
-        {
-            *apart = *fade;
-        }
-        let rest = word_of(&self.rest, coarse, fine);
+            direct: self.is_direct(coarse),
+            fade: self.fade_mut(coarse).map_or(NO_ENDS, |fade| *fade),
+        });
+        let rest = self.rest(coarse, fine);
         self.show(coarse, fine, (rest, rest), (SourceTag::REST, false));
         true
     }
@@ -1390,27 +1383,23 @@ impl Channels {
     /// The upper show of the decks offered all its parts: each field that the lower show has too
     /// keeps the higher light of the 2 shows, and the upper show on a tie (DECK-SHOWS).
     pub(crate) fn join_shows(&mut self, aside: &mut Aside) {
-        for at in 0..core::mem::take(&mut aside.count) {
-            if let Some(lower) = aside.fields.get(at) {
-                self.join_show(aside, *lower);
-            }
+        for lower in aside.0.drain(..) {
+            self.join_show(lower);
         }
     }
 
-    fn join_show(&mut self, aside: &Aside, lower: AsideField) {
-        let (coarse, fine) = lower.places();
-        let dark = word_of(&self.dark, coarse, fine);
+    fn join_show(&mut self, lower: AsideField) {
+        let AsideField { coarse, fine, .. } = lower;
+        let dark = self.dark(coarse, fine);
         let upper = self.value_word(coarse, fine);
         let offers = self
             .source_of(coarse)
             .is_some_and(|by| by != SourceTag::REST);
         let stays = offers && upper.abs_diff(dark) >= lower.value.abs_diff(dark);
         // at each end of a fade of the light that stays, the other light still shows when it is higher
-        if let Some(light) = light_at(coarse)
-            && let (Some(fade), Some(apart)) = (self.fades.get_mut(light), aside.fades.get(light))
-        {
+        if let Some(fade) = self.fade_mut(coarse) {
             let less = end(offers.then_some(if stays { lower.value } else { upper }));
-            let kept = if stays { *fade } else { *apart };
+            let kept = if stays { *fade } else { lower.fade };
             *fade = Ends {
                 below: kept.below.max(less),
                 from: kept.from.max(less),
@@ -1418,7 +1407,7 @@ impl Channels {
             };
         }
         if !stays {
-            let by = (lower.source, has(&aside.direct, coarse));
+            let by = (lower.source, lower.direct);
             self.show(coarse, fine, (lower.value, lower.plain), by);
         }
     }
@@ -1433,22 +1422,42 @@ impl Channels {
         (source, direct): (SourceTag, bool),
     ) {
         self.put(coarse, fine, value);
-        put_word(&mut self.plain, coarse, fine, plain);
+        self.put_plain(coarse, fine, plain);
         self.give(coarse, fine, source);
         for at in core::iter::once(coarse).chain(fine) {
             self.hold_direct(at, direct);
         }
     }
 
+    /// Whether the field `coarse`, a pair with `fine`, is on the pages.
+    pub(crate) fn has(&self, coarse: usize, fine: Option<usize>) -> bool {
+        self.pages.get(coarse).is_some() && fine.is_none_or(|fine| self.pages.get(fine).is_some())
+    }
+
     /// The value at `coarse`, or with `fine` the pair's word.
     pub(crate) fn value_word(&self, coarse: usize, fine: Option<usize>) -> u16 {
-        word_in(&self.value, coarse, fine)
+        self.word(|page| &page.value, coarse, fine)
+    }
+
+    fn plain_word(&self, coarse: usize, fine: Option<usize>) -> u16 {
+        self.word(|page| &page.plain, coarse, fine)
+    }
+
+    fn word(&self, row: impl Fn(&Page) -> &Levels, coarse: usize, fine: Option<usize>) -> u16 {
+        let byte = |at| {
+            let page = self.pages.get(at);
+            page.and_then(|(page, at)| row(page).0.get(at).copied())
+                .unwrap_or(0)
+        };
+        word_of(byte, coarse, fine)
     }
 
     /// `by` gives the value at `coarse`, and at `fine` for a pair.
     pub(crate) fn give(&mut self, coarse: usize, fine: Option<usize>, by: SourceTag) {
         for at in core::iter::once(coarse).chain(fine) {
-            if let Some(source) = self.source.get_mut(at) {
+            if let Some((page, at)) = self.pages.get_mut(at)
+                && let Some(source) = page.source.get_mut(at)
+            {
                 *source = by;
             }
         }
@@ -1456,60 +1465,44 @@ impl Channels {
 
     /// Writes `out` at `coarse`, or with `fine` as a pair's word split last.
     pub(crate) fn put(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
-        put_word(&mut self.value, coarse, fine, out);
+        self.write(|page| &mut page.value, coarse, fine, out);
+    }
+
+    /// [`Self::put`] of the word with no picture.
+    pub(crate) fn put_plain(&mut self, coarse: usize, fine: Option<usize>, out: u16) {
+        self.write(|page| &mut page.plain, coarse, fine, out);
+    }
+
+    fn write(
+        &mut self,
+        row: impl Fn(&mut Page) -> &mut Levels,
+        coarse: usize,
+        fine: Option<usize>,
+        out: u16,
+    ) {
+        let [high, low] = out.to_be_bytes();
+        let first = if fine.is_some() { high } else { low };
+        for (at, byte) in [(Some(coarse), first), (fine, low)] {
+            if let Some((page, at)) = at.and_then(|at| self.pages.get_mut(at))
+                && let Some(value) = row(page).0.get_mut(at)
+            {
+                *value = byte;
+            }
+        }
     }
 }
 
-/// Writes `out` in `rows` at `coarse`, or with `fine` as a pair's word.
-pub(crate) fn put_word(rows: &mut [Levels], coarse: usize, fine: Option<usize>, out: u16) {
-    let [high, low] = out.to_be_bytes();
-    let first = if fine.is_some() { high } else { low };
-    if let Some(value) = byte(rows, coarse) {
-        *value = first;
-    }
-    if let Some(value) = fine.and_then(|fine| byte(rows, fine)) {
-        *value = low;
-    }
+/// Where the intensity of `light` is ([`Pair::intensity`]).
+const fn place_of(light: u32) -> usize {
+    INTENSITIES + 2 * light as usize
 }
 
-/// The byte at `coarse` of `rows`, or with `fine` the pair's word.
-fn word_in(rows: &[Levels], coarse: usize, fine: Option<usize>) -> u16 {
-    let at = |at: usize| {
-        (rows.get(at / ADDRESSES))
-            .and_then(|row| row.0.get(at % ADDRESSES))
-            .map_or(0, |byte| *byte)
-    };
+/// The byte that `at` gives at `coarse`, or with `fine` the pair's word.
+fn word_of(at: impl Fn(usize) -> u8, coarse: usize, fine: Option<usize>) -> u16 {
     fine.map_or_else(
         || u16::from(at(coarse)),
         |fine| u16::from_be_bytes([at(coarse), at(fine)]),
     )
-}
-
-/// The byte at `coarse` of `bytes`, or with `fine` the pair's word.
-fn word_of(bytes: &[u8], coarse: usize, fine: Option<usize>) -> u16 {
-    let at = |at: usize| bytes.get(at).copied().unwrap_or(0);
-    fine.map_or_else(
-        || u16::from(at(coarse)),
-        |fine| u16::from_be_bytes([at(coarse), at(fine)]),
-    )
-}
-
-/// The byte of channel `at` (counted from 0 over the space) in rows of a universe.
-fn byte(rows: &mut [Levels], at: usize) -> Option<&mut u8> {
-    rows.get_mut(at / ADDRESSES)?.0.get_mut(at % ADDRESSES)
-}
-
-/// The channels raw holds set in the last frame, counted from 0 over the space. None at
-/// all when there was none: no universe is walked.
-fn held(raw: &Raw) -> impl Iterator<Item = usize> + '_ {
-    let sets: &[ChannelSet] = if raw.any { &raw.sets } else { &[] };
-    (0..)
-        .zip(sets)
-        .filter(|(_, set)| **set != ChannelSet::NONE)
-        .flat_map(|(universe, set)| {
-            set.addresses()
-                .map(move |address| universe * ADDRESSES + address)
-        })
 }
 
 /// A channel as a client sends it, counted from 1. Not checked yet. `Controls` answers
@@ -1642,34 +1635,96 @@ impl RawChange {
     }
 }
 
-/// The raw holds after `change`: `levels` are the levels of the raw channels, `holds` which of
-/// them are held, one of each for each universe. A channel that is not held is at 0. The tick
-/// and the front each have them, and this is the only place that changes them.
-pub fn hold_raw(levels: &mut [Levels], holds: &mut [ChannelSet], change: RawChange) {
-    let mut each = |universe: u16, set: ChannelSet, value: Option<u8>| {
-        for at in set.channels(universe) {
-            put_raw(levels, holds, at, value);
-        }
-    };
-    match change {
-        RawChange::Hold {
-            universe,
-            set,
-            value,
-        } => each(universe, set, Some(value)),
-        RawChange::Leave { universe, set, .. } => each(universe, set, None),
-        RawChange::Clear => {
-            levels.fill(Levels::ZERO);
-            holds.fill(ChannelSet::NONE);
-        }
-    }
+/// The channels that a client holds over each other value: the raw holds of the programmer, or the light
+/// of Doctor. The tick and the front each have them, and this is the only place that changes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RawHolds(Pages<RawRow>);
+
+/// A page of [`RawHolds`]. A channel that is not held is at 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawRow {
+    pub levels: Levels,
+    /// The channels that are held.
+    pub held: ChannelSet,
 }
 
-/// The raw channel `at`, counted from 0 over the space, is held at `value`, or not held.
-fn put_raw(levels: &mut [Levels], holds: &mut [ChannelSet], at: usize, value: Option<u8>) {
-    if let (Some(level), Some(set)) = (byte(levels, at), holds.get_mut(at / ADDRESSES)) {
-        *level = value.unwrap_or(0);
-        set.put(at % ADDRESSES, value.is_some());
+impl RawRow {
+    const NONE: Self = Self {
+        levels: Levels::ZERO,
+        held: ChannelSet::NONE,
+    };
+}
+
+impl RawHolds {
+    /// No channel held, with room for the universes of `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        Self(Pages::new(&rows.only_universes(), had, || RawRow::NONE))
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.0.take_room(&mut room.0);
+    }
+
+    /// Each universe that has room, counted from 0, with its holds.
+    pub fn universes(&self) -> impl Iterator<Item = (usize, &RawRow)> {
+        self.0.universes()
+    }
+
+    /// The value at which the channel `at`, counted from 0 over the space, is held.
+    pub fn held(&self, at: usize) -> Option<u8> {
+        let (row, at) = self.0.get(at)?;
+        row.held.has(at).then(|| row.levels.0.get(at).copied())?
+    }
+
+    /// The holds of the universe `universe`, counted from 0, when it has room.
+    pub fn universe(&self, universe: usize) -> Option<&RawRow> {
+        self.0.universe(universe)
+    }
+
+    /// The holds of `from`, in this memory.
+    pub fn copy(&mut self, from: &Self) {
+        self.0.each_with(&from.0, RawRow::clone_from);
+    }
+
+    /// Changes the holds with `change`.
+    pub fn change(&mut self, change: RawChange) {
+        let (universe, set, value) = match change {
+            RawChange::Hold {
+                universe,
+                set,
+                value,
+            } => (universe, set, Some(value)),
+            RawChange::Leave { universe, set, .. } => (universe, set, None),
+            RawChange::Clear => {
+                for (_, row) in self.0.iter_mut() {
+                    *row = RawRow::NONE;
+                }
+                return;
+            }
+        };
+        if let Some((row, _)) = self.0.get_mut(usize::from(universe) * ADDRESSES) {
+            for at in set.addresses() {
+                if let Some(level) = row.levels.0.get_mut(at) {
+                    *level = value.unwrap_or(0);
+                }
+                row.held.put(at, value.is_some());
+            }
+        }
+    }
+
+    /// These holds are those of `below` with those of `over` on top.
+    pub fn lay(&mut self, below: &Self, over: &Self) {
+        self.0
+            .each_with(&below.0, |row, below| *row = below.clone());
+        self.0.each_with(&over.0, |row, over| {
+            for at in over.held.addresses() {
+                if let (Some(to), Some(from)) = (row.levels.0.get_mut(at), over.levels.0.get(at)) {
+                    *to = *from;
+                }
+                row.held.put(at, true);
+            }
+        });
     }
 }
 
@@ -1688,21 +1743,19 @@ pub struct ChannelLevel {
     pub value: u8,
 }
 
-/// Every channel whose level differs between `before` and `after`.
+/// Each channel of the universe `universe`, counted from 0, whose level differs between `before` and `after`.
 pub fn changes<'a>(
-    before: &'a [Levels],
-    after: &'a [Levels],
+    universe: usize,
+    before: &'a Levels,
+    after: &'a Levels,
 ) -> impl Iterator<Item = ChannelLevel> + 'a {
-    (1..)
-        .zip(before.iter().zip(after))
-        .flat_map(|(universe, (old, new))| {
-            (1..)
-                .zip(old.0.iter().zip(new.0.iter()))
-                .filter(|(_, (old, new))| old != new)
-                .map(move |(address, (_, value))| ChannelLevel {
-                    universe,
-                    address,
-                    value: *value,
-                })
+    let universe = u16::try_from(universe + 1).unwrap_or(u16::MAX);
+    let channels = (1..).zip(before.0.iter().zip(after.0.iter()));
+    channels
+        .filter(|(_, (old, new))| old != new)
+        .map(move |(address, (_, value))| ChannelLevel {
+            universe,
+            address,
+            value: *value,
         })
 }

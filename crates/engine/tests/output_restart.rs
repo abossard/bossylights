@@ -92,7 +92,7 @@ fn a_refused_restart_keeps_the_stream_of_a_patched_strip() {
     assert_eq!(
         (
             sender.project().output(output()),
-            snapshot.output(output()).map(|out| out.universes),
+            (sender.project_for_snapshot()).universes_at(snapshot, output()),
         ),
         (before, Some(old_run)),
         "the refused edit must leave the fixture on its previous output"
@@ -196,7 +196,10 @@ fn undo_gives_an_output_back_and_its_device_follows() {
     assert_eq!(desk(&sender), (vec![], 0));
     let wished = |sender: &Sender| sender.show().things().outputs().count();
     assert_eq!(wished(&sender), 1, "the show has the output again");
-    assert!(!sender.has_output_steps(), "it is not tried without a reason");
+    assert!(
+        !sender.has_output_steps(),
+        "it is not tried without a reason"
+    );
     available.store(true, Ordering::Release);
     sender.try_again();
     let opening = sender.next_opening().unwrap().expect("the device opens");

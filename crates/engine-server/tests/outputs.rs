@@ -325,7 +325,13 @@ async fn a_universe_goes_from_1_output_to_another_one_in_1_change() {
 async fn quick_changes_of_an_output_all_get_to_its_device() {
     let (address, mut client, devices) = start(4).await;
     let made = change(&mut client, json!([put(1, json!({"device": ddp(A)}))])).await;
-    for universes in [json!([1]), json!([]), json!([2, 1]), json!([]), json!([1, 2])] {
+    for universes in [
+        json!([1]),
+        json!([]),
+        json!([2, 1]),
+        json!([]),
+        json!([1, 2]),
+    ] {
         let to = set(made[0], json!({"universes": universes}));
         change(&mut client, json!([to])).await;
     }
@@ -339,7 +345,11 @@ async fn quick_changes_of_an_output_all_get_to_its_device() {
             change(&mut client, edits).await;
         }
     }
-    change(&mut client, json!([set(second[0], json!({"universes": [1]}))])).await;
+    change(
+        &mut client,
+        json!([set(second[0], json!({"universes": [1]}))]),
+    )
+    .await;
     advance(address, 100).await;
     assert_eq!((devices.last(A), devices.last(B)), (LIT, LIT));
 }

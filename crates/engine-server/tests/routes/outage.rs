@@ -188,9 +188,10 @@ fn an_accepted_usb_reroute_stays_reconnecting_until_the_lost_port_returns() {
         matches!(state.connection(), Status::Reconnecting { .. })
     });
     sender.send(set(2)).unwrap();
-    let after = state_until(&mut engine, |state| {
-        state.universes.iter().next().unwrap() == 2 && state.counters.failed > 0
-    });
+    let view = sender.project_for_snapshot();
+    let run = |engine: &mut Engine| view.universes_at(engine.fresh().unwrap(), output(1)).unwrap();
+    while run(&mut engine).iter().next() != Some(2) {}
+    let after = state_until(&mut engine, |state| state.counters.failed > 0);
     let mut health = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
     assert!(
         engine

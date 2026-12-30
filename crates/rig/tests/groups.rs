@@ -44,7 +44,7 @@ const fn f(fixture: u16) -> Member {
     Member::Fixture { fixture }
 }
 
-const fn l(light: u16) -> Member {
+const fn l(light: u32) -> Member {
     Member::Light { light }
 }
 

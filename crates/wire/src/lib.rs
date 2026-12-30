@@ -748,9 +748,9 @@ pub enum Reply<'a> {
         /// The cue stacks that `PlayAgain` starts, by cue stack, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
-        universes: &'a [Levels],
+        universes: Vec<&'a Levels>,
         /// The bytes of the last frame, every universe: what the outputs send.
-        frame: &'a [Levels],
+        frame: Vec<&'a Levels>,
         /// Every light that holds a part, by number.
         lights: &'a [HeldLight],
         /// Every channel that the programmer holds in Channels, as runs of held channels
@@ -936,7 +936,7 @@ pub enum Reply<'a> {
         channels: &'a [ChannelLevel],
         /// The bytes of this frame, every universe: the whole frame each time, never a
         /// change (DP5.1).
-        frame: &'a [Levels],
+        frame: Vec<&'a Levels>,
         /// Every light whose held parts changed, as it holds them now: a part let go is
         /// `None`.
         lights: &'a [HeldLight],
@@ -1235,7 +1235,7 @@ pub struct UpdateSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub enum HeldValue {
-    Light { light: u16, property: Property },
+    Light { light: u32, property: Property },
     Channels { fixture: u16, first: u16, last: u16 },
 }
 

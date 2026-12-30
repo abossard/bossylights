@@ -225,7 +225,11 @@ solo_group: string | null, order: ChaseOrder, speed: Speed, unit: "Seconds" | "B
 /**
  * `None` for the first colour of its light.
  */
-colour: Rgb | null, } } | { "Cue": { 
+colour: Rgb | null, 
+/**
+ * What the operator wrote about it.
+ */
+note: string, } } | { "Cue": { 
 /**
  * The number of its cue stack.
  */
@@ -3253,7 +3257,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3447,7 +3451,7 @@ unused: number,
  */
 unpatched: number, 
 /**
- * The segments of one row. All rows together have at most as many as a patch has lights.
+ * The segments of one row. All rows together have at most [`Self::SEGMENTS`].
  */
 segments: number, rows: number, 
 /**
@@ -3551,7 +3555,7 @@ level: number,
  * cue that Go starts next, counted from 1 as in the commands: the picture shows them
  * (A 58, A 146, A 147). A play of a cue stack with chase timing has none. Only a
  * picture has them: the tick sets them from the plan of the play when it publishes the
- * state ([`Plays::with_rows`]).
+ * state ([`Plays::set_rows`]).
  */
 rows: Array<{ stack: number, cue: number, next: number | null }>, };
 
@@ -3604,7 +3608,7 @@ export type MixRules = { other_end: OtherEnd, };
 
 export type OtherEnd = "Reveal" | "Stay";
 
-export type Output = { universes: Array<number>, rate: Rate, status: Status, counters: Counters, 
+export type Output = { rate: Rate, status: Status, counters: Counters, 
 /**
  * It sends its test in place of the light of the show.
  */
@@ -4039,7 +4043,7 @@ export const LIMITS = {
   room_side: [1000,100000],
   strip_length: [1,100000],
   strip_row_spacing: [0,100000],
-  strip_segments: [1,16384],
+  strip_segments: [1,65535],
   tempo: [30,300],
   thing_size: [10,100000],
   things: 16,

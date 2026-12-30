@@ -347,7 +347,7 @@ pub struct Programmer<'a> {
     pub shows: Option<u16>,
     /// The light, from 1, whose values the faders of Intensity, Colour and Position show: the first
     /// selected light of the fixture that `shows` which has the attribute. `None` for the others.
-    pub light: Option<u16>,
+    pub light: Option<u32>,
     /// How many of the selected fixtures take a colour palette.
     pub coloured: u16,
     /// What the programmer holds for groups that have no light for it.

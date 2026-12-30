@@ -110,8 +110,8 @@ pub enum InputState {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CueEntry {
-    pub light: u16,
-    pub count: u16,
+    pub light: u32,
+    pub count: u32,
     pub values: CueValues,
 }
 
@@ -1277,8 +1277,7 @@ impl Cue {
     #[must_use]
     pub fn updated(mut self, held: &Self, parts: ControlSet) -> Self {
         fn ends(entry: &CueEntry) -> [u32; 2] {
-            let first = u32::from(entry.light);
-            [first, first + u32::from(entry.count)]
+            [entry.light, entry.light.saturating_add(entry.count)]
         }
         // The entries of a cue do not overlap: the first one that ends after a light has it.
         fn at(entries: &mut Peekable<Iter<'_, CueEntry>>, light: u32) -> Option<CueValues> {
@@ -1298,9 +1297,7 @@ impl Cue {
         let mut entries: Vec<CueEntry> = Vec::new();
         for pair in edges.windows(2) {
             let &[from, to] = pair else { continue };
-            let (Ok(light), Ok(count)) = (u16::try_from(from), u16::try_from(to - from)) else {
-                continue;
-            };
+            let (light, count) = (from, to - from);
             let (here, over) = (at(&mut here, from), at(&mut over, from));
             if here.is_none() && over.is_none() {
                 continue;
@@ -2574,7 +2571,7 @@ impl Serialize for OutputNumber {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HeldLight {
-    pub light: u16,
+    pub light: u32,
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
     pub position: Option<crate::Position>,

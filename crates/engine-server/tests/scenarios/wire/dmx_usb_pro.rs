@@ -87,7 +87,7 @@ pub(crate) fn take_all(
     }
 }
 
-fn set_output(output: u8, rate: Option<Rate>) -> Command {
+fn set_output(output: u16, rate: Option<Rate>) -> Command {
     Command::SetOutput {
         output: OutputNumber::try_from(output).unwrap(),
         kind: OutputKind::DmxUsbPro {
@@ -98,7 +98,7 @@ fn set_output(output: u8, rate: Option<Rate>) -> Command {
     }
 }
 
-fn remove(output: u8) -> Command {
+fn remove(output: u16) -> Command {
     Command::RemoveOutput {
         output: OutputNumber::try_from(output).unwrap(),
     }
@@ -169,7 +169,7 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
         let running = loop {
             wakes.wake().unwrap();
             let picture = engine.latest();
-            let running = (0..engine_core::MAX_OUTPUTS).find(|slot| {
+            let running = (0..16).find(|slot| {
                 OutputNumber::from_slot(*slot)
                     .and_then(|output| picture.output(output))
                     .is_some_and(engine_core::Output::is_running)

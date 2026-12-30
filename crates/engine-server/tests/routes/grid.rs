@@ -1,4 +1,4 @@
-fn grid_output(number: u8, kind: OutputKind, first: u16, rate: Rate) -> Command {
+fn grid_output(number: u16, kind: OutputKind, first: u16, rate: Rate) -> Command {
     Command::SetOutput {
         output: output(number),
         kind,
@@ -7,11 +7,11 @@ fn grid_output(number: u8, kind: OutputKind, first: u16, rate: Rate) -> Command 
     }
 }
 
-fn grid_hands(wakes: &mut Wakes, number: u8) -> Vec<Duration> {
+fn grid_hands(wakes: &mut Wakes, number: u16) -> Vec<Duration> {
     grid_due(&wakes.events(), number).collect()
 }
 
-fn grid_due(events: &[Event], number: u8) -> impl Iterator<Item = Duration> + '_ {
+fn grid_due(events: &[Event], number: u16) -> impl Iterator<Item = Duration> + '_ {
     events.iter().filter_map(move |event| match *event {
         Event::Handed {
             output: id, due, ..
@@ -58,7 +58,8 @@ fn an_output_added_during_a_switch_to_its_rate_joins_the_switching_grid() {
     let handed: Vec<_> = grid_due(&events, 2).collect();
     assert_eq!(packet(&second, 0x41, 0x0B, 0, 510).2[0], 13);
     let visible = engine.latest().output(output(1)).unwrap();
-    assert_eq!(visible.universes.iter().next().unwrap(), 1, "old run until T9");
+    let run = sender.project_for_snapshot().universes_at(engine.latest(), output(1)).unwrap();
+    assert_eq!(run.iter().next(), Some(1), "old run until T9");
     assert!(visible.runs_at(Rate::Thirty), "old rate until T9");
     assert!(handoff.wait(), "T8");
     wakes.wake().unwrap();
@@ -364,9 +365,10 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     };
     let visible = engine.latest().output(output(1)).unwrap();
     if row.order != AtVisibility {
+        let run = sender.project_for_snapshot().universes_at(engine.latest(), output(1)).unwrap();
         assert_eq!(
-            visible.universes.iter().next().unwrap(),
-            1,
+            run.iter().next(),
+            Some(1),
             "{} {:?}: old run until T9",
             row.name,
             row.edit
@@ -409,9 +411,10 @@ fn check_grid_row(row: GridRow) -> Option<String> {
     engine.latest();
     wakes.wake().unwrap(); // T9: the shifted output can send to its receiver.
     let visible = engine.latest().output(output(1)).unwrap();
+    let run = sender.project_for_snapshot().universes_at(engine.latest(), output(1)).unwrap();
     assert_eq!(
-        visible.universes.iter().next().unwrap(),
-        2,
+        run.iter().next(),
+        Some(2),
         "{} {:?}: new run at T9",
         row.name,
         row.edit

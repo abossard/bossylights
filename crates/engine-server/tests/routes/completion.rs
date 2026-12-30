@@ -95,13 +95,14 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     };
     wakes.wake_at(first).unwrap();
     let ready = opening.open();
-    let mut read = |at, first, failed| {
+    let mut read = |sender: &Sender, at, first, failed| {
         loop {
             engine.latest();
             wakes.wake_at(at).unwrap();
+            let view = sender.project_for_snapshot();
             let snapshot = engine.latest();
             if let Some(out) = snapshot.output(output(1))
-                && out.universes.iter().next().unwrap() == first
+                && view.universes_at(snapshot, output(1)) == Some(UniverseSet::of([first]))
                 && out.counters.failed == failed
             {
                 let mut health = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
@@ -114,7 +115,7 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     let due = wakes.wake().unwrap();
     assert_eq!(failures.recv().unwrap(), 73);
     let reconnecting = Status::Reconnecting { failures: 1 };
-    assert_eq!(read(due, 1, 1), (reconnecting, reconnecting));
+    assert_eq!(read(&sender, due, 1, 1), (reconnecting, reconnecting));
 
     // The old send completes before finish returns, but there is no intervening
     // tick to collect its result. The first new-route send then fails as well.
@@ -123,7 +124,7 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     assert_eq!(failures.recv().unwrap(), 73);
     let due = wakes.wake().unwrap();
     assert_eq!(failures.recv().unwrap(), 91);
-    let status = read(due, 2, 1);
+    let status = read(&sender, due, 2, 1);
     hold(&mut sender, 512, 21);
     wakes.wake().unwrap();
     assert_eq!(packet(&socket, 0x41, 0x0B, 0, 510).2[0], 21);

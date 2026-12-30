@@ -121,7 +121,11 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
     engine.latest();
     wakes.wake().unwrap();
     let rerouted = engine.latest().output(output).unwrap();
-    assert_eq!(rerouted.universes.iter().next().unwrap(), 2);
+    let run = sender
+        .project_for_snapshot()
+        .universes_at(engine.latest(), output)
+        .unwrap();
+    assert_eq!(run.iter().next(), Some(2));
     restore.send(()).unwrap();
     drop(restore);
     assert_eq!(first_slot(&socket), 91);

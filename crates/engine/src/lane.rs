@@ -74,7 +74,7 @@ const LOOK: Duration = Duration::from_micros(200);
 const LEAD: Duration = Duration::from_millis(3);
 
 /// What one output sends: its universes, and the bytes of a frame.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Route {
     universes: UniverseSet,
     length: usize,
@@ -83,7 +83,7 @@ pub struct Route {
 impl Route {
     pub fn new(universes: UniverseSet, limits: Limits) -> Self {
         Self {
-            universes,
+            universes: universes.clone(),
             length: limits.length(universes),
         }
     }
@@ -877,10 +877,10 @@ impl Lane {
         ))
     }
 
-    /// The lane sends as many other universes to the same device.
-    pub(crate) fn reuse(&mut self, universes: UniverseSet) {
+    /// The lane sends as many other universes to the same device. Gives those that it sent, to free them outside.
+    pub(crate) fn reuse(&mut self, universes: UniverseSet) -> UniverseSet {
         debug_assert_eq!(universes.count(), self.universes.count());
-        self.universes = universes;
+        std::mem::replace(&mut self.universes, universes)
     }
 
     pub(crate) fn attach(&self, prefix: Prefix, output: engine_core::Output) {
@@ -919,9 +919,9 @@ impl Lane {
     /// Hands `frame`, due at `due`, to the output's thread; the output's next frame is
     /// due at `next`. Never waits, never allocates: copies into a spare box and wakes the
     /// thread (`unpark`, wait-free).
-    pub(crate) fn hand(
+    pub(crate) fn hand<'a>(
         &mut self,
-        frame: &[Levels],
+        frame: impl Fn(usize) -> Option<&'a Levels>,
         ends: &Ends,
         test: Option<&Levels>,
         due: Duration,
@@ -938,7 +938,7 @@ impl Lane {
                     *to = *level;
                 }
             }
-            None => gather(frame, self.universes, ends, &mut free.bytes),
+            None => gather(frame, &self.universes, ends, &mut free.bytes),
         }
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)

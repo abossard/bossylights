@@ -1,8 +1,21 @@
 use engine_core::*;
 
+/// The rows of the first `universes` universes, and of some lights.
+fn rows(universes: u16) -> Rows {
+    Rows::new(0..universes, 16)
+}
+
+/// The memory of a frame beside the channels.
+fn scratch() -> Scratch {
+    Scratch {
+        aside: Aside::new(512 * 16),
+        ranks: Ranks::new(4),
+    }
+}
+
 /// No grab: a fresh table for a command that changes none.
 fn no_grabs() -> Grabs {
-    Grabs::NONE
+    Grabs::new(1)
 }
 
 /// An engine at frame 7, nothing held.
@@ -50,7 +63,7 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
             fade: std::time::Duration::ZERO,
         },
     };
-    let lit = SourceTag::of(PLAYS).unwrap();
+    let lit = SourceTag::of_grab(entry).unwrap();
     let set = |universe, address, value| EngineCommand::SetChannel {
         channel: channel(universe, address),
         value,
@@ -124,27 +137,28 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
         ),
     ];
     for (row, commands, expected) in cases {
-        let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
-        let mut grabs = Grabs::NONE;
+        let mut universes = RawHolds::new(&rows(2), &Rows::default());
+        let mut grabs = Grabs::new(1);
         let mut state = calm();
         for command in core::iter::once(grabbed).chain(commands) {
-            state = update(state, &mut universes, &mut holds, &mut grabs, command);
+            state = update(state, &mut universes, &mut grabs, command);
         }
-        let mut channels = Box::new(Channels::NEW);
+        let mut channels = Channels::new(&rows(2), &Rows::default());
         let patched = two();
         let followers: Vec<Field> = patched.iter().map(|c| Field::Byte(c.at)).collect();
         channels.configure(&[], &patched);
         frame(
             &state,
             &grabs,
-            (&universes, &holds),
+            &universes,
             (&patched, &followers, &[]),
-            &mut channels,
+            (&mut channels, &mut scratch()),
             |offers| offers.grab(entry, Field::Byte(0), 0xff00, None),
         );
         let seen = [(1, 1), (1, 2), (2, 512)].map(|(universe, address)| {
             let at = channel(universe, address);
-            let byte = channels.values()[usize::from(universe - 1)].0[usize::from(address - 1)];
+            let byte =
+                channels.values(usize::from(universe - 1)).unwrap().0[usize::from(address - 1)];
             (byte, channels.source(at))
         });
         assert_eq!(seen, expected, "{row}");
@@ -153,14 +167,14 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
 
 #[test]
 fn a_channel_on_a_shorter_buffer_changes_nothing() {
-    let (mut one, mut holds) = ([Levels::ZERO], [ChannelSet::NONE]);
+    let mut one = RawHolds::new(&rows(1), &Rows::default());
     let command = EngineCommand::SetChannel {
         channel: channel(2, 1),
         value: 9,
     };
-    let after = update(calm(), &mut one, &mut holds, &mut no_grabs(), command);
+    let after = update(calm(), &mut one, &mut no_grabs(), command);
     assert_eq!(format!("{after:?}"), format!("{:?}", calm()));
-    assert_eq!((one, holds), ([Levels::ZERO], [ChannelSet::NONE]));
+    assert_eq!(one, RawHolds::new(&rows(1), &Rows::default()));
 }
 
 /// The operator selects the tempo source Audio.
@@ -189,10 +203,10 @@ fn beat_of_audio(time: i64, milli: u32) -> [EngineCommand; 2] {
 #[test]
 fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
     use BpmRange::{From72To144, From100To200};
-    let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
+    let mut universes = RawHolds::new(&rows(2), &Rows::default());
     let mut grabs = no_grabs();
     let mut send = |state: &mut State, command| {
-        *state = update(*state, &mut universes, &mut holds, &mut grabs, command);
+        *state = update(state.clone(), &mut universes, &mut grabs, command);
     };
     let clock = |state: &State| serde_json::to_value(state).unwrap()["clock"].clone();
     // (BPM range, tempo of the beats of Audio in 1/1000 BPM, tempo of the clock in BPM)
@@ -244,9 +258,9 @@ fn kicks_between_the_beats_do_not_change_the_tempo_of_audio() {
     const KICKS: usize = 48;
     /// The clock has the new tempo of a song after this many kicks.
     const FOLLOWED: usize = 16;
-    let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
+    let mut universes = RawHolds::new(&rows(2), &Rows::default());
     let mut grabs = no_grabs();
-    let mut send = |state, command| update(state, &mut universes, &mut holds, &mut grabs, command);
+    let mut send = |state, command| update(state, &mut universes, &mut grabs, command);
     // (tempo of the analysis in BPM, the gaps between the kicks in beats of it, again and
     // again, the kicks before the first check, tempo of the clock in BPM)
     let cases: [(u32, &[f64], usize, f64); 7] = [

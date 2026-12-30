@@ -359,8 +359,8 @@ impl Base {
         };
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
-            Is::Show(versions) => (self.project, self.without(versions)?.into()),
-            Is::Layout(_) | Is::Values(_) => (self.project, Change::Nothing),
+            Is::Show(versions) => (self.project.clone(), self.without(versions)?.into()),
+            Is::Layout(_) | Is::Values(_) => (self.project.clone(), Change::Nothing),
         };
         Ok(Prepared {
             base: self.clone(),
@@ -667,7 +667,6 @@ impl Sender {
         if let Change::Edit(edit) = &mut change {
             let show = edit.show.clone().map_or_else(|| self.show(), Arc::new);
             again = self.to_start(&versions.plays, &show);
-            self.check_starts(&again)?;
             if way == Way::Redo {
                 taken = self.taken_again(&versions.held);
             } else if edit.patch.is_none()
@@ -724,7 +723,7 @@ impl Sender {
             let PatchEffect::Send(EngineCommand::Raw(change)) = effect else {
                 return Some(effect);
             };
-            let change = self.commands.desk().raw.below(change, &driven)?;
+            let change = grabs::below(&self.commands.desk().raw, change, &driven)?;
             Some(PatchEffect::Send(EngineCommand::Raw(change)))
         };
         let back = self.grabs.below(held, &self.patch);
@@ -852,7 +851,7 @@ impl Sender {
     /// grabs, and the raw channels of the fixtures. None of them waits for a cue.
     pub(super) fn held_values(&self) -> Vec<PatchEffect> {
         let channels = self.patch.channels().filter(|at| !self.channel_waits(*at));
-        let raw = self.commands.desk().raw.again(channels);
+        let raw = grabs::again(&self.commands.desk().raw, channels);
         let raw = raw.into_iter().map(EngineCommand::Raw);
         self.grabs
             .hand_again()

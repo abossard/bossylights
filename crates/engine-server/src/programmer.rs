@@ -16,8 +16,8 @@ use engine::Sender;
 use engine_core::room::PlaceAct;
 use engine_core::{
     ADDRESSES, ChannelRun, ChannelRuns, Command, Control, ControlValue, Controls, Grouped,
-    HeldLight, Levels, Light, Member, Members, PaletteKind, Patched, Position,
-    Property, Real, Refusal, Rgb, Setting, Target, Text, Value,
+    HeldLight, Light, Member, Members, PaletteKind, Patched, Position, Property, Real, Refusal,
+    Rgb, Setting, Target, Text, Value,
 };
 use rig::room::fixture_of;
 use rig::{ControlLine, ControlPlace, GroupValue, Part, Patch};
@@ -45,7 +45,7 @@ pub(crate) struct Programmer {
     /// faders at each transition, and `None` when no selected fixture has the attribute.
     shows: Option<u16>,
     /// The light, from 1, whose values the faders show, made again with them.
-    light: Option<u16>,
+    light: Option<u32>,
     /// How many of the selected fixtures take a colour palette, made again with them.
     coloured: u16,
     /// The faders of the attribute, from left to right as on the screen.
@@ -114,7 +114,7 @@ pub(crate) struct Now<'a> {
 
 impl Now<'_> {
     /// The lights of `fixture`, counted from 1.
-    fn lights(&self, fixture: u16) -> Option<Range<u16>> {
+    fn lights(&self, fixture: u16) -> Option<Range<u32>> {
         let patch = self.sender.patch();
         let patched = patch.fixtures();
         let own = patched.iter().find(|each| each.fixture == fixture)?;
@@ -149,7 +149,7 @@ struct Selection {
 struct Lights {
     /// How many the fixture has.
     all: usize,
-    selected: Vec<u16>,
+    selected: Vec<u32>,
 }
 
 impl Programmer {
@@ -286,9 +286,9 @@ impl Programmer {
     pub fn controls(
         &self,
         patch: &Patch,
-        held: impl Fn(u16) -> Option<HeldLight>,
+        held: impl Fn(u32) -> Option<HeldLight>,
         groups: &[HeldGroup],
-        shown: impl Fn(u16) -> Option<Light>,
+        shown: impl Fn(u32) -> Option<Light>,
     ) -> Vec<ControlShown> {
         if let Some(group) = self.open_group() {
             let held = held_for(group, groups);
@@ -465,7 +465,7 @@ impl Programmer {
             Act::Confirm { ref lines, cue } => {
                 let fixtures = self.selection.fixtures.iter();
                 let selected: Vec<_> = fixtures.filter_map(|&each| now.lights(each)).collect();
-                let order = |light: u16| {
+                let order = |light: u32| {
                     let at = selected.iter().position(|lights| lights.contains(&light));
                     (at.unwrap_or(usize::MAX), light)
                 };
@@ -649,7 +649,7 @@ impl Programmer {
                 Part::Tilt => turned.tilt,
                 Part::Intensity | Part::Red | Part::Green | Part::Blue | Part::Shared => to,
             };
-            let of = |light: &u16| Some(value_of(part, to, now.sender.held_light(*light)));
+            let of = |light: &u32| Some(value_of(part, to, now.sender.held_light(*light)));
             own.push((*fixture, lights, lights.selected.iter().map(of).collect()));
         }
         let mut values = self.spread(own)?;
@@ -661,7 +661,7 @@ impl Programmer {
         if part.property() == Property::Colour {
             for part in patch.colour_parts().iter() {
                 let with_part = (self.selection).lights_with(Property::Control(part), &patch)?;
-                let of = |light: &u16| {
+                let of = |light: &u32| {
                     let setting = now.sender.held_light(*light)?.controls.get(part)?;
                     Some(Value::Control(ControlValue {
                         control: part,
@@ -684,7 +684,7 @@ impl Programmer {
         let patch = now.sender.patch();
         let fixtures = (self.selection).lights_with(Property::Control(control), &patch)?;
         let lights_now = now.sender.lights_now();
-        let start = |light: &u16| {
+        let start = |light: &u32| {
             let held = (now.sender.held_light(*light)).and_then(|held| held.controls.get(control));
             let raw = |at| now.sender.held_channel(at);
             let shown = || lights_now.light(&patch, *light, raw)?.controls.get(control);
@@ -830,7 +830,7 @@ impl Fader {
 }
 
 /// The amount from which a move of `control` starts on `light`, which has the setting `now`.
-fn started(now: Option<Setting>, control: Control, light: u16, patch: &Patch) -> u16 {
+fn started(now: Option<Setting>, control: Control, light: u32, patch: &Patch) -> u16 {
     let amount = now.and_then(Setting::amount);
     amount.unwrap_or_else(|| patch.control_start(control, light))
 }
@@ -1081,7 +1081,7 @@ fn channels_of(fixture: u16, patch: &Patch) -> u16 {
 
 /// The place of the channel `channel` of `fixture`, from 1, counted from 0 over all universes.
 fn place_of(channel: u16, fixture: &Patched) -> usize {
-    let at = ChannelRun::at(fixture.runs, usize::from(channel.saturating_sub(1)));
+    let at = ChannelRun::at(fixture.runs, channel.saturating_sub(1) as usize);
     at.map_or(usize::MAX, |at| at as usize)
 }
 
@@ -1089,15 +1089,15 @@ fn place_of(channel: u16, fixture: &Patched) -> usize {
 /// group masters do not change it while the programmer holds the channel.
 fn byte_of(channel: u16, fixture: &Patched, picture: &Picture) -> u8 {
     let at = place_of(channel, fixture);
-    let (universe, address) = (at / ADDRESSES, at % ADDRESSES);
-    let holds = picture.snapshot.holds().get(universe);
-    let rows = if holds.is_some_and(|holds| holds.has(address)) {
-        picture.snapshot.universes()
-    } else {
-        picture.snapshot.bytes()
+    let snapshot = &picture.snapshot;
+    let sent = || {
+        snapshot
+            .sends(at / ADDRESSES)?
+            .0
+            .get(at % ADDRESSES)
+            .copied()
     };
-    let byte = |Levels(row): &Levels| row.get(address).copied();
-    rows.get(universe).and_then(byte).unwrap_or(0)
+    snapshot.held(at).or_else(sent).unwrap_or(0)
 }
 
 /// The act that gives `value` to the channel `channel`.
@@ -1166,14 +1166,14 @@ fn part(up: u32, of: u32, to: u32) -> u32 {
 
 impl Selection {
     /// The lights of the selected group. `None` when no group is selected.
-    fn grouped(&self, patch: &Patch) -> Result<Option<BTreeSet<u16>>, Refusal> {
+    fn grouped(&self, patch: &Patch) -> Result<Option<BTreeSet<u32>>, Refusal> {
         let Some(group) = self.group else {
             return Ok(None);
         };
         let runs = patch.runs(Target::Group { group })?;
         let lights = runs
             .into_iter()
-            .flat_map(|run| (run.first().index() + 1..).take(run.count().into()));
+            .flat_map(|run| (run.first().index() + 1..).take(run.count() as usize));
         Ok(Some(lights.collect()))
     }
 
@@ -1185,7 +1185,7 @@ impl Selection {
         patch: &Patch,
     ) -> Result<Vec<(u16, Lights)>, Refusal> {
         let grouped = self.grouped(patch)?;
-        let selected = |light: &u16| grouped.as_ref().is_none_or(|all| all.contains(light));
+        let selected = |light: &u32| grouped.as_ref().is_none_or(|all| all.contains(light));
         let fixtures = self.fixtures.iter();
         let own = fixtures.filter_map(|&fixture| {
             let lights = patch.lights_with(fixture, property).ok()?;
@@ -1222,10 +1222,10 @@ impl Selection {
     }
 
     /// The first selected light of `fixture` that has `attribute`: its own light can be without it.
-    fn light(&self, attribute: Attribute, fixture: u16, patch: &Patch) -> Option<u16> {
+    fn light(&self, attribute: Attribute, fixture: u16, patch: &Patch) -> Option<u32> {
         let lights = patch.lights_with(fixture, property_of(attribute)?).ok()?;
         let grouped = self.grouped(patch).ok()?;
-        let selected = |light: &u16| grouped.as_ref().is_none_or(|all| all.contains(light));
+        let selected = |light: &u32| grouped.as_ref().is_none_or(|all| all.contains(light));
         lights.into_iter().find(selected)
     }
 

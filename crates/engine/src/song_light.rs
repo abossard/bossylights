@@ -2,17 +2,11 @@
 //! beside the engine: nothing else plays, the masters are full, and no script of an FX draws.
 
 use crate::preview::Stage;
-use crate::tick::channels;
-use cue_stacks::light::{Frame, FxFrame, Live, Plans, ScriptOf, Scripts, Version, light};
+use cue_stacks::light::{Frame, FxFrame, Live, Plans, ScriptOf, Scripts, Size, Version, light};
 use cue_stacks::{FxDrawing, Plan};
-use engine_core::{
-    ChannelSet, EngineCommand, Levels, PlayId, Priority, PriorityLevel, State, Transport,
-    Universes, When, update,
-};
+use engine_core::{EngineCommand, PlayId, Priority, PriorityLevel, RawHolds, Transport, When};
 use rig::stage::Light;
-use std::io;
 use std::sync::Arc;
-use std::thread;
 use std::time::Duration;
 
 /// The light of a song at 1 of its times, each colour as red, green and blue.
@@ -41,35 +35,20 @@ impl Scripts for NoScripts {
 }
 
 /// The colours that the song with the audio hash `song` and the show `plan` gives on `stage` at each of
-/// `times`. Blocks until they are calculated.
+/// `times`.
 pub fn song_colours(
     stage: &Stage,
     (song, plan): ([u8; 32], Arc<Plan>),
-    universes: Universes,
     times: &[Duration],
-) -> io::Result<Vec<SongColours>> {
-    let frame = Frame::new(channels()?);
-    thread::scope(|scope| {
-        let made = thread::Builder::new()
-            .name("song light".into())
-            // a debug build passes some copies of the state through the stack
-            .stack_size(4 * size_of::<State>() + 2 * 1024 * 1024)
-            .spawn_scoped(scope, || {
-                calculate(stage, (song, plan), universes, (times, frame))
-            })?;
-        (made.join()).map_err(|_| io::Error::other("the light of the song was not made"))
-    })
-}
-
-fn calculate(
-    stage: &Stage,
-    (song, plan): ([u8; 32], Arc<Plan>),
-    universes: Universes,
-    (times, mut frame): (&[Duration], Frame),
 ) -> Vec<SongColours> {
-    let count = usize::from(universes.count());
-    let mut plans = Plans::new(universes);
-    let old = std::mem::replace(&mut plans.table, stage.patch.prepare());
+    let table = stage.patch.prepare();
+    let size = Size {
+        parts: plan.take_parts(),
+        ..Size::of(&table, 1)
+    };
+    let mut frame = Frame::new(&size, &Size::default());
+    let mut plans = Plans::new(size.plays);
+    let old = std::mem::replace(&mut plans.table, table);
     frame.follow(&old, &plans.table);
     if let Some(version) = plans.plays.first_mut() {
         *version = Some(Version {
@@ -78,9 +57,9 @@ fn calculate(
             plan,
         });
     }
-    let mut live = Live::new(Priority::RealTime);
-    live.state = stage.state.beside();
-    let (mut levels, mut holds) = (vec![Levels::ZERO; count], vec![ChannelSet::NONE; count]);
+    let mut live = Live::new(Priority::RealTime, &size, &Size::default());
+    live.state = stage.state.beside().with_room(size.plays, 0);
+    let mut raw = RawHolds::default();
     let start = EngineCommand::Start {
         play: PLAY,
         stack: 0,
@@ -96,8 +75,7 @@ fn calculate(
         EngineCommand::Transport(Transport::Show),
     ];
     let mut apply = |live: &mut Live, command| {
-        let Live { state, grabs, .. } = live;
-        *state = update(*state, &mut levels, &mut holds, grabs, command);
+        live.state.apply(&mut raw, &mut live.grabs, command);
     };
     for command in begins {
         apply(&mut live, command);
@@ -105,15 +83,18 @@ fn calculate(
     (times.iter())
         .map(|&at| {
             apply(&mut live, EngineCommand::Transport(Transport::Jump(at)));
-            let raw: (&[Levels], &[ChannelSet]) = (&[], &[]);
             light(
                 &plans,
                 &mut live,
-                raw,
+                &RawHolds::default(),
                 (&mut NoScripts, &mut ()),
                 &mut frame,
             );
-            colours(&stage.patch.lights(frame.channels.values()))
+            colours(
+                &stage
+                    .patch
+                    .lights(|universe| frame.channels.values(universe)),
+            )
         })
         .collect()
 }

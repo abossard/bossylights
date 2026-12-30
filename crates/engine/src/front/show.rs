@@ -11,7 +11,7 @@ impl Sender {
             return Err(Refusal::Stale);
         }
         let wishes = wishes(show.things());
-        configured(self.project, &wishes)?;
+        configured(self.project.clone(), &wishes)?;
         let mut openings = Vec::new();
         while let Some(command) = self.project.step_to(&wishes, |_| false) {
             let Prepared {
@@ -62,10 +62,9 @@ impl Sender {
             lease,
             output,
             kind,
-            universes,
             rate,
             opened,
-            old: _,
+            ..
         } in opened
         {
             let (_, reserved, lane) = lease.finish();
@@ -75,19 +74,14 @@ impl Sender {
             let device = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
             if device.is_err() {
                 self.not_open.push((output, kind));
-                self.project = self.project.update(ProjectEvent::OpenFailed { output })?.0;
+                self.project = self
+                    .project
+                    .clone()
+                    .update(ProjectEvent::OpenFailed { output })?
+                    .0;
                 continue;
             }
-            devices.push((
-                output,
-                kind,
-                EngineCommand::Attach {
-                    output,
-                    universes,
-                    rate,
-                },
-                device,
-            ));
+            devices.push((output, kind, EngineCommand::Attach { output, rate }, device));
         }
         let numbers: Vec<OutputNumber> = devices.iter().map(|(output, ..)| *output).collect();
         let checked = self.check_open(&devices, &patch, show);
@@ -115,7 +109,11 @@ impl Sender {
             }
             Err(why) => {
                 for output in numbers {
-                    self.project = self.project.update(ProjectEvent::OpenFailed { output })?.0;
+                    self.project = self
+                        .project
+                        .clone()
+                        .update(ProjectEvent::OpenFailed { output })?
+                        .0;
                 }
                 Err(why)
             }
@@ -148,7 +146,7 @@ impl Sender {
         {
             return Err(Refusal::CannotOpen { why: *why }.into());
         }
-        let mut project = self.project;
+        let mut project = self.project.clone();
         for (output, kind, ..) in devices {
             project = project
                 .update(ProjectEvent::Opened {
@@ -164,7 +162,7 @@ impl Sender {
 /// `project` with each of `wishes` open.
 fn configured(mut project: Project, wishes: &[Wish]) -> Result<Project, Refusal> {
     for wish in wishes {
-        let universes = wish.universes.check(project.universes())?;
+        let universes = wish.universes.clone().check(project.universes())?;
         outputs::limits(wish.kind).check(universes, Some(wish.rate))?;
     }
     while let Some(command) = project.step_to(wishes, |_| false) {
@@ -187,7 +185,7 @@ pub(super) fn wishes(things: &::show::Show) -> Vec<Wish> {
         Some(Wish {
             output: output.number,
             kind,
-            universes: output.universes,
+            universes: output.universes.clone(),
             rate: output.rate.unwrap_or(kind.default_rate()),
         })
     };
@@ -257,8 +255,8 @@ pub struct ShowBase {
     universes: Universes,
     empty: Patch,
     project: Project,
-    lanes: [Option<lane::Control>; MAX_OUTPUTS],
-    generations: [u64; MAX_OUTPUTS],
+    lanes: Vec<Option<lane::Control>>,
+    generations: Vec<u64>,
     open: Opener,
     shared: Arc<Shared>,
     devices: u64,
@@ -340,23 +338,23 @@ impl ShowBase {
         commands.extend(settings(&patch, &show, group_masters));
         // Move the lanes we keep first. Each swap also moves the unused lane at the
         // destination. Remove or replace the remaining lanes only after all the moves.
-        let mut unused = [None; MAX_OUTPUTS];
+        let mut unused = Vec::new();
+        for (output, ..) in self.project.kept_outputs().chain(project.kept_outputs()) {
+            room_for(&mut unused, output);
+            room_for(&mut self.lanes, output);
+        }
         for route @ (output, ..) in self.project.kept_outputs() {
             if let Some(slot) = unused.get_mut(output.slot()) {
                 *slot = Some(route);
             }
         }
-        let mut with_history = project;
+        let mut with_history = project.clone();
         let mut transfers = Vec::new();
         let mut fresh = Vec::new();
         for (output, kind, universes, rate) in project.kept_outputs() {
-            let attach = EngineCommand::Attach {
-                output,
-                universes,
-                rate,
-            };
-            let source = unused.iter().enumerate().find_map(|(slot, &route)| {
-                let route @ (_, was, ..) = route?;
+            let attach = EngineCommand::Attach { output, rate };
+            let source = unused.iter().enumerate().find_map(|(slot, route)| {
+                let route @ (_, was, ..) = route.clone()?;
                 let from = OutputNumber::from_slot(slot)?;
                 outputs::same_destination(kind, was).then_some((from, route))
             });
@@ -370,7 +368,7 @@ impl ShowBase {
                 *used = None;
             }
             if kind == was && sent.count() == universes.count() {
-                commands.push((attach, Brings::Reuse { from }));
+                commands.push((attach, Brings::Reuse { from, universes }));
                 continue;
             }
             // A reroute drains the previous lane at the target output. If it moved,
@@ -380,10 +378,12 @@ impl ShowBase {
                 commands.push((
                     EngineCommand::Attach {
                         output,
-                        universes: sent,
                         rate: old_rate,
                     },
-                    Brings::Reuse { from },
+                    Brings::Reuse {
+                        from,
+                        universes: sent,
+                    },
                 ));
             }
             let previous = self
@@ -490,16 +490,16 @@ impl Sender {
     /// A switch cannot take a device from an output edit in progress.
     pub fn show_base(&mut self) -> Result<ShowBase, Refusal> {
         self.take_back_abandoned();
-        for output in (0..MAX_OUTPUTS).filter_map(OutputNumber::from_slot) {
+        for output in (0..self.lanes.len()).filter_map(OutputNumber::from_slot) {
             self.project.idle(output)?;
             self.check_handoff(output)?;
         }
         Ok(ShowBase {
             universes: self.universes,
             empty: self.patch.emptied(),
-            project: self.project,
+            project: self.project.clone(),
             lanes: self.lanes.clone(),
-            generations: self.generations,
+            generations: self.generations.clone(),
             open: self.open.clone(),
             shared: Arc::clone(&self.shared),
             devices: self.devices,

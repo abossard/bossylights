@@ -3,20 +3,18 @@
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
 use crate::{FxDrawing, LeafFx, Plan, Pressed, Sounding};
-use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::array;
 use core::iter;
 use core::ops::Range;
 use core::time::Duration;
 use engine_core::record::{SOUNDS, Sound};
 use engine_core::{
-    ADDRESSES, ActiveCues, AtPress, CHANNELS, ChannelSet, Channels, Fade, FadeStart, Field, FxItem,
-    FxNow, FxPlaces, GRABS, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, MAX_LIGHTS,
-    MAX_UNIVERSES, Offers, PLAYS, Play, PlayId, Priority, Progress, ROWS, Reading, Side, Since,
-    SongPlace, SourceTag, State, Stop, Text, Universes,
+    ADDRESSES, ActiveCues, Aside, AtPress, ChannelSet, Channels, Fade, FadeStart, Field, FxItem,
+    FxNow, FxPlaces, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, Levels, Offers, Pages,
+    Play, PlayId, PlayPlace, Priority, Progress, Ranks, RawHolds, Reading, Rows, Scratch, Side,
+    Since, SongPlace, SourceTag, State, Stop, Text,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -36,7 +34,7 @@ pub const TAKE: usize = 32_768;
 pub fn light(
     plans: &Plans,
     live: &mut Live,
-    raw: (&[Levels], &[ChannelSet]),
+    raw: &RawHolds,
     (scripts, measure): (&mut impl Scripts, &mut impl Measure),
     out: &mut Frame,
 ) {
@@ -53,11 +51,13 @@ pub fn light(
         starts,
         leaves,
         raw_leaves,
+        scratch,
+        order,
+        ..
     } = live;
     let Frame {
         channels,
         plays: sources,
-        intensities: sources_of_lights,
         sounds,
         take,
         fx: running,
@@ -65,7 +65,6 @@ pub fn light(
     sounds.clear();
     take.clear();
     running.clear();
-    let count = usize::from(plans.universes.count());
     state.loop_hands();
     let masters = song_of(state, plans).map(|(play, plan)| {
         let group = |group: &Text| plans.table.group_master(group);
@@ -73,9 +72,10 @@ pub fn light(
     });
     state.set_take_levels(masters.unwrap_or_default());
     let state = &*state;
+    state.sort_sounding(order);
     let (patch, targets) = plans.table.parts();
     let desk = desk_of(state);
-    engine_core::frame(state, grabs, raw, patch, channels, |offers| {
+    engine_core::frame(state, grabs, raw, patch, (channels, scratch), |offers| {
         let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
             for (entry, words) in boxes.iter().enumerate() {
                 if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
@@ -114,7 +114,7 @@ pub fn light(
         for (pass, &intensities) in passes.iter().enumerate() {
             // the FX before this one belong to the plays before it
             let mut at = 0;
-            for play in state.sounding_plays() {
+            for play in order.iter().filter_map(|place| state.play_at(place.slot())) {
                 let slot = play.play.slot();
                 let side = state.side_of(&play);
                 let open = state.plays_led(&play);
@@ -166,7 +166,7 @@ pub fn light(
                         );
                         sounding.plan.offer(
                             (since, at_once),
-                            (own.active, own.pressed, &mut unclaimed[..]),
+                            (own.active, own.pressed, &mut *unclaimed),
                             targets,
                             |field, word, fade| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
@@ -195,14 +195,7 @@ pub fn light(
         // rows of the universes, then the rows of the intensities. A script runs on while its
         // cue fades out after a Go, so its picture is not in them: the light goes from the word
         // below it, and the picture adds its own part.
-        let after = offers.values_below_pictures();
-        let lights = usize::from(MAX_UNIVERSES);
-        for (row, value) in played.iter_mut().zip(after).take(count) {
-            *row = *value;
-        }
-        for (row, value) in played.iter_mut().zip(after).skip(lights) {
-            *row = *value;
-        }
+        offers.copy_values_below_pictures(played);
         for (at, fx) in running.iter().enumerate() {
             // the pictures of the scripts are in the values of their play
             let Some(of) = fx.of(plans).filter(|of| of.drawing().is_none()) else {
@@ -213,23 +206,14 @@ pub fn light(
             of.offer(fx.now, targets, gives, stays);
             measure.ends(Work::Fx(at..at + 1));
         }
-        for (play, source) in (sources.iter_mut().zip(offers.sources())).take(count * ADDRESSES) {
-            *play = *source;
-        }
-        for light in targets.dimmed().iter().map(|dimmed| dimmed.light) {
-            if let Some(play) = sources_of_lights.get_mut(usize::from(light)) {
-                *play = offers.intensity_source(light);
-            }
-        }
+        offers.copy_sources(sources);
         offers.dim(targets.dimmed());
         grab_words(offers, false);
         // the fields that the programmer let go of fade out to the value below (A 65)
-        leaves.offer(offers, state.now, count);
-        for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {
-            *row = *value;
-        }
+        leaves.offer(offers, state.now);
+        offers.copy_values(mixed);
         // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
-        raw_leaves.offer(offers, state.now, count);
+        raw_leaves.offer(offers, state.now);
     });
 }
 
@@ -298,22 +282,81 @@ pub fn desk_of(state: &State) -> FxFrame {
     }
 }
 
+/// How much the show needs of the memory of a frame. The memory has room for this much and no more, because
+/// the output thread takes none by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Size {
+    /// The universes that something uses, and the lights.
+    pub rows: Rows,
+    /// The slots of the plays.
+    pub plays: usize,
+    pub outputs: usize,
+    /// The entries of the grabs.
+    pub grabs: usize,
+    /// The fields whose highest offer wins ([`Aside`]).
+    pub highest: usize,
+    /// The parts of a take of a song ([`Ranks`]).
+    pub parts: usize,
+}
+
+impl Size {
+    /// What a frame of `table` needs with `plays` plays.
+    pub fn of(table: &FieldPlan, plays: usize) -> Self {
+        Self {
+            rows: table.rows(),
+            plays,
+            outputs: 0,
+            grabs: 0,
+            highest: table.dimmers().len() + table.intensities().count(),
+            parts: 0,
+        }
+    }
+
+    /// Whether `other` has nothing more than this.
+    pub fn covers(&self, other: &Self) -> bool {
+        self.rows.covers(&other.rows)
+            && self.plays >= other.plays
+            && self.outputs >= other.outputs
+            && self.grabs >= other.grabs
+            && self.highest >= other.highest
+            && self.parts >= other.parts
+    }
+
+    /// As much as this and as `other`.
+    #[must_use]
+    pub fn with(&self, other: &Self) -> Self {
+        Self {
+            rows: self.rows.with(&other.rows),
+            plays: self.plays.max(other.plays),
+            outputs: self.outputs.max(other.outputs),
+            grabs: self.grabs.max(other.grabs),
+            highest: self.highest.max(other.highest),
+            parts: self.parts.max(other.parts),
+        }
+    }
+}
+
 /// What the show gives a frame. It changes only when the show does.
+#[derive(Default)]
 pub struct Plans {
-    pub universes: Universes,
     /// The patch's field table: each light index to its fields, every frame.
     pub table: FieldPlan,
     /// Each play's plan, by slot, beside `State::plays`.
-    pub plays: [Option<Version>; PLAYS],
+    pub plays: Vec<Option<Version>>,
 }
 
 impl Plans {
-    pub fn new(universes: Universes) -> Self {
+    /// No show yet, with room for `plays` plays.
+    pub fn new(plays: usize) -> Self {
         Self {
-            universes,
             table: FieldPlan::default(),
-            plays: array::from_fn(|_| None),
+            plays: iter::repeat_with(|| None).take(plays).collect(),
         }
+    }
+
+    /// Goes on in the memory of `room`, which is larger, and leaves its own there.
+    pub fn take_room(&mut self, room: &mut Self) {
+        longer(&mut self.plays, &mut room.plays);
     }
 
     /// The plan of the play in `slot`.
@@ -366,77 +409,109 @@ pub struct Live {
     pub state: State,
     /// The time and the beats since the start of each kept play when it froze, by slot: sampled
     /// there every frame.
-    pub frozen: [Option<Since>; PLAYS],
+    pub frozen: Vec<Option<Since>>,
     /// The FX that run.
     pub places: FxPlaces,
     /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
     /// that it shows: its cue fades from there (A 55).
-    pub pressed: Box<[AtPress]>,
+    pub pressed: Vec<AtPress>,
     /// Room for the channels that a play had control of at its last Go or Back and that it
     /// did not offer yet in this sample.
-    pub unclaimed: Box<[ChannelSet; ROWS]>,
+    pub unclaimed: Pages<ChannelSet>,
     /// The value of each channel in the last frame after the offers, before limits, raw holds
-    /// and modifiers, one row for each universe.
-    pub mixed: Box<[Levels; MAX_UNIVERSES as usize]>,
+    /// and modifiers.
+    pub mixed: Pages<Levels>,
     /// The value of each channel and each intensity of a light that no dimmer carries in
-    /// the last frame after the offers of the plays, before the intensity scales the colour,
-    /// one row for each of [`ROWS`]: a Go or Back fades from there.
-    pub played: Box<[Levels; ROWS]>,
+    /// the last frame after the offers of the plays, before the intensity scales the colour: a Go or Back fades from there.
+    pub played: Pages<Levels>,
     /// The direct grabs, by entry, beside the words each offers.
-    pub grabs: Box<Grabs>,
-    pub boxes: Box<[Option<Arc<Words>>]>,
+    pub grabs: Grabs,
+    pub boxes: Vec<Option<Arc<Words>>>,
     /// The output at the start of each grab with a Fade: its fade channels fade from there
     /// (A 64).
-    pub starts: Box<GrabStarts>,
+    pub starts: GrabStarts,
     /// The fields that the programmer let go of with a Fade: they fade from the output to the
     /// value below (A 65).
-    pub leaves: Box<Leaves>,
+    pub leaves: Leaves,
     /// The raw channels that let go with a Fade: they fade from the held value to the value
     /// below (PROGRAMMER-CHANNELS).
-    pub raw_leaves: Box<Leaves>,
+    pub raw_leaves: Leaves,
+    pub scratch: Scratch,
+    /// The plays of the frame, from the lowest ([`State::sort_sounding`]).
+    pub order: Vec<PlayPlace>,
+    /// The memory for a press while its channels move ([`AtPress::follow`]).
+    pub moving: AtPress,
 }
 
 impl Live {
-    /// Nothing plays, and the Programmer is empty.
-    pub fn new(priority: Priority) -> Self {
+    /// Nothing plays, and the Programmer is empty. It has room for `size`, but not for what `had` has:
+    /// that room is there already ([`Self::take_room`]).
+    pub fn new(priority: Priority, size: &Size, had: &Size) -> Self {
+        let (rows, had_rows) = (&size.rows, &had.rows);
+        let levels = || Pages::new(rows, had_rows, || Levels::ZERO);
+        let none = Rows::default();
+        let press = |slot| AtPress::new(rows, if slot < had.plays { had_rows } else { &none });
         Self {
-            state: State::new(priority),
-            frozen: [None; PLAYS],
+            state: State::new(priority).with_room(size.plays, size.outputs),
+            frozen: vec![None; size.plays],
             places: FxPlaces::FREE,
-            pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
-            unclaimed: Box::new([ChannelSet::NONE; ROWS]),
-            mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
-            played: Box::new([Levels::ZERO; ROWS]),
-            grabs: Box::new(Grabs::NONE),
-            boxes: iter::repeat_with(|| None).take(GRABS).collect(),
-            starts: starts(),
-            leaves: leaves(),
-            raw_leaves: leaves(),
+            pressed: (0..size.plays).map(press).collect(),
+            unclaimed: Pages::new(rows, had_rows, || ChannelSet::NONE),
+            mixed: levels(),
+            played: levels(),
+            grabs: Grabs::new(size.grabs),
+            boxes: vec![None; size.grabs],
+            starts: GrabStarts::new(rows, had_rows),
+            leaves: Leaves::new(rows, had_rows),
+            raw_leaves: Leaves::new(rows, had_rows),
+            scratch: Scratch {
+                aside: Aside::new(size.highest),
+                ranks: Ranks::new(size.parts),
+            },
+            moving: AtPress::new(rows, had_rows),
+            order: Vec::with_capacity(size.plays),
         }
+    }
+
+    /// Goes on in the memory of `room`, which [`Self::new`] made larger, and leaves its own there. The
+    /// FX stay as they are. Allocates nothing and frees nothing.
+    pub fn take_room(&mut self, room: &mut Self) {
+        longer(&mut self.frozen, &mut room.frozen);
+        for (own, new) in self.pressed.iter_mut().zip(&mut room.pressed) {
+            own.take_room(new);
+        }
+        longer(&mut self.pressed, &mut room.pressed);
+        self.unclaimed.take_room(&mut room.unclaimed);
+        self.mixed.take_room(&mut room.mixed);
+        self.played.take_room(&mut room.played);
+        self.grabs.take_room(&mut room.grabs);
+        longer(&mut self.boxes, &mut room.boxes);
+        self.starts.take_room(&mut room.starts);
+        self.leaves.take_room(&mut room.leaves);
+        self.raw_leaves.take_room(&mut room.raw_leaves);
+        self.moving.take_room(&mut room.moving);
+        core::mem::swap(&mut self.scratch, &mut room.scratch);
+        core::mem::swap(&mut self.order, &mut room.order);
+        self.state.take_room(&mut room.state);
     }
 }
 
-/// No grab started with a Fade, on the heap. Its own frame: what a debug build passes through the stack
-/// is gone again before the engine starts its threads.
-#[inline(never)]
-fn starts() -> Box<GrabStarts> {
-    Box::new(GrabStarts::NONE)
-}
-
-/// No field let go with a Fade, on the heap, in its own frame as [`starts`].
-#[inline(never)]
-fn leaves() -> Box<Leaves> {
-    Box::new(Leaves::NONE)
+/// `own` goes on in the memory of `room`, which is as long or longer, with its own values. Its old memory stays
+/// in `room`, with the values that `room` had in their places.
+pub fn longer<T>(own: &mut Vec<T>, room: &mut Vec<T>) {
+    for (own, new) in own.iter_mut().zip(room.iter_mut()) {
+        core::mem::swap(own, new);
+    }
+    core::mem::swap(own, room);
 }
 
 /// What a frame gives.
 pub struct Frame {
-    /// Every channel, 8 bytes each: the bytes, and who set each one.
-    pub channels: Box<Channels>,
-    /// The play that each channel has while the programmer does not hold it.
-    pub plays: Box<[SourceTag; CHANNELS]>,
-    /// The same for the intensity of each light that no dimmer carries, by the index of the light.
-    pub intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
+    /// Every channel: the bytes, and who set each one.
+    pub channels: Channels,
+    /// The play that each channel, and the intensity of each light that no dimmer carries, has while the
+    /// programmer does not hold it.
+    pub plays: Pages<[SourceTag; ADDRESSES]>,
     /// Each cue stack, also those of the shows of the songs. It never grows past [`SOUNDS`].
     pub sounds: Vec<Sound>,
     /// Each cue stack that the take of the song that plays has on, and each part of the values that it holds
@@ -447,15 +522,21 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub fn new(channels: Box<Channels>) -> Self {
+    /// Nothing gives light. It has room for `size`, but not for what `had` has.
+    pub fn new(size: &Size, had: &Size) -> Self {
         Self {
-            channels,
-            plays: Box::new([SourceTag::REST; CHANNELS]),
-            intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
+            channels: Channels::new(&size.rows, &had.rows),
+            plays: Pages::new(&size.rows, &had.rows, || [SourceTag::REST; ADDRESSES]),
             sounds: Vec::with_capacity(SOUNDS),
             take: Vec::with_capacity(TAKE),
             fx: Vec::new(),
         }
+    }
+
+    /// Goes on in the memory of `room`, which is larger, and leaves its own there.
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.channels.take_room(&mut room.channels);
+        self.plays.take_room(&mut room.plays);
     }
 
     /// The channels follow the field table `new` in place of `old`. The dimmers and the intensities of
@@ -739,7 +820,7 @@ fn join_layers(
 /// The cue stack `stack` gave values from the entry `entry` of the source table. `None` is for the
 /// cues of a song: their entry says it.
 fn gave(sounds: &mut Vec<Sound>, entry: usize, stack: Option<u16>) {
-    if let (Ok(entry), Some(stack)) = (u16::try_from(entry), stack)
+    if let (Ok(entry), Some(stack)) = (u32::try_from(entry), stack)
         && sounds.len() < SOUNDS
     {
         sounds.push(Sound { entry, stack });

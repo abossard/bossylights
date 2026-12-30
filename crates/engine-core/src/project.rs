@@ -11,20 +11,21 @@
 //! in the `match` below, walked by a test.
 
 use crate::{
-    ChannelRuns, Command, EngineCommand, MAX_OUTPUTS, OutputKind, OutputNumber, PatchCommand,
-    Press, Property, Rate, Refusal, Rgb, StoredLayout, Target, Text, UniverseSet, Universes, Value,
+    ChannelRuns, Command, EngineCommand, OutputKind, OutputNumber, PatchCommand, Press, Property,
+    Rate, Refusal, Rgb, StoredLayout, Target, Text, UniverseSet, Universes, Value,
 };
+use alloc::vec::Vec;
 use core::time::Duration;
 use serde::Serialize;
 
 /// What the front owns. Only [`Project::update`] changes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Project {
     // made from `slots` by `with` alone
     /// The outputs, by number. `None` where none is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<ProjectOutput | null>"))]
-    outputs: [Option<ProjectOutput>; MAX_OUTPUTS],
+    outputs: Vec<Option<ProjectOutput>>,
     /// The engine's universes: what a command is checked against.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -32,19 +33,19 @@ pub struct Project {
     /// Each output's state, and what its last switch replaced.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
-    slots: [Slot; MAX_OUTPUTS],
+    slots: Vec<Slot>,
 }
 
 /// One output: its state and `before`, the settled state its last switch replaced, the
 /// only one [`ProjectEvent::Restore`] goes back to.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Slot {
     setup: Setup,
     before: Option<Settled>,
 }
 
 /// Where one output is: settled, or switching to a device being opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Setup {
     Settled(Settled),
     /// The wire still shows `was`; `to` is what `Opened` makes it.
@@ -61,7 +62,7 @@ impl Default for Setup {
 }
 
 impl Setup {
-    const fn settled(self) -> Settled {
+    fn settled(self) -> Settled {
         match self {
             Self::Settled(settled) | Self::Switching { was: settled, .. } => settled,
         }
@@ -69,7 +70,7 @@ impl Setup {
 }
 
 /// An output with no device change under way.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Settled {
     #[default]
     Empty,
@@ -84,7 +85,7 @@ enum Settled {
 }
 
 impl Settled {
-    const fn wire(self) -> Option<ProjectOutput> {
+    fn wire(self) -> Option<ProjectOutput> {
         match self {
             Self::Empty => None,
             Self::Kind {
@@ -95,14 +96,14 @@ impl Settled {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Opening {
     Open(OutputKind, UniverseSet, Rate),
     Restart(OutputKind, UniverseSet, Rate),
 }
 
 impl Opening {
-    const fn next(self) -> (OutputKind, UniverseSet, Rate) {
+    fn next(self) -> (OutputKind, UniverseSet, Rate) {
         match self {
             Self::Open(kind, universes, rate) | Self::Restart(kind, universes, rate) => {
                 (kind, universes, rate)
@@ -112,7 +113,7 @@ impl Opening {
 }
 
 /// An output with a device, as the show has it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wish {
     pub output: OutputNumber,
     pub kind: OutputKind,
@@ -121,7 +122,7 @@ pub struct Wish {
 }
 
 /// What an output sends to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ProjectOutput {
     /// A device the engine opened for this kind: where it sends is in the kind.
@@ -241,14 +242,11 @@ pub enum ChannelHold {
 
 impl Project {
     /// An empty project for an engine of `universes`.
-    pub const fn new(universes: Universes) -> Self {
+    pub fn new(universes: Universes) -> Self {
         Self {
-            outputs: [None; MAX_OUTPUTS],
+            outputs: Vec::new(),
             universes,
-            slots: [Slot {
-                setup: Setup::Settled(Settled::Empty),
-                before: None,
-            }; MAX_OUTPUTS],
+            slots: Vec::new(),
         }
     }
 
@@ -315,7 +313,7 @@ impl Project {
                         self.idle(output)?;
                         let rate = rate.unwrap_or(kind.default_rate());
                         let was = self.settled(output);
-                        let (to, effect) = match was {
+                        let (to, effect) = match was.clone() {
                             Settled::Kind {
                                 kind: same,
                                 universes: now,
@@ -325,7 +323,7 @@ impl Project {
                                     let kept = self.with(output, |slot| Slot {
                                         setup: Setup::Settled(Settled::Kind {
                                             kind,
-                                            universes,
+                                            universes: universes.clone(),
                                             rate,
                                         }),
                                         ..slot
@@ -341,7 +339,7 @@ impl Project {
                                     ));
                                 }
                                 (
-                                    Opening::Restart(kind, universes, rate),
+                                    Opening::Restart(kind, universes.clone(), rate),
                                     ProjectEffect::Restart {
                                         output,
                                         kind,
@@ -351,7 +349,7 @@ impl Project {
                                 )
                             }
                             Settled::Empty | Settled::Kind { .. } | Settled::Attached { .. } => (
-                                Opening::Open(kind, universes, rate),
+                                Opening::Open(kind, universes.clone(), rate),
                                 ProjectEffect::Open {
                                     output,
                                     kind,
@@ -361,7 +359,10 @@ impl Project {
                             ),
                         };
                         let project = self.with(output, |_| Slot {
-                            setup: Setup::Switching { was, to },
+                            setup: Setup::Switching {
+                                was: was.clone(),
+                                to,
+                            },
                             before: Some(was),
                         });
                         return Ok((project, Some(effect)));
@@ -762,7 +763,7 @@ impl Project {
                     Setup::Switching { to, .. } => Slot {
                         setup: Setup::Settled(Settled::Kind {
                             kind,
-                            universes: to.next().1,
+                            universes: to.clone().next().1,
                             rate: to.next().2,
                         }),
                         ..slot
@@ -803,11 +804,11 @@ impl Project {
 
     /// What `output` sends to, if it is set.
     pub fn output(&self, output: OutputNumber) -> Option<ProjectOutput> {
-        self.outputs.get(output.slot()).copied().flatten()
+        self.outputs.get(output.slot()).cloned().flatten()
     }
 
     /// The outputs, by number, as the wire shows them.
-    pub const fn outputs(&self) -> &[Option<ProjectOutput>; MAX_OUTPUTS] {
+    pub fn outputs(&self) -> &[Option<ProjectOutput>] {
         &self.outputs
     }
 
@@ -832,7 +833,7 @@ impl Project {
                 kind,
                 universes,
                 rate,
-            } = s.setup.settled()
+            } = s.setup.clone().settled()
             else {
                 return None;
             };
@@ -863,7 +864,7 @@ impl Project {
             let is_so = self.settled(wish.output)
                 == Settled::Kind {
                     kind: wish.kind,
-                    universes: wish.universes,
+                    universes: wish.universes.clone(),
                     rate: wish.rate,
                 };
             if is_so || !is_idle(wish.output) || is_left(wish) || !self.has_device(wish, wishes) {
@@ -874,7 +875,7 @@ impl Project {
                     return Some(Command::SetOutput {
                         output: wish.output,
                         kind: wish.kind,
-                        universes: wish.universes,
+                        universes: wish.universes.clone(),
                         rate: Some(wish.rate),
                     });
                 }
@@ -913,7 +914,7 @@ impl Project {
     /// The device of `output`, and the one that it opens.
     fn kinds(&self, output: OutputNumber) -> impl Iterator<Item = OutputKind> {
         let setup = self.slot(output).unwrap_or_default().setup;
-        let settled = match setup.settled() {
+        let settled = match setup.clone().settled() {
             Settled::Kind { kind, .. } => Some(kind),
             Settled::Empty | Settled::Attached { .. } => None,
         };
@@ -958,7 +959,7 @@ impl Project {
     }
 
     fn slot(&self, output: OutputNumber) -> Option<Slot> {
-        self.slots.get(output.slot()).copied()
+        self.slots.get(output.slot()).cloned()
     }
 
     /// What `output` has settled on: while it switches, what it switches from.
@@ -969,7 +970,7 @@ impl Project {
 
     /// The first number that has no output and opens no device.
     fn free_output(&self) -> Option<OutputNumber> {
-        (0..MAX_OUTPUTS)
+        (0..=self.slots.len())
             .filter_map(OutputNumber::from_slot)
             .find(|output| self.settled(*output) == Settled::Empty && self.idle(*output).is_ok())
     }
@@ -994,9 +995,21 @@ impl Project {
     /// output, so its wire value always follows its state.
     fn with(mut self, output: OutputNumber, change: impl FnOnce(Slot) -> Slot) -> Self {
         let index = output.slot();
+        let count = self.slots.len().max(index + 1);
+        self.outputs.resize(count, None);
+        self.slots.resize(count, Slot::default());
         if let (Some(wire), Some(slot)) = (self.outputs.get_mut(index), self.slots.get_mut(index)) {
-            *slot = change(*slot);
-            *wire = slot.setup.settled().wire();
+            *slot = change(slot.clone());
+            *wire = slot.setup.clone().settled().wire();
+        }
+        // an output that never was needs no place
+        let is_free = |slot: &Slot| {
+            slot.setup == Setup::Settled(Settled::Empty)
+                && matches!(slot.before, None | Some(Settled::Empty))
+        };
+        while self.slots.last().is_some_and(is_free) {
+            self.slots.pop();
+            self.outputs.pop();
         }
         self
     }

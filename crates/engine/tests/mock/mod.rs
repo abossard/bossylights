@@ -213,7 +213,7 @@ impl Device for Mock {
 pub fn attach(
     sender: &mut Sender,
     universes: Universes,
-    output: u8,
+    output: u16,
     run: UniverseSet,
     rate: Rate,
 ) -> Arc<Heard> {

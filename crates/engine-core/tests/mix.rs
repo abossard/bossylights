@@ -4,6 +4,23 @@
 use engine_core::*;
 use std::time::Duration;
 
+/// The rows of the first `universes` universes, and of some lights.
+fn rows(universes: u16) -> Rows {
+    Rows::new(0..universes, 16)
+}
+
+/// The memory of a frame beside the channels.
+fn scratch() -> Scratch {
+    Scratch {
+        aside: Aside::new(512 * usize::from(UNIVERSES)),
+        ranks: Ranks::new(4),
+    }
+}
+
+/// The slots of plays that a test has room for.
+const PLAYS: usize = 8;
+/// More universes than an engine once had.
+const UNIVERSES: u16 = 100;
 /// Channel 7 of universe 1, counted from 0 over the space.
 const AT: u32 = 6;
 /// Channel 8 of universe 1, beside it.
@@ -98,15 +115,14 @@ fn grab(entry: usize, change: GrabChange) -> EngineCommand {
 
 /// What the state and the grabs are after `commands`, with the raw channels of one
 /// universe.
-fn after(commands: &[EngineCommand]) -> (State, ([Levels; 1], [ChannelSet; 1]), Box<Grabs>) {
-    let (mut raw, mut holds, mut grabs) =
-        ([Levels::ZERO], [ChannelSet::NONE], Box::new(Grabs::NONE));
-    let state = commands
-        .iter()
-        .fold(State::new(Priority::RealTime), |state, command| {
-            update(state, &mut raw, &mut holds, &mut grabs, *command)
-        });
-    (state, (raw, holds), grabs)
+fn after(commands: &[EngineCommand]) -> (State, RawHolds, Grabs) {
+    let mut raw = RawHolds::new(&rows(1), &Rows::default());
+    let mut grabs = Grabs::new(8);
+    let state = commands.iter().fold(
+        State::new(Priority::RealTime).with_room(PLAYS, 0),
+        |state, command| update(state, &mut raw, &mut grabs, *command),
+    );
+    (state, raw, grabs)
 }
 
 /// One frame into `all`: the state `commands` leave, then each play `slot` offers
@@ -117,12 +133,19 @@ fn frame_after(
     patch: PatchedChannels<'_>,
     offers: &[(usize, Field, u16)],
 ) {
-    let (state, (raw, holds), grabs) = after(commands);
-    frame(&state, &grabs, (&raw, &holds), patch, all, |offer| {
-        for (slot, at, word) in offers {
-            offer.play(*slot, *at, *word, NO_FADE);
-        }
-    });
+    let (state, raw, grabs) = after(commands);
+    frame(
+        &state,
+        &grabs,
+        &raw,
+        patch,
+        (all, &mut scratch()),
+        |offer| {
+            for (slot, at, word) in offers {
+                offer.play(*slot, *at, *word, NO_FADE);
+            }
+        },
+    );
 }
 
 /// A word that sets one byte to `byte`.
@@ -183,7 +206,7 @@ fn rows_1_and_2_decide_each_channel() {
     let patch = [AT, BESIDE].map(|at| patched(at, 0, 0, Flags::NONE, Follows::BLACKOUT));
     let followers = [AT, BESIDE].map(Field::Byte);
     for (row, offered, hold, dark, out, source) in cases {
-        let mut all = Box::new(Channels::NEW);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         // the frame before: the play set channel 8
         let before = [(0, Field::Byte(BESIDE), byte_word(3))];
@@ -199,12 +222,12 @@ fn rows_1_and_2_decide_each_channel() {
             .collect();
         frame_after(&mut all, &commands, (&patch, &followers, &[]), &offers);
         assert_eq!(
-            (all.values()[0].0[6], all.source(channel(AT))),
+            (all.values(0).unwrap().0[6], all.source(channel(AT))),
             (out, source),
             "{row}"
         );
         assert_eq!(
-            (all.values()[0].0[7], all.source(channel(BESIDE))),
+            (all.values(0).unwrap().0[7], all.source(channel(BESIDE))),
             (0, SourceTag::REST),
             "{row}: channel 8"
         );
@@ -214,7 +237,7 @@ fn rows_1_and_2_decide_each_channel() {
 #[test]
 fn a_released_hold_gives_the_channel_back_to_rest_in_the_next_frame() {
     let patch = [patched(AT, 40, 0, Flags::NONE, Follows::NONE)];
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&rows(1), &Rows::default());
     all.configure(&[], &patch);
     let release = EngineCommand::ReleaseChannel {
         channel: channel(AT),
@@ -227,7 +250,7 @@ fn a_released_hold_gives_the_channel_back_to_rest_in_the_next_frame() {
     for (name, commands, out, source) in frames {
         frame_after(&mut all, &commands, (&patch, &[], &[]), &[]);
         assert_eq!(
-            (all.values()[0].0[6], all.source(channel(AT))),
+            (all.values(0).unwrap().0[6], all.source(channel(AT))),
             (out, source),
             "{name}"
         );
@@ -239,12 +262,12 @@ fn a_patched_channel_a_raw_hold_sets_moves_by_its_levels_once() {
     // channel 7 of universe 1, patched, fades, follows Master at half: the held 200
     // shows 200 x 128 / 255 = 100.4, so 100; moved twice it would be 50
     let patch = [patched(AT, 0, 0, Flags::FADE, Follows::MASTER)];
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&rows(1), &Rows::default());
     all.configure(&[], &patch);
     let commands = [master(128), set(AT, 200)];
     frame_after(&mut all, &commands, (&patch, &[Field::Byte(AT)], &[]), &[]);
     assert_eq!(
-        (all.values()[0].0[6], all.source(channel(AT))),
+        (all.values(0).unwrap().0[6], all.source(channel(AT))),
         (100, SourceTag::RAW)
     );
 }
@@ -312,7 +335,7 @@ fn a_pair_follower_moves_as_one_word() {
     ];
     for (case, flags, dark, word, levels, out) in cases {
         let patch = [0, 1].map(|at| patched(at, 0, dark[at as usize], flags, both));
-        let mut all = Box::new(Channels::NEW);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         let commands: Vec<_> = [playing()].into_iter().chain(levels).collect();
         frame_after(
@@ -321,7 +344,7 @@ fn a_pair_follower_moves_as_one_word() {
             (&patch, &[pair], &[]),
             &[(0, pair, word)],
         );
-        assert_eq!(all.values()[0].0[..2], out, "{case}");
+        assert_eq!(all.values(0).unwrap().0[..2], out, "{case}");
     }
 }
 
@@ -346,11 +369,11 @@ fn a_channel_follows_only_the_slots_it_names() {
         ("blackout", vec![blackout()], [200, 200, 0, 0, 0]),
     ];
     for (case, levels, out) in cases {
-        let mut all = Box::new(Channels::NEW);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         let commands: Vec<_> = [set(4, 200)].into_iter().chain(levels).collect();
         frame_after(&mut all, &commands, (&patch, &followers, &[]), &[]);
-        assert_eq!(all.values()[0].0[..5], out, "{case}");
+        assert_eq!(all.values(0).unwrap().0[..5], out, "{case}");
     }
 }
 
@@ -515,10 +538,10 @@ fn a_follower_moves_toward_dark_by_its_levels() {
     for (case, value, dark, flags, follows, levels, out) in cases {
         // one channel at rest at `value`, through the frame's own pass
         let patch = [patched(AT, value, dark, flags, follows)];
-        let mut all = Box::new(Channels::NEW);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         frame_after(&mut all, &levels, (&patch, &[Field::Byte(AT)], &[]), &[]);
-        assert_eq!(all.values()[0].0[6], out, "{case}");
+        assert_eq!(all.values(0).unwrap().0[6], out, "{case}");
     }
 }
 
@@ -557,18 +580,16 @@ fn a_launch_on_the_beats_of_audio_waits_only_while_start_on_audio_beats_is_on() 
 
 #[test]
 fn a_source_that_does_not_sound_offers_nothing() {
-    // channel 0 a dimmer, 1 and 2 a pair, at rest 7; the last channel of the space
+    // channel 0 a dimmer, 1 and 2 a pair, at rest 7; the last channel of the show
     let patch = [0, 1, 2].map(|at| patched(at, 7, 0, Flags::FADE, Follows::NONE));
     let dimmer = Field::Byte(0);
     let pair = Field::Word(Pair { coarse: 1, fine: 2 });
-    let last = CHANNELS as u32 - 1;
+    let last = 512 - 1;
     let past = Field::Word(Pair {
         coarse: last,
         fine: last + 1,
     });
-    let space = Universes::new(MAX_UNIVERSES).unwrap();
-    let seen = [(1, 1), (1, 2), (1, 3), (MAX_UNIVERSES, 512)]
-        .map(|(universe, address)| ChannelNumbers { universe, address }.check(space).unwrap());
+    let seen = [0, 1, 2, last].map(channel);
     // (case, commands, offers by play slot: the frame is as if only `grab 0` set the pair)
     let cases = [
         (
@@ -594,7 +615,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
         ("a slot past the play table", vec![], vec![(PLAYS, dimmer)]),
     ];
     let frame_of = |commands: &[EngineCommand], offers: &[(usize, Field)]| {
-        let mut all = Box::new(Channels::NEW);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         let mut commands = commands.to_vec();
         commands.push(grab(
@@ -603,13 +624,13 @@ fn a_source_that_does_not_sound_offers_nothing() {
                 fade: Duration::ZERO,
             },
         ));
-        let (state, (raw, holds), grabs) = after(&commands);
+        let (state, raw, grabs) = after(&commands);
         frame(
             &state,
             &grabs,
-            (&raw, &holds),
+            &raw,
             (&patch, &[], &[]),
-            &mut all,
+            (&mut all, &mut scratch()),
             |offer| {
                 offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000, None);
                 for (slot, at) in offers {
@@ -625,7 +646,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
     let (only, only_sources) = frame_of(&[], &[]);
     for (case, commands, offers) in cases {
         let (all, sources) = frame_of(&commands, &offers);
-        assert!(all.values() == only.values(), "{case}: bytes");
+        assert!(all.values(0) == only.values(0), "{case}: bytes");
         assert_eq!(sources, only_sources, "{case}: sources");
     }
 }
@@ -778,18 +799,25 @@ fn a_shift_moves_the_value_below_it() {
                 },
             })
             .collect();
-        let (state, (raw, holds), grabs) = after(&commands);
-        let mut all = Box::new(Channels::NEW);
+        let (state, raw, grabs) = after(&commands);
+        let mut all = Channels::new(&rows(1), &Rows::default());
         all.configure(&[], &patch);
         let patch = (&patch[..], &[][..], &[][..]);
-        frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
-            if let Some((slot, word)) = shift.below {
-                offer.play(slot, shift.at, word, NO_FADE);
-            }
-            offer.shift(shift.shifts, shift.at, shift.travel, shift.by);
-        });
+        frame(
+            &state,
+            &grabs,
+            &raw,
+            patch,
+            (&mut all, &mut scratch()),
+            |offer| {
+                if let Some((slot, word)) = shift.below {
+                    offer.play(slot, shift.at, word, NO_FADE);
+                }
+                offer.shift(shift.shifts, shift.at, shift.travel, shift.by);
+            },
+        );
         assert_eq!(
-            (&all.values()[0].0[6..8], all.source(channel(AT))),
+            (&all.values(0).unwrap().0[6..8], all.source(channel(AT))),
             (&out[..], SourceTag::of(source).unwrap()),
             "{case}"
         );
@@ -999,25 +1027,32 @@ fn a_picture_moves_the_word_of_its_own_play() {
                 level: if slot == first { fader } else { full },
             })
             .collect();
-        let (state, (raw, holds), grabs) = after(&commands);
+        let (state, raw, grabs) = after(&commands);
         for (field, flags, beside) in [(byte, flags, REST), (pair, flags.with(Flags::PAIR), out)] {
             // an intensity is dark at 0
             let patch = [AT, BESIDE].map(|at| patched(at, REST, 0, flags, Follows::NONE));
-            let mut all = Box::new(Channels::NEW);
+            let mut all = Channels::new(&rows(1), &Rows::default());
             all.configure(&[], &patch);
             let patch = (&patch[..], &[][..], &[][..]);
-            frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
-                for (slot, word, by, fade) in &plays {
-                    for by in *by {
-                        offer.picture(*slot, field, by * 257);
+            frame(
+                &state,
+                &grabs,
+                &raw,
+                patch,
+                (&mut all, &mut scratch()),
+                |offer| {
+                    for (slot, word, by, fade) in &plays {
+                        for by in *by {
+                            offer.picture(*slot, field, by * 257);
+                        }
+                        if let Some(word) = word {
+                            offer.play(*slot, field, u16::from(*word) * 257, *fade);
+                        }
                     }
-                    if let Some(word) = word {
-                        offer.play(*slot, field, u16::from(*word) * 257, *fade);
-                    }
-                }
-            });
+                },
+            );
             assert_eq!(
-                (&all.values()[0].0[6..8], all.source(channel(AT))),
+                (&all.values(0).unwrap().0[6..8], all.source(channel(AT))),
                 (
                     &[out, beside][..],
                     source.map_or(SourceTag::REST, |slot| SourceTag::of(slot).unwrap())
@@ -1028,10 +1063,11 @@ fn a_picture_moves_the_word_of_its_own_play() {
     }
 }
 
-/// The channels of `patch`, as a new engine has them. [`Channels`] is large: made in a call of its
-/// own, it takes no room of the stack from the test.
-fn configured(patch: &[Configured]) -> Box<Channels> {
-    let mut all = Box::new(Channels::NEW);
+/// The channels of `patch`, as a new engine has them.
+fn configured(patch: &[Configured]) -> Channels {
+    let last = patch.last().map_or(0, |last| last.at / 512);
+    let universes = u16::try_from(last + 1).unwrap();
+    let mut all = Channels::new(&rows(universes), &Rows::default());
     all.configure(&[], patch);
     all
 }
@@ -1183,7 +1219,7 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
         level: u8::MAX,
     };
     let plays = [&[stack][..], &show(1, 1), &show(2, 2)].concat();
-    let (state, (raw, holds), grabs) = after(&plays);
+    let (state, raw, grabs) = after(&plays);
     let byte = Field::Byte(AT);
     let pair = Field::Word(Pair {
         coarse: AT,
@@ -1207,13 +1243,20 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
                 let patch = [AT, BESIDE].map(|at| patched(at, 0, 0, flags, Follows::NONE));
                 let mut all = configured(&patch);
                 let patch = (&patch[..], &[][..], &[][..]);
-                frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
-                    for &(by, value, fade) in &offers {
-                        offer.play(entry(by), field, u16::from(value) * 257, fade);
-                    }
-                });
+                frame(
+                    &state,
+                    &grabs,
+                    &raw,
+                    patch,
+                    (&mut all, &mut scratch()),
+                    |offer| {
+                        for &(by, value, fade) in &offers {
+                            offer.play(entry(by), field, u16::from(value) * 257, fade);
+                        }
+                    },
+                );
                 assert_eq!(
-                    (&all.values()[0].0[6..8], all.source(channel(AT))),
+                    (&all.values(0).unwrap().0[6..8], all.source(channel(AT))),
                     (
                         &[out, beside][..],
                         SourceTag::of(entry(offers[has].0)).unwrap()
@@ -1225,29 +1268,36 @@ fn the_shows_of_the_2_sides_mix_highest_light_and_latest_colour() {
         }
     }
 
-    // each channel of the largest engine is a light of both shows
-    let every = u32::from(MAX_UNIVERSES) * u32::try_from(ADDRESSES).unwrap();
+    // each channel of many universes is a light of both shows
+    let every = u32::from(UNIVERSES) * u32::try_from(ADDRESSES).unwrap();
     let patch: Vec<Configured> = (0..every)
         .map(|at| patched(at, 0, 0, light, Follows::NONE))
         .collect();
     let mut all = configured(&patch);
     let patch = (&patch[..], &[][..], &[][..]);
-    frame(&state, &grabs, (&raw, &holds), patch, &mut all, |offer| {
-        for (side, level, value) in [
-            (Side::Left, WholeSong, 100),
-            (Side::Right, WholeSong, 200),
-            (Side::Right, Hit, 50),
-        ] {
-            let place = 0;
-            let part = SongPart { side, level, place };
-            for at in 0..every {
-                offer.play(part.entry(), Field::Byte(at), value * 257, NO_FADE);
+    frame(
+        &state,
+        &grabs,
+        &raw,
+        patch,
+        (&mut all, &mut scratch()),
+        |offer| {
+            for (side, level, value) in [
+                (Side::Left, WholeSong, 100),
+                (Side::Right, WholeSong, 200),
+                (Side::Right, Hit, 50),
+            ] {
+                let place = 0;
+                let part = SongPart { side, level, place };
+                for at in 0..every {
+                    offer.play(part.entry(), Field::Byte(at), value * 257, NO_FADE);
+                }
             }
-        }
-    });
-    let wrong = |levels: &Levels| levels.0.iter().any(|level| *level != 100);
+        },
+    );
+    let wrong = |at: &usize| all.values(*at).unwrap().0.iter().any(|level| *level != 100);
     assert_eq!(
-        all.values().iter().position(wrong),
+        (0..usize::from(UNIVERSES)).find(wrong),
         None,
         "the first universe with a light that has not the higher light of the 2 shows"
     );

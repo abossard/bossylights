@@ -286,7 +286,7 @@ fn a_press_and_the_cue_stack_that_it_starts_or_ends_are_records_also_in_the_show
             sound.stack, 1,
             "the cue stack, also in the show of the song"
         );
-        let tag = SourceTag::of(sound.entry.into()).unwrap();
+        let tag = SourceTag::of(sound.entry as usize).unwrap();
         assert_eq!(red_went(&taken), [(SourceTag::REST, tag)]);
         assert_eq!(took(&taken), parts);
         assert_eq!(changed(&taken), by_press, "what the presses change");

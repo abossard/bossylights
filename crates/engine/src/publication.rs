@@ -2,9 +2,11 @@
 
 use crate::life::{EngineLife, Life, TickFailed};
 use crate::snapshot::{FxShown, Publication, Snapshot};
+use engine_core::{ActiveRow, Play};
 use std::thread;
 use std::time::Duration;
 
+/// The pictures that go round between the tick and the reader.
 pub(crate) const BOXES: usize = 2;
 
 /// The tick thread's end of the hand-over.
@@ -21,17 +23,27 @@ impl Hand {
         self.asks.pop().ok().map(Asked)
     }
 
-    /// `room` is for the FX of a box that has room for fewer.
-    pub(crate) fn fill(
+    /// Fills the picture that the reader asked for. When the show grew, it takes 1 of `larger` in its place,
+    /// and gives the small one, to free it outside. `room` is for the FX of a box that has room for fewer.
+    pub(crate) fn fill<I: IntoIterator<Item = ActiveRow>>(
         &mut self,
         Asked(mut picture): Asked,
+        (larger, room): (&mut Vec<Box<Snapshot>>, &mut [Vec<FxShown>; BOXES]),
         from: Publication<'_>,
-        room: &mut [Vec<FxShown>; BOXES],
-    ) {
+        rows: impl Fn(&Play) -> I,
+    ) -> Option<Box<Snapshot>> {
+        let mut small = None;
+        if !picture.has_room_for(&from)
+            && let Some(mut large) = larger.pop()
+        {
+            large.take_fx(&mut picture);
+            small = Some(std::mem::replace(&mut picture, large));
+        }
         picture.take_room(from.fx.len(), room);
-        picture.publish(from);
+        picture.publish(from, rows);
         // The queue has room for every box: this push cannot fail, so no box is freed here.
         let _ = self.pictures.push(picture);
+        small
     }
 }
 

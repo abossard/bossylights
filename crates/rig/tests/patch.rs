@@ -6,6 +6,7 @@ use common::{fixture, these};
 use engine_core::{
     ChannelNumbers, Lights, PatchCommand, Property, Refusal, Rgb, Target, Text, Universes, Value,
 };
+use engine_core::{RawHolds, Rows, Scratch};
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
 use std::time::Duration;
@@ -677,7 +678,7 @@ fn patches_never_overlap() {
 /// to 10 and open at 11 to 20, so it rests open at 11.
 #[test]
 fn a_prepared_patch_frames_each_channel_at_its_files_rest() {
-    use engine_core::{ChannelSet, Channels, Grabs, Levels, Priority, State, frame};
+    use engine_core::{Channels, Grabs, Priority, State, frame};
     let mistral = vec![fixture("Ayrton-Mistral.qxf")];
     let empty = Patch::new(Universes::ONE, Lights::new(16).unwrap());
     let (patched, _) = empty
@@ -693,18 +694,18 @@ fn a_prepared_patch_frames_each_channel_at_its_files_rest() {
         )
         .unwrap();
     let plan = patched.unwrap().prepare();
-    let mut channels = Box::new(Channels::NEW);
+    let mut channels = Channels::new(&plan.rows(), &Rows::default());
     channels.configure(&[], plan.configured());
     let state = State::new(Priority::RealTime);
     frame(
         &state,
-        &Grabs::NONE,
-        (&[Levels::ZERO], &[ChannelSet::NONE]),
+        &Grabs::new(0),
+        &RawHolds::default(),
         (plan.configured(), plan.followers(), &[]),
-        &mut channels,
+        (&mut channels, &mut Scratch::default()),
         |_| {},
     );
-    assert_eq!(channels.values()[0].0[5], 11);
+    assert_eq!(channels.values(0).unwrap().0[5], 11);
 }
 
 /// The prepared plan lists every channel that follows a modifier, in channel order, a

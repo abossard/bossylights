@@ -224,7 +224,7 @@ async fn run() -> Run {
 }
 
 /// The frames that output `n` sent, once none was dropped or failed.
-fn accepted(engine: &mut Engine, n: u8) -> usize {
+fn accepted(engine: &mut Engine, n: u16) -> usize {
     let picture = engine.fresh().unwrap();
     let output = picture.output(OutputNumber::try_from(n).unwrap()).unwrap();
     let counters = output.counters;

@@ -48,7 +48,7 @@
 
 use beat_input::{Link, NAME, PORT, System, listen};
 use engine::{Engine, Lateness, TickFailed};
-use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
+use engine_core::{Counters, Universes};
 use engine_server::show::Source;
 use engine_server::{Sources, Virtual, Way};
 use std::fs::{self, File, TryLockError};
@@ -63,7 +63,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 63999] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -299,11 +299,10 @@ fn lock(port: u16) -> Result<File, String> {
 fn report(engine: &mut Engine) -> Result<String, TickFailed> {
     let picture = engine.fresh()?;
     let frame = picture.frame();
-    let lines = (1..=MAX_OUTPUTS).filter_map(|n| {
-        let number = OutputNumber::try_from(u8::try_from(n).ok()?).ok()?;
-        let output = picture.output(number)?;
+    let outputs = picture.performance().attached_outputs();
+    let lines = outputs.filter_map(|(number, output)| {
         let lateness = picture.lateness(number)?;
-        Some(line(n, output.counters, lateness))
+        Some(line(number.slot() + 1, output.counters, lateness))
     });
     Ok(format!("bossylights-engine stopped at frame {frame}\n") + &lines.collect::<String>())
 }
@@ -316,7 +315,7 @@ fn line(n: usize, c: Counters, lateness: Lateness) -> String {
 fn settings(args: &[String]) -> Result<Settings, String> {
     let mut settings = Settings {
         listen: SocketAddr::from(([127, 0, 0, 1], 7744)),
-        universes: Universes::DEFAULT,
+        universes: Universes::ALL,
         fixtures: None,
         show: None,
         song_data: None,

@@ -22,13 +22,12 @@ mod scripts;
 use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
 use crate::output_wait::OutputWaits;
-use crate::tick::channels;
-use cue_stacks::light::{Frame, Live, Next, Plans, Version, light, run_all_fx};
+use cue_stacks::light::{Frame, Live, Next, Plans, Size, Version, light, run_all_fx};
 use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
-    ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
-    Since, State, Text, Universes, When, update,
+    EngineCommand, FxPlaces, LEVELS, Play, PlayId, Priority, PriorityLevel, RawHolds, Since, State,
+    Text, When,
 };
 use measure::{Summary, Times};
 use rig::Patch;
@@ -164,23 +163,14 @@ impl Inbox {
 
 impl Previews {
     /// The scripts of the FX draw with those that `load` gives.
-    pub fn start(
-        universes: Universes,
-        load: &LoadDraw,
-        clock: Arc<OutputWaits>,
-    ) -> io::Result<Self> {
+    pub fn start(load: &LoadDraw, clock: Arc<OutputWaits>) -> io::Result<Self> {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
-        let frame = Frame::new(channels()?);
-        let thread = thread::Builder::new()
-            .name("previews".into())
-            // a debug build passes some copies of the state through the stack
-            .stack_size(4 * size_of::<State>() + 2 * 1024 * 1024)
-            .spawn({
-                let inbox = Arc::clone(&inbox);
-                let load = Arc::clone(load);
-                let clock = Arc::clone(&clock);
-                move || Previewer::new(universes, frame, load).run(&clock, &inbox)
-            })?;
+        let thread = thread::Builder::new().name("previews".into()).spawn({
+            let inbox = Arc::clone(&inbox);
+            let load = Arc::clone(load);
+            let clock = Arc::clone(&clock);
+            move || Previewer::new(load).run(&clock, &inbox)
+        })?;
         Ok(Self {
             clock,
             inbox,
@@ -339,7 +329,8 @@ struct Previewer {
     plans: Plans,
     live: Live,
     frame: Frame,
-    raw: (Vec<Levels>, Vec<ChannelSet>),
+    /// What they have memory for.
+    size: Size,
     /// The patch whose field table is in `plans`.
     patch: Option<Arc<Patch>>,
     /// By the number of the id.
@@ -371,13 +362,14 @@ struct Run {
 }
 
 impl Previewer {
-    fn new(universes: Universes, frame: Frame, load: LoadDraw) -> Self {
-        let count = usize::from(universes.count());
+    fn new(load: LoadDraw) -> Self {
+        let size = Size::of(&Default::default(), 1);
+        let none = Size::default();
         Self {
-            plans: Plans::new(universes),
-            live: Live::new(Priority::RealTime),
-            frame,
-            raw: (vec![Levels::ZERO; count], vec![ChannelSet::NONE; count]),
+            plans: Plans::new(size.plays),
+            live: Live::new(Priority::RealTime, &size, &none),
+            frame: Frame::new(&size, &none),
+            size,
             patch: None,
             known: BTreeMap::new(),
             painters: Painters::new(load),
@@ -496,7 +488,9 @@ impl Previewer {
             return Vec::new();
         };
         self.follow(&stage.patch);
-        let [version, ..] = &mut self.plans.plays;
+        let Some(version) = self.plans.plays.first_mut() else {
+            return Vec::new();
+        };
         *version = Some(Version {
             play: PLAY,
             sent: 0,
@@ -514,7 +508,7 @@ impl Previewer {
             play: PLAY,
             cues: *cues,
         };
-        self.live.state = stage.state.beside();
+        self.live.state = stage.state.beside().with_room(self.size.plays, 0);
         self.apply(start);
         self.apply(shows);
         let press = self.live.state.now;
@@ -540,15 +534,14 @@ impl Previewer {
             At::Now => {
                 self.live.places = match &known.run {
                     Some(run) if Arc::ptr_eq(&run.plan, plan) => {
-                        let [frozen, ..] = &mut self.live.frozen;
-                        *frozen = run.frozen;
-                        self.live.state = self.live.state.with_play(&run.play);
+                        self.live.frozen.fill(run.frozen);
+                        self.live.state.go_on(&run.play);
                         run.places.clone()
                     }
                     Some(run) => {
                         let mut places = run.places.clone();
                         places.moved(PLAY.slot(), |item| run.plan.fx_after(item, plan));
-                        self.live.state = self.live.state.with_start_of(&run.play);
+                        self.live.state.start_as(&run.play);
                         places
                     }
                     None => FxPlaces::FREE,
@@ -559,7 +552,7 @@ impl Previewer {
                 self.settle();
                 let ms = self.live.state.since(play.begun).as_millis();
                 let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, None));
-                let [frozen, ..] = self.live.frozen;
+                let frozen = self.live.frozen.first().copied().flatten();
                 known.run = Some(Run {
                     play: self.live.state.play_at(PLAY.slot()).unwrap_or(play),
                     frozen,
@@ -600,12 +593,13 @@ impl Previewer {
         let command = match self.plans.next_of(&self.live.state, &play) {
             Some(Next::Ends) => EngineCommand::Release { play: PLAY },
             Some(Next::Stops(stop)) => {
-                let [frozen, ..] = &mut self.live.frozen;
-                *frozen = Some(self.live.state.sample_since(&play));
+                self.live
+                    .frozen
+                    .fill(Some(self.live.state.sample_since(&play)));
                 EngineCommand::Stop(stop)
             }
             Some(Next::Starts(active)) => {
-                self.live.state = self.live.state.with_active(PLAY, active);
+                self.live.state.set_active(PLAY, active);
                 return;
             }
             None => return,
@@ -622,31 +616,40 @@ impl Previewer {
         (id, at, starts): (u64, usize, Option<&Starts>),
     ) -> LightAt {
         let mut scripts = self.painters.at(id, at, starts);
-        let (levels, holds) = &self.raw;
         light(
             &self.plans,
             &mut self.live,
-            (levels, holds),
+            &RawHolds::default(),
             (&mut scripts, &mut ()),
             &mut self.frame,
         );
         LightAt {
             ms,
-            fixtures: stage.patch.lights(self.frame.channels.values()),
+            fixtures: stage
+                .patch
+                .lights(|universe| self.frame.channels.values(universe)),
             scripts: scripts.says,
         }
     }
 
     /// `command` changes the state in `live`.
     fn apply(&mut self, command: EngineCommand) {
-        let (levels, holds) = &mut self.raw;
-        let Live { state, grabs, .. } = &mut self.live;
-        *state = update(*state, levels, holds, grabs, command);
+        self.live
+            .state
+            .apply(&mut RawHolds::default(), &mut self.live.grabs, command);
     }
 
     fn follow(&mut self, patch: &Arc<Patch>) {
         if !(self.patch.as_ref()).is_some_and(|last| Arc::ptr_eq(last, patch)) {
-            let old = mem::replace(&mut self.plans.table, patch.prepare());
+            let table = patch.prepare();
+            let size = self.size.with(&Size::of(&table, 1));
+            if !self.size.covers(&size) {
+                self.live
+                    .take_room(&mut Live::new(Priority::RealTime, &size, &self.size));
+                self.frame.take_room(&mut Frame::new(&size, &self.size));
+                self.size = size;
+            }
+            let old = mem::replace(&mut self.plans.table, table);
             self.frame.follow(&old, &self.plans.table);
             self.patch = Some(Arc::clone(patch));
         }

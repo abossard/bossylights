@@ -280,7 +280,7 @@ fn press(front: &Shares, cable: &Cable, press: u8) {
 fn set_output(
     front: &Shares,
     cable: &Cable,
-    number: u8,
+    number: u16,
     light: usize,
     universe: u16,
 ) -> Option<thread::JoinHandle<()>> {

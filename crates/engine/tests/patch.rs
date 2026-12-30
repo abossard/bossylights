@@ -618,7 +618,11 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
             fade: now,
         };
         for command in red(1).into_iter().chain([full, store(u16::MAX, 0), apply]) {
-            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
+            assert_eq!(
+                send(&mut sender, command.clone()),
+                Ok(None),
+                "{case}: {command:?}"
+            );
         }
         heard.took_everything_sent(&mut engine, &sender);
         assert_eq!(bytes(&heard, 1, 50), [255, 0, 0], "{case}: the palette");
@@ -635,7 +639,11 @@ fn a_new_value_of_a_palette_goes_to_each_light_that_holds_the_palette() {
             "{case}: a take starts with the palette"
         );
         for command in between.into_iter().chain([store(0, u16::MAX)]) {
-            assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
+            assert_eq!(
+                send(&mut sender, command.clone()),
+                Ok(None),
+                "{case}: {command:?}"
+            );
         }
         for when in ["after the new value", "after Record"] {
             heard.took_everything_sent(&mut engine, &sender);
@@ -719,7 +727,11 @@ fn a_new_value_of_a_position_palette_goes_to_each_light_that_holds_the_palette()
             ("after Record", &[Command::Record], expected),
         ] {
             for command in commands {
-                assert_eq!(send(&mut sender, command.clone()), Ok(None), "{case}: {command:?}");
+                assert_eq!(
+                    send(&mut sender, command.clone()),
+                    Ok(None),
+                    "{case}: {command:?}"
+                );
             }
             heard.took_everything_sent(&mut engine, &sender);
             assert_eq!(places(), shown, "{case}: {step}");

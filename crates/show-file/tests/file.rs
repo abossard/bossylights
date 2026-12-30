@@ -63,7 +63,7 @@ const fn f(fixture: u16) -> Member {
     Member::Fixture { fixture }
 }
 
-const fn l(light: u16) -> Member {
+const fn l(light: u32) -> Member {
     Member::Light { light }
 }
 
@@ -768,7 +768,7 @@ fn show_of(fixture: &Fixture) -> Value {
     show["things"] = serde_json::json!([
         {"id": 1, "is": {"Stack": {
             "name": "Cue stack 1", "priority": "Normal", "fade_out": 0, "solo_group": null,
-            "order": "Loop", "speed": "Normal", "unit": "Seconds", "colour": null,
+            "order": "Loop", "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
         }}},
         {"id": 1, "is": {"Cue": {
             "stack": 1, "name": "", "fade_in": 0, "hold": 1, "next": "Hold", "refers": null,
@@ -1175,21 +1175,21 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
             serde_json::json!({
                 "name": "Look 1", "priority": "High", "fade_out": 2.5, "solo_group": "Front", "order": "PingPong",
                 "speed": "Double", "unit": "Beats",
-                "colour": {"red": 0, "green": 0, "blue": 65535},
+                "colour": {"red": 0, "green": 0, "blue": 65535}, "note": "",
             }),
         ),
         stack(
             2,
             serde_json::json!({
                 "name": "Chaser", "priority": "Low", "fade_out": 0, "solo_group": "Front", "order": "Random",
-                "speed": "Normal", "unit": "Seconds", "colour": null,
+                "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
             }),
         ),
         stack(
             3,
             serde_json::json!({
                 "name": "Wave", "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
-                "speed": "Normal", "unit": "Seconds", "colour": null,
+                "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
             }),
         ),
         cue(
@@ -1615,8 +1615,8 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         );
     }
     let sides = |sides: Value| json!({"size": {"sides": sides, "height": 2600}});
-    // A strip has at most as many segments as a patch has lights (STRIPS).
-    let most = usize::from(Lights::MOST.count());
+    // The window draws each segment (STRIPS).
+    let most = 65_535;
     let grid = |segments: usize, rows: usize| {
         let strip = of(&strip, "segments", json!(segments));
         json!([of(&strip, "rows", json!(rows))])
@@ -1776,7 +1776,7 @@ fn an_old_file_gives_each_of_its_outputs_to_the_show_each_number_once() {
 
     let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":[1]}"#;
     let pro = r#"{"id":2,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[2]}"#;
-    let saved = |id: u8, kind: OutputKind, rate: Rate, first| {
+    let saved = |id: u16, kind: OutputKind, rate: Rate, first| {
         let number = OutputNumber::try_from(id).unwrap();
         (number, Some(kind), Some(rate), UniverseSet::run(first, 1))
     };
@@ -1851,7 +1851,14 @@ fn an_old_file_gives_each_of_its_outputs_to_the_show_each_number_once() {
         let outputs = |show: &Show| -> Vec<_> {
             let outputs = show.things().outputs().map(|(_, output)| output);
             outputs
-                .map(|output| (output.number, output.device, output.rate, output.universes))
+                .map(|output| {
+                    (
+                        output.number,
+                        output.device,
+                        output.rate,
+                        output.universes.clone(),
+                    )
+                })
                 .collect()
         };
         let read = show_file::read(&text, &empty());

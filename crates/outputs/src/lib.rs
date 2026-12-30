@@ -216,7 +216,7 @@ impl Limits {
 
     /// How many bytes a frame of `universes` has: whole units. With no universe a frame has the
     /// room of one, for a test of the output.
-    pub const fn length(self, universes: UniverseSet) -> usize {
+    pub fn length(self, universes: UniverseSet) -> usize {
         let count = universes.count() as usize;
         let channels = (if count == 0 { 1 } else { count }) * engine_core::ADDRESSES;
         channels - channels % self.whole.get() as usize
@@ -224,11 +224,7 @@ impl Limits {
 
     /// The universes, if all of them fit and the rate (`None`: the kind's default) is not
     /// faster than the kind sends; else why not.
-    pub const fn check(
-        self,
-        universes: UniverseSet,
-        rate: Option<Rate>,
-    ) -> Result<UniverseSet, Refusal> {
+    pub fn check(self, universes: UniverseSet, rate: Option<Rate>) -> Result<UniverseSet, Refusal> {
         if universes.count() > self.universes {
             return Err(Refusal::TooManyUniverses {
                 most: self.universes,

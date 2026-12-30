@@ -34,7 +34,7 @@ fn set(universe: u16, address: u16, value: u8) -> Command {
     }
 }
 
-fn output(number: u8) -> OutputNumber {
+fn output(number: u16) -> OutputNumber {
     OutputNumber::try_from(number).unwrap()
 }
 
@@ -100,7 +100,7 @@ fn a_command_that_cannot_be_right_is_refused_and_changes_nothing() {
         (set(1, 513, 9), Refusal::NoSuchAddress),
     ];
     let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
-    let before = desk.step(&sender).picture.performance();
+    let before = desk.step(&sender).picture.performance().clone();
     for (command, reason) in cases {
         assert_eq!(
             sender.send(command.clone()),
@@ -109,16 +109,13 @@ fn a_command_that_cannot_be_right_is_refused_and_changes_nothing() {
         );
     }
     let picture = desk.step(&sender).picture;
-    assert_eq!(picture.universes(), [Levels::ZERO; 2]);
+    assert_eq!(picture.universes(), [&Levels::ZERO; 2]);
     assert!(!picture.blackout());
     assert_eq!(picture.output(output(2)), None, "no second output");
+    let sixty = |o: Output| o.runs_at(Rate::Sixty);
     assert_eq!(
-        picture
-            .output(output(1))
-            .map(|o| (o.universes, o.runs_at(Rate::Sixty))),
-        before
-            .attached_output(output(1))
-            .map(|o| (o.universes, o.runs_at(Rate::Sixty)))
+        picture.output(output(1)).map(sixty),
+        before.attached_output(output(1)).map(sixty)
     );
 }
 

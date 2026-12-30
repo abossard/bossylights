@@ -88,12 +88,8 @@ fn a_new_value_can_fill_the_last_place_left_by_an_output_resize() {
     assert_eq!(snapshot.applied(), sender.sent());
     assert_eq!(snapshot.sent(1, 1), 0x12);
     assert_eq!(
-        snapshot
-            .output(output)
-            .expect("output is attached")
-            .universes
-            .count(),
-        2
+        (sender.project_for_snapshot().universes_at(snapshot, output)).map(|run| run.count()),
+        Some(2)
     );
 }
 

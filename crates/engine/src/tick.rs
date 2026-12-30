@@ -1,7 +1,7 @@
 //! The mutable tick state, scheduler, and cutover accounting. Nothing in this module
 //! waits for the front: commands arrive through one-way queues.
 
-use crate::doctor_light::DoctorHolds;
+use crate::capacity::{Outputs, Room};
 use crate::front::{Arrived, Brings, Retired, Sent};
 use crate::fx_lane::FxLanes;
 use crate::lane::{Lane, Prefix};
@@ -10,38 +10,19 @@ use crate::records::Writer;
 use crate::snapshot::{FxShown, LinkTimes, OutputHealth, Publication};
 use crate::*;
 use cue_stacks::light::{
-    Frame, Live, Measure, Next, Plans, Version, Work, desk_of, light, scripts_next,
+    Live, Measure, Next, Plans, Size, Version, Work, desk_of, light, scripts_next,
 };
-use engine_core::record::{Act, News, Part, PartKind, Record, Told, What, nanos, number};
+use engine_core::record::{Act, News, Part, PartKind, Record, What, nanos, number};
 use engine_core::{
-    ChannelSet, Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress,
-    SourceTag, StopWay, TempoSource, TimeUnit,
+    Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress, SourceTag, StopWay,
+    TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedTimes, Times};
 use std::time::Instant;
-use std::{io, thread};
 
-/// Every channel at rest, on the heap. A debug build passes the 1608 KiB through the stack, which is
-/// more than the thread that starts the engine has left, so a thread with its own stack makes them.
-pub(crate) fn channels() -> io::Result<Box<Channels>> {
-    let made = thread::Builder::new()
-        .stack_size(4 * size_of::<Channels>())
-        .spawn(|| Box::new(Channels::NEW))?;
-    (made.join()).map_err(|_| io::Error::other("the channels were not made"))
-}
-
-/// A reader of the records that knows nothing, on the heap. Its own frame: what a debug build passes
-/// through the stack is gone again before the engine starts its threads.
-#[inline(never)]
-fn told() -> Box<Told> {
-    Box::new(Told::NOTHING)
-}
-
-/// The time that the engine took for the parts of a frame.
+/// The time that the engine took for the parts of a frame, beside [`crate::capacity::Plays::took`].
 struct Took {
     clock: Clock,
-    /// For each play, by slot.
-    plays: [Option<Duration>; PLAYS],
     /// Until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
     /// For each FX of the frame, in their order.
@@ -58,7 +39,6 @@ impl Took {
     fn new(clock: Clock) -> Self {
         Self {
             clock,
-            plays: [None; PLAYS],
             playhead: None,
             fx: Vec::new(),
             songs: None,
@@ -70,52 +50,60 @@ impl Took {
 
     /// Before a frame. The Playhead of the open song also runs with no show.
     fn clear(&mut self, runs: bool) {
-        self.plays = [None; PLAYS];
         self.playhead = None;
         self.fx.clear();
         self.songs = runs.then_some(Duration::ZERO);
     }
 }
 
-impl Measure for Took {
+/// The clock of a frame.
+struct Frames<'a> {
+    took: &'a mut Took,
+    /// For each play, by slot.
+    plays: &'a mut [Option<Duration>],
+}
+
+impl Measure for Frames<'_> {
     fn begins(&mut self, work: Work) {
+        let Self { took, .. } = self;
         match work {
             Work::Play { playhead, .. } => {
-                self.play_began = self.clock.now();
+                took.play_began = took.clock.now();
                 if playhead {
-                    self.song_began = Instant::now();
+                    took.song_began = Instant::now();
                 }
             }
-            Work::Fx(_) => self.fx_began = self.clock.now(),
+            Work::Fx(_) => took.fx_began = took.clock.now(),
             Work::Place { .. } => {}
         }
     }
 
     fn ends(&mut self, work: Work) {
+        let Self { took, plays } = self;
         match work {
             Work::Place { playhead: true } => {
-                let found = self.clock.now();
-                *self.playhead.get_or_insert_default() += found.saturating_sub(self.play_began);
-                self.play_began = found;
+                let found = took.clock.now();
+                *took.playhead.get_or_insert_default() += found.saturating_sub(took.play_began);
+                took.play_began = found;
             }
             Work::Place { playhead: false } => {}
             Work::Play { slot, playhead } => {
-                let time = self.clock.now().saturating_sub(self.play_began);
-                if let Some(took) = self.plays.get_mut(slot) {
-                    *took.get_or_insert_default() += time;
+                let time = took.clock.now().saturating_sub(took.play_began);
+                if let Some(play) = plays.get_mut(slot) {
+                    *play.get_or_insert_default() += time;
                 }
                 if playhead {
-                    *self.songs.get_or_insert_default() += self.song_began.elapsed();
+                    *took.songs.get_or_insert_default() += took.song_began.elapsed();
                 }
             }
             Work::Fx(these) => {
-                let time = self.clock.now().saturating_sub(self.fx_began);
+                let time = took.clock.now().saturating_sub(took.fx_began);
                 let each = time / u32::try_from(these.len().max(1)).unwrap_or(u32::MAX);
-                if self.fx.len() < these.end {
-                    self.fx.resize(these.end, Duration::ZERO);
+                if took.fx.len() < these.end {
+                    took.fx.resize(these.end, Duration::ZERO);
                 }
-                for took in self.fx.get_mut(these).into_iter().flatten() {
-                    *took += each;
+                for fx in took.fx.get_mut(these).into_iter().flatten() {
+                    *fx += each;
                 }
             }
         }
@@ -199,34 +187,16 @@ pub(crate) struct Ticker {
     retired: rtrb::Producer<Retired>,
     /// The scripts of the FX that run and of those that can start next.
     lanes: FxLanes,
-    /// Each output's own thread, by output number, beside `State::outputs`.
-    devices: [Option<Box<Lane>>; MAX_OUTPUTS],
-    /// The channels of the test of each output, for as long as it sends its test.
-    tests: Box<[Levels; MAX_OUTPUTS]>,
-    switching: Box<[Option<Switch>; MAX_OUTPUTS]>,
-    /// The stop that waits for the launch of a play, by the slot of the play that stops: the
-    /// play that launches, and how the other play stops (A 134).
-    stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
+    /// What grows with the show.
+    room: Room,
     /// The time of the last frame.
     framed: Duration,
     /// The load of the FX at each place: the work of each frame since it started.
     fx_loads: Vec<Arc<SharedTimes>>,
     /// The room for the FX in the boxes of the pictures ([`Snapshot::take_room`]).
     fx_shown: [Vec<FxShown>; BOXES],
-    /// What the show gives each frame.
-    plans: Plans,
-    /// What each frame reads and changes. The front keeps a clone of every box of `Live::boxes` until
-    /// this thread applied the command that dropped it: nothing is freed here.
-    live: Live,
-    /// The last frame.
-    out: Frame,
     /// The time that the parts of the last frame took, for the records (ENGINE-RECORDS).
     took: Took,
-    held: Box<[Levels; MAX_UNIVERSES as usize]>,
-    holds: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
-    /// The light of Doctor, over the raw channels.
-    doctor: DoctorHolds,
-    health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times,
     /// The work of the Playhead in each frame in which it ran (LOAD-SUMMARY).
     playhead: Times,
@@ -237,14 +207,10 @@ pub(crate) struct Ticker {
     hand: Hand,
     /// When the commands were sent, until each output carried them.
     carried: Box<Carried>,
-    /// Results waiting until all due outputs have been served. Room for every lane
-    /// box plus one immediate result per output.
-    staged: Box<[Option<Accepted>; (lane::BOXES + 1) * MAX_OUTPUTS]>,
     clock: Clock,
     trace: Trace,
-    /// What this thread does, for a reader (ENGINE-RECORDS), and what the reader knows.
+    /// What this thread does, for a reader (ENGINE-RECORDS).
     records: Writer,
-    told: Box<Told>,
     #[cfg(feature = "test-support")]
     timings: Option<timing::TimingWriter>,
 }
@@ -268,7 +234,7 @@ pub(crate) struct TickerStart {
 
 /// The tick owns both lanes from T6 until T9. The pending output has its own
 /// deadline and press prefix, so its frames never advance the visible old run.
-struct Switch {
+pub(crate) struct Switch {
     next: Box<Lane>,
     schedule: Output,
     reuse: bool,
@@ -292,26 +258,17 @@ impl Ticker {
 
     fn update(&mut self, command: EngineCommand) {
         if let EngineCommand::Doctor(change) = command {
-            self.doctor.apply(change);
+            self.room.doctor.apply(change);
             return;
         }
-        let input = if matches!(command, EngineCommand::Attach { .. }) {
-            self.served()
-        } else {
-            self.live.state
-        };
-        let count = usize::from(self.plans.universes.count());
-        let held = self.held.get_mut(..count).unwrap_or_default();
-        let holds = self.holds.get_mut(..count).unwrap_or_default();
-        let updated = update(input, held, holds, &mut self.live.grabs, command);
-        if let EngineCommand::Attach { output, .. } = command {
-            // The other outputs keep their visible schedules until T9.
-            if let Some(schedule) = updated.attached_output(output) {
-                self.live.state = self.live.state.with_output_schedule(output, schedule);
-            }
-        } else {
-            self.live.state = updated;
+        if let EngineCommand::Attach { output, rate } = command {
+            // the frames of a held lane set the grid too, and the other outputs keep their schedules until T9
+            let due = first_due(self.served(), rate, self.room.live.state.now);
+            (self.room.live.state).set_output_schedule(output, Output::new(rate, due));
+            return;
         }
+        let Room { live, held, .. } = &mut self.room;
+        live.state.apply(held, &mut live.grabs, command);
     }
 
     fn sent(
@@ -326,6 +283,7 @@ impl Ticker {
         // and lateness count, but only its own attachment counts presses and outages.
         let current = prefix.attachment == (slot, self.generation(slot));
         let before = self
+            .room
             .live
             .state
             .attached_output(output)
@@ -339,19 +297,25 @@ impl Ticker {
         if current
             && !matches!(before, Some(Status::Reconnecting { .. }))
             && matches!(
-                self.live
+                self.room
+                    .live
                     .state
                     .attached_output(output)
                     .map(Output::connection),
                 Some(Status::Reconnecting { .. })
             )
-            && let Some(health) = self.health.get_mut(slot)
+            && let Some(health) = self.room.outputs.health.get_mut(slot)
         {
             health.outages = health.outages.wrapping_add(1);
         }
         if current
             && outcome == Outcome::Accepted
-            && let Some(place) = self.staged.iter_mut().find(|place| place.is_none())
+            && let Some(place) = self
+                .room
+                .outputs
+                .staged
+                .iter_mut()
+                .find(|place| place.is_none())
         {
             *place = Some(Accepted { output, prefix, at });
         }
@@ -384,25 +348,28 @@ impl Ticker {
     fn note(&mut self, now: Duration, target: Option<Duration>) {
         let cause = number(self.carried.presses.total);
         if self.records.recovered() {
-            self.told.forget();
+            self.room.told.forget();
         }
         let Self {
-            told,
             records,
-            out,
             took,
-            live: Live { state, .. },
+            room:
+                Room {
+                    told,
+                    out,
+                    plays,
+                    live: Live { state, .. },
+                    ..
+                },
             ..
         } = self;
         let mut write = |what| records.write(Record::new(now, cause, what));
-        let count = usize::from(self.plans.universes.count());
-        let sources = out.channels.sources();
         let news = News {
             revision: number(self.revision),
             outputs: |output| state.attached_output(output),
             sounds: &out.sounds,
-            plays: out.plays.get(..count * ADDRESSES).unwrap_or_default(),
-            sources: sources.get(..count * ADDRESSES).unwrap_or_default(),
+            plays: &out.plays,
+            sources: &out.channels,
         };
         told.news(&news, &mut write);
         if let Some(playhead) = took.playhead {
@@ -417,7 +384,7 @@ impl Ticker {
                 ns: nanos(*took),
             });
         }
-        for (slot, took) in took.plays.iter().enumerate() {
+        for (slot, took) in plays.took.iter().enumerate() {
             let (Some(took), Some(play)) = (took, state.play_at(slot)) else {
                 continue;
             };
@@ -434,24 +401,24 @@ impl Ticker {
     }
 
     fn late(&mut self, output: usize, time: Duration) {
-        if let Some(health) = self.health.get_mut(output) {
+        if let Some(health) = self.room.outputs.health.get_mut(output) {
             health.lateness.count(time);
         }
     }
 
     fn handed_one(&mut self, output: usize) {
-        if let Some(health) = self.health.get_mut(output) {
+        if let Some(health) = self.room.outputs.health.get_mut(output) {
             health.handed = health.handed.wrapping_add(1);
         }
     }
 
     fn attached(&mut self, output: usize) {
-        if let Some(test) = self.tests.get_mut(output) {
+        if let Some(test) = self.room.outputs.tests.get_mut(output) {
             *test = Levels::ZERO;
         }
-        if let Some(health) = self.health.get_mut(output) {
+        if let Some(health) = self.room.outputs.health.get_mut(output) {
             let present = OutputNumber::from_slot(output)
-                .is_some_and(|number| self.live.state.has_output(number));
+                .is_some_and(|number| self.room.live.state.has_output(number));
             let generation = health.generation.wrapping_add(u64::from(present));
             *health = OutputHealth::ZERO;
             health.generation = generation;
@@ -466,8 +433,8 @@ impl Ticker {
     fn start_wait(&self, number: OutputNumber) {
         let slot = number.slot();
         if let (Some(Some(lane)), Some(schedule)) = (
-            self.devices.get(slot),
-            self.live.state.attached_output(number),
+            self.room.outputs.devices.get(slot),
+            self.room.live.state.attached_output(number),
         ) {
             lane.attach(
                 Prefix {
@@ -480,14 +447,20 @@ impl Ticker {
     }
 
     fn cutover(&mut self, output: usize, reuse: bool, handed: u64, lateness: &Times) {
-        let prior = self.health.get(output).filter(|_| reuse).map(|old| {
-            (
-                old.prior_runs.wrapping_add(1),
-                old.prior_outages.wrapping_add(old.outages),
-            )
-        });
+        let prior = self
+            .room
+            .outputs
+            .health
+            .get(output)
+            .filter(|_| reuse)
+            .map(|old| {
+                (
+                    old.prior_runs.wrapping_add(1),
+                    old.prior_outages.wrapping_add(old.outages),
+                )
+            });
         self.attached(output);
-        if let Some(health) = self.health.get_mut(output) {
+        if let Some(health) = self.room.outputs.health.get_mut(output) {
             (health.prior_runs, health.prior_outages) = prior.unwrap_or_default();
             health.handed = handed;
             health.lateness = *lateness;
@@ -495,26 +468,54 @@ impl Ticker {
     }
 
     fn generation(&self, output: usize) -> u64 {
-        self.health
+        self.room
+            .outputs
+            .health
             .get(output)
             .map_or(0, |health| health.generation)
     }
 
     fn count_accepted(&mut self, frame: Accepted) {
-        let attached = self.live.state.has_output(frame.output);
-        let (carried, health) = (&mut self.carried, &mut self.health);
-        carried.accepted(frame, attached, |counted| match counted {
-            Counted::Missing { output, count } => {
-                if let Some(health) = health.get_mut(output) {
+        let slot = frame.output.slot();
+        let attached = self.room.live.state.has_output(frame.output);
+        let Outputs {
+            health, accepted, ..
+        } = &mut self.room.outputs;
+        let (Some(health), Some(accepted)) = (health.get_mut(slot), accepted.get_mut(slot)) else {
+            return;
+        };
+        if !attached {
+            return;
+        }
+        self.carried
+            .accepted(frame, accepted, |counted| match counted {
+                Counted::Missing(count) => {
                     health.press_missing = health.press_missing.wrapping_add(count);
                 }
-            }
-            Counted::Pressed { output, latency } => {
-                if let Some(health) = health.get_mut(output) {
-                    health.press.count(latency);
-                }
-            }
-        });
+                Counted::Pressed(latency) => health.press.count(latency),
+            });
+    }
+
+    /// `output` handed over a frame at `handed`: each command applied since its last
+    /// frame took `handed - sent` to get there.
+    fn carried_by(&mut self, output: usize, handed: Duration) {
+        if let Some(carried) = self.room.outputs.carried.get_mut(output) {
+            (self.carried).handed(carried, handed, |time| self.latency.count(time));
+        }
+    }
+
+    /// A new attachment starts at the current press prefix. The scorecard follows
+    /// the device itself, so its handoff history continues when we keep the lane.
+    fn carries(&mut self, output: usize, keeps_lane: bool) {
+        let Outputs {
+            carried, accepted, ..
+        } = &mut self.room.outputs;
+        if let Some(prefix) = accepted.get_mut(output) {
+            *prefix = self.carried.presses.total;
+        }
+        if !keeps_lane && let Some(carried) = carried.get_mut(output) {
+            *carried = self.carried.commands.total;
+        }
     }
 }
 
@@ -522,15 +523,15 @@ impl Ticker {
 const CARRY: usize = 4 * QUEUE;
 
 #[derive(Clone, Copy)]
-struct Accepted {
+pub(crate) struct Accepted {
     output: OutputNumber,
     prefix: lane::Prefix,
     at: Duration,
 }
 
 enum Counted {
-    Missing { output: usize, count: u64 },
-    Pressed { output: usize, latency: Duration },
+    Missing(u64),
+    Pressed(Duration),
 }
 
 /// Send times indexed by the number of events recorded in this history.
@@ -563,10 +564,6 @@ struct Carried {
     /// Device-acceptance timing uses one stamp per command that changes what lights
     /// show: every command but `Attach` and `RemoveOutput`, which only manage outputs.
     presses: Stamps,
-    /// Per output: the commands applied before its last frame, or before it was attached.
-    carried: [u64; MAX_OUTPUTS],
-    /// Prefix of each output's last accepted frame in this attachment.
-    last_accepted: [u64; MAX_OUTPUTS],
 }
 
 impl Carried {
@@ -574,8 +571,6 @@ impl Carried {
         Self {
             commands: Stamps::EMPTY,
             presses: Stamps::EMPTY,
-            carried: [0; MAX_OUTPUTS],
-            last_accepted: [0; MAX_OUTPUTS],
         }
     }
 
@@ -587,49 +582,24 @@ impl Carried {
         }
     }
 
-    /// A new attachment starts at the current press prefix. The scorecard follows
-    /// the device itself, so its handoff history continues when we keep the lane.
-    fn attached(&mut self, output: usize, keeps_lane: bool) {
-        if let Some(prefix) = self.last_accepted.get_mut(output) {
-            *prefix = self.presses.total;
-        }
-        if !keeps_lane && let Some(carried) = self.carried.get_mut(output) {
-            *carried = self.commands.total;
-        }
-    }
-
     /// Count through this frame's prefix at the time its device took it. Commands
     /// applied after the frame can already have overwritten some of its stamps.
-    fn accepted(&mut self, frame: Accepted, attached: bool, mut each: impl FnMut(Counted)) {
-        let slot = frame.output.slot();
-        let Some(previous) = self.last_accepted.get_mut(slot).filter(|_| attached) else {
-            return;
-        };
+    fn accepted(&self, frame: Accepted, previous: &mut u64, mut each: impl FnMut(Counted)) {
         let through = frame.prefix.presses;
         let pending = through.wrapping_sub(*previous);
         let newer = self.presses.total.wrapping_sub(through);
         let retained = pending.min((CARRY as u64).saturating_sub(newer));
-        each(Counted::Missing {
-            output: slot,
-            count: pending - retained,
-        });
+        each(Counted::Missing(pending - retained));
         for distance in (1..=retained).rev() {
             if let Some(sent) = self.presses.at(through.wrapping_sub(distance)) {
-                each(Counted::Pressed {
-                    output: slot,
-                    latency: frame.at.saturating_sub(sent),
-                });
+                each(Counted::Pressed(frame.at.saturating_sub(sent)));
             }
         }
         *previous = through;
     }
 
-    /// `output` handed over a frame at `handed`: each command applied since its last
-    /// frame took `handed - sent` to get there.
-    fn handed(&mut self, output: usize, handed: Duration, mut count: impl FnMut(Duration)) {
-        let Some(carried) = self.carried.get_mut(output) else {
-            return;
-        };
+    /// Each command applied since `carried`, up to a frame handed over at `handed`.
+    fn handed(&self, carried: &mut u64, handed: Duration, mut count: impl FnMut(Duration)) {
         let oldest = self.commands.total.saturating_sub(CARRY as u64);
         for command in (*carried).max(oldest)..self.commands.total {
             if let Some(at) = self.commands.at(command) {
@@ -637,12 +607,6 @@ impl Carried {
             }
         }
         *carried = self.commands.total;
-    }
-
-    fn cutover(&mut self, output: usize, accepted: u64) {
-        if let Some(prefix) = self.last_accepted.get_mut(output) {
-            *prefix = accepted;
-        }
     }
 }
 
@@ -652,14 +616,7 @@ fn ring(n: u64) -> usize {
 }
 
 impl Ticker {
-    pub(crate) fn new(start: TickerStart) -> io::Result<Self> {
-        // Before the frame of `with`, which is large too: a thread has 2 MiB for all of them.
-        let channels = channels()?;
-        Self::with(start, channels)
-    }
-
-    #[inline(never)]
-    fn with(start: TickerStart, channels: Box<Channels>) -> io::Result<Self> {
+    pub(crate) fn new(start: TickerStart) -> Self {
         let TickerStart {
             universes,
             shared,
@@ -677,7 +634,7 @@ impl Ticker {
             timings,
         } = start;
         let took = Took::new(clock.clone());
-        Ok(Self {
+        Self {
             shared,
             commands,
             beats,
@@ -685,21 +642,11 @@ impl Ticker {
             follows,
             retired,
             lanes,
-            devices: std::array::from_fn(|_| None),
-            tests: Box::new([Levels::ZERO; MAX_OUTPUTS]),
-            switching: Box::new(std::array::from_fn(|_| None)),
-            stops_on_launch: [None; PLAYS],
+            room: Room::new(universes, &Size::default(), &Size::default()),
             framed: Duration::ZERO,
             fx_loads: Vec::new(),
             fx_shown: Default::default(),
-            plans: Plans::new(universes),
-            live: Live::new(Priority::RealTime),
-            out: Frame::new(channels),
             took,
-            held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
-            holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
-            doctor: DoctorHolds::new(universes),
-            health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             playhead: Times::ZERO,
             link: LinkTimes::ZERO,
@@ -707,26 +654,24 @@ impl Ticker {
             revision: 0,
             hand,
             carried: Box::new(Carried::new()),
-            staged: Box::new([None; (lane::BOXES + 1) * MAX_OUTPUTS]),
             clock,
             trace,
             records,
-            told: told(),
             #[cfg(feature = "test-support")]
             timings,
-        })
+        }
     }
 
     /// The real-time loop, an action: reads the clock, waits, hands frames over and
     /// the snapshot. The logic is in `engine-core`. Nothing here may lock, allocate,
     /// block, log or call out. Its devices stay with the caller, including on unwind.
     pub(crate) fn run(&mut self, priority: Priority) {
-        self.live.state = State::new(priority);
+        self.room.live.state.priority = priority;
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
             let now = self.clock.now();
-            let (sleep, spin) = wait(&self.scheduled(), now);
+            let (sleep, spin) = wait(self.scheduled(), self.room.live.state.beat, now);
             let next = spin.unwrap_or_else(|| now.saturating_add(sleep));
             self.lanes.ask(next);
             self.clock.wait(sleep, spin, &self.shared.life);
@@ -735,14 +680,19 @@ impl Ticker {
             // published after it waits for the next wake.
             let asked = self.hand.asked();
             self.shared.wake.fetch_add(1, Ordering::AcqRel);
-            let published = self.commands.slots().min(QUEUE);
+            let published = self.commands.slots();
             let heard = self.beats.slots();
             let read = self.reads.slots();
             let followed = self.follows.slots();
-            let mut wake_actions = self.devices.each_ref().map(|lane| {
-                lane.as_ref()
-                    .map_or(CutoverEffect::Nothing, |lane| lane.wake_action())
-            });
+            for (action, lane) in self
+                .room
+                .outputs
+                .actions
+                .iter_mut()
+                .zip(&self.room.outputs.devices)
+            {
+                *action = (lane.as_ref()).map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
+            }
             // read after the commands are counted: a change it counts has all its
             // commands in this wake, or its moment's commands are more than applied
             self.revised(self.shared.revision.load(Ordering::Acquire));
@@ -754,9 +704,14 @@ impl Ticker {
                 let Ok(sent) = self.commands.pop() else {
                     break;
                 };
+                if let Some(mut room) = sent.room {
+                    self.room.take_room(&mut room);
+                    // The queue has room for a box of each command (see `start`).
+                    let _ = self.retired.push(Retired::Room(room));
+                }
                 // in time order: what the grid reached before it was sent comes first
                 self.settle(sent.at);
-                let play = changed_by(&sent.command, &self.live.state);
+                let play = changed_by(&sent.command, &self.room.live.state);
                 let rerouted = match (sent.command, &sent.brings) {
                     (EngineCommand::Attach { output, .. }, Brings::Reroute(_, _)) => Some(output),
                     _ => None,
@@ -783,11 +738,13 @@ impl Ticker {
                 if let EngineCommand::Attach { output, .. } = sent.command {
                     match &sent.brings {
                         Brings::Device(delivery) => {
-                            if let Some(action) = wake_actions.get_mut(output.slot()) {
+                            if let Some(action) = self.room.outputs.actions.get_mut(output.slot()) {
                                 *action = delivery.lane.wake_action();
                             }
                         }
-                        Brings::Reuse { from, .. } => wake_actions.swap(from.slot(), output.slot()),
+                        Brings::Reuse { from, .. } => {
+                            self.room.outputs.actions.swap(from.slot(), output.slot())
+                        }
                         Brings::Nothing
                         | Brings::Reroute(_, _)
                         | Brings::Probe(_)
@@ -799,11 +756,9 @@ impl Ticker {
                 self.swap(sent.command, sent.brings);
                 // T6 decided: frames go to the new lane (T7) or T9 shows it
                 if let Some(output) = rerouted
-                    && let Some(action) = wake_actions.get_mut(output.slot())
+                    && let Some(action) = self.room.outputs.actions.get_mut(output.slot())
                 {
-                    *action = self
-                        .devices
-                        .get(output.slot())
+                    *action = (self.room.outputs.devices.get(output.slot()))
                         .and_then(Option::as_ref)
                         .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
                 }
@@ -842,7 +797,7 @@ impl Ticker {
                 let Ok(beat) = self.beats.pop() else {
                     break;
                 };
-                let off = self.live.state.clock().off(&beat);
+                let off = self.room.live.state.clock().off(&beat);
                 self.apply(EngineCommand::Beat(beat));
                 if let Some(off) = off {
                     let cause = number(self.carried.presses.total);
@@ -873,7 +828,7 @@ impl Ticker {
                 let Ok(heard) = self.follows.pop() else {
                     break;
                 };
-                self.live.state.hear(heard.follow);
+                self.room.live.state.hear(heard.follow);
                 if let Some(report) = heard.report {
                     let cause = number(self.carried.presses.total);
                     let used = What::Report {
@@ -889,25 +844,31 @@ impl Ticker {
             }
             self.before_masters();
             self.back();
-            self.show_returned(&wake_actions);
-            let mut serve = [None; MAX_OUTPUTS];
-            for (slot, number) in serve.iter_mut().zip(due(&self.scheduled(), now)) {
-                *slot = Some(number);
-            }
-            for number in serve.into_iter().flatten() {
-                if let Some(action) = wake_actions.get(number.slot()) {
-                    self.serve(number, *action);
+            self.show_returned();
+            // the list goes out of the room while each output of it is served
+            let mut serve = std::mem::take(&mut self.room.outputs.serve);
+            serve.clear();
+            let most = serve.capacity();
+            serve.extend(due(self.scheduled(), now).take(most));
+            for number in &serve {
+                if let Some(action) = self.room.outputs.actions.get(number.slot()).copied() {
+                    self.serve(*number, action);
                 }
-                let handed = self.clock.now();
-                let (carried, latency) = (&mut self.carried, &mut self.latency);
-                carried.handed(number.slot(), handed, |time| latency.count(time));
+                self.carried_by(number.slot(), self.clock.now());
             }
+            self.room.outputs.serve = serve;
             self.note(now, spin);
             self.shared.wake.fetch_add(1, Ordering::Release);
             // Each lane returns frames in order. Across its accepted prefixes this
             // wake, at most CARRY surviving send times can be visited.
-            for slot in 0..self.staged.len() {
-                if let Some(frame) = self.staged.get_mut(slot).and_then(Option::take) {
+            for slot in 0..self.room.outputs.staged.len() {
+                if let Some(frame) = self
+                    .room
+                    .outputs
+                    .staged
+                    .get_mut(slot)
+                    .and_then(Option::take)
+                {
                     self.count_accepted(frame);
                     self.trace.counted(frame.output);
                 }
@@ -916,34 +877,23 @@ impl Ticker {
             self.shared.applied.store(self.applied(), Ordering::Release);
             if let Some(asked) = asked {
                 let Self {
-                    ref mut hand,
-                    live:
-                        Live {
-                            ref state,
-                            ref frozen,
+                    hand,
+                    room:
+                        Room {
+                            plans: Plans { plays: plans, .. },
+                            live: Live { state, frozen, .. },
+                            held,
+                            doctor,
+                            out,
+                            outputs,
+                            pictures,
                             ..
                         },
-                    plans:
-                        Plans {
-                            ref universes,
-                            plays: ref plans,
-                            ..
-                        },
-                    ref held,
-                    ref holds,
-                    ref health,
-                    ref latency,
-                    ref playhead,
-                    ref fx_loads,
-                    ref mut fx_shown,
-                    ref lanes,
-                    ref link,
-                    ref applied,
-                    ref revision,
-                    ref out,
-                    ref doctor,
+                    fx_loads,
+                    fx_shown,
+                    lanes,
                     ..
-                } = *self;
+                } = self;
                 // The rows of Go and Back of each play, each with the cue that Go starts next in
                 // it, from the plan that it plays (A 146, A 147).
                 let rows = |&Play { play, active, .. }: &Play| {
@@ -954,34 +904,34 @@ impl Ticker {
                         .into_iter()
                         .flat_map(move |version| version.plan.rows(active))
                 };
-                hand.fill(
+                let small = hand.fill(
                     asked,
+                    (pictures, fx_shown),
                     Publication {
-                        state: state.in_picture(rows),
-                        universes: *universes,
+                        state,
                         held,
-                        holds,
-                        frame: out.channels.values(),
-                        sources: out.channels.sources(),
+                        frame: &out.channels,
                         plays: &out.plays,
-                        intensities: &out.intensities,
-                        output_health: health.as_ref(),
-                        latency: *latency,
-                        playhead: *playhead,
+                        output_health: &outputs.health,
+                        latency: self.latency,
+                        playhead: self.playhead,
                         fx: &out.fx,
                         fx_loads,
                         lanes,
-                        link: *link,
+                        link: self.link,
                         frozen,
-                        doctor: doctor.rows(),
-                        applied: *applied,
-                        revision: *revision,
+                        doctor: doctor.holds(),
+                        applied: self.applied,
+                        revision: self.revision,
                     },
-                    fx_shown,
+                    rows,
                 );
+                if let Some(small) = small {
+                    let _ = self.retired.push(Retired::Picture(small));
+                }
             }
         }
-        for lane in self.devices.iter().flatten() {
+        for lane in self.room.outputs.devices.iter().flatten() {
             lane.stop_cutover();
         }
     }
@@ -989,10 +939,10 @@ impl Ticker {
     /// How long the FX have from `now` to their next step on the beat: on the grid of the songs whose
     /// shows give light and run, else on the grid of the tempo.
     fn until_step(&self, now: Duration) -> Duration {
-        let state = &self.live.state;
+        let state = &self.room.live.state;
         let in_song = state.sounding_plays().filter_map(|play| {
             let playhead = state.playhead_of(&play)?;
-            let version = self.plans.plays.get(play.play.slot())?.as_ref()?;
+            let version = self.room.plans.plays.get(play.play.slot())?.as_ref()?;
             let next =
                 (version.plan).until_beat(state.sample_since(&play), state.hands_of(&play))?;
             playhead.until(next)
@@ -1005,15 +955,15 @@ impl Ticker {
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         self.stop_launched();
-        for slot in 0..PLAYS {
-            let Some(play) = self.live.state.play_at(slot) else {
+        for slot in 0..self.room.plans.plays.len() {
+            let Some(play) = self.room.live.state.play_at(slot) else {
                 continue;
             };
-            match self.plans.next_of(&self.live.state, &play) {
+            match self.room.plans.next_of(&self.room.live.state, &play) {
                 Some(Next::Ends) => self.ended(play.play),
                 Some(Next::Stops(stop)) => self.stop(stop),
                 Some(Next::Starts(active)) => {
-                    self.live.state = self.live.state.with_active(play.play, active);
+                    self.room.live.state.set_active(play.play, active);
                 }
                 None => {}
             }
@@ -1023,16 +973,15 @@ impl Ticker {
     /// Gives the front what only the frame tells of each play: whether it launched, and which cues it
     /// shows.
     fn show_plays(&self) {
-        let shown = self.shared.launched.iter().zip(&self.shared.cues);
-        for (slot, (launched, cues)) in shown.enumerate() {
-            let Some(play) = self.live.state.play_at(slot) else {
+        for (slot, SharedPlay { launched, cues, .. }) in self.shared.plays.iter() {
+            let Some(play) = self.room.live.state.play_at(slot) else {
                 continue;
             };
             if !play.state.waits() {
                 launched.store(play.play.generation, Ordering::Release);
             }
-            if let Some(Some(version)) = self.plans.plays.get(slot) {
-                let since = self.live.state.sample_since(&play);
+            if let Some(Some(version)) = self.room.plans.plays.get(slot) {
+                let since = self.room.live.state.sample_since(&play);
                 for (cue, shows) in cues.iter().zip(version.plan.rows_now(&play.active, since)) {
                     cue.store(shows, Ordering::Release);
                 }
@@ -1042,7 +991,7 @@ impl Ticker {
 
     /// `stop` takes place in the frame in which `launch` launches (A 134).
     fn stop_on_launch(&mut self, launch: PlayId, stop: Stop) {
-        if let Some(waits) = self.stops_on_launch.get_mut(stop.play().slot()) {
+        if let Some(waits) = self.room.plays.stops.get_mut(stop.play().slot()) {
             *waits = Some((launch, stop));
         }
         self.stop_launched();
@@ -1053,11 +1002,12 @@ impl Ticker {
     /// launched. A play that is not the one that the stop names, because it ended and
     /// another took its slot, does not stop.
     fn stop_launched(&mut self) {
-        for slot in 0..PLAYS {
-            let Some((launch, stop)) = self.stops_on_launch.get(slot).copied().flatten() else {
+        for slot in 0..self.room.plays.stops.len() {
+            let Some((launch, stop)) = self.room.plays.stops.get(slot).copied().flatten() else {
                 continue;
             };
             let state = self
+                .room
                 .live
                 .state
                 .play_at(launch.slot())
@@ -1066,7 +1016,7 @@ impl Ticker {
             if state.is_some_and(PlayState::waits) {
                 continue;
             }
-            if let Some(waits) = self.stops_on_launch.get_mut(slot) {
+            if let Some(waits) = self.room.plays.stops.get_mut(slot) {
                 *waits = None;
             }
             if state.is_some() {
@@ -1080,7 +1030,8 @@ impl Ticker {
     /// ends the play.
     fn stop(&mut self, stop: Stop) {
         let id = stop.play();
-        let Some(play) = (self.live.state.play_at(id.slot())).filter(|play| play.play == id) else {
+        let Some(play) = (self.room.live.state.play_at(id.slot())).filter(|play| play.play == id)
+        else {
             return;
         };
         if stop.way() != StopWay::Release && !play.state.takes_stop() {
@@ -1088,15 +1039,15 @@ impl Ticker {
         }
         self.apply(EngineCommand::Stop(stop));
         // The stop ended it, or it has no sample to keep.
-        let stays = (self.live.state.play_at(id.slot()))
+        let stays = (self.room.live.state.play_at(id.slot()))
             .is_some_and(|now| !now.state.holds_sample() || self.freeze(&play));
         if !stays {
             return self.ended(id);
         }
         if let StopWay::FadeOut(_) = stop.way()
-            && let Some(fading) = self.shared.fading.get(id.slot())
+            && let Some(shared) = self.shared.plays.get(id.slot())
         {
-            fading.store(id.generation, Ordering::Release);
+            shared.fading.store(id.generation, Ordering::Release);
         }
     }
 
@@ -1107,7 +1058,8 @@ impl Ticker {
         let (play, row) = (press.play(), press.row());
         let slot = play.slot();
         let shows = |now: Play| {
-            self.plans
+            self.room
+                .plans
                 .plays
                 .get(slot)
                 .and_then(Option::as_ref)
@@ -1116,14 +1068,15 @@ impl Ticker {
                 .is_some_and(|shown| shown.stack == row.stack)
         };
         if self
+            .room
             .live
             .state
             .play_at(slot)
             .is_some_and(|now| now.play == play && now.state.plays() && shows(now))
-            && let Some(pressed) = self.live.pressed.get_mut(slot)
+            && let Some(pressed) = self.room.live.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.out.channels, &self.live.played[..]);
-            self.live.places.press(slot);
+            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
+            self.room.live.places.press(slot);
             self.apply(command);
         }
     }
@@ -1132,16 +1085,16 @@ impl Ticker {
     /// as after a Go.
     fn go_to(&mut self, play: PlayId, to: (u16, bool), command: EngineCommand) {
         let slot = play.slot();
-        let now = (self.live.state.play_at(slot)).filter(|now| now.play == play);
+        let now = (self.room.live.state.play_at(slot)).filter(|now| now.play == play);
         if let Some(now) = now.filter(|now| now.state.plays())
-            && let Some(Some(version)) = self.plans.plays.get(slot)
-            && let since = self.live.state.sample_since(&now)
+            && let Some(Some(version)) = self.room.plans.plays.get(slot)
+            && let since = self.room.live.state.sample_since(&now)
             && let Some(active) = version.plan.goes_to(now.active, since, to)
-            && let Some(pressed) = self.live.pressed.get_mut(slot)
+            && let Some(pressed) = self.room.live.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.out.channels, &self.live.played[..]);
-            self.live.places.press(slot);
-            self.live.state = self.live.state.with_active(play, active);
+            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
+            self.room.live.places.press(slot);
+            self.room.live.state.set_active(play, active);
             self.apply(command);
         }
     }
@@ -1151,43 +1104,44 @@ impl Ticker {
     /// the output of the last frame, as after a Go (A 55).
     fn go_on(&mut self, version: &Version) {
         let slot = version.play.slot();
-        let (Some(play), Some(Some(old))) =
-            (self.live.state.play_at(slot), self.plans.plays.get(slot))
-        else {
+        let (Some(play), Some(Some(old))) = (
+            self.room.live.state.play_at(slot),
+            self.room.plans.plays.get(slot),
+        ) else {
             return;
         };
         let moment = play.state.plays().then(|| {
-            let now = self.live.state.sample_since(&play);
-            let ago = self.live.state.since(self.framed);
+            let now = self.room.live.state.sample_since(&play);
+            let ago = self.room.live.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
         });
         let (active, fades) = (old.plan).active_after(&version.plan, play.active, moment);
-        if fades && let Some(pressed) = self.live.pressed.get_mut(slot) {
-            pressed.take(slot, &self.out.channels, &self.live.played[..]);
-            self.live.places.press(slot);
+        if fades && let Some(pressed) = self.room.live.pressed.get_mut(slot) {
+            pressed.take(slot, &self.room.out.channels, &self.room.live.played);
+            self.room.live.places.press(slot);
         }
-        self.live.state = self.live.state.with_active(version.play, active);
+        self.room.live.state.set_active(version.play, active);
     }
 
     /// Freeze the sample of `play` at the event, even when a higher priority level covers it. Whether
     /// it had one.
     fn freeze(&mut self, play: &Play) -> bool {
         let slot = play.play.slot();
-        let since = self.live.state.sample_since(play);
-        let (_, targets) = self.plans.table.parts();
-        if let Some(Some(version)) = self.plans.plays.get(slot)
-            && let Some(pressed) = self.live.pressed.get(slot)
+        let since = self.room.live.state.sample_since(play);
+        let (_, targets) = self.room.plans.table.parts();
+        if let Some(Some(version)) = self.room.plans.plays.get(slot)
+            && let Some(pressed) = self.room.live.pressed.get(slot)
             && version.plan.offer(
                 (since, play.at_once),
-                (play.active, pressed, &mut self.live.unclaimed[..]),
+                (play.active, pressed, &mut self.room.live.unclaimed),
                 targets,
                 |_, _, _| {},
             )
         {
-            if let Some(kept) = self.shared.kept.get(slot) {
-                kept.store(version.sent, Ordering::Release);
+            if let Some(shared) = self.shared.plays.get(slot) {
+                shared.kept.store(version.sent, Ordering::Release);
             }
-            if let Some(frozen) = self.live.frozen.get_mut(slot) {
+            if let Some(frozen) = self.room.live.frozen.get_mut(slot) {
                 *frozen = Some(since);
             }
             true
@@ -1199,8 +1153,8 @@ impl Ticker {
     fn ended(&mut self, play: PlayId) {
         self.apply(EngineCommand::Release { play });
         self.replan(play.slot(), None);
-        if let Some(ended) = self.shared.ended.get(play.slot()) {
-            ended.store(play.generation, Ordering::Release);
+        if let Some(shared) = self.shared.plays.get(play.slot()) {
+            shared.ended.store(play.generation, Ordering::Release);
         }
     }
 
@@ -1217,7 +1171,7 @@ impl Ticker {
             return;
         }
         if let EngineCommand::Test { output, change } = command {
-            if let Some(test) = self.tests.get_mut(output.slot()) {
+            if let Some(test) = self.room.outputs.tests.get_mut(output.slot()) {
                 match change {
                     Some((set, value)) => {
                         for address in set.addresses() {
@@ -1234,16 +1188,18 @@ impl Ticker {
         if let EngineCommand::ReleaseAll | EngineCommand::Rules { .. } = command {
             self.unboxed();
             if matches!(command, EngineCommand::ReleaseAll) {
-                self.tests.fill(Levels::ZERO);
-                self.live.leaves.clear();
+                self.room.outputs.tests.fill(Levels::ZERO);
+                self.room.live.leaves.clear();
             }
             // Rules can clear a natural hold before the sender has observed it.
-            for slot in 0..PLAYS {
-                if !self.live.state.has_play(slot) {
-                    if let Some(Some(version)) = self.plans.plays.get(slot)
-                        && let Some(ended) = self.shared.ended.get(slot)
+            for slot in 0..self.room.plans.plays.len() {
+                if !self.room.live.state.has_play(slot) {
+                    if let Some(Some(version)) = self.room.plans.plays.get(slot)
+                        && let Some(shared) = self.shared.plays.get(slot)
                     {
-                        ended.store(version.play.generation, Ordering::Release);
+                        shared
+                            .ended
+                            .store(version.play.generation, Ordering::Release);
                     }
                     self.replan(slot, None);
                 }
@@ -1253,11 +1209,11 @@ impl Ticker {
         let device = match brings {
             Brings::Plan(version) => {
                 let slot = version.play.slot();
-                if self.live.state.takes_plan(version.play) {
+                if self.room.live.state.takes_plan(version.play) {
                     self.go_on(&version);
-                    if let Some(Some(old)) = self.plans.plays.get(slot) {
+                    if let Some(Some(old)) = self.room.plans.plays.get(slot) {
                         let to = |item| old.plan.fx_after(item, &version.plan);
-                        self.live.places.moved(slot, to);
+                        self.room.live.places.moved(slot, to);
                     }
                     self.replan(slot, Some(version));
                 } else {
@@ -1268,14 +1224,15 @@ impl Ticker {
             }
             Brings::Reroute(delivery, reuse) => {
                 let next = delivery.lane;
-                if let EngineCommand::Attach {
-                    output,
-                    universes,
-                    rate,
-                } = command
-                    && let Some(Some(old)) = self.devices.get(output.slot())
-                    && let Some(schedule) = self.served().rerouted_output(output, universes, rate)
-                    && let Some(place) = self.switching.get_mut(output.slot())
+                let schedule = |output: OutputNumber, rate| {
+                    let (_, now) = self.served().find(|(number, _)| *number == output)?;
+                    let due = first_due(self.served(), rate, self.room.live.state.now);
+                    Some(now.rerouted(rate, due))
+                };
+                if let EngineCommand::Attach { output, rate } = command
+                    && let Some(schedule) = schedule(output, rate)
+                    && let Some(Some(old)) = self.room.outputs.devices.get(output.slot())
+                    && let Some(place) = self.room.outputs.switching.get_mut(output.slot())
                 {
                     old.publish_cutoff();
                     if !old.cutoff() {
@@ -1287,7 +1244,9 @@ impl Ticker {
                         Prefix {
                             attachment: (
                                 output.slot(),
-                                self.health
+                                self.room
+                                    .outputs
+                                    .health
                                     .get(output.slot())
                                     .map_or(0, |health| health.generation)
                                     .wrapping_add(1),
@@ -1314,17 +1273,15 @@ impl Ticker {
                 let _ = self.retired.push(Retired::Probe(probe));
                 return;
             }
-            Brings::Reuse { from } => {
-                if let EngineCommand::Attach {
-                    output, universes, ..
-                } = command
-                {
-                    self.devices.swap(from.slot(), output.slot());
-                    if let Some(Some(lane)) = self.devices.get_mut(output.slot()) {
-                        lane.reuse(universes);
+            Brings::Reuse { from, universes } => {
+                if let EngineCommand::Attach { output, .. } = command {
+                    self.room.outputs.devices.swap(from.slot(), output.slot());
+                    if let Some(Some(lane)) = self.room.outputs.devices.get_mut(output.slot()) {
+                        let old = lane.reuse(universes);
+                        let _ = self.retired.push(Retired::Universes(old));
                     }
                     self.start_wait(output);
-                    self.carried.attached(output.slot(), true);
+                    self.carries(output.slot(), true);
                     self.attached(output.slot());
                 }
                 return;
@@ -1332,23 +1289,25 @@ impl Ticker {
             Brings::Nothing => {
                 if let EngineCommand::Attach { output, .. } = command {
                     self.start_wait(output);
-                    self.carried.attached(output.slot(), true);
+                    self.carries(output.slot(), true);
                     self.attached(output.slot());
                     return;
                 }
                 None
             }
             Brings::Fields(table) => {
-                let old = std::mem::replace(&mut self.plans.table, table);
+                let old = std::mem::replace(&mut self.room.plans.table, table);
                 // a Move: the fade of each play goes on at the new channels of its fixture
-                for pressed in self.live.pressed.iter_mut() {
-                    pressed.follow(self.plans.table.targets().moved_from(old.targets()));
+                let Room { plans, live, .. } = &mut self.room;
+                for pressed in live.pressed.iter_mut() {
+                    let moves = plans.table.targets().moved_from(old.targets());
+                    pressed.follow(moves, &mut live.moving);
                 }
                 // the fade of a release ends when its field does not show the same of its light
-                for field in self.plans.table.targets().gone_from(old.targets()) {
-                    self.live.leaves.cancel(field, field);
+                for field in self.room.plans.table.targets().gone_from(old.targets()) {
+                    self.room.live.leaves.cancel(field, field);
                 }
-                self.out.follow(&old, &self.plans.table);
+                self.room.out.follow(&old, &self.room.plans.table);
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
             }
@@ -1365,11 +1324,13 @@ impl Ticker {
                     if let (GrabChange::Leave { time }, Some(words), Some(by)) =
                         (set.change, &set.words, SourceTag::of_grab(set.entry))
                     {
-                        let targets = self.plans.table.targets();
-                        self.live.leaves.release(
+                        let targets = self.room.plans.table.targets();
+                        self.room.live.leaves.release(
                             by,
-                            (self.live.state.now, time),
-                            (&self.out.channels, &self.live.mixed[..]),
+                            (self.room.live.state.now, time),
+                            (&self.room.out.channels, |at| {
+                                Some(self.room.live.mixed.byte(at))
+                            }),
                             |each| {
                                 words.offer(targets, |field, _| {
                                     targets.faded(field, |faded| each(faded, field));
@@ -1379,16 +1340,18 @@ impl Ticker {
                         continue;
                     }
                     if let (GrabChange::Cut, Some(words)) = (set.change, &set.words) {
-                        if !self.live.leaves.is_idle() {
-                            let targets = self.plans.table.targets();
+                        if !self.room.live.leaves.is_idle() {
+                            let targets = self.room.plans.table.targets();
                             words.offer(targets, |field, _| {
-                                targets.faded(field, |faded| self.live.leaves.cancel(faded, field));
+                                targets.faded(field, |faded| {
+                                    self.room.live.leaves.cancel(faded, field)
+                                });
                             });
                         }
                         continue;
                     }
-                    if let Some(place) = self.live.boxes.get_mut(set.entry.index()) {
-                        if self.live.grabs.get(set.entry).is_none() {
+                    if let Some(place) = self.room.live.boxes.get_mut(set.entry.index()) {
+                        if self.room.live.grabs.get(set.entry).is_none() {
                             *place = None;
                         } else if let Some(words) = &set.words {
                             *place = Some(Arc::clone(words));
@@ -1396,11 +1359,11 @@ impl Ticker {
                     }
                     // a new value on a field stops its fade out (A 65)
                     if let (GrabChange::Start { .. }, Some(words)) = (set.change, &set.words) {
-                        let targets = self.plans.table.targets();
+                        let targets = self.room.plans.table.targets();
                         words.offer(targets, |field, _| {
                             targets.faded(field, |faded| {
-                                self.live.leaves.cancel(faded, field);
-                                self.live.raw_leaves.cancel(faded, field);
+                                self.room.live.leaves.cancel(faded, field);
+                                self.room.live.raw_leaves.cancel(faded, field);
                             });
                         });
                     }
@@ -1408,11 +1371,12 @@ impl Ticker {
                     if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
                         && !fade.is_zero()
                     {
-                        let targets = self.plans.table.targets();
+                        let targets = self.room.plans.table.targets();
                         words.offer(targets, |field, _| {
-                            self.live
+                            self.room
+                                .live
                                 .starts
-                                .take(set.entry, field, &self.live.mixed[..]);
+                                .take(set.entry, field, &self.room.live.mixed);
                         });
                     }
                 }
@@ -1424,75 +1388,90 @@ impl Ticker {
         else {
             return;
         };
-        let Some(slot) = self.devices.get_mut(output.slot()) else {
+        let Some(slot) = self.room.outputs.devices.get_mut(output.slot()) else {
             return;
         };
-        self.carried.attached(output.slot(), false);
         if let Some(old) = std::mem::replace(slot, device) {
             // The queue has room for every device a wake can retire (see `start`).
             let _ = self.retired.push(Retired::Device(old));
         }
+        self.carries(output.slot(), false);
         self.start_wait(output);
         self.attached(output.slot());
     }
 
     /// The held lane owns the grid from T6 to T9. Each edit reads this view,
     /// including queued edits that reach their cutoff after sends stop.
-    fn served(&self) -> State {
-        let mut served = self.live.state;
-        for (slot, switch) in self.switching.iter().enumerate() {
-            if let (Some(number), Some(switch)) = (OutputNumber::from_slot(slot), switch) {
-                served = served.with_output_schedule(number, switch.schedule);
-            }
-        }
-        served
+    fn served(&self) -> impl Iterator<Item = (OutputNumber, Output)> {
+        let slots = self.room.outputs.switching.iter().enumerate();
+        slots.filter_map(|(slot, switch)| {
+            let number = OutputNumber::from_slot(slot)?;
+            let now = || self.room.live.state.attached_output(number);
+            Some((
+                number,
+                switch.as_ref().map(|switch| switch.schedule).or_else(now)?,
+            ))
+        })
     }
 
     /// Only schedules that may send contribute to the next wake and its due frames.
-    fn scheduled(&self) -> State {
-        if self.shared.life.get().sends() {
-            self.served()
-        } else {
-            self.live.state.without_output_schedules()
-        }
+    fn scheduled(&self) -> impl Iterator<Item = (OutputNumber, Output)> {
+        let sends = self.shared.life.get().sends();
+        self.served().filter(move |_| sends)
     }
 
     /// T9. back() has counted the old boxes. Finish their press prefix before
     /// retiring the old lane or advancing its generation in the snapshot.
-    fn show_returned(&mut self, actions: &[CutoverEffect; MAX_OUTPUTS]) {
-        for (slot, action) in actions.iter().enumerate() {
-            if *action != CutoverEffect::ShowNew {
+    fn show_returned(&mut self) {
+        for slot in 0..self.room.outputs.actions.len() {
+            if self.room.outputs.actions.get(slot) != Some(&CutoverEffect::ShowNew) {
                 continue;
             }
-            let Some(switch) = self.switching.get_mut(slot).and_then(Option::take) else {
+            let Some(switch) = self
+                .room
+                .outputs
+                .switching
+                .get_mut(slot)
+                .and_then(Option::take)
+            else {
                 continue;
             };
-            for staged in 0..self.staged.len() {
+            for staged in 0..self.room.outputs.staged.len() {
                 if self
+                    .room
+                    .outputs
                     .staged
                     .get(staged)
                     .is_some_and(|sent| sent.is_some_and(|sent| sent.output.slot() == slot))
-                    && let Some(sent) = self.staged.get_mut(staged).and_then(Option::take)
+                    && let Some(sent) = self
+                        .room
+                        .outputs
+                        .staged
+                        .get_mut(staged)
+                        .and_then(Option::take)
                 {
                     self.count_accepted(sent);
                     self.trace.counted(sent.output);
                 }
             }
-            let Some(installed) = self.devices.get_mut(slot) else {
+            let Some(installed) = self.room.outputs.devices.get_mut(slot) else {
                 continue;
             };
             if let Some(old) = installed.replace(switch.next) {
                 let _ = self.retired.push(Retired::Device(old));
             }
             if let Some(number) = OutputNumber::from_slot(slot) {
-                self.live.state =
-                    self.live
-                        .state
-                        .commit_output_schedule(number, switch.schedule, switch.reuse);
+                (self.room.live.state).commit_output_schedule(
+                    number,
+                    switch.schedule,
+                    switch.reuse,
+                );
             }
             self.cutover(slot, switch.reuse, switch.handed, &switch.lateness);
-            self.carried.cutover(slot, switch.presses);
-            if let Some(new) = self.devices.get(slot).and_then(Option::as_ref) {
+            if let Some(prefix) = self.room.outputs.accepted.get_mut(slot) {
+                *prefix = switch.presses;
+            }
+            if let Some(new) = self.room.outputs.devices.get(slot).and_then(Option::as_ref) {
                 // T9 commits: the serving lane number moves to the new lane. Stopped since
                 // the peek (T13), each lane ends by the engine's life instead.
                 new.show_new();
@@ -1511,7 +1490,13 @@ impl Ticker {
         let at = self.clock.now();
         let (output, next, lane, generation) = if action == CutoverEffect::SendNew {
             let generation = self.generation(slot).wrapping_add(1);
-            let Some(switch) = self.switching.get_mut(slot).and_then(Option::as_mut) else {
+            let Some(switch) = self
+                .room
+                .outputs
+                .switching
+                .get_mut(slot)
+                .and_then(Option::as_mut)
+            else {
                 return;
             };
             let output = switch.schedule;
@@ -1526,15 +1511,22 @@ impl Ticker {
             if !matches!(action, CutoverEffect::SendOld | CutoverEffect::ShowNew) {
                 return;
             }
-            let Some(output) = self.live.state.attached_output(number) else {
+            let Some(output) = self.room.live.state.attached_output(number) else {
                 return;
             };
             self.apply(EngineCommand::Handed { output: number, at });
             let generation = self.generation(slot);
-            let Some(lane) = self.devices.get_mut(slot).and_then(Option::as_mut) else {
+            let Some(lane) = self
+                .room
+                .outputs
+                .devices
+                .get_mut(slot)
+                .and_then(Option::as_mut)
+            else {
                 return;
             };
             let next = self
+                .room
                 .live
                 .state
                 .attached_output(number)
@@ -1552,24 +1544,30 @@ impl Ticker {
                 applied,
             });
         }
-        let frame = self.out.channels.values();
+        let channels = &self.room.out.channels;
         let prefix = lane::Prefix {
             presses: self.carried.presses.total,
             attachment: (slot, generation),
         };
         let test = (output.testing)
-            .then(|| self.tests.get(slot).filter(|_| !self.live.state.blackout))
+            .then(|| {
+                self.room
+                    .outputs
+                    .tests
+                    .get(slot)
+                    .filter(|_| !self.room.live.state.blackout)
+            })
             .map(|test| test.unwrap_or(&Levels::ZERO));
         let handed = lane.hand(
-            frame,
-            self.plans.table.ends(),
+            |universe| channels.values(universe),
+            self.room.plans.table.ends(),
             test,
             output.deadline(),
             next,
             prefix,
         );
         if handed != lane::Hand::Full {
-            if let Some(Some(switch)) = self.switching.get_mut(slot) {
+            if let Some(Some(switch)) = self.room.outputs.switching.get_mut(slot) {
                 switch.handed = switch.handed.wrapping_add(1);
             } else {
                 self.handed_one(slot);
@@ -1592,7 +1590,7 @@ impl Ticker {
                     outcome,
                 });
             }
-            if let Some(Some(switch)) = self.switching.get_mut(slot) {
+            if let Some(Some(switch)) = self.room.outputs.switching.get_mut(slot) {
                 switch.schedule = switch.schedule.sent(outcome, Watch::Unwatched, at);
                 switch.lateness.count(at.saturating_sub(due));
             } else {
@@ -1604,15 +1602,18 @@ impl Ticker {
     /// Counts what came of the frames each output's thread handed back since the last
     /// wake: the outcome, and how late the device was handed each.
     fn back(&mut self) {
-        for slot in 0..MAX_OUTPUTS {
-            let Some(number) = u8::try_from(slot + 1)
-                .ok()
-                .and_then(|number| OutputNumber::try_from(number).ok())
-            else {
+        for slot in 0..self.room.outputs.devices.len() {
+            let Some(number) = OutputNumber::from_slot(slot) else {
                 continue;
             };
             let mut returned: [Option<(lane::Sent, Watch)>; lane::BOXES] = [None; lane::BOXES];
-            if let Some(lane) = self.devices.get_mut(slot).and_then(Option::as_mut) {
+            if let Some(lane) = self
+                .room
+                .outputs
+                .devices
+                .get_mut(slot)
+                .and_then(Option::as_mut)
+            {
                 let mut place = returned.iter_mut();
                 lane.returned(|sent, watch| {
                     if let Some(cell) = place.next() {
@@ -1655,10 +1656,10 @@ impl Ticker {
                 universe,
                 set,
                 fade,
-            } if !fade.is_zero() => self.live.raw_leaves.release(
+            } if !fade.is_zero() => self.room.live.raw_leaves.release(
                 SourceTag::RAW,
-                (self.live.state.now, fade),
-                (&self.out.channels, &self.held[..]),
+                (self.room.live.state.now, fade),
+                (&self.room.out.channels, |at| self.room.held.held(at)),
                 |each| {
                     for field in set.channels(universe).filter_map(field) {
                         each(field, field);
@@ -1667,23 +1668,23 @@ impl Ticker {
             ),
             RawChange::Hold { universe, set, .. } | RawChange::Leave { universe, set, .. } => {
                 for field in set.channels(universe).filter_map(field) {
-                    self.live.raw_leaves.cancel(field, field);
+                    self.room.live.raw_leaves.cancel(field, field);
                 }
             }
-            RawChange::Clear => self.live.raw_leaves.clear(),
+            RawChange::Clear => self.room.live.raw_leaves.clear(),
         }
     }
 
     /// `plan` in place of the plan of `slot`, which goes back.
     fn replan(&mut self, slot: usize, plan: Option<Version>) {
-        let Some(at) = self.plans.plays.get_mut(slot) else {
+        let Some(at) = self.room.plans.plays.get_mut(slot) else {
             return;
         };
-        if let Some(frozen) = self.live.frozen.get_mut(slot) {
+        if let Some(frozen) = self.room.live.frozen.get_mut(slot) {
             *frozen = None;
         }
         if plan.as_ref().map(|new| new.play) != at.as_ref().map(|old| old.play) {
-            self.live.places.clear(slot);
+            self.room.live.places.clear(slot);
         }
         if let Some(old) = std::mem::replace(at, plan) {
             // The queue has room for every box a wake can retire (see `start`).
@@ -1698,9 +1699,9 @@ impl Ticker {
     /// The boxes of the grab entries the table no longer has let go (`ReleaseAll`, or
     /// `Rules` that no longer keep them). The front still has each: nothing is freed.
     fn unboxed(&mut self) {
-        for (entry, place) in self.live.boxes.iter_mut().enumerate() {
+        for (entry, place) in self.room.live.boxes.iter_mut().enumerate() {
             if place.is_some()
-                && GrabEntry::new(entry).is_none_or(|e| self.live.grabs.get(e).is_none())
+                && GrabEntry::new(entry).is_none_or(|e| self.room.live.grabs.get(e).is_none())
             {
                 *place = None;
             }
@@ -1711,29 +1712,20 @@ impl Ticker {
     /// universes after the offers, and the intensity of each light that no dimmer carries,
     /// once for each light: the colour channels of a light come one after the other.
     fn before_masters(&self) {
-        let count = usize::from(self.plans.universes.count());
-        let channels = &self.out.channels;
+        let Room {
+            plans, live, out, ..
+        } = &self.room;
         let mut last = None;
-        let lights = self
-            .plans
-            .table
-            .dimmed()
-            .iter()
-            .map(|dimmed| dimmed.light)
-            .filter(|light| last.replace(*light) != Some(*light));
-        let given = |slot: &usize| self.live.state.take_level(*slot).is_some();
+        let lights = plans.table.dimmed().iter().map(|dimmed| dimmed.light);
+        let lights = lights.filter(|light| last.replace(*light) != Some(*light));
+        let given = |slot: &usize| live.state.take_level(*slot).is_some();
         let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
-        let stacks = self.out.take.iter().copied();
-        self.shared.before_masters.write_take(
-            modifiers.chain(stacks),
-            self.live.state.hands().values_gone(),
-        );
+        let things = modifiers.chain(out.take.iter().copied());
         self.shared.before_masters.write(
-            (
-                self.live.mixed.get(..count).unwrap_or_default(),
-                channels.direct(),
-            ),
-            lights.map(|light| (light, channels.intensity(light))),
+            (things, live.state.hands().values_gone()),
+            &live.mixed,
+            out.channels.direct(),
+            lights.map(|light| (light, out.channels.intensity(light))),
         );
     }
 
@@ -1741,14 +1733,18 @@ impl Ticker {
     /// Playheads took in it, while one runs.
     fn frame(&mut self) -> Option<Duration> {
         let Self {
-            plans,
-            live,
-            out,
+            room:
+                Room {
+                    plans,
+                    live,
+                    out,
+                    held,
+                    doctor,
+                    plays,
+                    ..
+                },
             took,
             lanes,
-            held,
-            holds,
-            doctor,
             framed,
             fx_loads,
             fx_shown,
@@ -1763,12 +1759,18 @@ impl Ticker {
         });
         lanes.begin_frame(&live.places, live.state.now);
         took.clear(live.state.playhead().runs());
-        let count = usize::from(plans.universes.count());
-        let raw = doctor.over((
-            held.get(..count).unwrap_or_default(),
-            holds.get(..count).unwrap_or_default(),
-        ));
-        light(plans, live, raw, (&mut *lanes, &mut *took), out);
+        plays.took.fill(None);
+        let mut measure = Frames {
+            took: &mut *took,
+            plays: &mut plays.took,
+        };
+        light(
+            plans,
+            live,
+            doctor.over(held),
+            (&mut *lanes, &mut measure),
+            out,
+        );
         lanes.end_frame();
         took.fx.resize(out.fx.len(), Duration::ZERO);
         for (fx, took) in out.fx.iter().zip(&mut took.fx) {

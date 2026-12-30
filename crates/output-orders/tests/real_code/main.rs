@@ -140,12 +140,14 @@ fn computed(_: Duration, _: Duration, _: &'static str) -> health::HandoffSpan {
 mod engine_src {
     pub mod before;
     pub mod blackout;
+    pub mod capacity;
     pub mod cutover;
     pub mod doctor_light;
     pub mod engine;
     pub mod front;
     pub mod fx_lane;
     pub mod grabs;
+    pub mod grown;
     pub mod lane;
     pub mod life;
     pub mod output_wait;

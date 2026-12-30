@@ -619,7 +619,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         }
     }
     for palette in position_palettes {
-        let heads: Vec<(u16, Position)> = palette
+        let heads: Vec<(u32, Position)> = palette
             .heads
             .iter()
             .map(|head| {
@@ -1269,7 +1269,7 @@ fn hash_of<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
 }
 
 /// An output of an old file: the shape of `SetOutput`, with its rate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedOutput {
     pub id: OutputNumber,
@@ -1284,7 +1284,7 @@ impl SavedOutput {
         show::Output {
             number: self.id,
             device: Some(self.kind),
-            universes: self.universes,
+            universes: self.universes.clone(),
             rate: Some(self.rate),
             ..show::Output::default()
         }
@@ -1298,7 +1298,7 @@ struct Row<'a> {
     name: &'a str,
     mode: &'a str,
     at: At,
-    first: u16,
+    first: u32,
     /// The wiring of a pixel panel.
     #[serde(skip_serializing_if = "is_default")]
     wiring: Wiring,
@@ -1349,7 +1349,7 @@ struct PositionPalette<'a> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Head {
-    light: u16,
+    light: u32,
     pan: u16,
     tilt: u16,
 }
@@ -1693,7 +1693,7 @@ struct RowIn {
     name: Text,
     mode: String,
     at: ChannelNumbers,
-    first: u16,
+    first: u32,
     #[serde(default)]
     wiring: Wiring,
     #[serde(default)]

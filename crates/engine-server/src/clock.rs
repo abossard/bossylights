@@ -319,7 +319,8 @@ mod on {
             for event in self.wakes.events() {
                 match event {
                     Event::Handed { output, due, at } => {
-                        let kind = match project.and_then(|project| project.output(output)) {
+                        let kind = match project.clone().and_then(|project| project.output(output))
+                        {
                             Some(ProjectOutput::Kind { kind, .. }) => Some(kind),
                             Some(ProjectOutput::Attached { .. }) | None => None,
                         };

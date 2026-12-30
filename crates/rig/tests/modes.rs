@@ -3,7 +3,7 @@
 mod common;
 
 use common::{all, at, light, lights, mode, said};
-use engine_core::{Levels, Light, Refusal, Rgb, Universes};
+use engine_core::{Levels, Light, MAX_LIGHTS, Refusal, Rgb, Universes};
 use rig::writer::{Place, Writer};
 use rig::{Unfit, compile};
 
@@ -205,7 +205,7 @@ fn a_mode_at_an_address_becomes_writers() {
         .unwrap_or_else(|e| panic!("{file} {name}: {e:?}"));
         let said: Vec<String> = said(&rigged);
         assert_eq!(said, expected, "{file} {name}");
-        assert_eq!(rigged.lights, count, "{file} {name}");
+        assert_eq!(rigged.lights, u32::from(count), "{file} {name}");
     }
 }
 
@@ -236,8 +236,14 @@ fn a_mode_that_does_not_fit_is_refused() {
             0,
             Err(Unfit::Refused(Refusal::NoSuchUniverse { universes: 2 })),
         ),
-        (&bar, 1, 1, 16_375, Ok(25)),
-        (&bar, 1, 1, 16_376, Err(Unfit::TooManyLights { needs: 9 })),
+        (&bar, 1, 1, MAX_LIGHTS - 9, Ok(25)),
+        (
+            &bar,
+            1,
+            1,
+            MAX_LIGHTS - 8,
+            Err(Unfit::TooManyLights { needs: 9 }),
+        ),
     ];
     for (mode, universe, address, first, expected) in cases {
         let at = engine_core::ChannelNumbers { universe, address };
@@ -531,7 +537,7 @@ fn a_shared_dimmer_is_the_only_dimming_of_cells_without_one() {
     ];
     for (row, (file, name), values, channels, bytes) in cases {
         let rigged = compile(&mode(file, name), at(1), light(0), Universes::ONE, lights()).unwrap();
-        assert_eq!(usize::from(rigged.lights), values.len(), "{row}");
+        assert_eq!((rigged.lights as usize), values.len(), "{row}");
         let mut out = [Levels::ZERO];
         common::shown(values, &rigged, &mut out);
         let sent: Vec<u8> = channels.iter().map(|&at| out[0].0[at - 1]).collect();
@@ -587,7 +593,7 @@ fn a_shared_dimmer_beside_cell_dimmers_rests_open() {
     ];
     for (row, (file, name), values, channels, bytes, (shared, rest, dark, follows)) in cases {
         let rigged = compile(&mode(file, name), at(1), light(0), Universes::ONE, lights()).unwrap();
-        assert_eq!(usize::from(rigged.lights), values.len(), "{row}");
+        assert_eq!(rigged.lights as usize, values.len(), "{row}");
         let mut out = [Levels::ZERO];
         common::shown(values, &rigged, &mut out);
         let sent: Vec<u8> = channels

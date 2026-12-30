@@ -11,10 +11,11 @@
 //! `cargo run -q --release -p rig --example frame_lateness -- [seconds, 60] [PARs, 10000]`
 
 use engine_core::{
-    BlackoutHold, ChannelNumbers, ChannelSet, Channels, EngineCommand, FixtureOptions, GrabChange,
-    GrabEntry, Grabs, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, MAX_UNIVERSES,
-    Priority, Rgb, State, Universes, frame, next_frame, sleep_before, update,
+    BlackoutHold, ChannelNumbers, Channels, EngineCommand, FixtureOptions, GrabChange, GrabEntry,
+    Grabs, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, MAX_UNIVERSES, Priority, Rgb, State,
+    Universes, frame, next_frame, sleep_before, update,
 };
+use engine_core::{RawHolds, Rows, Scratch};
 use rig::{FieldPlan, Patch, Placed, Words};
 use std::hint;
 use std::num::NonZeroU16;
@@ -48,8 +49,7 @@ fn run((seconds, pars): (u64, u64)) -> Result<String, String> {
     let pars = u16::try_from(pars).map_err(|e| e.to_string())?;
     let rig = patch(pars)?;
     let frames = seconds * 60;
-    // made here: the space does not fit on the stack of the thread that runs the frames
-    let mut channels = Box::new(Channels::NEW);
+    let mut channels = Channels::new(&rig.0.rows(), &Rows::default());
     channels.configure(&[], rig.0.configured());
     // a real-time thread: one at a time on the machine, as an engine (#319)
     let _slot = engine_slot::take().map_err(|e| e.to_string())?;
@@ -101,7 +101,7 @@ fn patch(pars: u16) -> Result<(FieldPlan, Vec<Words>), String> {
                     address: 1 + n % 170 * 3,
                 },
                 wiring: Default::default(),
-                first: n.checked_add(1)?,
+                first: u32::from(n) + 1,
                 options: FixtureOptions::default(),
             })
         })
@@ -111,7 +111,7 @@ fn patch(pars: u16) -> Result<(FieldPlan, Vec<Words>), String> {
         .restore(placed)
         .map_err(|e| format!("{e:?}"))?;
     let every = LightNumber::new(0, lights)
-        .and_then(|first| LightRun::new(first, pars, lights))
+        .and_then(|first| LightRun::new(first, pars.into(), lights))
         .ok_or("lights")?;
     let words = (0..4u16)
         .map(|k| {
@@ -138,9 +138,8 @@ fn frames_of(
     channels: &mut Channels,
     frames: u64,
 ) -> (Vec<Duration>, Vec<Duration>) {
-    let mut raw = vec![Levels::ZERO; usize::from(MAX_UNIVERSES)];
-    let mut holds = vec![ChannelSet::NONE; usize::from(MAX_UNIVERSES)];
-    let mut grabs = Box::new(Grabs::NONE);
+    let (mut raw, mut grabs) = (RawHolds::default(), Grabs::new(1));
+    let mut scratch = Scratch::default();
     let mut state = State::new(Priority::RealTime);
     let Some(entry) = GrabEntry::new(0) else {
         return (Vec::new(), Vec::new());
@@ -151,7 +150,7 @@ fn frames_of(
             fade: Duration::ZERO,
         },
     };
-    state = update(state, &mut raw, &mut holds, &mut grabs, start_grab);
+    state = update(state, &mut raw, &mut grabs, start_grab);
     let targets = plan.targets();
     let capacity = usize::try_from(frames).unwrap_or(0);
     let (mut late, mut work) = (Vec::with_capacity(capacity), Vec::with_capacity(capacity));
@@ -169,21 +168,21 @@ fn frames_of(
                 holders: u32::from(frame_number % 2 == 1),
             },
         };
-        state = update(state, &mut raw, &mut holds, &mut grabs, blackout);
+        state = update(state, &mut raw, &mut grabs, blackout);
         let now = words.get(frame_number as usize % words.len());
         frame(
             &state,
             &grabs,
-            (&raw, &holds),
+            &raw,
             (plan.configured(), plan.followers(), &[]),
-            channels,
+            (&mut *channels, &mut scratch),
             |offers| {
                 if let Some(now) = now {
                     now.offer(targets, |field, word| offers.grab(entry, field, word, None));
                 }
             },
         );
-        hint::black_box(channels.values());
+        hint::black_box(channels.values(0));
         let done = start.elapsed();
         late.push(done.saturating_sub(due));
         work.push(done.saturating_sub(woke));

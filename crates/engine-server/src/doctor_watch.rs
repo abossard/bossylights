@@ -10,7 +10,7 @@
 
 use crate::Picture;
 use engine::Sends;
-use engine_core::{Adapter, MAX_OUTPUTS, OutputKind, OutputNumber, ProjectOutput, Status};
+use engine_core::{Adapter, OutputKind, OutputNumber, ProjectOutput, Status};
 use projection::check::{Check, Event, Expects, Fact, Seen, Turn};
 use rig::LitFixture;
 use std::collections::BTreeMap;
@@ -90,7 +90,7 @@ pub(crate) fn kind_name(on: &str) -> &str {
 
 /// Each output of the show that has a device of its own, by number.
 pub(crate) fn outputs(picture: &Picture) -> impl Iterator<Item = Named> + '_ {
-    (0..MAX_OUTPUTS).filter_map(|slot| {
+    (0..picture.project.outputs().len()).filter_map(|slot| {
         let number = OutputNumber::from_slot(slot)?;
         match picture.project.output(number)? {
             ProjectOutput::Kind { kind, .. } => Some(Named {

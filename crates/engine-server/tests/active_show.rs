@@ -490,7 +490,6 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
 #[test]
 fn startup_leaves_an_unreadable_or_oversized_show_alone() {
     use engine_core::{ShowFile, Unopened};
-    use std::io::{Read, Write};
 
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Garage.bossylights");

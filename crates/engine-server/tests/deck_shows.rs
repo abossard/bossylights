@@ -249,7 +249,9 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
             }
             for command in [
                 Command::SetColour {
-                    target: Target::Light { light: number },
+                    target: Target::Light {
+                        light: number.into(),
+                    },
                     red: u16::MAX,
                     green: 0,
                     blue: 0,

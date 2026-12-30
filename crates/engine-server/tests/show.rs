@@ -1937,7 +1937,7 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() {
     let mode = r#"{"name":"RGB","channels":[],"pixels":[],"layout":null,"degrees":null}"#;
     let rules = r#""rules":{"brightness":"Latest","other_end":"Reveal"}"#;
-    let empty =
+    let _empty =
         format!(r#"{{"patch":[],"groups":[],"looks":[],{rules},"modes":{{}},"outputs":[]}}"#);
     let past = format!(
         r#"{{"patch":[{{"fixture":1,"name":"PAR","mode":"m","at":{{"universe":9,"address":1}},"first":1}}],"groups":[],"looks":[],{rules},"modes":{{"m":{{"maker":"Generic","model":"Generic RGB","mode":{mode}}}}},"outputs":[]}}"#

@@ -15,7 +15,10 @@ use engine_core::{
     Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, StackRuns, StackTiming, Target,
     Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
-use engine_core::{PLAYS, Pixels, Real};
+use engine_core::{Pixels, Real};
+
+/// More plays than an engine once had.
+const PLAYS: usize = 40;
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -110,7 +113,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     let frame = |pixels: [[u8; 3]; 3]| -> [u8; 9] { pixels.concat().try_into().unwrap() };
     // (grabbed, gesture, DMX after, plays after, lights the book holds a colour on after).
     // Under Reveal a stopped play leaves nothing, a grab stays until released (#416).
-    let cases: [(_, _, _, _, &[u16]); 5] = [
+    let cases: [(_, _, _, _, &[u32]); 5] = [
         (
             one.clone(),
             Gesture::ReleaseHold,
@@ -118,7 +121,13 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             0,
             &[1],
         ),
-        (one.clone(), Gesture::StopPlay, frame([green, dark, dark]), 0, &[1]),
+        (
+            one.clone(),
+            Gesture::StopPlay,
+            frame([green, dark, dark]),
+            0,
+            &[1],
+        ),
         (
             one.clone(),
             Gesture::ReleaseProperty(Box::new(one)),
@@ -207,7 +216,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         let picture = frame.picture;
         let left = (0..PLAYS).filter(|&slot| picture.has_play(slot)).count();
         assert_eq!(left, plays_after, "{case}: plays");
-        let held: Vec<u16> = sender
+        let held: Vec<u32> = sender
             .held_lights()
             .iter()
             .filter(|held| held.colour.is_some())
@@ -312,7 +321,7 @@ fn cue_stacks_on_each_pixel_of_the_panel_play_beside_each_other() {
             .iter()
             .filter(|cue| cue.stack == 1)
             .count(),
-        2
+        8
     );
     assert_eq!(applying_frame(&mut engine), (vec![play, beside], 255));
     sender.send(Command::ReleaseHold { play: beside }).unwrap();
@@ -484,7 +493,13 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
         // Cue stack 1 is red on light 1, and Cue stack 2 is red on light 2.
         let show = [1, 2];
         for stack in show {
-            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
+            red_cue(
+                &mut sender,
+                Target::Light {
+                    light: u32::from(stack),
+                },
+                Some(u16::MAX),
+            );
             sender.send(Command::ReleaseAll).unwrap();
             sender
                 .send(Command::SetButtonPress { stack, press })
@@ -898,7 +913,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                 sender.send(edit).unwrap();
             }
             for stack in [1, 2] {
-                red_cue(&mut sender, light(stack), Some(u16::MAX));
+                red_cue(&mut sender, light(u32::from(stack)), Some(u16::MAX));
                 sender.send(Command::ReleaseAll).unwrap();
                 let press = Press::Toggle;
                 sender
@@ -933,7 +948,9 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
             sender.open_song(SONG, maps).unwrap();
             let mut pass = Pass::starting(Duration::ZERO, []);
             for deed in take {
-                pass.press(Duration::ZERO, deed.clone(), |_| Text::new("stack").unwrap());
+                pass.press(Duration::ZERO, deed.clone(), |_| {
+                    Text::new("stack").unwrap()
+                });
             }
             pass.end(20 * beat);
             let prepared = sender.base().prepare_take(SONG, 1, &pass, true);
@@ -964,7 +981,9 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
                     Err(Unsent::Refused(Refusal::QueueFull)) => true,
                     Err(other) => panic!("{case}: {other:?}"),
                 };
-                let filled = (0..).take_while(|_| !refused(sender.send(filler.clone()))).count();
+                let filled = (0..)
+                    .take_while(|_| !refused(sender.send(filler.clone())))
+                    .count();
                 sender.take_done();
                 filled
             };
@@ -1070,7 +1089,7 @@ fn release_takes_all_values_of_the_take_or_none() {
         }
         // the programmer holds the third light of each line dark, so that a Release has something to
         // release there
-        for light in [3, PIXELS + 3] {
+        for light in [3, u32::from(PIXELS) + 3] {
             sender.send(blue(light, 0)).unwrap();
         }
         let beat = Duration::from_millis(500);
@@ -1084,7 +1103,7 @@ fn release_takes_all_values_of_the_take_or_none() {
         sender.open_song(SONG, maps).unwrap();
         let mut pass = Pass::starting(Duration::ZERO, []);
         let of_take = (master != Master::Full).then_some(Deed::Master { level: 204 });
-        let each = (1..=count).map(|light| Deed::Value {
+        let each = (1..=u32::from(count)).map(|light| Deed::Value {
             target: Target::Light { light },
             value: Value::Colour(engine_core::Rgb {
                 red: 0,
@@ -1406,7 +1425,13 @@ fn a_start_and_the_end_of_its_solo_group_in_the_take_are_in_one_frame() {
         wakes.hold().unwrap();
         sender.send(strip("LED", 2)).unwrap();
         for stack in [1, 2] {
-            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
+            red_cue(
+                &mut sender,
+                Target::Light {
+                    light: u32::from(stack),
+                },
+                Some(u16::MAX),
+            );
             sender.send(Command::ReleaseAll).unwrap();
             let group = Text::new("pair").unwrap();
             sender.send(Command::SetSoloGroup { stack, group }).unwrap();
@@ -1599,7 +1624,11 @@ fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
             .send(Command::SetIntensity { target, intensity })
             .unwrap();
         sender.send(Command::Record).unwrap();
-        sender.send(Command::StopStack { stack: light }).unwrap();
+        sender
+            .send(Command::StopStack {
+                stack: light as u16,
+            })
+            .unwrap();
     }
     let second = Duration::from_secs(1);
     let label = |at| [PhaseLabel::Intro, PhaseLabel::Buildup, PhaseLabel::Drop][at];
@@ -1686,7 +1715,7 @@ fn the_front_says_what_each_accepted_press_did() {
         /// This palette with a Fade of 1 s, on the group.
         Palette(Text),
         /// An intensity on the group, or on this light.
-        Intensity(Option<u16>, u16),
+        Intensity(Option<u32>, u16),
         /// A control gives this intensity to the group and to a fixture that is not in the show.
         Hold(u16),
         ReleaseIntensity,
@@ -1705,7 +1734,8 @@ fn the_front_says_what_each_accepted_press_did() {
     let heads = Text::new("Heads").unwrap();
     let group = Target::Group { group: heads };
     let palette = Text::new("Red").unwrap();
-    let on_light = |light: Option<u16>| light.map_or(group.clone(), |light| Target::Light { light });
+    let on_light =
+        |light: Option<u32>| light.map_or(group.clone(), |light| Target::Light { light });
     let value = |light, level| {
         let (target, value) = (on_light(light), Value::Intensity(level));
         Some(Deed::Value { target, value })
@@ -1987,7 +2017,13 @@ fn the_front_says_what_each_accepted_press_did() {
         wakes.hold().unwrap();
         sender.send(strip("buttons", 2)).unwrap();
         for stack in [1, 2] {
-            red_cue(&mut sender, Target::Light { light: stack }, Some(u16::MAX));
+            red_cue(
+                &mut sender,
+                Target::Light {
+                    light: u32::from(stack),
+                },
+                Some(u16::MAX),
+            );
             sender.send(Command::ReleaseAll).unwrap();
             for command in [
                 Command::SetButtonPress { stack, press },
@@ -2111,7 +2147,9 @@ fn the_front_says_what_each_accepted_press_did() {
                     target: on_light(light),
                     intensity,
                 },
-                ReleaseIntensity => Command::ReleaseIntensity { target: group.clone() },
+                ReleaseIntensity => Command::ReleaseIntensity {
+                    target: group.clone(),
+                },
                 Release => Command::Release {
                     target: None,
                     fade: Real::default(),
@@ -2120,7 +2158,8 @@ fn the_front_says_what_each_accepted_press_did() {
                 RecordCue => Command::RecordCue { stack: 3 },
                 Hold(level) => {
                     let gone = Target::Fixture { fixture: 9 };
-                    let values = [gone, group.clone()].map(|target| (target, Value::Intensity(level)));
+                    let values =
+                        [gone, group.clone()].map(|target| (target, Value::Intensity(level)));
                     sender.hold(&values).unwrap();
                     continue;
                 }

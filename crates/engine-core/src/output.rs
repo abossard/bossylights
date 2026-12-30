@@ -11,40 +11,54 @@
 //! A kind that gets no answer from its device accepts what it sent: for it, Running means
 //! the frames were sent.
 
-use crate::{ADDRESSES, Levels, MAX_UNIVERSES, Outcome, Rate, Refusal, Status, Universes, Watch};
+use crate::{ADDRESSES, Levels, Outcome, Rate, Refusal, Status, Universes, Watch};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// How many channels of each universe go out when the stream of an output goes on after it. A pixel
 /// panel that keeps its pixels together leaves the end of a universe free, and the pixels of a
 /// stream follow each other with no gap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ends([u16; MAX_UNIVERSES as usize]);
-
-impl Default for Ends {
-    fn default() -> Self {
-        Self([ADDRESSES as u16; MAX_UNIVERSES as usize])
-    }
-}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ends(Vec<(u16, u16)>);
 
 impl Ends {
-    /// These ends, with `channels` channels of the universe at the place `universe`, from 0.
+    /// These ends, with `channels` channels of the universe at the place `universe`, from 0. It has each
+    /// other universe in full.
     pub fn with(mut self, universe: usize, channels: u16) -> Self {
-        if let Some(end) = self.0.get_mut(universe) {
-            *end = channels;
+        if let Ok(universe) = u16::try_from(universe) {
+            let at = self.0.partition_point(|(other, _)| *other < universe);
+            self.0.insert(at, (universe, channels));
         }
         self
     }
+
+    /// How many channels of the universe `number`, counted from 1, go out.
+    fn of(&self, number: u16) -> usize {
+        let place = number.checked_sub(1).and_then(|universe| {
+            let at = self.0.binary_search_by_key(&universe, |(other, _)| *other);
+            self.0.get(at.ok()?)
+        });
+        place.map_or(ADDRESSES, |(_, channels)| usize::from(*channels))
+    }
 }
 
-/// Joins the channels of `universes` into a lane's frame, a universe at a time. The rest is 0.
-pub fn gather(frame: &[Levels], universes: UniverseSet, ends: &Ends, mut out: &mut [u8]) {
+/// Joins the channels of `universes` into a lane's frame, a universe at a time. `frame` has the levels of a
+/// universe, counted from 0. The rest, and a universe with no levels, is 0.
+pub fn gather<'a>(
+    frame: impl Fn(usize) -> Option<&'a Levels>,
+    universes: &UniverseSet,
+    ends: &Ends,
+    mut out: &mut [u8],
+) {
     for (universe, count) in universes.rows(ends) {
-        let row = usize::from(universe).checked_sub(1);
-        let from = row.and_then(|row| frame.get(row)?.0.get(..count.min(out.len())));
-        let from = from.unwrap_or_default();
-        let (to, rest) = out.split_at_mut(from.len());
-        to.copy_from_slice(from);
+        let (to, rest) = out.split_at_mut(count.min(out.len()));
+        let from = usize::from(universe).checked_sub(1).and_then(&frame);
+        match from.and_then(|row| row.0.get(..to.len())) {
+            Some(from) => to.copy_from_slice(from),
+            None => to.fill(0),
+        }
         out = rest;
     }
     out.fill(0);
@@ -56,19 +70,22 @@ pub const OFF_BEAT: Duration = Duration::from_millis(2);
 /// The universes that an output sends, counted from 1, as one stream of channels: the lowest
 /// first. It can have none. A list in a message and in the show file. The run `first`, `count` of
 /// an older show file is read too.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UniverseSet(u128);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UniverseSet(Arc<[u16]>);
+
+impl Default for UniverseSet {
+    fn default() -> Self {
+        Self(Arc::new([]))
+    }
+}
 
 impl UniverseSet {
-    /// The place of each number that is no universe of any engine.
-    const STRANGE: u16 = 0;
-
     /// The set of `numbers`.
     pub fn of(numbers: impl IntoIterator<Item = u16>) -> Self {
-        Self(numbers.into_iter().fold(0, |set, number| {
-            let known = number <= MAX_UNIVERSES;
-            set | 1 << if known { number } else { Self::STRANGE }
-        }))
+        let mut all: Vec<u16> = numbers.into_iter().collect();
+        all.sort_unstable();
+        all.dedup();
+        Self(all.into())
     }
 
     /// `count` universes from `first` on.
@@ -76,47 +93,52 @@ impl UniverseSet {
         Self::of((first..=u16::MAX).take(count.into()))
     }
 
-    /// This set, if each of it is in this engine.
+    /// This set, if each of it is a universe that a protocol can address.
     pub fn check(self, universes: Universes) -> Result<Self, Refusal> {
         let universes = universes.count();
-        match self.iter().all(|number| (1..=universes).contains(&number)) {
-            true => Ok(self),
-            false => Err(Refusal::NoSuchUniverse { universes }),
-        }
+        let known = self.iter().all(|number| (1..=universes).contains(&number));
+        known
+            .then_some(self)
+            .ok_or(Refusal::NoSuchUniverse { universes })
     }
 
-    pub fn iter(self) -> impl DoubleEndedIterator<Item = u16> {
-        (0..=MAX_UNIVERSES).filter(move |number| self.has(*number))
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = u16> + '_ {
+        self.0.iter().copied()
     }
 
     /// How many universes.
-    pub const fn count(self) -> u16 {
-        self.0.count_ones() as u16
+    pub fn count(&self) -> u16 {
+        u16::try_from(self.0.len()).unwrap_or(u16::MAX)
     }
 
-    pub const fn has(self, universe: u16) -> bool {
-        universe <= MAX_UNIVERSES && self.0 >> universe & 1 == 1
+    pub fn has(&self, universe: u16) -> bool {
+        self.0.binary_search(&universe).is_ok()
     }
 
     /// Whether each universe of `other` is in this set.
-    pub const fn covers(self, other: Self) -> bool {
-        other.0 & !self.0 == 0
+    pub fn covers(&self, other: &Self) -> bool {
+        other.iter().all(|universe| self.has(universe))
     }
 
     /// Each universe in the order of the stream, with how many of its channels go out: all of the
     /// last one.
-    pub fn rows(self, ends: &Ends) -> impl Iterator<Item = (u16, usize)> + '_ {
+    pub fn rows<'a>(&'a self, ends: &'a Ends) -> impl Iterator<Item = (u16, usize)> + 'a {
         let last = self.iter().next_back();
         self.iter().map(move |universe| {
-            let end = usize::from(universe).checked_sub(1);
-            let end = end.and_then(|at| ends.0.get(at)).copied();
-            let end = end.filter(|_| Some(universe) != last);
-            (universe, end.map_or(ADDRESSES, usize::from))
+            let is_last = Some(universe) == last;
+            (
+                universe,
+                if is_last {
+                    ADDRESSES
+                } else {
+                    ends.of(universe)
+                },
+            )
         })
     }
 
     /// Where the channel `at`, counted from 0 over every universe, is in the stream, from 0.
-    pub fn place_of(self, ends: &Ends, at: usize) -> Option<usize> {
+    pub fn place_of(&self, ends: &Ends, at: usize) -> Option<usize> {
         let mut before = 0;
         for (universe, count) in self.rows(ends) {
             if usize::from(universe) == at / ADDRESSES + 1 {
@@ -148,11 +170,11 @@ impl<'de> Deserialize<'de> for UniverseSet {
                 self,
                 mut list: A,
             ) -> Result<UniverseSet, A::Error> {
-                let mut set = UniverseSet::default();
+                let mut numbers = Vec::new();
                 while let Some(number) = list.next_element()? {
-                    set.0 |= UniverseSet::of([number]).0;
+                    numbers.push(number);
                 }
-                Ok(set)
+                Ok(UniverseSet::of(numbers))
             }
 
             fn visit_map<A: serde::de::MapAccess<'de>>(
@@ -216,8 +238,6 @@ pub struct Counters {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Output {
-    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
-    pub universes: UniverseSet,
     rate: Rate,
     status: Status,
     pub counters: Counters,
@@ -235,9 +255,8 @@ pub struct Output {
 
 impl Output {
     /// A new output, due at once. Not found until its device takes a frame.
-    pub const fn new(universes: UniverseSet, rate: Rate, now: Duration) -> Self {
+    pub const fn new(rate: Rate, now: Duration) -> Self {
         Self {
-            universes,
             rate,
             status: Status::NotFound,
             counters: Counters {
@@ -253,10 +272,10 @@ impl Output {
     }
 
     /// A reroute keeps the adapter's state but starts fresh counts and a new schedule.
-    pub const fn rerouted(self, universes: UniverseSet, rate: Rate, now: Duration) -> Self {
+    pub const fn rerouted(self, rate: Rate, now: Duration) -> Self {
         Self {
             status: self.status,
-            ..Self::new(universes, rate, now)
+            ..Self::new(rate, now)
         }
     }
 

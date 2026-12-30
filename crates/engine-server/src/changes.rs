@@ -90,7 +90,7 @@ fn lost(of: &Changed, waits: &Waits, patch: &Patch, show: &Show) -> Vec<LostUse>
         return Vec::new();
     }
     let groups = patch.groups_of(*number);
-    let on = |cue: &Light, lights: Range<u16>| {
+    let on = |cue: &Light, lights: Range<u32>| {
         let entries = cue.as_slice().iter().filter(move |entry| {
             entry.light < lights.end && lights.start < entry.light.saturating_add(entry.count)
         });

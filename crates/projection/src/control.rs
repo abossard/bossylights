@@ -3,7 +3,6 @@
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
-use alloc::vec::Vec;
 use core::ops::Range;
 use engine_core::record::{Part, PartKind, Sound};
 use engine_core::{SongLevel, SongPart, SourceTag};
@@ -13,8 +12,8 @@ use engine_core::{SongLevel, SongPart, SourceTag};
 pub(crate) struct Control {
     /// Each source with a channel, by its entry of the source table.
     sources: BTreeMap<usize, Source>,
-    /// The copies of the projection share them until one of them changes.
-    channels: Arc<Vec<Channel>>,
+    /// The channels that somebody has. The copies of the projection share them until one of them changes.
+    channels: Arc<BTreeMap<u32, Channel>>,
 }
 
 #[derive(Clone, Copy)]
@@ -37,26 +36,25 @@ struct Source {
 impl Control {
     /// A cue stack starts or ends to give values.
     pub(crate) fn play(&mut self, sound: Sound, on: bool) {
-        let source = self.sources.entry(sound.entry.into()).or_default();
+        let source = self.sources.entry(sound.entry as usize).or_default();
         source.stack = on.then_some(sound.stack);
         self.sources.retain(|_, source| source.counts());
     }
 
     /// `count` channels from the channel `first` on go to the play `to`.
-    pub(crate) fn moved(&mut self, first: u16, count: u16, to: SourceTag) {
+    pub(crate) fn moved(&mut self, first: u32, count: u16, to: SourceTag) {
         self.change(first, count, |channel| channel.play = to);
     }
 
     /// The programmer takes `count` channels from the channel `first` on, or lets them go.
-    pub(crate) fn hold(&mut self, first: u16, count: u16, on: bool) {
+    pub(crate) fn hold(&mut self, first: u32, count: u16, on: bool) {
         self.change(first, count, |channel| channel.held = on);
     }
 
-    fn change(&mut self, first: u16, count: u16, change: impl Fn(&mut Channel)) {
-        let (first, end) = (usize::from(first), usize::from(first) + usize::from(count));
+    fn change(&mut self, first: u32, count: u16, change: impl Fn(&mut Channel)) {
         let channels = Arc::make_mut(&mut self.channels);
-        channels.resize(channels.len().max(end), Channel::FREE);
-        for channel in channels.get_mut(first..end).unwrap_or_default() {
+        for at in (first..).take(count.into()) {
+            let channel = channels.entry(at).or_insert(Channel::FREE);
             let of = |channel: &Channel| (channel.play.entry(), usize::from(channel.held));
             let (entry, held) = of(channel);
             if let Some(source) = entry.and_then(|entry| self.sources.get_mut(&entry)) {
@@ -69,6 +67,8 @@ impl Control {
                 let source = self.sources.entry(entry).or_default();
                 source.has += 1;
                 source.held += held;
+            } else if held == 0 {
+                channels.remove(&at);
             }
         }
         self.sources.retain(|_, source| source.counts());
@@ -77,10 +77,7 @@ impl Control {
     /// Each of `channels` that somebody has now: the programmer, a cue stack, or the open song for
     /// its own cues.
     pub(crate) fn holders(&self, channels: Range<u32>) -> impl Iterator<Item = (u32, Part)> {
-        let end = self.channels.len().min(channels.end as usize);
-        let known = self.channels.get(channels.start as usize..end);
-        let known = channels.zip(known.unwrap_or_default());
-        known.filter_map(|(at, channel)| {
+        self.channels.range(channels).filter_map(|(&at, channel)| {
             let holder = if channel.held {
                 Part::only(PartKind::Programmer)
             } else {
@@ -93,7 +90,7 @@ impl Control {
 
     /// Whether the programmer holds the channel `at`.
     pub(crate) fn is_held(&self, at: u32) -> bool {
-        (self.channels.get(at as usize)).is_some_and(|channel| channel.held)
+        (self.channels.get(&at)).is_some_and(|channel| channel.held)
     }
 
     /// The cue stacks that give values now.
@@ -120,11 +117,10 @@ impl Control {
     }
 
     /// The channels of the cue stack `part` that the programmer holds.
-    pub(crate) fn held_of(&self, part: Part) -> impl Iterator<Item = u16> {
-        let channels = (0..).zip(self.channels.iter());
-        let held = channels
+    pub(crate) fn held_of(&self, part: Part) -> impl Iterator<Item = u32> {
+        let held = (self.channels.iter())
             .filter(move |(_, channel)| channel.held && self.cue_stack(channel.play) == Some(part));
-        held.map(|(at, _)| at)
+        held.map(|(&at, _)| at)
     }
 }
 

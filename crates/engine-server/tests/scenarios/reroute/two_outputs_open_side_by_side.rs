@@ -67,7 +67,7 @@ impl Hook {
     }
 }
 
-fn route(output: u8, kind: OutputKind, rate: &str) -> Value {
+fn route(output: u16, kind: OutputKind, rate: &str) -> Value {
     json!({"SetOutput": {
         "output": output, "kind": kind, "universes": [1], "rate": rate
     }})
@@ -273,7 +273,7 @@ fn dmx_usb_pro_1() -> OutputKind {
     }
 }
 
-fn set(output: u8, kind: OutputKind) -> Command {
+fn set(output: u16, kind: OutputKind) -> Command {
     Command::SetOutput {
         output: OutputNumber::try_from(output).unwrap(),
         kind,
@@ -290,7 +290,7 @@ fn admit(sender: &mut Sender, command: Command) -> engine::Opening {
 }
 
 /// Wakes the engine until `output` is `status`.
-fn wait_for(engine: &mut Engine, wakes: &Wakes, output: u8, status: Status) {
+fn wait_for(engine: &mut Engine, wakes: &Wakes, output: u16, status: Status) {
     let output = OutputNumber::try_from(output).unwrap();
     while !engine
         .latest()

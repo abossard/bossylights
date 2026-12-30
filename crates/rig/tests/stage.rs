@@ -295,7 +295,7 @@ fn each_fixture_has_a_body_and_the_light_of_its_bytes() {
             (1, form, rgb.len() / 3, columns, estimates),
             "{case}"
         );
-        let lights = patch.lights(&frame);
+        let lights = patch.lights(|universe| frame.get(universe));
         let [light] = lights.as_slice() else {
             panic!("{case}: {lights:?}");
         };
@@ -355,7 +355,7 @@ fn a_gobo_shows_its_slot_and_the_way_it_turns() {
         let mut frame = [Levels::ZERO];
         frame[0].0[7] = wheel;
         frame[0].0[8] = turn;
-        let lights = patch.lights(&frame);
+        let lights = patch.lights(|universe| frame.get(universe));
         let seen: Vec<_> = lights
             .iter()
             .flat_map(|light| &light.heads)

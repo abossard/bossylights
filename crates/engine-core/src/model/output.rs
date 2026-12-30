@@ -3,40 +3,37 @@
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
-/// The most outputs an engine has at once.
-pub const MAX_OUTPUTS: usize = 16;
-
-/// Which output, 1 to [`crate::MAX_OUTPUTS`] as a client counts.
+/// Which output, from 1 as a client counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u8")]
+#[serde(try_from = "u16")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
-pub struct OutputNumber(u8);
+pub struct OutputNumber(u16);
 
 impl OutputNumber {
     pub const FIRST: Self = Self(0);
 
     /// The number for a zero-based output slot, if the slot exists.
     pub const fn from_slot(slot: usize) -> Option<Self> {
-        if slot < MAX_OUTPUTS {
-            Some(Self(slot as u8))
+        if slot < u16::MAX as usize {
+            Some(Self(slot as u16))
         } else {
             None
         }
     }
 
-    /// Counted from 0, below [`crate::MAX_OUTPUTS`].
+    /// Counted from 0.
     pub const fn slot(self) -> usize {
         self.0 as usize
     }
 }
 
-impl TryFrom<u8> for OutputNumber {
+impl TryFrom<u16> for OutputNumber {
     type Error = &'static str;
-    fn try_from(number: u8) -> Result<Self, Self::Error> {
-        if number >= 1 && usize::from(number) <= MAX_OUTPUTS {
+    fn try_from(number: u16) -> Result<Self, Self::Error> {
+        if number >= 1 {
             Ok(Self(number - 1))
         } else {
-            Err("outputs are 1 to 16")
+            Err("outputs count from 1")
         }
     }
 }

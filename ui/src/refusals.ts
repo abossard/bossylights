@@ -15,7 +15,7 @@ export interface About {
 type Words<N extends ReasonName> = string | ((detail: DetailOf<N>, about: About) => string | undefined);
 
 const fixtureOf = ({ picture }: About, number: number) => picture?.patch.find(({ fixture }) => fixture === number);
-const otherAddress = (_: unknown, { picture }: About) => `The desk has ${picture?.universes.length ?? 0} universes. Select another address.`;
+const otherAddress = ({ universes }: DetailOf<"NoSuchUniverse">) => `The desk has ${universes} universes. Select another address.`;
 
 /** The words in each place. `null`: the desk says the name of the reason. */
 export const WORDS = {
@@ -78,7 +78,6 @@ export const WORDS = {
   AboveFull: null,
   CannotOpen: null,
   EmptyGroup: null,
-  GrabFull: null,
   GridSize: null,
   NoLightsLeft: null,
   NoSuchAddress: null,

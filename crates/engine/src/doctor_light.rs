@@ -13,8 +13,8 @@
 //! reads the holds of the front, which do not have them.
 
 use crate::Hand;
-use crate::grabs::{RawHolds, RawRows, holds_of};
-use engine_core::{EngineCommand, Light, RawChange, Universes};
+use crate::grabs::holds_of;
+use engine_core::{EngineCommand, Light, RawChange, RawHolds, Rows};
 use rig::Patch;
 
 /// Why Doctor can have no light now.
@@ -86,30 +86,36 @@ pub(crate) struct DoctorHolds {
 }
 
 impl DoctorHolds {
-    pub(crate) fn new(universes: Universes) -> Self {
+    /// Room for `rows` but not for those in `had`.
+    pub(crate) fn new(rows: &Rows, had: &Rows) -> Self {
         Self {
-            held: RawHolds::new(universes),
+            held: RawHolds::new(rows, had),
             lights: false,
-            shown: RawHolds::new(universes),
+            shown: RawHolds::new(rows, had),
         }
     }
 
+    pub(crate) fn take_room(&mut self, room: &mut Self) {
+        self.held.take_room(&mut room.held);
+        self.shown.take_room(&mut room.shown);
+    }
+
     pub(crate) fn apply(&mut self, change: RawChange) {
-        self.held.apply(change);
+        self.held.change(change);
         self.lights = change != RawChange::Clear;
     }
 
     /// The channels of this light with their values, while there is one.
-    pub(crate) fn rows(&self) -> Option<RawRows<'_>> {
-        self.lights.then(|| self.held.rows())
+    pub(crate) fn holds(&self) -> Option<&RawHolds> {
+        self.lights.then_some(&self.held)
     }
 
     /// The raw channels `raw` with this light over them.
-    pub(crate) fn over<'a>(&'a mut self, raw: RawRows<'a>) -> RawRows<'a> {
+    pub(crate) fn over<'a>(&'a mut self, raw: &'a RawHolds) -> &'a RawHolds {
         if !self.lights {
             return raw;
         }
         self.shown.lay(raw, &self.held);
-        self.shown.rows()
+        &self.shown
     }
 }

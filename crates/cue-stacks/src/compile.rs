@@ -14,10 +14,10 @@ use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
+    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since,
-    SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pages, Pair, Progress, Refusal,
+    Since, SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{Patch, Targets, Words};
 use show::Next;
@@ -1522,18 +1522,13 @@ fn offer_after(
     }
 }
 
-/// The field of each channel in `sets`, one set for each universe: a pair once, and one channel of
+/// The field of each channel in `sets`: a pair once, and one channel of
 /// a pair when the other channel is not in `sets`. A channel that no field has is one that a
 /// channel value held.
-fn left<'a>(sets: &'a [ChannelSet], targets: Targets<'a>) -> impl Iterator<Item = Field> + 'a {
-    let has = |at: u32| {
-        let at = usize::try_from(at).unwrap_or(usize::MAX);
-        (sets.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES))
-    };
-    let all = (0..).zip(sets).flat_map(|(universe, set)| {
-        (set.addresses())
-            .filter_map(move |address| u32::try_from(universe * ADDRESSES + address).ok())
-    });
+fn left<'a>(sets: &'a Pages<ChannelSet>, targets: Targets<'a>) -> impl Iterator<Item = Field> + 'a {
+    let has = |at: u32| (sets.get(at as usize)).is_some_and(|(set, at)| set.has(at));
+    let all = (sets.iter())
+        .flat_map(|(first, set)| set.addresses().map(move |place| (first + place) as u32));
     all.filter_map(move |at| match targets.owner(at) {
         Some((field @ Field::Word(Pair { coarse, fine }), ..)) if has(coarse) && has(fine) => {
             (at == coarse).then_some(field)
@@ -2216,7 +2211,7 @@ impl Plan {
 
     /// The lights of the values `name` that the take of the song holds, as runs of light numbers
     /// counted from 1.
-    pub fn held(&self, name: HoldName) -> Option<impl Iterator<Item = (u16, u16)> + '_> {
+    pub fn held(&self, name: HoldName) -> Option<impl Iterator<Item = (u32, u32)> + '_> {
         let PlanKind::Show(show) = &self.kind else {
             return None;
         };
@@ -2293,7 +2288,7 @@ impl Plan {
     /// channel at the press when the cue stack had control of it, else from the value below.
     /// In the Fade in each other channel that it had control of goes from its value at the
     /// press to the value below, because the cue stack does not track (Q20). `unclaimed` is
-    /// room for one set for each universe: the channels that it had control of and that its
+    /// room for the channels that it had control of and that its
     /// cue does not hold. Only these channels are visited, not the other cues. With chase timing
     /// the cue that showed at a change of the cues, or that started then, goes from the output of
     /// that moment too ([`ChasePlace`]). It offers only the channels of its cue, as each cue of a
@@ -2312,7 +2307,7 @@ impl Plan {
         (active, pressed, unclaimed): (
             impl Into<ActiveCues>,
             impl Into<Pressed<'a>>,
-            &mut [ChannelSet],
+            &mut Pages<ChannelSet>,
         ),
         targets: Targets<'_>,
         mut emit: impl FnMut(Field, u16, Fade),
@@ -2593,6 +2588,15 @@ impl Plan {
         match &self.kind {
             PlanKind::Cues(cues) => 2 * cues.leaves().map(|leaf| leaf.fx.len()).max().unwrap_or(0),
             PlanKind::Show(show) => show.fx_most(),
+        }
+    }
+
+    /// The parts of the take of the song in 1 of its 2 levels, at most: the memory of a frame has a place for the
+    /// rank of each one ([`crate::light::Size::parts`]).
+    pub fn take_parts(&self) -> usize {
+        match &self.kind {
+            PlanKind::Cues(_) => 0,
+            PlanKind::Show(show) => show.take_parts(),
         }
     }
 

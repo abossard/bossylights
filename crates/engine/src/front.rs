@@ -12,10 +12,10 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
-    Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind,
-    PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
-    Target, Transport, Wish, rows_after_back, rows_after_go,
+    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
+    HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind, PatchCommand,
+    PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout, Target,
+    Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,7 +148,7 @@ impl LightsNow {
     pub fn light(
         &self,
         patch: &Patch,
-        light: u16,
+        light: u32,
         raw: impl Fn(usize) -> Option<u8>,
     ) -> Option<Light> {
         let light = engine_core::LightNumber::new(light.checked_sub(1)?, Lights::MOST)?;
@@ -173,9 +173,10 @@ pub struct Sender {
     /// An opening dropped unfinished sends its place back here ([`Lease`]).
     abandon: Abandon,
     abandoned: Abandoned,
-    lanes: [Option<lane::Control>; MAX_OUTPUTS],
-    generations: [u64; MAX_OUTPUTS],
-    previous_outputs: [Option<PriorOutput>; MAX_OUTPUTS],
+    /// Each by the slot of the output ([`Self::room_for`]).
+    lanes: Vec<Option<lane::Control>>,
+    generations: Vec<u64>,
+    previous_outputs: Vec<Option<PriorOutput>>,
     retry: Retry,
     #[cfg(feature = "test-support")]
     lane_pause: Option<(OutputNumber, lane::StartPause)>,
@@ -214,7 +215,7 @@ pub struct Sender {
     no_room: NoRoom,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
-    plays: [Option<Live>; PLAYS],
+    plays: Vec<Option<Live>>,
     /// The generation of the last play started.
     generation: u32,
     /// The live grabs: those that still hold a light.
@@ -287,6 +288,7 @@ pub(crate) enum Brings {
     /// Take a live device from another output or universe, with the same frame size.
     Reuse {
         from: OutputNumber,
+        universes: UniverseSet,
     },
     /// An accepted route change to the same adapter, in its new lane.
     Reroute(LaneDelivery, bool),
@@ -311,6 +313,9 @@ pub(crate) enum Retired {
     Device(Box<Lane>),
     Fields(FieldPlan),
     Plan(Arc<Plan>),
+    Universes(UniverseSet),
+    Room(Box<crate::capacity::Room>),
+    Picture(Box<Snapshot>),
 }
 
 /// Why a command was not queued: refused, or the engine's outputs stopped (T13).
@@ -379,7 +384,7 @@ pub enum ScreenEdit {
 /// ```
 #[derive(Clone)]
 pub struct Base {
-    reservations: [Option<Live>; PLAYS],
+    reservations: Vec<Option<Live>>,
     project: Project,
     patch: Arc<Patch>,
     show: Arc<Show>,
@@ -411,6 +416,7 @@ impl PriorOutput {
     /// the switch replaced (`Restore`). With nothing to go back to, it stays.
     fn restore(self, project: Project) -> Project {
         project
+            .clone()
             .update(ProjectEvent::Restore {
                 output: self.number,
             })
@@ -420,10 +426,10 @@ impl PriorOutput {
 
 /// An immutable project revision. A published cutover becomes visible at the
 /// same output generation in both the project and the sampled engine state.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct ProjectView {
     project: Project,
-    previous: [Option<PriorOutput>; MAX_OUTPUTS],
+    previous: Vec<Option<PriorOutput>>,
 }
 
 impl ProjectView {
@@ -440,8 +446,17 @@ impl ProjectView {
         self.project.kept_outputs()
     }
 
+    /// The universes that `output` sent in `snapshot`: those of the old lane until its switch is visible.
+    pub fn universes_at(&self, snapshot: &Snapshot, output: OutputNumber) -> Option<UniverseSet> {
+        match self.at(snapshot).output(output)? {
+            ProjectOutput::Kind { universes, .. } | ProjectOutput::Attached { universes } => {
+                Some(universes)
+            }
+        }
+    }
+
     pub fn at(&self, snapshot: &Snapshot) -> Project {
-        let mut project = self.project;
+        let mut project = self.project.clone();
         for (slot, prior) in self.previous.iter().enumerate() {
             if let Some(old) = prior
                 && snapshot.generation(slot) == old.generation
@@ -801,7 +816,7 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
         ProjectOutput::Kind { kind, universes } => (outputs::limits(kind), universes),
         ProjectOutput::Attached { universes } => (outputs::Limits::RAW, universes),
     };
-    let mut dark = vec![0; limits.length(universes)].into_boxed_slice();
+    let mut dark = vec![0; limits.length(universes.clone())].into_boxed_slice();
     for channel in patch.prepare().configured() {
         if let Some(at) = universes.place_of(patch.ends(), channel.at as usize)
             && let Some(byte) = dark.get_mut(at)
@@ -824,7 +839,7 @@ impl Base {
         {
             return Ok(Prepared {
                 base: self.clone(),
-                project: self.project,
+                project: self.project.clone(),
                 change: self.changed(&edits)?.0.into(),
                 step: None,
             });
@@ -835,7 +850,7 @@ impl Base {
     /// [`Self::prepare`] of a command that is no edit of an output of the show: it brings the output itself
     /// to what the show has ([`Sender::next_opening`]).
     fn route(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
-        let (project, effect) = self.project.update(ProjectEvent::Client(command))?;
+        let (project, effect) = self.project.clone().update(ProjectEvent::Client(command))?;
         if let Some(
             ProjectEffect::Open {
                 kind,
@@ -855,7 +870,7 @@ impl Base {
                 rate,
                 ..
             },
-        ) = effect
+        ) = effect.clone()
         {
             outputs::limits(kind).check(universes, Some(rate))?;
         }
@@ -961,16 +976,9 @@ impl Base {
                     ..Chunk::default()
                 })
             }
-            Some(ProjectEffect::Keep {
-                output,
-                kind: _,
-                universes,
-                rate,
-            }) => Change::Send(EngineCommand::Attach {
-                output,
-                universes,
-                rate,
-            }),
+            Some(ProjectEffect::Keep { output, rate, .. }) => {
+                Change::Send(EngineCommand::Attach { output, rate })
+            }
             Some(
                 ProjectEffect::Open {
                     output,
@@ -1035,7 +1043,7 @@ impl Base {
         });
         Ok(Prepared {
             base: self.clone(),
-            project: self.project,
+            project: self.project.clone(),
             change,
             step: None,
         })
@@ -1119,7 +1127,7 @@ impl Base {
             if self.show.things().outputs().any(|was| was == (id, output)) {
                 continue;
             }
-            let universes = output.universes.check(self.project.universes())?;
+            let universes = output.universes.clone().check(self.project.universes())?;
             if let Some(kind) = output.device {
                 let rate = output.rate.unwrap_or(kind.default_rate());
                 outputs::limits(kind).check(universes, Some(rate))?;
@@ -1175,7 +1183,7 @@ impl Base {
         let show = (self.show).with_recorded(song, take, pass, plays, &self.patch);
         Prepared {
             base: self.clone(),
-            project: self.project,
+            project: self.project.clone(),
             change: show.map_or_else(Change::Refused, Change::from),
             step: None,
         }
@@ -1197,7 +1205,7 @@ impl Base {
         };
         Ok(Prepared {
             base: self.clone(),
-            project: self.project,
+            project: self.project.clone(),
             change: Change::from(Chunk {
                 quiet,
                 show: next.map(|screens| show.with_screens(screens)),
@@ -1267,7 +1275,7 @@ impl Base {
         }
         Ok(Prepared {
             base: self.clone(),
-            project: self.project,
+            project: self.project.clone(),
             change: Change::Stores {
                 edit: Box::new(edit),
                 stores,
@@ -1892,9 +1900,9 @@ impl Sender {
             open: Opener(Arc::new(open.into())),
             abandon,
             abandoned,
-            lanes: std::array::from_fn(|_| None),
-            generations: [0; MAX_OUTPUTS],
-            previous_outputs: [None; MAX_OUTPUTS],
+            lanes: Vec::new(),
+            generations: Vec::new(),
+            previous_outputs: Vec::new(),
             retry,
             #[cfg(feature = "test-support")]
             lane_pause: None,
@@ -1902,7 +1910,7 @@ impl Sender {
             project: Project::new(universes),
             not_open: Vec::new(),
             to_open: Vec::new(),
-            patch: Arc::new(Patch::new(universes, LIGHTS)),
+            patch: Arc::new(Patch::new(universes, Lights::MOST)),
             show,
             steps: Steps::default(),
             waiting: Arc::default(),
@@ -1912,7 +1920,7 @@ impl Sender {
             no_room: [None, None],
             last_song: None,
             behind: Vec::new(),
-            plays: std::array::from_fn(|_| None),
+            plays: Vec::new(),
             generation: 0,
             grabs: Grabs::new(),
             in_flight,
@@ -2113,7 +2121,7 @@ impl Sender {
     /// this part.
     fn last_hand(&self, effects: &mut Vec<PatchEffect>, moved: Option<Part>) {
         let raw = &self.commands.desk().raw;
-        let gone = raw.leave(self.driven(effects, moved), Duration::ZERO);
+        let gone = grabs::leave(raw, self.driven(effects, moved), Duration::ZERO);
         let gone = gone.into_iter().map(EngineCommand::Raw);
         effects.splice(0..0, gone.map(PatchEffect::Send));
     }
@@ -2268,7 +2276,7 @@ impl Sender {
         let runs =
             (target.as_ref()).map(|target| self.patch.runs(target.clone()).unwrap_or_default());
         // the runs of a target do not touch, and the lights of a cue count from 1
-        let has = |(light, count): (u16, u16)| {
+        let has = |(light, count): (u32, u32)| {
             let inside = |run: &LightRun| {
                 let first = run.first().index() + 1;
                 first <= light && light + count <= first + run.count()
@@ -2280,10 +2288,7 @@ impl Sender {
 
     /// Whether the take of the song that plays had `thing` in the last frame (RECORD-LIVE).
     fn take_has(&self, thing: Held) -> bool {
-        self.shared
-            .before_masters
-            .take()
-            .any(|other| other == thing)
+        self.shared.before_masters.take().contains(&thing)
     }
 
     /// What the hand takes from the take of the open song with `deed`, each thing with its level
@@ -2302,7 +2307,9 @@ impl Sender {
             };
             level.map(|level| (thing, level))
         };
-        self.shared.before_masters.take().filter_map(of).collect()
+        (self.shared.before_masters.take().into_iter())
+            .filter_map(of)
+            .collect()
     }
 
     /// The hand takes from the take of the open song each thing that `deed` changes. A press for which
@@ -2483,7 +2490,7 @@ impl Sender {
     pub fn base(&self) -> Base {
         Base {
             reservations: self.plays.clone(),
-            project: self.project,
+            project: self.project.clone(),
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
             locked: self.commands.desk().locked,
@@ -2623,7 +2630,7 @@ impl Sender {
                 rate,
             } => {
                 self.check_returned(output)?;
-                let route = Route::new(universes, outputs::limits(kind));
+                let route = Route::new(universes.clone(), outputs::limits(kind));
                 let source = if project.restarting(output) {
                     if outputs::exclusive(kind) {
                         DeviceSource::Exclusive
@@ -2631,11 +2638,7 @@ impl Sender {
                         self.room(2, 2)?;
                         let ready = Arc::new(AtomicBool::new(false));
                         self.push(
-                            EngineCommand::Attach {
-                                output,
-                                universes,
-                                rate,
-                            },
+                            EngineCommand::Attach { output, rate },
                             Brings::Probe(Arc::clone(&ready)),
                         )?;
                         DeviceSource::Reusable(ready)
@@ -2681,7 +2684,6 @@ impl Sender {
                         .map(|(_, pause)| pause),
                     output,
                     kind,
-                    universes,
                     rate,
                     shared: Arc::clone(&self.shared),
                     free: self.free.clone(),
@@ -2848,7 +2850,10 @@ impl Sender {
                 let raw = if fade.is_zero() {
                     vec![RawChange::Clear]
                 } else {
-                    self.commands.desk().raw.leave(0..CHANNELS, fade)
+                    {
+                        let raw = &self.commands.desk().raw;
+                        grabs::leave(raw, grabs::held_channels(raw), fade)
+                    }
                 };
                 self.let_go((None, None), &runs, raw, fade)?;
                 Begun::Queued
@@ -2900,7 +2905,7 @@ impl Sender {
         // The held channels go with their fixtures.
         if let Some(new) = &patch {
             let channels: Vec<_> = self.patch.channels_to(new).collect();
-            let raw = self.commands.desk().raw.moved(&channels);
+            let raw = grabs::moved(&self.commands.desk().raw, &channels);
             let raw = raw.into_iter().map(EngineCommand::Raw);
             effects.extend(raw.map(PatchEffect::Send));
         }
@@ -2987,6 +2992,8 @@ impl Sender {
             .map(|live| live.as_ref().map(|l| l.source));
         let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
+        self.plays
+            .resize_with(self.plays.len().max(slot + 1), || None);
         let solo = (source.stack()).map_or_else(Vec::new, |stack| self.solo_stops(stack));
         self.reserve_fx([&*plan]);
         let version = Version {
@@ -3233,7 +3240,7 @@ impl Sender {
         let Some((at, pressed)) = self
             .presses
             .iter()
-            .copied()
+            .cloned()
             .enumerate()
             .find(|(_, pressed)| (pressed.hand, pressed.spot) == (hand, spot))
         else {
@@ -3499,15 +3506,6 @@ impl Sender {
         )
     }
 
-    /// Whether there is room for `starts`: each cue stack with its level, its cues and its plan. All the
-    /// checks of the starts come first, so no start after them is refused.
-    fn check_starts(&self, starts: &[(u16, u8, [u16; LEVELS], Arc<Plan>)]) -> Result<(), Refusal> {
-        if self.plays.iter().filter(|live| live.is_none()).count() < starts.len() {
-            return Err(Refusal::PlayFull);
-        }
-        Ok(())
-    }
-
     /// Play again (A 213): the Grand Master takes `master`, then each cue stack of `stacks`
     /// starts now, in their order: with the level of its fader and with the cue of each row of
     /// Go and Back, counted from 0. Its cue has its Fade in, as after a press on its button. A
@@ -3525,7 +3523,6 @@ impl Sender {
                 Some((stack, level, cues, self.show.plan(stack).ok()?))
             })
             .collect();
-        self.check_starts(&starts)?;
         self.reserve_fx(starts.iter().map(|(.., plan)| &**plan));
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
         // a stop in its solo group, and all that they take from the take.
@@ -3811,9 +3808,6 @@ impl Sender {
         let open = songs.open.ok_or(Refusal::NotACommand)?;
         let plan = Source::Song(open.hash).plan(&self.show, songs)?;
         let ends = ending.len();
-        if ends == 0 && self.plays.iter().all(Option::is_some) {
-            return Err(Refusal::PlayFull);
-        }
         // The end of each show and the song that opens, then the start, which follows the Playhead
         // and turns PERFORM on.
         self.room(ends + 1 + 3, 1)?;
@@ -4267,7 +4261,7 @@ impl Sender {
         let channels = (self.raw_until.iter())
             .filter(|(at, (new, _))| ends(*new) && self.channel_waits(**at))
             .map(|(at, _)| *at);
-        let raw = (self.commands.desk().raw).leave(channels, Duration::ZERO);
+        let raw = grabs::leave(&self.commands.desk().raw, channels, Duration::ZERO);
         if !held.is_empty() || !raw.is_empty() {
             let patch = Arc::clone(&self.patch);
             self.let_go_grabs(raw, None, |grabs| {
@@ -4401,8 +4395,8 @@ impl Sender {
             .filter_map(|fixture| self.patch.member(Member::Fixture { fixture }).ok())
             .collect();
         let ends = |run: LightRun| {
-            let first = u32::from(run.first().index());
-            (first, first + u32::from(run.count()))
+            let first = run.first().index();
+            (first, first + run.count())
         };
         let touched = |lights: LightRun| {
             let (first, end) = ends(lights);
@@ -4440,11 +4434,8 @@ impl Sender {
         let cue =
             (self.patch.cue(&values, &self.grabs.group_holds(), groups)?).with_channels(channels);
         let bound = self.patch.bind_channels(&cue)?;
-        let raw = self
-            .commands
-            .desk()
-            .raw
-            .leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
+        let bound = bound.iter().map(|(at, _)| *at as usize);
+        let raw = grabs::leave(&self.commands.desk().raw, bound, Duration::ZERO);
         let held = self.grabs.held_until(|new| new.is_none());
         Ok((cue, Released { runs, raw, held }))
     }
@@ -4498,7 +4489,7 @@ impl Sender {
                 .collect();
         }
         let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
-        self.commands.desk().raw.leave(channels, fade)
+        grabs::leave(&self.commands.desk().raw, channels, fade)
     }
 
     /// Makes the memory and the threads for the FX of the plays that start or change with `plans`, beside
@@ -4612,16 +4603,17 @@ impl Sender {
     fn reap(&mut self) {
         let applied = self.shared.applied.load(Ordering::Acquire);
         self.grabs.passed(applied);
-        for (((((slot, ended), kept), fading), launched), cues) in self
-            .plays
-            .iter_mut()
-            .zip(&self.shared.ended)
-            .zip(&self.shared.kept)
-            .zip(&self.shared.fading)
-            .zip(&self.shared.launched)
-            .zip(&self.shared.cues)
-        {
-            let Some(live) = slot else { continue };
+        for (at, slot) in self.plays.iter_mut().enumerate() {
+            let (Some(live), Some(shared)) = (&mut *slot, self.shared.plays.get(at)) else {
+                continue;
+            };
+            let SharedPlay {
+                ended,
+                kept,
+                fading,
+                launched,
+                cues,
+            } = shared;
             if live.play.generation == ended.load(Ordering::Acquire) {
                 *slot = None;
                 self.retired += 1;
@@ -4762,14 +4754,6 @@ impl Sender {
         let returns = tables + changed.len();
         let count = places + changed.len() + usize::from(go.is_some());
         self.room(count, returns)?;
-        for effect in &effects {
-            if let PatchEffect::Grab { value, runs, .. } = effect {
-                self.grabs.fits(value.property(), runs)?;
-            }
-        }
-        for held in &news.set {
-            self.grabs.fits(held.value.property(), &held.runs)?;
-        }
         self.reserve_fx(changed.iter().map(|version| &*version.plan));
         let room = self.commands.places(count, &self.shared)?;
         let mut queued = Vec::with_capacity(count);
@@ -4920,7 +4904,11 @@ impl Sender {
             if let Some(old) = previous {
                 old.cutover().apply(CutoverEvent::Refuse);
             }
-            if let Ok((project, _)) = self.project.update(ProjectEvent::OpenFailed { output }) {
+            if let Ok((project, _)) = self
+                .project
+                .clone()
+                .update(ProjectEvent::OpenFailed { output })
+            {
                 self.project = project;
             }
         }
@@ -4944,10 +4932,10 @@ impl Sender {
             lease,
             output,
             kind,
-            universes,
             rate,
             opened,
             old,
+            ..
         } = opened;
         let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
@@ -4958,7 +4946,11 @@ impl Sender {
             if let Ok(lane) = lane {
                 free_elsewhere(Brings::Device(lane));
             }
-            self.project = self.project.update(ProjectEvent::OpenFailed { output })?.0;
+            self.project = self
+                .project
+                .clone()
+                .update(ProjectEvent::OpenFailed { output })?
+                .0;
             require_tick(&self.shared.life)?;
             return Ok(Some(Handoff {
                 stopped: true,
@@ -4970,11 +4962,7 @@ impl Sender {
                 unfinished_wake: None,
             }));
         }
-        let command = EngineCommand::Attach {
-            output,
-            universes,
-            rate,
-        };
+        let command = EngineCommand::Attach { output, rate };
         let previous = self.lanes.get(output.slot()).cloned().flatten();
         let sent = lane
             .map_err(|why| Refusal::CannotOpen { why })
@@ -5007,7 +4995,7 @@ impl Sender {
             }
             ProjectEvent::OpenFailed { output }
         };
-        self.project = self.project.update(event)?.0;
+        self.project = self.project.clone().update(event)?.0;
         // A switch that got no room or waited too long begins again at once.
         if let Err(Refusal::CannotOpen { why }) = sent
             && why != OpenFailure::Unavailable
@@ -5045,8 +5033,13 @@ impl Sender {
         rate: Rate,
     ) -> Result<(), Refusal> {
         self.check_handoff(output)?;
-        let route = Route::new(universes.check(self.universes)?, outputs::Limits::RAW);
-        let (project, _) = (self.project).update(ProjectEvent::Attached { output, universes })?;
+        let route = Route::new(
+            universes.clone().check(self.universes)?,
+            outputs::Limits::RAW,
+        );
+        let (project, _) = (self.project)
+            .clone()
+            .update(ProjectEvent::Attached { output, universes })?;
         let previous = self.lanes.get(output.slot()).cloned().flatten();
         if let Some(old) = &previous
             && old.cutover().apply(CutoverEvent::Begin) != CutoverEffect::Open
@@ -5080,14 +5073,7 @@ impl Sender {
         } else {
             Brings::Device(delivery)
         };
-        if let Err(reason) = self.push(
-            EngineCommand::Attach {
-                output,
-                universes,
-                rate,
-            },
-            brings,
-        ) {
+        if let Err(reason) = self.push(EngineCommand::Attach { output, rate }, brings) {
             if let Some(old) = previous {
                 old.cutover().apply(CutoverEvent::Refuse);
             }
@@ -5103,7 +5089,7 @@ impl Sender {
     }
     /// The project with each route as of its last visible switch.
     pub fn project(&self) -> Project {
-        let mut project = self.project;
+        let mut project = self.project.clone();
         for (prior, lane) in self.previous_outputs.iter().zip(&self.lanes) {
             if let Some(old) = prior
                 && lane.as_ref().is_some_and(lane::Control::waits_to_serve)
@@ -5117,8 +5103,8 @@ impl Sender {
     /// Capture the descriptors that can be visible in a snapshot of this revision.
     pub fn project_for_snapshot(&self) -> ProjectView {
         ProjectView {
-            project: self.project,
-            previous: self.previous_outputs,
+            project: self.project.clone(),
+            previous: self.previous_outputs.clone(),
         }
     }
 
@@ -5170,14 +5156,14 @@ impl Sender {
 
     /// What the programmer holds on the light `light`, counted from 1, after every admitted
     /// command. `None` when it holds nothing.
-    pub fn held_light(&self, light: u16) -> Option<engine_core::HeldLight> {
+    pub fn held_light(&self, light: u32) -> Option<engine_core::HeldLight> {
         self.grabs.held_light(light)
     }
 
     /// The value of the raw channel `at`, counted from 0 over all universes, while the programmer
     /// holds it.
     pub fn held_channel(&self, at: usize) -> Option<u8> {
-        self.commands.desk().raw.value(at)
+        self.commands.desk().raw.held(at)
     }
 
     /// One more for each admitted command that changed the grabs: [`Sender::held_lights`]
@@ -5356,7 +5342,7 @@ impl Sender {
         } else {
             device
                 || releases
-                || matches!(brings, Brings::Probe(_))
+                || matches!(brings, Brings::Probe(_) | Brings::Reuse { .. })
                 || matches!(command, EngineCommand::Plan { .. } | EngineCommand::Fields)
         };
         // one more box on its way back or held by the tick thread: all but a release
@@ -5391,6 +5377,11 @@ impl Sender {
     /// Records in the front one command that is in the queue now: the one place that
     /// does, for [`Sender::push`] and for a chunk of the show.
     fn record(&mut self, needs: Needs) {
+        if let Some(output) = needs.changes {
+            room_for(&mut self.lanes, output);
+            room_for(&mut self.generations, output);
+            room_for(&mut self.previous_outputs, output);
+        }
         if let (Some(slot), Some(next)) = (
             needs
                 .changes
@@ -5416,6 +5407,11 @@ impl Sender {
             self.free.unpark();
         }
     }
+}
+
+/// Makes the place of `output` in `slots`, which has 1 for each output by its slot.
+fn room_for<T: Default>(slots: &mut Vec<T>, output: OutputNumber) {
+    slots.resize_with(slots.len().max(output.slot() + 1), T::default);
 }
 
 /// The values of the programmer that Record takes: it lets them go in the chunk of the record.

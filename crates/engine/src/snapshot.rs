@@ -5,18 +5,16 @@
 //! `Snapshot`.
 
 use crate::fx_lane::{FxLanes, ScriptTimes};
-use crate::grabs::RawRows;
 use crate::{
-    ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
-    OutputNumber, Priority, Refusal, ScriptNow, State, Universes,
+    ChannelLevel, ChannelNumbers, FxPicture, Levels, Output, OutputNumber, Priority, Refusal,
+    ScriptNow, State, Universes,
 };
 use cue_stacks::Preview;
-use cue_stacks::light::Moment;
-use cue_stacks::light::RunningFx;
+use cue_stacks::light::{Moment, RunningFx, Size};
 use engine_core::health::HealthSample;
 use engine_core::{
-    ADDRESSES, CHANNELS, ChannelSet, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play, Since,
-    SongPart, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, ActiveRow, ChannelSet, Channels, Decoded, FxItem, GRAB_ENTRIES, MODIFIERS, Pages,
+    Play, RawHolds, Rows, Since, SongPart, SourceBeat, SourceTag, TempoSource,
 };
 use measure::{SharedTimes, Summary, Times};
 use std::sync::Arc;
@@ -63,18 +61,14 @@ impl LinkTimes {
 /// Mutable tick data copied into one immutable publication. The tick owns every
 /// instance; this packet is only the one-way handoff boundary.
 pub(crate) struct Publication<'a> {
-    pub state: State,
-    pub universes: Universes,
-    pub held: &'a [Levels; MAX_UNIVERSES as usize],
-    pub holds: &'a [ChannelSet; MAX_UNIVERSES as usize],
-    /// The frame's bytes: what the Mixer decided and the outputs send (DP5.1).
-    pub frame: &'a [Levels],
-    /// Who set each channel of the frame, as the Mixer tags it.
-    pub sources: &'a [SourceTag; CHANNELS],
-    /// What each channel has while the programmer does not hold it, and then the intensity of each
-    /// light that no dimmer carries.
-    pub plays: &'a [SourceTag; CHANNELS],
-    pub intensities: &'a [SourceTag; MAX_LIGHTS as usize],
+    pub state: &'a State,
+    pub held: &'a RawHolds,
+    /// The bytes of the frame, what the Mixer decided and the outputs send (DP5.1), and who set each
+    /// channel.
+    pub frame: &'a Channels,
+    /// What each channel, and the intensity of each light that no dimmer carries, has while the
+    /// programmer does not hold it.
+    pub plays: &'a Pages<[SourceTag; ADDRESSES]>,
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
@@ -84,9 +78,9 @@ pub(crate) struct Publication<'a> {
     pub lanes: &'a FxLanes,
     pub link: LinkTimes,
     /// The moment at which the play in each slot froze ([`Snapshot::moment`]).
-    pub frozen: &'a [Option<Since>; PLAYS],
+    pub frozen: &'a [Option<Since>],
     /// The channels of the light of Doctor, while there is one.
-    pub doctor: Option<RawRows<'a>>,
+    pub doctor: Option<&'a RawHolds>,
     pub applied: u64,
     pub revision: u64,
 }
@@ -109,22 +103,19 @@ pub struct FxShown {
 pub struct Snapshot {
     state: State,
     universes: Universes,
-    held: [Levels; MAX_UNIVERSES as usize],
-    holds: [ChannelSet; MAX_UNIVERSES as usize],
-    frame: Box<[Levels; MAX_UNIVERSES as usize]>,
-    sources: Box<[SourceTag; CHANNELS]>,
-    plays: Box<[SourceTag; CHANNELS]>,
-    intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
-    output_health: [OutputHealth; MAX_OUTPUTS],
+    held: RawHolds,
+    frame: Pages<Levels>,
+    sources: Pages<[SourceTag; ADDRESSES]>,
+    plays: Pages<[SourceTag; ADDRESSES]>,
+    output_health: Vec<OutputHealth>,
     latency: Times,
     playhead: Times,
     fx: Vec<FxShown>,
     link: LinkTimes,
-    frozen: [Option<Since>; PLAYS],
-    /// Whether Doctor has its light. Only then its values and its channels are those of the frame.
+    frozen: Vec<Option<Since>>,
+    /// Whether Doctor has its light. Only then its channels are those of the frame.
     doctor_lights: bool,
-    doctor_held: Box<[Levels; MAX_UNIVERSES as usize]>,
-    doctor_holds: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
+    doctor: RawHolds,
     applied: u64,
     revision: u64,
 }
@@ -172,39 +163,68 @@ impl Snapshot {
         Self {
             state: State::new(priority),
             universes,
-            held: [Levels::ZERO; MAX_UNIVERSES as usize],
-            holds: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-            frame: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
-            sources: Box::new([SourceTag::REST; CHANNELS]),
-            plays: Box::new([SourceTag::REST; CHANNELS]),
-            intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
-            output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
+            held: RawHolds::default(),
+            frame: Pages::default(),
+            sources: Pages::default(),
+            plays: Pages::default(),
+            output_health: Vec::new(),
             latency: Times::ZERO,
             playhead: Times::ZERO,
             fx: Vec::new(),
             link: LinkTimes::ZERO,
-            frozen: [None; PLAYS],
+            frozen: Vec::new(),
             doctor_lights: false,
-            doctor_held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
-            doctor_holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
+            doctor: RawHolds::default(),
             applied: 0,
             revision: 0,
         }
     }
 
-    /// Copies one completed wake into an existing publication box without allocating.
-    pub(crate) fn publish(&mut self, from: Publication<'_>) {
-        self.state = from.state;
-        self.universes = from.universes;
-        self.held = *from.held;
-        self.holds = *from.holds;
-        for (to, from) in self.frame.iter_mut().zip(from.frame) {
+    /// Room for a show of the size `size`.
+    pub(crate) fn with_room(universes: Universes, size: &Size) -> Self {
+        let (rows, none) = (&size.rows, Rows::default());
+        let tags = || Pages::new(rows, &none, || [SourceTag::REST; ADDRESSES]);
+        Self {
+            state: State::new(Priority::RealTime).with_room(size.plays, size.outputs),
+            held: RawHolds::new(rows, &none),
+            doctor: RawHolds::new(rows, &none),
+            frame: Pages::new(rows, &none, || Levels::ZERO),
+            sources: tags(),
+            plays: tags(),
+            output_health: vec![OutputHealth::ZERO; size.outputs],
+            frozen: vec![None; size.plays],
+            ..Self::new(universes, Priority::RealTime)
+        }
+    }
+
+    /// Takes the memory for the FX of `small`.
+    pub(crate) fn take_fx(&mut self, small: &mut Self) {
+        std::mem::swap(&mut self.fx, &mut small.fx);
+    }
+
+    /// Whether it has as much room as the show of `from`.
+    pub(crate) fn has_room_for(&self, from: &Publication<'_>) -> bool {
+        let [plays, outputs] = from.state.room();
+        self.frame.covers(from.plays)
+            && self.frozen.len() >= plays
+            && self.output_health.len() >= outputs
+    }
+
+    /// Copies one completed wake into an existing publication box without allocating. `rows` gives the rows
+    /// of Go and Back of a play.
+    pub(crate) fn publish<I: IntoIterator<Item = ActiveRow>>(
+        &mut self,
+        from: Publication<'_>,
+        rows: impl Fn(&Play) -> I,
+    ) {
+        from.state.show_in(&mut self.state, rows);
+        self.held.copy(from.held);
+        from.frame.copy_values(&mut self.frame);
+        from.frame.copy_sources(&mut self.sources);
+        self.plays.each_with(from.plays, |to, from| *to = *from);
+        for (to, from) in self.output_health.iter_mut().zip(from.output_health) {
             *to = *from;
         }
-        self.sources.copy_from_slice(from.sources);
-        self.plays.copy_from_slice(from.plays);
-        self.intensities.copy_from_slice(from.intensities);
-        self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.playhead = from.playhead;
         self.fx.clear();
@@ -219,21 +239,20 @@ impl Snapshot {
             })
         }));
         self.link = from.link;
-        self.frozen = *from.frozen;
+        for (to, from) in self.frozen.iter_mut().zip(from.frozen) {
+            *to = *from;
+        }
         self.doctor_lights = from.doctor.is_some();
-        if let Some((held, holds)) = from.doctor {
-            let rows = self.doctor_held.iter_mut().zip(&mut *self.doctor_holds);
-            for ((to, to_holds), (from, from_holds)) in rows.zip(held.iter().zip(holds)) {
-                (*to, *to_holds) = (*from, *from_holds);
-            }
+        if let Some(doctor) = from.doctor {
+            self.doctor.copy(doctor);
         }
         self.applied = from.applied;
         self.revision = from.revision;
     }
 
     /// The immutable performance state used on the wire.
-    pub fn performance(&self) -> State {
-        self.state
+    pub const fn performance(&self) -> &State {
+        &self.state
     }
 
     pub fn frame(&self) -> u64 {
@@ -274,7 +293,7 @@ impl Snapshot {
     }
 
     pub fn outputs_due_at(&self, at: Duration) -> usize {
-        crate::due(&self.state, at).count()
+        crate::due(self.state.attached_outputs(), at).count()
     }
 
     pub fn active_plays(&self) -> impl Iterator<Item = Play> + '_ {
@@ -289,37 +308,54 @@ impl Snapshot {
         self.state.has_play(slot)
     }
 
-    /// The held levels of the engine's universes.
-    pub fn universes(&self) -> &[Levels] {
-        self.held
-            .get(..usize::from(self.universes.count()))
-            .unwrap_or_default()
+    /// How many universes the picture shows, from universe 1 on: up to the last one that something uses, and at
+    /// least [`Universes::DEFAULT`]. An engine for fewer universes shows fewer.
+    fn count(&self) -> usize {
+        let used = self.frame.count().max(Universes::DEFAULT.count().into());
+        used.min(self.universes.count().into())
+    }
+
+    /// The levels that the raw channels of each universe hold.
+    pub fn universes(&self) -> Vec<&Levels> {
+        self.held_rows().map(|(levels, _)| levels).collect()
     }
 
     /// The bytes of this wake's frame, universe by universe: what the Mixer decided and
     /// the outputs send. The whole frame each time, never a change (DP5.1).
-    pub fn bytes(&self) -> &[Levels] {
-        self.frame
-            .get(..usize::from(self.universes.count()))
-            .unwrap_or_default()
+    pub fn bytes(&self) -> Vec<&Levels> {
+        let rows = (0..self.count()).map(|universe| self.sends(universe));
+        rows.map(|row| row.unwrap_or(&Levels::ZERO)).collect()
     }
 
-    /// Which raw channels of the engine's universes are held.
-    pub fn holds(&self) -> &[ChannelSet] {
-        self.holds
-            .get(..usize::from(self.universes.count()))
-            .unwrap_or_default()
+    /// Each universe that something uses, counted from 0, with its bytes.
+    pub fn used(&self) -> impl Iterator<Item = (usize, &Levels)> {
+        self.frame.universes()
+    }
+
+    /// The bytes of the universe `universe`, counted from 0: `None` when nothing uses it.
+    pub fn sends(&self, universe: usize) -> Option<&Levels> {
+        self.frame.universe(universe)
+    }
+
+    /// The raw channels that are held in each universe.
+    pub fn holds(&self) -> Vec<&ChannelSet> {
+        self.held_rows().map(|(_, held)| held).collect()
+    }
+
+    fn held_rows(&self) -> impl Iterator<Item = (&Levels, &ChannelSet)> {
+        (0..self.count()).map(|universe| {
+            let row = self.held.universe(universe);
+            row.map_or((&Levels::ZERO, &ChannelSet::NONE), |row| {
+                (&row.levels, &row.held)
+            })
+        })
     }
 
     /// What gives `channel` its value in this wake's frame: the winner that the Mixer
     /// tagged. A play that left its slot after the frame gives the home value.
     pub fn origin(&self, channel: ChannelNumbers) -> Result<Origin, Refusal> {
         let at = channel.check(self.universes)?;
-        let tag = self
-            .sources
-            .get(at.index())
-            .copied()
-            .unwrap_or(SourceTag::REST);
+        let tag = self.source(at.index()).unwrap_or(SourceTag::REST);
         Ok(self.origin_of(tag))
     }
 
@@ -327,34 +363,35 @@ impl Snapshot {
     /// as the Mixer decided it in this wake's frame. `at` counts from 0 over the space, with the
     /// intensity of each light that no dimmer carries after the channels ([`Pair::intensity`]).
     pub fn below_programmer(&self, at: u32) -> Origin {
-        let at = at as usize;
-        let tag = match at.checked_sub(CHANNELS) {
-            None => self.plays.get(at),
-            Some(at) => self.intensities.get(at / 2),
-        };
-        self.origin_of(tag.copied().unwrap_or(SourceTag::REST))
+        let tag = (self.plays.get(at as usize)).and_then(|(row, at)| row.get(at).copied());
+        self.origin_of(tag.unwrap_or(SourceTag::REST))
+    }
+
+    /// The value at which the programmer holds the raw channel `at`, counted from 0 over the space.
+    pub fn held(&self, at: usize) -> Option<u8> {
+        self.held.held(at)
+    }
+
+    /// Who set the channel `at`, counted from 0 over the space.
+    fn source(&self, at: usize) -> Option<SourceTag> {
+        let (row, at) = self.sources.get(at)?;
+        row.get(at).copied()
     }
 
     /// The value that the light of Doctor gives the channel `at`, counted from 0 over the space, in
     /// this wake's frame.
     pub fn doctor(&self, at: usize) -> Option<u8> {
-        let (row, address) = (at / ADDRESSES, at % ADDRESSES);
-        let has = self.doctor_lights && self.doctor_holds.get(row)?.has(address);
-        let value = self.doctor_held.get(row)?.0.get(address)?;
-        has.then_some(*value)
+        self.doctor.held(at).filter(|_| self.doctor_lights)
     }
 
     /// How the programmer has the channel `at`, counted from 0 over the space, in this wake's frame.
     pub fn by_hand(&self, at: usize) -> Option<ByHand> {
-        let tag = *self.sources.get(at)?;
+        let tag = self.source(at)?;
         if tag != SourceTag::RAW {
             return tag.is_programmer().then_some(ByHand::Light);
         }
-        let (row, address) = (at / ADDRESSES, at % ADDRESSES);
-        let held = (self.holds.get(row)).is_some_and(|holds| holds.has(address));
-        let value = (self.held.get(row)).and_then(|row| row.0.get(address));
-        Some(match value.filter(|_| held) {
-            Some(value) => ByHand::Channel(*value),
+        Some(match self.held.held(at) {
+            Some(value) => ByHand::Channel(value),
             None if self.doctor(at).is_some() => ByHand::Hidden,
             None => ByHand::Leaving,
         })
@@ -366,7 +403,7 @@ impl Snapshot {
             (_, None) => Origin::Home,
             // The source table has the plays by slot first, then the grabs, then the parts of
             // the show of the open song.
-            (_, Some(slot)) if slot < PLAYS => {
+            (_, Some(slot)) if slot < GRAB_ENTRIES => {
                 self.play_at(slot).map_or(Origin::Home, Origin::Play)
             }
             (_, Some(entry)) => SongPart::at(entry).map_or(Origin::Programmer, Origin::Song),
@@ -376,8 +413,8 @@ impl Snapshot {
     /// For each channel of this wake's frame that has a source: the part of the show of the open
     /// song that holds it, `None` when something else does.
     pub fn sources(&self) -> impl Iterator<Item = Option<SongPart>> + '_ {
-        (self.sources.iter())
-            .take(usize::from(self.universes.count()) * ADDRESSES)
+        (self.sources.universes())
+            .flat_map(|(_, row)| row)
             .filter(|&&tag| tag != SourceTag::REST)
             .map(|tag| tag.entry().and_then(SongPart::at))
     }
@@ -390,8 +427,7 @@ impl Snapshot {
         else {
             return 0;
         };
-        self.frame
-            .get(usize::from(universe))
+        self.sends(usize::from(universe))
             .and_then(|row| row.0.get(usize::from(address)))
             .copied()
             .unwrap_or(0)
@@ -402,7 +438,12 @@ impl Snapshot {
         &'a self,
         before: &'a Self,
     ) -> impl Iterator<Item = ChannelLevel> + 'a {
-        crate::changes(before.universes(), self.universes())
+        let row = |of: &'a Self, universe| of.held.universe(universe).map(|row| &row.levels);
+        let universes = 0..self.frame.count().max(before.frame.count());
+        universes.flat_map(move |universe| {
+            let [before, now] = [before, self].map(|of| row(of, universe).unwrap_or(&Levels::ZERO));
+            crate::changes(universe, before, now)
+        })
     }
 
     /// Fills the cumulative measurements for this output at the snapshot's wake time.

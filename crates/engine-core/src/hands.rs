@@ -28,7 +28,7 @@ pub struct HoldName {
     /// The song time in ms from which on these lights have the same values.
     pub from: u32,
     /// The first light, counted from 0.
-    pub light: u16,
+    pub light: u32,
     /// Its number, from 0, among the values with the same property, start and first light: a pass over
     /// the take can have one, and the take below it.
     pub among: u8,

@@ -83,7 +83,7 @@ impl Device for Timed {
     }
 }
 
-fn number(n: u8) -> Result<OutputNumber, String> {
+fn number(n: u16) -> Result<OutputNumber, String> {
     OutputNumber::try_from(n).map_err(str::to_string)
 }
 
@@ -105,7 +105,7 @@ fn run(port: &str, check: &str) -> Result<bool, String> {
     };
     let rate = OutputKind::DmxUsbPro { adapter }.default_rate();
     sender
-        .attach(number(1)?, Box::new(timed), run, rate)
+        .attach(number(1)?, Box::new(timed), run.clone(), rate)
         .map_err(|r| format!("refused: {r:?}"))?;
     sender
         .attach(number(2)?, Box::new(Nowhere), run, Rate::Sixty)
@@ -158,7 +158,7 @@ impl Watch<'_> {
                 value: self.level,
             });
         }
-        let state = self.engine.fresh().unwrap().performance();
+        let state = self.engine.fresh().unwrap().performance().clone();
         self.events(&state);
         state
     }
@@ -238,7 +238,7 @@ fn counters(output: Option<engine_core::Output>) -> Counters {
 fn ten_minutes(watch: &mut Watch, sender: &mut engine::Sender) -> bool {
     println!("10 minutes. Nothing to do; a line every 30 s.");
     let end = Duration::from_secs(600);
-    let mut state = watch.engine.fresh().unwrap().performance();
+    let mut state = watch.engine.fresh().unwrap().performance().clone();
     let mut shown = 0;
     while watch.started.elapsed() < end {
         state = watch.tick(sender);
@@ -281,7 +281,7 @@ fn hands_on(watch: &mut Watch, sender: &mut engine::Sender, step: Step) -> bool 
         CALM.as_secs()
     );
     let calm_until = watch.started.elapsed() + CALM;
-    let mut state = watch.engine.fresh().unwrap().performance();
+    let mut state = watch.engine.fresh().unwrap().performance().clone();
     let mut ran = false;
     while watch.started.elapsed() < calm_until {
         state = watch.tick(sender);

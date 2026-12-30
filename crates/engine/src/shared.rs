@@ -1,8 +1,8 @@
 use crate::before::BeforeMasters;
+use crate::grown::Grown;
 use crate::life::{self, EngineLife};
 use crate::output_wait::OutputWaits;
 use crate::wake::Clock;
-use engine_core::PLAYS;
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
@@ -10,7 +10,24 @@ use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
-/// Between the threads of the engine. Atomics only.
+/// What the tick says of the play in a slot.
+#[derive(Default)]
+pub(crate) struct SharedPlay {
+    /// The last generation that ended, including waits cancelled and
+    /// once-uses that finished before the sender observed them.
+    pub(crate) ended: AtomicU32,
+    /// FIFO command number of the frozen version.
+    pub(crate) kept: AtomicU64,
+    /// The last generation that went into its Fade out (A 40).
+    pub(crate) fading: AtomicU32,
+    /// The last generation that no longer waits for its Start: it takes Go and Back.
+    pub(crate) launched: AtomicU32,
+    /// The cue of each row of Go and Back of the play, in the last frame, and in a chase the
+    /// cue that shows in the place of the first row.
+    pub(crate) cues: [AtomicU16; engine_core::LEVELS],
+}
+
+/// Between the threads of the engine. The tick uses the atomics only.
 pub(crate) struct Shared {
     /// The engine's life ([`life::Life`]): lanes send only while it runs.
     pub(crate) life: Arc<EngineLife>,
@@ -24,18 +41,8 @@ pub(crate) struct Shared {
     pub(crate) devices_freed: AtomicU64,
     /// Changes the sender ended, so far ([`crate::Sender::revise`]). A wake reads it at its cutoff.
     pub(crate) revision: AtomicU64,
-    /// The last generation ended in each slot, including waits cancelled and
-    /// once-uses that finished before the sender observed them.
-    pub(crate) ended: [AtomicU32; PLAYS],
-    /// FIFO command number of the version frozen in each slot.
-    pub(crate) kept: [AtomicU64; PLAYS],
-    /// The last generation in each slot that went into its Fade out (A 40).
-    pub(crate) fading: [AtomicU32; PLAYS],
-    /// The last generation in each slot that no longer waits for its Start: it takes Go and Back.
-    pub(crate) launched: [AtomicU32; PLAYS],
-    /// The cue of each row of Go and Back of the play in each slot, in the last frame, and in a chase the
-    /// cue that shows in the place of the first row.
-    pub(crate) cues: [[AtomicU16; engine_core::LEVELS]; PLAYS],
+    /// By slot.
+    pub(crate) plays: Grown<SharedPlay>,
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     pub(crate) applied: AtomicU64,
     /// The output of the last frame before the masters: the tick writes it, the front reads
@@ -56,13 +63,9 @@ impl Shared {
             freed: AtomicU64::new(0),
             devices_freed: AtomicU64::new(0),
             revision: AtomicU64::new(0),
-            ended: [const { AtomicU32::new(0) }; PLAYS],
-            kept: [const { AtomicU64::new(0) }; PLAYS],
-            fading: [const { AtomicU32::new(0) }; PLAYS],
-            launched: [const { AtomicU32::new(0) }; PLAYS],
-            cues: [const { [const { AtomicU16::new(0) }; engine_core::LEVELS] }; PLAYS],
+            plays: Grown::default(),
             applied: AtomicU64::new(0),
-            before_masters: BeforeMasters::new(),
+            before_masters: BeforeMasters::default(),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),
         }

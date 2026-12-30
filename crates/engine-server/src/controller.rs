@@ -1613,7 +1613,7 @@ const fn level_command(level: Level, to: u8) -> Command {
 fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
-        Level::Stack { stack } => (runs(&state, stack).map(|play| play.level))
+        Level::Stack { stack } => (runs(state, stack).map(|play| play.level))
             .or_else(|| take_level(picture, stack))
             .unwrap_or(0),
         Level::GroupMaster { group } => {
@@ -1899,7 +1899,7 @@ fn take_level(picture: &Picture, number: u16) -> Option<u8> {
 /// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
 /// off. One that the take of the open song has on runs.
 fn stack_shows(picture: &Picture, stack: u16) -> Shows {
-    match runs(&picture.snapshot.performance(), stack) {
+    match runs(picture.snapshot.performance(), stack) {
         Some(play) if play.state.waits() => Shows::Waiting,
         Some(_) => Shows::Running,
         None => take_level(picture, stack).map_or(Shows::Ready, |_| Shows::Running),

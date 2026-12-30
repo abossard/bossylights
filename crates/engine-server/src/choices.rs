@@ -170,7 +170,7 @@ impl Watched {
 }
 
 impl Values for Picture {
-    fn held(&self, light: u16) -> Option<HeldLight> {
+    fn held(&self, light: u32) -> Option<HeldLight> {
         self.held.get(light)
     }
 

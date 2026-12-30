@@ -4,7 +4,6 @@
 //! Lengths are in mm and angles in tenths of a degree. X goes to the right, Y up and Z to the
 //! viewer. The floor is Y = 0. The show file has these forms.
 
-use crate::MAX_LIGHTS;
 use core::num::NonZeroU16;
 use serde::{Deserialize, Serialize};
 
@@ -361,7 +360,7 @@ impl ThingKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Strip {
-    /// The segments of one row. All rows together have at most as many as a patch has lights.
+    /// The segments of one row. All rows together have at most [`Self::SEGMENTS`].
     pub segments: u16,
     pub rows: u16,
     /// The length and the width of one row, in mm.
@@ -377,6 +376,8 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// The most segments in all rows together: a guard, because the window draws each one.
+    pub const SEGMENTS: u32 = 65_535;
     /// The segments of all rows.
     pub const fn cells(&self) -> u32 {
         self.segments as u32 * self.rows as u32
@@ -389,7 +390,7 @@ impl Strip {
     pub fn fits(&self) -> bool {
         self.segments > 0
             && self.rows > 0
-            && self.cells() <= u32::from(MAX_LIGHTS)
+            && self.cells() <= Self::SEGMENTS
             && (Self::LEAST..=Self::MOST).contains(&self.length)
             && (Self::LEAST..=Self::MOST).contains(&self.width)
             && (0..=Self::MOST).contains(&self.row_spacing)

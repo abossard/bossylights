@@ -477,9 +477,7 @@ fn opening_a_show_moves_the_strip_under_blackout_without_counting_the_old_press(
     let base = sender.show_base().unwrap();
     let patch = (*sender.patch()).clone();
     let new = mock::show_with(&[new], &patch);
-    let show = base
-        .prepare(patch, new, sender.group_masters())
-        .unwrap();
+    let show = base.prepare(patch, new, sender.group_masters()).unwrap();
     sender.replace_show(show).unwrap();
     wakes.wake_at(at).unwrap();
     assert!(wakes.events().iter().any(|event| matches!(

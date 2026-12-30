@@ -36,10 +36,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
-use wire::{DeviceState,
-    Doctor as Shown, DoctorAct, DoctorAnswer, DoctorCheck, DoctorForm, DoctorFound, DoctorGroup,
-    DoctorLater, DoctorLeft, DoctorLimit, DoctorNow, DoctorPart, DoctorPermit, DoctorQuestion,
-    DoctorResult, DoctorRule, DoctorStep, DoctorStuck, DoctorTonight,
+use wire::{
+    DeviceState, Doctor as Shown, DoctorAct, DoctorAnswer, DoctorCheck, DoctorForm, DoctorFound,
+    DoctorGroup, DoctorLater, DoctorLeft, DoctorLimit, DoctorNow, DoctorPart, DoctorPermit,
+    DoctorQuestion, DoctorResult, DoctorRule, DoctorStep, DoctorStuck, DoctorTonight,
 };
 
 /// The question of a press on Keep this, and its answers.
@@ -264,7 +264,7 @@ impl Last {
             blackout: picture.snapshot.blackout(),
             plays,
             patch: Arc::clone(&picture.patch),
-            project: picture.project,
+            project: picture.project.clone(),
             rig,
             cues: Arc::clone(&picture.cues),
             parts: Self::parts(picture, &outputs, &inputs),
@@ -1304,7 +1304,11 @@ fn part_name(part: Part, picture: &Picture) -> String {
     }
     if part.kind == PartKind::Controller {
         let mut used = picture.finds.place.controllers();
-        let lost = picture.finds.place.controllers().find(|each| each.state == DeviceState::Lost);
+        let lost = picture
+            .finds
+            .place
+            .controllers()
+            .find(|each| each.state == DeviceState::Lost);
         let name = lost.or_else(|| used.next()).map(|each| each.name.clone());
         return name.unwrap_or("MIDI controller".to_owned());
     }

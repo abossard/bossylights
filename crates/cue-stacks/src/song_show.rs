@@ -1387,6 +1387,17 @@ impl ShowOfSong {
         self.most(|part| part.plan.fx_most())
     }
 
+    /// The parts of a take in 1 of its 2 levels, at most ([`Plan::take_parts`]).
+    pub(crate) fn take_parts(&self) -> usize {
+        let of_take = [SongLevel::Take, SongLevel::TakeValues];
+        let parts = self.parts.iter().map(|part| part.at);
+        let places = parts.filter(|at| of_take.contains(&at.level));
+        places
+            .map(|at| usize::from(at.place) + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The plan of the part at `place`.
     pub(crate) fn plan_of(&self, place: SongPlace) -> Option<&Plan> {
         let part = self.parts.iter().find(|part| part.at == place)?;

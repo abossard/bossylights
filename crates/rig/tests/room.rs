@@ -27,7 +27,7 @@ fn patch(of: &[(&str, &str)]) -> Patch {
                 address: 1,
             },
             wiring: Default::default(),
-            first: 1 + (number - 1) * 64,
+            first: 1 + (u32::from(number) - 1) * 64,
             options: FixtureOptions::default(),
         })
         .collect();

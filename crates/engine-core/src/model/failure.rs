@@ -179,19 +179,17 @@ pub enum Refusal {
     NothingToRedo,
     /// `GoLatest`: no cue stack with cue timing runs.
     NothingToGo,
-    /// Every play slot is taken. Release a play first.
+    /// Each number of a slot of plays is taken: 65,536 play now. Release a play first.
     PlayFull,
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
     /// the value: a gobo that the wheel does not have. Or a fixture mixes colour beside a
     /// colour wheel that has no neutral slot to hold.
-    Unsupported { light: u16, property: Property },
+    Unsupported { light: u32, property: Property },
     /// Another change came first: the command was checked against the project, the
     /// patch or the show as they were before it. Nothing changed. Send it again.
     Stale,
     /// The group has no members: a saved cue stack's target names at least one light.
     EmptyGroup,
-    /// The grabs keep `most` runs of lights. Release a grab first.
-    GrabFull { most: u32 },
     /// At most `most` edits and saves of one connection wait for their replies. Send it
     /// again after a reply.
     TooManyEdits { most: u16 },
@@ -221,7 +219,7 @@ pub enum Refusal {
     /// This length of a strip or a panel is from `least` to `most` mm ([`crate::room::Strip::LEAST`]).
     StripLength { least: i32, most: i32 },
     /// All rows of a strip or a panel together have from 1 to `most` segments.
-    StripSegments { most: u16 },
+    StripSegments { most: u32 },
     /// The haze of the picture is at most `most` percent ([`crate::room::Room::HAZE_MOST`]).
     TooMuchHaze { most: u8 },
     /// The room has at most `most` walls and booths ([`crate::room::Room::THINGS`]).

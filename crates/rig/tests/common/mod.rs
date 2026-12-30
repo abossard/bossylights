@@ -85,7 +85,7 @@ pub fn lights() -> Lights {
     Lights::new(MAX_LIGHTS).unwrap()
 }
 
-pub fn light(index: u16) -> LightNumber {
+pub fn light(index: u32) -> LightNumber {
     LightNumber::new(index, lights()).unwrap()
 }
 

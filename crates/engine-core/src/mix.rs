@@ -28,7 +28,7 @@
 //! all sources offer the intensities first in a frame with channel values.
 //!
 //! [`Offers`] is steps 1 to 3. The source table has the plays by slot, then the grabs by
-//! [`GrabEntry`], [`SOURCES`] in all, then the parts of the shows of the songs by
+//! [`GrabEntry`], then the parts of the shows of the songs by
 //! [`SongPart`]. A channel's source tag names its entry. The value below a play is what the
 //! sources below it offered: so the parts of the shows offer first, then the plays from the
 //! lowest ([`Plays::sounding`]), then the grabs.
@@ -42,11 +42,13 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A grab stays |
 
 use crate::channel::{
-    ADDRESSES, Aside, CHANNELS, Channels, Dimmed, Field, Flags, Levels, Pair, SPACE, Scale,
-    SourceTag, intensity_scale, level_scale, put_word, scale, scale_step,
+    ADDRESSES, Aside, Channels, Dimmed, Field, Flags, Levels, Pair, Scale, SourceTag,
+    intensity_scale, level_scale, scale, scale_step,
 };
-use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
+use crate::pages::{Pages, Rows};
+use crate::playback::{Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
+use alloc::vec::Vec;
 use core::time::Duration;
 
 /// What a stop leaves of a play.
@@ -77,13 +79,17 @@ pub const fn wins(order: u64, over: u64) -> bool {
     order > over
 }
 
-/// Entries of the source table for plays and grabs (later Identify). Entry `i` sets the
-/// source tag `2 + i` of each channel it wins. The plays come first, by slot. The parts of the
-/// shows of the songs come after these entries ([`SongPart::entry`]).
-pub const SOURCES: usize = 1024;
+/// The first entry of the grabs in the source table: the plays have the entries before it, by slot. Entry
+/// `i` sets the source tag `2 + i` of each channel it wins. The table is only a number for each source,
+/// so an entry costs no memory.
+pub const GRAB_ENTRIES: usize = 1 << 16;
 
-/// Entries of the source table for each level of the show of a song.
-const PLACES: usize = 3500;
+/// The entries of the plays and the grabs. The parts of the
+/// shows of the songs come after these entries ([`SongPart::entry`]).
+pub const SOURCES: usize = 1 << 28;
+
+/// Entries of the source table for each level of the show of a song: 1 for each number of a place.
+const PLACES: usize = 1 << 16;
 
 /// Entries of the source table for the show of each side.
 const OF_SIDE: usize = SongLevel::ALL.len() * PLACES;
@@ -91,12 +97,9 @@ const OF_SIDE: usize = SongLevel::ALL.len() * PLACES;
 /// All entries of the source table.
 pub(crate) const ENTRIES: usize = SOURCES + Side::ALL.len() * OF_SIDE;
 const _: () = assert!(
-    ENTRIES + 2 <= u16::MAX as usize,
+    ENTRIES + 2 <= u32::MAX as usize,
     "a source tag names each entry"
 );
-
-/// Direct grabs at once: the entries of the source table after the plays.
-pub const GRABS: usize = SOURCES - PLAYS;
 
 /// The levels of the show of a song, from the lowest (SONG-SHOW): the show
 /// file, then This song for the full song, for each phase with a label and for one phase, then the
@@ -181,11 +184,9 @@ impl SongPlace {
             .map_or(entry, |place| place / OF_SIDE)
     }
 
-    /// The entry at this place of the show `show`, counted from 0. The places past the last one of a
-    /// level have the entry of this one.
+    /// The entry at this place of the show `show`, counted from 0.
     fn entry_in(self, show: usize) -> usize {
-        let place = usize::from(self.place).min(PLACES - 1);
-        SOURCES + show * OF_SIDE + self.level as usize * PLACES + place
+        SOURCES + show * OF_SIDE + self.level as usize * PLACES + usize::from(self.place)
     }
 }
 
@@ -199,8 +200,7 @@ pub struct SongPart {
 }
 
 impl SongPart {
-    /// Its entry of the source table. The parts past the last place of a level have the entry of
-    /// this place.
+    /// Its entry of the source table.
     pub fn entry(self) -> usize {
         let Self { side, level, place } = self;
         SongPlace { level, place }.entry_in(side as usize)
@@ -245,21 +245,23 @@ pub enum OfferLevel {
     Raw,
 }
 
-/// The rank of each part of a take that offers in a frame, for each side ([`Offers::rank`]).
-pub(crate) struct Ranks([[[u16; PLACES]; 2]; 2]);
+/// The rank of each part of a take that offers in a frame, for each side ([`Offers::rank`]). A rank of an
+/// older frame does no harm, because a part says its rank before it offers.
+#[derive(Debug, Default)]
+pub struct Ranks([[Vec<u16>; 2]; 2]);
 
 impl Ranks {
-    pub(crate) const NONE: Self = Self([[[0; PLACES]; 2]; 2]);
+    /// Room for takes with `places` parts in each level.
+    pub fn new(places: usize) -> Self {
+        let level = || alloc::vec![0; places];
+        Self([[level(), level()], [level(), level()]])
+    }
 
     /// The place of the rank of `part`: `None` for a part that no take gives.
     fn of(&mut self, part: SongPart) -> Option<&mut u16> {
         let level = part.of_take()?;
-        let [left, right] = &mut self.0;
-        let side = match part.side {
-            Side::Left => left,
-            Side::Right => right,
-        };
-        side.get_mut(level)?.get_mut(usize::from(part.place))
+        let levels = self.0.get_mut(part.side as usize)?.get_mut(level)?;
+        levels.get_mut(usize::from(part.place))
     }
 
     fn get(&self, part: SongPart) -> u16 {
@@ -399,15 +401,15 @@ impl MixSource {
     }
 }
 
-/// A grab's place in the source table, below [`GRABS`]. The front picks it.
+/// A grab's place in the source table, after the plays. The front picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GrabEntry(u16);
+pub struct GrabEntry(u32);
 
 impl GrabEntry {
-    /// `None` at or past [`GRABS`].
+    /// `None` when the source table has no such place: it has 1 for more grabs than the memory can hold.
     pub const fn new(index: usize) -> Option<Self> {
-        if index < GRABS {
-            Some(Self(index as u16))
+        if index < SOURCES - GRAB_ENTRIES {
+            Some(Self(index as u32))
         } else {
             None
         }
@@ -469,11 +471,22 @@ pub enum GrabChange {
 
 /// The direct grabs, by entry. A buffer the caller owns beside the state: a command
 /// changes it in place.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Grabs([Option<Grab>; GRABS]);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grabs(Vec<Option<Grab>>);
 
 impl Grabs {
-    pub const NONE: Self = Self([None; GRABS]);
+    /// Room for `count` grabs.
+    pub fn new(count: usize) -> Self {
+        Self(alloc::vec![None; count])
+    }
+
+    /// Goes on in the memory of `room`, which has no grab and is larger, and leaves its own there.
+    pub fn take_room(&mut self, room: &mut Self) {
+        for (own, new) in self.0.iter().zip(&mut room.0) {
+            *new = *own;
+        }
+        core::mem::swap(self, room);
+    }
 
     /// The grab at `entry`, if any.
     pub fn get(&self, entry: GrabEntry) -> Option<Grab> {
@@ -512,12 +525,6 @@ impl Grabs {
     }
 }
 
-/// No release: a channel that no release has a field on.
-const NO_RELEASE: u16 = u16::MAX;
-
-/// Releases with a Fade that go on at once. A release that finds no room jumps.
-pub const RELEASES: usize = 1024;
-
 /// What a channel is in a field that lets go: a byte, or the coarse or the fine channel of a
 /// pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -527,170 +534,132 @@ enum Part {
     Fine,
 }
 
-/// A channel of a field that lets go: the release it belongs to, its value at the output when
+/// A channel of a field that lets go with a Fade: the tag of the grab or of the raw
+/// holds, the frame of the release and the Fade, its value at the output when
 /// the field let go, the other channel of its pair, and whether an intensity dimmed the field.
 /// One intensity can hold the dimmer of a light and dim the colour of another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Cell {
-    release: u16,
-    partner: u16,
+    by: SourceTag,
+    begun: Duration,
+    time: Duration,
+    partner: u32,
     start: u8,
     part: Part,
     dimmed: bool,
 }
 
-impl Cell {
-    const NONE: Self = Self {
-        release: NO_RELEASE,
-        partner: 0,
-        start: 0,
-        part: Part::Byte,
-        dimmed: false,
-    };
-}
-
-/// A grab or raw holds that let go of fields with a Fade: the tag of the grab or of the raw
-/// holds, the frame of the release and the Fade, which its fields share, and how many of them still
-/// fade.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Release {
-    by: SourceTag,
-    begun: Duration,
-    time: Duration,
-    fields: u32,
-}
-
-/// The fields that the programmer lets go of with a Fade (M22, A 65). The channel number
-/// indexes each channel, as in [`crate::GrabStarts`], so a release and a stop of a fade take
+/// The fields that the programmer lets go of with a Fade (M22, A 65), by channel, as in
+/// [`crate::GrabStarts`], so a release and a stop of a fade take
 /// the same short time for each field. Each fade channel goes in a straight line from its value at the
 /// output to the value below, in the Fade of the release. Wheels, shutter and macro channels
 /// jump at the frame of the release (M20). A new grab of a field, and `ReleaseAll`, stop its
 /// fade at once.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Leaves {
-    cells: [Cell; CHANNELS],
-    releases: [Option<Release>; RELEASES],
-    /// Where the search for a free place in `releases` starts.
-    next: usize,
+    cells: Pages<LeavingRow>,
     /// The fields that fade now.
     fields: usize,
 }
 
+/// The channels of a universe that fade, and how many they are: a frame skips a universe with none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LeavingRow {
+    cells: [Option<Cell>; ADDRESSES],
+    count: usize,
+}
+
 impl Leaves {
-    pub const NONE: Self = Self {
-        cells: [Cell::NONE; CHANNELS],
-        releases: [None; RELEASES],
-        next: 0,
-        fields: 0,
-    };
+    /// No field fades, with room for `rows` but not for those in `had`.
+    pub fn new(rows: &Rows, had: &Rows) -> Self {
+        let none = || LeavingRow {
+            cells: [None; ADDRESSES],
+            count: 0,
+        };
+        Self {
+            cells: Pages::new(&rows.only_universes(), had, none),
+            fields: 0,
+        }
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.cells.take_room(&mut room.cells);
+    }
 
     /// The source `by`, a grab or the raw holds, lets go of the fields that `each` gives, at the
     /// frame `begun`, with the Fade `time`. `each` gives a field and the field that the source
     /// held for it: the same field, or for a colour that the intensity of its light dimmed, that
-    /// intensity ([`Pair::intensity`]). A field starts at the value of its channel in `held`,
+    /// intensity ([`Pair::intensity`]). A field starts at the value of its channel in `values`,
     /// when that source had the channel of the field that it held in the last frame of
     /// `channels`: the last frame after the offers for a grab, the levels for the raw holds.
     pub fn release(
         &mut self,
         by: SourceTag,
         (begun, time): (Duration, Duration),
-        last: (&Channels, &[Levels]),
+        (channels, values): (&Channels, impl Fn(usize) -> Option<u8>),
         each: impl FnOnce(&mut dyn FnMut(Field, Field)),
     ) {
-        let Some(place) = (0..RELEASES)
-            .map(|step| (self.next + step) % RELEASES)
-            .find(|place| self.releases.get(*place).is_some_and(Option::is_none))
-        else {
-            return;
-        };
-        if let Some(slot) = self.releases.get_mut(place) {
-            *slot = Some(Release {
+        each(&mut |field, held| {
+            let (Some(coarse), fine) = field.channels() else {
+                return;
+            };
+            let had = held.channels().0.and_then(|at| channels.source_of(at));
+            if had != Some(by) {
+                return;
+            }
+            let cell = |start, part, partner: usize| Cell {
                 by,
                 begun,
                 time,
-                fields: 0,
-            });
-        }
-        self.next = place + 1;
-        each(&mut |field, held| self.take(place, (field, held), last));
-        if let Some(slot) = self.releases.get_mut(place)
-            && slot.is_some_and(|release| release.fields == 0)
-        {
-            *slot = None;
-        }
+                partner: partner as u32,
+                start,
+                part,
+                dimmed: field != held,
+            };
+            let cells = match fine {
+                None => [
+                    values(coarse).map(|start| (coarse, cell(start, Part::Byte, coarse))),
+                    None,
+                ],
+                Some(fine) => match values(coarse).zip(values(fine)) {
+                    Some((high, low)) => [
+                        Some((coarse, cell(high, Part::Coarse, fine))),
+                        Some((fine, cell(low, Part::Fine, coarse))),
+                    ],
+                    None => [None, None],
+                },
+            };
+            let has_room = |at| self.cells.get(at).is_some();
+            if cells.iter().all(Option::is_none) || !(has_room(coarse) && fine.is_none_or(has_room))
+            {
+                return;
+            }
+            self.cancel(field, field);
+            for (at, new) in cells.into_iter().flatten() {
+                self.put(at, Some(new));
+            }
+            self.fields += 1;
+        });
     }
 
-    /// The release at `place` takes `field`, when its source had the channel of `held` in the
-    /// last frame.
-    fn take(
-        &mut self,
-        place: usize,
-        (field, held): (Field, Field),
-        (channels, mixed): (&Channels, &[Levels]),
-    ) {
-        let (Some(coarse), fine) = field.channels() else {
-            return;
-        };
-        let (Some(by), Ok(release)) = (
-            self.release_at(place).map(|release| release.by),
-            u16::try_from(place),
-        ) else {
-            return;
-        };
-        let had = held.channels().0.and_then(|at| channels.source_of(at));
-        if had != Some(by) {
-            return;
-        }
-        let cell = |start, part, partner| Cell {
-            release,
-            partner,
-            start,
-            part,
-            dimmed: field != held,
-        };
-        let cells = match (field, fine) {
-            (Field::Byte(_), _) => [
-                byte(mixed, coarse).map(|start| (coarse, cell(start, Part::Byte, NO_RELEASE))),
-                None,
-            ],
-            (Field::Word(_), Some(fine)) => match (
-                byte(mixed, coarse).zip(byte(mixed, fine)),
-                u16::try_from(coarse).ok().zip(u16::try_from(fine).ok()),
-            ) {
-                (Some((high, low)), Some((coarse_at, fine_at))) => [
-                    Some((coarse, cell(high, Part::Coarse, fine_at))),
-                    Some((fine, cell(low, Part::Fine, coarse_at))),
-                ],
-                _ => [None, None],
-            },
-            (Field::Word(_), None) => [None, None],
-        };
-        if cells.iter().all(Option::is_none) {
-            return;
-        }
-        self.cancel(field, field);
-        // the cancel stopped the last field of this release: it is free
-        if self.release_at(place).is_none() {
-            return;
-        }
-        for (at, new) in cells.into_iter().flatten() {
-            if let Some(cell) = self.cells.get_mut(at) {
-                *cell = new;
-            }
-        }
-        self.fields += 1;
-        if let Some(Some(release)) = self.releases.get_mut(place) {
-            release.fields += 1;
+    fn cell(&self, at: usize) -> Option<Cell> {
+        let (row, at) = self.cells.get(at)?;
+        *row.cells.get(at)?
+    }
+
+    fn put(&mut self, at: usize, cell: Option<Cell>) {
+        if let Some((row, at)) = self.cells.get_mut(at)
+            && let Some(slot) = row.cells.get_mut(at)
+        {
+            row.count = row.count + usize::from(cell.is_some()) - usize::from(slot.is_some());
+            *slot = cell;
         }
     }
 
     /// Whether no field fades.
     pub const fn is_idle(&self) -> bool {
         self.fields == 0
-    }
-
-    fn release_at(&self, place: usize) -> Option<Release> {
-        self.releases.get(place).copied().flatten()
     }
 
     /// A new value on `held`: the fade of `field` stops, and the new value or the value below shows.
@@ -701,44 +670,30 @@ impl Leaves {
         }
         let (coarse, fine) = field.channels();
         for at in [coarse, fine].into_iter().flatten() {
-            let Some(cell) = self.cells.get(at).copied() else {
+            let Some(cell) = self.cell(at) else {
                 continue;
             };
-            if cell.release == NO_RELEASE || field != held && !cell.dimmed {
+            if field != held && !cell.dimmed {
                 continue;
             }
             // the coarse channel of a pair names the field
             self.stop(match cell.part {
-                Part::Fine => usize::from(cell.partner),
+                Part::Fine => cell.partner as usize,
                 Part::Byte | Part::Coarse => at,
             });
         }
     }
 
-    /// The field with the channel `coarse` fades no more: its cells are free, and so is its
-    /// release when it has no other field.
+    /// The field with the channel `coarse` fades no more: its cells are free.
     fn stop(&mut self, coarse: usize) {
-        let Some(cell) = self.cells.get(coarse).copied() else {
+        let Some(cell) = self.cell(coarse) else {
             return;
         };
-        let both = [
-            Some(coarse),
-            (cell.part == Part::Coarse).then_some(usize::from(cell.partner)),
-        ];
-        for at in both.into_iter().flatten() {
-            if let Some(slot) = self.cells.get_mut(at) {
-                *slot = Cell::NONE;
-            }
+        self.put(coarse, None);
+        if cell.part == Part::Coarse {
+            self.put(cell.partner as usize, None);
         }
         self.fields = self.fields.saturating_sub(1);
-        if let Some(slot) = self.releases.get_mut(usize::from(cell.release))
-            && let Some(release) = slot
-        {
-            release.fields = release.fields.saturating_sub(1);
-            if release.fields == 0 {
-                *slot = None;
-            }
-        }
     }
 
     /// Every fade stops (`ReleaseAll`).
@@ -746,69 +701,85 @@ impl Leaves {
         if self.fields == 0 {
             return;
         }
-        self.cells.fill(Cell::NONE);
-        self.releases.fill(None);
+        for (_, row) in self.cells.iter_mut().filter(|(_, row)| row.count > 0) {
+            row.cells.fill(None);
+            row.count = 0;
+        }
         self.fields = 0;
     }
 
-    /// The frame `now` over the first `rows` universes: each field in its Fade offers its word
+    /// The frame `now`: each field in its Fade offers its word
     /// on the way to the value below, from the source that let go of it. A Fade that is over
     /// goes.
-    pub fn offer(&mut self, offers: &mut Offers<'_>, now: Duration, rows: usize) {
+    pub fn offer(&mut self, offers: &mut Offers<'_>, now: Duration) {
         if self.fields == 0 {
             return;
         }
-        for at in 0..rows.saturating_mul(ADDRESSES).min(CHANNELS) {
-            let Some(cell) = self.cells.get(at).copied() else {
-                break;
-            };
-            if cell.release == NO_RELEASE || cell.part == Part::Fine {
-                continue;
+        let is_over = |cell: &Cell| now.saturating_sub(cell.begun) >= cell.time;
+        let mut over = 0;
+        for (first, row) in self.cells.iter_mut().filter(|(_, row)| row.count > 0) {
+            // the fine channel of a pair can be on the next page, so a Fade that is over ends there too
+            let ends = (row.cells.iter_mut()).filter(|cell| cell.is_some_and(|c| is_over(&c)));
+            for cell in ends {
+                over += cell
+                    .take()
+                    .map_or(0, |cell| usize::from(cell.part != Part::Fine));
+                row.count -= 1;
             }
-            let Some(release) = self.release_at(usize::from(cell.release)) else {
-                self.stop(at);
-                continue;
-            };
-            let since = now.saturating_sub(release.begun);
-            if since >= release.time {
-                self.stop(at);
-                continue;
-            }
-            let Ok(coarse) = u32::try_from(at) else {
-                break;
-            };
-            let (field, word) = match cell.part {
-                Part::Coarse => {
-                    let low = self
-                        .cells
-                        .get(usize::from(cell.partner))
-                        .map_or(0, |fine| fine.start);
-                    (
-                        Field::Word(Pair {
-                            coarse,
-                            fine: u32::from(cell.partner),
-                        }),
-                        u16::from_be_bytes([cell.start, low]),
-                    )
-                }
+            for (at, cell) in (first..).zip(&row.cells) {
+                let Some(cell) = cell.filter(|cell| cell.part == Part::Byte) else {
+                    continue;
+                };
                 // a byte offers its high byte
-                Part::Byte | Part::Fine => (Field::Byte(coarse), u16::from(cell.start) << 8),
-            };
-            let fade = Fade {
-                from: FadeStart::Below,
-                to_below: false,
-                fade_in: Progress {
-                    elapsed: release.time,
-                    time: release.time,
-                },
-                fade_out: Some(Progress {
-                    elapsed: since,
-                    time: release.time,
-                }),
-            };
-            offers.leave(release.by, field, word, fade);
+                offer_leaving(
+                    offers,
+                    now,
+                    cell,
+                    Field::Byte(at as u32),
+                    u16::from(cell.start) << 8,
+                );
+            }
+        }
+        self.fields = self.fields.saturating_sub(over);
+        for (first, row) in self.cells.universes().filter(|(_, row)| row.count > 0) {
+            for (at, cell) in (first * ADDRESSES..).zip(&row.cells) {
+                let Some(cell) = cell.filter(|cell| cell.part == Part::Coarse) else {
+                    continue;
+                };
+                let low = self
+                    .cell(cell.partner as usize)
+                    .map_or(0, |fine| fine.start);
+                let field = Field::Word(Pair {
+                    coarse: at as u32,
+                    fine: cell.partner,
+                });
+                offer_leaving(
+                    offers,
+                    now,
+                    cell,
+                    field,
+                    u16::from_be_bytes([cell.start, low]),
+                );
+            }
         }
     }
+}
+
+/// `cell`, the first channel of `field`, offers `word` on its way to the value below in the frame `now`.
+fn offer_leaving(offers: &mut Offers<'_>, now: Duration, cell: Cell, field: Field, word: u16) {
+    let fade = Fade {
+        from: FadeStart::Below,
+        to_below: false,
+        fade_in: Progress {
+            elapsed: cell.time,
+            time: cell.time,
+        },
+        fade_out: Some(Progress {
+            elapsed: now.saturating_sub(cell.begun),
+            time: cell.time,
+        }),
+    };
+    offers.leave(cell.by, field, word, fade);
 }
 
 /// `elapsed` of a fade that takes `time`.
@@ -1103,7 +1074,7 @@ pub struct Offers<'a> {
     pub(crate) turn: Option<Side>,
     /// The lower show where the upper one mixes now, in a frame with 2 shows.
     pub(crate) aside: Option<&'a mut Aside>,
-    pub(crate) ranks: Ranks,
+    pub(crate) ranks: &'a mut Ranks,
 }
 
 impl Offers<'_> {
@@ -1206,7 +1177,7 @@ impl Offers<'_> {
     }
 
     /// Whether the take of the source in `slot` holds the intensity of `light` over it ([`Ranks::dims`]).
-    fn held_over(&self, light: u16, slot: usize) -> bool {
+    fn held_over(&self, light: u32, slot: usize) -> bool {
         (self.channels.intensity_source(light)).is_some_and(|by| self.ranks.dims(by, slot))
     }
 
@@ -1244,7 +1215,7 @@ impl Offers<'_> {
     fn line(
         &self,
         (slot, tag): (usize, SourceTag),
-        (at, light): (Field, u16),
+        (at, light): (Field, u32),
         value: CueWord,
         fade: Fade,
         levels: [u8; 2],
@@ -1267,7 +1238,7 @@ impl Offers<'_> {
                 channels.lit(light, (at, fine), word, (intensity, levels))
             }
         };
-        let dark = word_at(at, fine, |at| channels.dark.get(at).copied());
+        let dark = channels.dark(at, fine);
         let cued = |value, intensity| match value {
             CueWord::Attribute { word, .. } => lit(taken(word, fine), intensity, levels),
             CueWord::Channel { word } => scale(taken(word, fine), dark, true, level),
@@ -1343,7 +1314,7 @@ impl Offers<'_> {
 
     /// The intensity of light `light`, a light that no dimmer carries, if the play in `slot`
     /// also offered `word`.
-    fn with_intensity(&self, slot: usize, light: u16, word: u16) -> Option<u16> {
+    fn with_intensity(&self, slot: usize, light: u32, word: u16) -> Option<u16> {
         let now = self.channels.intensity(light);
         let held = (self.channels.intensity_source(light))
             .and_then(SourceTag::entry)
@@ -1379,34 +1350,27 @@ impl Offers<'_> {
     /// levels of the play that holds the colour channel (A 19, A 45).
     pub fn dim(&mut self, colours: &[Dimmed]) {
         self.join_shows();
-        let ranks = &self.ranks;
+        let ranks = &*self.ranks;
         let dims =
             |intensity, by: SourceTag| by.entry().is_some_and(|by| ranks.dims(intensity, by));
         self.channels.dim_colours(colours, dims);
     }
 
-    /// The value of each channel after the offers so far, one row for each universe, then
-    /// the rows of the intensities ([`crate::ROWS`]).
-    pub fn values(&self) -> &[Levels] {
-        &self.channels.value
+    /// The value of each channel and each intensity after the offers so far, into `to`.
+    pub fn copy_values(&self, to: &mut Pages<Levels>) {
+        self.channels.copy_values(to);
     }
 
-    /// [`Self::values`] without the pictures ([`Self::picture`]): where a source has a channel with its
+    /// [`Self::copy_values`] without the pictures ([`Self::picture`]): where a source has a channel with its
     /// picture, the word of this source below it.
-    pub fn values_below_pictures(&mut self) -> &[Levels] {
+    pub fn copy_values_below_pictures(&mut self, to: &mut Pages<Levels>) {
         self.join_shows();
-        &self.channels.plain
+        self.channels.copy_plain(to);
     }
 
-    /// Who has each channel after the offers so far.
-    pub fn sources(&self) -> &[SourceTag; CHANNELS] {
-        self.channels.sources()
-    }
-
-    /// Who has the intensity of the light `light`, an index, that no dimmer carries, after the
-    /// offers so far.
-    pub fn intensity_source(&self, light: u16) -> SourceTag {
-        (self.channels.intensity_source(light)).unwrap_or(SourceTag::REST)
+    /// Who has each channel and each intensity after the offers so far, into `to`.
+    pub fn copy_sources(&self, to: &mut Pages<[SourceTag; ADDRESSES]>) {
+        self.channels.copy_sources(to);
     }
 
     /// Adds the part `by` of the travel of `at` to the value that the channel has, from an item of
@@ -1419,7 +1383,8 @@ impl Offers<'_> {
         let (Some(new), Some(tag)) = (self.source(slot), SourceTag::of(slot)) else {
             return;
         };
-        let (Some(fader), Some((coarse, fine))) = (self.fader(slot), places(at)) else {
+        let (Some(fader), Some((coarse, fine))) = (self.fader(slot), self.channels.places(at))
+        else {
             return;
         };
         let held = self.held(coarse);
@@ -1447,14 +1412,15 @@ impl Offers<'_> {
     /// It does nothing where the play has no word. An intensity follows the level of the play, and a colour does not:
     /// the intensity of its light has this level.
     pub fn picture(&mut self, slot: usize, at: Field, by: impl Into<InFade<i32>>) {
-        if let (Some((coarse, _)), Some(tag)) = (places(at), SourceTag::of(slot)) {
+        if let (Some((coarse, _)), Some(tag)) = (self.channels.places(at), SourceTag::of(slot)) {
             self.channels.add_picture(coarse, tag, by.into());
         }
     }
 
     /// What the pictures of the play with the tag `tag` add to its word on `at`.
     fn picture_at(&self, at: Field, tag: SourceTag) -> InFade<i32> {
-        places(at).map_or_else(InFade::default, |(coarse, _)| {
+        let coarse = at.channels().0;
+        coarse.map_or_else(InFade::default, |coarse| {
             self.channels.picture_of(coarse, tag)
         })
     }
@@ -1463,7 +1429,7 @@ impl Offers<'_> {
     pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
         self.take_turn(None);
         self.offer(
-            PLAYS + entry.index(),
+            GRAB_ENTRIES + entry.index(),
             at,
             (word, InFade::default()),
             (fade, None),
@@ -1510,7 +1476,7 @@ impl Offers<'_> {
             let upper = self.lower.is_some_and(|lower| lower != part.side);
             return Some(MixSource::of_part(part, self.ranks.get(part), upper));
         }
-        match by.checked_sub(PLAYS) {
+        match by.checked_sub(GRAB_ENTRIES) {
             None => self.plays.at(by).and_then(|play| MixSource::of_play(&play)),
             Some(entry) => self
                 .grabs
@@ -1530,7 +1496,7 @@ impl Offers<'_> {
 
     /// The source that has the channel `at`.
     fn held(&self, at: usize) -> Option<MixSource> {
-        let entry = self.channels.source.get(at)?.entry()?;
+        let entry = self.channels.source_of(at)?.entry()?;
         self.source(entry)
     }
 
@@ -1557,7 +1523,7 @@ impl Offers<'_> {
         (word, picture): (u16, InFade<i32>),
         (fade, level): (Option<Fade>, Option<Scale>),
     ) {
-        let Some((coarse, fine)) = places(at) else {
+        let Some((coarse, fine)) = self.channels.places(at) else {
             return;
         };
         let mut held = self.held(coarse);
@@ -1573,8 +1539,8 @@ impl Offers<'_> {
         {
             held = None;
         }
-        let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
-        let now = word_at(coarse, fine, |at| byte(&channels.value, at));
+        let dark = channels.dark(coarse, fine);
+        let now = channels.value_word(coarse, fine);
         let fades = |word: u16| flags.fades_at(word, fine.is_some());
         let fades_between = |from, to| flags.fades_between([from, to], fine.is_some());
         // an intensity follows the level of a play
@@ -1622,7 +1588,7 @@ impl Offers<'_> {
                 };
                 // from a value that does not fade, or that is in another band, it jumps
                 let from = if fades_between(from, to) { from } else { to };
-                if coarse >= CHANNELS {
+                if at.is_intensity() {
                     let below = held.map(|_| now);
                     let end = |is_below, word, by| {
                         let word = if is_below { below } else { Some(word) };
@@ -1667,7 +1633,7 @@ impl Offers<'_> {
         }
         channels.put(coarse, fine, offered);
         channels.give(coarse, fine, tag);
-        put_word(&mut channels.plain, coarse, fine, plain);
+        channels.put_plain(coarse, fine, plain);
         // the values for Record are the values below a raw channel in its Fade: it leaves them
         if new.level != OfferLevel::Raw {
             for at in core::iter::once(coarse).chain(fine) {
@@ -1698,23 +1664,13 @@ fn takes(
     }
 }
 
-/// The channel of `at`, or the coarse and the fine channel of a pair, inside the space. A field is
-/// all in the channels or all in the intensities.
-fn places(at: Field) -> Option<(usize, Option<usize>)> {
-    let (coarse, fine) = match at {
-        Field::Byte(at) => (at, None),
-        Field::Word(Pair { coarse, fine }) => (coarse, Some(fine)),
-    };
-    let coarse = usize::try_from(coarse).ok().filter(|at| *at < SPACE)?;
-    let room = if coarse >= CHANNELS {
-        CHANNELS..SPACE
-    } else {
-        0..CHANNELS
-    };
-    let inside = |at: u32| usize::try_from(at).ok().filter(|at| room.contains(at));
-    match fine {
-        None => Some((coarse, None)),
-        Some(fine) => inside(fine).map(|fine| (coarse, Some(fine))),
+impl Channels {
+    /// The channel of `at`, or the coarse and the fine channel of a pair, when the show has room for it.
+    fn places(&self, at: Field) -> Option<(usize, Option<usize>)> {
+        let (coarse, fine) = at.channels();
+        coarse
+            .filter(|coarse| self.has(*coarse, fine))
+            .map(|coarse| (coarse, fine))
     }
 }
 
@@ -1741,18 +1697,4 @@ fn step_at(word: u16, by: i32, fine: Option<usize>) -> i32 {
         Some(_) => by,
         None => (word.saturating_add(by) >> 8) - (word >> 8),
     }
-}
-
-/// A channel's byte, or its pair's word, as `bytes` reads them.
-fn word_at(at: usize, fine: Option<usize>, bytes: impl Fn(usize) -> Option<u8>) -> u16 {
-    let byte = |at: usize| bytes(at).map_or(0, u16::from);
-    match fine {
-        Some(fine) => (byte(at) << 8) | byte(fine),
-        None => byte(at),
-    }
-}
-
-/// The byte of channel `at` (counted from 0 over the space) in rows of a universe.
-fn byte(rows: &[Levels], at: usize) -> Option<u8> {
-    rows.get(at / ADDRESSES)?.0.get(at % ADDRESSES).copied()
 }

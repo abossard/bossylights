@@ -7,9 +7,10 @@
 //! show needs it.
 
 use crate::{
-    ADDRESSES, BLACKOUT, CHANNELS, EngineCommand, Held, MASTER, MAX_OUTPUTS, Outcome, Output,
-    OutputNumber, SourceTag, Status, Transport,
+    ADDRESSES, BLACKOUT, Channels, EngineCommand, Held, MASTER, Outcome, Output, OutputNumber,
+    Page, Pages, Rows, SourceTag, Status, Transport,
 };
+use alloc::vec::Vec;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,7 @@ pub struct Record {
     pub what: What,
 }
 
-const _: () = assert!(size_of::<Record>() == 24);
+const _: () = assert!(size_of::<Record>() == 32);
 
 impl Record {
     pub fn new(at: Duration, cause: u32, what: What) -> Self {
@@ -95,20 +96,18 @@ pub enum What {
     /// Channels in a row went from one play to another, also under the programmer. The first
     /// channel counts from 0 at address 1 of universe 1.
     Control {
-        first: u16,
+        first: u32,
         count: u16,
         from: SourceTag,
         to: SourceTag,
     },
     /// The programmer takes channels in a row, or lets them go to the play under it.
-    Hold { first: u16, count: u16, on: bool },
+    Hold { first: u32, count: u16, on: bool },
     /// From this wake on, the engine plays this revision of the show.
     Show { revision: u32 },
     /// The ring was full: from `at` to the next record, this many records are not there.
     Lost { count: u32 },
 }
-
-const _: () = assert!(CHANNELS <= u16::MAX as usize, "a record names each channel");
 
 /// What a press does, for a reader that knows no command. The presses that the front sends with
 /// the start of a play do the same as the start.
@@ -252,7 +251,7 @@ impl Act {
 /// source table, and its number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sound {
-    pub entry: u16,
+    pub entry: u32,
     pub stack: u16,
 }
 
@@ -481,40 +480,54 @@ pub struct News<'a, O> {
     /// The cue stacks that gave values.
     pub sounds: &'a [Sound],
     /// The play that each channel has while the programmer does not hold it.
-    pub plays: &'a [SourceTag],
+    pub plays: &'a Pages<[SourceTag; ADDRESSES]>,
     /// Who set each channel.
-    pub sources: &'a [SourceTag],
+    pub sources: &'a Channels,
 }
 
 /// What the reader of the records knows: only a change is a new record.
 pub struct Told {
     revision: Option<u32>,
-    outputs: [Condition; MAX_OUTPUTS],
+    outputs: Vec<Condition>,
     sounds: [Sound; SOUNDS],
     /// How many of `sounds` count.
     count: usize,
-    plays: [SourceTag; CHANNELS],
-    sources: [SourceTag; CHANNELS],
+    plays: Pages<[SourceTag; ADDRESSES]>,
+    sources: Pages<[SourceTag; ADDRESSES]>,
 }
 
 impl Told {
     /// The reader knows nothing.
-    pub const NOTHING: Self = Self {
-        revision: None,
-        outputs: [Condition::Absent; MAX_OUTPUTS],
-        sounds: [Sound { entry: 0, stack: 0 }; SOUNDS],
-        count: 0,
-        plays: [SourceTag::REST; CHANNELS],
-        sources: [SourceTag::REST; CHANNELS],
-    };
+    pub fn new(rows: &Rows, had: &Rows, outputs: usize) -> Self {
+        let nobody = || Pages::new(&rows.only_universes(), had, || [SourceTag::REST; ADDRESSES]);
+        Self {
+            revision: None,
+            outputs: alloc::vec![Condition::Absent; outputs],
+            sounds: [Sound { entry: 0, stack: 0 }; SOUNDS],
+            count: 0,
+            plays: nobody(),
+            sources: nobody(),
+        }
+    }
+
+    /// [`Pages::take_room`].
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.plays.take_room(&mut room.plays);
+        self.sources.take_room(&mut room.sources);
+        for (own, new) in self.outputs.iter().zip(&mut room.outputs) {
+            *new = *own;
+        }
+        core::mem::swap(&mut self.outputs, &mut room.outputs);
+    }
 
     /// The reader knows nothing after a lost record.
     pub fn forget(&mut self) {
         self.revision = None;
         self.outputs.fill(Condition::Absent);
         self.count = 0;
-        self.plays.fill(SourceTag::REST);
-        self.sources.fill(SourceTag::REST);
+        for (_, row) in self.plays.iter_mut().chain(self.sources.iter_mut()) {
+            *row = [SourceTag::REST; ADDRESSES];
+        }
     }
 
     /// Gives `tell` each change from what the reader knows to `now`. Then the reader knows it.
@@ -543,7 +556,7 @@ impl Told {
         let play = |tag| tag;
         changed(
             &mut self.plays,
-            now.plays,
+            |universe| now.plays.universe(universe),
             play,
             |first, count, from, to| {
                 tell(What::Control {
@@ -557,7 +570,7 @@ impl Told {
         let held = SourceTag::is_programmer;
         changed(
             &mut self.sources,
-            now.sources,
+            |universe| now.sources.universe(universe).map(Page::sources),
             held,
             |first, count, _, on| {
                 tell(What::Hold { first, count, on });
@@ -588,21 +601,22 @@ impl Told {
 
 /// Makes `known` the same as `now`, and gives `tell` each run of channels in a row in which `of` a
 /// source went from one value to another one: its first channel, its length and the 2 values.
-fn changed<T: Copy + PartialEq>(
-    known: &mut [SourceTag],
-    now: &[SourceTag],
+fn changed<'a, T: Copy + PartialEq>(
+    known: &mut Pages<[SourceTag; ADDRESSES]>,
+    now: impl Fn(usize) -> Option<&'a [SourceTag; ADDRESSES]>,
     of: impl Fn(SourceTag) -> T,
-    mut tell: impl FnMut(u16, u16, T, T),
+    mut tell: impl FnMut(u32, u16, T, T),
 ) {
-    let rows = known.chunks_mut(ADDRESSES).zip(now.chunks(ADDRESSES));
-    for (row, (known, now)) in rows.enumerate().filter(|(_, (known, now))| known != now) {
+    let rows = known.iter_mut();
+    let rows = rows.filter_map(|(first, known)| Some((first, known, now(first / ADDRESSES)?)));
+    for (first, known, now) in rows.filter(|(_, known, now)| *known != *now) {
         let mut run: Option<(usize, u16, (T, T))> = None;
         let mut end = |run: Option<(usize, u16, (T, T))>| {
             if let Some((first, count, (from, to))) = run.filter(|(_, _, (from, to))| from != to) {
-                tell(first as u16, count, from, to);
+                tell(first as u32, count, from, to);
             }
         };
-        for (at, (known, now)) in (row * ADDRESSES..).zip(known.iter().zip(now)) {
+        for (at, (known, now)) in (first..).zip(known.iter().zip(now)) {
             let values = (of(*known), of(*now));
             match &mut run {
                 Some((_, count, same)) if *same == values => *count += 1,

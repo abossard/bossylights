@@ -192,8 +192,7 @@ type ByHand = (u64, Held, Option<u8>);
 
 /// The hand after each thing of `did` up to the song time `at` in ms.
 fn hands_at(at: u64, did: &[ByHand]) -> Hands {
-    let (mut raw, mut holds) = ([Levels::ZERO], [ChannelSet::NONE]);
-    let mut grabs = Box::new(Grabs::NONE);
+    let (mut raw, mut grabs) = (RawHolds::default(), Grabs::new(0));
     let presses =
         (did.iter().filter(|(when, ..)| *when <= at)).flat_map(|&(when, thing, level)| {
             let now = Duration::from_millis(when);
@@ -207,7 +206,7 @@ fn hands_at(at: u64, did: &[ByHand]) -> Hands {
         .into_iter()
         .chain(presses)
         .fold(State::new(Priority::RealTime), |state, command| {
-            update(state, &mut raw, &mut holds, &mut grabs, command)
+            update(state, &mut raw, &mut grabs, command)
         });
     *state.hands()
 }

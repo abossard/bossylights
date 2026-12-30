@@ -3,15 +3,29 @@
 
 use engine_core::*;
 
-/// The raw channels of `N` universes after `commands`.
-fn raw<const N: usize>(commands: &[EngineCommand]) -> ([Levels; N], [ChannelSet; N]) {
-    let (mut raw, mut holds, mut grabs) = ([Levels::ZERO; N], [ChannelSet::NONE; N], Grabs::NONE);
+/// The rows of the first `universes` universes, and of some lights.
+fn rows(universes: u16) -> Rows {
+    Rows::new(0..universes, 16)
+}
+
+/// The memory of a frame beside the channels.
+fn scratch() -> Scratch {
+    Scratch {
+        aside: Aside::new(512 * 16),
+        ranks: Ranks::new(4),
+    }
+}
+
+/// The raw channels after `commands`, with room for the universe `universe`.
+fn raw(universe: u16, commands: &[EngineCommand]) -> RawHolds {
+    let room = Rows::new([universe - 1], 0);
+    let (mut raw, mut grabs) = (RawHolds::new(&room, &Rows::default()), Grabs::new(0));
     commands
         .iter()
         .fold(State::new(Priority::RealTime), |state, command| {
-            update(state, &mut raw, &mut holds, &mut grabs, *command)
+            update(state, &mut raw, &mut grabs, *command)
         });
-    (raw, holds)
+    raw
 }
 
 fn channel(universes: u16, universe: u16, address: u16) -> Channel {
@@ -26,19 +40,15 @@ fn set(channel: Channel, value: u8) -> EngineCommand {
 
 #[test]
 fn a_channel_has_one_place_in_the_space() {
-    assert_eq!(CHANNELS, 32_768);
-    // (universe, address): its row of levels and its place in it, counted from 0
-    let cases = [(1, 1), (1, 512), (2, 1), (64, 512)];
+    let cases = [(1, 1), (1, 512), (2, 1), (64, 512), (MAX_UNIVERSES, 512)];
     for (universe, address) in cases {
         let at = channel(MAX_UNIVERSES, universe, address);
-        let (levels, holds) = raw::<64>(&[set(at, 9)]);
-        let (row, place) = (usize::from(universe - 1), usize::from(address - 1));
-        let held: Vec<_> = (0..64)
-            .flat_map(|row| (0..ADDRESSES).map(move |place| (row, place)))
-            .filter(|(row, place)| holds[*row].has(*place))
+        let raw = raw(universe, &[set(at, 9)]);
+        let place = usize::from(universe - 1) * ADDRESSES + usize::from(address - 1);
+        let held: Vec<_> = (0..usize::from(MAX_UNIVERSES) * ADDRESSES)
+            .filter_map(|at| Some((at, raw.held(at)?)))
             .collect();
-        assert_eq!(held, [(row, place)], "{universe}/{address}");
-        assert_eq!(levels[row].0[place], 9, "{universe}/{address}");
+        assert_eq!(held, [(place, 9)], "{universe}/{address}");
     }
 }
 
@@ -67,15 +77,15 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
             .into_iter()
             .chain(commands.iter().copied())
             .collect();
-        let mut grabs = Grabs::NONE;
-        let (mut raw, mut holds) = ([Levels::ZERO], [ChannelSet::NONE]);
+        let mut grabs = Grabs::new(0);
+        let mut raw = RawHolds::new(&rows(1), &Rows::default());
         let state = commands
             .iter()
             .fold(State::new(Priority::RealTime), |state, command| {
-                update(state, &mut raw, &mut holds, &mut grabs, *command)
+                update(state, &mut raw, &mut grabs, *command)
             });
-        frame(&state, &grabs, (&raw, &holds), patch, all, |_| {});
-        all.values()[0].0[..4].to_vec()
+        frame(&state, &grabs, &raw, patch, (all, &mut scratch()), |_| {});
+        all.values(0).unwrap().0[..4].to_vec()
     };
     let master_0 = EngineCommand::Master { level: 0 };
     let blackout = EngineCommand::Blackout {
@@ -84,7 +94,7 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
             holders: 0,
         },
     };
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&rows(1), &Rows::default());
     all.configure(&[], &old);
     // channel 1 is held raw at 100 in every frame
     assert_eq!(
@@ -93,7 +103,11 @@ fn a_patch_configures_its_channels_and_gives_the_old_ones_back() {
         "the old patch at rest"
     );
     all.configure(&old, &new);
-    assert_eq!(all.values()[0].0[..4], [0; 4], "before the next frame");
+    assert_eq!(
+        all.values(0).unwrap().0[..4],
+        [0; 4],
+        "before the next frame"
+    );
     // (case, commands, channels 1 to 4). A channel that no light uses follows Blackout
     // only, toward a dark of 0: channel 1 is no longer dark at 3. Channel 2 goes to its
     // dark of 255 with Master and keeps its rest in a blackout.

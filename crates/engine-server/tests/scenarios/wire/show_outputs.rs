@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 /// An output as the file has it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct SavedOutput {
     id: OutputNumber,
     kind: OutputKind,
@@ -29,7 +29,7 @@ struct SavedOutput {
     universes: UniverseSet,
 }
 
-fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
+fn output(id: u16, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
     SavedOutput {
         id: OutputNumber::try_from(id).unwrap(),
         kind,
@@ -84,7 +84,7 @@ fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
     let put = |output: &SavedOutput| {
         let fields = Fields::one("number", output.id).unwrap();
         let fields = fields.and("device", output.kind).unwrap();
-        let fields = fields.and("universes", output.universes).unwrap();
+        let fields = fields.and("universes", output.universes.clone()).unwrap();
         Edit::Put {
             new: 1,
             is: New::Output(fields.and("rate", output.rate).unwrap()),
@@ -104,7 +104,7 @@ fn kept(text: &str, empty: &Patch) -> (Patch, Vec<SavedOutput>) {
             id: output.number,
             kind,
             rate: output.rate.unwrap_or(kind.default_rate()),
-            universes: output.universes,
+            universes: output.universes.clone(),
         }
     });
     (patch, outputs.collect())
@@ -125,7 +125,7 @@ fn commands_of_an_open_with_no_output() -> u64 {
 fn outputs_of(sender: &Sender) -> Vec<u8> {
     (1..)
         .zip(sender.project().outputs())
-        .filter_map(|(number, output)| output.map(|_| number))
+        .filter_map(|(number, output)| output.clone().map(|_| number))
         .collect()
 }
 

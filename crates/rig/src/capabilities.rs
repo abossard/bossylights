@@ -167,7 +167,7 @@ pub fn supports(writers: &[Writer], runs: &[LightRun], values: &Light) -> Result
         shown: bool,
     }
     // by light and property index: the property and what was seen of it
-    let mut seen: BTreeMap<(u16, usize), (Property, Seen)> = BTreeMap::new();
+    let mut seen: BTreeMap<(u32, usize), (Property, Seen)> = BTreeMap::new();
     let mut note = |light: LightNumber, property: Property, wheel: bool, shown: bool| {
         let (_, entry) = seen
             .entry((light.index(), property.index()))
@@ -495,7 +495,7 @@ fn is_neutral(range: &Range) -> bool {
 }
 
 /// The refusal of a value `light` (counted from 1) cannot show.
-const fn unsupported(light: u16, property: Property) -> Refusal {
+const fn unsupported(light: u32, property: Property) -> Refusal {
     Refusal::Unsupported { light, property }
 }
 

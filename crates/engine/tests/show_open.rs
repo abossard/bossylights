@@ -19,8 +19,7 @@ use cue_stacks::{Show, SongMaps};
 use engine::{Begun, DoctorWaits, Engine, Event, Replacement, Sender, Unsent, Wakes};
 use engine_core::{
     ChannelNumbers, Color, Command, Member, Members, Outcome, OutputKind, OutputNumber,
-    PatchCommand, Pixels, Press, Rate, RecordOption, Refusal, Target, Text, UniverseSet,
-    Universes,
+    PatchCommand, Pixels, Press, Rate, RecordOption, Refusal, Target, Text, UniverseSet, Universes,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -99,15 +98,10 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
     engine.latest();
     wakes.wake().unwrap();
     assert_eq!(
-        engine
-            .latest()
-            .output(first)
-            .unwrap()
-            .universes
-            .iter()
-            .next()
-            .unwrap(),
-        1
+        sender
+            .project_for_snapshot()
+            .universes_at(engine.latest(), first),
+        Some(engine_core::UniverseSet::of([1]))
     );
     wakes.written().unwrap();
 
@@ -117,14 +111,8 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
     assert_eq!(frame.applied(), sender.sent());
     assert!(frame.output(first).is_none());
     assert_eq!(
-        frame
-            .output(second)
-            .unwrap()
-            .universes
-            .iter()
-            .next()
-            .unwrap(),
-        2
+        sender.project_for_snapshot().universes_at(frame, second),
+        Some(engine_core::UniverseSet::of([2]))
     );
     assert_eq!(frame.sent(2, 1), 255);
     assert!(
@@ -147,7 +135,8 @@ fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
     assert_eq!(view.at(engine.latest()).output(second), old);
     wakes.wake().unwrap();
     let frame = engine.latest();
-    assert_eq!(frame.output(second).unwrap().universes.count(), 2);
+    let run = view.universes_at(frame, second).unwrap();
+    assert_eq!(run.count(), 2);
     assert_eq!(
         view.at(frame).output(second),
         sender.project().output(second)
@@ -181,7 +170,10 @@ fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
     let (mut engine, mut sender, wakes, _) = desk();
     let output = OutputNumber::try_from(1).unwrap();
     open_matrix_in_red(&mut sender, output, kind);
-    assert_eq!(sender.begin_show(&Show::new()).map(drop), Err(Refusal::Stale));
+    assert_eq!(
+        sender.begin_show(&Show::new()).map(drop),
+        Err(Refusal::Stale)
+    );
     sender.send(Command::Record).unwrap();
     sender.send(Command::ReleaseAll).unwrap();
     sender
@@ -534,12 +526,7 @@ fn rerouted_show(sender: &mut Sender, outputs: &[Command]) -> Replacement {
     let base = sender.show_base().unwrap();
     let patch = (*sender.patch()).clone();
     let show = mock::show_with(outputs, &patch);
-    base.prepare(
-        patch,
-        show,
-        sender.group_masters(),
-    )
-    .unwrap()
+    base.prepare(patch, show, sender.group_masters()).unwrap()
 }
 
 /// @SHOW-OPEN: A full queue must leave the LED Matrix on its old output and
@@ -585,7 +572,8 @@ fn a_refused_move_can_retry_with_a_longer_run_on_the_same_receiver() {
     assert!(!sender.cutover_pending(second));
     let frame = engine.latest();
     assert!(frame.output(first).is_none());
-    let run = frame.output(second).unwrap().universes;
+    let view = sender.project_for_snapshot();
+    let run = view.universes_at(frame, second).unwrap();
     assert_eq!(run, engine_core::UniverseSet::run(2, 2));
     wakes.written().unwrap();
     let bytes = engine.sends().last(kind).unwrap();

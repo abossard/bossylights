@@ -346,7 +346,7 @@ impl Patch {
     }
 
     /// The lights of the fixture `number`, counted from 1.
-    pub fn lights_of(&self, number: u16) -> Range<u16> {
+    pub fn lights_of(&self, number: u16) -> Range<u32> {
         self.entry(number).map_or(0..0, |entry| {
             let first = entry.first.index() + 1;
             first..first + entry.lights
@@ -401,7 +401,7 @@ impl Group {
             members.collect::<Vec<(Member, GridCell)>>()
         });
         let id = |(member, _): &(Member, GridCell)| match member {
-            Member::Fixture { fixture } => (0, *fixture),
+            Member::Fixture { fixture } => (0, u32::from(*fixture)),
             Member::Light { light } => (1, *light),
         };
         let (members, cells) = how

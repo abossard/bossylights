@@ -54,8 +54,8 @@ mod doctor_work;
 mod end;
 mod engine_history;
 mod engine_view;
-mod found;
 mod follow;
+mod found;
 mod functions;
 mod fx_draw;
 mod fx_film;
@@ -86,10 +86,10 @@ use ::show::Edit;
 use adapters::Adapters;
 use arrival::{Arrival, Arrivals};
 use axum::Router;
-use axum::extract::{RawQuery, State};
 use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
+use axum::extract::{RawQuery, State};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -107,13 +107,12 @@ use engine::{
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
-    NewFixture,
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
-    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping,
+    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping, NewFixture,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder,
-    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status,
-    StoredLayout, Text, UniverseSet, Universes,
+    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
+    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
+    Text, UniverseSet,
 };
 use library::Shelf;
 use measure::{Summary, Times};
@@ -137,18 +136,15 @@ use std::sync::{Arc, OnceLock, PoisonError, Weak};
 use std::task::Poll;
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::{
-    Mutex, MutexGuard, Notify, broadcast, mpsc, oneshot, watch,
-};
+use tokio::sync::{Mutex, MutexGuard, Notify, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    FxLoad, PictureLoad,
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
-    DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
-    NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, ScriptLoad,
-    SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps,
-    VisualizerDrew, Watched, UndoLoad, WaitingChange,
+    DrawRate, Follows, FxLoad, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load,
+    LogSetting, NamedTake, OpenSong, OutputLoad, PhaseStacks, PictureLoad, PreviewLoad, Reply,
+    Request, RoomPicture, SaveFailure, ScopeStacks, ScriptLoad, Select, ShownPage, SongCues,
+    SongOfLight, SongPhases, SongStack, Steps, UndoLoad, VisualizerDrew, WaitingChange, Watched,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -398,7 +394,7 @@ where
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
     let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone());
     engine.draw_with(&load)?;
-    let previews = Previews::start(engine.universes(), &load, engine.output_waits())?;
+    let previews = Previews::start(&load, engine.output_waits())?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);
@@ -526,10 +522,9 @@ where
         connections: watch::channel(()).0,
         places: AtomicU16::new(0),
         pictures,
-        universes: engine.universes(),
         song_light: std::sync::Mutex::new(Times::ZERO),
         controller_times: std::sync::Mutex::default(),
-        channel_history: ChannelHistory::new(engine.universes()),
+        channel_history: ChannelHistory::default(),
         values_before: engine.values_before(),
         previews,
         choices: choices::Watches::default(),
@@ -564,7 +559,11 @@ where
         finished,
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
-    let _follows = tokio::spawn(follow::again(Arc::clone(&api), found_adapters, found_network));
+    let _follows = tokio::spawn(follow::again(
+        Arc::clone(&api),
+        found_adapters,
+        found_network,
+    ));
     let awake = tokio::spawn(awake::run(Arc::clone(&api), keep_awake));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
@@ -750,8 +749,6 @@ struct Api {
     places: AtomicU16,
     /// The newest frame, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
-    /// The universes that the engine can send.
-    universes: Universes,
     /// The time of each calculation of the light of a song, for its waveform.
     song_light: std::sync::Mutex<Times>,
     /// The time from each message of a MIDI controller to its command, by the id of the controller.
@@ -871,8 +868,14 @@ impl Picture {
             *was = used;
             changed
         });
-        let devices = devices::devices(moment.show.things(),
-            &project, &snapshot, &adapters, &finds.adapters, &finds.network);
+        let devices = devices::devices(
+            moment.show.things(),
+            &project,
+            &snapshot,
+            &adapters,
+            &finds.adapters,
+            &finds.network,
+        );
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
@@ -1149,7 +1152,7 @@ impl Picture {
 
     /// Whether the programmer holds a value: a part of a light, or a channel.
     fn holds_value(&self) -> bool {
-        let mut held = self.snapshot.holds().iter();
+        let mut held = self.snapshot.holds().into_iter();
         !self.held.is_empty() || held.any(|set| set.addresses().next().is_some())
     }
 
@@ -1229,7 +1232,7 @@ struct Moment {
 #[derive(Clone, Copy)]
 #[repr(C, packed)]
 struct Held {
-    light: u16,
+    light: u32,
     has: u8,
     intensity: u16,
     colour: [u16; 3],
@@ -1239,17 +1242,14 @@ struct Held {
 /// The value of the channel `at`, counted from 0 over the whole space, that Channels holds in
 /// `snapshot`.
 fn held_byte(snapshot: &Snapshot, at: usize) -> Option<u8> {
-    let (universe, address) = (at / engine_core::ADDRESSES, at % engine_core::ADDRESSES);
-    let holds = snapshot.holds().get(universe)?;
-    let levels = snapshot.universes().get(universe)?;
-    holds.has(address).then(|| levels.0.get(address).copied())?
+    snapshot.held(at)
 }
 
 /// The held lights of a moment, in light order. Few lights hold a control, so the controls are
 /// beside them.
 struct HeldLights {
     lights: Vec<Held>,
-    controls: Vec<(u16, Controls)>,
+    controls: Vec<(u32, Controls)>,
 }
 
 impl HeldLights {
@@ -1277,7 +1277,7 @@ impl HeldLights {
     }
 
     /// What the light `light`, counted from 1, holds.
-    fn get(&self, light: u16) -> Option<HeldLight> {
+    fn get(&self, light: u32) -> Option<HeldLight> {
         let at = (self.lights).binary_search_by_key(&light, |held| held.light);
         let held = *self.lights.get(at.ok()?)?;
         let own = (self.controls).binary_search_by_key(&light, |(light, _)| *light);
@@ -1463,7 +1463,7 @@ impl Reading {
             self.api.previews.stage(|| Stage {
                 show: Arc::clone(&moment.show),
                 patch: Arc::clone(&moment.patch),
-                state: snapshot.performance(),
+                state: snapshot.performance().clone(),
             });
         }
         let last = Arc::clone(&self.painted.borrow());
@@ -2468,11 +2468,7 @@ async fn take(
         Request::Failures => Slot::Later(Later::Failures),
         Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
-        Request::Places { of, from, quantity } => Slot::Later(Later::Places {
-            of,
-            from,
-            quantity,
-        }),
+        Request::Places { of, from, quantity } => Slot::Later(Later::Places { of, from, quantity }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::ChannelHistory { channel } => Slot::Later(Later::ChannelHistory { channel }),
@@ -2685,9 +2681,8 @@ fn worker(
                             }
                             Job::Change(edits, step) => {
                                 let profiles = api.profiles.clone();
-                                let prepare = move |base: &Base| {
-                                    controller::change(base, &profiles, &edits)
-                                };
+                                let prepare =
+                                    move |base: &Base| controller::change(base, &profiles, &edits);
                                 let by = (hand, step);
                                 let sent =
                                     boxed(|| change_show(&api, prepare, by, show_id, arrived));
@@ -2732,9 +2727,7 @@ fn worker(
                             Job::OpenSong(song) => {
                                 now(|| open_song(api, song, show_id, arrived)).await
                             }
-                            Job::NewRecording => {
-                                now(|| new_recording(api, show_id, arrived)).await
-                            }
+                            Job::NewRecording => now(|| new_recording(api, show_id, arrived)).await,
                             Job::PlaySong => {
                                 now(|| transport(api, show_id, arrived, Sender::play_song)).await
                             }
@@ -3195,8 +3188,8 @@ async fn answer(
                 }
             });
             json(&Reply::Lights {
-                fixtures: &now.patch.lights(now.snapshot.bytes()),
-                no_output: &now.patch.outside(UniverseSet::of(sent)),
+                fixtures: &now.patch.lights(|universe| now.snapshot.sends(universe)),
+                no_output: &now.patch.outside(&UniverseSet::of(sent)),
             })
         }
         Later::Why { channel } => {
@@ -3330,10 +3323,12 @@ fn fx_loads(now: &Picture) -> Vec<FxLoad> {
         cue: fx.item.cue + 1,
         place: fx.item.at + 1,
         work: fx.work.summary(),
-        picture: (fx.picture.as_ref().zip(fx.script.as_ref())).map(|(picture, script)| PictureLoad {
-            took: script.took.summary(),
-            age: script.age.summary(),
-            missed: picture.missed,
+        picture: (fx.picture.as_ref().zip(fx.script.as_ref())).map(|(picture, script)| {
+            PictureLoad {
+                took: script.took.summary(),
+                age: script.age.summary(),
+                missed: picture.missed,
+            }
         }),
     };
     now.snapshot.fx().iter().map(load).collect()
@@ -3652,7 +3647,7 @@ async fn press(
         Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
     let values = matches!(command.kind(), Kind::Hold | Kind::Release)
-            && !matches!(command, Command::ReleaseAll)
+        && !matches!(command, Command::ReleaseAll)
         || matches!(
             command,
             Command::SetChannel { .. } | Command::ReleaseChannel { .. } | Command::ReleaseChannels
@@ -3829,7 +3824,7 @@ async fn edit(
         None
     };
     // the open song and its Playhead at the press: a retry keeps them
-    let state = api.pictures.borrow().snapshot.performance();
+    let state = api.pictures.borrow().snapshot.performance().clone();
     let at_playhead = matches!(
         commands,
         [Command::RecordSongCue | Command::LabelPlayhead { .. } | Command::EditSongCues { .. }]
@@ -3951,10 +3946,10 @@ async fn admit(
         Ok(Ok(prepared)) => {
             let admitted = api
                 .changing(Turn::Edit, Some(show_id), |sender| {
-                    let now = api.pictures.borrow().snapshot.performance();
+                    let now = api.pictures.borrow().snapshot.performance().clone();
                     let prepared = prepared.admitted_at(playhead_of(&now));
-                    let begun =
-                        sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)));
+                    let begun = sender
+                        .arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)));
                     if begun.is_ok() {
                         sender.begin_openings();
                     }
@@ -4103,11 +4098,7 @@ impl Api {
 
     /// Changes the front with `change` under a turn, and tells the reader the front as
     /// `change` left it, as [`Api::changing`] says. Runs no engine frame.
-    fn publish<T>(
-        &self,
-        publisher: &mut Publisher,
-        change: impl FnOnce(&mut Sender) -> T,
-    ) -> T {
+    fn publish<T>(&self, publisher: &mut Publisher, change: impl FnOnce(&mut Sender) -> T) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
         let says = |sender: &Sender| {
@@ -4395,8 +4386,12 @@ fn picture(
     files: &show::Files,
 ) -> Option<String> {
     json(&Reply::Picture {
-        state: Box::new(now.snapshot.performance()),
-        project: Box::new(now.project.with_kinds(|kind| now.adapters.by_number(kind))),
+        state: Box::new(now.snapshot.performance().clone()),
+        project: Box::new(
+            now.project
+                .clone()
+                .with_kinds(|kind| now.adapters.by_number(kind)),
+        ),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
@@ -4624,8 +4619,12 @@ fn changed(
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     json(&Reply::Changed {
         at: u64::try_from(at.as_nanos()).unwrap_or(u64::MAX),
-        state: Box::new(now.snapshot.performance()),
-        project: Box::new(now.project.with_kinds(|kind| now.adapters.by_number(kind))),
+        state: Box::new(now.snapshot.performance().clone()),
+        project: Box::new(
+            now.project
+                .clone()
+                .with_kinds(|kind| now.adapters.by_number(kind)),
+        ),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,

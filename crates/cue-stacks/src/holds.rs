@@ -26,7 +26,7 @@ use engine_core::{
 use rig::{PaletteNumbers, Patch, PatchEffect};
 
 /// Lights, each run from its first light to the one after its last. In order, and no 2 touch.
-type Runs = Vec<Range<u16>>;
+type Runs = Vec<Range<u32>>;
 
 /// One property of some lights while the take holds it. All of these lights had the same values from
 /// the time of its name on, so each value fades from the one before it.
@@ -249,7 +249,7 @@ fn lights_of(target: &Target, patch: &Patch) -> Runs {
     joined(runs.iter().map(range_of).collect())
 }
 
-fn range_of(run: &LightRun) -> Range<u16> {
+fn range_of(run: &LightRun) -> Range<u32> {
     let first = run.first().index();
     first..first.saturating_add(run.count())
 }
@@ -268,7 +268,7 @@ fn joined(mut runs: Runs) -> Runs {
 }
 
 /// The lights of `lights` that are in `by`, and those that are not.
-fn cut(lights: &[Range<u16>], by: &[Range<u16>]) -> [Runs; 2] {
+fn cut(lights: &[Range<u32>], by: &[Range<u32>]) -> [Runs; 2] {
     let [mut inside, mut outside] = [Runs::new(), Runs::new()];
     for run in lights {
         let mut from = run.start;
@@ -345,7 +345,7 @@ impl Holds {
     }
 
     /// `lights` take the value of `step`, whose action has the layer `layer`.
-    fn set(&mut self, property: Property, lights: &[Range<u16>], step: &Step, layer: &PassLayer) {
+    fn set(&mut self, property: Property, lights: &[Range<u32>], step: &Step, layer: &PassLayer) {
         let layer = &layer.at(step.at);
         match property {
             Property::Colour => self.set_colour(lights, step, layer),
@@ -359,7 +359,7 @@ impl Holds {
     }
 
     /// The colour of `step`, and each part of it that a palette gives. The other parts end.
-    fn set_colour(&mut self, lights: &[Range<u16>], step: &Step, layer: &PassLayer) {
+    fn set_colour(&mut self, lights: &[Range<u32>], step: &Step, layer: &PassLayer) {
         let when = (step.at, layer);
         // the lights by the values of the parts that they have now
         let mut had: Vec<(Runs, Option<Step>)> = Vec::from([(lights.to_vec(), None)]);
@@ -424,7 +424,7 @@ impl Holds {
     fn join(
         &mut self,
         part: Property,
-        lights: &[Range<u16>],
+        lights: &[Range<u32>],
         (at, layer): (Duration, &PassLayer),
         from: &Light,
     ) {
@@ -455,7 +455,7 @@ impl Holds {
     fn put(
         &mut self,
         property: Property,
-        lights: &[Range<u16>],
+        lights: &[Range<u32>],
         (step, layer): (&Step, &PassLayer),
         before: Option<Step>,
     ) {
@@ -483,7 +483,7 @@ impl Holds {
     fn release(
         &mut self,
         property: Option<Property>,
-        lights: &[Range<u16>],
+        lights: &[Range<u32>],
         (at, layer): (Duration, &PassLayer),
     ) {
         let layer = layer.at(at);
@@ -506,7 +506,7 @@ impl Holds {
     }
 
     /// Each hold that is `of` ends at `at` on `lights`.
-    fn let_go(&mut self, at: Duration, lights: &[Range<u16>], of: impl Fn(&Hold) -> bool) {
+    fn let_go(&mut self, at: Duration, lights: &[Range<u32>], of: impl Fn(&Hold) -> bool) {
         self.split(at, lights, &of);
         self.close(at, |hold| of(hold) && hold.is_in(lights));
     }
@@ -520,7 +520,7 @@ impl Holds {
     }
 
     /// From `at` on, each hold that is `of` is on lights that are all in `lights`, or all beside them.
-    fn split(&mut self, at: Duration, lights: &[Range<u16>], of: impl Fn(&Hold) -> bool) {
+    fn split(&mut self, at: Duration, lights: &[Range<u32>], of: impl Fn(&Hold) -> bool) {
         let mut parts = Vec::new();
         for hold in self.open.iter().filter(|hold| of(hold)) {
             if hold.lights == lights {
@@ -645,7 +645,7 @@ impl Hold {
     }
 
     /// Whether its lights are in `lights`, when they are not beside them ([`Holds::split`]).
-    fn is_in(&self, lights: &[Range<u16>]) -> bool {
+    fn is_in(&self, lights: &[Range<u32>]) -> bool {
         self.lights == lights || !cut(&self.lights, lights)[0].is_empty()
     }
 

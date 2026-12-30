@@ -54,7 +54,7 @@ pub struct LightFields {
     feeds: Vec<(Field, Feed)>,
     dimming: Dimming,
     /// The light, an index, when no dimmer carries it: the Mixer holds its intensity.
-    dimmerless: Option<u16>,
+    dimmerless: Option<u32>,
 }
 
 /// The dimmer curve and the maximum intensity, in percent, of a fixture.
@@ -638,7 +638,7 @@ impl LightFields {
     /// picks on its coarse byte alone, as its writer does. No dimmer carries the light when
     /// its intensity scales one of its fields.
     pub(crate) fn of<'a>(
-        light: u16,
+        light: u32,
         bound: impl Iterator<Item = (Field, &'a [Writer], Option<ControlTake>)>,
     ) -> Self {
         let mut fields = Self {

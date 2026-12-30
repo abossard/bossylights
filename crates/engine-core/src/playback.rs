@@ -7,7 +7,7 @@
 //! The front cannot tell whether the stop came before the launch: it books the play as
 //! kept until the tick thread says it ended (`engine`).
 //!
-//! Start orders: a later start wins. Each instant the clock reaches keeps [`PLAYS`] orders
+//! Start orders: a later start wins. Each instant the clock reaches keeps [`ORDERS`] orders
 //! before the commands sent at it ([`Launches`]): a launch at that instant takes the next,
 //! unless its request was sent at that instant too, then it keeps its request's order. So
 //! starts at one instant go by the order they were asked in, launches first.
@@ -18,11 +18,9 @@
 use crate::clock::{BeatCount, BeatTime, Clock, Since, When, whole_nanos};
 use crate::mix::{End, stops};
 use crate::{MixRules, TimeUnit};
+use alloc::vec::Vec;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
-
-/// The most plays at once.
-pub const PLAYS: usize = 32;
 
 /// The most rows of Go and Back that a play keeps: the row of its cue stack and one row for
 /// each level of reference to a cue stack with cue timing below it (A 147). A cue stack with
@@ -282,15 +280,14 @@ impl RowPress {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PlayId {
-    pub slot: u8,
+    pub slot: u16,
     pub generation: u32,
 }
 
 impl PlayId {
-    /// `None` past [`PLAYS`].
     pub fn new(slot: usize, generation: u32) -> Option<Self> {
-        (slot < PLAYS).then_some(Self {
-            slot: u8::try_from(slot).ok()?,
+        Some(Self {
+            slot: u16::try_from(slot).ok()?,
             generation,
         })
     }
@@ -301,9 +298,9 @@ impl PlayId {
 
     /// Returns the play that a pad press starts. This is the statechart of the play of a
     /// pad (`docs/design/slice.md`). It uses the slot that holds the same cue stack, playing or
-    /// kept. If there is none, it uses the first free slot. The generation is `last` plus
+    /// kept. If there is none, it uses the first free slot, or a new one after the last. The generation is `last` plus
     /// one, and never 0. `slots` gives what plays in each slot: a cue stack, or the show of a
-    /// song. It returns `None` when every slot is taken.
+    /// song. It returns `None` when no number is left for a slot.
     pub fn next<T, I>(slots: I, stack: T, last: u32) -> Option<Self>
     where
         T: Copy + PartialEq,
@@ -312,7 +309,8 @@ impl PlayId {
         let slot = slots
             .clone()
             .position(|held| held == Some(stack))
-            .or_else(|| slots.take(PLAYS).position(|held| held.is_none()))?;
+            .or_else(|| slots.clone().position(|held| held.is_none()))
+            .unwrap_or_else(|| slots.count());
         Self::new(slot, last.wrapping_add(1).max(1))
     }
 }
@@ -349,7 +347,7 @@ pub struct ActiveCues {
     /// The start of the cue that shows and of the cue before it, from the start of the play, for
     /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start
     /// keeps the time and the beats that it had when its cue came, so a new tempo moves no cue.
-    /// The tick sets them from the plan of the play ([`crate::State::with_active`]).
+    /// The tick sets them from the plan of the play ([`crate::State::set_active`]).
     pub starts: [Since; CUE_STARTS],
     /// The place of each cue stack whose cues or Speed changed while the play showed it, the last
     /// change first.
@@ -618,7 +616,7 @@ pub struct Play {
     /// cue that Go starts next, counted from 1 as in the commands: the picture shows them
     /// (A 58, A 146, A 147). A play of a cue stack with chase timing has none. Only a
     /// picture has them: the tick sets them from the plan of the play when it publishes the
-    /// state ([`Plays::with_rows`]).
+    /// state ([`Plays::set_rows`]).
     #[serde(serialize_with = "in_rows")]
     #[cfg_attr(
         feature = "ts",
@@ -665,6 +663,9 @@ fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::
     serializer.serialize_f64(count.beats())
 }
 
+/// The start orders kept for the launches of 1 instant: more than there are numbers for a slot.
+const ORDERS: u64 = 1 << 16;
+
 /// The start orders kept for launches at the instant the clock is at: `next` is the
 /// one the next launch takes, `end` the first a command sent at this instant took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -677,7 +678,7 @@ impl Launches {
     /// The orders from `order` on kept for the launches of a new instant, and the order
     /// its first command takes.
     pub const fn from(order: u64) -> (Self, u64) {
-        let end = order.saturating_add(PLAYS as u64);
+        let end = order.saturating_add(ORDERS);
         (Self { next: order, end }, end)
     }
 
@@ -687,18 +688,40 @@ impl Launches {
             return asked;
         }
         let order = self.next;
-        // no more than PLAYS launches at one instant: each play launches once
+        // each play launches once, and there are more orders than slots
         self.next = self.next.saturating_add(1).min(self.end.saturating_sub(1));
         order
     }
 }
 
 /// Every play, by slot.
-#[derive(Clone, Copy, Debug)]
-pub struct Plays([Option<Play>; PLAYS]);
+#[derive(Clone, Debug, Default)]
+pub struct Plays(Vec<Option<Play>>);
 
 impl Plays {
-    pub const NONE: Self = Self([None; PLAYS]);
+    /// Goes on in the memory of `room`, which is longer, and leaves its own there.
+    pub(crate) fn take_room(&mut self, room: &mut Self) {
+        for (own, new) in self.0.iter().zip(&mut room.0) {
+            *new = *own;
+        }
+        core::mem::swap(self, room);
+    }
+
+    /// Room for `count` plays.
+    pub(crate) fn new(count: usize) -> Self {
+        Self(alloc::vec![None; count])
+    }
+
+    pub(crate) fn room(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The plays of `from`, in this memory.
+    pub(crate) fn copy(&mut self, from: &Self) {
+        for (slot, play) in self.0.iter_mut().enumerate() {
+            *play = from.at(slot);
+        }
+    }
 
     /// `play` starts in its slot at `priority`, asked for as start order `order`, in place
     /// of whatever played there: now, beat zero at the frame `now`, or waiting for the
@@ -991,10 +1014,7 @@ impl Plays {
     /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
     /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
     /// Go starts no cue in a play that does not step.
-    pub fn with_rows<I: IntoIterator<Item = ActiveRow>>(
-        mut self,
-        rows: impl Fn(&Play) -> I,
-    ) -> Self {
+    pub fn set_rows<I: IntoIterator<Item = ActiveRow>>(&mut self, rows: impl Fn(&Play) -> I) {
         for play in self.0.iter_mut().flatten() {
             let active = play.state.plays();
             let mut each = rows(play).into_iter().map(|row| ActiveRow {
@@ -1003,11 +1023,10 @@ impl Plays {
             });
             play.rows = core::array::from_fn(|_| each.next());
         }
-        self
     }
 
     /// The cue stack that Go works on when the hand names none: of those with a row of their own
-    /// ([`Self::with_rows`]) that run, the one that started last or had the last Go.
+    /// ([`Self::set_rows`]) that run, the one that started last or had the last Go.
     pub fn latest(&self) -> Option<u16> {
         let steps = |play: &&Play| {
             let own = |row: &ActiveRow| Some(row.stack) == play.stack();
@@ -1022,27 +1041,57 @@ impl Plays {
     /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the shows
     /// of the songs, then by priority level, then by start order. So a play that fades blends
     /// with what the plays below it offer. `ran` says from when on the show of a song gives light, and
-    /// the later one is above: `None` for a show that gives none.
+    /// the later one is above: `None` for a show that gives none. Each step looks at all plays, so a frame
+    /// asks [`Self::sort`] one time.
     pub fn sounding(
         &self,
         ran: impl Fn(&[u8; 32]) -> Option<Duration>,
     ) -> impl Iterator<Item = Play> {
-        // the iterator has the slots and not the plays, which are too large to move on the stack of a frame
-        let mut slots = self.0.each_ref().map(|play| {
-            let play = play.as_ref().filter(|play| play.state.sounds())?;
-            let from = play.song.map(|song| ran(&song));
-            let slot = play.play.slot();
-            let place = (
-                play.song.is_none(),
-                from.flatten(),
-                play.priority,
-                play.order,
-            );
-            (from != Some(None)).then_some((place, slot))
-        });
-        slots.sort_unstable();
-        let slots = slots.into_iter().flatten().map(|(_, slot)| slot);
-        slots.filter_map(|slot| self.0.get(slot).copied().flatten())
+        let mut last = None;
+        core::iter::from_fn(move || {
+            let above = |place: &PlayPlace| last.is_none_or(|last| *place > last);
+            let places = self.iter().filter_map(|play| play.place(&ran));
+            last = Some(places.filter(above).min()?);
+            self.at(last?.slot())
+        })
+    }
+
+    /// The places of the plays of [`Self::sounding`], in their order, into `places`, which has room for each play.
+    pub fn sort(&self, ran: impl Fn(&[u8; 32]) -> Option<Duration>, places: &mut Vec<PlayPlace>) {
+        places.clear();
+        let room = places.capacity();
+        places.extend((self.iter().filter_map(|play| play.place(&ran))).take(room));
+        places.sort_unstable();
+    }
+}
+
+/// The place of a play among those that the Mixer hears, the lowest first ([`Plays::sounding`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlayPlace {
+    is_stack: bool,
+    ran: Option<Duration>,
+    priority: PriorityLevel,
+    order: u64,
+    slot: usize,
+}
+
+impl PlayPlace {
+    pub const fn slot(self) -> usize {
+        self.slot
+    }
+}
+
+impl Play {
+    /// Its place among the plays that the Mixer hears: `None` for a play that it does not hear.
+    fn place(&self, ran: impl Fn(&[u8; 32]) -> Option<Duration>) -> Option<PlayPlace> {
+        let from = self.song.map(|song| ran(&song));
+        (self.state.sounds() && from != Some(None)).then_some(PlayPlace {
+            is_stack: self.song.is_none(),
+            ran: from.flatten(),
+            priority: self.priority,
+            order: self.order,
+            slot: self.play.slot(),
+        })
     }
 }
 

@@ -1009,7 +1009,7 @@ fn thing(id: u32, other: &Value) -> Value {
     let stack = json!({
         "name": format!("Cue stack {id}"),
         "priority": "Normal", "fade_out": 0, "solo_group": null, "order": "Loop",
-        "speed": "Normal", "unit": "Seconds", "colour": null,
+        "speed": "Normal", "unit": "Seconds", "colour": null, "note": "",
     });
     json!({"id": id, "is": {"Stack": with(stack, other)}})
 }

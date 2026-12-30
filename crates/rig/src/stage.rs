@@ -405,12 +405,17 @@ impl Lamps {
         }
     }
 
-    /// The light of `fixture`, on the channels `taken`, in the bytes of `frame`.
-    pub(crate) fn light(&self, fixture: u16, taken: &Taken, frame: &[Levels]) -> Light {
+    /// The light of `fixture`, on the channels `taken`, in the bytes of `frame`, which has the levels of a universe,
+    /// counted from 0.
+    pub(crate) fn light<'a>(
+        &self,
+        fixture: u16,
+        taken: &Taken,
+        frame: impl Fn(usize) -> Option<&'a Levels>,
+    ) -> Light {
         let byte = |index: usize| {
             let at = taken.at(index).map_or(usize::MAX, |at| at as usize);
-            frame
-                .get(at / ADDRESSES)
+            frame(at / ADDRESSES)
                 .and_then(|levels| levels.0.get(at % ADDRESSES))
                 .copied()
                 .unwrap_or(0)

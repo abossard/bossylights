@@ -382,14 +382,14 @@ fn measure(
     let universes = Universes::new(engine_core::MAX_UNIVERSES).ok_or("invalid universe count")?;
     let (mut engine, mut sender, mut timings) = Engine::start_measured(universes)?;
     let outputs = if matches!(profile, Workload::Biggest | Workload::Burst) {
-        engine_core::MAX_OUTPUTS
+        16
     } else {
         2
     };
     for slot in 0..outputs {
         sender
             .send(Command::SetOutput {
-                output: OutputNumber::try_from((slot + 1) as u8)?,
+                output: OutputNumber::try_from((slot + 1) as u16)?,
                 kind: OutputKind::Ddp {
                     address,
                     color: Color::Rgb,
@@ -573,8 +573,8 @@ mod workload {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Action {
-        Press { light: u16, red: u16 },
-        Release { light: u16 },
+        Press { light: u32, red: u16 },
+        Release { light: u32 },
         Edit { reverse: bool },
     }
 
@@ -618,7 +618,7 @@ mod workload {
             }
             let action = match events.len() % 3 {
                 0 => {
-                    held = 1 + ((seed >> 16) % 64) as u16;
+                    held = 1 + ((seed >> 16) % 64) as u32;
                     Action::Press {
                         light: held,
                         red: (seed >> 32) as u16,

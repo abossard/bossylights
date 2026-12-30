@@ -5,11 +5,11 @@ use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, BpmRange, Button, ButtonFunction, ChannelNumbers,
     ChaseOrder, Color, Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve,
     FixtureOptions, FxJoin, Gobo, Grid, GridCell, HeldPress, Home, InputState, Layout, LayoutViews,
-    Light, Limits, MAX_LIGHTS, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd,
-    Output, OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority,
-    PriorityLevel, ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed,
-    SavedTiming, Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming,
-    Status, StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
+    Light, Limits, Mapping, MappingAction, Member, MixRules, OpenFailure, OtherEnd, Output,
+    OutputKind, OutputNumber, Pixels, Play, Playback, Position, Press, Priority, PriorityLevel,
+    ProjectOutput, Property, Rate, Reading, ReadyLed, RecordOption, Rgb, RunningLed, SavedTiming,
+    Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
+    StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
 };
 use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
@@ -103,7 +103,10 @@ fn limits() -> String {
         ("strip_length", json!([Strip::LEAST, Strip::MOST])),
         ("strip_row_spacing", json!([0, Strip::MOST])),
         // All rows together.
-        ("strip_segments", json!([1, MAX_LIGHTS])),
+        (
+            "strip_segments",
+            json!([1, engine_core::room::Strip::SEGMENTS]),
+        ),
         ("tempo", json!([Bpm::LEAST, Bpm::MOST])),
         ("thing_size", json!([Thing::LEAST, Thing::MOST])),
         ("things", json!(Room::THINGS)),

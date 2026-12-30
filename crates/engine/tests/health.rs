@@ -94,7 +94,7 @@ impl Desk {
         assert_eq!(came, count);
     }
 
-    fn sample(&mut self, at: Duration, number: u8) -> HealthSample {
+    fn sample(&mut self, at: Duration, number: u16) -> HealthSample {
         self.engine.latest(); // ask for the next wake
         self.wakes.wake_at(at).unwrap();
         let mut sample = HealthSample::new(Duration::MAX, u64::MAX, Status::NotFound);

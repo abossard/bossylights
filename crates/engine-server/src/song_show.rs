@@ -24,7 +24,7 @@ pub(super) async fn hand_over(api: Arc<Api>) {
         let (show_id, song, playhead) = {
             let picture = pictures.borrow_and_update();
             let song = picture.open_song();
-            let playhead = super::playhead_of(&picture.snapshot.performance());
+            let playhead = super::playhead_of(picture.snapshot.performance());
             if !(picture.waits_for_cue).is_some_and(|start| start.ends(song, playhead)) {
                 continue;
             }
@@ -123,7 +123,7 @@ impl<'a> SongShow<'a> {
         let state = snapshot.performance();
         let plays = state.sounding_plays();
         plays
-            .filter_map(|play| Self::of(&state, plans, play))
+            .filter_map(|play| Self::of(state, plans, play))
             .collect()
     }
 
@@ -138,7 +138,7 @@ impl<'a> SongShow<'a> {
         let state = snapshot.performance();
         (state.active_plays())
             .filter(|play| play.state.sounds())
-            .filter_map(|play| Self::of(&state, plans, *play))
+            .filter_map(|play| Self::of(state, plans, *play))
             .filter(|show| show.parts().next().is_some())
             .filter_map(|show| Some((show.lit.deck?, show.level_percent()?)))
             .collect()

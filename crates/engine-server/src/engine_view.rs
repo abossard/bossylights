@@ -75,8 +75,7 @@ pub(crate) async fn ask(api: &Api, question: Question) -> Option<EngineView> {
     let picture = Arc::clone(&api.pictures.borrow());
     let outputs = view.answer.parts.iter_mut();
     for part in outputs.filter(|part| part.part.kind == PartKind::Output) {
-        let number = u8::try_from(part.part.number).ok();
-        let output = number.and_then(|number| OutputNumber::try_from(number).ok());
+        let output = OutputNumber::try_from(part.part.number).ok();
         let (kind, patched) = match output.and_then(|output| picture.project.output(output)) {
             Some(ProjectOutput::Kind { kind, universes }) => {
                 (Some(kind), picture.patch.patched_in(universes))
@@ -205,7 +204,7 @@ impl Seen {
             .collect();
         let show = ShowParts {
             patch: Arc::clone(&picture.patch),
-            project: picture.project,
+            project: picture.project.clone(),
             source: picture.source.clone(),
             cues: Arc::clone(&picture.cues),
             time_units: Arc::clone(&picture.time_units),

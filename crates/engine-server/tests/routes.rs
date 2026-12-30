@@ -25,7 +25,7 @@ use std::sync::mpsc;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-fn output(number: u8) -> OutputNumber {
+fn output(number: u16) -> OutputNumber {
     OutputNumber::try_from(number).unwrap()
 }
 

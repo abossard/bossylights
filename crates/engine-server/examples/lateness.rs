@@ -14,8 +14,8 @@
 use engine::{Begun, Engine, Sender};
 use engine_core::Pixels;
 use engine_core::{
-    ChannelNumbers, Color, Command, MAX_OUTPUTS, MAX_UNIVERSES, OutputKind, OutputNumber, Rate,
-    Refusal, Target, Text, UniverseSet, Universes,
+    ChannelNumbers, Color, Command, MAX_UNIVERSES, OutputKind, OutputNumber, Rate, Refusal, Target,
+    Text, UniverseSet, Universes,
 };
 use fixture_library::Fixture;
 use std::net::{SocketAddr, UdpSocket};
@@ -30,7 +30,7 @@ mod report_line;
 
 /// How many outputs, how many universes each, for how long, with what patched.
 struct Setup {
-    outputs: u8,
+    outputs: u16,
     universes: u16,
     run: Duration,
     lights: Lights,
@@ -53,7 +53,7 @@ const NORMAL: Setup = Setup {
 };
 
 const LIMITS: Setup = Setup {
-    outputs: MAX_OUTPUTS as u8,
+    outputs: 16,
     universes: MAX_UNIVERSES,
     run: Duration::from_secs(30),
     lights: Lights::Pars(0),
@@ -247,7 +247,15 @@ fn patch(sender: &mut Sender, lights: Lights) -> Result<(), String> {
             send(strip, 0)?;
             send(full(Target::Fixture { fixture: 1 }), 0)?;
             for n in 0..count {
-                send(colour(Target::Light { light: n + 1 }, n), n)?;
+                send(
+                    colour(
+                        Target::Light {
+                            light: u32::from(n) + 1,
+                        },
+                        n,
+                    ),
+                    n,
+                )?;
             }
             count
         }

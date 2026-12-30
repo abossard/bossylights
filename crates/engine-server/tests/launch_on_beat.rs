@@ -422,7 +422,7 @@ async fn two_taps_drained_in_one_wake_count_at_the_times_they_were_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
+async fn a_stop_cancels_a_waiting_play_and_other_plays_start() {
     let mut desk = Desk::new().await;
     // red at once on a tapped beat at 0, and 31 more cue stacks on the PAR
     desk.at(0).await;
@@ -432,8 +432,8 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     for _ in &waiting {
         saved_cue(&mut desk.socket, BLUE).await;
     }
-    // each a play under Stay, asked for the next bar, then stopped before it: every slot
-    // is taken now (under Reveal a stopped play would leave its slot at once, #416)
+    // each a play under Stay, asked for the next bar, then stopped before it: each one has a slot
+    // now (under Reveal a stopped play would leave its slot at once, #416)
     desk.send(json!({"SetOtherEnd": {"other_end": "Stay"}}))
         .await;
     desk.at(100).await;
@@ -443,16 +443,8 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
         assert!(play.is_object(), "cue stack {stack}");
         desk.send(json!({"StopPlay": {"play": play}})).await;
     }
-    let full = command(
-        &mut desk.socket,
-        json!({"StartStack": {"stack": 2, "when": "Now"}}),
-    )
-    .await;
-    assert_eq!(
-        full,
-        json!({"Refused": {"reason": "PlayFull"}}),
-        "before the wake"
-    );
+    // before the wake
+    desk.start(2, "Now").await;
     // a wake cancels them: gone from the picture, their slots and cue stacks free
     let state = desk.picture(120).await;
     let plays: Vec<_> = state["plays"]
@@ -461,9 +453,8 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
         .iter()
         .map(|play| play["stack"].clone())
         .collect();
-    assert_eq!(plays, [json!(1)], "{state}");
+    assert_eq!(plays, [json!(1), json!(2)], "{state}");
     desk.send(json!({"RemoveStack": {"stack": 4}})).await;
-    desk.start(2, "Now").await;
     assert_eq!(desk.shows(140).await, GREEN);
     // and none launches on the bar
     assert_eq!(desk.shows(2000).await, GREEN);

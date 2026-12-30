@@ -2,8 +2,9 @@
 //! first deadline of each attachment. Only the device thread knows that it took a frame.
 //! The reader joins those facts without asking the tick for a picture or a wake.
 
+use crate::grown::Grown;
 use crate::lane::{BOXES, Prefix};
-use crate::{Clock, MAX_OUTPUTS, Output, QUEUE};
+use crate::{Clock, Output, QUEUE};
 use engine_core::health::{OutputGap, OutputWait};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, PoisonError, Weak};
@@ -274,7 +275,8 @@ pub struct OutputReading {
 )]
 pub struct OutputWaits {
     clock: Clock,
-    visible: [AtomicU64; MAX_OUTPUTS],
+    /// The generation of each output that the picture shows, by slot.
+    visible: Grown<AtomicU64>,
     history: std::sync::Mutex<History>,
 }
 
@@ -293,6 +295,11 @@ impl OutputWaits {
         history.lanes.retain(|lane| lane.strong_count() != 0);
         history.lanes.push(Arc::downgrade(&lane));
         lane
+    }
+
+    /// Makes the place of the output at `slot`. Not on the tick.
+    pub(crate) fn make(&self, slot: usize) {
+        self.visible.make(slot);
     }
 
     pub(crate) fn visible(&self, slot: usize, generation: u64) {
@@ -324,8 +331,8 @@ impl OutputWaits {
 
     /// Sample all outputs on one engine clock. A detached output has no row, even in an old
     /// picture.
-    pub fn read(&self) -> [Option<OutputReading>; MAX_OUTPUTS] {
-        let mut rows = [None; MAX_OUTPUTS];
+    pub fn read(&self) -> Vec<Option<OutputReading>> {
+        let mut rows = vec![None; self.visible.iter().count()];
         let history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
         let now = self.clock.now();
         for lane in history.lanes.iter().filter_map(Weak::upgrade) {

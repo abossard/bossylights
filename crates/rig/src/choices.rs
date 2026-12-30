@@ -144,7 +144,7 @@ pub enum Why {
 /// The values of 1 moment.
 pub trait Values {
     /// What the programmer holds of the light `light`, counted from 1.
-    fn held(&self, light: u16) -> Option<HeldLight>;
+    fn held(&self, light: u32) -> Option<HeldLight>;
     /// What the programmer holds on the channel `at`, counted from 0 over the space.
     fn raw(&self, at: u32) -> Option<u8>;
     /// The word on `field` before the masters and Blackout.
@@ -201,7 +201,7 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
             Member::Fixture { .. } => whole(at),
             Member::Light { light } => {
                 let first = Parts::of(entries.get(at)?).lights().start;
-                Some((at, [usize::from(light - first)].into()))
+                Some((at, [(light - first) as usize].into()))
             }
         }
     };
@@ -661,7 +661,7 @@ struct Shown<'a> {
 impl<'a> Shown<'a> {
     fn of(entry: &'a Entry, at: usize, values: &impl Values) -> Option<Self> {
         let fields = entry.fields.get(at)?;
-        let index = entry.first.index().checked_add(u16::try_from(at).ok()?)?;
+        let index = entry.first.index().checked_add(u32::try_from(at).ok()?)?;
         let intensity = values.intensity(LightNumber::new(index, Lights::MOST)?);
         Some(Self {
             entry,

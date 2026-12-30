@@ -5,11 +5,12 @@
 //! fixture's type) and checks every pair and every follows byte against it.
 mod common;
 
+use engine_core::{Aside, Ranks, RawHolds, Rows, Scratch};
 use engine_core::{
-    BlackoutHold, ChannelNumbers, ChannelSet, Channels, Control, Controls, EngineCommand, Fade,
-    FadeStart, Field, Follows, Grabs, Levels, Light as Value, LightNumber, Lights, PlayId,
-    Priority, PriorityLevel, Progress, Property, Refusal, Rgb, Setting, State, Universes, When,
-    frame, update,
+    BlackoutHold, ChannelNumbers, Channels, Control, Controls, EngineCommand, Fade, FadeStart,
+    Field, Follows, Grabs, Levels, Light as Value, LightNumber, Lights, PlayId, Priority,
+    PriorityLevel, Progress, Property, Refusal, Rgb, Setting, State, Universes, When, frame,
+    update,
 };
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, Pace, Range, parse};
 use rig::channels::{Lowered, Shape, lower};
@@ -1027,7 +1028,8 @@ fn check_light(mode: &Mode) -> Vec<String> {
     [0, u8::MAX]
         .into_iter()
         .filter_map(|byte| {
-            let lights = patch.lights(&[Levels([byte; 512])]);
+            let levels = Levels([byte; 512]);
+            let lights = patch.lights(|_| Some(&levels));
             let right = matches!(lights.as_slice(), [light] if light.fixture == body.fixture
                 && light.rgb.len() == 3 * usize::from(body.heads)
                 && light.heads.len() == aims);
@@ -1836,8 +1838,8 @@ impl<'a> Desk<'a> {
             },
             fade_out: None,
         };
-        let (mut levels, mut holds) = (vec![Levels::ZERO; 8], vec![ChannelSet::NONE; 8]);
-        let mut grabs = Box::new(Grabs::NONE);
+        let mut held_raw = RawHolds::new(&Rows::new(0..8, 0), &Rows::default());
+        let mut grabs = Grabs::new(0);
         let play = EngineCommand::Start {
             play: PlayId::new(0, 1).unwrap(),
             stack: 1,
@@ -1854,20 +1856,25 @@ impl<'a> Desk<'a> {
             .into_iter()
             .chain(held)
             .chain(commands.iter().copied())
-            .fold(State::new(Priority::RealTime), |state, command| {
-                update(state, &mut levels, &mut holds, &mut grabs, command)
-            });
+            .fold(
+                State::new(Priority::RealTime).with_room(1, 0),
+                |state, command| update(state, &mut held_raw, &mut grabs, command),
+            );
         let patched = (
             self.rigged.configured.as_slice(),
             self.rigged.followers.as_slice(),
             [].as_slice(),
         );
+        let mut scratch = Scratch {
+            aside: Aside::new(8 * 512),
+            ranks: Ranks::default(),
+        };
         frame(
             &state,
             &grabs,
-            (&levels, &holds),
+            &held_raw,
             patched,
-            self.all,
+            (&mut *self.all, &mut scratch),
             |out| {
                 for fields in self.rigged.fields.iter().filter(|_| value.is_some()) {
                     for (field, word) in fields.offers(value.unwrap()) {
@@ -1877,7 +1884,7 @@ impl<'a> Desk<'a> {
             },
         );
         (0..self.rigged.configured.len())
-            .map(|index| self.all.values()[index / 512].0[index % 512])
+            .map(|index| self.all.values(index / 512).unwrap().0[index % 512])
             .collect()
     }
 }
@@ -2028,7 +2035,7 @@ const CONTROLLED: [(&str, usize, u8); 7] = [
 /// None of them gives the control to an automatic program ([`CONTROLLED`], REPAIR-COLOUR).
 #[test]
 fn only_the_operator_turns_a_laser_on() {
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&Rows::new(0..8, 512), &Rows::default());
     let (mut modes, mut faults) = (0, Vec::new());
     let mut under_control = Vec::new();
     for (name, kind, mode) in shelf_modes() {
@@ -2577,7 +2584,7 @@ const UNCLEAR: &[&str] = &[
 /// [`NEVER_DARK`] and [`UNCLEAR`] can only get shorter.
 #[test]
 fn every_lamp_of_the_shelf_goes_dark_and_gives_light() {
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&Rows::new(0..8, 512), &Rows::default());
     let (mut lamps, mut never, mut faults) = (0, Vec::new(), Vec::new());
     for (name, kind, mode) in shelf_modes() {
         let Ok(rigged) = on_the_desk(&mode) else {
@@ -2950,7 +2957,7 @@ fn each_line_moves_its_own_channel_and_no_other_one() {
     for (number, _) in SCANNED {
         assert!(numbers.contains(&number), "the desk has the line {number}");
     }
-    let mut all = Box::new(Channels::NEW);
+    let mut all = Channels::new(&Rows::new(0..8, 512), &Rows::default());
     let (mut faults, mut judged) = (Vec::new(), 0);
     let mut modes: BTreeMap<u8, usize> = BTreeMap::new();
     let mut found: BTreeMap<u8, u64> = BTreeMap::new();

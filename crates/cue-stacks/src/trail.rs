@@ -5,7 +5,7 @@
 
 use crate::compile::Leaf;
 use core::time::Duration;
-use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field};
+use engine_core::{ActiveCues, AtPress, ChannelSet, CueMix, FadeStart, Field, Pages};
 use rig::Targets;
 
 /// The most cues that a cue of a take fades from. When more presses come in 1 Fade in, the oldest
@@ -152,15 +152,13 @@ impl Origin<'_> {
         }
     }
 
-    /// The channels that the cue stack had control of at the press, one set for each row of `sets`.
-    pub(crate) fn controlled(&self, sets: &mut [ChannelSet], targets: Targets<'_>) {
-        let pressed = match self {
-            Self::Output(pressed) => pressed.controlled(),
-            Self::Cue(_) | Self::Trail(_) => &[],
-        };
-        let none = core::iter::repeat(&ChannelSet::NONE);
-        for (set, controlled) in sets.iter_mut().zip(pressed.iter().chain(none)) {
-            *set = *controlled;
+    /// Puts the channels that the cue stack had control of at the press into `sets`.
+    pub(crate) fn controlled(&self, sets: &mut Pages<ChannelSet>, targets: Targets<'_>) {
+        if let Self::Output(pressed) = self {
+            return pressed.controlled(sets);
+        }
+        for (_, set) in sets.iter_mut() {
+            *set = ChannelSet::NONE;
         }
         if let Self::Trail(trail) = self {
             for cue in trail.cues.iter().flatten() {

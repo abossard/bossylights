@@ -176,7 +176,7 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
 
 /// A patch with `universes` universes, one strip of `pixels` pixels in each, from address 1.
 fn strips(universes: u16, pixels: u16) -> Patch {
-    let lights = Lights::new(universes * pixels).unwrap();
+    let lights = Lights::new(u32::from(universes) * u32::from(pixels)).unwrap();
     (1..=universes).fold(
         Patch::new(Universes::new(universes).unwrap(), lights),
         |patch, universe| {
@@ -201,7 +201,7 @@ fn strips(universes: u16, pixels: u16) -> Patch {
 }
 
 /// The cue entry for `count` lights from `light` in red of `word`, a part of 65 535 of 100%.
-fn red(light: u16, count: u16, word: u16) -> CueEntry {
+fn red(light: u32, count: u32, word: u16) -> CueEntry {
     CueEntry {
         light,
         count,
@@ -248,7 +248,7 @@ fn many_cues_that_refer_to_one_cue_stack_do_not_multiply_its_work() {
     assert!(each.iter().all(|work| *work == each[0]), "{each:?}");
     let own = base.record_cue(2, Cue::new(wide), &patch).unwrap();
     let work = |show: &Show| show.plan(2).unwrap().work();
-    assert!(work(&own) >= work(&base) + usize::from(lights));
+    assert!(work(&own) >= work(&base) + lights as usize);
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         let mut words = vec![];
         plan.offer(
             (since, true),
-            (active, &AtPress::NONE, &mut [ChannelSet::NONE; 1]),
+            (active, &AtPress::default(), &mut Pages::default()),
             targets,
             |field, word, _| words.push((field, word)),
         );
@@ -493,10 +493,9 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     for (press, before, to) in [("Go", 0, 1), ("Back", 1, 0), ("Go", 1, 2)] {
         let case = format!("{press} from Cue {} to Cue {}", before + 1, to + 1);
         // the play wins each channel of the cue before it and of light 4
-        let mut pressed = Box::new(Channels::NEW);
+        let mut pressed = Channels::new(&table.rows(), &Rows::default());
         pressed.configure(&[], patched.0);
-        let mut grabs = Box::new(Grabs::NONE);
-        let (mut raw, mut holds) = ([Levels::ZERO; 1], [ChannelSet::NONE; 1]);
+        let (mut grabs, mut raw) = (Grabs::new(0), RawHolds::default());
         let start = EngineCommand::Start {
             play: PlayId::new(0, 1).unwrap(),
             stack: 1,
@@ -506,14 +505,13 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             level: u8::MAX,
         };
         let state = update(
-            State::new(Priority::RealTime),
+            State::new(Priority::RealTime).with_room(1, 0),
             &mut raw,
-            &mut holds,
             &mut grabs,
             start,
         );
         // the play shows the cue before, with no Fade in, and it wins the channels of light 4
-        let mut unclaimed = [ChannelSet::NONE; 1];
+        let mut unclaimed = Pages::new(&table.rows(), &Rows::default(), || ChannelSet::NONE);
         let mut shown = vec![];
         let showing = GoCue {
             cue: u16::try_from(before).unwrap(),
@@ -521,7 +519,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         };
         plan.offer(
             (Duration::ZERO, true),
-            (showing, &AtPress::NONE, &mut unclaimed),
+            (showing, &AtPress::default(), &mut unclaimed),
             targets,
             |field, word, fade| shown.push((field, word, fade)),
         );
@@ -534,23 +532,25 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         frame(
             &state,
             &grabs,
-            (&raw, &holds),
+            &raw,
             patched,
-            &mut pressed,
+            (&mut pressed, &mut Scratch::default()),
             |offer| {
                 for (field, word) in &offers {
                     offer.play(0, *field, *word, none);
                 }
             },
         );
-        let mut at = AtPress::NONE;
-        at.take(0, &pressed, pressed.values());
+        let mut mixed = Pages::new(&table.rows(), &Rows::default(), || Levels::ZERO);
+        pressed.copy_values(&mut mixed);
+        let mut at = AtPress::new(&table.rows(), &Rows::default());
+        at.take(0, &pressed, &mixed);
         // 500 ms after the press, in the Fade in of the cue
         let step = GoCue {
             cue: u16::try_from(to).unwrap(),
             at: Some(Duration::ZERO),
         };
-        let mut unclaimed = [ChannelSet::NONE; 1];
+        let mut unclaimed = Pages::new(&table.rows(), &Rows::default(), || ChannelSet::NONE);
         let mut offered = vec![];
         assert!(
             plan.offer(

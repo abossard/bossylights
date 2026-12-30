@@ -27,7 +27,7 @@ struct On<'a> {
 
 impl On<'_> {
     /// Each light with its number, from 1.
-    fn lights(&self) -> Result<Vec<(u16, LightNumber)>, Refusal> {
+    fn lights(&self) -> Result<Vec<(u32, LightNumber)>, Refusal> {
         let runs = match self.group {
             Some(group) => self.patch.runs(Target::Group { group })?,
             None => (self.patch.fixtures().iter())
@@ -59,7 +59,7 @@ impl On<'_> {
     }
 
     /// Whether the light can show a colour that is near to `colour`: a wheel has only some.
-    fn paints(&self, (light, at): (u16, LightNumber), colour: Rgb) -> bool {
+    fn paints(&self, (light, at): (u32, LightNumber), colour: Rgb) -> bool {
         let run: Result<LightRun, _> = self.patch.member(Member::Light { light });
         self.shows(at, Property::Colour)
             && run.is_ok_and(|run| self.patch.supports(&[run], Value::Colour(colour)).is_ok())
@@ -72,14 +72,14 @@ impl On<'_> {
     fn cue(
         &self,
         property: Property,
-        of: impl Fn((u16, LightNumber)) -> Option<CueValues>,
+        of: impl Fn((u32, LightNumber)) -> Option<CueValues>,
     ) -> Result<Cue, Refusal> {
         let lights = self.lights()?;
-        let shown: BTreeMap<u16, CueValues> = (lights.iter())
+        let shown: BTreeMap<u32, CueValues> = (lights.iter())
             .filter_map(|&light| Some((light.0, of(light)?)))
             .collect();
         // these need the dimmer of another light of their fixture
-        let dark: Vec<u16> = (lights.iter())
+        let dark: Vec<u32> = (lights.iter())
             .filter(|(light, at)| {
                 !self.shows(*at, Property::Intensity) && shown.contains_key(light)
             })
@@ -90,7 +90,7 @@ impl On<'_> {
             .filter(|own| dark.iter().any(|light| own.contains(light)))
             .collect();
         let full = Real::of(u16::MAX, 100);
-        let values: Vec<(u16, CueValues)> = (lights.iter())
+        let values: Vec<(u32, CueValues)> = (lights.iter())
             .filter_map(|&(light, at)| {
                 let intensity = full.filter(|_| self.shows(at, Property::Intensity));
                 let opens =
@@ -146,7 +146,7 @@ impl On<'_> {
     }
 
     fn gobo(&self, wheel: Wheel, picture: Option<&str>, slot: u8) -> Result<Cue, Refusal> {
-        let slots: Vec<(u16, u16, u8)> = (self.patch.fixtures().iter())
+        let slots: Vec<(u32, u32, u8)> = (self.patch.fixtures().iter())
             .filter_map(|each| {
                 let gobos = gobos(&[Ref::new(Kind::Fixture, each.fixture.into())], self.patch);
                 let is_it = |(on, its, at, _): &(Wheel, Option<String>, u8, String)| {
@@ -157,7 +157,7 @@ impl On<'_> {
             })
             .collect();
         self.cue(Property::Gobo(wheel), |(light, at)| {
-            let of = |&&(first, lights, _): &&(u16, u16, u8)| {
+            let of = |&&(first, lights, _): &&(u32, u32, u8)| {
                 (first..first.saturating_add(lights)).contains(&light)
             };
             let &(.., slot) = slots.iter().find(of)?;
@@ -234,7 +234,7 @@ impl On<'_> {
 }
 
 /// The entries of `values`, in the order of the lights: those with the same values side by side share 1.
-fn entries(values: &[(u16, CueValues)]) -> Vec<CueEntry> {
+fn entries(values: &[(u32, CueValues)]) -> Vec<CueEntry> {
     let mut entries: Vec<CueEntry> = Vec::new();
     for &(light, values) in values {
         match entries.last_mut() {
@@ -401,7 +401,7 @@ fn lamps(patch: &Patch) -> Vec<Made> {
         }
     }
     let lamp = |name: String| {
-        let of = |light: u16| {
+        let of = |light: u32| {
             fixtures.iter().any(|each| {
                 (each.first..each.first.saturating_add(each.lights)).contains(&light)
                     && base(each.name) == name

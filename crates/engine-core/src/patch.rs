@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Target {
     Light {
-        light: u16,
+        light: u32,
     },
     Fixture {
         fixture: u16,
@@ -53,7 +53,7 @@ impl Target {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Member {
-    Light { light: u16 },
+    Light { light: u32 },
     Fixture { fixture: u16 },
 }
 
@@ -677,8 +677,8 @@ pub struct Patched<'a> {
     /// how many. A pixel panel can leave the end of a universe free.
     pub runs: &'a [ChannelRun],
     /// Its lights, numbered from `first` (counted from 1).
-    pub first: u16,
-    pub lights: u16,
+    pub first: u32,
+    pub lights: u32,
     /// The grid of its heads, `None` for a fixture without heads or a definition that
     /// gives none that fits. Its heads are its last lights, row by row.
     pub layout: Option<Layout>,

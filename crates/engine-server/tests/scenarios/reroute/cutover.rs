@@ -385,15 +385,10 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     wakes.wake().unwrap();
     if removed == Err(Unsent::Refused(Refusal::Opening)) {
         assert_eq!(
-            engine
-                .latest()
-                .output(output)
-                .unwrap()
-                .universes
-                .iter()
-                .next()
-                .unwrap(),
-            2
+            sender
+                .project_for_snapshot()
+                .universes_at(engine.latest(), output),
+            Some(UniverseSet::of([2]))
         );
         assert_eq!(read(&wire, 510), 93);
         sender.send(remove).unwrap();
@@ -496,7 +491,7 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
                 write: Some((entered, release_write)),
                 drain: Some((stage.clone(), release_drain)),
             }),
-            one,
+            one.clone(),
             Rate::Sixty,
         )
         .unwrap();
@@ -625,7 +620,7 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
     let wires = [stream::receiver(Color::Rgb), stream::receiver(Color::Rgb)];
     let (_engine, mut sender, mut wakes) =
         Engine::start_stepped(Universes::new(3).unwrap(), Box::new(outputs::open)).unwrap();
-    let set = |number: u8, first| Command::SetOutput {
+    let set = |number: u16, first| Command::SetOutput {
         output: OutputNumber::try_from(number).unwrap(),
         kind: wires[usize::from(number) - 1].1,
         universes: UniverseSet::run(first, 1),
@@ -660,7 +655,7 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
             Event::Handed { .. } | Event::Came { .. } => None,
         })
         .collect();
-    let number = |n: u8| OutputNumber::try_from(n).unwrap();
+    let number = |n: u16| OutputNumber::try_from(n).unwrap();
     assert_eq!(counted, [number(2), number(1)]);
 }
 

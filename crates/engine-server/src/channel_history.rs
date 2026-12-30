@@ -6,7 +6,9 @@
 use super::Moment;
 use super::update::held_lights;
 use engine::{ByHand, Snapshot};
-use engine_core::{ADDRESSES, Levels, Universes};
+use engine_core::{ADDRESSES, Levels};
+use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use wire::HISTORY_SLOTS;
@@ -14,15 +16,19 @@ use wire::HISTORY_SLOTS;
 /// The time of one slot.
 const SLOT: Duration = Duration::from_millis(250);
 
-/// The history of each channel of the engine's universes, counted from 0 over the space. The reader
+/// The history of each channel of the universes that the show used. The reader
 /// writes it, and the answers to `Why` and `ChannelHistory` read it.
+#[derive(Default)]
 pub(crate) struct ChannelHistory(Mutex<Rows>);
 
+#[derive(Default)]
 struct Rows {
     /// The last frame that came with its moment.
     frame: Option<u64>,
-    held: Vec<Held>,
-    past: Past,
+    /// The numbers of the first and of the open slot, `None` before the first snapshot.
+    slots: Option<(u64, u64)>,
+    /// By universe, counted from 0: each one that had a channel in use since the start.
+    universes: BTreeMap<usize, Past>,
 }
 
 /// The engine times since which the programmer and Doctor have a channel with no break. Both can have
@@ -42,14 +48,13 @@ fn since(before: Option<Duration>, has: bool, now: Duration) -> Option<Duration>
 /// The lowest and the highest byte of a channel in one slot.
 type Band = [u8; 2];
 
-/// The bytes of each channel in the last 60 s. All its memory is there from the start.
+/// The channels of a universe in the last 60 s.
 struct Past {
-    /// The numbers of the first and of the open slot, `None` before the first snapshot.
-    slots: Option<(u64, u64)>,
+    held: [Held; ADDRESSES],
     /// The bytes of the newest snapshot.
-    now: Vec<u8>,
+    now: Levels,
     /// A ring of [`HISTORY_SLOTS`] slots, each with the band of each channel.
-    bands: Vec<Vec<Band>>,
+    bands: Vec<[Band; ADDRESSES]>,
 }
 
 /// The number of the slot of the engine time `now`.
@@ -68,57 +73,31 @@ fn oldest(open: u64) -> u64 {
 }
 
 impl Past {
-    fn new(channels: usize) -> Self {
+    fn new() -> Self {
         Self {
-            slots: None,
-            now: vec![0; channels],
-            bands: (0..HISTORY_SLOTS).map(|_| vec![[0; 2]; channels]).collect(),
+            held: [Held::default(); ADDRESSES],
+            now: Levels::ZERO,
+            bands: (0..HISTORY_SLOTS).map(|_| [[0; 2]; ADDRESSES]).collect(),
         }
     }
 
-    /// The bytes of a snapshot in `slot`: the open slot grows by them, and a later slot opens with
-    /// them. The slots between have the bytes from before.
-    fn fill(&mut self, slot: u64, bytes: &[Levels]) {
-        let (first, open) = self.slots.unwrap_or((slot, slot));
-        let opens = self.slots.is_none() || slot > open;
-        for n in (open + 1).max(oldest(slot))..slot {
-            for (band, now) in self.bands[place(n)].iter_mut().zip(&self.now) {
+    /// The bytes of a snapshot in the slot `open`: the open slot grows by them, and a later slot opens with
+    /// them, which `opens` says. The slots `between` have the bytes from before.
+    fn fill(&mut self, between: Range<u64>, (open, opens): (u64, bool), bytes: &Levels) {
+        for n in between {
+            for (band, now) in self.bands[place(n)].iter_mut().zip(&self.now.0) {
                 *band = [*now; 2];
             }
         }
-        let open = open.max(slot);
-        let bands = self.bands[place(open)].chunks_mut(ADDRESSES);
-        let universes = bands.zip(self.now.chunks_mut(ADDRESSES)).zip(bytes);
-        for ((bands, now), levels) in universes {
-            for ((band, now), &byte) in bands.iter_mut().zip(now).zip(&levels.0) {
-                let [lowest, highest] = if opens { [byte; 2] } else { *band };
-                *band = [lowest.min(byte), highest.max(byte)];
-                *now = byte;
-            }
+        for (band, &byte) in self.bands[place(open)].iter_mut().zip(&bytes.0) {
+            let [lowest, highest] = if opens { [byte; 2] } else { *band };
+            *band = [lowest.min(byte), highest.max(byte)];
         }
-        self.slots = Some((first, open));
-    }
-
-    /// The band of the channel `at` in each slot, the newest last, and its byte now.
-    fn of(&self, at: usize) -> Option<(Vec<Band>, u8)> {
-        let (first, open) = self.slots?;
-        let bands = (first.max(oldest(open))..=open)
-            .map(|n| self.bands.get(place(n))?.get(at).copied())
-            .collect::<Option<_>>()?;
-        Some((bands, *self.now.get(at)?))
+        self.now = *bytes;
     }
 }
 
 impl ChannelHistory {
-    pub(crate) fn new(universes: Universes) -> Self {
-        let channels = usize::from(universes.count()) * ADDRESSES;
-        Self(Mutex::new(Rows {
-            frame: None,
-            held: vec![Held::default(); channels],
-            past: Past::new(channels),
-        }))
-    }
-
     fn rows(&self) -> MutexGuard<'_, Rows> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -133,28 +112,42 @@ impl ChannelHistory {
         }
         rows.frame = moment.map(|_| snapshot.frame());
         let below_doctor = moment.map(|moment| held_lights(&moment.patch, &moment.held));
-        rows.past.fill(slot(now), snapshot.bytes());
-        for (at, row) in rows.held.iter_mut().enumerate() {
-            let by_hand = match snapshot.by_hand(at) {
-                Some(ByHand::Hidden) => below_doctor.as_ref().map(|holds| holds(at)),
-                by_hand => Some(by_hand.is_some()),
-            };
-            // with no moment the state stays until the next look
-            if let Some(by_hand) = by_hand {
-                row.by_hand = since(row.by_hand, by_hand, now);
+        let slot = slot(now);
+        let (first, last) = rows.slots.unwrap_or((slot, slot));
+        let (open, opens) = (last.max(slot), rows.slots.is_none() || slot > last);
+        rows.slots = Some((first, open));
+        for (universe, bytes) in snapshot.used() {
+            let past = rows.universes.entry(universe).or_insert_with(Past::new);
+            past.fill((last + 1).max(oldest(slot))..slot, (open, opens), bytes);
+            for (at, row) in (universe * ADDRESSES..).zip(&mut past.held) {
+                let by_hand = match snapshot.by_hand(at) {
+                    Some(ByHand::Hidden) => below_doctor.as_ref().map(|holds| holds(at)),
+                    by_hand => Some(by_hand.is_some()),
+                };
+                // with no moment the state stays until the next look
+                if let Some(by_hand) = by_hand {
+                    row.by_hand = since(row.by_hand, by_hand, now);
+                }
+                row.by_doctor = since(row.by_doctor, snapshot.doctor(at).is_some(), now);
             }
-            row.by_doctor = since(row.by_doctor, snapshot.doctor(at).is_some(), now);
         }
     }
 
     /// Since when the programmer and Doctor have the channel `at`.
     pub(crate) fn held(&self, at: usize) -> Held {
-        self.rows().held.get(at).copied().unwrap_or_default()
+        let rows = self.rows();
+        let past = rows.universes.get(&(at / ADDRESSES));
+        past.map_or_else(Held::default, |past| past.held[at % ADDRESSES])
     }
 
     /// The lowest and the highest byte of the channel `at` in each slot of the last 60 s, the newest
-    /// last, and its byte now.
+    /// last, and its byte now. A channel that nothing uses is at 0.
     pub(crate) fn past(&self, at: usize) -> Option<(Vec<[u8; 2]>, u8)> {
-        self.rows().past.of(at)
+        let rows = self.rows();
+        let (first, open) = rows.slots?;
+        let past = rows.universes.get(&(at / ADDRESSES));
+        let band = |n| past.map_or([0; 2], |past| past.bands[place(n)][at % ADDRESSES]);
+        let bands = (first.max(oldest(open))..=open).map(band).collect();
+        Some((bands, past.map_or(0, |past| past.now.0[at % ADDRESSES])))
     }
 }

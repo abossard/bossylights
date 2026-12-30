@@ -19,9 +19,9 @@
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
 use engine_core::{
-    ADDRESSES, ChannelSet, Control, ControlSet, ControlValue, Controls, GRABS, GrabChange,
-    GrabEntry, HeldLight, Levels, Light, LightNumber, LightRun, Lights, MAX_LIGHTS, PaletteKind,
-    Position, Property, RawChange, Refusal, Text, Universes, Value, Wheel, hold_raw,
+    ADDRESSES, ChannelSet, Control, ControlSet, ControlValue, Controls, GrabChange, GrabEntry,
+    HeldLight, Light, LightNumber, LightRun, Lights, PaletteKind, Position, Property, RawChange,
+    RawHolds, Text, Value, Wheel,
 };
 use rig::{GroupHold, GroupValue, PaletteNumbers, Patch, PatchEffect, Words};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -107,10 +107,10 @@ enum Kept {
 pub(crate) struct InFlight(VecDeque<(u64, Kept)>);
 
 pub struct Grabs {
-    /// Per light and property, the entry of the grab that holds it.
-    holders: Box<[[Option<GrabEntry>; Property::ALL.len()]]>,
+    /// Per light and property, the entry of the grab that holds it, up to the last light that one held.
+    holders: Vec<[Option<GrabEntry>; Property::ALL.len()]>,
     /// By entry.
-    entries: Box<[Option<Grab>]>,
+    entries: Vec<Option<Grab>>,
     /// The values of the hand for groups that have no light for them.
     groups: Vec<GroupValue>,
     /// Boxes let go by the changes made since the last [`Grabs::sent`].
@@ -123,10 +123,10 @@ pub struct Grabs {
 }
 
 /// The light indices of `runs`.
-pub(crate) fn lights(runs: &[LightRun]) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn lights(runs: &[LightRun]) -> impl Iterator<Item = u32> + '_ {
     runs.iter().flat_map(|run| {
-        let first = usize::from(run.first().index());
-        first..first + usize::from(run.count())
+        let first = run.first().index();
+        first..first + run.count()
     })
 }
 
@@ -160,8 +160,8 @@ pub(crate) struct Held {
 impl Grabs {
     pub fn new() -> Self {
         Self {
-            holders: vec![[None; Property::ALL.len()]; usize::from(MAX_LIGHTS)].into_boxed_slice(),
-            entries: std::iter::repeat_with(|| None).take(GRABS).collect(),
+            holders: Vec::new(),
+            entries: Vec::new(),
             groups: Vec::new(),
             dropped: Vec::new(),
             retiring: VecDeque::new(),
@@ -169,20 +169,26 @@ impl Grabs {
         }
     }
 
-    fn holder(&self, light: usize, property: Property) -> Option<GrabEntry> {
+    /// Each light up to the last one that a grab held.
+    fn lights(&self) -> std::ops::Range<u32> {
+        0..u32::try_from(self.holders.len()).unwrap_or(u32::MAX)
+    }
+
+    fn holder(&self, light: u32, property: Property) -> Option<GrabEntry> {
         self.holders
-            .get(light)
+            .get(light as usize)
             .and_then(|holders| holders.get(property.index()))
             .copied()
             .flatten()
     }
 
-    fn set_holder(&mut self, light: usize, property: Property, entry: Option<GrabEntry>) {
-        if let Some(slot) = self
-            .holders
-            .get_mut(light)
-            .and_then(|holders| holders.get_mut(property.index()))
-        {
+    fn set_holder(&mut self, light: u32, property: Property, entry: Option<GrabEntry>) {
+        let light = light as usize;
+        if entry.is_some() && self.holders.len() <= light {
+            self.holders.resize(light + 1, [None; Property::ALL.len()]);
+        }
+        let holders = self.holders.get_mut(light);
+        if let Some(slot) = holders.and_then(|holders| holders.get_mut(property.index())) {
             *slot = entry;
         }
     }
@@ -192,7 +198,7 @@ impl Grabs {
     }
 
     /// Whether a grab holds `property` on the light with the index `light`.
-    pub fn holds(&self, light: usize, property: Property) -> bool {
+    pub fn holds(&self, light: u32, property: Property) -> bool {
         self.holder(light, property).is_some()
     }
 
@@ -208,23 +214,9 @@ impl Grabs {
         holding
     }
 
-    /// Checks that an entry is free once the older grabs let the lights go.
-    pub fn fits(&self, property: Property, runs: &[LightRun]) -> Result<(), Refusal> {
-        let taken = self.holding(property, runs);
-        let emptied = |entry: &GrabEntry, count: &u32| {
-            self.grab(*entry).is_some_and(|grab| grab.holds == *count)
-        };
-        let free = self.entries.iter().any(Option::is_none)
-            || taken.iter().any(|(entry, count)| emptied(entry, count));
-        if !free {
-            return Err(Refusal::GrabFull { most: GRABS as u32 });
-        }
-        Ok(())
-    }
-
     /// A new grab of `held.value` on its lights, the latest: the grabs it takes the lights from no
     /// longer hold them, and a colour lets go of each control that is a part of it, as Release does. Its fade
-    /// channels fade in from the output in `fade`. Call [`Grabs::fits`] first.
+    /// channels fade in from the output in `fade`.
     pub(crate) fn hold(&mut self, held: Held, fade: Duration, patch: &Patch) -> Vec<Change> {
         let mut changes = Vec::new();
         if held.value.property() == Property::Colour {
@@ -251,14 +243,13 @@ impl Grabs {
         } = held;
         let property = value.property();
         let mut changes = self.drop_holds(Some(property), &runs, patch, Duration::ZERO);
-        let Some(entry) = self
-            .entries
-            .iter()
-            .position(Option::is_none)
-            .and_then(GrabEntry::new)
-        else {
+        let free = self.entries.iter().position(Option::is_none);
+        let free = free.unwrap_or(self.entries.len());
+        let Some(entry) = GrabEntry::new(free) else {
             return changes;
         };
+        self.entries
+            .resize_with(self.entries.len().max(free + 1), || None);
         let mut holds = 0;
         for light in lights(&runs) {
             self.set_holder(light, property, Some(entry));
@@ -658,12 +649,12 @@ impl Grabs {
     }
 
     /// Each value that the grabs hold on `light`.
-    fn held_at(&self, light: usize) -> Light {
+    fn held_at(&self, light: u32) -> Light {
         self.held_of(light, &Property::ALL, |_| true)
     }
 
     /// Each value of `properties` that the grabs that count hold on `light`.
-    fn held_of(&self, light: usize, properties: &[Property], counts: fn(&Grab) -> bool) -> Light {
+    fn held_of(&self, light: u32, properties: &[Property], counts: fn(&Grab) -> bool) -> Light {
         properties.iter().fold(Light::DARK, |values, &property| {
             match self
                 .holder(light, property)
@@ -684,7 +675,7 @@ impl Grabs {
         let property = value.property();
         patch.grab_words(runs, property, |light| {
             let shown = value.light();
-            let held = || self.held_at(usize::from(light.index()));
+            let held = || self.held_at(light.index());
             match property {
                 Property::Colour => {
                     let held = held();
@@ -718,7 +709,7 @@ impl Grabs {
     /// the colour and the position: lights one after the other that hold the same share
     /// one run. It is what Record takes: a value that waits for a cue is not in it.
     pub fn held_runs(&self) -> Vec<(LightRun, Light, PaletteNumbers)> {
-        self.held_runs_in(0..self.holders.len(), &Property::ALL, Grab::is_of_hand)
+        self.held_runs_in(self.lights(), &Property::ALL, Grab::is_of_hand)
     }
 
     /// What the lights of `runs` hold of `property`, as [`Grabs::held_runs`] gives it: the
@@ -739,7 +730,7 @@ impl Grabs {
 
     fn held_runs_in(
         &self,
-        lights: impl Iterator<Item = usize>,
+        lights: impl Iterator<Item = u32>,
         properties: &[Property],
         counts: fn(&Grab) -> bool,
     ) -> Vec<(LightRun, Light, PaletteNumbers)> {
@@ -773,14 +764,12 @@ impl Grabs {
                 Some((run, last, last_palette))
                     if *last == values
                         && *last_palette == palette
-                        && usize::from(run.first().index()) + usize::from(run.count()) == light =>
+                        && run.first().index() + run.count() == light =>
                 {
                     *run = run.joined(1);
                 }
                 _ => {
-                    if let Some(run) = u16::try_from(light)
-                        .ok()
-                        .and_then(|light| LightNumber::new(light, Lights::MOST))
+                    if let Some(run) = LightNumber::new(light, Lights::MOST)
                         .and_then(|first| LightRun::new(first, 1, Lights::MOST))
                     {
                         held.push((run, values, palette));
@@ -901,7 +890,7 @@ impl Grabs {
         let is_part =
             |property| matches!(property, Property::Control(control) if parts.has(control));
         let mut back = Vec::new();
-        let mut coloured: BTreeSet<usize> = BTreeSet::new();
+        let mut coloured: BTreeSet<u32> = BTreeSet::new();
         for effect in held {
             let PatchEffect::Grab { value, runs, .. } = effect else {
                 let newer = matches!(effect, PatchEffect::GroupValue(of) if (self.groups.iter())
@@ -944,7 +933,7 @@ impl Grabs {
                 (0..run.count()).filter_map(move |at| run.first().index().checked_add(at))
             })
             .filter_map(|light| {
-                let at = self.held_at(usize::from(light)).position?;
+                let at = self.held_at(light).position?;
                 Some((LightNumber::new(light, Lights::MOST)?, at))
             })
             .collect()
@@ -993,14 +982,14 @@ impl Grabs {
 
     /// Every light a grab holds, in light order: what the picture shows.
     pub fn held_lights(&self) -> Vec<HeldLight> {
-        let lights = (1..).take(self.holders.len());
+        let lights = self.lights().map(|light| light + 1);
         lights.filter_map(|light| self.held_light(light)).collect()
     }
 
     /// What the grabs hold on the light `light`, counted from 1. `None` when they hold nothing.
-    pub fn held_light(&self, light: u16) -> Option<HeldLight> {
-        let at = usize::from(light).checked_sub(1)?;
-        if !self.holders.get(at)?.iter().any(Option::is_some) {
+    pub fn held_light(&self, light: u32) -> Option<HeldLight> {
+        let at = light.checked_sub(1)?;
+        if !self.holders.get(at as usize)?.iter().any(Option::is_some) {
             return None;
         }
         let value = |property: Property| {
@@ -1036,7 +1025,7 @@ impl Grabs {
 }
 
 /// The light `light` that holds `value` of each property, and `controls`.
-fn as_held(light: u16, value: impl Fn(Property) -> Option<Value>, controls: Controls) -> HeldLight {
+fn as_held(light: u32, value: impl Fn(Property) -> Option<Value>, controls: Controls) -> HeldLight {
     let intensity = match value(Property::Intensity) {
         Some(Value::Intensity(level)) => Some(level),
         _ => None,
@@ -1075,7 +1064,7 @@ fn with_runs(effect: &PatchEffect, to: Vec<LightRun>) -> PatchEffect {
 }
 
 /// Compact the matching lights of the Rig's sorted, disjoint runs.
-pub(crate) fn selected(runs: &[LightRun], matches: impl Fn(usize) -> bool) -> Vec<LightRun> {
+pub(crate) fn selected(runs: &[LightRun], matches: impl Fn(u32) -> bool) -> Vec<LightRun> {
     let mut result = Vec::new();
     let mut indices = lights(runs).filter(|&light| matches(light)).peekable();
     while let Some(index) = indices.next() {
@@ -1083,17 +1072,14 @@ pub(crate) fn selected(runs: &[LightRun], matches: impl Fn(usize) -> bool) -> Ve
         while indices.next_if_eq(&end).is_some() {
             end += 1;
         }
-        if let Some(first) = LightNumber::new(index as u16, Lights::MOST)
-            && let Some(run) = LightRun::new(first, (end - index) as u16, Lights::MOST)
+        if let Some(first) = LightNumber::new(index, Lights::MOST)
+            && let Some(run) = LightRun::new(first, end - index, Lights::MOST)
         {
             result.push(run);
         }
     }
     result
 }
-
-/// The levels of the raw channels and which of them are held, one of each for each universe.
-pub(crate) type RawRows<'a> = (&'a [Levels], &'a [ChannelSet]);
 
 /// The holds of `bytes`, each the place of a channel, counted from 0 over the full space, with its
 /// value: one change for each universe and value.
@@ -1112,111 +1098,72 @@ pub(crate) fn holds_of(bytes: impl IntoIterator<Item = (usize, u8)>) -> Vec<RawC
         .collect()
 }
 
-/// The raw channels that the front holds, once the tick applied each command sent: the levels
-/// and the holds of `engine_core::hold_raw`. Record stores them, and a release names only
-/// channels that are held (PROGRAMMER-CHANNELS).
-pub(crate) struct RawHolds {
-    levels: Box<[Levels]>,
-    holds: Box<[ChannelSet]>,
+/// The hold of each held channel of `channels` in `raw` again: one change for each universe and value
+/// (UNDO).
+pub(crate) fn again(raw: &RawHolds, channels: impl IntoIterator<Item = usize>) -> Vec<RawChange> {
+    let channels = channels.into_iter();
+    holds_of(channels.filter_map(|at| Some((at, raw.held(at)?))))
 }
 
-impl RawHolds {
-    pub(crate) fn new(universes: Universes) -> Self {
-        let count = usize::from(universes.count());
-        Self {
-            levels: vec![Levels::ZERO; count].into(),
-            holds: vec![ChannelSet::NONE; count].into(),
-        }
+/// The hold `change` on the channels that `raw` does not hold now and that no grab drives, which are
+/// `driven`: each of these has a newer value (UNDO). `None` when none is left.
+pub(crate) fn below(
+    raw: &RawHolds,
+    change: RawChange,
+    driven: &BTreeSet<usize>,
+) -> Option<RawChange> {
+    let RawChange::Hold {
+        universe,
+        set,
+        value,
+    } = change
+    else {
+        return Some(change);
+    };
+    let mut left = ChannelSet::NONE;
+    let first = usize::from(universe) * ADDRESSES;
+    let is_free = |at: usize| raw.held(at).is_none() && !driven.contains(&at);
+    for at in set.addresses().filter(|at| is_free(first + at)) {
+        left.put(at, true);
     }
-
-    pub(crate) fn apply(&mut self, change: RawChange) {
-        hold_raw(&mut self.levels, &mut self.holds, change);
-    }
-
-    /// The value of the channel `at`, counted from 0 over the whole space, while it is held.
-    pub(crate) fn value(&self, at: usize) -> Option<u8> {
-        let held = self.holds.get(at / ADDRESSES)?.has(at % ADDRESSES);
-        let value = self.levels.get(at / ADDRESSES)?.0.get(at % ADDRESSES)?;
-        held.then_some(*value)
-    }
-
-    /// The hold of each held channel of `channels` again: one change for each universe and value
-    /// (UNDO).
-    pub(crate) fn again(&self, channels: impl IntoIterator<Item = usize>) -> Vec<RawChange> {
-        let channels = channels.into_iter();
-        holds_of(channels.filter_map(|at| Some((at, self.value(at)?))))
-    }
-
-    /// The hold `change` on the channels that are not held now and that no grab drives, which are
-    /// `driven`: each of these has a newer value (UNDO). `None` when none is left.
-    pub(crate) fn below(&self, change: RawChange, driven: &BTreeSet<usize>) -> Option<RawChange> {
-        let RawChange::Hold {
+    left.addresses()
+        .next()
+        .is_some()
+        .then_some(RawChange::Hold {
             universe,
-            set,
+            set: left,
             value,
-        } = change
-        else {
-            return Some(change);
-        };
-        let mut left = ChannelSet::NONE;
-        let first = usize::from(universe) * ADDRESSES;
-        let is_free = |at: usize| self.value(at).is_none() && !driven.contains(&at);
-        for at in set.addresses().filter(|at| is_free(first + at)) {
-            left.put(at, true);
-        }
-        left.addresses()
-            .next()
-            .is_some()
-            .then_some(RawChange::Hold {
-                universe,
-                set: left,
-                value,
-            })
-    }
+        })
+}
 
-    /// The levels and the holds, as the Mixer takes them.
-    pub(crate) fn rows(&self) -> RawRows<'_> {
-        (&self.levels, &self.holds)
-    }
+/// The end of the hold of each channel of `channels` that `raw` holds, with the Fade `fade`: one change
+/// for each universe that has one.
+pub(crate) fn leave(
+    raw: &RawHolds,
+    channels: impl IntoIterator<Item = usize>,
+    fade: Duration,
+) -> Vec<RawChange> {
+    let held = channels.into_iter().filter(|at| raw.held(*at).is_some());
+    leaves_of(held, fade)
+}
 
-    /// These become the holds of `below` with the holds of `top` over them.
-    pub(crate) fn lay(&mut self, (levels, holds): RawRows<'_>, top: &Self) {
-        let below = levels.iter().zip(holds);
-        let own = self.levels.iter_mut().zip(self.holds.iter_mut());
-        for ((own, below), top) in own.zip(below).zip(top.levels.iter().zip(&top.holds)) {
-            (*own.0, *own.1) = (*below.0, *below.1);
-            for at in top.1.addresses() {
-                if let (Some(own), Some(top)) = (own.0.0.get_mut(at), top.0.0.get(at)) {
-                    *own = *top;
-                }
-                own.1.put(at, true);
-            }
-        }
-    }
+/// Each channel that `raw` holds, counted from 0 over the space.
+pub(crate) fn held_channels(raw: &RawHolds) -> impl Iterator<Item = usize> {
+    raw.universes().flat_map(|(universe, row)| {
+        let addresses = row.held.addresses();
+        addresses.map(move |address| universe * ADDRESSES + address)
+    })
+}
 
-    /// The end of the hold of each held channel of `channels`, with the Fade `fade`: one change
-    /// for each universe that has one.
-    pub(crate) fn leave(
-        &self,
-        channels: impl IntoIterator<Item = usize>,
-        fade: Duration,
-    ) -> Vec<RawChange> {
-        leaves_of(
-            channels.into_iter().filter(|at| self.value(*at).is_some()),
-            fade,
-        )
-    }
-
-    /// The holds after fixtures moved, all at once: each channel of `channels` ends its hold, also
-    /// one that is in its Fade, and its value goes to the new channel, when there is one.
-    pub(crate) fn moved(&self, channels: &[(u32, Option<u32>)]) -> Vec<RawChange> {
-        let from = channels.iter().map(|(from, _)| *from as usize);
-        let to = (channels.iter())
-            .filter_map(|(from, to)| Some(((*to)? as usize, self.value(*from as usize)?)));
-        let mut changes = leaves_of(from, Duration::ZERO);
-        changes.extend(holds_of(to));
-        changes
-    }
+/// The holds of `raw` after fixtures moved, all at once: each channel of `channels` ends its hold, also
+/// one that is in its Fade, and its value goes to the new channel, when there is one.
+pub(crate) fn moved(raw: &RawHolds, channels: &[(u32, Option<u32>)]) -> Vec<RawChange> {
+    let from = channels.iter().map(|(from, _)| *from as usize);
+    let to = (channels.iter())
+        .filter_map(|(from, to)| Some(((*to)? as usize, raw.held(*from as usize)?)));
+    let mut changes = leaves_of(from, Duration::ZERO);
+    changes.extend(holds_of(to));
+    changes
 }
 
 /// The end of the hold of each of `channels`: one change for each universe that has one.

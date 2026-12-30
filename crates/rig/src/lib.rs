@@ -96,7 +96,7 @@ pub struct Rigged {
     /// writes shows its rest.
     pub writers: Vec<Writer>,
     /// How many lights the mode makes, numbered on from the first.
-    pub lights: u16,
+    pub lights: u32,
     /// Each channel of the mode as its file says ([`channels::lower`]), in channel order.
     pub configured: Vec<Configured>,
     /// Its channels that follow a modifier, in channel order, a pair as one word.
@@ -153,7 +153,7 @@ pub(crate) fn compile_with(
     let needs = lights_of(mode);
     let numbers = (0..needs)
         .map(|offset| {
-            u16::try_from(offset)
+            u32::try_from(offset)
                 .ok()
                 .and_then(|offset| first.index().checked_add(offset))
                 .and_then(|index| LightNumber::new(index, lights))
@@ -265,7 +265,7 @@ pub(crate) fn compile_with(
     writers.sort_by_key(|&(index, _)| index);
     Ok(Rigged {
         writers: writers.into_iter().map(|(_, writer)| writer).collect(),
-        lights: u16::try_from(needs).unwrap_or(u16::MAX),
+        lights: u32::try_from(needs).unwrap_or(u32::MAX),
         configured: configured(&lowered, &fields),
         followers: followers(&lowered),
         fields,

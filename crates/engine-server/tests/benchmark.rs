@@ -26,17 +26,17 @@ impl Device for Nowhere {
     }
 }
 
-/// Every universe streamed by each of all 16 outputs: the biggest show admitted.
+/// Every universe streamed by each of 16 outputs.
 fn stream(sender: &mut Sender, universes: Universes) {
     let run = UniverseSet::run(1, universes.count())
         .check(universes)
         .unwrap();
-    for output in 1..=u8::try_from(engine_core::MAX_OUTPUTS).unwrap() {
+    for output in 1..=16 {
         sender
             .attach(
                 OutputNumber::try_from(output).unwrap(),
                 Box::new(Nowhere),
-                run,
+                run.clone(),
                 Rate::Sixty,
             )
             .unwrap();
@@ -107,7 +107,7 @@ fn measured_rigs_patch_all_the_pixels_and_run_the_expected_roots() {
     let universes = Universes::new(64).unwrap();
     for (mode, pixels, roots) in [
         (Workload::Show, 10_000, 3),
-        (Workload::Biggest, 10_922, engine_core::PLAYS),
+        (Workload::Biggest, 10_922, 32),
         (Workload::Idle, 10_000, 0),
     ] {
         let case = mode.name();
@@ -120,7 +120,7 @@ fn measured_rigs_patch_all_the_pixels_and_run_the_expected_roots() {
                 .fixtures()
                 .iter()
                 .map(|fixture| fixture.lights)
-                .sum::<u16>(),
+                .sum::<u32>(),
             pixels,
             "{case}"
         );

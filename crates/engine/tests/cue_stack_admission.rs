@@ -156,7 +156,9 @@ fn hold_lights(sender: &mut engine::Sender) {
         let group = Text::new(&format!("{colour}")).unwrap();
         let members: Vec<_> = lights
             .iter()
-            .map(|&light| engine_core::Member::Light { light })
+            .map(|&light| engine_core::Member::Light {
+                light: light.into(),
+            })
             .collect();
         sender
             .send(Command::SetGroup {
@@ -211,7 +213,9 @@ fn a_fragmented_fixture_release_takes_one_wake() {
     let group = Text::new("evens").unwrap();
     let evens: Vec<_> = (2..=pixels)
         .step_by(2)
-        .map(|light| engine_core::Member::Light { light })
+        .map(|light| engine_core::Member::Light {
+            light: light.into(),
+        })
         .collect();
     sender
         .send(Command::SetGroup {

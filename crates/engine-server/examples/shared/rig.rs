@@ -3,8 +3,8 @@
 
 use engine::{Begun, Sender};
 use engine_core::{
-    ChannelNumbers, Color, Command, Member, Members, PriorityLevel, Rgb, Target, Text,
-    TimeUnit, When,
+    ChannelNumbers, Color, Command, Member, Members, PriorityLevel, Rgb, Target, Text, TimeUnit,
+    When,
 };
 use engine_core::{Pixels, Real};
 
@@ -46,7 +46,7 @@ impl Workload {
     pub(crate) fn beats(self) -> usize {
         match self {
             Self::Show => 1,
-            Self::Biggest | Self::Burst => engine_core::PLAYS - 2,
+            Self::Biggest | Self::Burst => 30,
             Self::Idle => 0,
         }
     }
@@ -128,7 +128,13 @@ fn cue(
     intensity: Option<u16>,
 ) -> Result<(), String> {
     if let Some(intensity) = intensity {
-        send(sender, Command::SetIntensity { target: target.clone(), intensity })?;
+        send(
+            sender,
+            Command::SetIntensity {
+                target: target.clone(),
+                intensity,
+            },
+        )?;
     }
     record(sender, colour(target, rgb))
 }

@@ -408,8 +408,7 @@ impl Kept {
     }
 
     fn same_edit(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.patch, &other.patch)
-            && Arc::ptr_eq(&self.show, &other.show)
+        Arc::ptr_eq(&self.patch, &other.patch) && Arc::ptr_eq(&self.show, &other.show)
     }
 
     /// Whether the front's parts are the same: the Song list is not one of them.
@@ -1102,8 +1101,8 @@ impl Switch {
         let (shown, text) = match start {
             Start::Empty => {
                 let shown = empty_show(empty);
-                let text = show_file::write(&shown.patch, &shown.show)
-                    .ok_or(SaveFailure::CannotWrite)?;
+                let text =
+                    show_file::write(&shown.patch, &shown.show).ok_or(SaveFailure::CannotWrite)?;
                 (shown, Some(text))
             }
             Start::File => {

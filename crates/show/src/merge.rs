@@ -180,7 +180,7 @@ pub fn trim_list<T: PartialEq, K: PartialEq>(
 
 /// The values of a cue by what has them.
 struct Parts {
-    lights: BTreeMap<u16, CueValues>,
+    lights: BTreeMap<u32, CueValues>,
     channels: BTreeMap<(u16, u16), u8>,
 }
 
@@ -267,7 +267,7 @@ fn merge_light(how: How, of: [&Arc<Light>; 4]) -> Arc<Light> {
 pub fn light_with(
     before: &Light,
     after: &Light,
-    is_of: impl Fn(u16) -> bool,
+    is_of: impl Fn(u32) -> bool,
     fixture: u16,
 ) -> Light {
     let (was, mut is) = (Parts::of(before), Parts::of(after));
@@ -391,7 +391,7 @@ impl Show {
     /// lights that `is_of` names and for the channels of `fixture`.
     pub fn step_of_lights(
         [was, after]: [&Self; 2],
-        is_of: impl Fn(u16) -> bool,
+        is_of: impl Fn(u32) -> bool,
         fixture: u16,
     ) -> [Self; 2] {
         let mut versions = [Self::empty(), Self::empty()];

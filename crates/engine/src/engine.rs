@@ -17,14 +17,12 @@ const _: () = assert!(
     QUEUE <= engine_core::Hands::OF_A_PRESS,
     "a hand keeps all of a press"
 );
-/// The lights of every engine: the buffer of light values has this length.
-pub(crate) const LIGHTS: Lights = Lights::MOST;
 /// Boxes on their way back from the tick thread (devices, writers, plans), and the
 /// plan of each play there, which goes back once when the play ends: its return is kept
 /// for it when it starts. The sender sends nothing that adds one while this many are not
 /// freed yet, so the queue back cannot fill up, and a release needs only a place in the
-/// command queue.
-pub(crate) const RETIRED: usize = QUEUE + MAX_OUTPUTS;
+/// command queue. The queue has more places for the memory that goes back when the show grew.
+pub const RETIRED: usize = 1 << 13;
 /// How often the free thread frees retired devices when nobody wakes it.
 pub(crate) const FREE_EVERY: Duration = Duration::from_millis(100);
 /// How long `SetOutput` waits for the devices on their way back before it opens.
@@ -211,7 +209,7 @@ impl Engine {
         let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
         let (follows, led) = rtrb::RingBuffer::new(QUEUE);
-        let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
+        let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED + 3 * QUEUE);
         let (writer, arrivals, records) = records::rings();
         let (lanes, fx, show) = fx_lane::lanes(&clock);
         let (retry, requests) = std::sync::mpsc::channel();
@@ -243,7 +241,7 @@ impl Engine {
             records: writer,
             #[cfg(feature = "test-support")]
             timings,
-        })?);
+        }));
         let life = Arc::clone(&shared.life);
         let ended = clock.clone();
         let stamps = clock.clone();

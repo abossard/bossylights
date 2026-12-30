@@ -40,7 +40,7 @@ use engine_core::room::{
     Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart,
     Surface, Thing, ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
 };
-use engine_core::{GridCell, MAX_LIGHTS, Member, Patched, Refusal};
+use engine_core::{GridCell, Member, Patched, Refusal};
 use serde::Serialize;
 use show::{How, trim_list, trim_map};
 use surface::{Point, Size, Walls};
@@ -828,7 +828,9 @@ fn reshaped(now: Strip, act: StripAct) -> Result<Option<Strip>, Refusal> {
         least,
         most: Strip::MOST,
     };
-    let segments = Refusal::StripSegments { most: MAX_LIGHTS };
+    let segments = Refusal::StripSegments {
+        most: Strip::SEGMENTS,
+    };
     let (next, refusal) = match act {
         StripAct::General => return Ok(None),
         StripAct::Length(length) => (Strip { length, ..now }, length_from(Strip::LEAST)),

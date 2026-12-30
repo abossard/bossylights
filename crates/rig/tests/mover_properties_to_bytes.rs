@@ -59,7 +59,7 @@ fn gobos(gobos: [Option<u8>; Wheel::COUNT]) -> Light {
     }
 }
 
-const fn unsupported(light: u16, property: Property) -> Refusal {
+const fn unsupported(light: u32, property: Property) -> Refusal {
     Refusal::Unsupported { light, property }
 }
 

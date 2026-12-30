@@ -215,10 +215,10 @@ impl Graph {
     /// The lights with a channel in the `count` channels from `first` on, each with these channels.
     pub(crate) fn lights(
         &self,
-        first: u16,
+        first: u32,
         count: u16,
     ) -> impl Iterator<Item = (Range<u32>, Part)> {
-        let (first, end) = (u32::from(first), u32::from(first) + u32::from(count));
+        let end = first + u32::from(count);
         let start = self
             .lights
             .partition_point(|(channels, _)| channels.end <= first);

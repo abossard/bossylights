@@ -136,7 +136,7 @@ pub struct Swing {
     /// the fixture changes neither of them.
     ///
     /// [`Targets::of`]: crate::Targets::of
-    pub light: u16,
+    pub light: u32,
     pub field: usize,
     /// The number of the light in the group, from 0.
     pub head: u16,
@@ -175,7 +175,7 @@ pub struct LayerLights {
 /// A light in [`LayerLights`], with the number of its steps and fields.
 #[derive(Debug, PartialEq, Eq)]
 struct LightLayers {
-    light: u16,
+    light: u32,
     colour: Option<Rgb>,
     intensity: u16,
     white: FxWhite,
@@ -188,7 +188,7 @@ struct LightLayers {
 /// there.
 pub struct LayerLight<'a> {
     /// The light, an index.
-    pub light: u16,
+    pub light: u32,
     /// What its cue shows below the layers: `None` for a cue with no colour for it.
     pub colour: Option<Rgb>,
     pub intensity: u16,
@@ -230,19 +230,19 @@ fn split<'a, T>(list: &mut &'a [T], count: usize) -> &'a [T] {
 }
 
 /// The cells of a script, and each light of its group, an index, with its cell.
-type GroupCells = (Cells, Vec<(u16, usize)>);
+type GroupCells = (Cells, Vec<(u32, usize)>);
 
 /// The layers of the light `light`, an index, while the patch goes from the lowest FX of a cue to the
 /// highest.
 struct Steps {
-    light: u16,
+    light: u32,
     colours: Vec<FxLayer>,
     intensities: Vec<FxLayer>,
     white: Option<FxWhite>,
 }
 
 impl Steps {
-    fn of(light: u16) -> Self {
+    fn of(light: u32) -> Self {
         Self {
             light,
             colours: Vec::new(),
@@ -312,7 +312,7 @@ struct NamedPositions {
 
 /// A position palette as a show file keeps it: its name, the position of each light that it holds,
 /// the light by its number from 1, and the one of each other head.
-pub type PositionHeads<'a> = (&'a str, Vec<(u16, Position)>, Option<Position>);
+pub type PositionHeads<'a> = (&'a str, Vec<(u32, Position)>, Option<Position>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Group {
@@ -331,10 +331,10 @@ type Heads = (LightRun, Option<fixture_library::Layout>);
 /// The pixels of a member of a group: `columns` and `rows` of them, the lights of `run` row by row after
 /// the first `own` ones, which are no pixels.
 struct Pixels {
-    columns: u16,
-    rows: u16,
+    columns: u32,
+    rows: u32,
     run: LightRun,
-    own: u16,
+    own: u32,
 }
 
 impl Group {
@@ -376,7 +376,7 @@ impl Group {
             .filter_map(|cell| cell.or_else(|| free.next()))
             .collect();
         let rows = cells.iter().map(|cell| cell.1).fold(self.rows, u16::max);
-        if usize::from(self.columns) * usize::from(rows) > Grid::MOST {
+        if (self.columns as usize) * (rows as usize) > Grid::MOST {
             return Self::list(self.name.clone(), members);
         }
         Self {
@@ -399,7 +399,7 @@ impl Group {
     /// This group on `grid`. Refused when the grid has no cell or more than
     /// [`Grid::MOST`], when a member has no cell in it, or when two members share a cell.
     fn arranged(&self, grid: Grid<'_>) -> Result<Self, Refusal> {
-        let size = usize::from(grid.columns) * usize::from(grid.rows);
+        let size = (grid.columns as usize) * (grid.rows as usize);
         if size == 0 || size > Grid::MOST {
             return Err(Refusal::GridSize {
                 most: u16::try_from(Grid::MOST).unwrap_or(u16::MAX),
@@ -452,7 +452,7 @@ pub(crate) struct Entry {
     wiring: Wiring,
     pub taken: Taken,
     pub first: LightNumber,
-    lights: u16,
+    lights: u32,
     writers: Vec<Writer>,
     options: FixtureOptions,
     /// Its channels as its file says.
@@ -517,7 +517,7 @@ pub struct Placed {
     /// The wiring of a pixel panel.
     pub wiring: Wiring,
     /// Its first light, counted from 1, as the picture shows it.
-    pub first: u16,
+    pub first: u32,
     pub options: FixtureOptions,
 }
 
@@ -1006,7 +1006,7 @@ impl Patch {
                     ));
                 }
                 let lights = numbers(&runs).filter_map(|light| {
-                    let index = u16::try_from(light.checked_sub(1)?).ok()?;
+                    let index = light.checked_sub(1)?;
                     let light = LightNumber::new(index, self.lights)?;
                     let at = self.palette_position(number, light).ok()??;
                     Some((LightRun::new(light, 1, self.lights)?, at))
@@ -1120,7 +1120,7 @@ impl Patch {
                 light
                     .index()
                     .checked_sub(e.first.index())
-                    .is_some_and(|from| usize::from(from) < e.fields.len())
+                    .is_some_and(|from| (from as usize) < e.fields.len())
             })
             .map_or((0, 0), |e| travel_of(&e.mode))
     }
@@ -1130,7 +1130,7 @@ impl Patch {
     pub fn fields(&self, light: LightNumber) -> Option<&LightFields> {
         self.fixtures.iter().find_map(|e| {
             let from = light.index().checked_sub(e.first.index())?;
-            e.fields.get(usize::from(from))
+            e.fields.get(from as usize)
         })
     }
 
@@ -1221,7 +1221,7 @@ impl Patch {
                 next = Some(taken.end());
                 let needs = lights_of(kind.mode);
                 let first = self.free_lights(&lights, needs)?;
-                let run = (first.index(), u16::try_from(needs).unwrap_or(u16::MAX));
+                let run = (first.index(), u32::try_from(needs).unwrap_or(u32::MAX));
                 lights.insert(lights.partition_point(|each| *each < run), run);
                 Ok((taken, first))
             })
@@ -1263,7 +1263,7 @@ impl Patch {
     /// before the panel is built.
     fn panel(&self, panel: &Panel) -> Result<(&'static str, Mode), Refusal> {
         let pixels = u32::from(panel.columns.count()) * u32::from(panel.rows.count());
-        if pixels > u32::from(self.lights.count()) {
+        if pixels > self.lights.count() {
             return Err(Refusal::NoLightsLeft);
         }
         Ok(taken::panel(panel))
@@ -1271,7 +1271,7 @@ impl Patch {
 
     /// How many channels the engine has.
     fn space(&self) -> usize {
-        usize::from(self.universes.count()) * ADDRESSES
+        (self.universes.count() as usize) * ADDRESSES
     }
 
     /// The channels of a fixture of `shape` at the channel `start`, as the hand selected it.
@@ -1421,7 +1421,7 @@ impl Patch {
             let taken = self.free_place(others.iter().map(|entry| &entry.taken), shape, start)?;
             let needs = lights_of(kind.mode);
             let others = || all.iter().filter(|e| e.number != was.number).cloned();
-            let first = if needs == usize::from(was.lights) {
+            let first = if needs == (was.lights as usize) {
                 was.first
             } else {
                 self.free_lights(&lights_in(&others().collect::<Vec<_>>()), needs)?
@@ -1458,7 +1458,7 @@ impl Patch {
         let gone =
             |member: &Member| its(member).is_some_and(|light| was.same(light, now).is_none());
         for group in &mut self.groups {
-            let held: BTreeSet<u16> = group.members.iter().filter_map(its).collect();
+            let held: BTreeSet<u32> = group.members.iter().filter_map(its).collect();
             let kept = held
                 .iter()
                 .filter_map(|&light| was.same(light, now))
@@ -1519,13 +1519,13 @@ impl Patch {
     pub fn cue_from(&self, before: &Self, numbers: &Fixtures, cue: &Cue) -> Option<Cue> {
         let cued = before.cue_values(cue).ok()?;
         let mut others = cue.clone();
-        let mut lights: BTreeMap<u16, CueValues> = BTreeMap::new();
+        let mut lights: BTreeMap<u32, CueValues> = BTreeMap::new();
         for entry in before.entries(numbers).ok()? {
             others = others.without(before.run(entry)?);
             let was = Parts::of(entry);
             let now = Parts::of(self.entry(entry.number).ok()?);
             for property in Property::ALL {
-                let of = |light: u16| {
+                let of = |light: u32| {
                     let values = cued.get(&light)?.only(property);
                     (values != CueValues::default()).then_some(values)
                 };
@@ -1623,7 +1623,7 @@ impl Patch {
     fn with_values(
         &self,
         cue: &Cue,
-        lights: impl IntoIterator<Item = (u16, CueValues)>,
+        lights: impl IntoIterator<Item = (u32, CueValues)>,
     ) -> Option<Cue> {
         let given = self.cue_values(cue).ok()?;
         let missing = head_entries(lights.into_iter().map(|(light, values)| {
@@ -1657,7 +1657,7 @@ impl Patch {
 
     /// Each light of the fixture `of` of a copy with the light of the copy that is the same part, both
     /// counted from 1.
-    fn copied_lights(&self, copies: &[Copied]) -> Vec<(u16, u16)> {
+    fn copied_lights(&self, copies: &[Copied]) -> Vec<(u32, u32)> {
         let lights = |number: u16| Some(Parts::of(self.entry(number).ok()?).lights());
         (copies.iter())
             .filter_map(|copy| Some(lights(copy.of)?.zip(lights(copy.fixture)?)))
@@ -1670,7 +1670,7 @@ impl Patch {
     fn copy_members(&mut self, copies: &[Copied]) {
         let lights = self.copied_lights(copies);
         let same = |member: &Member| -> Vec<Member> {
-            let of_light = |light: u16| {
+            let of_light = |light: u32| {
                 let of = lights.iter().filter(move |(of, _)| *of == light);
                 of.map(|&(_, light)| Member::Light { light })
             };
@@ -1693,10 +1693,10 @@ impl Patch {
         }
         for palette in &mut patch.position_palettes {
             let heads = palette.heads.iter().flat_map(|&(head, at)| {
-                let of = move |(of, _): &&(u16, u16)| *of == head.index() + 1;
+                let of = move |(of, _): &&(u32, u32)| *of == head.index() + 1;
                 (lights.iter().filter(of)).map(move |&(_, light)| (light, at))
             });
-            let heads: Vec<(u16, Position)> = heads.collect();
+            let heads: Vec<(u32, Position)> = heads.collect();
             palette
                 .heads
                 .extend(heads.into_iter().filter_map(|(light, at)| {
@@ -1710,7 +1710,7 @@ impl Patch {
     /// copy what it gives its fixture. What a group entry already gives a copy needs no entry of its own.
     pub fn cue_with_copies(&self, before: &Self, copies: &[Copied], cue: &Cue) -> Option<Cue> {
         let cued = before.cue_values(cue).ok()?;
-        let lights: BTreeMap<u16, CueValues> = (self.copied_lights(copies).into_iter())
+        let lights: BTreeMap<u32, CueValues> = (self.copied_lights(copies).into_iter())
             .filter_map(|(of, light)| Some((light, *cued.get(&of)?)))
             .collect();
         let of_copies = copies.iter().flat_map(|copy| {
@@ -1793,7 +1793,7 @@ impl Patch {
     fn held_values(
         &self,
         held: &[(LightRun, Light, PaletteNumbers)],
-    ) -> Result<Vec<(u16, CueValues)>, Refusal> {
+    ) -> Result<Vec<(u32, CueValues)>, Refusal> {
         let mut lights = Vec::new();
         for (run, light, palettes) in held {
             let first = run.first().index();
@@ -1825,13 +1825,13 @@ impl Patch {
     /// it. The values of one group share its entry. A group that no longer is gives none.
     fn group_entries(
         &self,
-        lights: &[(u16, CueValues)],
+        lights: &[(u32, CueValues)],
         groups: &[GroupHold],
         values: &[GroupValue],
     ) -> Vec<CueGroupEntry> {
         let part = |light: u32, property: Property| {
             lights
-                .binary_search_by_key(&light, |(at, _)| u32::from(*at))
+                .binary_search_by_key(&light, |(at, _)| *at)
                 .ok()
                 .and_then(|at| lights.get(at))
                 .map(|(_, values)| values.only(property))
@@ -1912,7 +1912,7 @@ impl Patch {
                 .into_iter()
                 .filter(|light| !old.contains(light));
             let run = |light: u32| {
-                let index = u16::try_from(light.checked_sub(1)?).ok()?;
+                let index = light.checked_sub(1)?;
                 LightRun::new(LightNumber::new(index, self.lights)?, 1, self.lights)
             };
             let runs = self.joined(runs.filter_map(run).collect());
@@ -1931,7 +1931,7 @@ impl Patch {
     ) -> Vec<(Value, Vec<LightRun>)> {
         let mut given: Vec<(Value, Vec<LightRun>)> = Vec::new();
         for light in runs.iter().copied().flat_map(ranged) {
-            let index = light.checked_sub(1).and_then(|at| u16::try_from(at).ok());
+            let index = light.checked_sub(1);
             let Some(light) = index.and_then(|index| LightNumber::new(index, self.lights)) else {
                 continue;
             };
@@ -2005,8 +2005,8 @@ impl Patch {
             });
         }
         for entry in cue.as_slice() {
-            let first = u32::from(entry.light);
-            let lights = core::iter::once(first..first + u32::from(entry.count));
+            let first = entry.light;
+            let lights = core::iter::once(first..first + entry.count);
             layers.push(Layer {
                 lights: lights.collect(),
                 values: entry.values,
@@ -2021,9 +2021,7 @@ impl Patch {
             let lights = heads.iter().map(|run| ranged(*run));
             let lights = match fx.kind {
                 FxKind::Script(script) => (lights.flatten())
-                    .filter(|light| {
-                        self.takes_layer(&script, u16::try_from(*light).unwrap_or_default())
-                    })
+                    .filter(|light| self.takes_layer(&script, *light))
                     .map(|light| light..light + 1)
                     .collect(),
                 FxKind::Colour(_) | FxKind::Move(_) => lights.collect(),
@@ -2039,7 +2037,7 @@ impl Patch {
 
     /// Whether `script` changes the light `light`, counted from 1: its colours are for a
     /// light that [`Entry::takes_picture`], and its brightness for each light with an intensity.
-    fn takes_layer(&self, script: &FxScript, light: u16) -> bool {
+    fn takes_layer(&self, script: &FxScript, light: u32) -> bool {
         match script.gives {
             FxGives::Brightness => light
                 .checked_sub(1)
@@ -2056,14 +2054,14 @@ impl Patch {
     fn fx_layers(&self, cue: &Cue) -> Result<(Vec<Option<GroupCells>>, Vec<Steps>), Refusal> {
         let mut grids = Vec::with_capacity(cue.fx().len());
         let mut lights: Vec<Steps> = Vec::new();
-        let mut places: BTreeMap<u16, usize> = BTreeMap::new();
+        let mut places: BTreeMap<u32, usize> = BTreeMap::new();
         for (number, fx) in cue.fx().iter().enumerate() {
             let FxKind::Script(script) = fx.kind else {
                 grids.push(None);
                 if fx.covers() {
                     let runs = self.runs(Target::Group { group: fx.group })?;
                     for light in runs.into_iter().flat_map(ranged) {
-                        let index = u16::try_from(light - 1).map_err(|_| Refusal::NoSuchLight)?;
+                        let index = light - 1;
                         if let Some(own) = places.get(&index).and_then(|at| lights.get_mut(*at)) {
                             *own = Steps::of(index);
                         }
@@ -2114,17 +2112,16 @@ impl Patch {
     /// 1: on each attribute a later group entry has priority over an earlier one, and a head
     /// entry over the group entries (M6). They are what an edit of the cue keeps, so an FX
     /// gives none. Refused when a group entry names no group.
-    pub fn cue_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
+    pub fn cue_values(&self, cue: &Cue) -> Result<BTreeMap<u32, CueValues>, Refusal> {
         self.shown_values(cue, &[])
     }
 
     /// The values that `cue` shows on each of its lights: as [`Patch::cue_values`], with each of
     /// `fx` on top.
-    fn shown_values(&self, cue: &Cue, fx: &[CueFx]) -> Result<BTreeMap<u16, CueValues>, Refusal> {
-        let mut values: BTreeMap<u16, CueValues> = BTreeMap::new();
+    fn shown_values(&self, cue: &Cue, fx: &[CueFx]) -> Result<BTreeMap<u32, CueValues>, Refusal> {
+        let mut values: BTreeMap<u32, CueValues> = BTreeMap::new();
         for layer in self.layers(cue, fx)? {
             for light in layer.lights.iter().cloned().flatten() {
-                let light = u16::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
                 *below = layer.over(*below, self.controls.parts());
             }
@@ -2134,8 +2131,7 @@ impl Patch {
 
     /// The values that `cue` shows on the light `light`, counted from 1, with its FX. `None`
     /// when no entry and no FX of the cue has the light.
-    pub fn shown_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
-        let light = u32::from(light);
+    pub fn shown_values_at(&self, cue: &Cue, light: u32) -> Option<CueValues> {
         self.layers(cue, cue.fx())
             .ok()?
             .iter()
@@ -2169,7 +2165,7 @@ impl Patch {
     /// Check a cue's entries and bind each entry's values to its lights, in light order.
     pub fn bind_cue(&self, cue: &Cue) -> Result<Words, Refusal> {
         let (_, layers) = self.fx_layers(cue)?;
-        let painted: BTreeSet<u16> = (layers.into_iter())
+        let painted: BTreeSet<u32> = (layers.into_iter())
             .filter(|own| !own.colours.is_empty())
             .map(|own| own.light)
             .collect();
@@ -2246,7 +2242,7 @@ impl Patch {
                 direct.contains(&coarse) || direct.contains(&fine)
             }
         };
-        let below: BTreeMap<u16, Light> = (self.cue_lights(cue)?.into_iter())
+        let below: BTreeMap<u32, Light> = (self.cue_lights(cue)?.into_iter())
             .map(|(run, values)| (run.first().index(), values))
             .collect();
         let mut bound = BTreeSet::new();
@@ -2303,10 +2299,10 @@ impl Patch {
             .map(|(member, cell)| Ok((self.pixels(*member)?, *cell)))
             .collect::<Result<Vec<_>, Refusal>>()?;
         // the first cell of each place on 1 side of the grid, then the end
-        let starts = |places: u16, of: fn(&(Pixels, GridCell)) -> (u16, u16)| {
+        let starts = |places: u16, of: fn(&(Pixels, GridCell)) -> (u16, u32)| {
             let sizes = (1..=places).map(|place| {
                 let there = members.iter().map(of).filter(|(at, _)| *at == place);
-                usize::from(there.map(|(_, size)| size).max().unwrap_or(1))
+                (there.map(|(_, size)| size).max().unwrap_or(1)) as usize
             });
             let ends = sizes.scan(0, |end, size| {
                 *end += size;
@@ -2317,16 +2313,16 @@ impl Patch {
         let left = starts(group.columns, |(pixels, cell)| (cell.0, pixels.columns));
         let top = starts(group.rows, |(pixels, cell)| (cell.1, pixels.rows));
         let start = |starts: &[usize], place: u16| {
-            let at = usize::from(place).saturating_sub(1);
+            let at = (place as usize).saturating_sub(1);
             starts.get(at).copied().unwrap_or_default()
         };
         let columns = start(&left, group.columns + 1);
         let cells = members.iter().flat_map(|(pixels, cell)| {
             let (x, y) = (start(&left, cell.0), start(&top, cell.1));
-            let wide = usize::from(pixels.columns).max(1);
+            let wide = (pixels.columns as usize).max(1);
             let run = pixels.run.first().index()..pixels.run.first().index() + pixels.run.count();
             run.enumerate().map(move |(at, light)| {
-                let at = at.saturating_sub(pixels.own.into());
+                let at = at.saturating_sub(pixels.own as usize);
                 (light, (y + at / wide) * columns + x + at % wide)
             })
         });
@@ -2349,7 +2345,8 @@ impl Patch {
             Member::Light { .. } => None,
         };
         let (columns, rows, own) = heads.map_or((run.count(), 1, 0), |(heads, layout)| {
-            let (columns, rows) = layout.map_or((heads.count(), 1), |it| (it.width, it.height));
+            let (columns, rows) =
+                layout.map_or((heads.count(), 1), |it| (it.width.into(), it.height.into()));
             (columns, rows, run.count() - heads.count())
         });
         Ok(Pixels {
@@ -2366,10 +2363,10 @@ impl Patch {
         let mode = &self.entry(fixture)?.mode;
         let run = self.member(Member::Fixture { fixture })?;
         let heads = || {
-            let count = u16::try_from(mode.pixels.len()).ok();
+            let count = u32::try_from(mode.pixels.len()).ok();
             let count = count.filter(|&count| count != 0)?;
             let fits = |layout: &fixture_library::Layout| {
-                u32::from(count) <= u32::from(layout.width) * u32::from(layout.height)
+                count <= u32::from(layout.width) * u32::from(layout.height)
             };
             let layout = mode.layout.filter(fits);
             let first = run.first().index() + run.count().checked_sub(count)?;
@@ -2380,7 +2377,7 @@ impl Patch {
     }
 
     /// The lights of `members` in their order, with repeated lights once.
-    fn ordered(&self, members: impl Iterator<Item = Member>) -> Result<Vec<u16>, Refusal> {
+    fn ordered(&self, members: impl Iterator<Item = Member>) -> Result<Vec<u32>, Refusal> {
         let mut seen = BTreeSet::new();
         let mut ordered = Vec::new();
         for member in members {
@@ -2420,16 +2417,13 @@ impl Patch {
         }
         let mut members = Vec::new();
         for entry in &self.fixtures {
-            let of = |light: &u32| u16::try_from(*light).is_ok_and(|light| entry.has(light));
+            let of = |light: &u32| entry.has(*light);
             let held: Vec<u32> = numbers(&runs).filter(of).collect();
-            if held.len() == usize::from(entry.lights) {
+            if held.len() == (entry.lights as usize) {
                 let fixture = entry.number;
                 members.push(Member::Fixture { fixture });
             } else {
-                members.extend((held.into_iter()).filter_map(|light| {
-                    let light = u16::try_from(light).ok()?;
-                    Some(Member::Light { light })
-                }));
+                members.extend((held.into_iter()).map(|light| Member::Light { light }));
             }
         }
         (!members.is_empty()).then(|| Target::Members {
@@ -2440,7 +2434,7 @@ impl Patch {
     /// The name of the palette `number` of `kind`, counted from 1.
     pub fn palette_name(&self, kind: PaletteKind, number: u16) -> Option<Text> {
         let names = self.palette_names(kind);
-        Text::new(names.get(usize::from(number.checked_sub(1)?))?)
+        Text::new(names.get(number.checked_sub(1)? as usize)?)
     }
 
     /// The lights of `members` as the fewest runs, lowest first.
@@ -2625,7 +2619,7 @@ impl Patch {
     /// [`Self::group_after`] finds a group.
     pub fn palette_after(&self, before: &Self, kind: PaletteKind, number: u16) -> Option<u16> {
         let (was, now) = (before.palette_names(kind), self.palette_names(kind));
-        let name = was.get(usize::from(number.checked_sub(1)?))?;
+        let name = was.get(number.checked_sub(1)? as usize)?;
         u16::try_from(place_in(&was, &now, name)? + 1).ok()
     }
 
@@ -2764,7 +2758,7 @@ impl Patch {
 
     /// The number of lights of all the patched fixtures.
     pub fn patched_lights(&self) -> usize {
-        self.fixtures.iter().map(|e| usize::from(e.lights)).sum()
+        self.fixtures.iter().map(|e| e.lights as usize).sum()
     }
 
     /// Every patched fixture, by number, as the picture shows it.
@@ -2800,14 +2794,14 @@ impl Patch {
         self.fixtures.iter().map(body).collect()
     }
 
-    /// The light of each fixture in the bytes of `frame`, universe by universe.
-    pub fn lights(&self, frame: &[Levels]) -> Vec<stage::Light> {
-        let light = |e: &Arc<Entry>| e.lamps.light(e.number, &e.taken, frame);
+    /// The light of each fixture in the bytes of `frame`, which has the levels of a universe, counted from 0.
+    pub fn lights<'a>(&self, frame: impl Fn(usize) -> Option<&'a Levels>) -> Vec<stage::Light> {
+        let light = |e: &Arc<Entry>| e.lamps.light(e.number, &e.taken, &frame);
         self.fixtures.iter().map(light).collect()
     }
 
     /// The number of each fixture that has a channel in a universe outside of `universes`.
-    pub fn outside(&self, universes: UniverseSet) -> Vec<u16> {
+    pub fn outside(&self, universes: &UniverseSet) -> Vec<u16> {
         let own = |entry: &Entry| {
             let numbers = (entry.taken.channels()).map(|at| at as usize / ADDRESSES + 1);
             UniverseSet::of(numbers.filter_map(|number| u16::try_from(number).ok()))
@@ -2815,7 +2809,7 @@ impl Patch {
         let outside = self
             .fixtures
             .iter()
-            .filter(|entry| !universes.covers(own(entry)));
+            .filter(|entry| !universes.covers(&own(entry)));
         outside.map(|entry| entry.number).collect()
     }
 
@@ -2868,7 +2862,7 @@ impl Patch {
         };
         let (coloured_by, brightened_by) = (drawn(FxGives::Colour), drawn(FxGives::Brightness));
         let has = |drawn: &[Range<u32>], run: LightRun| {
-            let light = u32::from(run.first().index()) + 1;
+            let light = run.first().index() + 1;
             drawn.iter().any(|lights| lights.contains(&light))
         };
         let lit = lights.iter().filter(|(run, light)| {
@@ -2908,7 +2902,7 @@ impl Patch {
     /// light that the palette does not name.
     pub fn palette_value(&self, property: Property, number: u16) -> Option<Value> {
         if property == Property::Position {
-            let at = usize::from(number).checked_sub(1)?;
+            let at = (number as usize).checked_sub(1)?;
             return (self.position_palettes.get(at)?.other).map(Value::Position);
         }
         let (colour, parts) = self.colour_palette(number)?;
@@ -2974,7 +2968,7 @@ impl Patch {
     }
 
     /// The lights of the fixture `fixture` that a value of `property` can change, counted from 1.
-    pub fn lights_with(&self, fixture: u16, property: Property) -> Result<Vec<u16>, Refusal> {
+    pub fn lights_with(&self, fixture: u16, property: Property) -> Result<Vec<u32>, Refusal> {
         let entry = self.entry(fixture)?;
         let lights = (entry.first.index() + 1..).zip(&entry.fields);
         let lights = lights.filter(|(_, fields)| fields.shows(property));
@@ -3093,7 +3087,7 @@ impl Patch {
     /// refers to, else its own colour. `None` when it has no colour.
     pub fn cue_colour(&self, values: &CueValues) -> Result<Option<Rgb>, Refusal> {
         match values.colour_palette {
-            Some(number) => usize::from(number)
+            Some(number) => (number as usize)
                 .checked_sub(1)
                 .and_then(|at| self.palettes.get(at))
                 .map(|palette| Some(palette.colour))
@@ -3109,7 +3103,7 @@ impl Patch {
     /// colour palette that it refers to.
     fn cue_controls(&self, values: &CueValues) -> Controls {
         let palette = (values.colour_palette)
-            .and_then(|number| self.palettes.get(usize::from(number.checked_sub(1)?)));
+            .and_then(|number| self.palettes.get(number.checked_sub(1)? as usize));
         let parts = palette.map_or(Controls::NONE, |palette| palette.parts);
         parts.with(&values.controls)
     }
@@ -3123,7 +3117,7 @@ impl Patch {
 
     /// Whether `values` give the light `light`, counted from 1, something where it shows `property`:
     /// as [`Self::gives`], and the intensity also on an LED that is the light.
-    pub fn gives_light(&self, light: u16, values: &CueValues, property: Property) -> bool {
+    pub fn gives_light(&self, light: u32, values: &CueValues, property: Property) -> bool {
         self.gives(values, property)
             || values.has(Property::Intensity)
                 && (light.checked_sub(1))
@@ -3136,7 +3130,7 @@ impl Patch {
     /// `held` is in `from`. Only then does a cue refer to the palette, because the palette gives all
     /// its parts.
     fn has_whole(&self, number: u16, at: LightNumber, from: ControlSet, held: ControlSet) -> bool {
-        let palette = (usize::from(number).checked_sub(1)).and_then(|at| self.palettes.get(at));
+        let palette = ((number as usize).checked_sub(1)).and_then(|at| self.palettes.get(at));
         let parts = palette.map_or(ControlSet::NONE, |palette| palette.parts.held());
         let shows =
             |part| (self.fields(at)).is_some_and(|fields| fields.shows(Property::Control(part)));
@@ -3178,7 +3172,7 @@ impl Patch {
     /// Whether a light of `runs` shows `property`.
     pub fn shows(&self, runs: &[LightRun], property: Property) -> bool {
         let lights = runs.iter().copied().flat_map(ranged);
-        (lights.filter_map(|light| u16::try_from(light - 1).ok()))
+        (lights.map(|light| light - 1))
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .any(|fields| fields.shows(property))
     }
@@ -3201,7 +3195,7 @@ impl Patch {
 
     /// What the colour palette `number`, from 1, gives now.
     pub fn colour_palette(&self, number: u16) -> Option<(Rgb, Controls)> {
-        let palette = self.palettes.get(usize::from(number.checked_sub(1)?))?;
+        let palette = self.palettes.get(number.checked_sub(1)? as usize)?;
         Some((palette.colour, palette.parts))
     }
 
@@ -3229,7 +3223,7 @@ impl Patch {
         moved: Option<Part>,
     ) -> impl Iterator<Item = usize> + 'a {
         let lights = runs.iter().copied().flat_map(ranged);
-        let lights = lights.filter_map(|light| u16::try_from(light - 1).ok());
+        let lights = lights.map(|light| light - 1);
         lights
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .flat_map(move |fields| fields.channels_of(property, moved))
@@ -3239,11 +3233,11 @@ impl Patch {
     /// The channels, counted from 0 over the space, that a value of `property` of the light `light`,
     /// counted from 1, changes. A colour also changes its parts. A light with no channel for it changes
     /// those of another light of its fixture, as in [`Self::channel_of`].
-    pub fn channels_moved(&self, light: u16, property: Property) -> impl Iterator<Item = u32> + '_ {
+    pub fn channels_moved(&self, light: u32, property: Property) -> impl Iterator<Item = u32> + '_ {
         let fields = light.checked_sub(1).and_then(|index| {
             (self.fixtures.iter()).find_map(|entry| {
                 let at = index.checked_sub(entry.first.index())?;
-                let own = entry.fields.get(usize::from(at))?;
+                let own = entry.fields.get(at as usize)?;
                 (core::iter::once(own).chain(&entry.fields)).find(|light| light.shows(property))
             })
         });
@@ -3264,25 +3258,25 @@ impl Patch {
 
     /// The amount from which a hand moves `control` on the light `light`, counted from 1, when the
     /// channel shows no amount: the one of the home value, else 0%.
-    pub fn control_start(&self, control: Control, light: u16) -> u16 {
+    pub fn control_start(&self, control: Control, light: u32) -> u16 {
         let take = self.control_of(control, light);
         take.map_or(0, |(at, take)| take.start(at))
     }
 
     /// What a hand reads when `control` shows `setting` on the light `light`, counted from 1: Off at
     /// its home value.
-    pub fn control_read(&self, control: Control, light: u16, setting: Setting) -> Setting {
+    pub fn control_read(&self, control: Control, light: u32, setting: Setting) -> Setting {
         let take = self.control_of(control, light);
         take.map_or(setting, |(at, take)| take.read(setting, at))
     }
 
     /// The number and the name of each step of `control` on the light `light`, counted from 1, with
     /// Off as the first one. `None` when it has an amount there, or no channel.
-    pub fn control_steps(&self, control: Control, light: u16) -> Option<Vec<(u8, &str)>> {
+    pub fn control_steps(&self, control: Control, light: u32) -> Option<Vec<(u8, &str)>> {
         Some(self.control_of(control, light)?.1.steps()?.collect())
     }
 
-    fn control_of(&self, control: Control, light: u16) -> Option<(Field, &ControlTake)> {
+    fn control_of(&self, control: Control, light: u32) -> Option<(Field, &ControlTake)> {
         let light = LightNumber::new(light.checked_sub(1)?, self.lights)?;
         let mut takes = self.fields(light)?.controls();
         takes.find(|(_, take)| take.control == control)
@@ -3320,7 +3314,7 @@ impl Patch {
             changed.map(|changed| changed.then_some(0)).collect()
         };
         Words::new(runs.iter().copied().flat_map(ranged).filter_map(|light| {
-            let light = LightNumber::new(u16::try_from(light - 1).ok()?, self.lights)?;
+            let light = LightNumber::new(light - 1, self.lights)?;
             let one = LightRun::new(light, 1, self.lights)?;
             Some((one, marked(self.fields(light)?)))
         }))
@@ -3354,11 +3348,11 @@ impl Patch {
     /// The channel of the Mixer that has `property` of the light `light`, counted from 1. A light
     /// with no such channel has the one of another light of its fixture, for example the pan of the
     /// Spot for the Wash of a moving head.
-    pub fn channel_of(&self, light: u16, property: Property) -> Option<u32> {
+    pub fn channel_of(&self, light: u32, property: Property) -> Option<u32> {
         let index = light.checked_sub(1)?;
         (self.fixtures.iter()).find_map(|entry| {
             let at = index.checked_sub(entry.first.index())?;
-            let own = entry.fields.get(usize::from(at))?.channel_of(property);
+            let own = entry.fields.get(at as usize)?.channel_of(property);
             own.or_else(|| (entry.fields.iter()).find_map(|light| light.channel_of(property)))
         })
     }
@@ -3371,7 +3365,7 @@ impl Patch {
         let Given::Light { property, values } = self.given(cue, at)? else {
             return None;
         };
-        let index = |number: Option<u16>| usize::from(number?).checked_sub(1);
+        let index = |number: Option<u16>| (number? as usize).checked_sub(1);
         let name = match property {
             property if values.from_palette(property, self.controls.parts()) => {
                 &self.palettes.get(index(values.colour_palette)?)?.name
@@ -3396,7 +3390,7 @@ impl Patch {
         number: u16,
         light: LightNumber,
     ) -> Result<Option<Position>, Refusal> {
-        let palette = usize::from(number)
+        let palette = (number as usize)
             .checked_sub(1)
             .and_then(|at| self.position_palettes.get(at))
             .ok_or(Refusal::NoSuchPalette)?;
@@ -3456,7 +3450,7 @@ impl Patch {
     pub fn restored_position_palette(
         &self,
         name: &str,
-        heads: &[(u16, Position)],
+        heads: &[(u32, Position)],
         other: Option<Position>,
     ) -> Result<Self, Refusal> {
         let heads = heads
@@ -3782,24 +3776,24 @@ impl Patch {
 
     /// The first of `needs` lights in a row that are in none of the runs `taken`, from the lowest. The runs
     /// are in their order.
-    fn free_lights(&self, taken: &[(u16, u16)], needs: usize) -> Result<LightNumber, Refusal> {
+    fn free_lights(&self, taken: &[(u32, u32)], needs: usize) -> Result<LightNumber, Refusal> {
         let mut free = 0_usize;
         for &(first, lights) in taken {
-            if usize::from(first) >= free + needs {
+            if first as usize >= free + needs {
                 break;
             }
-            free = free.max(usize::from(first) + usize::from(lights));
+            free = free.max((first as usize) + (lights as usize));
         }
-        u16::try_from(free)
+        u32::try_from(free)
             .ok()
-            .filter(|_| free + needs <= usize::from(self.lights.count()))
+            .filter(|_| free + needs <= (self.lights.count() as usize))
             .and_then(|free| LightNumber::new(free, self.lights))
             .ok_or(Refusal::NoLightsLeft)
     }
 
     /// The light, counted from 1, and its property that the channel `at` shows, counted from 0 over
     /// the space.
-    fn shown_on(&self, at: u32) -> Option<(u16, Property)> {
+    fn shown_on(&self, at: u32) -> Option<(u32, Property)> {
         self.fixtures.iter().find_map(|entry| {
             (entry.first.index()..)
                 .zip(&entry.fields)
@@ -3933,7 +3927,7 @@ impl Entry {
         if first == 0 || first > last || last > self.count() {
             return Err(Refusal::NoSuchChannel);
         }
-        let of = usize::from(first - 1)..usize::from(last);
+        let of = ((first - 1) as usize)..(last as usize);
         Ok(of.filter_map(|index| self.taken.at(index)))
     }
 
@@ -4037,7 +4031,7 @@ impl Entry {
     fn options_on(&self, mode: &Mode) -> FixtureOptions {
         let homes: Vec<Home> = (self.options.home.as_slice().iter())
             .filter_map(|home| {
-                let index = usize::from(home.channel).checked_sub(1)?;
+                let index = (home.channel as usize).checked_sub(1)?;
                 let was = self.mode.channels.get(index)?;
                 let name = &was.name;
                 let before = self.mode.channels.iter().take(index);
@@ -4070,7 +4064,7 @@ impl Entry {
     }
 
     /// Whether `light` (counted from 1) is one of its lights.
-    fn has(&self, light: u16) -> bool {
+    fn has(&self, light: u32) -> bool {
         light
             .checked_sub(1)
             .and_then(|index| index.checked_sub(self.first.index()))
@@ -4079,13 +4073,13 @@ impl Entry {
 
     /// Whether a script gives values to `light` (counted from 1): one of its lights that mixes its
     /// colour from red, green and blue, or the light with the dimmer that such lights share.
-    fn takes_picture(&self, light: u16) -> bool {
+    fn takes_picture(&self, light: u32) -> bool {
         let at = (light.checked_sub(1)).and_then(|index| index.checked_sub(self.first.index()));
         let has_dimmer = |fields: &LightFields| fields.dimmers().next().is_some();
         let shares = |fields: &LightFields| {
             fields.mixes_colour() && !has_dimmer(fields) && fields.intensity().is_none()
         };
-        at.and_then(|at| self.fields.get(usize::from(at)))
+        at.and_then(|at| self.fields.get(at as usize))
             .is_some_and(|own| {
                 own.mixes_colour() || (has_dimmer(own) && self.fields.iter().any(shares))
             })
@@ -4104,31 +4098,31 @@ impl Entry {
 pub(crate) struct Parts<'a> {
     entry: &'a Entry,
     /// How many of its lights are the fixture itself: 0 or 1.
-    own: u16,
+    own: u32,
 }
 
 impl<'a> Parts<'a> {
     pub fn of(entry: &'a Entry) -> Self {
         Self {
             entry,
-            own: u16::from(has_own(&entry.mode)),
+            own: u32::from(has_own(&entry.mode)),
         }
     }
 
-    pub fn lights(&self) -> Range<u16> {
+    pub fn lights(&self) -> Range<u32> {
         let first = self.entry.first.index() + 1;
         first..first + self.entry.lights
     }
 
     /// The light of `other` that is the same part as `light` here: the fixture itself, or the
     /// head with the same number.
-    fn same(&self, light: u16, other: &Self) -> Option<u16> {
+    fn same(&self, light: u32, other: &Self) -> Option<u32> {
         let from = (self.lights().contains(&light)).then(|| light - self.lights().start)?;
         let at = match from.checked_sub(self.own) {
             Some(head) => other.own + self.head_of(head, other)?,
             None => other.own.checked_sub(1)?,
         };
-        other.lights().nth(usize::from(at))
+        other.lights().nth(at as usize)
     }
 
     /// The place, from 0, of the light that the `part` of a `show::Ref` names.
@@ -4139,26 +4133,26 @@ impl<'a> Parts<'a> {
                 let head = match self.panel_size() {
                     Some((columns, rows)) => {
                         let (x, y) = (head % 1024, head / 1024);
-                        let is_there = x < columns.into() && y < rows.into();
-                        is_there.then(|| y * u32::from(columns) + x)?
+                        let is_there = x < columns && y < rows;
+                        is_there.then(|| y * columns + x)?
                     }
                     None => head,
                 };
-                u16::try_from(head).ok()?.checked_add(self.own)?
+                head.checked_add(self.own)?
             }
         };
-        (at < self.entry.lights).then_some(at.into())
+        (at < self.entry.lights).then_some(at as usize)
     }
 
     /// The columns and the rows of a pixel panel.
-    fn panel_size(&self) -> Option<(u16, u16)> {
+    fn panel_size(&self) -> Option<(u32, u32)> {
         let panel = self.entry.kind().panel()?;
-        Some((panel.columns.count(), panel.rows.count()))
+        Some((panel.columns.count().into(), panel.rows.count().into()))
     }
 
     /// The head of `other` that is the same part as the head `head` here: the pixel at the same
     /// place of a pixel panel with another size, else the head with the same number.
-    fn head_of(&self, head: u16, other: &Self) -> Option<u16> {
+    fn head_of(&self, head: u32, other: &Self) -> Option<u32> {
         let sizes = self.panel_size().zip(other.panel_size());
         let Some(((was, _), (columns, rows))) = sizes else {
             return Some(head);
@@ -4175,13 +4169,13 @@ impl<'a> Parts<'a> {
         &self,
         now: &Self,
         property: Property,
-        held: impl Fn(u16) -> Option<T>,
-    ) -> Vec<(u16, T)> {
+        held: impl Fn(u32) -> Option<T>,
+    ) -> Vec<(u32, T)> {
         // each pixel of a panel is a part of its own
         let panels = self.panel_size().is_some() && now.panel_size().is_some();
         let first = self.lights().find_map(&held).filter(|_| !panels);
-        let shown = |light: u16| {
-            let at = usize::from(light - self.lights().start);
+        let shown = |light: u32| {
+            let at = (light - self.lights().start) as usize;
             (self.entry.fields.get(at)).is_some_and(|fields| fields.shows(property))
         };
         now.lights()
@@ -4242,7 +4236,7 @@ fn mode_of<'a>(
 /// The head entries of a cue that gives each light its values, by light counted from 1 in
 /// light order: lights one after the other with the same values share one entry, and a light
 /// with no value has none.
-fn head_entries(lights: impl IntoIterator<Item = (u16, CueValues)>) -> Vec<CueEntry> {
+fn head_entries(lights: impl IntoIterator<Item = (u32, CueValues)>) -> Vec<CueEntry> {
     let mut entries: Vec<CueEntry> = Vec::new();
     for (light, values) in lights {
         if values == CueValues::default() {
@@ -4285,7 +4279,7 @@ fn base_of(name: &str) -> &str {
 }
 
 /// The first light, an index, and the number of lights of each fixture, in the order of the lights.
-fn lights_in(fixtures: &[Arc<Entry>]) -> Vec<(u16, u16)> {
+fn lights_in(fixtures: &[Arc<Entry>]) -> Vec<(u32, u32)> {
     let lights = |entry: &Arc<Entry>| (entry.first.index(), entry.lights);
     let mut lights: Vec<_> = fixtures.iter().map(lights).collect();
     lights.sort_unstable();
@@ -4404,8 +4398,8 @@ fn rename<'a>(
 
 /// The lights of `run`, counted from 1.
 fn ranged(run: LightRun) -> Range<u32> {
-    let first = u32::from(run.first().index()) + 1;
-    first..first + u32::from(run.count())
+    let first = run.first().index() + 1;
+    first..first + run.count()
 }
 
 /// Each light of `runs`, counted from 1.
@@ -4440,7 +4434,7 @@ fn becomes_a_laser(was: &Channel, now: &Channel) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewTravel {
     /// Counted from 1.
-    lights: Range<u16>,
+    lights: Range<u32>,
     from: (u16, u16),
     to: (u16, u16),
 }
@@ -4448,7 +4442,7 @@ pub struct NewTravel {
 impl NewTravel {
     /// The saved position `at` of `light` in the same degrees on the travel of today, or the end
     /// of it. `None` when the light is not one of these.
-    pub fn turned(&self, light: u16, at: Position) -> Option<Position> {
+    pub fn turned(&self, light: u32, at: Position) -> Option<Position> {
         (self.lights.contains(&light)).then(|| turned(at, self.from, self.to))
     }
 }
@@ -4484,7 +4478,7 @@ impl Placed {
             return (self, None, Vec::new());
         };
         let (from, to) = (travel_of(&self.mode), travel_of(today));
-        let count = u16::try_from(lights_of(today)).unwrap_or(u16::MAX);
+        let count = u32::try_from(lights_of(today)).unwrap_or(u32::MAX);
         let travel = NewTravel {
             lights: self.first..self.first.saturating_add(count),
             from,

@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::iter::once;
 use engine_core::{
-    Configured, Control, Dimmed, Ends, Field, Flags, Follows, GROUP_MASTERS, LightRun, Limited,
-    Pair, PatchedChannels, Text,
+    ADDRESSES, Configured, Control, Dimmed, Ends, Field, Flags, Follows, GROUP_MASTERS,
+    INTENSITIES, LightRun, Limited, Pair, PatchedChannels, Rows, Text,
 };
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
@@ -65,7 +65,7 @@ pub(crate) enum Shown {
 }
 
 /// The field of a channel, the light of the field, and its place in the fields of this light.
-pub type Owner = (Field, u16, usize);
+pub type Owner = (Field, u32, usize);
 
 /// Each light's fields, the field at each channel, and the colour channels that
 /// the intensity of their light scales after the mix, borrowed from a [`FieldPlan`].
@@ -81,17 +81,17 @@ pub struct Targets<'a> {
 impl<'a> Targets<'a> {
     /// The fields of light `light` (an index). Empty for a light
     /// nothing patched.
-    pub fn of(&self, light: u16) -> &'a [Field] {
-        let Some(&(start, count)) = self.spans.get(usize::from(light)) else {
+    pub fn of(&self, light: u32) -> &'a [Field] {
+        let Some(&(start, count)) = self.spans.get(light as usize) else {
             return &[];
         };
-        let range = start as usize..start as usize + usize::from(count);
+        let range = start as usize..start as usize + (count as usize);
         self.fields.get(range).unwrap_or_default()
     }
 
     /// The fields of light `light` as [`Self::of`], each with what it shows.
-    fn shown(self, light: u16) -> impl Iterator<Item = (Field, Shown)> + Clone + 'a {
-        let start = (self.spans.get(usize::from(light))).map_or(0, |(start, _)| *start as usize);
+    fn shown(self, light: u32) -> impl Iterator<Item = (Field, Shown)> + Clone + 'a {
+        let start = (self.spans.get(light as usize)).map_or(0, |(start, _)| *start as usize);
         let shows = self.shows.get(start..).unwrap_or_default();
         self.of(light).iter().copied().zip(shows.iter().copied())
     }
@@ -99,7 +99,7 @@ impl<'a> Targets<'a> {
     /// Each field of `old` that does not show the same of the same light here: its light is gone,
     /// is at another address, or has another type or mode.
     pub fn gone_from(self, old: Targets<'a>) -> impl Iterator<Item = Field> + 'a {
-        let lights = u16::try_from(old.spans.len()).unwrap_or(u16::MAX);
+        let lights = u32::try_from(old.spans.len()).unwrap_or(u32::MAX);
         (0..lights).flat_map(move |light| {
             (old.shown(light)
                 .filter(move |was| self.shown(light).all(|now| now != *was)))
@@ -124,7 +124,7 @@ impl<'a> Targets<'a> {
     pub fn moved_from(self, old: Targets<'a>) -> impl Iterator<Item = (Field, Field)> + Clone + 'a {
         let lights = self.spans.len().min(old.spans.len());
         (0..lights).flat_map(move |light| {
-            let light = u16::try_from(light).unwrap_or(u16::MAX);
+            let light = u32::try_from(light).unwrap_or(u32::MAX);
             old.of(light)
                 .iter()
                 .zip(self.of(light))
@@ -179,7 +179,7 @@ impl FieldPlan {
     pub(crate) fn new<'a>(
         mut configured: Vec<Configured>,
         mut followers: Vec<Field>,
-        lights: impl Iterator<Item = (u16, &'a crate::LightFields)>,
+        lights: impl Iterator<Item = (u32, &'a crate::LightFields)>,
         limited: Vec<Limited>,
     ) -> Self {
         let lights: Vec<_> = lights.collect();
@@ -212,7 +212,7 @@ impl FieldPlan {
         };
         let mut by_channel = Vec::new();
         for (light, fields) in lights {
-            let index = usize::from(light);
+            let index = light as usize;
             if plan.spans.len() <= index {
                 plan.spans.resize(index + 1, (0, 0));
             }
@@ -255,6 +255,18 @@ impl FieldPlan {
     /// as one word, for [`engine_core::frame`].
     pub fn followers(&self) -> &[Field] {
         &self.followers
+    }
+
+    /// The universes with a patched channel, and the lights.
+    pub fn rows(&self) -> Rows {
+        let mut universes: Vec<u16> = Vec::new();
+        for at in self.configured.iter().map(|channel| channel.at as usize) {
+            let universe = u16::try_from(at / ADDRESSES).ok();
+            if at < INTENSITIES && universe.is_some() && universes.last().copied() != universe {
+                universes.extend(universe);
+            }
+        }
+        Rows::new(universes, self.spans.len())
     }
 
     /// The dimmer channels, for [`engine_core::Channels::highest`].
@@ -389,7 +401,7 @@ impl Words {
     }
 
     /// The words of light `light`, from its first field: empty when no run names it.
-    fn words_of(&self, light: u16) -> &[Option<u16>] {
+    fn words_of(&self, light: u32) -> &[Option<u16>] {
         let at = self
             .runs
             .partition_point(|(run, _)| run.first().index().saturating_add(run.count()) <= light);
@@ -402,15 +414,12 @@ impl Words {
     }
 
     /// The word of light `light` on the field at `place` of its fields.
-    pub fn word(&self, light: u16, place: usize) -> Option<u16> {
+    pub fn word(&self, light: u32, place: usize) -> Option<u16> {
         self.words_of(light).get(place).copied().flatten()
     }
 
     /// The lights it names.
     pub fn lights(&self) -> usize {
-        self.runs
-            .iter()
-            .map(|(run, _)| usize::from(run.count()))
-            .sum()
+        self.runs.iter().map(|(run, _)| run.count() as usize).sum()
     }
 }

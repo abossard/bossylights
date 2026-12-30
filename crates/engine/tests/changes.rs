@@ -186,7 +186,10 @@ fn a_removed_fixture_that_a_cue_uses_comes_back_with_its_values() {
     let later = [colour(fixture(1), GREEN), update, release];
     assert_eq!(desk.light(&later), [GREEN, DARK, DARK]);
     let changes = vec![Changed::Fixture(2)];
-    assert_eq!(desk.light(&[Command::Reject { changes }]), [GREEN, GREEN, DARK]);
+    assert_eq!(
+        desk.light(&[Command::Reject { changes }]),
+        [GREEN, GREEN, DARK]
+    );
 }
 
 /// A removed group waits when a cue uses it, and a palette with a new colour waits when 2 cue stacks use
@@ -223,7 +226,10 @@ fn a_group_and_a_palette_that_cues_use_wait() {
     desk.send(&[palette([0, u16::MAX, 0])]);
     assert_eq!(desk.waits(), [], "only 1 cue stack uses the palette");
     desk.send(&[palette(red), apply(), Command::Record]);
-    assert_eq!(desk.light(&[palette([0, u16::MAX, 0])]), [GREEN, GREEN, DARK]);
+    assert_eq!(
+        desk.light(&[palette([0, u16::MAX, 0])]),
+        [GREEN, GREEN, DARK]
+    );
     let main = Changed::ColourPalette("Main".into());
     assert_eq!(desk.waits(), [(main.clone(), false, 2)]);
     let reject = |of: &Changed| Command::Reject {
@@ -236,5 +242,8 @@ fn a_group_and_a_palette_that_cues_use_wait() {
     assert_eq!(desk.waits(), [(pair.clone(), true, 2)]);
     assert_eq!(desk.light(&[reject(&pair)]), [RED, RED, DARK]);
     assert_eq!(desk.1.patch().groups().len(), 1);
-    assert_eq!(desk.light(&[palette([0, u16::MAX, 0])]), [GREEN, GREEN, DARK]);
+    assert_eq!(
+        desk.light(&[palette([0, u16::MAX, 0])]),
+        [GREEN, GREEN, DARK]
+    );
 }

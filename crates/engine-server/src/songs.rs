@@ -433,14 +433,14 @@ pub(crate) async fn light(
             let stage = Stage {
                 show,
                 patch: Arc::clone(&picture.patch),
-                state: picture.snapshot.performance(),
+                state: picture.snapshot.performance().clone(),
             };
             let count = u64::from(count);
             let long = u64::from(to.saturating_sub(from));
             let times: Vec<Duration> = (0..count)
                 .map(|at| Duration::from_millis(u64::from(from) + long * at / count))
                 .collect();
-            let colours = song_colours(&stage, (song.hash, plan), api.universes, &times).ok()?;
+            let colours = song_colours(&stage, (song.hash, plan), &times);
             let answer: Vec<SongLight> = (colours.into_iter())
                 .map(|SongColours { most, few }| SongLight { most, few })
                 .collect();

@@ -16,11 +16,11 @@ use common::{
 };
 use engine::Unsent;
 use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
+use engine_core::GridCell;
 use engine_core::{
     Adapter, ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, PlayId, Refusal,
     Target, Text, UniverseSet, Universes,
 };
-use engine_core::{GridCell, PLAYS};
 use fixture_library::Fixture;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -196,9 +196,9 @@ impl Front {
         }
     }
 
-    /// Takes every play slot left with red cue stacks, cue stacks 3 and on: the frame stays red.
+    /// Plays 31 more red cue stacks, cue stacks 3 and on: the frame stays red.
     fn fill_plays(&mut self) {
-        for stack in 3..3 + PLAYS as u16 - 1 {
+        for stack in 3..34 {
             let started = record(&mut self.sender, &self.library, 1, RED);
             assert!(
                 matches!(started, Ok(Begun::Started { .. })),
@@ -232,7 +232,6 @@ impl Front {
 enum Before {
     Admitted(fn() -> Command),
     Full,
-    PlaysFull,
 }
 
 /// (what, the command, what came before it, each refusal that is right for it)
@@ -261,7 +260,7 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
         universes: UniverseSet::run(1, 1),
         rate: None,
     };
-    let cases: [Case; 11] = [
+    let cases: [Case; 10] = [
         // stale base: another client's edit admitted while this one was prepared
         (
             "a record over a renamed patch",
@@ -329,18 +328,6 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
             Before::Full,
             &[Refusal::QueueFull],
         ),
-        // every play slot taken
-        (
-            "a start of another cue stack",
-            |_| Command::StartStack {
-                stack: 2,
-                when: engine_core::When::Now,
-                at_once: false,
-                level: u8::MAX,
-            },
-            Before::PlaysFull,
-            &[Refusal::PlayFull],
-        ),
         // refused edits
         // Lock is not in the show (LOCK-LIVE): a move of a button or a removal of a cue stack
         // (LOCK-REMOVE) prepared before another client's Lock is refused all the same. Over
@@ -371,10 +358,6 @@ fn a_refused_admission_keeps_the_project_the_cue_stacks_and_the_next_frame() {
         let prepared = match before {
             Before::Full => {
                 front.fill();
-                front.sender.base().prepare(command, &front.library)
-            }
-            Before::PlaysFull => {
-                front.fill_plays();
                 front.sender.base().prepare(command, &front.library)
             }
             Before::Admitted(edit) => {

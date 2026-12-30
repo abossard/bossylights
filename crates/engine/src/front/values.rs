@@ -11,7 +11,7 @@ pub(super) type Values = [Vec<PatchEffect>; 2];
 /// 1 light with 1 property, a group that has no light for the property, or 1 channel.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum At {
-    Light(Property, u16),
+    Light(Property, u32),
     Group(String, Property),
     Channel(usize),
 }
@@ -94,7 +94,6 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
                     group: *group,
                 });
                 for light in grabs::lights(runs) {
-                    let light = u16::try_from(light).unwrap_or(u16::MAX);
                     values.insert(At::Light(value.property(), light), is.clone());
                 }
             }
@@ -125,7 +124,7 @@ fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
 
 /// The changes that hold `values`: first the lights by property, then the groups and the channels.
 fn effects_of(values: &BTreeMap<At, Is>) -> Vec<PatchEffect> {
-    let mut grabs: Vec<(PatchEffect, Vec<u16>)> = Vec::new();
+    let mut grabs: Vec<(PatchEffect, Vec<u32>)> = Vec::new();
     let (mut groups, mut bytes) = (Vec::new(), Vec::new());
     for (at, is) in values {
         match (at, is) {
@@ -170,11 +169,11 @@ fn effects_of(values: &BTreeMap<At, Is>) -> Vec<PatchEffect> {
 }
 
 /// The lights `all`, in their order, as runs.
-fn runs_of(all: &[u16]) -> Vec<LightRun> {
+fn runs_of(all: &[u32]) -> Vec<LightRun> {
     let runs = all.chunk_by(|light, next| light.checked_add(1) == Some(*next));
     runs.filter_map(|run| {
         let first = engine_core::LightNumber::new(*run.first()?, Lights::MOST)?;
-        LightRun::new(first, u16::try_from(run.len()).ok()?, Lights::MOST)
+        LightRun::new(first, u32::try_from(run.len()).ok()?, Lights::MOST)
     })
     .collect()
 }

@@ -431,7 +431,7 @@ fn stage(engine: &mut Engine, sender: &Sender, previews: &Previews) {
     previews.stage(|| Stage {
         show: sender.show(),
         patch: sender.patch(),
-        state: engine.latest().performance(),
+        state: engine.latest().performance().clone(),
     });
 }
 
@@ -451,7 +451,7 @@ fn stage_at(
 fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
     let (mut engine, mut sender, wakes) = movers();
     send_all(&mut sender, put(FxShape::Circle));
-    let previews = Previews::start(Universes::ONE, &scripts(0).1, engine.output_waits()).unwrap();
+    let previews = Previews::start(&scripts(0).1, engine.output_waits()).unwrap();
     let [slow, fast] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     // 250 ms after the press the head is at another place of the circle with each tempo
     let topic = |id| cue_at(id, (1, 1), At::After(vec![250]));
@@ -522,8 +522,7 @@ fn a_preview_of_a_cue_stack_shows_what_the_stage_shows() {
         let holds = holds.chain([hold(3, 1, 1), hold(3, 2, 10)]);
         send_all(&mut sender, holds.collect());
         load(&mut engine, &wakes);
-        let previews =
-            Previews::start(Universes::ONE, &load_still(), engine.output_waits()).unwrap();
+        let previews = Previews::start(&load_still(), engine.output_waits()).unwrap();
         let [moving, still, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
         let light = Of::Stack { stack };
         let topic = |id, at| Topic { id, light, at };
@@ -551,7 +550,8 @@ fn a_preview_of_a_cue_stack_shows_what_the_stage_shows() {
             );
             other.wait();
             last = moving.lights().pop().unwrap_or(last);
-            let shown = sender.patch().lights(engine.latest().bytes());
+            let now = engine.latest();
+            let shown = sender.patch().lights(|universe| now.sends(universe));
             assert_eq!(
                 last.at[0].fixtures, shown,
                 "Cue stack {stack} after {steps} steps"
@@ -1464,7 +1464,12 @@ fn a_take_gives_the_frames_of_the_busk() {
                         }),
                     ),
                 ),
-                (6_500, sends(Command::ReleaseColour { target: both.clone() })),
+                (
+                    6_500,
+                    sends(Command::ReleaseColour {
+                        target: both.clone(),
+                    }),
+                ),
                 (7_000, Does::Go),
                 // a Go starts live from the value below on what the programmer holds, and in a take
                 // from the cue before, so the Release comes after its Fade in
@@ -1582,7 +1587,12 @@ fn a_take_gives_the_frames_of_the_busk() {
                 (500, set(flat.clone(), Value::Intensity(u16::MAX))),
                 (700, set(flat.clone(), Value::Colour(white))),
                 (1_000, set(flat.clone(), control(AMBER, 0x8000))),
-                (2_000, sends(Command::ReleaseColour { target: flat.clone() })),
+                (
+                    2_000,
+                    sends(Command::ReleaseColour {
+                        target: flat.clone(),
+                    }),
+                ),
                 (3_000, set(flat.clone(), Value::Colour(green(100)))),
                 (4_000, set(flat.clone(), control(AMBER, 0x8000))),
                 (4_500, set(flat.clone(), control(WHITE_LED, 0x8000))),
@@ -1644,7 +1654,7 @@ fn a_take_gives_the_frames_of_the_busk() {
         });
         for (case, later, over) in by_hand.into_iter().chain([("the take", 60, Vec::new())]) {
             let hands = |at: Duration| over.iter().any(|(when, _)| ms(*when) == at);
-            let recorded = done.iter().cloned().filter(|(at, _)| !hands(*at));
+            let recorded = done.iter().filter(|&(at, _)| !hands(*at)).cloned();
             let mut presses: Vec<(Duration, Deed)> = (programmer.iter())
                 .map(|deed| (Duration::ZERO, deed.clone()))
                 .chain(recorded)
@@ -1788,7 +1798,12 @@ fn record_bar(sender: &mut Sender) {
         green: u16::MAX,
         blue: u16::MAX,
     };
-    let strobes = vec![white.clone(), bar_at(100), of_bar(STROBE), of_bar(RED_LASER)];
+    let strobes = vec![
+        white.clone(),
+        bar_at(100),
+        of_bar(STROBE),
+        of_bar(RED_LASER),
+    ];
     for (stack, values) in [(STROBES, strobes), (DIMS, vec![white, bar_at(50)])] {
         send_all(sender, values);
         sender.send(Command::Record).unwrap();
@@ -1929,7 +1944,11 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
     };
     let full = || holds(flat.clone(), Value::Intensity(u16::MAX));
     let warm = text("Warm");
-    let release_colour = || sends(Command::ReleaseColour { target: flat.clone() });
+    let release_colour = || {
+        sends(Command::ReleaseColour {
+            target: flat.clone(),
+        })
+    };
     let later = |action, by| {
         let actions = ActionRuns::new(&[(action, action)]);
         Box::new(TakeEdit::Move { actions, by })
@@ -1960,7 +1979,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The programmer holds a colour while the take has its next palette",
-            take: &[(500, apply(both.clone(), red, 0)), (4_000, apply(both.clone(), blue, 2))],
+            take: &[
+                (500, apply(both.clone(), red, 0)),
+                (4_000, apply(both.clone(), blue, 2)),
+            ],
             hand: &[(2_000, green()), (6_000, release())],
             like: Some(&[
                 (500, apply(both.clone(), red, 0)),
@@ -2042,7 +2064,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
             name: "A cue stack of the hand is above the programmer of the take up to the end of the pass",
             take: &[(500, apply(both.clone(), red, 0))],
             hand: &[(2_000, on(GREEN))],
-            end: Some((5_000, &[(500, apply(both.clone(), red, 0)), (2_000, on(GREEN))])),
+            end: Some((
+                5_000,
+                &[(500, apply(both.clone(), red, 0)), (2_000, on(GREEN))],
+            )),
             ..SECOND
         },
         Second {
@@ -2246,7 +2271,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The hand lets 1 pixel go in the middle of a Fade of the take",
-            take: &[(500, apply(both.clone(), red, 0)), (3_000, apply(both.clone(), blue, 4))],
+            take: &[
+                (500, apply(both.clone(), red, 0)),
+                (3_000, apply(both.clone(), blue, 4)),
+            ],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (5_000, clear(pixel(1)))],
             ..SECOND
         },
@@ -2291,8 +2319,14 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The hand has 1 pixel and lets all lights go: the next palette of the take on this pixel shows",
-            take: &[(500, apply(both.clone(), red, 0)), (6_000, apply(pixel(1), red, 0))],
-            hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, clear(both.clone()))],
+            take: &[
+                (500, apply(both.clone(), red, 0)),
+                (6_000, apply(pixel(1), red, 0)),
+            ],
+            hand: &[
+                (2_000, apply(pixel(1), blue, 0)),
+                (4_000, clear(both.clone())),
+            ],
             like: Some(&[
                 (500, apply(both.clone(), red, 0)),
                 (2_000, apply(pixel(1), blue, 0)),
@@ -2316,7 +2350,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         },
         Second {
             name: "The hand has 1 pixel and lets all lights go: the palette of the take is off up to its next one",
-            take: &[(500, apply(both.clone(), red, 0)), (7_000, apply(both.clone(), blue, 0))],
+            take: &[
+                (500, apply(both.clone(), red, 0)),
+                (7_000, apply(both.clone(), blue, 0)),
+            ],
             hand: &[(2_000, apply(pixel(1), blue, 0)), (4_000, release())],
             like: Some(&[
                 (500, apply(both.clone(), red, 0)),
@@ -2497,7 +2534,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (3_000, goes(iris.clone(), 20)),
                 (8_000, apply(flat.clone(), blue, 2)),
             ],
-            hand: &[(2_000, goes(amber.clone(), 100)), (2_500, goes(iris.clone(), 100))],
+            hand: &[
+                (2_000, goes(amber.clone(), 100)),
+                (2_500, goes(iris.clone(), 100)),
+            ],
             end: Some((
                 5_000,
                 &[
@@ -2532,7 +2572,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
         Second {
             name: "the hand lets only its colour go, over a palette with an amber that the take got in this time: the amber shows",
             take: &[(500, full()), (4_000, apply(flat.clone(), warm, 0))],
-            hand: &[(2_000, apply(flat.clone(), blue, 1)), (6_000, release_colour())],
+            hand: &[
+                (2_000, apply(flat.clone(), blue, 1)),
+                (6_000, release_colour()),
+            ],
             ..SECOND
         },
         Second {
@@ -2562,7 +2605,10 @@ fn a_second_pass_gives_the_frames_that_the_operator_saw() {
                 (2_000, apply(flat.clone(), warm, 2)),
                 (8_000, goes(amber.clone(), 20)),
             ],
-            hand: &[(2_500, goes(amber.clone(), 100)), (4_500, free(amber.clone()))],
+            hand: &[
+                (2_500, goes(amber.clone(), 100)),
+                (4_500, free(amber.clone())),
+            ],
             like: Some(&[
                 (500, full()),
                 (1_000, goes(amber.clone(), 20)),
@@ -3312,7 +3358,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=1);
     send_all(&mut sender, put_script_of((2, 1), 1));
     let [still, moving, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
@@ -3396,7 +3442,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
 fn a_still_preview_starts_each_script_with_its_cue() {
     let (mut engine, mut sender, wakes) = movers();
     let (_scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3422,7 +3468,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let little = step / 10;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3508,7 +3554,7 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
         let step = BEAT / 5;
         let (mut engine, mut sender, wakes) = movers();
         let (scripts, load, _draws) = scripts(9);
-        let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+        let previews = Previews::start(&load, engine.output_waits()).unwrap();
         put_chase((&mut engine, &mut sender, &wakes), 2, 1..=9);
         for cue in 1..=9 {
             send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3586,7 +3632,7 @@ fn scripts_that_move_take_turns_and_leave_a_thread_to_a_still_preview() {
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
     let (_scripts, load, _draws) = scripts(10);
-    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
+    let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=10);
     for cue in 1..=10 {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3628,7 +3674,7 @@ fn a_watched_script_takes_no_thread_from_the_stage() {
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load_script, _draws) = scripts(CUES);
     engine.draw_with(&load_script).unwrap();
-    let previews = Previews::start(Universes::ONE, &load_script, engine.output_waits()).unwrap();
+    let previews = Previews::start(&load_script, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -4612,7 +4658,11 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
             wakes.wake().unwrap();
             wakes.written().unwrap();
             let run = (1..=STACKS).filter(|stack| runs(*stack)).count() * 8;
-            assert_eq!(engine.latest().fx().len(), run, "{case}: the FX in the picture");
+            assert_eq!(
+                engine.latest().fx().len(),
+                run,
+                "{case}: the FX in the picture"
+            );
         }
         let frame = engine.latest();
         for light in 1..=LIGHTS {

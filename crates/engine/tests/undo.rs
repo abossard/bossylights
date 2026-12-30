@@ -315,7 +315,9 @@ fn undo_takes_a_value_of_the_programmer_back() {
     let mut set = |sender: &mut Sender, hand: usize, gesture, command: Command| {
         let hand = hands[hand];
         sender
-            .values_by(hand, Some(gesture), |sender| sender.begin_as(hand, command, &[]))
+            .values_by(hand, Some(gesture), |sender| {
+                sender.begin_as(hand, command, &[])
+            })
             .unwrap();
         desk.step(sender).dmx.first()
     };

@@ -134,11 +134,11 @@ impl PaletteNames {
 pub(super) fn stores<Place: Ord>(
     lines: &[UpdateLine],
     add_to: Option<ActiveCue>,
-    order: impl Fn(u16) -> Place,
-    held: impl Fn(u16) -> Option<HeldLight>,
+    order: impl Fn(u32) -> Place,
+    held: impl Fn(u32) -> Option<HeldLight>,
     (parts, palette_now): (ControlSet, impl Fn(&Text) -> Option<(Rgb, Controls)>),
 ) -> Vec<Command> {
-    let mut palettes: Vec<((Text, Property), Vec<u16>)> = Vec::new();
+    let mut palettes: Vec<((Text, Property), Vec<u32>)> = Vec::new();
     let mut lights: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let mut channels: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for line in lines {
@@ -217,13 +217,12 @@ pub(super) fn stores<Place: Ord>(
             members: Members::new(members),
         },
     });
-    let channels =
-        (channels.iter()).map(|((at, fixture), runs)| Command::UpdateCueChannels {
-            stack: at.stack,
-            cue: at.cue,
-            fixture: *fixture,
-            channels: ChannelRuns::new(runs),
-        });
+    let channels = (channels.iter()).map(|((at, fixture), runs)| Command::UpdateCueChannels {
+        stack: at.stack,
+        cue: at.cue,
+        fixture: *fixture,
+        channels: ChannelRuns::new(runs),
+    });
     palettes.chain(lights).chain(channels).collect()
 }
 

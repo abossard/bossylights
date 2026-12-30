@@ -157,12 +157,7 @@ async fn a_strip_on_3_universes_has_its_light_at_each_output_that_comes_and_goes
 
     // (universes, bytes, the places of the 2 pixels in the stream, the fixtures with no output)
     for (universes, stream, places, no_output) in [
-        (
-            json!([1, 2, 3]),
-            1536,
-            [Some(680), Some(1196)],
-            json!([]),
-        ),
+        (json!([1, 2, 3]), 1536, [Some(680), Some(1196)], json!([])),
         // Universe 2 does not go out, so universe 3 starts at byte 512.
         (json!([1, 3]), 1024, [None, Some(684)], json!([1])),
         (json!([2]), 512, [Some(168), None], json!([1])),

@@ -52,11 +52,12 @@ pub use clock::{
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
 pub use mix::{
-    CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs,
-    InFade, Leaves, MixSource, OfferLevel, Offers, Progress, SOURCES, Side, SongLevel, SongPart,
-    SongPlace, stops, unkept, wins,
+    CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry,
+    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, Progress, Ranks, SOURCES, Side,
+    SongLevel, SongPart, SongPlace, stops, unkept, wins,
 };
 mod output;
+mod pages;
 mod patch;
 mod playback;
 mod playhead;
@@ -77,11 +78,10 @@ pub use api::{
     StackPriority, StackRuns, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout,
     TimeUnit, View,
 };
-use channel::Aside;
 pub use channel::{
-    ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
-    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
-    Limited, MAX_UNIVERSES, Pair, ROWS, RawChange, SourceTag, Universes, changes, dimmed, hold_raw,
+    ADDRESSES, Aside, AtPress, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
+    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, Levels, Limited,
+    MAX_UNIVERSES, Page, Pair, RawChange, RawHolds, RawRow, SourceTag, Universes, changes, dimmed,
     mastered,
 };
 pub use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
@@ -96,13 +96,14 @@ pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};
 pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
 pub use model_mix::{GrabId, MixRules, OtherEnd};
-pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
+pub use model_output::{Outcome, OutputNumber, Rate, Status, Watch};
 pub use model_song_show::{
     CuePhase, PhaseCell, PhaseChange, PhaseEdit, PhaseLabel, SelectedGrid, SongCueEdit, SongScope,
     TakeEdit,
 };
 pub use model_text::{Serial, Text};
 pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
+pub use pages::{INTENSITIES, LIGHTS_OF_PAGE, Pages, Rows};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
     Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members, NameChange,
@@ -110,20 +111,21 @@ pub use patch::{
     Split, Target, Wire, Wiring,
 };
 pub use playback::{
-    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches, PLAYS,
-    Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay, next_cue,
-    rows_after_back, rows_after_go,
+    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches, Play,
+    PlayEvent, PlayId, PlayPlace, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay,
+    next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
 pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput, Wish};
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
+use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// What the engine is doing now, without the levels. Sent to the UI as JSON.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct State {
     /// Frames computed since the engine started.
@@ -153,7 +155,7 @@ pub struct State {
     pub record_option: RecordOption,
     /// The outputs, by number. `None` where no output is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<Output | null>"))]
-    outputs: [Option<Output>; MAX_OUTPUTS],
+    outputs: Vec<Option<Output>>,
     /// When the engine last woke, since it started.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -219,7 +221,7 @@ pub struct State {
 
 impl State {
     /// A new engine's state: nothing held, no outputs.
-    pub const fn new(priority: Priority) -> Self {
+    pub fn new(priority: Priority) -> Self {
         Self {
             frame: 0,
             priority,
@@ -229,10 +231,10 @@ impl State {
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
             record_option: RecordOption::ChangedAttributes,
-            outputs: [None; MAX_OUTPUTS],
+            outputs: Vec::new(),
             now: Duration::ZERO,
             beat: BEAT,
-            plays: Plays::NONE,
+            plays: Plays::default(),
             go: None,
             stops: false,
             rules: MixRules {
@@ -249,6 +251,25 @@ impl State {
         }
     }
 
+    /// This state with room for `plays` plays and `outputs` outputs.
+    #[must_use]
+    pub fn with_room(self, plays: usize, outputs: usize) -> Self {
+        Self {
+            plays: Plays::new(plays),
+            outputs: alloc::vec![None; outputs],
+            ..self
+        }
+    }
+
+    /// Goes on in the memory of `room`, which [`Self::with_room`] made larger, and leaves its own there.
+    pub fn take_room(&mut self, room: &mut Self) {
+        self.plays.take_room(&mut room.plays);
+        for (own, new) in self.outputs.iter().zip(&mut room.outputs) {
+            *new = *own;
+        }
+        core::mem::swap(&mut self.outputs, &mut room.outputs);
+    }
+
     /// A state at the time, the tempo and the beat of this one, with its settings of the Mixer, in
     /// which nothing plays, no output is set and each master is full.
     pub fn beside(&self) -> Self {
@@ -263,17 +284,15 @@ impl State {
 
     /// The play in the slot of `last` goes on since the start of `last`, a play of another state, and
     /// its beats go to the grid as it is now.
-    pub fn with_start_of(mut self, last: &Play) -> Self {
+    pub fn start_as(&mut self, last: &Play) {
         self.plays.start_as(last);
         self.retempo();
-        self
     }
 
     /// The same, and it is where `last` was too: in its Fade out, and with its active cues.
-    pub fn with_play(mut self, last: &Play) -> Self {
+    pub fn go_on(&mut self, last: &Play) {
         self.plays.go_on(last);
         self.retempo();
-        self
     }
 
     /// The attached output at `output`, as one immutable snapshot.
@@ -281,55 +300,57 @@ impl State {
         self.outputs.get(output.slot()).copied().flatten()
     }
 
-    /// A reroute schedule for `output`, with fresh universes and preserved adapter state.
-    pub fn rerouted_output(
-        &self,
-        output: OutputNumber,
-        universes: UniverseSet,
-        rate: Rate,
-    ) -> Option<Output> {
-        Some(
-            self.attached_output(output)?
-                .rerouted(universes, rate, self.first_due(rate)),
-        )
+    /// The attached outputs, by number.
+    pub fn attached_outputs(&self) -> impl Iterator<Item = (OutputNumber, Output)> {
+        let outputs = self.outputs.iter().enumerate();
+        outputs.filter_map(|(slot, output)| Some((OutputNumber::from_slot(slot)?, (*output)?)))
     }
 
-    /// Installs an output schedule without exposing the schedule array.
-    pub fn with_output_schedule(mut self, output: OutputNumber, schedule: Output) -> Self {
+    /// Installs an output schedule.
+    pub fn set_output_schedule(&mut self, output: OutputNumber, schedule: Output) {
         if let Some(slot) = self.outputs.get_mut(output.slot()) {
             *slot = Some(schedule);
         }
-        self
     }
 
-    /// Clears every output from a schedule while retaining the performance state.
-    pub fn without_output_schedules(mut self) -> Self {
-        self.outputs.fill(None);
-        self
-    }
-
-    /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
-    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]), the cue stack of Go, and the masters and
-    /// Blackout as they show in the frame ([`Self::levels`]).
-    pub fn in_picture<I: IntoIterator<Item = ActiveRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
+    /// Copies the state into `to`, a picture with as much room: each play with its rows of Go and Back, which
+    /// `rows` gives from the plan of the play (A 146, A 147, [`Plays::set_rows`]), the cue stack of Go, and
+    /// the masters and Blackout as they show in the frame ([`Self::levels`]). Allocates nothing.
+    pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
+        &self,
+        to: &mut Self,
+        rows: impl Fn(&Play) -> I,
+    ) {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
             (self.take_level(BLACKOUT)).map_or(self.blackout_hold, |level| BlackoutHold {
                 latched: level == 0,
                 holders: 0,
             });
-        let plays = self.plays.with_rows(rows);
-        Self {
+        let mut plays = core::mem::take(&mut to.plays);
+        plays.copy(&self.plays);
+        plays.set_rows(rows);
+        let mut outputs = core::mem::take(&mut to.outputs);
+        for (at, output) in outputs.iter_mut().enumerate() {
+            *output = self.outputs.get(at).copied().flatten();
+        }
+        *to = Self {
             go: plays.latest(),
             stops: plays.iter().any(|play| play.state.takes_stop())
                 || self.outputs.iter().flatten().any(|output| output.testing),
             plays,
+            outputs,
             master,
             group_masters,
             blackout: blackout_hold.dark(),
             blackout_hold,
-            ..self
-        }
+            ..*self
+        };
+    }
+
+    /// The room for plays and for outputs.
+    pub fn room(&self) -> [usize; 2] {
+        [self.plays.room(), self.outputs.len()]
     }
 
     /// The level of each modifier slot: the one of the hand, and over it the one of the take of the
@@ -363,23 +384,22 @@ impl State {
         &self.hands
     }
 
-    /// The state with the active cues `active` of `play`, which its plan gives.
-    pub fn with_active(mut self, play: PlayId, active: ActiveCues) -> Self {
+    /// `play` has the active cues `active`, which its plan gives.
+    pub fn set_active(&mut self, play: PlayId, active: ActiveCues) {
         self.plays.set_active(play, active);
-        self
     }
 
     /// Commits a switched schedule, carrying the old adapter status on reuse.
     pub fn commit_output_schedule(
-        self,
+        &mut self,
         output: OutputNumber,
         mut schedule: Output,
         reuse: bool,
-    ) -> Self {
+    ) {
         if reuse && let Some(old) = self.attached_output(output) {
             schedule = schedule.resumed_from(old);
         }
-        self.with_output_schedule(output, schedule)
+        self.set_output_schedule(output, schedule);
     }
 
     /// Whether `output` has an attached schedule.
@@ -422,10 +442,17 @@ impl State {
     /// Every playing or kept play the Mixer hears, from the lowest ([`Plays::sounding`]). The
     /// show of a song is one of them while it gives light: at the level 0 it gives no value at all.
     pub fn sounding_plays(&self) -> impl Iterator<Item = Play> {
-        self.plays.sounding(|song| {
-            let lit = self.lit(song).filter(|lit| lit.level() > 0)?;
-            Some(lit.from)
-        })
+        self.plays.sounding(|song| self.lit_since(song))
+    }
+
+    /// The places of [`Self::sounding_plays`] into `places`, for a frame ([`Plays::sort`]).
+    pub fn sort_sounding(&self, places: &mut Vec<PlayPlace>) {
+        self.plays.sort(|song| self.lit_since(song), places);
+    }
+
+    fn lit_since(&self, song: &[u8; 32]) -> Option<Duration> {
+        let lit = self.lit(song).filter(|lit| lit.level() > 0)?;
+        Some(lit.from)
     }
 
     /// Whether the show of `song` gives light now, and how (DECK-SHOWS): `None` while it gives none.
@@ -1917,7 +1944,6 @@ pub enum EngineCommand {
     /// its universes and rate change. Its counters start at zero.
     Attach {
         output: OutputNumber,
-        universes: UniverseSet,
         rate: Rate,
     },
     /// The channels of the set get the value in the test of `output`, which starts when there is
@@ -2103,32 +2129,23 @@ impl Lit {
     }
 }
 
-/// The only place state changes: state and command in, new state out. `universes` are
-/// the levels of the raw channels, `holds` which of them are held (a channel not held is
-/// at 0), `grabs` the direct grabs by entry: buffers the caller owns; a command changes
+/// The only place state changes: state and command in, new state out. `raw` has
+/// the raw holds, and `grabs` the direct grabs by entry: buffers the caller owns; a command changes
 /// them in place, so nothing allocates. No command needs anything done outside yet: the
 /// first that does returns it as data beside the state, never in a `Vec`.
 pub fn update(
     mut state: State,
-    universes: &mut [Levels],
-    holds: &mut [ChannelSet],
+    raw: &mut RawHolds,
     grabs: &mut Grabs,
     command: EngineCommand,
 ) -> State {
-    state.apply(universes, holds, grabs, command);
+    state.apply(raw, grabs, command);
     state
 }
 
 impl State {
-    /// `command` changes this copy of the state in place, because each other copy of the state
-    /// takes its size from the stack of the tick thread.
-    fn apply(
-        &mut self,
-        universes: &mut [Levels],
-        holds: &mut [ChannelSet],
-        grabs: &mut Grabs,
-        command: EngineCommand,
-    ) {
+    /// [`update`] in place: the state of the tick is never copied over its stack.
+    pub fn apply(&mut self, raw: &mut RawHolds, grabs: &mut Grabs, command: EngineCommand) {
         let next = self.order.saturating_add(1);
         match command {
             EngineCommand::Tick { now } => {
@@ -2154,14 +2171,10 @@ impl State {
                     *sent = sent.sent(outcome, watch, at);
                 }
             }
-            EngineCommand::Attach {
-                output,
-                universes: run,
-                rate,
-            } => {
-                let due = self.first_due(rate);
+            EngineCommand::Attach { output, rate } => {
+                let due = first_due(self.attached_outputs(), rate, self.now);
                 if let Some(slot) = self.outputs.get_mut(output.slot()) {
-                    *slot = Some(Output::new(run, rate, due));
+                    *slot = Some(Output::new(rate, due));
                 }
             }
             EngineCommand::RemoveOutput { output } => {
@@ -2179,12 +2192,12 @@ impl State {
             | EngineCommand::ReleaseChannels
             | EngineCommand::Raw(_) => {
                 if let Some(change) = command.raw() {
-                    hold_raw(universes, holds, change);
+                    raw.change(change);
                 }
             }
             EngineCommand::Doctor(_) => {}
             EngineCommand::ReleaseAll => {
-                hold_raw(universes, holds, RawChange::Clear);
+                raw.change(RawChange::Clear);
                 grabs.release_all();
                 self.plays.release_where(|_| true);
                 for output in self.outputs.iter_mut().flatten() {
@@ -2342,50 +2355,43 @@ impl State {
 /// follow a modifier, a pair as one word, and the fields in limits.
 pub type PatchedChannels<'a> = (&'a [Configured], &'a [Field], &'a [Limited]);
 
-/// Makes the `mix` of a frame with 2 shows. Only this call takes the room of [`Aside`] from the stack.
-#[inline(never)]
-fn mix_shows(mix: impl FnOnce(Option<&mut Aside>)) {
-    let mut aside = Aside::NONE;
-    mix(Some(&mut aside));
+/// The memory that a frame needs and that nothing keeps for the next frame.
+#[derive(Debug, Default)]
+pub struct Scratch {
+    pub aside: Aside,
+    pub ranks: Ranks,
 }
 
 /// The bytes that go out now, written into `channels`, which the caller owns. Every
 /// `patched` channel starts at its rest; `offer` makes each sounding play and grab offer
 /// its words ([`Offers`]), and who wins takes each channel; each of `limited` stays in
-/// its limits; then the raw channels held (`raw` at `holds`) replace their bytes, and
+/// its limits; then the raw channels held (`raw`) replace their bytes, and
 /// each of `followers` (a pair as one word) moves by its modifiers: Master and the
 /// group masters, then Blackout. Allocates nothing.
 pub fn frame(
     state: &State,
     grabs: &Grabs,
-    (raw, holds): (&[Levels], &[ChannelSet]),
+    raw: &RawHolds,
     (patched, followers, limited): PatchedChannels<'_>,
-    channels: &mut Channels,
+    (channels, scratch): (&mut Channels, &mut Scratch),
     offer: impl FnOnce(&mut Offers<'_>),
 ) {
     channels.reset(patched);
-    let mix = |aside: Option<&mut Aside>| {
-        let mut offers = Offers {
-            channels: &mut *channels,
-            plays: &state.plays,
-            grabs,
-            levels: state.show_levels(),
-            lower: None,
-            turn: None,
-            aside,
-            ranks: mix::Ranks::NONE,
-        };
-        offer(&mut offers);
-        offers.join_shows();
-    };
     let shows = state.plays.iter().filter(|play| play.song.is_some());
-    if shows.count() > 1 {
-        mix_shows(mix);
-    } else {
-        mix(None);
-    }
+    let mut offers = Offers {
+        channels: &mut *channels,
+        plays: &state.plays,
+        grabs,
+        levels: state.show_levels(),
+        lower: None,
+        turn: None,
+        aside: (shows.count() > 1).then_some(&mut scratch.aside),
+        ranks: &mut scratch.ranks,
+    };
+    offer(&mut offers);
+    offers.join_shows();
     channels.limit(limited);
-    channels.apply_winners(followers, raw, holds, state.levels());
+    channels.apply_winners(followers, raw, state.levels());
 }
 
 /// How many frames late the tick may fall before it gives up catching up.
@@ -2414,49 +2420,32 @@ pub fn next_frame(due: Duration, now: Duration, period: Duration) -> Duration {
 pub const BEAT: Duration = Duration::from_nanos(1_000_000_000 / 44);
 
 /// When the engine wakes next: when the first output is due, or on the beat if none is set.
-impl State {
-    fn next_wake(&self) -> Duration {
-        self.outputs
-            .iter()
-            .flatten()
-            .map(|output| output.deadline())
-            .min()
-            .unwrap_or(self.beat)
-    }
+impl State {}
 
-    /// At the next frame of an output of the same rate, or at `now` if none runs.
-    /// The tick supplies the schedules it serves, including held lanes.
-    fn first_due(&self, rate: Rate) -> Duration {
-        self.outputs
-            .iter()
-            .flatten()
-            .filter(|output| output.runs_at(rate))
-            .map(|output| output.deadline())
-            .min()
-            .unwrap_or(self.now)
-    }
-
-    fn due(&self, now: Duration) -> impl Iterator<Item = OutputNumber> + '_ {
-        let soon = now.saturating_add(SPIN);
-        (1..)
-            .zip(&self.outputs)
-            .filter(move |(_, output)| output.is_some_and(|output| output.deadline() <= soon))
-            .filter_map(|(number, _)| OutputNumber::try_from(number).ok())
-    }
-
-    fn wait(&self, now: Duration) -> (Duration, Option<Duration>) {
-        let wake = self.next_wake();
-        if self.outputs.iter().all(Option::is_none) {
-            return (wake.saturating_sub(now), None);
-        }
-        (sleep_before(wake, now), Some(wake))
-    }
+/// When the first frame of an output with the rate `rate` is due that starts at `now` beside `outputs`: at the
+/// next frame of one of them with the same rate, or at `now` if none runs. The tick supplies the
+/// schedules it serves, including held lanes.
+pub fn first_due(
+    outputs: impl Iterator<Item = (OutputNumber, Output)>,
+    rate: Rate,
+    now: Duration,
+) -> Duration {
+    let same = outputs.filter(|(_, output)| output.runs_at(rate));
+    same.map(|(_, output)| output.deadline())
+        .min()
+        .unwrap_or(now)
 }
 
-/// The outputs to serve at `now`, by number: those due, and those due within [`SPIN`]
+/// Those of `outputs` to serve at `now`: those due, and those due within [`SPIN`]
 /// after. A wake costs a spin, so outputs due that close together go out in one.
-pub fn due(state: &State, now: Duration) -> impl Iterator<Item = OutputNumber> + '_ {
-    state.due(now)
+pub fn due(
+    outputs: impl Iterator<Item = (OutputNumber, Output)>,
+    now: Duration,
+) -> impl Iterator<Item = OutputNumber> {
+    let soon = now.saturating_add(SPIN);
+    outputs
+        .filter(move |(_, output)| output.deadline() <= soon)
+        .map(|(number, _)| number)
 }
 
 /// The output thread sleeps until this long before a frame is due, then spins: a
@@ -2471,6 +2460,14 @@ pub fn sleep_before(due: Duration, now: Duration) -> Duration {
 /// How the tick thread waits at `now` for its next wake: it sleeps this long, then spins
 /// until the time returned, if any. Only a wake that serves an output spins. On the beat
 /// with no output set nothing goes out, so it only sleeps.
-pub fn wait(state: &State, now: Duration) -> (Duration, Option<Duration>) {
-    state.wait(now)
+pub fn wait(
+    outputs: impl Iterator<Item = (OutputNumber, Output)>,
+    beat: Duration,
+    now: Duration,
+) -> (Duration, Option<Duration>) {
+    let wake = outputs.map(|(_, output)| output.deadline()).min();
+    wake.map_or_else(
+        || (beat.saturating_sub(now), None),
+        |wake| (sleep_before(wake, now), Some(wake)),
+    )
 }

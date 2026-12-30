@@ -354,9 +354,7 @@ async fn new_fixtures_go_where_the_engine_says_before_it_adds_them() {
             json!({"Patched": {"fixture": fixture}})
         );
     }
-    let add = |of: &Value, place, quantity| {
-        json!({"PatchPanel": {"name": "Panel", "panel": of, "at": place, "quantity": quantity}})
-    };
+    let add = |of: &Value, place, quantity| json!({"PatchPanel": {"name": "Panel", "panel": of, "at": place, "quantity": quantity}});
     let small = panel(3, 1, "Rgb");
     assert_eq!(
         command(&mut socket, add(&small, at((4, 1)), 1)).await,
@@ -374,25 +372,95 @@ async fn new_fixtures_go_where_the_engine_says_before_it_adds_them() {
     let copy = |fixtures: &[u16]| json!({"CopyOf": fixtures});
     let of = |panel: &Value| json!({"Panel": panel});
     let cases = [
-        ("the place is free", copy(&[1]), Some((1, 200)), 1, vec![(1, 200)]),
-        ("the place is used", copy(&[1]), Some((1, 1)), 1, vec![(1, 71)]),
-        ("the middle of a fixture", copy(&[4]), Some((1, 15)), 1, vec![(1, 31)]),
-        ("one after the other", copy(&[4]), Some((1, 31)), 2, vec![(1, 31), (1, 71)]),
-        ("over the end of 1", copy(&[1]), Some((1, 500)), 1, vec![(2, 1)]),
-        ("2 fixtures, 2 times", copy(&[3, 4]), Some((3, 1)), 2, vec![(3, 1), (3, 412), (4, 10), (4, 421)]),
-        ("a strip with no given place", copy(&[3]), None, 2, vec![(1, 71), (3, 1)]),
-        ("a type of the library", rgb.clone(), Some((1, 511)), 2, vec![(2, 1), (2, 4)]),
-        ("a panel on an empty universe", of(&small), None, 1, vec![(3, 1)]),
-        ("a panel at a given place", of(&small), Some((1, 1)), 1, vec![(1, 31)]),
+        (
+            "the place is free",
+            copy(&[1]),
+            Some((1, 200)),
+            1,
+            vec![(1, 200)],
+        ),
+        (
+            "the place is used",
+            copy(&[1]),
+            Some((1, 1)),
+            1,
+            vec![(1, 71)],
+        ),
+        (
+            "the middle of a fixture",
+            copy(&[4]),
+            Some((1, 15)),
+            1,
+            vec![(1, 31)],
+        ),
+        (
+            "one after the other",
+            copy(&[4]),
+            Some((1, 31)),
+            2,
+            vec![(1, 31), (1, 71)],
+        ),
+        (
+            "over the end of 1",
+            copy(&[1]),
+            Some((1, 500)),
+            1,
+            vec![(2, 1)],
+        ),
+        (
+            "2 fixtures, 2 times",
+            copy(&[3, 4]),
+            Some((3, 1)),
+            2,
+            vec![(3, 1), (3, 412), (4, 10), (4, 421)],
+        ),
+        (
+            "a strip with no given place",
+            copy(&[3]),
+            None,
+            2,
+            vec![(1, 71), (3, 1)],
+        ),
+        (
+            "a type of the library",
+            rgb.clone(),
+            Some((1, 511)),
+            2,
+            vec![(2, 1), (2, 4)],
+        ),
+        (
+            "a panel on an empty universe",
+            of(&small),
+            None,
+            1,
+            vec![(3, 1)],
+        ),
+        (
+            "a panel at a given place",
+            of(&small),
+            Some((1, 1)),
+            1,
+            vec![(1, 31)],
+        ),
         // 170 pixels use 510 channels of a universe
-        ("2 panels of 2 universes", of(&panel(34, 10, "Rgb")), None, 2, vec![(5, 1), (7, 1)]),
+        (
+            "2 panels of 2 universes",
+            of(&panel(34, 10, "Rgb")),
+            None,
+            2,
+            vec![(5, 1), (7, 1)],
+        ),
     ];
     let there = [1, 2, 3, 4].map(|fixture| json!({"fixture": fixture}));
     for (case, of, from, quantity, places) in cases {
         let request = json!({"Places": {"of": of, "from": from.map(at), "quantity": quantity}});
         send(&mut socket, &request).await;
         let answered: Vec<Value> = places.into_iter().map(at).collect();
-        assert_eq!(answer(&mut socket).await, json!({"Places": {"at": answered}}), "{case}");
+        assert_eq!(
+            answer(&mut socket).await,
+            json!({"Places": {"at": answered}}),
+            "{case}"
+        );
         // a panel goes there, and away again
         let Some(panel) = of.get("Panel") else {
             continue;

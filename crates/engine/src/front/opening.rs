@@ -51,7 +51,6 @@ pub struct Opening {
     pub(super) lease: Lease,
     pub(super) output: OutputNumber,
     pub(super) kind: OutputKind,
-    pub(super) universes: UniverseSet,
     pub(super) rate: Rate,
     pub(super) shared: Arc<Shared>,
     pub(super) free: Thread,
@@ -119,7 +118,6 @@ pub struct Opened {
     pub(super) lease: Lease,
     pub(super) output: OutputNumber,
     pub(super) kind: OutputKind,
-    pub(super) universes: UniverseSet,
     pub(super) rate: Rate,
     pub(super) opened: Result<(), OpenFailure>,
     pub(super) old: lane::OldDevice,
@@ -316,7 +314,6 @@ impl Opening {
             lease,
             output: self.output,
             kind: self.kind,
-            universes: self.universes,
             rate: self.rate,
             opened,
             old,
@@ -386,14 +383,15 @@ pub(crate) type Retry = std::sync::mpsc::Sender<Recovery>;
     reason = "this is the blocking reopen worker"
 )]
 pub(crate) fn recover(requests: std::sync::mpsc::Receiver<Recovery>, shared: &Shared) {
-    let mut pending: [Option<Recovery>; MAX_OUTPUTS] = std::array::from_fn(|_| None);
+    let mut pending: Vec<Option<Recovery>> = Vec::new();
     while !shared.life.get().over() {
         match requests.recv_timeout(FREE_EVERY) {
             Ok(request) => {
-                if !request.lane.closed()
-                    && let Some(place) = pending.get_mut(request.output.slot())
-                {
-                    *place = Some(request);
+                if !request.lane.closed() {
+                    room_for(&mut pending, request.output);
+                    if let Some(place) = pending.get_mut(request.output.slot()) {
+                        *place = Some(request);
+                    }
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
@@ -426,7 +424,12 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
             let device = matches!(back, Retired::Device(_));
             match back {
                 Retired::Probe(ready) => ready.store(true, Ordering::Release),
-                Retired::Device(_) | Retired::Plan(_) | Retired::Fields(_) => drop(back),
+                // the front does not count the memory that goes back when the show grew
+                Retired::Room(_) | Retired::Picture(_) => continue,
+                Retired::Device(_)
+                | Retired::Plan(_)
+                | Retired::Fields(_)
+                | Retired::Universes(_) => drop(back),
             }
             shared.freed.fetch_add(1, Ordering::Release);
             if device {
