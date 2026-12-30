@@ -4,6 +4,7 @@ On 30 December 2026 the owner looked at the mockup and said: "The way the mockup
 
 - **The mockup is `theorylab/src/round4` at the tag `mockup-locked-2026-12-30`.** Run it: `cd theorylab && npx vite build -c vite.round4.config.js`, and serve the folder. The real desk must look and work like it. Take the behavior from it and not its code.
 - **What wins:** the words of the owner (`OWNER.md`, a later one wins over an earlier one), then the locked mockup, then `CONCEPTS.md`, then `ARCHITECTURE.md`, then each older rule, decision or test. An older rule that disagrees changes in the same commit, with the words of the owner.
+- `PROMPT.md`: the order for the session that builds it, with the models, the approach and the verification.
 - `CONCEPTS.md`: what the desk must follow completely, with a check for each point.
 - `BEHAVIOR.md`: how each part of the mockup works, and what the engine needs for it.
 - `ARCHITECTURE.md`: the parts, the contracts, and the 8 fundamentals in their order.
