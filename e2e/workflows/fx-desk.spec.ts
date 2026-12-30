@@ -83,7 +83,7 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   // Record makes a cue stack with this FX. It gives the same light when the Programmer has no FX.
   await actionOf(page, "Record").click();
   await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Steps" }]);
-  await onStage.click();
+  await widgetOf(page, "Release").getByRole("button").click();
   await expect(onStage).toHaveAttribute("aria-pressed", "false");
   await frame();
   await afterEngine(lit, "the output is dark with no FX in the Programmer").toEqual({});

@@ -226,7 +226,13 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const [level, setLevel] = createSignal<Target<number>>({ sent: 0 });
   const blackout = createMemo(() => engine.ready() && picture()?.state.blackout === true);
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
-  const holds = createMemo(() => holdsValue(picture()));
+  /** The Programmer has an FX. */
+  const [hasFx, setHasFx] = createSignal(false);
+  engine.onThings(({ all, things, removed }) => {
+    if (things.some(({ is }) => "Hand" in is)) setHasFx(true);
+    else if (all || removed.some(({ kind }) => kind === "Hand")) setHasFx(false);
+  });
+  const holds = createMemo(() => hasFx() || holdsValue(picture()));
   const stack = createMemo(() => picture()?.state.go ?? undefined);
   const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true || (picture()?.lit.find.length ?? 0) + (picture()?.lit.highlight.length ?? 0) > 0);
   const clock = () => picture()?.state.clock;

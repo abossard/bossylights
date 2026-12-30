@@ -174,7 +174,17 @@ impl Show {
             .or_else(|| compare(Part::Output))
             .or_else(buttons)
             .or_else(|| compare(Part::Control))
-            .or_else(|| compare(Part::Values))
+            .or_else(|| self.did_in_hand(was))
+    }
+
+    /// What the step did with the FX of the Programmer.
+    fn did_in_hand(&self, was: &Self) -> Option<Did> {
+        let act = match (was.hand(), self.hand()) {
+            (was, now) if was == now => return None,
+            (_, Some(_)) => Act::Set,
+            (_, None) => Act::Release,
+        };
+        Some(Did::one(act, Part::Fx, ""))
     }
 
     /// The record `is` without its name, and its name, when it is a `part`.
@@ -217,7 +227,6 @@ impl Show {
                 };
                 Some((Record::Fx(is), text(fx.name)))
             }
-            (Part::Values, Record::Hand(_)) => Some((is.clone(), String::new())),
             (Part::Page, Record::Page(page)) => {
                 let is = crate::Page {
                     name: None,
