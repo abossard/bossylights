@@ -1322,7 +1322,7 @@ fn an_edit_of_an_fx_never_changes_the_fx_that_another_client_put_at_its_place() 
 /// @UPDATE-PALETTE: Confirm stores into each palette and each cue of the list, or into none of them.
 /// When another client took 1 of the cue stacks, the cue or the value away, Confirm is refused, and the
 /// light of the palette is as before after Release. When another edit comes first, Confirm stores all
-/// into the new show. 1 Undo takes back all that Confirm stored.
+/// into the new show. 1 Undo takes back all that Confirm stored, after the one that takes Release back.
 #[test]
 fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
     /// When the other client makes its edit.
@@ -1399,8 +1399,13 @@ fn confirm_stores_into_all_that_the_list_names_or_into_nothing() {
             if reply != reply_of(refused) || !all_or_nothing {
                 wrong.push(format!("{case}: {reply}, after Release {released:?}"));
             } else if refused.is_none() {
-                assert_eq!(command(&mut desk, json!("Undo")).await, "Accepted");
-                assert_eq!(sent(&mut desk).await, [255, 0, 0, 0, 255, 0], "{case}: 1 Undo");
+                // Release is a step too, so the values are there again until the next Release
+                let release = json!({"Release": {"target": null, "fade": 0}});
+                for press in [json!("Undo"), json!("Undo"), release] {
+                    assert_eq!(command(&mut desk, press).await, "Accepted");
+                }
+                let light = sent(&mut desk).await;
+                assert_eq!(light, [255, 0, 0, 0, 255, 0], "{case}: Undo of Release and of Confirm");
             }
             send(&mut desk, &json!("Stop")).await;
             answer(&mut desk).await;
