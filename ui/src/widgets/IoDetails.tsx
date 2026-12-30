@@ -100,7 +100,7 @@ function Output(props: { of: OutputNow }) {
           <>
             <Field kind="text" saves="enter or leave" label="IP address" value={shortAddress(network().address)} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />
             <Show when={now().lamp !== "ok"}><FoundAddresses onPick={(address) => void io.change(now().key, { address })} /></Show>
-            <Picker kind="segments" label="Colours of a pixel" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
+            <Picker kind="segments" label="Pixels" options={named(Object.values(COLOURS))} picked={COLOURS[network().color]} onPick={(word) => { const color: Color = word === COLOURS.Rgb ? "Rgb" : "Rgbw"; if (color !== network().color) void io.change(now().key, { color }); }} />
           </>
         )}
       </Show>
@@ -130,10 +130,19 @@ function Universes() {
   return (
     <>
       <h3>{io.what()}</h3>
-      <table class="f-table w-goes">
-        <thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead>
-        <tbody><For each={list()}>{(universe) => <tr><td>{universe}</td><td>{fixtures(universe)}</td><td><Picker kind="list" label={`Output of universe ${universe}`} options={named([NO_OUTPUT, ...io.outputs().map(wordsOf)])} picked={picked(universe)} onPick={(name) => pick(universe, name)} /></td></tr>}</For></tbody>
-      </table>
+      <Show when={list().length === 1 ? list()[0] : undefined} keyed fallback={
+        <table class="f-table w-goes">
+          <thead><tr><th>Universe</th><th>Fixtures</th><th>Output</th></tr></thead>
+          <tbody><For each={list()}>{(universe) => <tr><td>{universe}</td><td>{fixtures(universe)}</td><td>{picked(universe)}</td></tr>}</For></tbody>
+        </table>
+      }>
+        {(universe) => (
+          <>
+            <Picker kind="list" label="Output" options={named([NO_OUTPUT, ...io.outputs().map(wordsOf)])} picked={picked(universe)} onPick={(name) => pick(universe, name)} />
+            <Facts rows={[["Fixtures", String(fixtures(universe))]]} />
+          </>
+        )}
+      </Show>
       <For each={list().slice(0, 6)}>{(universe) => <div class="w-values"><b>Live values of universe {universe}</b><Bars label={`Live values of universe ${universe}`} levels={io.levels(universe)} /></div>}</For>
     </>
   );

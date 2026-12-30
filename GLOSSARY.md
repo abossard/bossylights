@@ -91,7 +91,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Compare | The choice beside Take over the rows of the take on the Timeline, from 2 takes of the song. The rows show the take that you select as quiet traces behind the actions, and a thing that only this take has gets its own row. The song does not play it, so the lights stay. No take shows no trace. | Diff |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
+| Connections | The widget in I/O with the universes at the left, the outputs at the right, and a line for each universe that goes to an output. You drag a universe to an output, or use Connect. | none |
 | Control | In Running, for a cue stack of the show of a song: how many of the channels that have a source it holds now, in percent. In the view Engine, the tab that shows which parts control each light. | none |
+| Controller | The widget in I/O with the drawing of the MIDI controller. A press on a control selects it, and I/O details then has its function. | none |
 | Controls no light | In the view Engine, the programmer holds each light of a cue stack that plays. | none |
 | Copy | The button in the list Layouts that makes a new layout with the widgets of the layout that shows, for example "Copy Patch". With no name in the field the new one is "Patch 2". For the selected fixtures, on the line of actions: press Copy, then the channel where the first copy goes. The copies are in the groups of their fixture. | none |
 | Copy to the next phase | The button of the tool line of the Timeline for a selected cue, key D. The next phase with the same label gets the same cue, at the same distance from its start. The copy ends with that phase at the latest. | none |
@@ -163,6 +165,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. It has the number of the deck and its pitch, for example "Follows deck 1, 98.4 %". The Playhead follows the song time of the deck. When 2 decks play the song, it follows the master deck. | none |
 | For later | In Doctor while PERFORM is on, the number of things that wait for you after the show. | none |
 | For this show | In the view Engine, the line of a picked part that says if the show needs it. | none |
+| Found on the network | The devices that answer on the network and that no output uses. Add makes an output of 1 of them. | none |
 | Frame | The button of the Visualizer in 3D, key F, that shows the selected fixtures as large as they fit. With no selected fixture it shows all. | none |
 | Frame time | In the head of the Visualizer, the mean time in ms that one picture of the rig takes. | none |
 | Frames per second | In the head of the Visualizer, how many pictures of the rig it drew in the last second: frames/s. It is 0 while no light changes. | none |
@@ -204,8 +207,10 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Hue, Saturation | The 2 faders in Colour for a mode that has these channels. | none |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
+| I/O | The layout for the devices: the inputs, the universes with their outputs, and the MIDI controller. | Setup |
 | Import a patch | The command in the menu File that reads fixtures from a table in a CSV file. | none |
 | Input lost | The text beside the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
+| Inputs | The widget in I/O with what the desk receives from: the MIDI controller, VirtualDJ and the Audio input. | none |
 | Instead of the show file | The setting of This song for a phase: the cue stacks of the show file do not play in it, and This song plays alone. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | Invert | The button in the widget Selection that selects each fixture that was not selected, and no other. | none |
@@ -224,6 +229,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Layouts | The widget of the dock with a button for each layout, the button + and Edit layout. The button + opens the list of the layouts, where you make, rename, copy, remove or reset one. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
+| LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. In Edit room, how long an LED strip or a panel is, in m. | none |
 | Letters | The first letters of the makers, beside the fixture library. A press on one shows its first maker. | none |
@@ -239,6 +245,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Map | The view of the DMX map that shows each fixture at its channels. | none |
+| Map controls | The action in I/O, key M, that opens the Controller and the Library beside each other. You drag a cue stack to a pad, a button or a fader. A second press collapses both. | none |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
 | Mask | The value of the list Layer that multiplies the layers below by the picture: white keeps them, and black makes them dark. A mask changes only the FX and the values of its own cue. | Mask |
 | Master deck | The deck that VirtualDJ takes its tempo from. Decks shows Master deck in the line of that deck. | none |

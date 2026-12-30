@@ -71,6 +71,26 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await page.keyboard.press("Meta+z");
   await afterEngine(async () => (await setUps(ENGINE))[0]?.universes, "Undo").toEqual([1, 2]);
   await expectStrip(FULL, "after Undo");
+
+  // The operator types the address of the other device, gives it universe 1 with the choice of the output, and removes it.
+  await page.keyboard.press("n");
+  const details = widgetOf(page, "I/O details");
+  await expect(details.getByLabel("IP address", { exact: true })).toBeFocused();
+  await page.keyboard.type("192.168.1");
+  await page.keyboard.press("Enter");
+  await expect(details).toContainText("Type an IP address");
+  await details.getByLabel("IP address", { exact: true }).fill(other.address);
+  await page.keyboard.press("Enter");
+  await expect(outputs(page).getByRole("option", { name: "LED controller", exact: true })).toHaveCount(2);
+  await universe(page, 1).click();
+  await details.getByRole("combobox", { name: /^Output / }).click();
+  await page.getByRole("option", { name: `LED controller, ${other.address}`, exact: true }).click();
+  await afterEngine(async () => (await setUps(ENGINE)).map(({ universes }) => universes), "only the other device has universe 1").toEqual([[2], [1]]);
+  await clock.advance(NEXT_FRAMES_MS);
+  await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
+  await outputs(page).getByRole("option", { name: "LED controller", exact: true }).last().click();
+  await actionOf(page, "Remove output").click();
+  await afterEngine(async () => (await setUps(ENGINE)).map(({ universes }) => universes)).toEqual([[2]]);
 });
 
 test("I/O: the desk shows what the MIDI controller sends, and the operator gives Blackout to a button", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
