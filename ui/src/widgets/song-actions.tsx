@@ -53,7 +53,7 @@ export const SONG_ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line, name: "1 beat earlier", key: "⇧←", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(-1, true) },
   { line, name: "1 beat later", key: "⇧→", on: "own", keyOnly: true, off: (desk) => songOf(desk).off.bar(), does: (desk) => songOf(desk).step(1, true) },
   {
-    line, name: "Add as cue", key: "A", on: "own", wide: 1.4, off: (desk) => songOf(desk).off.add(),
+    line, name: "Add as cue", key: "A", on: "own", wide: 1.4, beside: true, off: (desk) => songOf(desk).off.add(),
     called: (desk) => { const row = songOf(desk).pickedRow(); return row ? `Add to ${row}` : "Add as cue"; }, sub: (desk) => songOf(desk).stackNow()?.name,
     does: (desk) => { const song = songOf(desk); const [row, stack] = [song.pickedRow(), song.stackNow()]; if (stack) void (row ? song.addToRow(row, [stack.id]) : song.addCues([stack.id])); },
   },

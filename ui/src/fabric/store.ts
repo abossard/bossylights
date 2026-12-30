@@ -422,7 +422,11 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const leads = lead()?.leads;
     if (tables.widgets[widget]?.line && !(leads?.spares.includes(widget) && leads.isBusy(names))) setUsed(key);
   };
-  const line = createMemo(() => tables.actions.filter((row) => row.line === main()?.line));
+  const line = createMemo(() => {
+    const [now, leader] = [mainPlaced(), lead()];
+    const isBeside = now !== undefined && leader?.leads?.spares.includes(now.widget);
+    return [...(isBeside ? tables.actions.filter((row) => row.line === leader?.line && "beside" in row) : []), ...tables.actions.filter((row) => row.line === now?.row.line)];
+  });
   const actionsOf = (rows: Tables["actions"]) => rows.flatMap((row) => ("field" in row ? [] : [row]));
   const actions = createMemo(() => actionsOf(line()));
   const leading = createMemo(() => { const of = lead()?.line; return of === undefined ? [] : actionsOf(tables.actions.filter((row) => row.line === of)); });
