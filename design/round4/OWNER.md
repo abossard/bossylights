@@ -252,3 +252,17 @@ His words for the test with VirtualDJ: "record a live busking during a longer DJ
 His words, 31 December 2026: "for th record: check excatly hwo my qlcplus fork is doing it: one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be posssible to manually adapt it. Now do a swarm and brainstorm the true UX of multi-song recording and implement it end to end."
 
 - So 1 song is the master at each moment, and the desk records into this song. The fork (`../qlcplus`) is the pattern. A simple rule is better than a perfect one, and the operator corrects the recording by hand.
+
+# Auto-DJ, the owner, 31 December 2026
+
+His words:
+
+> for the auto-dj:
+> - it's a set of rules and if they match, they can select some cues that are assigned to the rules
+> - a rule can be created visuually, the simple one are e.g. IN DROP: <list of cues to chose from> or IN BUILDUP: <list of clues> but there's lso more complex e.g. FROM BUILDUP TO DROP: which then is if a drop is after a building.
+> or also IN BUILDUP BEFORE DROP which is in the BUILDUP if it's beofre a drop
+> and then you can assign pars to limit or netitsid sliders. e.g. e.g. IN BUILDUP 4 BAR BEFORE DROP means it's now only 4 bars until the DROP comes and also e.g. IN DROP 2 BARS which means the frist 2 bars in the drop
+> and yeah. First do this rule editor with great UX and triple check in the Mockup, so I can play with it. it needs to be dead simple to use, but also very expressiive. maybe with a Node based eidtor, like e.g. the I/O module has a bit, or like the Engine page. Keep it cool, keep it powerful. Make it a bit library based, we might use these nodes and visual language and expression also in other places.
+> so that now will go into the Claude Artifact
+
+- First the rule editor in the mockup, which he can try in the Claude artifact. The real desk gets it only after his answer.
