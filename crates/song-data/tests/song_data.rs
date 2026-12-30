@@ -356,20 +356,22 @@ fn song(support: &Path, virtualdj: Option<Grid>) -> Song {
 fn a_song_matches_by_its_hash_then_its_path_then_its_file_name_and_hash() {
     const ELSEWHERE: &str = "/Other/Example.mp3";
     const OTHER: [u8; 32] = [1; 32];
-    // (what, path in the index, a correction with the hash, length of the song, hash of the file in the index, found)
+    // (what, path in the index, hash in the index, a correction with the hash, length of the song, hash of the file in the index, found)
     let cases = [
         (
             "the hash of a correction, also after the file moved",
             "/Other/Moved.mp3",
+            None,
             true,
             100.0,
             None,
             true,
         ),
-        ("the same path", SONG, false, LENGTH + 0.9, None, true),
+        ("the same path", SONG, None, false, LENGTH + 0.9, None, true),
         (
             "the same path, another length",
             SONG,
+            None,
             false,
             LENGTH + 2.0,
             Some(AUDIO),
@@ -378,6 +380,7 @@ fn a_song_matches_by_its_hash_then_its_path_then_its_file_name_and_hash() {
         (
             "the same file name and hash",
             ELSEWHERE,
+            None,
             false,
             LENGTH - 0.9,
             Some(AUDIO),
@@ -386,6 +389,7 @@ fn a_song_matches_by_its_hash_then_its_path_then_its_file_name_and_hash() {
         (
             "the same file name and hash, another length",
             ELSEWHERE,
+            None,
             false,
             LENGTH - 2.0,
             Some(AUDIO),
@@ -394,6 +398,7 @@ fn a_song_matches_by_its_hash_then_its_path_then_its_file_name_and_hash() {
         (
             "the same file name, other audio",
             ELSEWHERE,
+            None,
             false,
             LENGTH,
             Some(OTHER),
@@ -402,15 +407,38 @@ fn a_song_matches_by_its_hash_then_its_path_then_its_file_name_and_hash() {
         (
             "another file name",
             "/Other/Another.mp3",
+            None,
+            false,
+            LENGTH,
+            Some(AUDIO),
+            false,
+        ),
+        (
+            "the hash in the index, with another file name and length",
+            "/Other/Another.mp3",
+            Some("ab"),
+            false,
+            100.0,
+            None,
+            true,
+        ),
+        (
+            "the same file name and hash, but the index has another hash",
+            ELSEWHERE,
+            Some("01"),
             false,
             LENGTH,
             Some(AUDIO),
             false,
         ),
     ];
-    for (what, indexed, corrected, length, file, found) in cases {
+    for (what, indexed, hashed, corrected, length, file, found) in cases {
         let folder = analyzed("match");
-        write(&folder, INDEX, &index_of(indexed));
+        let mut index: Value = serde_json::from_str(&index_of(indexed)).unwrap();
+        if let Some(byte) = hashed {
+            index[ID]["audio"] = json!(byte.repeat(32));
+        }
+        write(&folder, INDEX, &index.to_string());
         if corrected {
             write(
                 &folder,

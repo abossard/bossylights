@@ -60,6 +60,8 @@ pub struct Changed(Vec<(PathBuf, Option<SystemTime>)>);
 struct Indexed {
     path: PathBuf,
     duration: f64,
+    /// The audio hash of the song in hex digits. An older index does not have it.
+    audio: Option<String>,
 }
 
 struct Corrections {
@@ -203,9 +205,10 @@ impl Reader {
     }
 
     /// The ids of the analyses that can be of the song, the best first: by the hash in a file of
-    /// corrections, then by the same path in the index, then by the same file name and the same
-    /// hash. `None` in place of an id: the index is there, and the desk cannot read it. The
-    /// index and each other file are read only when the ids before them are not enough.
+    /// corrections, then by the same path in the index, then by the hash in the index, then, for an
+    /// entry without a hash, by the same file name and the same hash. `None` in place of an id:
+    /// the index is there, and the desk cannot read it. The index and each other file are read only
+    /// when the ids before them are not enough.
     fn ids<'a>(
         &'a self,
         path: &'a Path,
@@ -214,6 +217,7 @@ impl Reader {
         hash: &'a dyn Fn(&Path) -> Option<[u8; 32]>,
     ) -> impl Iterator<Item = Option<&'a str>> {
         let hex: String = audio.iter().map(|byte| format!("{byte:02x}")).collect();
+        let indexed_hex = hex.clone();
         let by_hash = self
             .corrections()
             .iter()
@@ -224,19 +228,22 @@ impl Reader {
             })
             .map(|(id, _)| Some(id.as_str()));
         let by_index = iter::once_with(|| self.index()).flat_map(move |index| {
+            let entries = move || index.into_iter().flatten();
             let near = move || {
-                index
-                    .into_iter()
-                    .flatten()
-                    .filter(move |(_, entry)| (entry.duration - length).abs() <= SAME_LENGTH)
+                entries().filter(move |(_, entry)| (entry.duration - length).abs() <= SAME_LENGTH)
             };
             let by_path = near().filter(move |(_, entry)| entry.path == path);
+            let hex = indexed_hex.clone();
+            let by_audio =
+                entries().filter(move |(_, entry)| entry.audio.as_deref() == Some(hex.as_str()));
             let by_name = near().filter(move |(_, entry)| {
-                entry.path != path
+                entry.audio.is_none()
+                    && entry.path != path
                     && entry.path.file_name() == path.file_name()
                     && hash(&entry.path) == Some(audio)
             });
-            let found = by_path.chain(by_name).map(|(id, _)| Some(id.as_str()));
+            let found = by_path.chain(by_audio).chain(by_name);
+            let found = found.map(|(id, _)| Some(id.as_str()));
             index.is_none().then_some(None).into_iter().chain(found)
         });
         by_hash.chain(by_index)
