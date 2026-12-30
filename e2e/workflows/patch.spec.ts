@@ -977,30 +977,33 @@ test.describe(() => {
     // Snake: the sixth row goes back, so before = 5 × 32 + 21 = 181, and 181 × 4 = 724 channels after 2/1 is 3/213.
     const wire = details.getByRole("img", { name: "The path of the wire, with 1 colour for each universe", exact: true });
     await expect(wire).toBeVisible();
-    await settled(page);
-    const snake = await wire.screenshot();
+    /** The first 2 pixels on the wire and the last one, as "column/row" from the top left, read from the line in the picture. The line goes through each pixel at the middle of its width. */
+    const wireNow = () => wire.locator("path.w-line").evaluate((line) => {
+      const pixels = line.getAttribute("d")!.slice(1).split("L").map((point) => point.split(" ").map((part) => Math.floor(Number(part)) + 1).join("/"));
+      return [pixels[0], pixels[1], pixels.at(-1)].join(", ");
+    });
+    await expect.poll(wireNow, "the wire as a snake: row 10 goes back to the left").toBe("1/1, 2/1, 1/10");
     await redPixel(1);
     await expectOutput({ "3/213": 255 }, "the pixel on the wire as a snake");
-    const changes: Array<[label: string, option: string, at: string, why: string]> = [
-      ["Wire", "Zigzag", "3/169", "each row starts at the left: before = 170"],
-      ["Start corner", "Top right", "3/213", "each row starts at the right: before = 160 + 21"],
-      ["Start corner", "Bottom right", "3/85", "from the bottom it is in the fifth row: before = 128 + 21 = 149"],
-      ["Start corner", "Bottom left", "3/41", "before = 128 + 10 = 138"],
-      ["Start corner", "Top left", "3/169", "as before"],
-      ["Direction", "Columns", "2/421", "10 columns with 10 pixels are before its column: before = 100 + 5 = 105"],
-      ["Direction", "Rows", "3/169", "as before"],
-      ["Colour order", "GRBW", "3/170", "red is the second channel of a pixel"],
-      ["Colour order", "RGB", "3/1", "170 full pixels with 3 channels are in universe 2, and 2/511 and 2/512 are free"],
-      ["Split across universes", "Fill each universe", "2/511", "170 × 3 = 510 channels are before it, and it uses 2/511, 2/512 and 3/1"],
-      ["Split across universes", "Full rows", "3/31", "5 rows with 96 channels are in universe 2, and the sixth row starts at 3/1"],
-      ["Colour order", "BGR", "3/33", "red is the third channel of a pixel"],
+    const changes: Array<[label: string, option: string, at: string, way: string, why: string]> = [
+      ["Wire", "Zigzag", "3/169", "1/1, 2/1, 32/10", "each row starts at the left: before = 170"],
+      ["Start corner", "Top right", "3/213", "32/1, 31/1, 1/10", "each row starts at the right: before = 160 + 21"],
+      ["Start corner", "Bottom right", "3/85", "32/10, 31/10, 1/1", "from the bottom it is in the fifth row: before = 128 + 21 = 149"],
+      ["Start corner", "Bottom left", "3/41", "1/10, 2/10, 32/1", "before = 128 + 10 = 138"],
+      ["Start corner", "Top left", "3/169", "1/1, 2/1, 32/10", "as before"],
+      ["Direction", "Columns", "2/421", "1/1, 1/2, 32/10", "10 columns with 10 pixels are before its column: before = 100 + 5 = 105"],
+      ["Direction", "Rows", "3/169", "1/1, 2/1, 32/10", "as before"],
+      ["Colour order", "GRBW", "3/170", "1/1, 2/1, 32/10", "red is the second channel of a pixel"],
+      ["Colour order", "RGB", "3/1", "1/1, 2/1, 32/10", "170 full pixels with 3 channels are in universe 2, and 2/511 and 2/512 are free"],
+      ["Split across universes", "Fill each universe", "2/511", "1/1, 2/1, 32/10", "170 × 3 = 510 channels are before it, and it uses 2/511, 2/512 and 3/1"],
+      ["Split across universes", "Full rows", "3/31", "1/1, 2/1, 32/10", "5 rows with 96 channels are in universe 2, and the sixth row starts at 3/1"],
+      ["Colour order", "BGR", "3/33", "1/1, 2/1, 32/10", "red is the third channel of a pixel"],
     ];
-    for (const [label, option, at, why] of changes) {
+    for (const [label, option, at, way, why] of changes) {
       await choiceOf(details, label, option).click();
       await expect(choiceOf(details, label, option)).toBeChecked();
       await expectOutput({ [at]: 255 }, `${label} ${option}: ${why}`);
-      await settled(page);
-      if (option === "Zigzag") expect((await wire.screenshot()).equals(snake), "the picture of the wire is another one").toBe(false);
+      await expect.poll(wireNow, `the picture of the wire after ${label} ${option}`).toBe(way);
       if (option === "Fill each universe") await expect(details).toContainText("The last pixel continues in the next universe");
       if (option === "Full rows") for (const text of ["Universe 2 160 pixels, 1 to 480", "Universe 3 160 pixels, 1 to 480"]) await expect(details).toContainText(text);
     }
