@@ -1,10 +1,11 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createDrag } from "../fabric/drag";
-import type { Stand } from "../fabric/drawn";
+import type { Place, Stand } from "../fabric/drawn";
 import { useLightOf } from "../fabric/light-of";
 import { RigPicture } from "../fabric/RigPicture";
 import { useInside } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
+import { apart } from "../fabric/apart";
 import { createStage } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
@@ -39,6 +40,21 @@ export function Rig() {
       onCancel: () => stage.drag([], undefined),
     });
   };
+  /** The size of a letter and of a line of the names, in px. */
+  const NAME = { letter: 6, high: 14 };
+  /** Where each name stands: below its fixture, or at its left where the picture keeps room for it. */
+  const namesOf = (placeOf: (id: number) => Place | undefined) => createMemo(() => {
+    const [across, down] = [list?.clientWidth ?? 0, list?.clientHeight ?? 0];
+    const names = all("Fixture").flatMap(({ id, name }) => {
+      const place = placeOf(id);
+      if (!place?.name) return [];
+      const isLeft = place.name.at === "left" && !stage.isPlaced(id);
+      const wide = Math.min(name.length * NAME.letter, isLeft ? place.name.room - 8 : Math.max(place.name.room, 40));
+      const x = isLeft ? place.x - 8 - wide / 2 : place.x + place.wide / 2;
+      return [{ id, wide, x: Math.max(wide / 2, Math.min(across - wide / 2, x)), y: isLeft ? place.y + place.high / 2 : place.y + place.high + 3 + NAME.high / 2 }];
+    });
+    return new Map(apart(names, NAME.high, down).map((each) => [each.id, each]));
+  });
   const down = (event: PointerEvent) => {
     const thing = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]");
     if (arranges() && thing && event.button === 0) return arrange(Number(thing.dataset.fixture), event, thing);
@@ -49,14 +65,14 @@ export function Rig() {
   return (
     <View name="Rig" reading={live().blackout ? "Blackout" : arranges() ? "Drag a fixture to its place on the stage" : ""} tools={<><Show when={previewed()}>{(now) => <span class="c-previewed">{now().name}</span>}</Show><Button local label="Arrange fixtures" filled={arranges()} onPress={() => setArranges(!arranges())} /></>}>
       <RigPicture label="Picture of the rig" bodies={bodies()} lights={previewed() ? cueLights() : lights()} drew={drew} stands={arranges() ? stage.standsNow() : stage.stands()}>
-        {(placeOf, toStand) => { standAt = toStand; return (
+        {(placeOf, toStand) => { standAt = toStand; const names = namesOf(placeOf); return (
           <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
             <For each={all("Fixture")}>
               {(fixture) => (
                 <Show when={placeOf(fixture.id)}>
                   {(place) => (
                     <div role="option" aria-label={fixture.name} aria-selected={chosen().has(fixture.id)} tabindex={-1} title={fixture.name} data-fixture={fixture.id} onFocus={() => reach(refOf(fixture.id))} style={{ left: `${place().x}px`, top: `${place().y}px`, width: `${place().wide}px`, height: `${place().high}px` }}>
-                      <Show when={place().name}>{(name) => <span data-at={name().at} style={{ "--room": `${name().room}px` }}>{fixture.name}</span>}</Show>
+                      <Show when={names().get(fixture.id)}>{(name) => <span style={{ left: `${name().x - place().x}px`, top: `${name().y - place().y}px`, "max-width": `${name().wide + 8}px` }}>{fixture.name}</span>}</Show>
                     </div>
                   )}
                 </Show>

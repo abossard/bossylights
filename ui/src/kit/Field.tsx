@@ -160,6 +160,12 @@ function Text(props: TextProps) {
     if (e.key === "Enter") on(e.currentTarget, { is: "enter", text: judged(e.currentTarget) });
     if (e.key === "Escape") on(e.currentTarget, { is: "escape" });
   };
+  /** The first press into the field selects its text, so he can type the new one. The next press puts the cursor. */
+  let isFirst = false;
+  const pressed = (e: MouseEvent & { currentTarget: HTMLInputElement }) => {
+    if (isFirst && props.kind !== "search" && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) e.currentTarget.select();
+    isFirst = false;
+  };
   // A field that goes from the page loses the focus in some browsers. That is not leaving: it saves nothing.
   let gone = false;
   onCleanup(() => { gone = true; });
@@ -205,6 +211,8 @@ function Text(props: TextProps) {
           on(e.currentTarget, props.saves === "each letter" ? { is: "letter", text: judged(e.currentTarget) } : { is: "typed" });
         }}
         onKeyDown={key}
+        onPointerDown={(e) => { isFirst = document.activeElement !== e.currentTarget; }}
+        onClick={pressed}
         onBlur={leave}
       />
       <Show when={lineUnder(props.off, reasonOf())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>

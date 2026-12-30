@@ -7,6 +7,7 @@ import { View } from "../fabric/View";
 import { isPanel } from "../stage-text";
 import { createForeground } from "../engine";
 import { named, Picker } from "../kit/index";
+import { apart } from "../fabric/apart";
 import { type HandAct, type Picture3D, Visualizer3D } from "../Visualizer3D";
 import "./stage.css";
 
@@ -17,19 +18,9 @@ const HINTS: Record<Eye, string> = { Front: "Drag a fixture or a truss to move i
 
 /** The room for a name in the picture, in px. */
 const NAME = { letter: 7, high: 16 };
-/** The names that fit: a name that covers one before it does not show. */
-function fitting<T extends { name: string; x: number; y: number }>(names: readonly T[]): T[] {
-  const shown: (T & { half: number })[] = [];
-  for (const each of names) {
-    const half = (each.name.length * NAME.letter) / 2;
-    if (shown.every((other) => Math.abs(other.x - each.x) > half + other.half || Math.abs(other.y - each.y) > NAME.high)) shown.push({ ...each, half });
-  }
-  return shown;
-}
-
 /** The room with each fixture that is on the stage, and its light at the output. A drag puts the selected fixtures on another place of a truss, a wall or the floor, or with none selected a truss with all that hangs on it, and a press on a wall or a booth selects it. */
 export function Stage() {
-  const { all, get, light, live, part, say, select, selected, target } = useFabric();
+  const { all, get, isHeld, light, live, part, say, select, selected, target } = useFabric();
   const stage = part(createStage);
   const { bodies, lights } = light();
   const foreground = createForeground();
@@ -70,7 +61,7 @@ export function Stage() {
       // The name of a fixture that hangs is over it, and that of a fixture that stands is under it.
       return at ? [{ id, name, x: at.x, y: at.y + (Math.abs(place.turn[2]) > 900 ? -12 : 12), chosen: chosen.has(id) }] : [];
     });
-    return fitting([...list.filter(({ chosen }) => chosen), ...list.filter(({ chosen }) => !chosen)]);
+    return apart([...list.filter(({ chosen }) => chosen), ...list.filter(({ chosen }) => !chosen)].map((each) => ({ ...each, wide: each.name.length * NAME.letter })), NAME.high, box().high);
   });
   const sweep = (now: readonly [At, At] | undefined) => {
     setFrame(now);
@@ -113,9 +104,12 @@ export function Stage() {
     return placed().length > 0 ? HINTS[eye()] : "Drag a fixture from the list into the room";
   };
   /** The points of the last press, and the person who stands there, while the same heads are selected. */
+  /** The Programmer does not have the values of this press any more: he recorded or released them. */
+  const [ended, setEnded] = createSignal<ReturnType<typeof stage.aimed>>();
+  createEffect(on(() => stage.aimed()?.ids.some((id) => isHeld({ kind: "Fixture", id })), (now, was) => { if (was && !now) setEnded(() => stage.aimed()); }));
   const marks = createMemo(() => {
     const now = stage.aimed();
-    if (!now || now.ids.join() !== heads().join()) return undefined;
+    if (!now || now === ended() || now.ids.join() !== heads().join()) return undefined;
     const points = now.points.flatMap((point) => seen(point) ?? []);
     const feet = now.high > 0 && now.points[0]?.[1] === now.high ? seen([now.points[0][0], 0, now.points[0][2]]) : undefined;
     return { points, person: feet && points[0] && { ...feet, high: feet.y - points[0].y } };

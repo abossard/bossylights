@@ -223,9 +223,7 @@
 .w-fixtures > [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }
 /* the frame is around the body, because its light is in it */
 .f-desk .w-fixtures > :focus-visible { outline-offset: 1px !important; box-shadow: none; }
-.w-fixtures span { position: absolute; max-width: var(--room); overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 700; line-height: 0.875rem; text-overflow: ellipsis; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
-.w-fixtures [data-at="below"] { top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
-.w-fixtures [data-at="left"] { top: 50%; right: calc(100% + var(--sp-2)); max-width: calc(var(--room) - var(--sp-2)); transform: translateY(-50%); }
+.w-fixtures span { position: absolute; transform: translate(-50%, -50%); overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 700; line-height: 0.875rem; text-overflow: ellipsis; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
 .w-fixtures > :is([aria-selected="true"], :hover) > span { color: var(--paper); }
 [data-widget="rig"] .f-head > span { color: var(--danger); font: 800 var(--display-md) / 1 var(--font-display); }
 
