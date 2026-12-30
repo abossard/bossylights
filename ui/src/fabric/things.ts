@@ -24,23 +24,25 @@ export const ALL: Ref<"Group"> = { kind: "Group", id: 0 };
 /** What a control of the selected fixtures changes. */
 export type Of = "Intensity" | "Colour" | "Position" | { Gobo: number } | { Control: number } | { Raw: number };
 /** What a range of a control does, as the engine says it. */
-export type Is = "Open" | { Gobo: { picture: string | null; slot: number } } | { Prism: { faces: number } } | { Flash: { kind: string; random?: boolean } } | { Named: string };
+export type Is = "Open" | { Gobo: { picture: string | null; slot: number } } | { Shake: { picture?: string | null; slot: number } } | { Turn: string } | { Prism: { faces: number } } | { Flash: { kind: string; random?: boolean } } | { Named: string };
 export interface PercentColour { red: number; green: number; blue: number }
 export interface Angles { pan: number; tilt: number }
 /** A value for fixtures or groups. The parts of a colour and each amount are in percent, but the most of a control can be another number. Angles are in degrees from the start of the travel. */
 export type What = { Amount: { of: Of; at: number } } | { Colour: PercentColour } | { Position: { Angles: Angles } } | { Choice: { of: Of; is: Is; amount?: number } } | { Raw: { channel: number; value: number } };
-/** Values that he selects by a name, a colour or a picture. `amount`: a slider sets how much. `values`: the first and the last byte of a channel with no control of its own. */
+/** Values that he selects by a name, a colour or a picture. `amount`: a slider sets how much. `values`: the bytes at 0 and at 100 %. `channel`: the channel of a choice that moves a wheel or a prism. */
 export interface Range {
   what: What;
   name: string;
   picture?: string;
   colours?: readonly (readonly [number, number, number])[];
   values?: readonly [number, number];
+  channel?: number;
   amount?: boolean;
 }
-/** A control that the selected fixtures have, as the engine says it. `has` of the `from` selected fixtures have it. `now` is null when the light has no value of this control. `held`: the programmer has a value for it. */
+/** A control that the selected fixtures have, as the engine says it. `has` of the `from` selected fixtures have it. `now` is null when the light has no value of this control. `held`: the programmer has a value for it. `part`: the lamp of each fixture that it sets, from 1, when the lamps have a channel each. */
 export interface Control {
   of: Of;
+  part?: number;
   name: string;
   group: string;
   unit?: string;

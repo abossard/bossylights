@@ -629,9 +629,10 @@ fn raw_choices(fixtures: &[Selected]) -> Vec<Choice> {
             of: Of::Raw(number),
             part: None,
             name: channel.name.clone(),
-            group: match channel.role() {
-                Function::Gobo | Function::Prism => ControlGroup::Beam,
-                _ => ControlGroup::Other,
+            group: if matches!(channel.role(), Function::Gobo | Function::Prism) {
+                ControlGroup::Beam
+            } else {
+                ControlGroup::Other
             },
             unit: None,
             most: None,

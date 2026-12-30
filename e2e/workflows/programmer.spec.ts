@@ -664,10 +664,28 @@ test("the widget Channels: position, gobos, prism, strobe and colour wheel of th
   await expect.poll(bytes("1/13")).toEqual([69]);
   await range("Color wheel", "Red").click();
   await expect.poll(bytes("1/8")).toEqual([18]);
-  await range("Strobe", "Strobe").click();
+  // The spot and the wash have a strobe each.
+  await range("Spot: Strobe", "Strobe").click();
+  await expect.poll(bytes("1/7", "1/15")).toEqual([130, 0]);
+  await range("Wash: Strobe", "Strobe").click();
   await expect.poll(bytes("1/7", "1/15")).toEqual([130, 130]);
-  await range("Strobe", "Off").click();
-  await expect.poll(bytes("1/7", "1/15")).toEqual([4, 4]);
+  await range("Spot: Strobe", "Off").click();
+  await expect.poll(bytes("1/7", "1/15")).toEqual([4, 130]);
+  // A gobo that shakes, the wheel that turns, and the gobo again.
+  await range("Gobo wheel", "Gobo 4 shake").click();
+  await expect.poll(bytes("1/10")).toEqual([113]);
+  await expect(range("Gobo wheel", "Gobo 4 shake")).toHaveAttribute("aria-pressed", "true");
+  await range("Gobo wheel", "Wheel clockwise").click();
+  await expect.poll(bytes("1/10")).toEqual([174]);
+  await range("Gobo wheel", "Gobo 4").click();
+  await expect.poll(bytes("1/10")).toEqual([42]);
+  await range("Gobo rotation", "Clockwise").click();
+  await expect.poll(bytes("1/11")).toEqual([69]);
+  await range("Prism", "Clockwise").click();
+  await expect.poll(bytes("1/13")).toEqual([193]);
+  await range("Prism", "Prism").click();
+  await expect.poll(bytes("1/13")).toEqual([69]);
+  await range("Gobo wheel", "Gobo 4 shake").click();
   await channels.getByRole("button", { name: "Release Gobo wheel" }).click();
   await expect.poll(bytes("1/10")).toEqual([0]);
   await channels.getByRole("tab", { name: "Beam" }).click();

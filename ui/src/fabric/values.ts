@@ -4,12 +4,12 @@ import { createStore, reconcile } from "solid-js/store";
 import type { Engine } from "../engine";
 import type { Command } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
-import type { Control, Of, PercentColour, Ref, What } from "./things";
+import type { Control, PercentColour, Ref, What } from "./things";
 import { createOrders, type Aim } from "./today-values";
 import { createUses } from "./uses";
 import type { Topics } from "./watch";
 
-const keyOf = (of: Of) => JSON.stringify(of);
+const keyOf = ({ of, part }: Control) => JSON.stringify(part === undefined ? of : [of, part]);
 type Part = keyof PercentColour;
 export type Axis = keyof Aim;
 
@@ -46,7 +46,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   const [store, setStore] = createStore<{ controls: (Control & { key: string })[] }>({ controls: [] });
   createComputed(() => {
     const now = answer();
-    setStore("controls", reconcile(targets().length > 0 && now && "Choices" in now ? now.Choices.controls.map((control) => ({ ...control, key: keyOf(control.of) })) : [], { key: "key" }));
+    setStore("controls", reconcile(targets().length > 0 && now && "Choices" in now ? now.Choices.controls.map((control) => ({ ...control, key: keyOf(control) })) : [], { key: "key" }));
   });
 
   /** The value that the hand gave last, until the engine has it: a value of a control, or the number of a dial. */
@@ -94,10 +94,10 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
   };
   const shown = (control: Control): Shown => {
     const mine = inHand();
-    return mine?.key === keyOf(control.of) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : control;
+    return mine?.key === keyOf(control) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : control;
   };
   /** Sets the control for the selected fixtures and groups. */
-  const give = (control: Control, what: What) => change(keyOf(control.of), what, async (to) => ("Colour" in what ? [...(await lit(to, Object.values(what.Colour).every((part) => part === 0))), ...(await orders.set(to, control, what))] : orders.set(to, control, what)));
+  const give = (control: Control, what: What) => change(keyOf(control), what, async (to) => ("Colour" in what ? [...(await lit(to, Object.values(what.Colour).every((part) => part === 0))), ...(await orders.set(to, control, what))] : orders.set(to, control, what)));
 
   /** The number of the hand on a dial, until the engine has it. */
   const numberIn = (key: string) => { const mine = inHand(); return mine?.key === key && typeof mine.what === "number" ? mine.what : undefined; };
@@ -110,9 +110,9 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
-    takeOut: (control: Control) => change(keyOf(control.of), undefined, (to) => orders.release(to, control)),
+    takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control)),
     /** The dial of an amount. */
-    dialOf: (control: Control): Dial => ({ key: keyOf(control.of), name: control.name, most: control.most ?? 100, set: (at) => give(control, { Amount: { of: control.of, at } }) }),
+    dialOf: (control: Control): Dial => ({ key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, { Amount: { of: control.of, at } }) }),
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);
@@ -132,7 +132,7 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
       if (!start) return;
       const { shown: first, aims: from } = start;
       const travel = untrack(() => position.travel ?? { pan: 0, tilt: 0 });
-      change(keyOf(position.of), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, new Map([...(await from)].map(([fixture, { pan, tilt }]) => [fixture, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }]))));
+      change(keyOf(position), { Position: { Angles: { pan: first.pan + by.pan * travel.pan, tilt: first.tilt + by.tilt * travel.tilt } } }, async (to) => orders.aim(to, new Map([...(await from)].map(([fixture, { pan, tilt }]) => [fixture, { pan: limited(pan + by.pan), tilt: limited(tilt + by.tilt) }]))));
     },
     /** How far the fixtures look apart from side to side, in percent of their travel. */
     fan: () => { const pans = orders.heldPans(targets()); return numberIn("fan") ?? (pans.length > 1 ? Math.round((Math.max(...pans) - Math.min(...pans)) * 100) : 0); },

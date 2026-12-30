@@ -9,18 +9,23 @@ const LONG = 64;
 const HALF = 50;
 /** A long name in a small button. The title has the full name. */
 const short = (name: string) => { const numbered = name.length > 14 ? name.match(/(\S+ \d+)$/)?.[1] : undefined; return numbered ? numbered[0]!.toUpperCase() + numbered.slice(1) : name.replace(/counter-?clockwise/i, "↺").replace(/clockwise/i, "↻"); };
+/** What the slider of a control sets. */
+const wordOf = (ranges: readonly Range[], picked: Range | undefined) => {
+  const is = [picked, ...ranges].flatMap((range) => (range && hasSlider(range) && "Choice" in range.what && typeof range.what.Choice.is === "object" ? [range.what.Choice.is] : []))[0];
+  return is && "Shake" in is ? "Shake" : is && ("Flash" in is || ("Turn" in is && is.Turn !== "Index")) ? "Speed" : "Amount";
+};
 const css = (colours: Range["colours"]) => (colours ?? []).map((rgb) => `rgb(${rgb.join(" ")})`);
 
-const hasSlider = ({ values, colours, amount }: Range) => amount === true || (values !== undefined && !colours && values[1] - values[0] >= LONG);
+const hasSlider = ({ values, colours, amount }: Range) => amount === true || (values !== undefined && !colours && Math.abs(values[1] - values[0]) >= LONG);
 /** Whether the light has this range now. */
 function isNow({ what, values }: Range, now: Control["now"]) {
   if (!now) return false;
-  if ("Raw" in what) return "Raw" in now && values !== undefined && now.Raw.value >= values[0] && now.Raw.value <= values[1];
+  if ("Raw" in what) return "Raw" in now && values !== undefined && now.Raw.value >= Math.min(...values) && now.Raw.value <= Math.max(...values);
   return "Choice" in what && "Choice" in now && JSON.stringify(what.Choice.is) === JSON.stringify(now.Choice.is);
 }
 /** How much of the range the light has, in percent. */
 function amountIn({ values }: Range, now: Control["now"]) {
-  if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / Math.max(1, values[1] - values[0]));
+  if (now && "Raw" in now && values) return Math.round(((now.Raw.value - values[0]) * 100) / (values[1] - values[0] || 1));
   return now && "Choice" in now ? Math.round(now.Choice.amount ?? 0) : 0;
 }
 /** The value of a range at an amount in percent. A range with no slider goes to the engine as it came. */
@@ -54,7 +59,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
     const { what, colours, picture, name } = look.of;
     const is = "Choice" in what && typeof what.Choice.is === "object" ? what.Choice.is : undefined;
     if (colours) return <span class="f-look"><Disc colours={css(colours)} /></span>;
-    if (is && "Gobo" in is) return <span class="f-look"><Gobo picture={picture} name={name} /></span>;
+    if (is && ("Gobo" in is || "Shake" in is)) return <span class="f-look" data-shake={"Shake" in is ? "" : undefined}><Gobo picture={picture} name={name} /></span>;
     return isSeen() && "Choice" in what && what.Choice.is === "Open" ? <span class="f-look" data-open="" /> : null;
   };
   return (
@@ -79,7 +84,7 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
         </For>
       </div>
       <Show when={slides()}>
-        <Fader label="Amount" most={props.of.most ?? 100} value={slider().at} says={slider().says} held={now().held && slider().set !== undefined} {...(slider().set ? {} : { off: { by: "" } })} onChange={(at) => slider().set?.(at)} />
+        <Fader label={isFader() ? "Amount" : wordOf(props.of.ranges, picked())} most={props.of.most ?? 100} value={slider().at} says={slider().says} held={now().held && slider().set !== undefined} {...(slider().set ? {} : { off: { by: "" } })} onChange={(at) => slider().set?.(at)} />
       </Show>
     </div>
   );

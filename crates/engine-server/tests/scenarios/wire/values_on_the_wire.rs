@@ -209,7 +209,13 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
             json!([line(7), "White", "Colour", 1, from]),
             json!([line(19), "Focus", "Beam", 1, from]),
             json!([line(23), "Prism", "Beam", 1, from]),
-            json!([line(25), "Strobe", "Intensity", from, from]),
+            json!([
+                line(25),
+                if from == 1 { "Spot: Strobe" } else { "Strobe" },
+                "Intensity",
+                from,
+                from
+            ]),
             json!([wheel(1), "Static gobo", "Beam", 1, from]),
             json!([wheel(2), "Gobo wheel", "Beam", 1, from]),
         ]
@@ -223,11 +229,12 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
         focus,
         prism,
         strobe,
+        json!([line(25), "Wash: Strobe", "Intensity", 1, 1]),
         gobo,
         second,
         json!([raw(5), "Pan/Tilt speed", "Other", 1, 1]),
         json!([raw(8), "Color wheel", "Other", 1, 1]),
-        json!([raw(11), "Gobo rotation", "Other", 1, 1]),
+        json!([raw(11), "Gobo rotation", "Beam", 1, 1]),
         json!([raw(20), "Colour temperature", "Other", 1, 1]),
         json!([raw(21), "Color macro", "Other", 1, 1]),
         json!([raw(22), "Colour Sequences", "Other", 1, 1]),
@@ -354,6 +361,12 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
             json!({"what": picks(&line(of), json!({"Prism": {"faces": faces}})), "name": name});
         json!([off(&line(of)), prism])
     };
+    let moves = |mut range: Value, channel: u8, values: [u8; 2]| {
+        range["channel"] = json!(channel);
+        range["values"] = json!(values);
+        range["amount"] = json!(true);
+        range
+    };
     let gobos = [
         ("ClayPaky/gobo00067.svg", "Gobo 1"),
         ("ClayPaky/gobo00012.svg", "Gobo 2"),
@@ -370,17 +383,48 @@ async fn a_client_gets_the_controls_of_the_selected_fixtures_by_name_and_picture
     let open = json!({
         "what": picks(&wheel(2), json!("Open")), "name": "Open", "picture": "Others/open.svg",
     });
-    let gobos: Vec<Value> = [open].into_iter().chain(gobos).collect();
+    let shakes = (gobos.clone().zip([78, 88, 98, 108, 118, 128, 138])).map(|(mut gobo, low)| {
+        let is = gobo["what"]["Choice"]["is"]["Gobo"].take();
+        gobo["what"]["Choice"]["is"] = json!({"Shake": is});
+        gobo["name"] = json!(format!("{} shake", gobo["name"].as_str().unwrap()));
+        moves(gobo, 10, [low, low + 9])
+    });
+    let turns = |of: u8| {
+        let turn = |turn: &str, name: &str| json!({"what": picks(&wheel(of), json!({"Turn": turn})), "name": name});
+        let mut stop = moves(turn("Stop", "Stop"), 10, [200, 203]);
+        stop.as_object_mut().unwrap().remove("amount");
+        [
+            // the file goes from fast to slow
+            moves(turn("Clockwise", "Wheel clockwise"), 10, [199, 148]),
+            stop,
+            moves(
+                turn("CounterClockwise", "Wheel counter-clockwise"),
+                10,
+                [204, 255],
+            ),
+        ]
+    };
+    let gobos: Vec<Value> = [open]
+        .into_iter()
+        .chain(gobos.clone())
+        .chain(shakes)
+        .chain(turns(2))
+        .collect();
+    let mut prism = faces(23, 0, "Prism");
+    let turn = json!({"what": picks(&line(23), json!({"Turn": "Clockwise"})), "name": "Clockwise"});
+    prism
+        .as_array_mut()
+        .unwrap()
+        .push(moves(turn, 13, [131, 255]));
     for (seen, of, wanted) in [
         (mover, line(25), only_strobe.clone()),
         (spot, line(25), json!(flashes)),
         // a range that only one of the 2 types has is not there
         (movers, line(25), only_strobe),
         // the file of the Mover does not say how many faces
-        (mover, line(23), faces(23, 0, "Prism")),
+        (mover, line(23), prism),
         (spot, line(23), faces(23, 6, "6 Facet Circular Prism")),
         (spot, line(24), faces(24, 5, "5 Facet Linear Prism")),
-        // no shake and no rotation is a range of its own
         (mover, wheel(2), json!(gobos)),
         // the pan and tilt speed has no ranges in the file
         (mover, raw(5), json!([])),
@@ -525,7 +569,7 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     let first = watched(p, "Choices", std::slice::from_ref(&mover)).await;
     let raws = |seen: &Value| -> Vec<Value> {
         let named = named(seen).into_iter();
-        named.filter(|each| each[2] == "Other").collect()
+        named.filter(|each| each[0]["Raw"].is_number()).collect()
     };
     assert_eq!(raws(&first[0]).len(), 7, "{first:?}");
     send(
@@ -550,7 +594,7 @@ async fn the_controls_follow_the_programmer_the_light_and_the_patch() {
     assert_eq!(seen["id"], 2, "{seen}");
     let wanted = [
         json!([{"Raw": 5}, "Color wheel", "Other", 1, 1]),
-        json!([{"Raw": 8}, "Gobo rotation", "Other", 1, 1]),
+        json!([{"Raw": 8}, "Gobo rotation", "Beam", 1, 1]),
     ];
     assert_eq!(raws(&seen), wanted, "{seen}");
 
