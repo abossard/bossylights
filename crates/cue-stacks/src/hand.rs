@@ -5,7 +5,7 @@ use crate::{ProgrammerFx, RowFx, Show};
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use engine_core::{Cue, LightNumber, Property, Refusal, Target};
+use engine_core::{ControlSet, Cue, CueEntry, CueValues, LightNumber, Property, Refusal, Target};
 use rig::{Lowered, Patch, Places};
 use show::{Deed, Edit, Fields, FxRow, Id, Kind, Named, Ref, Row, Values, Which};
 
@@ -140,6 +140,7 @@ impl Show {
         }
         let own = patch.updated(&below.light, &alone(single).cue(patch)?)?;
         stay.extend(rows);
+        let own = without_groups(own, light, patch)?;
         Ok((patch.updated(&own, light)?, stay))
     }
 
@@ -206,4 +207,31 @@ impl Show {
         }
         Ok(own)
     }
+}
+
+/// `cue` with no value of a head where a group of `new` gives one: a head has priority over its group, so the older
+/// value would hide the new one.
+fn without_groups(cue: Cue, new: &Cue, patch: &Patch) -> Result<Cue, Refusal> {
+    let groups = Cue::default().with_groups(new.groups().to_vec());
+    let given = patch.cue_values(&groups)?;
+    let mut entries = Vec::new();
+    for entry in cue.as_slice() {
+        for light in entry.light..entry.light.saturating_add(entry.count) {
+            let new = given.get(&light).copied().unwrap_or_default();
+            let left = Property::ALL
+                .into_iter()
+                .filter(|of| !patch.gives(&new, *of));
+            let values = left.fold(CueValues::default(), |values, of| {
+                values.with_held(&entry.values.only(of), ControlSet::NONE)
+            });
+            if values != CueValues::default() {
+                entries.push(CueEntry {
+                    light,
+                    count: 1,
+                    values,
+                });
+            }
+        }
+    }
+    Ok(cue.with_entries(entries))
 }

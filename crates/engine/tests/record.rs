@@ -181,10 +181,15 @@ fn edit_cue_and_record_into_it_change_nothing() {
 /// Edit cue, and Record with another value on top, keep it. A newer value on 1 light ends it, and the light stays.
 #[test]
 fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
+    let light = |light| Target::Light { light };
+    let row_of_3 = Target::Group {
+        group: Text::new("Row").unwrap(),
+    };
     for (newer, ends) in [
-        (None, false),
-        (Some((4, Value::Intensity(0x4000))), false),
-        (Some((2, Value::Intensity(0x4000))), true),
+        (None, None),
+        (Some(light(4)), None),
+        (Some(light(2)), Some([0, 64, 255])),
+        (Some(row_of_3), Some([64, 64, 64])),
     ] {
         let case = format!("newer: {newer:?}");
         let (mut engine, mut sender, wakes) =
@@ -243,19 +248,16 @@ fn a_spread_over_a_group_stays_a_spread_in_the_cue() {
         sender.send(Command::EditCue { stack: 1, cue: 1 }).unwrap();
         sender.send(record(Some(1))).unwrap();
         assert_eq!(reds(), row, "{case}: Edit cue");
-        let mut shown = row;
-        if let Some((light, value)) = newer {
-            let target = Target::Light { light };
+        let shown = ends.unwrap_or(row);
+        if let Some(target) = newer {
+            let value = Value::Intensity(0x4000);
             sender.send(Command::SetProperty { target, value }).unwrap();
             sender.send(record(None)).unwrap();
-            if ends {
-                shown[1] = 64;
-            }
             assert_eq!(reds(), shown, "{case}: the next cue");
         }
         // light 3 is the last one of 2 now, or it keeps its own value
         sender.send(of(&[2, 3])).unwrap();
-        let after = if ends { shown } else { [shown[0], 0, 255] };
+        let after = ends.unwrap_or([0, 0, 255]);
         assert_eq!(reds()[1..], after[1..], "{case}: light 1 left the group");
     }
 }
