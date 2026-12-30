@@ -4,7 +4,7 @@ import type { Command } from "../../ui/src/engine-api.ts";
 import { lowerKey, padAt, rightKey } from "../controller";
 import type { Network } from "../ddp";
 import { litOf } from "../delta";
-import { actionOf, drag, lineOf, middleOf, openDesk, widgetOf } from "../desk";
+import { actionOf, drag, lineOf, middleOf, openDesk, showLayout, widgetOf } from "../desk";
 import { type Clock, expect, test } from "../engine";
 import { afterEmitted, afterEngine, afterFrames, afterPicture, answered } from "../settled";
 import { plugWidget } from "../widget";
@@ -227,6 +227,19 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   controller.press(lowerKey(6));
   controller.release(lowerKey(6));
   await expect(widgetOf(page, "Stage details")).toBeVisible();
+
+  // The same with the mouse, from the Library to the button. A fader function on a button says where it goes.
+  await showLayout(page, "I/O");
+  const library = widgetOf(page, "Library");
+  const seventh = widgetOf(page, "Controller").getByRole("option", { name: "Below 7", exact: true });
+  const dragOf = async (name: string) => { await library.getByRole("searchbox").fill(name); await drag(page, await middleOf(library.getByRole("option", { name, exact: true })), await middleOf(seventh)); };
+  await dragOf("Grand Master");
+  await expect(lineOf(page)).toContainText("Put it on a fader");
+  await dragOf("Layout Show");
+  await expect(seventh).toContainText("Show");
+  controller.press(lowerKey(7));
+  controller.release(lowerKey(7));
+  await expect(widgetOf(page, "Page")).toBeVisible();
 });
 
 /** The DMX values of the strip after the next frames. By hand from the garage show: Blackout takes the light away, and the Color macro stays at its rest. */

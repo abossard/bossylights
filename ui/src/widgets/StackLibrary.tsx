@@ -13,11 +13,14 @@ import { StackPicture } from "./StackPicture";
 const EVERY = "All";
 /** What a row is, while its text changes. */
 const keyOf = ({ what, group }: Item) => (group ? `Group ${group.id}` : JSON.stringify(what));
+/** It goes on a control of a controller. `isOnPage`: it also goes on a cell of the page. */
+const isControl = ({ what }: Item) => "control" in what || "action" in what;
+const isOnPage = ({ what }: Item) => !("action" in what);
 const stackIn = ({ what }: Item) => ("stack" in what ? what.stack : undefined);
 
 /** All that can go on a page: the cue stacks, palettes, gobos and FX, and the controls. A press selects a cue stack and does not play it. A drag puts a button for the thing on a cell of the page, and Enter or a double press puts it on the next free cell. */
 export function StackLibrary() {
-  const { all, change, guarded, groups, naming, part, selected, setNaming } = useInside();
+  const { all, change, guarded, groups, naming, part, say, selected, setNaming } = useInside();
   const { add, cell, chosen, choose, runsOf, stackFor } = part(createShow);
   const library = part(createLibrary);
   const { carry, drop, land, placeOf } = part(createCarried);
@@ -37,19 +40,21 @@ export function StackLibrary() {
   /** From the search to the first result. The next Enter adds it. */
   const toFirst = (event: KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); list?.querySelector<HTMLElement>('[role="option"]')?.focus(); };
   const give = (take: (what: Dropped) => void, what: Item["what"]) => {
-    if ("control" in what) take(what);
+    if ("control" in what || "action" in what) take(what);
     else void stackFor(what).then((id) => { if (id !== undefined) take({ stack: id }); });
   };
   /** The last press put its thing on the selected place, so the second press of a double press does nothing. */
   let isPut = false;
-  const press = ({ what }: Item) => {
-    const take = placeOf("control" in what, false);
+  const press = (item: Item) => {
+    const take = placeOf(isControl(item), false);
     isPut = take !== undefined;
-    if (take) give(take, what);
+    if (take) give(take, item.what);
   };
-  const addNext = ({ what }: Item) => {
-    const take = placeOf("control" in what, true);
+  const addNext = (item: Item) => {
+    const { what } = item;
+    const take = placeOf(isControl(item), true);
     if (take) give(take, what);
+    else if ("action" in what) say("Select a free control of the controller first");
     else void add(what);
   };
   const down = (event: PointerEvent, item: Item) => {
@@ -59,11 +64,11 @@ export function StackLibrary() {
     if (stack !== undefined) choose({ stack });
     let last = event;
     drag.start(event, {
-      onMove: (now) => { last = now; carry(now, { name, stack, to: cellUnder(now) }, "control" in what); },
+      onMove: (now) => { last = now; carry(now, { name, stack, to: isOnPage(item) ? cellUnder(now) : undefined }, isControl(item)); },
       onDrop: () => {
-        const [to, take] = [cellUnder(last), drop({ isControl: "control" in what, onPage: true })];
+        const [to, take] = [cellUnder(last), drop({ isControl: isControl(item), onPage: isOnPage(item) })];
         if (take) give(take, what);
-        else if (to) void add(what, to);
+        else if (to && !("action" in what)) void add(what, to);
       },
       onCancel: () => { land(); },
     });

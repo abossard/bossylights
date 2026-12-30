@@ -532,6 +532,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed, how: () => keys.frame.how(),
     layoutName: (text) => layouts.ofText(text)?.name ?? "Removed layout",
+    layoutsNow: () => layouts.list().map((row) => ({ name: row.name, text: layouts.textOf(row) })),
     selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);

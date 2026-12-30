@@ -1,7 +1,7 @@
 // The button or the control that the operator drags over the page, and the cell under the mouse.
 import { createSignal } from "solid-js";
 import type { Engine } from "../engine";
-import type { GridCell } from "../engine-api";
+import type { GridCell, MappingAction } from "../engine-api";
 import type { Fabric } from "../fabric/store";
 import type { ExecuteControl } from "../picture";
 
@@ -14,8 +14,8 @@ export interface Carried {
   to: GridCell | undefined;
 }
 
-/** What a drop gives to another place: a cue stack, also the one that the engine makes for a palette, a gobo or an FX, or a control such as Go. */
-export type Dropped = { stack: number } | { control: ExecuteControl["control"] };
+/** What a drop gives to another place: a cue stack, also the one that the engine makes for a palette, a gobo or an FX, a control such as Go, or a function that only a controller has. */
+export type Dropped = { stack: number } | { control: ExecuteControl["control"] } | { action: MappingAction };
 /** Another place where a thing of the Library can go, for example a phase of a song. It hears where the mouse is, and then that the drag ends. When the mouse is over it, it gives what a drop does there. */
 export interface Taker {
   /** Its places, as in "Put Red on a phase". */

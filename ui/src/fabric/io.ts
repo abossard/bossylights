@@ -11,7 +11,7 @@ export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: Inpu
 /** After Connect, the line waits for an output or for a universe. */
 export type Wire = "none" | "to an output" | "to a universe";
 
-export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; /** How a thing that gets the frame is selected. */ how: () => How; layoutName: (text: string) => string }) {
+export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; /** How a thing that gets the frame is selected. */ how: () => How; layoutName: (text: string) => string; /** Each layout with its text for the engine. */ layoutsNow: () => readonly { name: string; text: string }[] }) {
   const now = createIoNow(engine, desk.layoutName);
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
   const [wire, setWire] = createSignal<Wire>("none");
@@ -137,6 +137,12 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     change: (key: string, part: Partial<NetworkNow>) => hear(now.setNetwork(key, part)),
     nameOutput: (key: string, name: string) => hear(now.nameOutput(key, name)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
+    /** The functions that only a control of a controller can have. The others also go on a page. */
+    ownFunctions: (): readonly { name: string; action: MappingAction; text: string }[] => [
+      { name: "Blackout", action: "Blackout", text: "Function" },
+      { name: "Grand Master", action: { Level: "GrandMaster" }, text: "Function of a fader" },
+      ...desk.layoutsNow().map(({ name, text }) => ({ name: `Layout ${name}`, action: { Layout: { name: text } }, text: "Opens this layout" })),
+    ],
     /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
     give: (control: Control, action: MappingAction | undefined) => {
       if (action === undefined) return desk.say("You can put this control only on a page");

@@ -15,7 +15,7 @@ export function Controller() {
   const { takers } = part(createCarried);
   const giveTo = (control: Control) => (what: Dropped) => {
     io.chooseControl(control.name);
-    io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : actionOf(what.control));
+    io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : "action" in what ? what.action : actionOf(what.control));
   };
   const isFree = (control: Control) => control.kind !== "Shift" && does(control) === undefined;
   const taker: Taker = {

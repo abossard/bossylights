@@ -1,7 +1,7 @@
 // The things of the Library that can go on a page and on a control of the controller: cue stacks, palettes, gobos, FX, groups and functions. No widget knows the messages behind them.
 import { createMemo, createSignal } from "solid-js";
 import type { Engine } from "../engine";
-import type { Rgb } from "../engine-api";
+import type { MappingAction, Rgb } from "../engine-api";
 import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
 import { MOVEMENTS } from "./fx";
@@ -15,7 +15,7 @@ export type Part = (typeof PARTS)[number];
 export interface Item {
   part: Part;
   name: string;
-  what: Added;
+  what: Added | { action: MappingAction };
   text: string;
   colour?: string | undefined;
   picture?: string | undefined;
@@ -56,9 +56,11 @@ export function createLibrary(engine: Engine, desk: Fabric) {
   ]);
   const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `Button to select the group · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
+  /** With the controller beside the Library, also what only its controls can have. */
+  const functionsNow = list(() => [...functions(), ...(desk.isOpen("controller") ? desk.io.ownFunctions().map(({ name, action, text }): Item => ({ part: "Functions", name, what: { action }, text })) : [])]);
 
   return {
-    group, setFor, stacks, palettes, fx, groups, functions,
+    group, setFor, stacks, palettes, fx, groups, functions: functionsNow,
     /** The gobos of the fixtures of the group. The engine tells them while a widget shows them. */
     gobos: () => {
       const answer = desk.watch(() => ({ choices: [group() ? chosen() : ALL] }));
