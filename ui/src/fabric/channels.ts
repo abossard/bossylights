@@ -1,0 +1,34 @@
+// A channel is a number over all universes, counted from 0. An address is its text: the universe and the channel in it. Calculations only.
+import type { ChannelNumbers } from "../engine-api";
+import { grouped } from "./grouped";
+
+/** The channels of a universe. */
+export const UNIVERSE = 512;
+
+export const addressOf = (channel: number): ChannelNumbers => ({ universe: Math.floor(channel / UNIVERSE) + 1, address: (channel % UNIVERSE) + 1 });
+export const channelOf = ({ universe, address }: ChannelNumbers) => (universe - 1) * UNIVERSE + address - 1;
+export const universeOf = (channel: number) => addressOf(channel).universe;
+/** As in "1/27". */
+export const textOf = (channel: number) => { const { universe, address } = addressOf(channel); return `${universe}/${address}`; };
+/** The channel of a typed address, or nothing when the text is none. */
+export function channelIn(text: string): number | undefined {
+  const [, universe, address] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(text) ?? []).map(Number);
+  return universe !== undefined && address !== undefined && address <= UNIVERSE ? channelOf({ universe, address }) : undefined;
+}
+/** Why a text is no address. */
+export const addressFault = (text: string) => (channelIn(text) === undefined ? "Type an address, for example 1/100" : undefined);
+
+/** The channels of a fixture, from `start` to the one before `end`. */
+export interface Used {
+  id: number;
+  start: number;
+  end: number;
+}
+/** Whether free channels are between 2 fixtures. The rest of a universe is no gap when the next fixture has no room in it. */
+const isGap = (before: Used, next: Used) => next.start !== before.end && !(next.start === Math.ceil(before.end / UNIVERSE) * UNIVERSE && next.start - before.end < next.end - next.start);
+/** The fixtures of each universe where some of them have a gap between them, by their addresses. `over`: they are 1 line over the universes. */
+export function withGaps(fixtures: readonly Used[], over: boolean): Used[][] {
+  const line = [...fixtures].sort((a, b) => a.start - b.start);
+  const lines = over ? [line] : [...grouped(line, ({ start }) => universeOf(start)).values()];
+  return lines.filter((each) => each.some((next, at) => at > 0 && isGap(each[at - 1]!, next)));
+}

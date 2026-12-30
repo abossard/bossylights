@@ -2,12 +2,12 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import type { ChannelNumbers } from "../engine-api";
 import { createDrag, listen, type Guard } from "./drag";
-import { WORD_OF, type Answer, type Edit, type Holdable, type Items, type Kind, type Ref, type Things } from "./things";
+import { refsOf, WORD_OF, type Answer, type Edit, type Holdable, type Items, type Kind, type Ref, type Things } from "./things";
 
 /** What a place can ask: a thing of the show, and the engine for a free address. */
 export interface Ask {
   get: <K extends Kind>(ref: Ref<K>) => Things[K] | undefined;
-  freePlace: (from: ChannelNumbers, channels: number) => Promise<{ at: ChannelNumbers | null; why?: string | undefined }>;
+  freePlace: (from: ChannelNumbers, channels: number, isAfter?: boolean) => Promise<{ at: ChannelNumbers | null; why?: string | undefined }>;
 }
 /** The spot where the things go when he puts them at another one. `why`: they cannot go there. */
 export interface Room<Spot> {
@@ -97,7 +97,7 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
   const [hand, setHand] = createSignal<Hand>(EMPTY);
   const step = (event: HandEvent) => setHand((now) => handStep(now, event));
   const targets = new Set<AnyTarget>();
-  const takes = ({ items }: Held) => { const kind = "new" in items ? items.new.kind : items.refs[0]?.kind; return [...targets].filter(({ place }) => place.takes === kind); };
+  const takes = ({ items }: Held) => { const kind = "new" in items ? items.new.kind : refsOf(items)?.[0]?.kind; return [...targets].filter(({ place }) => place.takes === kind); };
   /** The spot that he pressed with nothing in his hand: the next new things go there. */
   const [chosen, choose] = createSignal<{ place: AnyPlace; spot: string | number }>();
   const chosenIn = <Spot extends string | number>(place: Place<Spot>) => { const now = chosen(); return now?.place === (place as unknown as AnyPlace) ? (now.spot as Spot) : undefined; };
@@ -170,7 +170,7 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
   });
 
   // Another client changed or removed what he holds: it is no longer where he took it.
-  const refs = createMemo(() => { const now = hand(); return now.is !== "empty" && "refs" in now.items ? now.items.refs : undefined; });
+  const refs = createMemo(() => { const now = hand(); return now.is !== "empty" ? refsOf(now.items) : undefined; });
   createEffect(() => {
     const held = refs();
     if (held) createEffect(on(() => JSON.stringify(held.map(desk.ask.get)), end, { defer: true }));

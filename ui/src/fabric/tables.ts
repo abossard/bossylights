@@ -1,7 +1,8 @@
 // The 3 tables that `desk.tsx` gives to the fabric: the widgets, the actions, and the layouts with the dock. Only types.
 import type { JSX } from "solid-js";
 import type { Layout } from "./grid";
-import type { Edit, Holdable, Ref } from "./things";
+import type { Fabric } from "./store";
+import type { Edit, Holdable, Ref, Things } from "./things";
 
 /** A field that a key goes to: the search, or the name or the address of the selected things. The widget marks the box of the field with `data-goal`. */
 export type Goal = "search" | "name" | "address";
@@ -28,6 +29,19 @@ export interface WidgetRow {
 /** What an action works on: the selected things of the show of this kind, or the selected type of the library. */
 export type Subject = Holdable | "Type";
 
+/** What an action can ask: the things of the show. */
+export type Shows = Pick<Fabric, "all" | "get">;
+/** A change of the selected things. */
+export interface Change {
+  edits: (refs: readonly Ref<Holdable>[], show: Shows) => Edit[];
+  /** Why there is nothing to change, when `edits` gives none. */
+  none?: string;
+  /** What the window says after the change. `before` has the things as they were. */
+  did?: (before: readonly Things[Holdable][], show: Shows) => string;
+  /** It takes much away: the window asks this, and the second press does it. */
+  asks?: (refs: readonly Ref<Holdable>[], show: Shows) => string | undefined;
+}
+
 /** A row of the table of actions. Its place on the line is its place in the table. */
 export type ActionRow = {
   line: Line;
@@ -37,9 +51,9 @@ export type ActionRow = {
   /** It takes much away: it is alone at the right end, with a red edge. */
   last?: true;
 } & (
-  // What it does: it changes the show, it goes to a field, it adds new things, or the operator holds the things until he presses a place. It is off while nothing of `on` is selected.
-  | { on: Holdable; does: { edits: (refs: readonly Ref[]) => Edit[] } | { goal: Goal } | "hold" }
-  | { on: "Type"; does: "add" | "hold" }
+  // What it does: it changes the show, it goes to a field, it adds new things or changes the type of the selected ones, or the operator holds the things or copies of them until he presses a place. It is off while nothing of `on` is selected.
+  | { on: Holdable; least?: number; does: Change | { goal: Goal } | "hold" | "copy" }
+  | { on: "Type"; does: "add" | "hold" | "change type" }
 );
 /** A field on the line of actions, between the actions. */
 export interface FieldRow {

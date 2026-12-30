@@ -28,6 +28,8 @@ export interface TextProps extends Shared {
   decimals?: boolean;
   /** Why a text does not fit: a calculation, undefined when it fits. A refused text is never sent and the old value stays. */
   refuse?: (text: string) => string | undefined;
+  /** Why the value of now does not fit, for a text that the owner of the field keeps also when it is wrong. */
+  fault?: string | undefined;
   /**
    * `enter or leave`: leaving the field saves too, as Enter does. Leaving with a text that is refused puts the old one back, either way.
    * `enter`: leaving keeps a text that fits as it is, not saved, and says so under the field. An empty one puts the old one back.
@@ -107,6 +109,7 @@ function Text(props: TextProps) {
     const now = state();
     return now.is === "refused" ? now.reason : undefined;
   };
+  const reasonOf = () => refused() ?? props.fault;
   const on = (input: HTMLInputElement, event: FieldEvent) => {
     const [next, effect] = fieldStep(state(), event);
     const left = event.is === "leave" && next.is === "refused" && props.onRefused !== undefined;
@@ -177,7 +180,7 @@ function Text(props: TextProps) {
       return value;
     });
   return (
-    <label class="k-field" classList={{ "is-refused": refused() !== undefined }}>
+    <label class="k-field" classList={{ "is-refused": reasonOf() !== undefined }}>
       <span class="k-field-label">{props.label}</span>
       <input
         class="k-input"
@@ -190,8 +193,8 @@ function Text(props: TextProps) {
         readOnly={off()}
         // The line under the field is in the same label: it describes the field, and the name of the field stays.
         aria-label={props.label}
-        {...(off() || refused() === undefined ? offSays(props.off, reason) : { "aria-describedby": reason })}
-        aria-invalid={refused() !== undefined}
+        {...(off() || reasonOf() === undefined ? offSays(props.off, reason) : { "aria-describedby": reason })}
+        aria-invalid={reasonOf() !== undefined}
         onInput={(e) => {
           // Off, nothing changes it: the clear cross of a search may still fire.
           if (off()) {
@@ -204,7 +207,7 @@ function Text(props: TextProps) {
         onKeyDown={key}
         onBlur={leave}
       />
-      <Show when={lineUnder(props.off, refused())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
+      <Show when={lineUnder(props.off, reasonOf())} fallback={<Show when={state().is === "unsaved"}><span class="k-sub k-unsaved">{NOT_SAVED}</span></Show>}>
         {(line) => (
           <span class="k-reason" id={reason} aria-hidden={off() ? "true" : undefined}>
             {line()}

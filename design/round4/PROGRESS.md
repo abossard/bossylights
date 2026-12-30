@@ -55,8 +55,12 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - No test yet: 2 maps with the keys, Escape in the number field of a slider, another type while Place waits.
 
 - **The new window, slice 7:** Fixture details at the right of the DMX map: name, address, mode, groups and channels of the selected fixtures, or the size of the rig. The map has a list with a filter, and a double press changes a name or an address in its place. A wrong address stays in its field with the reason, and no DMX value changes. Test: "Fixture details and the list" in `e2e/workflows/patch.spec.ts`, 3 times in a row. 3 planted faults make it fail. Pictures beside the mockup at 3 sizes: `harness/out/b4/s7`.
-  - Red until slice 8: "a new fixture from the library in 5 ways" (it expects all types in the library), "an operator patches a rig from an empty show", "a patch from a table, and a pixel panel".
-  - Open there: an edit that changes nothing waits without end (repaired in slice 8). Shift and an arrow in the list. "+ New group" and its name are 2 steps of Undo.
+  - Open there: Shift and an arrow in the list. "+ New group" and its name are 2 steps of Undo.
+
+- **The new window, slice 8: the layout Patch is whole.** All makers with letters, counts and kinds, a search over all types ("6ch"), a group and an address before Add, Copy, Change type, Close gaps, Rename, Remove of all fixtures with 1 question, the pixel panel with the picture of its wire, and the import of a table. Tests: all 9 of `patch.spec.ts` and `window.spec.ts`, 3 times in a row. 5 planted faults make them fail. Each capability with its test line, or what it waits for: `harness/out/b4/s8-capabilities.md`. Pictures: `harness/out/b4/s8`. All 1,782 types show in 59 ms.
+  - It waits for Things 7: Number, own types, the first free universe for a panel, the next name for 1 copy. For Changes: Was and Now, "used in 2 cue stacks". For Acts: Find. For the app: export and print.
+  - Open there: 4 of the 6 tests of `patch.spec.ts` fail with `--clock real`, because they read the light 1 time directly after a command. No test proves which mode an import takes when 2 modes have the same number of channels. The import was not tried in the app.
+  - The first round of `verify.js` on this layout comes when the menu File is there.
 
 - **The settings of a cue stack are a record** (Things, slice 2): a client reads them with `Things` and sets them with `Change`, and each old command goes the same way. The light of a cue stack that runs follows with no new press, 1 change is 1 step of Undo, and a refused change changes nothing. A chase that runs stays on its cue after a new order, timing or Time unit. Tests: the 3 with "cue_stack" or "chase" and `Change` in `who_wins_on_the_wire.rs`. The first save of an old show keeps the old file as `<name> (old format).bossylights`: `the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one` and `an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save` in `crates/engine-server/tests/show.rs`. `compare` with the engine before round 4: 0 frames, answers or LEDs differ, on both rigs.
   - **Gate 1, case 1: 1 file** (`crates/show/src/stack.rs`). The goal was 3.
@@ -142,7 +146,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 3. Things 4: "Go" for this cue, a time for the next. Things 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there.
 4. Things 7 and 8: fixtures, types and groups are things. Then Values 5 to 14.
 5. Values 1, 2 and 3 depend on nothing. They go in where the line has room. The layout Programmer can start after 2 and 3.
-6. Devices 1 (the correct adapter) depends on nothing and repairs a fault on the stage: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`). It goes in directly after Things 5. Devices 2 to 5 carry the layout I/O.
+6. The answers for the menu File: a new name for the show, the thing and the field that is wrong when a show does not open, and the name of the old file (`harness/out/b4/slice-files/CONTRACT.md`). `e2e/workflows/files.spec.ts` is red until then.
+7. Devices 1 (the correct adapter) depends on nothing and repairs a fault on the stage: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`). It goes in directly after Things 5. Devices 2 to 5 carry the layout I/O.
 
 Tests that wait for their build, not compiled: `harness/out/b4/slice-go/` (run its `make.sh` after Things 3), `harness/out/b4/values/slice1/` (Strobe: first its step 0), `harness/out/b4/values/slice4/` (places for FX).
 
@@ -185,4 +190,6 @@ Tests that wait for their build, not compiled: `harness/out/b4/slice-go/` (run i
 | The show file has the serial number of a DMX USB adapter. Without it the light goes to the wrong one | He opens the show on a rig with another adapter and expects that it works at once |
 | Art-Net is not in Devices. It can come after the layout I/O works | The owner needs it for a rig |
 | Nothing uses a controller before he adds it, so an old show with no mapping needs Add 1 time. Tell the owner before the new version opens his shows | - |
+| The name of the show is the name of its file. New opens the selector, because a show always has a file | He wants a show with no file at first |
+| Another show stops all that plays, and the menu File says so before the press. A device that the new show does not use keeps its last light, as today | A lamp stays on after another show opens, and he does not know why |
 | Strobe: 0 % is Off. When a type has several ranges of 1 kind, the first one with an amount counts | - |

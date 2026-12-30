@@ -15,7 +15,7 @@
 // | Preview   | see it before it plays. Never pressed     | matrix                                  |
 //
 // View, Row, Stack, List, ListRow, Found, Cells, Cell, Reading, Meter, Facts, Form and Note are the parts that a view is built from (Layout.tsx, layout.css): only they place things. `DeskContext` gives them, and each control in them, what they ask the desk.
-// Confirm is a Button that does its work at the second press. InPlace is a text that turns into a Field.
+// Confirm is a Button that does its work at the second press. Fold is the heading of a part that opens in a long list. InPlace is a text that turns into a Field.
 //
 // Cover, LayoutButton, SelectionButton, PaletteButton, LivePicture, LivePictures, LiveRoom and FxPreview are parts of the desk and not controls, so they are not in the table: the cover of Arrange on a view,
 // the button of one layout in the bar, of one group or fixture and of one palette (each a Button with props), the light of one fixture and of a rig as it is now, the rig in a room, and the picture that an FX draws now.
@@ -31,6 +31,7 @@ export { DeskContext, type Desk } from "./desk.ts";
 export { type DragEnds, dragHandlers } from "./dragging.ts";
 export { Fader } from "./Fader.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
+export { Fold } from "./Fold.tsx";
 export { FxPreview } from "./FxPreview.tsx";
 export { Handle } from "./Handle.tsx";
 export { InPlace, type InPlaceProps } from "./InPlace.tsx";

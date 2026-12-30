@@ -66,7 +66,7 @@ export function Table<T extends { id: number }>(props: TableProps<T>) {
         </tr>
       </thead>
       <tbody>
-        <For each={shown()} fallback={<tr><td colspan={props.columns.length}>{props.none}</td></tr>}>
+        <For each={shown()} fallback={<tr role="presentation"><td role="presentation" colspan={props.columns.length}>{props.none}</td></tr>}>
           {(each) => (
             <tr aria-selected={kind && chosen().has(each.id)} tabindex={kind && -1} onFocus={() => kind && reach({ kind, id: each.id })} onPointerDown={(event) => press(each.id, event)}>
               <For each={props.columns}>{({ cell, hides }) => <td data-hides={hides}>{cell(each)}</td>}</For>

@@ -1,7 +1,8 @@
 import { Show } from "solid-js";
 import { Button, Field } from "../kit/index";
 import { MOST } from "./adding";
-import { ADDRESS, addressFault, channelIn } from "./address";
+import { ADDRESS } from "./address";
+import { addressFault, channelIn } from "./channels";
 import { useInside } from "./store";
 
 /** How many new fixtures Add and Place give. While he holds something until he presses a spot, he can type the address here in place of the press. */

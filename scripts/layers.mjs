@@ -119,6 +119,11 @@ export const UI_FILES = {
   "fabric/": "fabric", // the grid, the store, the selection, the held thing, the keys and the line of actions
   "fabric/things.ts": "data", // the things of the show, the edits and the answers
   "fabric/grid.ts": "calc", // where each widget of a layout is
+  "fabric/grouped.ts": "patch calc", // the items of a list by a key
+  "fabric/channels.ts": "patch calc", // the address of a channel, and the gaps between fixtures
+  "fabric/library.ts": "patch calc", // the kinds of the fixture library, and its search
+  "fabric/panel.ts": "patch calc", // a pixel panel and the way of its wire
+  "fabric/sheet.ts": "patch calc", // a patch from the text of a table
   "widgets/": "widget", // 1 file for each widget. It does not know another widget
   "widgets/index.ts": "table",
   "widgets/actions.ts": "table",
@@ -134,9 +139,10 @@ export const UI_LAYERS = {
   calc: ["data"],
   engine: ["engine", "calc", "data"], // engine.ts opens the port of socket-port.ts
   view: ["engine", "calc", "data", "view", "kit"],
-  fabric: ["data", "calc", "engine", "kit", "fabric"],
-  widget: ["fabric", "kit", "data"],
-  table: ["data", "calc", "engine", "kit", "fabric", "widget", "table"],
+  "patch calc": ["data", "patch calc"], // the calculations of the patch, which a widget can use too
+  fabric: ["data", "calc", "patch calc", "engine", "kit", "fabric"],
+  widget: ["fabric", "patch calc", "kit", "data"],
+  table: ["data", "calc", "patch calc", "engine", "kit", "fabric", "widget", "table"],
   kit: ["kit"], // views with no engine: the only thing they know of a control is its machine
   test: ["data", "calc", "kit"], // node tests of calculations. No engine, no view
 };

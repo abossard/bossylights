@@ -1,40 +1,73 @@
-import { createEffect, createSignal, For, onCleanup } from "solid-js";
-import { isSame } from "../fabric/adding";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { ALL, isSame, KINDS, letterOf, modeIn, PANEL, rowsOf, search, sizeIn, type Row } from "../fabric/library";
 import { useFabric } from "../fabric/store";
 import type { FixtureType } from "../fabric/things";
 import { View } from "../fabric/View";
-import { Field } from "../kit/index";
+import { Button, Field, Fold, named, Picker } from "../kit/index";
 
-/** As in "Moving Head, 14 or 16 ch". */
-const saysOf = ({ kind, modes }: FixtureType) => `${kind} · ${[...new Set(modes.map(({ channels }) => channels))].sort((a, b) => a - b).join(", ")} ch`;
-
-/** The fixture types that the engine finds for a text. Fixture details shows the selected one. A drag or a double press adds a fixture. */
+/** All fixture types by their makers, and the pixel panel. Fixture details shows the selected one. A drag or a double press adds a fixture. */
 export function FixtureLibrary() {
-  const { add, holdNew, pick, picked, search } = useFabric();
+  const { add, holdNew, newPanel, pick, picked, recent, types } = useFabric();
   const [text, setText] = createSignal("");
-  const [found, setFound] = createSignal<readonly FixtureType[]>([]);
-  // The answer for an older text is thrown away.
-  createEffect(() => {
-    const typed = text();
-    let isLast = true;
-    onCleanup(() => { isLast = false; });
-    void search(typed).then((types) => { if (isLast) setFound(types); });
-  });
-  const isPicked = (type: FixtureType) => { const now = picked(); return now !== undefined && isSame(now.type, type); };
+  const [kind, setKind] = createSignal(KINDS[0]!);
+  /** The maker that he opened. While he searches, each maker with a result is open. */
+  const [opened, setOpened] = createSignal<string>();
+  let list: HTMLDivElement | undefined;
+  const rows = createMemo(() => rowsOf(types()));
+  const found = createMemo(() => search(rows(), text(), kind()));
+  const isEmpty = () => text().trim() === "";
+  // The texts and the rows are the same ones after each letter, so only the other ones are drawn.
+  const rowsBy = createMemo(() => new Map(found().makers.map(({ maker, rows }) => [maker, rows])));
+  const makers = createMemo(() => [...rowsBy().keys()]);
+  const letters = createMemo(() => [...new Set(makers().map(letterOf))]);
+  const used = createMemo(() => (isEmpty() && kind() === ALL ? recent().flatMap((name) => rows().find(({ type }) => isSame(type, name)) ?? []) : []));
+  const type = (typed: string) => {
+    setText(typed);
+    const size = sizeIn(typed);
+    if (size) newPanel.setSize(size);
+  };
+  const isPicked = (what: FixtureType | "panel") => { const now = picked(); return now !== undefined && (now === "panel" || what === "panel" ? now === what : isSame(now.type, what)); };
+  /** The mode that the search asks for. A type that he selected before keeps its mode. */
+  const modeOf = (what: FixtureType | "panel") => (what === "panel" || isPicked(what) ? undefined : modeIn(text(), what));
+  const Type = (props: { of: FixtureType | "panel"; name: string; model: string; says: string; kind: string}) => (
+    <div class="w-type" role="option" tabindex={-1} aria-label={props.name} aria-selected={isPicked(props.of)} title={props.name} data-kind={props.kind} onFocus={() => pick(props.of, modeOf(props.of))} onPointerDown={(event) => holdNew(props.of, event, modeOf(props.of))} onDblClick={add}>
+      <i />
+      <b>{props.model}</b>
+      <span>{props.says}</span>
+    </div>
+  );
+  const Of = (props: { row: Row; maker?: boolean }) => {
+    const { row: { type, kind, sizes }, maker } = props;
+    return <Type of={type} name={`${type.maker} ${type.model}`} model={type.model} says={`${maker ? `${type.maker} · ` : ""}${kind} · ${sizes}`} kind={kind} />;
+  };
+  const Maker = (props: { name: string }) => {
+    const { name } = props;
+    const isOpen = () => !isEmpty() || opened() === name;
+    return (
+      <section data-letter={letterOf(name)}>
+        <Fold label={name} count={rowsBy().get(name)?.length ?? 0} open={isOpen()} onPress={() => setOpened(opened() === name ? undefined : name)} />
+        <Show when={isOpen()}><For each={rowsBy().get(name)}>{(row) => <Of row={row} />}</For></Show>
+      </section>
+    );
+  };
   return (
-    <View name="Fixture library" reading={text() === "" ? "" : String(found().length)}>
+    <View name="Fixture library" reading={isEmpty() && kind() === ALL ? "" : String(found().count + (isEmpty() || !found().panel ? 0 : 1))}>
       <div class="w-library">
-        <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Name or maker  ⌘K" value={text()} onText={setText} /></div>
-        <div class="w-types" role="listbox" aria-label="Fixture types">
-          <For each={found()} fallback={<p>{text() === "" ? "Type a part of the name or of the maker" : "No type in the library has this text"}</p>}>
-            {(type) => (
-              <div class="w-type" role="option" tabindex={-1} aria-label={`${type.maker} ${type.model}`} aria-selected={isPicked(type)} title={`${type.maker} ${type.model}`} data-kind={type.kind} onFocus={() => pick(type)} onPointerDown={(event) => holdNew(type, event)} onDblClick={add}>
-                <i />
-                <b>{type.model}</b>
-                <span>{type.maker} · {saysOf(type)}</span>
-              </div>
-            )}
-          </For>
+        <div class="w-search">
+          <div data-goal="search"><Field kind="search" label="Search the library" placeholder="Name, maker or 6ch  ⌘K" value={text()} onText={type} /></div>
+          <Picker kind="cards" label="Kind" options={named(KINDS)} picked={kind()} onPick={(name) => setKind(name as typeof KINDS[number])} />
+        </div>
+        <div class="w-types" role="listbox" aria-label="Fixture types" ref={(element) => { list = element; }}>
+          <Show when={found().panel}><Type of="panel" name={PANEL} model={PANEL} says="LED walls, strips and matrices, any size" kind="Panel" /></Show>
+          <Show when={used().length > 0}><h4>Recently used</h4><For each={used()}>{(row) => <Of row={row} maker />}</For></Show>
+          <For each={makers()}>{(name) => <Maker name={name} />}</For>
+          <Show when={found().count === 0 && !found().panel}>
+            <p>{types().length === 0 ? "The engine reads the library" : `No type in ${kind() === ALL ? "the library" : kind()} matches "${text()}"`}</p>
+            <Show when={kind() !== ALL && found().inAll > 0}><Button label={`${found().inAll} ${found().inAll === 1 ? "result" : "results"} in All`} onPress={() => setKind(ALL)} /></Show>
+          </Show>
+        </div>
+        <div class="w-letters" role="group" aria-label="Letters" data-mouse="">
+          <For each={letters()}>{(letter) => <Button label={letter} onPress={() => list!.querySelector(`[data-letter="${CSS.escape(letter)}"]`)?.scrollIntoView({ block: "start" })} />}</For>
         </div>
       </div>
     </View>

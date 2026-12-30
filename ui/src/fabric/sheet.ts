@@ -1,0 +1,85 @@
+// A patch from a table: the cells of its text, what each column is, and the fixture of each row. Calculations only.
+import type { Panel } from "../engine-api";
+import { channelIn, UNIVERSE } from "./channels";
+import { PANEL } from "./library";
+import { panelIn, sizeOf } from "./panel";
+import type { FixtureType, NewFixtures } from "./things";
+
+/** The titles that other programs use for each column. */
+const TITLES = {
+  Name: "name label", Address: "address start channel", Universe: "universe uni", Maker: "maker manufacturer brand", Type: "type fixture instrument",
+  Mode: "mode personality", Channels: "channels ch footprint", Groups: "groups group position",
+} as const;
+export type Field = keyof typeof TITLES;
+export const FIELDS = Object.keys(TITLES) as Field[];
+/** The place of the column for each field. */
+export type Columns = Partial<Record<Field, number>>;
+
+/** The rows of a text with a comma, a semicolon or a tab between its cells. A cell in quotation marks can have each of them, and a new line. */
+export function cellsOf(text: string): string[][] {
+  const plain = text.replace(/^\ufeff/, "");
+  const title = plain.split(/\r?\n/, 1)[0]!;
+  const between = [",", ";", "\t"].reduce((best, each) => (title.split(each).length > title.split(best).length ? each : best));
+  const rows: string[][] = [[""]];
+  let isQuoted = false;
+  for (let at = 0; at < plain.length; at++) {
+    const letter = plain[at]!;
+    const row = rows.at(-1)!;
+    if (letter === '"') {
+      if (isQuoted && plain[at + 1] === '"') row[row.length - 1] += plain[++at];
+      else isQuoted = !isQuoted;
+    } else if (isQuoted) row[row.length - 1] += letter;
+    else if (letter === between) row.push("");
+    else if (letter === "\n") rows.push([""]);
+    else if (letter !== "\r") row[row.length - 1] += letter;
+  }
+  return rows.map((row) => row.map((cell) => cell.trim())).filter((row) => row.some((cell) => cell !== ""));
+}
+
+/** Finds the column of each field by its title. The exact title wins over a title that has the word in it. */
+export function columnsOf(titles: readonly string[]): Columns {
+  const found: Columns = {};
+  const low = titles.map((title) => title.toLowerCase());
+  const isFree = (at: number) => !Object.values(found).includes(at);
+  for (const fits of [(title: string, field: Field) => title === field.toLowerCase(), (title: string, field: Field) => title.split(/[^a-z]+/).some((word) => TITLES[field].split(" ").includes(word))]) {
+    for (const field of FIELDS) {
+      const at = low.findIndex((title, at) => isFree(at) && fits(title, field));
+      if (found[field] === undefined && at >= 0) found[field] = at;
+    }
+  }
+  return found;
+}
+
+/** A fixture from a row, or why the row gives none. `type`: the name of the type that the library does not have. */
+export type Read = { fixtures: NewFixtures; at: number } | { why: string; type?: string };
+
+/** The channel of an address with its universe, as "1/27" or "1.27", or with the universe in its own column. */
+function placeIn(address: string, universe: string): number | undefined {
+  if (/^\d+[/.]\d+$/.test(address)) return channelIn(address.replace(".", "/"));
+  const number = Number(address);
+  if (!/^[1-9]\d*$/.test(address) || (universe !== "" && number > UNIVERSE)) return undefined;
+  return universe === "" ? number - 1 : channelIn(`${universe}/${address}`);
+}
+
+/** Reads a row. `uses` has the type that the operator selected for a name that the library does not have. */
+export function readRow(row: readonly string[], columns: Columns, types: readonly FixtureType[], uses: ReadonlyMap<string, FixtureType>): Read {
+  const cell = (field: Field) => { const at = columns[field]; return at === undefined ? "" : (row[at] ?? ""); };
+  const isText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const at = placeIn(cell("Address"), cell("Universe"));
+  if (at === undefined) return { why: cell("Address") === "" ? "There is no address in this row" : `${cell("Address")} is not an address. Type it as 3/100` };
+  const name = `${cell("Maker")} ${cell("Type")}`.trim();
+  const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
+    ({ at, fixtures: { kind: "Fixture", name: cell("Name") || model, of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
+  if (isText(cell("Type"), PANEL)) {
+    const panel: Panel | undefined = panelIn(cell("Mode"));
+    return panel ? made({ panel }, sizeOf(panel), PANEL) : { why: "The mode of a pixel panel must have the form 80 x 4 RGBW" };
+  }
+  if (name === "") return { why: "There is no type in this row" };
+  const other = uses.get(name);
+  const type = other ?? types.find(({ maker, model }) => (cell("Maker") === "" || isText(maker, cell("Maker"))) && [model, `${maker} ${model}`].some((each) => isText(each, cell("Type"))));
+  if (!type) return { why: `The library has no ${name}`, type: name };
+  const [mode, channels] = [cell("Mode"), Number(cell("Channels"))];
+  const found = type.modes.find((each) => isText(each.name, mode)) ?? type.modes.find((each) => each.channels === channels) ?? (other || (mode === "" && !channels) ? type.modes[type.mode] : undefined);
+  if (!found) return { why: `${type.model} has no mode ${mode || `with ${channels} channels`}` };
+  return made({ maker: type.maker, model: type.model, mode: found.name }, found.channels, type.model);
+}

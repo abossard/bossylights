@@ -2,11 +2,14 @@
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine } from "../engine";
 import { createStore } from "solid-js/store";
-import type { ChannelNumbers, Command, Form, Grouped, Member, Patched, Reply } from "../engine-api";
+import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
 import { commandError, WORDS } from "../refusals";
-import type { Act, Answer, Deed, Deeds, Edit, FixtureType, Kind, Live, Mode, Ref, Things, TypeName } from "./things";
+import { addressOf } from "./channels";
+import { changed } from "./panel";
+import { baseOf } from "./things";
+import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
 /** The commands of each act. `level` is in percent. */
 const ACTS: Record<Act, (level: number) => Command[]> = {
@@ -27,7 +30,7 @@ const idsOf = (refs: readonly Ref[]) => refs.map(({ id }) => id);
 /** The fixture of a member of a group. A member can be 1 head of a fixture. */
 const fixtureOf = (member: Member, patch: readonly Patched[]) =>
   "Fixture" in member ? member.Fixture.fixture : patch.find(({ first, lights }) => member.Light.light >= first && member.Light.light < first + lights)?.fixture;
-const fixturesOf = ({ members }: Grouped, patch: readonly Patched[]) => [...new Set(members.flatMap((member) => fixtureOf(member, patch) ?? []))];
+const fixturesOf = ({ members }: Pick<Grouped, "members">, patch: readonly Patched[]) => [...new Set(members.flatMap((member) => fixtureOf(member, patch) ?? []))];
 const memberOf = (fixture: number): Member => ({ Fixture: { fixture } });
 
 /** What a command needs of the show of now. Today the name of a group is its identity in the engine: `nameOf` gives it. */
@@ -36,86 +39,145 @@ interface Now {
   nameOf: (group: Ref<"Group">) => string;
 }
 /** The members of a group with `fixtures` in it, or without them. */
-function membersOf({ picture: { patch, groups } }: Now, name: string, fixtures: readonly number[], isIn: boolean): Member[] {
-  const group = groups.find((each) => each.name === name);
-  if (!group) return [];
+function membersOf(patch: readonly Patched[], groups: readonly Grouped[], name: string, fixtures: readonly number[], isIn: boolean): Member[] {
+  const group = groups.find((each) => each.name === name) ?? { name, members: [] };
   if (!isIn) return group.members.filter((member) => !fixtures.includes(fixtureOf(member, patch) ?? 0));
   const there = fixturesOf(group, patch);
   return [...group.members, ...fixtures.filter((id) => !there.includes(id)).map(memberOf)];
 }
-const joined = (now: Now, { fixtures, group }: Deeds["Join"], isIn: boolean): Command => { const name = now.nameOf(group); return { SetGroup: { name, members: membersOf(now, name, idsOf(fixtures), isIn) } }; };
+const joined = ({ picture: { patch, groups }, nameOf }: Now, { fixtures, group }: Deeds["Join"], isIn: boolean): Command => { const name = nameOf(group); return { SetGroup: { name, members: membersOf(patch, groups, name, idsOf(fixtures), isIn) } }; };
 
-/** The command of each deed. */
-const DEEDS: { [K in keyof Deeds]: (deed: Deeds[K], now: Now) => Command } = {
+/** The deeds that are 1 command. */
+const DEEDS: { [K in Exclude<keyof Deeds, "Patch" | "Copy" | "ChangePanel" | "CloseGaps">]: (deed: Deeds[K], now: Now) => Command } = {
   Move: ({ fixtures, at, inLine = false }) => ({ Move: { fixtures: idsOf(fixtures), at, in_line: inLine } }),
-  Patch: ({ fixtures: { maker, model, mode, quantity }, at }) => ({ PatchMany: { name: model, maker, model, mode, at, quantity } }),
   Rename: ({ fixtures, name }) => ({ Rename: { fixtures: idsOf(fixtures), name } }),
   ChangeType: ({ fixtures, type: { maker, model }, mode }) => ({ ChangeType: { fixtures: idsOf(fixtures), maker, model, mode } }),
   Join: (deed, now) => joined(now, deed, true),
   Leave: (deed, now) => joined(now, deed, false),
 };
-const commandOf = (deed: Deed, now: Now): Command => {
-  const [[name, of]] = Object.entries(deed) as [[keyof Deeds, never]];
+function commandOf(edit: Edit, now: Now): Command {
+  if ("Put" in edit) return { SetGroup: { name: edit.Put.is.name, members: edit.Put.is.fixtures.map(memberOf) } };
+  if ("Set" in edit) return { RenameGroup: { from: now.nameOf(edit.Set.of), to: edit.Set.to.name } };
+  if ("Remove" in edit) return { RemoveGroup: { name: now.nameOf({ kind: "Group", id: edit.Remove.id }) } };
+  const [[name, of]] = Object.entries(edit.Do) as [[keyof typeof DEEDS, never]];
   return DEEDS[name](of, now);
-};
-
-/** The commands of some edits. The engine takes all fixtures that go in 1 command: it removes each of them or none. */
-function commandsOf(edits: readonly Edit[], now: Now): Command[] {
-  const removed: number[] = [];
-  const commands = edits.flatMap((edit): Command[] => {
-    if ("Do" in edit) return [commandOf(edit.Do, now)];
-    if ("Put" in edit) return [{ SetGroup: { name: edit.Put.is.name, members: edit.Put.is.fixtures.map(memberOf) } }];
-    if ("Set" in edit) return [{ RenameGroup: { from: now.nameOf(edit.Set.of), to: edit.Set.to.name } }];
-    const { kind, id } = edit.Remove;
-    if (kind === "Group") return [{ RemoveGroup: { name: now.nameOf({ kind, id }) } }];
-    removed.push(id);
-    return [];
-  });
-  return removed.length > 0 ? [...commands, { Unpatch: { fixtures: removed } }] : commands;
+}
+const patchPanel = (panel: Panel, { name, quantity }: NewFixtures, at: ChannelNumbers): Command => ({ PatchPanel: { name, panel, at, quantity } });
+const patchType = ({ maker, model, mode }: Extract<NewFixtures["of"], TypeName>, { name, quantity }: NewFixtures, at: ChannelNumbers): Command => ({ PatchMany: { name, maker, model, mode, at, quantity } });
+const patchOf = (fixtures: NewFixtures, at: ChannelNumbers) => { const { of } = fixtures; return "panel" in of ? patchPanel(of.panel, fixtures, at) : patchType(of, fixtures, at); };
+const unpatch = (fixtures: number[]): Command => ({ Unpatch: { fixtures } });
+/** The options that a copy gets from its fixture. */
+function optionsOf({ options: { exclude_grand_master, exclude_blackout, dimmer_curve, maximum_intensity, pan, tilt, home } }: Patched) {
+  return [
+    ...(exclude_grand_master ? [{ ExcludeGrandMaster: true }] : []), ...(exclude_blackout ? [{ ExcludeBlackout: true }] : []),
+    ...(dimmer_curve === "Linear" ? [] : [{ DimmerCurve: dimmer_curve }]), ...(maximum_intensity === 100 ? [] : [{ MaximumIntensity: maximum_intensity }]),
+    ...(pan ? [{ MinimumPan: pan.min }, { MaximumPan: pan.max }] : []), ...(tilt ? [{ MinimumTilt: tilt.min }, { MaximumTilt: tilt.max }] : []),
+    ...home.map((each) => ({ Home: each })),
+  ];
 }
 
-/** Sends the edits of 1 gesture: they are 1 change for Undo. The answer comes when the picture has the change. */
-export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now["nameOf"]): Promise<string | undefined> {
-  const now = untrack(engine.picture);
-  const commands = now ? commandsOf(edits, { picture: now, nameOf }) : [];
-  if (commands.length === 0) return undefined;
+/**
+ * Does the edits of 1 gesture, one after the other: they are 1 change for Undo. A refused edit does not stop the others. The answer comes when the picture has the change.
+ * The proof for this: the engine makes a new patch for each command here that it accepts, also when nothing in it is other, and sends it in `patch`. So the first other patch
+ * after the last one has the command. New fixtures also have numbers, so many of them wait 1 time, together.
+ */
+export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now["nameOf"]): Promise<Answer> {
   const step = engine.newStep();
-  const replies = await Promise.all(commands.map((command) => engine.command(command, step)));
-  const why = replies.map((reply) => commandError(reply, "patch", { picture: engine.picture() })).find((error) => error !== undefined);
-  if (why !== undefined) return why;
-  const fixtures = replies.flatMap((reply) => (typeof reply === "object" && "Patched" in reply ? [reply.Patched.fixture] : []));
-  const names = edits.flatMap((edit) => ("Put" in edit ? [edit.Put.is.name] : []));
-  const hasNew = ({ patch, groups }: Picture) => fixtures.every((id) => patch.some(({ fixture }) => fixture === id)) && names.every((name) => groups.some((group) => group.name === name));
-  // Another client can change the show at the same time. New things have an id or a name, and other lists after the reply always have this change.
-  const makes = fixtures.length + names.length > 0;
-  const replied = makes ? untrack(engine.picture) : now;
-  await until(() => {
-    const picture = engine.picture();
-    return !engine.ready() || !picture || picture.patch !== replied?.patch || picture.groups !== replied.groups || (makes && hasNew(picture));
-  });
-  return undefined;
+  const now = () => untrack(engine.picture)!;
+  const isGone = () => !engine.ready();
+  /** Until the picture has these new fixtures. Another client can remove one at once: so many other patches as commands also end the wait. */
+  const has = (ids: readonly number[]) => {
+    const seen = new Set([now().patch]);
+    return until(() => {
+      const { patch } = engine.picture()!;
+      seen.add(patch);
+      return isGone() || seen.size > ids.length || ids.every((id) => patch.some(({ fixture }) => fixture === id));
+    });
+  };
+  const refused = new Map<number, Reply | undefined>();
+  const send = async (command: Command, edit: number): Promise<Reply | undefined> => {
+    const { patch } = now();
+    const reply = await engine.command(command, step);
+    if (commandError(reply) !== undefined) refused.set(edit, reply);
+    else if (typeof reply !== "object") await until(() => isGone() || engine.picture()!.patch !== patch);
+    return reply;
+  };
+  const made: number[] = [];
+  /** The new fixtures of each group. */
+  const into = new Map<string, number[]>();
+  const add = async (fixtures: NewFixtures, at: ChannelNumbers, edit: number) => {
+    const before = new Set(now().patch.map(({ fixture }) => fixture));
+    const reply = await send(patchOf(fixtures, at), edit);
+    if (typeof reply !== "object" || !("Patched" in reply)) return [];
+    const { fixture: first } = reply.Patched;
+    if (fixtures.quantity > 1) await has([first]);
+    const news = fixtures.quantity === 1 ? [first] : now().patch.flatMap(({ fixture }) => (before.has(fixture) || made.includes(fixture) ? [] : [fixture]));
+    made.push(...news);
+    for (const name of fixtures.into) into.set(name, [...(into.get(name) ?? []), ...news]);
+    return news;
+  };
+  const copy = async ({ fixtures, quantity, at }: Deeds["Copy"], edit: number) => {
+    let next: ChannelNumbers | null = at;
+    for (const { id } of fixtures) {
+      const { patch, groups } = now();
+      const of = patch.find(({ fixture }) => fixture === id);
+      if (!of || refused.has(edit)) return;
+      const { name, maker, model, mode, channels, panel } = of;
+      // The first copy goes exactly there. The copies of each other fixture start at the first free place after them.
+      const free: ChannelNumbers | null = next === at ? at : (await freePlace(engine, next, channels)).at;
+      if (!free) return void refused.set(edit, { Refused: { reason: { PastTheEnd: { channels } } } });
+      // The engine numbers more than 1 copy after the fixtures with the same name.
+      const news = await add({ kind: "Fixture", name: quantity > 1 ? baseOf(name) : name, of: panel ? { panel } : { maker, model, mode }, channels, quantity, into: groups.flatMap((group) => (fixturesOf(group, patch).includes(id) ? [group.name] : [])) }, free, edit);
+      await has(news);
+      if (news.length > 0) for (const option of optionsOf(of)) await send({ SetOption: { fixtures: news, option } }, edit);
+      const last = now().patch.find(({ fixture }) => fixture === news.at(-1))?.runs.at(-1);
+      if (last) next = addressOf(last.start + last.count);
+    }
+  };
+  // The engine takes a whole panel, and each one keeps its other settings.
+  const changePanel = async ({ fixtures, to }: Deeds["ChangePanel"], edit: number) => {
+    for (const { id } of fixtures) {
+      const panel = now().patch.find(({ fixture }) => fixture === id)?.panel;
+      if (panel) await send({ ChangePanel: { fixtures: [id], panel: changed(panel, to) } }, edit);
+    }
+  };
+  const closeGaps = async ({ lines }: Deeds["CloseGaps"], edit: number) => {
+    for (const line of lines) {
+      const first = now().patch.find(({ fixture }) => fixture === line[0]?.id);
+      if (first) await send({ Move: { fixtures: idsOf(line), at: { universe: first.universe, address: first.address }, in_line: true } }, edit);
+    }
+  };
+  // The engine takes all fixtures that go in 1 command: it removes each of them or none.
+  const removed = edits.flatMap((edit) => ("Remove" in edit && edit.Remove.kind === "Fixture" ? [edit.Remove.id] : []));
+  if (removed.length > 0) await send(unpatch(removed), 0);
+  for (const [at, edit] of edits.entries()) {
+    if ("Do" in edit && "Patch" in edit.Do) await add(edit.Do.Patch.fixtures, edit.Do.Patch.at, at);
+    else if ("Do" in edit && "Copy" in edit.Do) await copy(edit.Do.Copy, at);
+    else if ("Do" in edit && "ChangePanel" in edit.Do) await changePanel(edit.Do.ChangePanel, at);
+    else if ("Do" in edit && "CloseGaps" in edit.Do) await closeGaps(edit.Do.CloseGaps, at);
+    else if (!("Remove" in edit) || edit.Remove.kind !== "Fixture") await send(commandOf(edit, { picture: now(), nameOf }), at);
+  }
+  await has(made);
+  for (const [name, fixtures] of into) await send({ SetGroup: { name, members: membersOf(now().patch, now().groups, name, fixtures, true) } }, 0);
+  const whys = edits.map((_, at) => (refused.has(at) ? commandError(refused.get(at), "patch", { picture: engine.picture() }) : undefined));
+  return { why: whys.find((why) => why !== undefined), whys, made: made.map((id) => ({ kind: "Fixture", id })) };
 }
 
-/** The first free place for a fixture with this number of channels, from the address `from` on. `at` is null when there is none. */
-export async function freePlace(engine: Engine, from: ChannelNumbers, channels: number): Promise<{ at: ChannelNumbers | null; why?: string | undefined }> {
-  const reply = await engine.nextPlace(from, channels, 0);
+/** The first free place for a fixture with this number of channels, from the address `from` on, or after 1 such fixture there. `at` is null when there is none. */
+export async function freePlace(engine: Engine, from: ChannelNumbers, channels: number, isAfter = false): Promise<{ at: ChannelNumbers | null; why?: string | undefined }> {
+  const reply = await engine.nextPlace(from, channels, isAfter ? 1 : 0);
   return typeof reply === "object" && "NextPlace" in reply ? reply.NextPlace : { at: null, why: commandError(reply, "patch", { picture: engine.picture() }) };
 }
 
-/** Gives the function that finds the types of the library for a text, in the order of the engine. Only the list of all types has the mode for a new fixture, so it asks for this list 1 time. */
-export function createSearch(engine: Engine): (text: string) => Promise<readonly FixtureType[]> {
-  let types: ReadonlyMap<string, FixtureType> = new Map();
-  const nameOf = ({ maker, model }: { maker: string; model: string }) => JSON.stringify([maker, model]);
-  return async (text) => {
-    const reply = await engine.search(text);
-    const found = typeof reply === "object" && "Found" in reply ? reply.Found.fixtures : [];
-    // The engine can have read the library after the last answer.
-    if (found.some((each) => !types.has(nameOf(each)))) {
-      const all = await engine.types();
-      if (typeof all === "object" && "Types" in all) types = new Map(all.Types.types.map((type) => [nameOf(type), type]));
-    }
-    return found.flatMap((each) => types.get(nameOf(each)) ?? []);
-  };
+/** All types of the library, each with its modes. It asks again when the engine read the library again. */
+export function createTypes(engine: Engine): Accessor<readonly FixtureType[]> {
+  const [types, setTypes] = createSignal<readonly FixtureType[]>([]);
+  const library = createMemo(() => JSON.stringify(engine.picture()?.library));
+  createEffect(() => {
+    library();
+    if (engine.ready()) void engine.types().then((reply) => typeof reply === "object" && "Types" in reply && setTypes(reply.Types.types));
+  });
+  return types;
 }
 
 /** Gives the function that says the modes of a type, with their channels: nothing until the engine told them. It asks 1 time for each type. A type that the library does not have has no modes. */
@@ -233,7 +295,7 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     });
   });
   return {
-    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs }) => ({ id: fixture, name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture) }))),
+    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs, panel }) => ({ id: fixture, name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture), panel }))),
     Group: createMemo(() => {
       const list = groups() ?? [];
       return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));

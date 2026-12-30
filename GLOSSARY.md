@@ -83,6 +83,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Colour order | The order of the colours in a pixel of a pixel panel, for example RGBW. | none |
 | Columns | In Edit room, how many fixtures are in one row of Grid. | none |
 | Colour temperature | The fader in Colour from cold to warm light. Off is no correction. | none |
+| Column for Name | The list in Import a patch where you select the column of the table that has the names. Each other field has the same list, for example Column for Address. | none |
 | Columns of the grid | In Edit layout, how many columns the grid of the layout has, from 4 to 96. Rows of the grid is from 4 to 64. | none |
 | Compare | The choice beside Take over the rows of the take on the Timeline, from 2 takes of the song. The rows show the take that you select as quiet traces behind the actions, and a thing that only this take has gets its own row. The song does not play it, so the lights stay. No take shows no trace. | Diff |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
@@ -184,6 +185,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Grid | The button of Edit room that puts the selected fixtures in rows and columns, in the order of selection, around the middle of their places. Row 1 is at the back. | none |
 | Grid confidence | In Open song: how sure the analysis is of the beat grid, in percent. It does not show for a grid of VirtualDJ or one that a person corrected. Below 80 %, the Song list says Check the beat grid. | none |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. A group can have no fixture: you can set its values in the Programmer, and a cue stores them for the group. A fixture that you add to the group later uses these values at once, as far as it can. | Fixture Group |
+| Group for the new fixtures | The list in Fixture details that puts new fixtures into a group when you add them. | none |
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. The bar also says how many group masters are below 100%, for example "6 below 100%". | none |
 | Hang | The button of Edit room that hangs the selected fixtures from the top of the room, upside down. | none |
 | Haze | In Edit room, how much haze the picture shows, from 0% to 100%. More haze shows more light in the beams. It is only in the picture: it sends nothing to a hazer. When a real hazer makes more, the picture shows that. | none |

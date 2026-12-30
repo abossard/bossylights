@@ -8,6 +8,8 @@ const PART = PARTS.join();
 /** A thing in a list or in a table that he can select. */
 export const OPTION = '[role="option"], tr[aria-selected]';
 const LIST = '[role="listbox"], table';
+/** What the keys do not go to: a widget in Edit layout, and a control that is only for the mouse because another key does the same. */
+const OFF = "[inert], [data-mouse]";
 const THING = `button, input, textarea, [role="slider"], ${OPTION}`;
 
 /** A text field. A slider is no such field. */
@@ -16,7 +18,9 @@ export const isOption = (element: Element) => element.matches(OPTION);
 const isSelected = (element: Element) => isOption(element) && element.matches('[aria-selected="true"]');
 export const isSlider = (element: Element) => element.matches('[role="slider"]');
 
-const thingsIn = (part: Element) => [...part.querySelectorAll<HTMLElement>(THING)].filter((thing) => thing.checkVisibility() && !thing.closest("[inert]"));
+export const isSearch = (element: Element) => element.matches('[type="search"]');
+
+const thingsIn = (part: Element) => [...part.querySelectorAll<HTMLElement>(THING)].filter((thing) => thing.checkVisibility() && !thing.closest(OFF));
 /** The selected thing of a list, else its first one. */
 const optionIn = (things: readonly HTMLElement[]) => { const options = things.filter(isOption); return options.find(isSelected) ?? options[0]; };
 
@@ -123,6 +127,9 @@ export function createFrame() {
       const start = from ?? startOf(part);
       if (!start || (!from && !isSelected(start))) { go(start); return true; }
       const things = thingsIn(part);
+      // From a search, an arrow down goes into its list.
+      const found = isSearch(start) && way.axis === "down" && way.sign > 0 ? optionIn(things) : undefined;
+      if (found) { go(found); return true; }
       const list = start.closest(LIST);
       const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
       if (inList || (list && way.axis === "across")) { go(inList); return true; }

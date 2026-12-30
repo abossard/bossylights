@@ -1,10 +1,16 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import { addressFault, lowest, textOf, typedMove, universeOf } from "../fabric/address";
+import type { Panel } from "../engine-api";
+import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/address";
+import { nameOfPicked } from "../fabric/adding";
+import { addressFault, channelIn, textOf, universeOf } from "../fabric/channels";
+import { kindOf as libraryKindOf } from "../fabric/library";
+import { changeTo, pictureOf, sizeFault, WAYS, wayOf, wordsOf, type Way } from "../fabric/panel";
+import { FIELDS } from "../fabric/sheet";
 import { useFabric } from "../fabric/store";
 import { Table, type Column } from "../fabric/Table";
-import type { Mode, Things, TypeName } from "../fabric/things";
+import { baseOf, type Mode, type PanelChange, type Things, type TypeName } from "../fabric/things";
 import { View } from "../fabric/View";
-import { Button, Field, InPlace, Picker } from "../kit/index";
+import { Button, Field, InPlace, named, Picker } from "../kit/index";
 
 type Group = Things["Group"];
 type Does = Mode["channels"][number]["does"];
@@ -20,8 +26,6 @@ const channelsOf = ({ channels }: Mode) =>
 
 /** The value that all of them have, or nothing. */
 const same = <T,>(values: readonly T[]) => (values.every((value) => value === values[0]) ? values[0] : undefined);
-/** A name without its number: "Mover" for "Mover 2". */
-const baseOf = (name: string) => name.replace(/ \d+$/, "");
 /** The first name for a new group that no group has. */
 function freeName(groups: readonly Group[]) {
   let number = groups.length + 1;
@@ -48,26 +52,110 @@ function Modes(props: { type: TypeName; picked: string | undefined; onPick: (mod
   );
 }
 
-/** The selected type of the library: where Add puts it, and its modes. */
-function OfType() {
-  const { pick, picked, planned } = useFabric();
+const SIDES = { columns: "Columns", rows: "Rows" } as const;
+type Side = keyof typeof SIDES;
+/** The size of a pixel panel, its choices, and the picture of its wire with the channels of each universe. `at` is its first channel. */
+function PanelFields(props: { panel: Panel; at: number; side: (side: Side) => JSX.Element; onChange: (to: PanelChange) => void }) {
+  const picture = createMemo(() => pictureOf(props.panel, props.at));
+  const Choice = (choice: { way: Way }) => <Picker kind="cards" label={WAYS[choice.way].name} options={named(wordsOf(choice.way))} picked={wayOf(props.panel, choice.way)} onPick={(word) => { if (word !== wayOf(props.panel, choice.way)) props.onChange(changeTo(choice.way, word)); }} />;
+  return (
+    <>
+      <div class="w-fields">{props.side("columns")}{props.side("rows")}</div>
+      <Choice way="color" />
+      <div class="w-wire">
+        <Show when={props.panel.rows <= 16}><div aria-hidden="true"><For each={Array.from({ length: props.panel.rows })}>{(_, row) => <span>{row() + 1}</span>}</For></div></Show>
+        <svg role="img" aria-label="The path of the wire, with 1 colour for each universe" viewBox={`0 0 ${props.panel.columns} ${props.panel.rows}`} preserveAspectRatio="none">
+          <For each={picture().parts}>{({ path }, at) => <path d={path} data-part={at() % 8} />}</For>
+          <path class="w-line" d={picture().wire} />
+          <path class="w-from" d={picture().from} />
+        </svg>
+      </div>
+      <ul class="w-parts">
+        <For each={picture().parts}>
+          {({ universe, pixels, first, last, cut }, at) => <li><i data-part={at() % 8} /><b>Universe {universe}</b> {pixels} {pixels === 1 ? "pixel" : "pixels"}, {first} to {last}{cut ? ". The last pixel continues in the next universe" : ""}</li>}
+        </For>
+      </ul>
+      <Choice way="split" />
+      <Choice way="corner" />
+      <Choice way="wire" />
+      <Choice way="along" />
+    </>
+  );
+}
+
+const NO_GROUP = "No group";
+/** What he selected in the library: where Add puts it, its group, and its modes or the fields of the panel. */
+function OfPicked() {
+  const { all, choose, chosen, get, group, newPanel, pick, picked, planned, quantity, setGroup } = useFabric();
+  const at = () => planned()?.at ?? chosen(ADDRESS);
+  const address = () => { const now = at(); return now === undefined ? "" : textOf(now); };
+  const groupName = () => { const now = group(); return (now && get(now)?.name) ?? NO_GROUP; };
+  const toGroup = (name: string) => { const found = all("Group").find((each) => each.name === name); setGroup(found && { kind: "Group", id: found.id }); };
+  const typeOf = () => { const now = picked(); return now === "panel" ? undefined : now; };
+  const side = (side: Side) => <Field kind="text" saves="each letter" clears label={SIDES[side]} value={newPanel.size()[side]} fault={newPanel.fault()[side]} onText={(text) => newPanel.setSize({ [side]: text })} />;
   return (
     <Show when={picked()}>
       {(now) => (
         <>
-          <h3>{now().type.model}</h3>
-          <p>{now().type.maker} · {now().type.kind}</p>
-          <Show when={planned()}>{(ghost) => <p>Press Add to patch at {textOf(ghost().at)}</p>}</Show>
-          <Modes type={now().type} picked={now().type.modes[now().mode]?.name} onPick={(mode) => pick(now().type, now().type.modes.findIndex(({ name }) => name === mode))} />
+          <h3>{nameOfPicked(now())}</h3>
+          <Show when={planned()}>{(now) => <p>Press Add to patch at {textOf(now().at)}{now().more.length > 0 ? ` to ${textOf(now().more.at(-1)!)}` : ""}</p>}</Show>
+          <div class="w-fields">
+            <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={(text) => choose(ADDRESS, channelIn(text))} />
+            <Show when={all("Group").length > 0}><Picker kind="list" label="Group for the new fixtures" options={named([NO_GROUP, ...all("Group").map(({ name }) => name)])} picked={groupName()} onPick={toGroup} /></Show>
+          </div>
+          <Show when={typeOf()} fallback={<PanelFields panel={newPanel.panel()} at={at() ?? 0} side={side} onChange={newPanel.change} />}>
+            {(now) => (
+              <>
+                <p>{now().type.maker} · {libraryKindOf(now().type.kind)}</p>
+                <Modes type={now().type} picked={now().type.modes[now().mode]?.name} onPick={(mode) => pick(now().type, now().type.modes.findIndex(({ name }) => name === mode))} />
+              </>
+            )}
+          </Show>
         </>
       )}
     </Show>
   );
 }
 
+/** The table that comes in: which column is what, and each row that is not in the show, with the reason. */
+function Import() {
+  const { importing: { again, close, off, setColumn, sheet, use }, picked } = useFabric();
+  const NONE = "No column";
+  const rows = () => (sheet()?.rows ?? []).map((row) => ({ ...row, id: row.line }));
+  const cellOf = (row: ReturnType<typeof rows>[number], field: (typeof FIELDS)[number]) => { const at = sheet()?.columns[field]; return at === undefined ? "" : (row.cells[at] ?? ""); };
+  /** The title of a column with its first cell. The number keeps 2 equal titles apart. */
+  const titles = () => (sheet()?.titles ?? []).map((title, at) => { const cell = sheet()?.rows[0]?.cells[at]; return `${title || `Column ${at + 1}`}${cell ? `: ${cell}` : ""}`; });
+  const type = () => { const now = picked(); return now === "panel" ? undefined : now?.type; };
+  const offUse = () => (type() ? undefined : { by: "" });
+  const pickedFor = (field: (typeof FIELDS)[number]) => { const at = sheet()?.columns[field]; return (at === undefined ? undefined : titles()[at]) ?? NONE; };
+  const COLUMNS: readonly Column<ReturnType<typeof rows>[number]>[] = [
+    { name: "Row", wide: "2.5rem", cell: ({ line }) => line },
+    { name: "Fixture", cell: (row) => (
+      <>
+        <b>{cellOf(row, "Name") || `${cellOf(row, "Maker")} ${cellOf(row, "Type")}`}</b>
+        <Show when={row.why}><p class="w-why">Not imported. {row.why}</p></Show>
+        <Show when={row.type}>{(name) => <Button label={type() ? `Use ${type()!.model}` : "Select a type in the library to use it"} off={offUse()} onPress={() => use(name(), type()!)} />}</Show>
+      </>
+    ) },
+  ];
+  return (
+    <div class="w-import">
+      <header><h3>Import a patch</h3><Button label="Close" onPress={close} /></header>
+      <Table label="Rows that are not imported" columns={COLUMNS} rows={rows()} none="" />
+      <div class="w-fields">
+        <For each={FIELDS}>
+          {(field) => <Picker kind="list" label={`Column for ${field}`} options={named([NONE, ...titles()])} picked={pickedFor(field)} onPick={(title) => { const found = titles().indexOf(title); setColumn(field, found < 0 ? undefined : found); }} />}
+        </For>
+      </div>
+      <Button label={rows().length === 1 ? "Import 1 row" : `Import ${rows().length} rows`} off={off()} onPress={again} />
+    </div>
+  );
+}
+
 /** The fixture details: the selected type of the library or the selected fixtures, and with nothing selected what the rig has and its groups. */
 export function FixtureDetails() {
-  const { all, change, get, say, select, selected, subject } = useFabric();
+  const { all, apply, change, get, importing, say, select, selected, subject } = useFabric();
+  const overUniverses = closeGaps(true);
   /** The new group, while he types its name. */
   const [naming, setNaming] = createSignal<number>();
   const GroupName = (props: { of: Group; press?: boolean }) => (
@@ -130,6 +218,13 @@ export function FixtureDetails() {
         <NewGroup />
       </div>
     );
+    /** The panels, when he selected only panels. */
+    const panels = createMemo(() => { const found = list().flatMap((of) => (of.panel ? [{ of, panel: of.panel }] : [])); return found.length === list().length ? found : []; });
+    const changePanels = (to: PanelChange) => edit([{ Do: { ChangePanel: { fixtures: refs, to } } }]);
+    const side = (side: Side) => {
+      const fault = (text: string) => panels().flatMap(({ panel }) => { const size = { columns: String(panel.columns), rows: String(panel.rows), [side]: text }; const { columns, rows } = sizeFault(size.columns, size.rows); return columns ?? rows ?? []; })[0];
+      return <Field kind="text" saves="enter or leave" label={SIDES[side]} value={String(same(panels().map(({ panel }) => panel[side])) ?? "")} refuse={fault} onText={(text) => changePanels({ [side]: Number(text) })} onRefused={say} />;
+    };
     return (
       <>
         <h3>{list().map(({ name }) => name).join(", ")}</h3>
@@ -139,6 +234,8 @@ export function FixtureDetails() {
         </div>
         <p>{(type() ? [`${type()!.maker} ${type()!.model}`] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
         <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void change([{ Do: { ChangeType: { fixtures: refs, type: now(), mode } } }])}><Groups /></Modes>}</Show>
+        <Show when={overUniverses.edits(refs, { all, get }).length > 0}><Button label="Also close the gaps between universes" onPress={() => apply(overUniverses)} /></Show>
+        <Show when={panels()[0]}>{(first) => <PanelFields panel={first().panel} at={startOf(first().of)} side={side} onChange={(to) => void changePanels(to)} />}</Show>
       </>
     );
   };
@@ -147,9 +244,11 @@ export function FixtureDetails() {
   return (
     <View name="Fixture details" reading={subject() === "Type" ? "Library" : count() > 0 ? `${count()} selected` : ""}>
       <div class="w-details">
-        <Show when={subject() === "Fixture"} fallback={<OfType />}>
-          {/* Other fixtures get new fields, so no text goes to a fixture that he did not type it for. */}
-          <Show when={selected("Fixture").map(({ id }) => id).join()} keyed fallback={<Rig />}>{(_ids) => <Fixtures />}</Show>
+        <Show when={!importing.sheet()} fallback={<Import />}>
+          <Show when={subject() === "Fixture"} fallback={<OfPicked />}>
+            {/* Other fixtures get new fields, so no text goes to a fixture that he did not type it for. */}
+            <Show when={selected("Fixture").map(({ id }) => id).join()} keyed fallback={<Rig />}>{(_ids) => <Fixtures />}</Show>
+          </Show>
         </Show>
       </div>
     </View>

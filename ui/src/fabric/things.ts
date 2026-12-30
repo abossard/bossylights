@@ -1,10 +1,10 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
-import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize } from "../engine-api";
+import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Panel, Wiring } from "../engine-api";
 
 /** The things of the show. Each one has an id, which stays while the thing is there. */
 export interface Things {
-  /** `runs` are its channels over all universes, counted from 0. `form` is its general shape, as soon as the engine told it. */
-  Fixture: { id: number; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined };
+  /** `runs` are its channels over all universes, counted from 0. `form` is its general shape, as soon as the engine told it. `panel`: it is a pixel panel. */
+  Fixture: { id: number; name: string; type: TypeName; mode: string; at: ChannelNumbers; channels: number; runs: ChannelRun[]; form: Form | undefined; panel: Panel | null };
   /** `fixtures` are the ids of its fixtures, also of those with only some of their heads in the group. */
   Group: { id: number; name: string; fixtures: number[] };
   /** `works`: the engine sends to it now. */
@@ -17,6 +17,9 @@ export type Ref<K extends Kind = Kind> = { kind: K; id: number };
 /** The word for each kind of thing that the operator can select and hold. */
 export const WORD_OF = { Fixture: "fixture" } as const satisfies Partial<Record<Kind, string>>;
 export type Holdable = keyof typeof WORD_OF;
+
+/** A name without its number: "Mover" for "Mover 2". */
+export const baseOf = (name: string) => name.replace(/ \d+$/, "");
 
 /** What names a fixture type. */
 export interface TypeName {
@@ -34,38 +37,47 @@ export interface FixtureType extends TypeName {
   modes: readonly ModeSize[];
   mode: number;
 }
-/** Fixtures that are not in the show yet: how many, of which type and in which mode. `channels` is the size of 1 of them. */
+/** Fixtures that are not in the show yet: how many, and a type with its mode, or a pixel panel. `channels` is the size of 1 of them. */
 export interface NewFixtures {
   kind: "Fixture";
-  maker: string;
-  model: string;
-  mode: string;
+  name: string;
+  of: (TypeName & { mode: string }) | { panel: Panel };
   channels: number;
   quantity: number;
+  /** The names of the groups that they go into. A group that is not there is a new one. */
+  into: readonly string[];
 }
-/** What the operator can hold and put down: things of the show, or new ones. */
-export type Items = { refs: readonly Ref<Holdable>[] } | { new: NewFixtures };
+/** What the operator can hold and put down: things of the show, a number of copies of them, or new ones. */
+export type Items = { refs: readonly Ref<Holdable>[] } | { copies: readonly Ref<Holdable>[]; quantity: number } | { new: NewFixtures };
+/** The things of the show that he holds or copies. */
+export const refsOf = (items: Items) => ("refs" in items ? items.refs : "copies" in items ? items.copies : undefined);
 
 /** A change of the show. */
 export type Edit = { Put: { kind: "Group"; is: Pick<Things["Group"], "name" | "fixtures"> } } | { Set: { of: Ref<"Group">; to: { name: string } } } | { Remove: Ref } | { Do: Deed };
+/** The settings of a pixel panel that get another value. */
+export type PanelChange = Partial<Omit<Panel, "wiring">> & { wiring?: Partial<Wiring> };
 /** What each deed says. */
 export interface Deeds {
   Move: { fixtures: readonly Ref[]; at: ChannelNumbers; inLine?: boolean };
   Patch: { fixtures: NewFixtures; at: ChannelNumbers };
+  Copy: { fixtures: readonly Ref[]; at: ChannelNumbers; quantity: number };
   Rename: { fixtures: readonly Ref[]; name: string };
   /** The fixtures go into the group, or out of it. The other ones in it stay. */
   Join: { fixtures: readonly Ref[]; group: Ref<"Group"> };
   Leave: { fixtures: readonly Ref[]; group: Ref<"Group"> };
   ChangeType: { fixtures: readonly Ref[]; type: TypeName; mode: string };
+  ChangePanel: { fixtures: readonly Ref[]; to: PanelChange };
+  CloseGaps: { lines: readonly (readonly Ref[])[] };
 }
 /**
  * A change that only the engine can calculate, from what the hand did.
  * Move: the first fixture, by its address, goes to `at`, and the others keep their distance to it, or with `inLine` they follow with no gap. Patch: the first new fixture goes to `at`, and each other one to the next free place.
- * Rename: more than 1 fixture get the name with a number.
+ * Copy: the copies have the type, the mode, the options and the groups of their fixture. Rename: more than 1 fixture get the name with a number.
+ * CloseGaps: the first fixture of each line stays, and the others follow it with no gap.
  */
 export type Deed = { [K in keyof Deeds]: { [Name in K]: Deeds[K] } }[keyof Deeds];
-/** `why`: the engine refused it, in words. `made`: the new things. */
-export type Answer = { why?: string | undefined; made?: readonly Ref[] | undefined };
+/** `why`: the engine refused it, in words. `whys` has the words for each edit. `made`: the new things. */
+export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
 
 /** What the operator does now. It is no change of the show, but for Undo. */
 export type Act = "Blackout" | "Grand Master" | "Release" | "Undo";

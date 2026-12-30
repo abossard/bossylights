@@ -3,6 +3,7 @@ import type { Engine } from "../engine";
 import { DeskContext, type Desk as Asked } from "../kit/index";
 import { engineGone, ENGINE_GONE } from "../kit/situations";
 import { AddWidget, Caught, EditBar } from "./EditLayout";
+import { FileMenu } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { Said } from "./Said";
 import { SliderNumber } from "./SliderNumber";
@@ -28,6 +29,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
             <Show when={edit.editing()} fallback={
               <>
                 <b>Bossylights</b>
+                <Caught><FileMenu /></Caught>
                 <span>{live.show}</span>
                 <Show when={fabric.places() === 0}><Said /></Show>
               </>

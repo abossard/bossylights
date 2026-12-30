@@ -2,7 +2,7 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
-import { createFrame, isField, isOption, isSlider, OPTION, type Way } from "./frame";
+import { createFrame, isField, isOption, isSearch, isSlider, OPTION, type Way } from "./frame";
 import type { DeskHand } from "./hand";
 import type { Layouts } from "./layouts";
 import type { ActionRow, Goal, Subject, Tables } from "./tables";
@@ -31,7 +31,7 @@ const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
  * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
  * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
- * | Escape             | ends what waits: Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
+ * | Escape             | ends what waits: the menu File, Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
@@ -42,6 +42,7 @@ export function createKeys(desk: {
   tables: Tables; layouts: Layouts; edit: Edit; hand: DeskHand;
   actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
   selectNone: () => void; selectAll: () => void;
+  file: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
@@ -77,7 +78,7 @@ export function createKeys(desk: {
       frame.go(at);
       return true;
     }
-    if (!isOption(at) && !at.matches('[type="search"]')) return false;
+    if (!isOption(at) && !isSearch(at)) return false;
     const option = isOption(at) ? at : frame.optionBeside(at);
     frame.go(option);
     if (!option || desk.subject() !== add.on) return true;
@@ -87,6 +88,7 @@ export function createKeys(desk: {
   };
   const escape = (field: HTMLInputElement | undefined): boolean => {
     if (slider()) { giveNumber(); return true; }
+    if (desk.file.isOpen()) { desk.file.setOpen(false); return true; }
     if (!field) {
       if (edit.press("Esc")) return true;
       if (hand.isEmpty()) desk.selectNone();

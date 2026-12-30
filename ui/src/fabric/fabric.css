@@ -14,6 +14,15 @@ body { overflow: hidden; background: var(--room); }
   --form-lamp: #b8863a;
   --form-hazer: #7b8790;
   --form-other: #77716a;
+  /* the universes of a pixel panel, one after the other */
+  --part-1: #d98a2b;
+  --part-2: #4b8fd1;
+  --part-3: #59a86b;
+  --part-4: #b867b0;
+  --part-5: #c9b23c;
+  --part-6: #d1584b;
+  --part-7: #53b3b0;
+  --part-8: #8a7ce0;
   /* Archivo: keys and row numbers, controls and quiet text, names and body */
   --text-xs: 0.6875rem;
   --text-sm: 0.8125rem;
@@ -54,6 +63,11 @@ body { overflow: hidden; background: var(--room); }
 .f-top > b:first-child { color: var(--paper); }
 .f-top > [role="alert"] { color: var(--danger); }
 .f-top > :last-child { margin-left: auto; color: var(--quiet); font-size: var(--text-xs); }
+
+.f-file { position: relative; }
+.f-file > .k-btn { min-height: 0; height: var(--tool); padding: 0 var(--sp-2); border: 0; color: var(--mute); }
+.f-top:has(.f-file > .f-over) { overflow: visible; }
+.f-file > .f-over { top: 100%; left: 0; }
 
 /* the bar of Edit layout takes the place of the line at the top */
 .f-top[data-editing] { height: calc(var(--press) - 2px); overflow: visible; }
@@ -222,7 +236,7 @@ body { overflow: hidden; background: var(--room); }
 .f-action .k-label { font-size: var(--text-md); }
 .f-action .k-reason { font-size: var(--text-xs); font-stretch: normal; }
 /* a narrow line of actions has 2 lines, with each name whole and no key */
-@container widget (width < 40rem) {
+@container widget (width < 66rem) {
   .f-actions { --press: calc(50cqh - 0.375rem); flex-wrap: wrap; align-content: center; gap: var(--sp-1); padding-left: 7rem; }
   .f-actions > .f-what { position: absolute; left: var(--sp-3); width: 5.75rem; }
   .f-actions > .f-digits { flex: none; width: 5.5rem; }
