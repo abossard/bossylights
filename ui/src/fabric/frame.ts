@@ -80,12 +80,15 @@ export function createFrame(main: () => string | undefined) {
   const partOf = (thing: Element) => thing.closest(PART) ?? undefined;
   const usedPart = () => (used?.isConnected ? used : document.querySelector(`${LAYOUT_PART}[data-widget="${main()}"]`) ?? parts()[0]);
   const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
+  /** The choice that he pressed last with the mouse, for example 1 speed of a group. The next arrow goes on from there. */
+  let pressed: HTMLElement | undefined;
 
   /** The control with the frame. A control that got the keyboard with the mouse has none. */
   const at = () => { const { activeElement } = document; return activeElement instanceof HTMLElement && activeElement.matches(":focus-visible") ? activeElement : undefined; };
   /** Gives the frame to a thing. The text of a field is selected, so the next letter replaces it. */
   const go = (thing: HTMLElement | undefined) => {
     if (!thing) return;
+    pressed = undefined;
     thing.focus();
     if (isField(thing)) thing.select();
     const part = partOf(thing);
@@ -100,7 +103,8 @@ export function createFrame(main: () => string | undefined) {
   };
 
   return {
-    at, go, use,
+    at, go,
+    press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"]') ?? undefined; },
     /** The part where he worked last has this element. */
     isUsed: (element: Element | undefined) => element !== undefined && usedPart()?.contains(element) === true,
     /** Gives the frame to the widget where he worked last. */
@@ -121,7 +125,7 @@ export function createFrame(main: () => string | undefined) {
     },
     /** Goes to the nearest thing. In a list it goes through the list first. False: the field with the frame uses the arrow. */
     arrow: (way: Way): boolean => {
-      const from = at();
+      const from = at() ?? (pressed?.checkVisibility() ? pressed : undefined);
       const part = (from && partOf(from)) ?? usedPart();
       if (!part) return false;
       if (from && isField(from) && staysInText(from, way)) return false;

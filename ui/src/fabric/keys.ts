@@ -223,7 +223,7 @@ export function createKeys(desk: {
   /** A press with the mouse leaves no frame, so the next Enter does not press the same button again. A field keeps the keyboard. */
   const mouse = desk.guarded((event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
-    frame.use(event.target);
+    frame.press(event.target);
     const thing = event.target.closest<HTMLElement>(`button, [role="slider"], ${OPTION}`);
     // A list of choices closes when it loses the keyboard, so a press gives it the keyboard as a field.
     if (!thing || isField(event.target) || thing.matches('[role="combobox"]')) return;
