@@ -1,9 +1,10 @@
-// A patch from a table: the cells of its text, what each column is, and the fixture of each row. Calculations only.
+// The patch as a table. In: the cells of its text, what each column is, and the fixture of each row. Out: the row of each fixture, and the text of the table. Calculations only.
 import type { Panel } from "../engine-api";
-import { channelIn } from "./channels";
+import { startOf } from "./address";
+import { channelIn, textOf } from "./channels";
 import { PANEL } from "./library";
-import { panelIn, sizeOf } from "./panel";
-import type { FixtureType, NewFixtures } from "./things";
+import { panelIn, panelText, sizeOf } from "./panel";
+import type { FixtureType, NewFixtures, Things } from "./things";
 
 /** The titles that other programs use for each column. */
 const TITLES = {
@@ -82,3 +83,14 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   if (!found) return { why: `${type.model} has no mode ${mode || `with ${channels} channels`}` };
   return made({ maker: type.maker, model: type.model, mode: found.name }, found.channels, type.model);
 }
+
+/** The titles of the table that goes out. */
+export const TITLES_OUT = ["Number", "Name", "Address", "Maker", "Type", "Mode", "Channels", "Groups"] as const;
+/** The row of each fixture below `TITLES_OUT`, in the order of the addresses. `readRow` reads it again. */
+export const rowsOut = (fixtures: readonly Things["Fixture"][], groups: readonly Things["Group"][]) =>
+  [...fixtures].sort((a, b) => startOf(a) - startOf(b)).map((of) => ({
+    id: of.id,
+    cells: [String(of.id), of.name, textOf(startOf(of)), of.panel ? "" : of.type.maker, of.panel ? PANEL : of.type.model, of.panel ? panelText(of.panel) : of.mode, String(of.channels), groups.filter(({ fixtures: inside }) => inside.includes(of.id)).map(({ name }) => name).join(", ")],
+  }));
+/** The text of a table with commas. `cellsOf` reads it again. The mark at the start tells Excel that the text is UTF-8. */
+export const textOfCells = (rows: readonly (readonly string[])[]) => `\ufeff${rows.map((row) => row.map((cell) => (/[",;\t\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)).join(",")).join("\r\n")}`;

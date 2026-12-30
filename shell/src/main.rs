@@ -98,7 +98,9 @@ fn main() {
     let script = window_script(address) + &test_script();
     let start = start();
     let showing = showing(start);
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![save_table]);
     #[cfg(feature = "test-app")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(target_os = "macos")]
@@ -633,9 +635,29 @@ fn test_script() -> String {
     String::new()
 }
 
-/// What the window runs before its page: which engine it talks to.
+/// Asks the operator where the table `name` goes, and writes `text` there. False after Cancel. It is
+/// async, so it does not run on the main thread, which the file selector needs.
+#[tauri::command]
+async fn save_table(app: tauri::AppHandle, name: String, text: String) -> Result<bool, String> {
+    let selector = tauri_plugin_dialog::DialogExt::dialog(&app)
+        .file()
+        .set_file_name(name)
+        .add_filter("CSV file", &["csv"]);
+    let Some(file) = selector.blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(path, text).map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+/// What the window runs before its page: which engine it talks to, and how it saves a table.
 fn window_script(address: SocketAddr) -> String {
     let mut script = format!("window.__BOSSYLIGHTS_ENGINE__ = \"ws://{address}/api\";");
+    script.push_str(
+        r#"
+window.__BOSSYLIGHTS_SAVE_TABLE__ = (name, text) => window.__TAURI__.core.invoke("save_table", { name, text });"#,
+    );
     // A path picked on this computer names a file on the engine only for a local engine.
     if address.ip().is_loopback() {
         script.push_str(

@@ -154,13 +154,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Events | The row of the Timeline with what the analysis found at single bars: Entry, Lift, Vocal in and Vocal out. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Expand | The button at the left or the right side of a layout with the name of a collapsed widget. It gives the widget its place again. | none |
+| Export the patch | The command in the menu File that writes the fixtures as a table in a CSV file, 1 row for each fixture. Import a patch reads the same table. | none |
 | Facts from the show | The switch in Doctor. While it is on, Doctor keeps facts of your normal work: a lost cable, a Blackout, the last 10 presses and the frames that are missed. They stay on this Mac. It starts on. Keep this works also while it is off. | none |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
 | Fan | The fader in Position that turns the selected fixtures away from each other, to the left and to the right of the middle where they look now. | none |
-| File | The menu at the top with the commands for files, key Command O: New, Open, Save as, Retry save, Recent shows, Copies and Import a patch. It says what stops when another show opens. | none |
+| File | The menu at the top with the commands for files, key Command O: New, Open, Save as, Retry save, Recent shows, Copies, Import a patch, Export the patch and Print the patch. It says what stops when another show opens. | none |
 | Fill each universe | The choice of Split where a pixel panel uses each channel of a universe before it goes on in the next one. A pixel can then be in 2 universes. | none |
 | Fill the page | The button on the line of actions of the layout Show, key Command F. An empty page also shows it. It puts buttons on the free cells of the page for the fixtures of the show: a row of colours, a row with a colour chase, movements and FX, a row for each group, a button for the fixtures with no colour, and a row of gobos. It leaves out each button that the page has. | none |
 | Fill the phases | The line at the top of Phases while no phase has a cue stack. This song and All songs put cue stacks of the page on each phase. The name of a cue stack can say its phase, for example Drop. When no name does, the cue stacks go round the phases in the order of the page. | none |
@@ -372,6 +373,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Position | The attribute with the pan and the tilt of a fixture, in degrees. | Position |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Presses | In the view Engine, the commands that come from the desk and from the MIDI controller. | none |
+| Print the patch | The command in the menu File that prints the same table. The column Was has the address, the type and the mode that you did not accept as changed on the real fixture yet. | none |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Prism, Prism 2 | The buttons in Beam that put a prism into the beam. Off takes it out. | none |

@@ -2,6 +2,7 @@ import { For, onCleanup, Show } from "solid-js";
 import { Button, InPlace } from "../kit/index";
 import { listen } from "./drag";
 import { goesOf, oldFileWords, type Row } from "./files";
+import { createPatchOut, Printed } from "./PatchOut";
 import { Press } from "./Press";
 import { useInside } from "./store";
 
@@ -13,7 +14,7 @@ function Rows(props: { each: readonly Row[] }) {
   return <For each={props.each}>{(row) => <div class="f-row" data-key={row.key}><Press label={row.name} sub={row.key ?? row.sub} title={row.tip} off={row.off} by={NOTE} onPress={() => files.press(row)} /></div>}</For>;
 }
 
-function Menu(props: { onImport: () => void }) {
+function Menu(props: { onImport: () => void; out: readonly Row[] }) {
   const { file, files, live } = useInside();
   const { show, recent, copies } = files.rows();
   // Edit layout takes the place of the menu.
@@ -32,7 +33,7 @@ function Menu(props: { onImport: () => void }) {
           <Rows each={copies()} />
         </div>
       </Show>
-      <div><Rows each={[{ name: "Import a patch from a CSV file…", does: props.onImport }]} /></div>
+      <div><Rows each={[{ name: "Import a patch from a CSV file…", does: props.onImport }, ...props.out]} /></div>
       <Show when={says().length > 0 || files.note()}>
         <div class="f-notes">
           <For each={says()}>{(text) => <p>{text}</p>}</For>
@@ -46,6 +47,7 @@ function Menu(props: { onImport: () => void }) {
 /** The button File at the top, and its dialog. */
 export function FileMenu() {
   const { failed, files: { isOpen, setOpen }, importing } = useInside();
+  const out = createPatchOut();
   let box: HTMLDivElement | undefined;
   let input: HTMLInputElement | undefined;
   listen("pointerdown", ({ target }) => { if (!(target instanceof Node && box!.contains(target))) setOpen(false); });
@@ -59,7 +61,8 @@ export function FileMenu() {
   return (
     <div class="f-file" ref={(element) => { box = element; }}>
       <Button label="File" onPress={() => setOpen(!isOpen())} />
-      <Show when={isOpen()}><Menu onImport={() => input!.click()} /></Show>
+      <Show when={isOpen()}><Menu onImport={() => input!.click()} out={out.rows()} /></Show>
+      <Printed paper={out.paper()} />
       <input type="file" accept=".csv,.tsv,.txt,text/csv" hidden ref={(element) => { input = element; }} onChange={() => { read().catch(failed); }} />
     </div>
   );

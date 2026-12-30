@@ -14,7 +14,8 @@
     "withGlobalTauri": true,
     "security": {
       "capabilities": [
-        { "identifier": "choose-show-file", "windows": ["main"], "permissions": ["dialog:allow-save", "dialog:allow-open"] }
+        { "identifier": "choose-show-file", "windows": ["main"], "permissions": ["dialog:allow-save", "dialog:allow-open"] },
+        { "identifier": "print-the-patch", "windows": ["main"], "permissions": ["core:webview:allow-print"] }
       ],
       "csp": "default-src 'self'; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; style-src 'self' 'unsafe-inline'"
     }

@@ -43,6 +43,8 @@ export function panelIn(text: string): Panel | undefined {
   const changes = [{ columns: Number(columns), rows: Number(rows) }, changeTo("color", color), ...ways.flatMap((word) => (Object.keys(WAYS) as Way[]).map((way) => changeTo(way, word)))];
   return changes.reduce<Panel>(changed, NEW_PANEL);
 }
+/** The text of a panel for a table. `panelIn` reads it again. */
+export const panelText = (panel: Panel) => [`${panel.columns} x ${panel.rows} ${wayOf(panel, "color")}`, ...(["corner", "wire", "along", "split"] as const).map((way) => wayOf(panel, way))].join(" / ");
 
 const channelsOf = ({ color }: Panel) => color.length;
 export const sizeOf = (panel: Panel) => panel.columns * panel.rows * channelsOf(panel);

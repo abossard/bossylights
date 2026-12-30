@@ -89,6 +89,20 @@ body { overflow: hidden; background: var(--room); }
 .f-copies { display: grid; grid-template-columns: 1fr 1fr; }
 .f-copies > :is(h3, p) { grid-column: 1 / -1; }
 
+/* the printed patch: the paper has only this, and the screen never shows it */
+.f-paper { display: none; }
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; }
+  body:has(.f-paper) > :not(:has(> .f-paper)) { display: none; }
+  .f-paper { display: block; color: #000; font: 12px sans-serif; }
+  .f-paper table { width: 100%; border-collapse: collapse; }
+  .f-paper thead { display: table-header-group; }
+  .f-paper tr { break-inside: avoid; }
+  .f-paper :is(th, td) { padding: 4px 8px; border-bottom: 1px solid #999; text-align: left; }
+  .f-paper td:nth-child(-n + 4) { white-space: nowrap; }
+  @page { margin: 14mm; @bottom-right { content: "page " counter(page) " of " counter(pages); } }
+}
+
 /* the name of the show, and whether it is saved. A reason lies over the layout */
 .f-show { min-width: 0; display: flex; align-items: center; gap: var(--sp-3); }
 .f-show > .k-in-place { max-width: 24rem; color: var(--paper); font-weight: 650; }

@@ -700,6 +700,7 @@ test.describe(() => {
     await page.getByRole("option", { name: /^Front/ }).click();
     await actionOf(page, "Add").click();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
+    await expect(lineOf(page), "the line says where it is").toContainText(": 1/101");
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
     await pressUndo();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveCount(0);
@@ -1013,9 +1014,45 @@ test.describe(() => {
     await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toHaveCount(0);
     await undoOfPatch(page, ENGINE);
     await expectRig(imported, "Undo of the other type");
+
+    // The table that goes out has the same rows as the one that came in, by address, and the group that the engine gave the panel.
+    const table = [
+      "Number,Name,Address,Maker,Type,Mode,Channels,Groups",
+      '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
+      "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
+      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,LED wall",
+    ];
+    const pressFile = async (name: string) => {
+      await page.getByRole("button", { name: "File", exact: true }).click();
+      await page.getByRole("dialog", { name: "File", exact: true }).getByRole("button", { name, exact: true }).click();
+    };
+    const download = page.waitForEvent("download");
+    await pressFile("Export the patch as a CSV file…");
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("new, patch.csv");
+    expect(readFileSync(await file.path(), "utf8")).toBe(`\ufeff${table.join("\r\n")}`);
+    await expect(lineOf(page)).toContainText("new, patch.csv: 3 fixtures");
+
+    // On the paper: only the table, and what a real fixture still has.
+    await page.evaluate(() => { window.print = () => { document.body.dataset.printed = ""; }; });
+    await pressFile("Print the patch…");
+    await expect(page.locator("body[data-printed]"), "the window prints").toHaveCount(1);
+    const paper = page.getByRole("region", { name: "Printed patch", exact: true });
+    await expect(paper, "the screen does not show the paper").toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(paper.getByRole("heading", { name: "new", exact: true })).toBeVisible();
+    await expect(paper.getByRole("row")).toHaveText([/^Number\s*Name\s*Address\s*Was\s*Maker/, /^1\s*Front 1\s*1\/101/, /^2\s*Front 2\s*1\/107/, /^3\s*LED wall\s*2\/1/]);
+    await expect(page.getByRole("main"), "the desk is not on the paper").toBeHidden();
+    await page.emulateMedia({ media: null });
+
     await undoOfPatch(page, ENGINE);
     await expectRig({}, "1 Undo of the import");
     await afterEngine(groups, "1 Undo of the import").toEqual({});
+    await importTable("new, patch.csv", table);
+    await expect(lineOf(page)).toContainText("Imported 3 of 3 fixtures");
+    await expectRig(imported, "the exported table comes in again");
+    await undoOfPatch(page, ENGINE);
+    await expectRig({}, "Undo of the exported table");
 
     // Titles that the desk does not know: he selects the columns.
     await importTable("Lampen.csv", ["Lampe;Kanal;Modell", "Links;1/1;Analogue Dimmer 6Ch"]);
