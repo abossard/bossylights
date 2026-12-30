@@ -51,6 +51,7 @@ mod engine_history;
 mod engine_view;
 mod found;
 mod fx_draw;
+mod fx_film;
 mod fx_scripts;
 mod hashes;
 mod library;
@@ -555,6 +556,7 @@ where
         .route("/load", get(load_status))
         .route("/engine/projection", get(engine_projection))
         .route("/controller", get(trace_controller))
+        .route("/fx/{file}/film", get(fx_film::film))
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
         .route("/song/{hash}/detail", get(songs::detail))

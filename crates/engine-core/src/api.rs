@@ -359,7 +359,7 @@ impl FxScript {
 
     /// The script `file` as the operator gets it first: red, green, blue, white and black, and
     /// nothing that changes its picture.
-    fn first(file: Text) -> Self {
+    pub fn first(file: Text) -> Self {
         const FULL: Real = Real(100 * Real::UNIT);
         const NONE: Real = Real(0);
         let colour = |red, green, blue| CueColour { red, green, blue };

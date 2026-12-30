@@ -12,6 +12,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -231,6 +232,46 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
     let (second, _) = scripts(&mut socket).await;
     assert_eq!(second.len(), 71);
     assert_eq!(name(&second, "later.js"), Some("Later wave"));
+}
+
+/// The bytes of `GET /fx/<file>/film`, or `None` for status 404.
+async fn film(socket: &Socket, file: &str) -> Option<Vec<u8>> {
+    let MaybeTlsStream::Plain(stream) = socket.get_ref() else {
+        panic!("the engine has no TLS");
+    };
+    let address = stream.peer_addr().unwrap();
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let request =
+        format!("GET /fx/{file}/film HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).await.unwrap();
+    let end = answer
+        .windows(4)
+        .position(|four| four == b"\r\n\r\n")
+        .unwrap();
+    let (head, body) = answer.split_at(end + 4);
+    let head = String::from_utf8_lossy(head);
+    if head.starts_with("HTTP/1.1 404") {
+        return None;
+    }
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    Some(body.to_vec())
+}
+
+/// The library of FX shows what each script draws to an example of music.
+#[tokio::test]
+async fn the_film_of_a_script_moves_and_a_script_that_is_not_there_has_none() {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fx-scripts");
+    let (_running, socket) = engine(&[("--fx-scripts", &shipped)]).await;
+    let fire = film(&socket, "audiofire.js").await.unwrap();
+    let (size, pictures) = fire.split_at(3);
+    assert_eq!(size, [24, 6, 15]);
+    let mut pictures = pictures.chunks(24 * 6 * 3);
+    assert_eq!(pictures.len(), 60);
+    let first = pictures.next().unwrap();
+    assert!(pictures.any(|picture| picture != first));
+    assert_eq!(film(&socket, "no-such.js").await, None);
 }
 
 /// The library comes only from the shipped folder: the desk names it when it is not there, and

@@ -19,15 +19,15 @@
 .x-film path { fill: none; stroke: var(--edge); }
 .x-film circle { fill: var(--paper); }
 
-.x-preview { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.x-name { display: flex; align-items: end; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); min-height: 3rem; }
+.x-preview { height: 100%; display: flex; flex-direction: column; }
+.x-name { flex: none; white-space: nowrap; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); min-height: 2.5rem; }
 .x-name small { align-self: center; color: var(--mute); }
 .x-name [role="alert"] { color: var(--danger); }
-.x-stage { position: relative; min-height: 0; background: #0b0a09; }
+.x-stage { flex: 1; position: relative; min-height: 0; background: #0b0a09; }
 .x-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .x-stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--mute); }
 
-.x-drives { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2); }
+.x-drives { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-1) var(--sp-2); }
 
 .x-layers { list-style: none; margin: 0; padding: var(--sp-2); display: grid; gap: var(--sp-1); align-content: start; }
 .x-layers li { position: relative; display: grid; grid-template-columns: auto 7rem minmax(4rem, 1fr) auto minmax(7rem, 1.4fr); gap: var(--sp-2); align-items: center; padding: var(--sp-1); background: var(--s2); border: 2px solid transparent; }
@@ -56,13 +56,15 @@
 .x-row .k-pick[data-kind="cards"] .k-pick-opt { min-width: 0; min-height: 1.625rem; padding: 0 0.4375rem; font-size: 0.7812rem; }
 .x-drives .x-row { width: auto; }
 .x-drives .x-row .k-pick-wrap { display: flex; }
-.x-row .k-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-2); align-items: center; }
-.x-row .k-list-button, .x-layers .k-list-button { height: 1.75rem; min-height: 0; }
-.x-row .k-list-box, .x-layers .k-list-box { min-width: 0; }
-.x-drives .x-row .k-list { display: flex; }
-.x-layers .k-list { width: 7.5rem; }
+.x-row .k-list, .x-row > .k-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-2); align-items: center; }
+:is(.x-row, .x-layers, .x-name) :is(.k-list-button, .k-input) { width: 100%; min-width: 0; height: 1.75rem; min-height: 0; padding: 0 var(--sp-2); }
+:is(.x-row, .x-layers, .x-name) .k-list-button > .k-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-drives .x-row :is(.k-list, .k-pick-wrap) { display: flex; flex-direction: row; }
+.x-drives .k-list-box { width: 9rem; }
+.x-layers .k-list { width: 7rem; }
 .x-layers .k-field-label { position: absolute; clip-path: inset(50%); }
-.x-name .k-list, .x-name .k-field { display: flex; align-items: center; gap: var(--sp-2); }
-.x-name { align-items: center; }
-.x-name .k-list-box { max-width: 12rem; }
+.x-name :is(.k-list, .k-field) { display: flex; flex-direction: row; align-items: center; gap: var(--sp-2); min-width: 0; }
+.x-name .k-list-box { width: 9rem; }
+.x-name .k-list ~ .k-list .k-list-box { width: 4rem; }
+.x-name .k-input[inputmode] { width: 4rem; }
 :is(.x-amount, .x-level) .k-fader { padding: 0 var(--sp-2); }

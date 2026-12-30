@@ -34,6 +34,7 @@ midi = { path = "../midi" } # the presses and the LEDs of the MIDI controller
 outputs = { path = "../outputs" } # the adapters and the DDP devices that output setup lists
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
+audio = { path = "../audio" } # the example of music that the film of an FX script draws to
 fx-2d = { path = "../fx-2d" } # places what an FX script draws on the cells of a group
 fx-script = { path = "../fx-script" } # loads each FX script that `FxScripts` lists, and draws its pictures
 matrix-preview = { path = "../matrix-preview" } # what an FX script draws on
@@ -62,7 +63,6 @@ tungstenite = { version = "0.29.0", default-features = false } # the error of a 
 test-support = []
 
 [dev-dependencies]
-audio = { path = "../audio" } # its test sounds, for the beats of the sound in show_hour
 engine-server = { path = ".", features = ["test-support"] } # run the admission and API suites in package tests
 rig = { path = "../rig" } # drive a real DMX channel from its lowered range
 engine = { path = "../engine", features = ["test-support"] } # first_due_frame steps the tick

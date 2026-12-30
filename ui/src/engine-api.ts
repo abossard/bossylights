@@ -2406,7 +2406,11 @@ mode: number, }>, } } | { "Fixture": { maker: string, model: string, kind: Fixtu
 /**
  * The properties that a value can set on the fixture in each of `modes`.
  */
-takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "Failures": { failures: Array<Failure>, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, properties: Array<{ name: string, display: string, kind: { "List": Array<string> } | { "Range": { min: number, max: number, } } | { "Float": { limits: [number, number] | null, } } | "Text", value: string, }>, }>, failures: Array<{ 
+takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "Failures": { failures: Array<Failure>, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, 
+/**
+ * It follows the music.
+ */
+music: boolean, properties: Array<{ name: string, display: string, kind: { "List": Array<string> } | { "Range": { min: number, max: number, } } | { "Float": { limits: [number, number] | null, } } | "Text", value: string, }>, }>, failures: Array<{ 
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */

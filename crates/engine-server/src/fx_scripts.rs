@@ -48,6 +48,7 @@ pub(crate) fn read(folders: &FxFolders) -> FxScripts {
                 file,
                 name: script.name().to_owned(),
                 colours: script.colours(),
+                music: script.uses_audio(),
                 properties: script.properties().iter().map(property).collect(),
             }),
             Err(why) => fail(&path, why),

@@ -6,6 +6,7 @@ import { shownValue, targetStep, type Target } from "../kit/machines";
 import { stacksOf } from "../picture";
 import { commandError } from "../refusals";
 import type { Fabric } from "./store";
+import { until } from "./today";
 
 export type Fx = NonNullable<Cue["fx"]>[number];
 export type FxChange = Extract<Command, { SetFx: unknown }>["SetFx"]["change"];
@@ -117,9 +118,12 @@ export function createFx(engine: Engine, desk: Fabric) {
     if (!free) { desk.say("No page has a free cell. Add a page in the layout Show"); return false; }
     const before = new Set(untrack(stacks).map(({ id }) => id));
     if (!(await send([{ AddStack: { ...free, name } }], step))) return false;
-    const made = untrack(stacks).find(({ id }) => !before.has(id));
-    if (made) setChosen({ stack: made.id, cue: 1 });
-    return made !== undefined;
+    const made = () => stacks().find(({ id }) => !before.has(id));
+    // The reply can come before the picture with the cue stack.
+    await until(() => !engine.ready() || made() !== undefined);
+    const stack = untrack(made);
+    if (stack) setChosen({ stack: stack.id, cue: 1 });
+    return stack !== undefined;
   };
 
   const [targets, setTargets] = createSignal<ReadonlyMap<string, Target<number>>>(new Map());
@@ -170,6 +174,20 @@ export function createFx(engine: Engine, desk: Fabric) {
       if (!now) return void setWanted(name);
       const [from, last] = [at(), layers().length];
       await send([{ RemoveFx: { ...inCue(), at: from } }, { AddFx: { ...inCue(), group: name } }, ...changesOf(now).map((change): Command => ({ SetFx: { ...inCue(), at: last, change } })), ...(from === last ? [] : [{ MoveFx: { ...inCue(), at: last, to: from } }])]);
+    },
+    /** The group gets this number of columns or rows, and its fixtures fill the rows in their order. */
+    setGrid: (to: { columns: number } | { rows: number }) => {
+      const now = groups().find(({ name }) => name === group());
+      if (!now) return undefined;
+      const { name, members } = now;
+      const columns = "columns" in to ? Math.min(to.columns, members.length) : Math.ceil(members.length / to.rows);
+      const rows = Math.ceil(members.length / columns);
+      // The group is 1 row again first, so each cell below it is free.
+      return send([
+        { SetGroup: { name, members } }, { SetGroupGrid: { name, columns: null, rows } },
+        ...members.flatMap((member, at): Command[] => (at < columns ? [] : [{ MoveInGroup: { name, member, cell: [(at % columns) + 1, Math.floor(at / columns) + 1] } }])),
+        { SetGroupGrid: { name, columns, rows: null } },
+      ]);
     },
     addStack: () => addStack("FX"),
     addCue: async () => { const { stack } = inCue(); const next = cuesOf(stack).length + 1; if (await send([{ AddCue: { stack, cue: next } }])) setChosen({ stack, cue: next }); },

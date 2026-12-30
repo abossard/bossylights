@@ -22,6 +22,7 @@ test("the layout FX: the operator finds a script, sees it on a group before it i
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
   expect(await send(ENGINE, { SetGroup: { name: "Line", members: [{ Fixture: { fixture: LINE } }] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetGroup: { name: "Lines", members: [{ Fixture: { fixture: LINE } }, { Fixture: { fixture: LINE + 1 } }] } })).toBe("Accepted");
   const frame = async () => clock.advance(2 * (await framePeriod(ENGINE)));
   const lit = async () => (await litAt(ENGINE, OUTPUT, [2])).lit;
   const fxOf = async () => (await query(ENGINE)).cues.flatMap((row) => ("cue" in row ? (row.cue.fx ?? []) : []));
@@ -78,6 +79,16 @@ test("the layout FX: the operator finds a script, sees it on a group before it i
   await actionOf(page, "Remove layer").click();
   await expect(layers).toHaveCount(1);
   expect(await fxOf()).toMatchObject([{ kind: { Script: { file: "steps.js", turn: "Half" } } }]);
+
+  // The FX runs over another group with the same settings, and the group gets 2 rows.
+  await preview.getByRole("combobox", { name: "For" }).click();
+  await preview.getByRole("option", { name: "Lines", exact: true }).click();
+  await expect.poll(fxOf).toMatchObject([{ group: "Lines", kind: { Script: { file: "steps.js", turn: "Half", colours: [{ red: 0, green: 100, blue: 0 }, {}, {}, {}, {}] } } }]);
+  await preview.getByRole("button", { name: "Arrange", exact: true }).click();
+  const rows = preview.getByLabel("Rows", { exact: true });
+  await rows.fill("2");
+  await rows.press("Enter");
+  await expect.poll(async () => (await query(ENGINE)).groups.find(({ name }) => name === "Lines")?.grid).toEqual({ columns: 1, rows: 2, cells: [[1, 1], [1, 2]] });
 
   await actionOf(page, "On stage").click();
   await expect(actionOf(page, "On stage")).toHaveAttribute("aria-pressed", "false");

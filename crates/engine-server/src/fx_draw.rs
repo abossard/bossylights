@@ -126,7 +126,7 @@ impl Drawer {
 }
 
 /// A colour of the FX as a script gets it.
-fn cell(colour: &CueColour) -> Cell {
+pub(crate) fn cell(colour: &CueColour) -> Cell {
     let Rgb { red, green, blue } = colour.rgb().unwrap_or(Rgb::BLACK); // checked with the cue
     let [red, green, blue] = [red, green, blue].map(|part| part.to_be_bytes()[0]);
     Cell::rgb(red, green, blue)

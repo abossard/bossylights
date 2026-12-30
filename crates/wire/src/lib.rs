@@ -1014,6 +1014,8 @@ pub struct FxScript {
     pub file: String,
     pub name: String,
     pub colours: u8,
+    /// It follows the music.
+    pub music: bool,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub properties: Vec<FxProperty>,
 }
