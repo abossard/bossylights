@@ -1,21 +1,27 @@
 // The button or the control that the operator drags over the page, and the cell under the mouse.
 import { createSignal } from "solid-js";
 import type { GridCell } from "../engine-api";
-import type { Offered } from "../fabric/today-show";
+import type { ExecuteControl } from "../picture";
 
-/** It is a cue stack or a control. `x` and `y`: the mouse in the window. `to`: the cell under it. */
+/** `stack`: it is this cue stack. `x` and `y`: the mouse in the window. `to`: the cell under it. */
 export interface Carried {
-  stack?: number;
-  control?: Offered;
+  name: string;
+  stack?: number | undefined;
+  columns?: number;
+  rows?: number;
   x: number;
   y: number;
   to: GridCell | undefined;
 }
 
-/** Another place where a cue stack can go, for example a phase of a song. It hears where the mouse is, and then that the drag ends. True: the cue stack goes there. */
+/** What a drop gives to another place: a cue stack, also the one that the engine makes for a palette, a gobo or an FX, or a control such as Go. */
+export type Dropped = { stack: number } | { control: ExecuteControl["control"] };
+/** Another place where a thing of the Library can go, for example a phase of a song. It hears where the mouse is, and then that the drag ends. When the mouse is over it, it gives what a drop does there. */
 export interface Taker {
-  over: (stack: number, event: PointerEvent) => void;
-  end: (isDrop: boolean) => boolean;
+  over: (event: PointerEvent) => void;
+  end: () => ((what: Dropped) => void) | undefined;
+  /** It also takes controls. */
+  controls?: true;
 }
 
 export function createCarried() {

@@ -91,11 +91,14 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     if (connected || id === undefined) return [];
     return [{ key: `input ${id}`, at: "controls", lamp: "warn", name: `${nameOf(part)}: not connected`, why: id === "controller" ? "Its mappings stay, and work again when it comes back. Check the USB cable." : "The show uses it, and nothing comes from it.", button: "Show the input", press: () => { desk.goTo("inputs"); io.choose({ is: "input", id }); } }];
   }));
+  /** A test hides the show, so it comes first. */
+  const testFaults = createMemo((): Fault[] => {
+    const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
+    return tested.length > 0 ? [{ key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : [];
+  });
   const ownFaults = createMemo((): Fault[] => {
     const live = desk.live();
-    const tested = io.controllers().filter(({ test }) => test.functions_off || test.leds).map(({ name }) => name);
     return [
-      ...(tested.length > 0 ? [{ key: "test", at: "controls", lamp: "warn", name: `Test on ${tested.join(", ")}`, why: "The controller does not work as in the show.", button: "End the test", press: () => desk.act("Stop all"), repairs: true } satisfies Fault] : []),
       ...(live.blackout ? [{ key: "blackout", at: "output", lamp: "warn", name: "Blackout is on", why: "All light is off. The cue stacks go on in the dark.", button: "End Blackout", press: () => desk.act("Blackout"), repairs: true } satisfies Fault] : []),
       ...(live.master < LOW_MASTER ? [{ key: "master", at: "output", lamp: "warn", name: `Grand Master is at ${live.master}`, why: live.master === 0 ? "All fixtures are dark." : "All fixtures are almost dark.", button: "Set it to 100", press: () => desk.act("Grand Master", 100), repairs: true } satisfies Fault] : []),
       ...(now.isStored() ? [] : [{ key: "file", at: "show", lamp: "warn", name: "Changes are not stored", why: "The desk cannot write the show file. The light goes on.", button: "Retry save", press: () => void now.retrySave().then(desk.say), repairs: true } satisfies Fault]),
@@ -124,7 +127,7 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   /** All that is wrong with the light or with the show, the worst first. */
   const faults = createMemo((): Fault[] => {
     if (!now.ready()) return [];
-    const all: Fault[] = [...outputFaults(), ...scriptFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
+    const all: Fault[] = [...testFaults(), ...outputFaults(), ...scriptFaults(), ...others().flatMap(({ reaches, fault }) => (reaches === "desk" ? [] : [fault])), ...universeFaults(), ...inputFaults(), ...ownFaults()];
     return [...all.filter(({ lamp }) => lamp === "danger"), ...all.filter(({ lamp }) => lamp === "warn")];
   });
   /** What is not as usual and reaches neither a light nor the show. Only the Engine map and Engine details show it. */

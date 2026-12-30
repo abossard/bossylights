@@ -389,6 +389,7 @@ test("I/O: the drawing shows the lights of the controller, a control can have no
   controller.tap(lowerKey(8));
   await expect(widgetOf(page, "Inputs").getByRole("option", { name: "APC mini mk2", exact: true })).toContainText("Below 8, value 127, 0");
   await expectStrip(FULL, "Blackout with the functions off");
+  await expect(page.locator(".w-rig"), "each layout says that a test runs").toHaveAttribute("title", /^Test on APC mini mk2/);
   // The LED test: the pads are red, green, blue and white, 1 second each.
   await choose("Controller LEDs", "Test");
   const colours = new Set<string>();
@@ -443,4 +444,41 @@ test("I/O: a fader that sends a pitch bend and a button that sends a program cha
   await afterEngine(async () => (await query(ENGINE)).mappings.length).toBe(2);
   touch.send(0xc0, 1);
   await expectStrip(DARK, "the program change");
+});
+
+test("I/O: a palette, an FX and Stop all go from the Library to controls of the controller, and each one does it at the DMX output", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {
+  const strip = await network.plug("Strip");
+  expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetColourPalette: { name: "Deep red", red: 65535, green: 0, blue: 0 } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetGroup: { name: "Movers", members: [{ Fixture: { fixture: MOVER } }] } })).toBe("Accepted");
+  const lit = () => litOf(1, strip.last()?.channels ?? []);
+  await openDesk(page, ENGINE, "I/O");
+  const controller = await midi.plug();
+  const inputs = widgetOf(page, "Inputs");
+  await inputs.getByRole("option", { name: "APC mini mk2", exact: true }).click();
+  await actionOf(page, "Map controls").click();
+  const library = widgetOf(page, "Library");
+  const target = (name: string) => widgetOf(page, "Controller").getByRole("option", { name, exact: true });
+  const dropOn = async (thing: string, name: string) => {
+    await library.getByRole("searchbox").fill(thing);
+    await drag(page, await middleOf(library.getByRole("option", { name: thing, exact: true }).first()), await middleOf(target(name)));
+    await expect(target(name)).not.toHaveText("");
+  };
+  await dropOn("Deep red", "Pad 1, 1");
+  await dropOn("Circle", "Pad 2, 1");
+  await dropOn("Stop all", "Pad 3, 1");
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ control, action }) => ({ control, action }))).toEqual([
+    { control: "Pad 1, 1", action: { Stack: { stack: 1 } } }, { control: "Pad 2, 1", action: { Stack: { stack: 2 } } }, { control: "Pad 3, 1", action: { Do: "StopAll" } },
+  ]);
+  const press = async (column: number) => { controller.tap(padAt(column, 1)); await expect(inputs.getByRole("option", { name: "APC mini mk2", exact: true })).toContainText(`Pad ${column}, 1, value 127, 0`); await clock.advance(NEXT_FRAMES_MS); };
+  const rest = lit();
+  await press(1);
+  await afterFrames(frames.log, lit, "the palette gives light").not.toEqual(rest);
+  const red = lit();
+  await press(2);
+  // The first part of the circle is below the end of the travel of the Mover.
+  await clock.advance(1500);
+  await afterFrames(frames.log, lit, "the FX moves the light").not.toEqual(red);
+  await press(3);
+  await afterFrames(frames.log, lit, "Stop all").toEqual(rest);
 });

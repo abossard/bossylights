@@ -3,7 +3,7 @@ import { createComputed, createEffect, createMemo, createSignal, onCleanup, untr
 import type { Engine } from "../engine";
 import type { Color, MappingAction } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
-import { createIoNow, type ControllerNow, type InputId } from "./today-io";
+import { createIoNow, slides, type Control, type ControllerNow, type InputId } from "./today-io";
 
 /** What is selected in I/O: 1 kind of thing at a time. `new`: the operator types the address of a new network output. */
 export type Chosen = { is: "nothing" } | { is: "new" } | { is: "input"; id: InputId } | { is: "output"; key: string } | { is: "universes"; list: Selection };
@@ -131,6 +131,13 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
     },
     change: (key: string, part: { address?: string; color?: Color }) => hear(now.setNetwork(key, part)),
     remove: () => { const at = output(); if (at) void hear(now.removeOutput(at.key)); },
+    /** Gives the control the function of a thing that he dropped on it. A fader sets a level, and a button does the rest. */
+    give: (control: Control, action: MappingAction | undefined) => {
+      if (action === undefined) return desk.say("Only the page can have this control");
+      const isLevel = typeof action === "object" && "Level" in action;
+      if (control.kind !== "Any" && isLevel !== slides(control)) return desk.say(isLevel ? "It goes on a fader" : "It goes on a pad or a button");
+      void hear(now.map(control.name, shift(), action));
+    },
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
     source: (source: "Number" | "Audio" | "VirtualDJ") => void hear(now.setTempoSource(source)),
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),

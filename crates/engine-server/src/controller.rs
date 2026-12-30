@@ -13,7 +13,7 @@
 
 use crate::functions::{self, Act};
 use crate::programmer::{self, Change, Fader, Programmer};
-use crate::{Api, Picture, ServerLife, Taken, hold, press, send};
+use crate::{Api, Gesture, Picture, ServerLife, Taken, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
@@ -1372,7 +1372,7 @@ impl Plugged {
     ) -> Option<u64> {
         let pressed = press(
             api,
-            (command.clone(), None),
+            (command.clone(), Gesture::Control),
             self.hand,
             show_id,
             by_controller(arrived),
@@ -1396,7 +1396,7 @@ impl Plugged {
         arrived: Duration,
     ) -> Option<u64> {
         let from = by_controller(arrived);
-        let Taken { change, sent } = hold(api, change, (self.hand, None), show_id, from)
+        let Taken { change, sent } = hold(api, change, (self.hand, Gesture::Control), show_id, from)
             .await?
             .ok()?;
         self.took(api, arrived);

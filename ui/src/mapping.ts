@@ -1,4 +1,5 @@
 // The mappings of the MIDI controller, as the desk names them (Learn, Q37). Calculations.
+import type { ExecuteControl } from "./picture";
 import type { ButtonFunction, Mapping, MappingAction, Reply } from "./engine-api";
 
 /** What the desk reads to name a function: the name of each cue stack and of each page. */
@@ -31,6 +32,13 @@ export const pageNames = (pages: Names["pages"]): string[] => pages.map(([, , , 
 /** The functions that a button of a page and a control of a MIDI controller can have, with their names. */
 export const FUNCTION_NAMES = { Go: "Go", Back: "Back", Stop: "Stop", StopAll: "Stop all", Release: "Release", NextPage: "Next page", PreviousPage: "Previous page", Play: "Play", RecordLive: "Record live", Perform: "PERFORM" } as const satisfies Record<Extract<ButtonFunction, string>, string>;
 export const functionName = (deed: ButtonFunction): string => (typeof deed === "string" ? FUNCTION_NAMES[deed] : deed.Group.group);
+
+/** What a control of a page does on a control of a MIDI controller. The speed, an XY pad and palettes do nothing there. */
+export function actionOf(control: ExecuteControl["control"]): MappingAction | undefined {
+  if (control === "TapTempo") return control;
+  if ("Do" in control) return control;
+  return "GroupMaster" in control ? { Level: control } : undefined;
+}
 
 /** The name of the function, as its control on the screen has it. */
 export function actionName(action: MappingAction, { cues, pages }: Names): string {

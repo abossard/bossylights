@@ -5,7 +5,7 @@ import { cueMoved } from "../song-cues";
 import { barsOfGrid, BEATS_IN_BAR, songLength, startBeat } from "../song-time";
 import { runsOfPlaces, moveEdit, lengthEdit } from "../take";
 import { barAt, followed, scrolled, sizeOf, snapOf, spanAt, zoomed, type Span } from "../time-scale";
-import { createCarried } from "../widgets/carried";
+import { createCarried, type Dropped } from "../widgets/carried";
 import { createDrag } from "./drag";
 import type { Fabric } from "./store";
 import { createShow } from "./today-show";
@@ -27,7 +27,7 @@ export type Part = "all" | "start" | "end";
 export type Time = { start: number; end: number };
 /** The cue stack that he drags, and where it goes: a row of Phases, or a time of the song. */
 interface Held {
-  stack: number;
+  name: string;
   row: PhaseRow | undefined;
   at: number | undefined;
 }
@@ -167,32 +167,30 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
 
   // The cue stack that he drags to a phase or into the song, from the Library or from another phase.
   const [held, setHeld] = createSignal<Held>();
-  const { setCarried, takers } = desk.part(createCarried);
+  const { carried, setCarried, takers } = desk.part(createCarried);
   /** Where the drag is. A place where a cue stack can go has `data-drop-row` with the row of Phases, or `data-drop-time`: then `timeAt` gives the time. */
-  const over = (stack: number, { clientX: x, clientY: y }: PointerEvent) => {
+  const over = ({ clientX: x, clientY: y }: PointerEvent) => {
     const under = document.elementsFromPoint(x, y).map((each) => each.closest<HTMLElement>("[data-drop-row], [data-drop-time]")).find((each) => each);
     const row = under?.dataset.dropRow as PhaseRow | undefined;
     const at = row === undefined && under ? timeAt?.(x) : undefined;
-    setHeld(row === undefined && at === undefined ? undefined : { stack, row, at: at === undefined ? undefined : startNear(at) });
+    setHeld(row === undefined && at === undefined ? undefined : { name: carried()?.name ?? "", row, at: at === undefined ? undefined : startNear(at) });
   };
-  const end = (isDrop: boolean) => {
+  const end = () => {
     const now = held();
     setHeld(undefined);
-    if (!isDrop || !now) return false;
-    if (now.row !== undefined) void addToRow(now.row, [now.stack]);
-    else void addCues([now.stack], now.at);
-    return true;
+    return now && ((what: Dropped) => { if ("stack" in what) dropAt(now, what.stack); });
   };
+  const dropAt = (now: NonNullable<ReturnType<typeof held>>, stack: number) => { void (now.row !== undefined ? addToRow(now.row, [stack]) : addCues([stack], now.at)); };
   const taker = { over, end };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));
   const drag = createDrag((handle) => handle);
   /** A drag of a cue stack of a phase starts here. */
   const hold = (event: PointerEvent, stack: number, press: () => void) => {
-    const stop = (isDrop: boolean) => { setCarried(undefined); end(isDrop); };
+    const stop = (isDrop: boolean) => { setCarried(undefined); const take = end(); if (isDrop) take?.({ stack }); };
     drag.start(event, {
       onPress: press,
-      onMove: (now) => { setCarried({ stack, x: now.clientX, y: now.clientY, to: undefined }); over(stack, now); },
+      onMove: (now) => { setCarried({ name: desk.part(createShow).stackOf(stack)?.name ?? "", stack, x: now.clientX, y: now.clientY, to: undefined }); over(now); },
       onDrop: () => stop(true),
       onCancel: () => stop(false),
     });

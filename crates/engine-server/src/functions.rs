@@ -1,7 +1,7 @@
 //! What each [`ButtonFunction`] does, for a button of a page, a control of a MIDI controller and a window:
 //! 1 list for all of them.
 
-use crate::{Api, Picture, press, transport};
+use crate::{Api, Gesture, Picture, press, transport};
 use engine::{Arrived, Hand, Sender};
 use engine_core::{ButtonFunction, Command, Real, Refusal, Text};
 use midi::Shows;
@@ -83,7 +83,7 @@ pub(crate) async fn run(
 ) -> Result<Option<u64>, Refusal> {
     let reply = match act {
         Act::Command(command) => {
-            let pressed = press(api, (command, None), hand, show_id, arrived).await;
+            let pressed = press(api, (command, Gesture::Control), hand, show_id, arrived).await;
             return pressed.map_or(Ok(None), |pressed| pressed.map(|(_, sent)| sent));
         }
         Act::Page(id) => {

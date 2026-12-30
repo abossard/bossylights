@@ -3,13 +3,14 @@ import { useInside } from "../fabric/store";
 import { slides, type Control } from "../fabric/today-io";
 import { named, Picker } from "../kit/index";
 import { View } from "../fabric/View";
+import { actionOf } from "../mapping";
 import { createCarried, type Taker } from "./carried";
 
 /** The MIDI controller as its profile draws it. A press selects a control, and I/O details then has its function. A control that the operator uses on the controller is also selected. */
 export function Controller() {
   const { io, part } = useInside();
   io.listen();
-  /** The control under the cue stack that the operator drags from the Library. */
+  /** The control under the thing that the operator drags from the Library. */
   const [over, setOver] = createSignal<Control>();
   const { takers } = part(createCarried);
   const taker: Taker = {
@@ -20,11 +21,12 @@ export function Controller() {
     end: () => {
       const control = over();
       setOver(undefined);
-      return control && ((stack) => {
+      return control && ((what) => {
         io.chooseControl(control.name);
-        io.learn(control.name, slides(control) ? { Level: { Stack: { stack } } } : { Stack: { stack } });
+        io.give(control, "stack" in what ? (slides(control) ? { Level: { Stack: { stack: what.stack } } } : { Stack: { stack: what.stack } }) : actionOf(what.control));
       });
     },
+    controls: true,
   };
   takers.add(taker);
   onCleanup(() => takers.delete(taker));

@@ -83,7 +83,7 @@ export const WORDS = {
   NoSuchAddress: null,
   NoSuchChannel: null,
   NoSuchFixture: null,
-  NoSuchGroup: null,
+  NoSuchGroup: "The show has no group for it. Make a group first.",
   NoSuchLight: null,
   NoSuchMode: null,
   NoSuchOutput: null,
