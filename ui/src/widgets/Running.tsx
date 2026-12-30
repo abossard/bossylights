@@ -16,7 +16,9 @@ export function Running() {
       const [now, of] = [runsOf(props.id), stack()];
       if (now?.waits) return `Starts on the next ${placesOf(props.id).some(({ start }) => start === "Bar") ? "bar" : "beat"}`;
       const next = running().filter(({ under }) => under === props.id).map(({ id }) => stackOf(id)?.name);
-      return [of && of.cues > 1 && (now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
+      const left = now?.nextIn;
+      const wait = left !== undefined && (of?.unit === "Beats" ? `next in ${left} ${left === 1 ? "beat" : "beats"}` : `next in ${left} s`);
+      return [of && of.cues > 1 && [now?.cue === undefined ? `${of.cues} cues` : `Cue ${now.cue} of ${of.cues}`, wait].filter(Boolean).join(", "), next.length > 0 && `Then ${next.join(", ")}`].filter(Boolean).join(" · ");
     };
     return (
       <li aria-label={stack()?.name}>

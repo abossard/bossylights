@@ -4,6 +4,8 @@ import { Field, type TextProps } from "./Field.tsx";
 export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "clears" | "refuse" | "onText" | "onRefused" | "onDone"> {
   /** It is a button: 1 press opens it. Else a double press opens it, and Tab in the row of a table. */
   press?: boolean;
+  /** The button shows this in place of the value. The field has the value. */
+  says?: string | undefined;
   /** Opens it with no press, for the name of a new thing. */
   open?: boolean;
 }
@@ -30,7 +32,7 @@ export function InPlace(props: InPlaceProps) {
     <span class="k-in-place" ref={(element) => { box = element; }}>
       <Show when={isOpen()} fallback={
         <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={open} onDblClick={open}>{props.value}</span>}>
-          <button type="button" title={props.value} onClick={open}>{props.value}</button>
+          <button type="button" title={props.value} onClick={open}>{props.says ?? props.value}</button>
         </Show>
       }>
         <Field kind="text" saves="enter or leave" label={props.label} value={props.value} clears={props.clears} refuse={props.refuse} onText={props.onText} onRefused={props.onRefused} onDone={done} />

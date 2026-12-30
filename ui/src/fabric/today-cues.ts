@@ -49,6 +49,8 @@ export function createCues(engine: Engine, desk: Fabric) {
   const ids = () => cues().map((cue) => cue.id);
   /** The cue that shows now, when the engine says it: a cue stack with chase timing has none. */
   const active = createMemo(() => { const number = show.runsOf(id() ?? 0)?.cue; return cues().find((cue) => cue.number === number)?.id; });
+  /** How many seconds or beats the active cue still stays. */
+  const nextIn = () => show.runsOf(id() ?? 0)?.nextIn;
 
   const [selection, setSelection] = createSignal<Selection>(NOTHING);
   const picked = createMemo(() => cues().filter((cue) => selection().ids.includes(cue.id)));
@@ -81,7 +83,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   };
 
   return {
-    stack, stacks: show.stacks, cues, active, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
+    stack, stacks: show.stacks, cues, active, nextIn, picked, naming, setNaming, preview, previewed: () => previewed() !== undefined, endPreview: () => setPreviewed(undefined),
     holds: () => desk.live().holds,
     runs: () => show.runsOf(id() ?? 0) !== undefined,
     /** The cue stack that the table shows. With none, Record makes a new one. */

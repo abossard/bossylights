@@ -46,10 +46,11 @@ export interface Page {
   columns: number;
   rows: number;
 }
-/** A cue stack that plays. `waits`: it starts on its beat or its bar. `cue` is the active cue, from 1. `under`: it gives no light now, because this newer cue stack has all of its channels. */
+/** A cue stack that plays. `waits`: it starts on its beat or its bar. `cue` is the active cue, from 1, and `nextIn` how many seconds or beats it still stays. `under`: it gives no light now, because this newer cue stack has all of its channels. */
 export interface Running {
   id: number;
   waits: boolean;
+  nextIn?: number | undefined;
   under?: number | undefined;
   cue: number | undefined;
 }
@@ -174,7 +175,7 @@ export function createShow(engine: Engine, desk: Fabric) {
   const here = createMemo(() => cells().filter((cell) => cell.page === number()));
 
   const plays = createMemo(() => picture()?.state.plays ?? []);
-  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue }) => ({ id: stack, waits, cue: cue ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const running = createMemo<readonly Running[]>(() => plays().map(({ stack, waits, cue, next_in }) => ({ id: stack, waits, cue: cue ?? undefined, nextIn: next_in ?? undefined, under: picture()?.covered?.find((each) => each.stack === stack)?.under })).reverse(), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const runsOf = (id: number) => running().find((each) => each.id === id);
   const levels = createLevels(engine, desk);
 

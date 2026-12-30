@@ -358,6 +358,14 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await expect(button("Red")).toHaveAttribute("aria-checked", "true");
   await press("Red");
   await expect(running).toHaveCount(0);
+  // The colour chase gives each colour 2 beats, and Running and the cue table count to the next one. 1 beat is 484 ms at 124 BPM.
+  await press("Colour chase");
+  await expect(running).toContainText("Cue 1 of 4, next in 1 beat");
+  await clock.advance(500);
+  await expect(running).toContainText("Cue 2 of 4, next in 2 beats");
+  await expect(widgetOf(page, "Cue stack").getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(2)).toContainText("in2");
+  await button("Colour chase").click();
+  await expect(running).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(fill).toBeVisible();
   expect(await count()).toBe(0);

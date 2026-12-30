@@ -1966,6 +1966,32 @@ impl Plan {
         matches!(self.kind, PlanKind::Cues(_)).then_some(cue)
     }
 
+    /// How long the cue that a play with `active` shows still stays, `since` its start, in the Time unit of the
+    /// cue stack. `None` for a cue that waits for Go, and for a cue stack with 1 cue.
+    pub fn next_in(&self, active: &ActiveCues, since: Since) -> Option<Duration> {
+        let PlanKind::Cues(Cues { top, .. }) = &self.kind else {
+            return None;
+        };
+        if top.cues.len() < 2 {
+            return None;
+        }
+        let (cue, elapsed) = if top.timing == Timing::Cue {
+            let [cue, ..] = active.cues;
+            let [start, ..] = active.since;
+            let span = Span { start, now: since };
+            (usize::from(cue), top.count(self.number, span, active))
+        } else {
+            let play = Span {
+                start: Since::default(),
+                now: since,
+            };
+            let shown = top.at(self.number, play, active)?;
+            (shown.cue, since.after(shown.span.start).of(top.unit))
+        };
+        let times = top.cues.get(cue)?.times();
+        (!times.waits).then(|| times.length().saturating_sub(elapsed))
+    }
+
     /// What a play with `active` shows from now on, `since` its start, when it is other than `active`: the
     /// cues that came by themselves, and the starts of the cues with 2 Time units.
     pub fn active_now(&self, active: &ActiveCues, since: Since) -> Option<ActiveCues> {

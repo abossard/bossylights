@@ -3751,7 +3751,12 @@ rows: Array<{ stack: number, cue: number, next: number | null }>,
  * The cue of its cue stack that shows, counted from 1, also with chase timing. Only a picture has it,
  * as the rows.
  */
-cue: number | null, };
+cue: number | null, 
+/**
+ * How long this cue still stays, in whole seconds or beats, as its cue stack counts: the next one comes by
+ * itself then. `None` for a cue that waits for Go. Only a picture has it, as the rows.
+ */
+next_in: number | null, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
 

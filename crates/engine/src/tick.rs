@@ -909,10 +909,13 @@ impl Ticker {
                     let plan = (plans.get(now.play.slot()).and_then(Option::as_ref))
                         .filter(|version| version.play == now.play)
                         .map(|version| &version.plan);
-                    let cue = plan.and_then(|plan| plan.cue_now(&active, state.sample_since(now)));
+                    let since = state.sample_since(now);
+                    let cue = plan.and_then(|plan| plan.cue_now(&active, since));
+                    let left = plan.and_then(|plan| plan.next_in(&active, since));
                     (
                         plan.into_iter().flat_map(move |plan| plan.rows(active)),
                         cue,
+                        left,
                     )
                 };
                 let small = hand.fill(

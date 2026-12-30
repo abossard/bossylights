@@ -321,7 +321,7 @@ impl State {
     pub fn show_in<I: IntoIterator<Item = ActiveRow>>(
         &self,
         to: &mut Self,
-        rows: impl Fn(&Play) -> (I, Option<u16>),
+        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>),
     ) {
         let [master, _, group_masters @ ..] = self.levels();
         let blackout_hold =
@@ -1015,7 +1015,7 @@ pub enum Command {
         fixtures: Fixtures,
     },
     /// Give fixtures the name `name`. More than one get a number after it, as with `PatchMany`,
-    /// in the order of the list, and go into the group with this name as new ones do. The group with the
+    /// in the order of the list: from the number at the end of `name` on, when it has one. They go into the group with this name as new ones do. The group with the
     /// name that they had together gets the new name, when it has only these fixtures.
     Rename {
         #[cfg_attr(feature = "ts", ts(type = "number[]"))]

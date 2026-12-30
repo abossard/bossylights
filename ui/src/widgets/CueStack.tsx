@@ -25,7 +25,7 @@ function CuePicture(props: { stack: number; cue: number }) {
 export function CueStack() {
   const { part, guarded } = useInside();
   const desk = part(createCues);
-  const { active, cues, picked, pick, stack, stacks } = desk;
+  const { active, cues, nextIn, picked, pick, stack, stacks } = desk;
   let body: HTMLTableSectionElement | undefined;
   const ids = createMemo(() => cues().map(({ id }) => id), [], { equals: (was, now) => was.join() === now.join() });
   const isPicked = (id: number) => picked().some((cue) => cue.id === id);
@@ -63,6 +63,8 @@ export function CueStack() {
     const cue = createMemo<Cue>((was) => cues().find(({ id }) => id === props.id) ?? was, untrack(() => cues().find(({ id }) => id === props.id)!));
     const label = () => `cue ${cue().number}`;
     const isNaming = () => desk.naming() === props.id;
+    /** The time to the next cue, while this cue shows. */
+    const left = () => (active() === props.id ? nextIn() : undefined);
     return (
       <tr aria-selected={isPicked(props.id)} aria-current={active() === props.id ? "true" : undefined} tabindex={-1} data-cue={props.id} data-spot={spot() === props.id ? "before" : spot() === AT_END && ids().at(-1) === props.id ? "after" : undefined} onFocus={() => { if (!isPicked(props.id)) pick(props.id, "only"); }} onPointerDown={(event) => press(props.id, event)}>
         <td>{active() === props.id ? "▶ " : ""}{cue().number}</td>
@@ -72,7 +74,7 @@ export function CueStack() {
           <div class="c-next">
             <button type="button" aria-label={`Go after ${label()}`} aria-pressed={cue().waits} title="The next cue waits for Go" onClick={() => void desk.setWaits(withOthers(cue()), true)}>Go</button>
             <Show when={!cue().waits} fallback={<button type="button" aria-label={`Wait time after ${label()}`} aria-pressed={false} title="The next cue comes after the wait time" onClick={() => void desk.setWaits(withOthers(cue()), false)}>Wait time</button>}>
-              <span class="c-after">after</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
+              <span class="c-after">{left() === undefined ? "after" : "in"}</span><InPlace press label={`Wait time after ${label()}`} value={String(cue().hold)} says={left()?.toString()} refuse={seconds} onText={(text) => void desk.setHold(withOthers(cue()), Number(text))} />
             </Show>
           </div>
         </td>

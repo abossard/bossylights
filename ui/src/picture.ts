@@ -596,7 +596,7 @@ const isActiveRow = (row: unknown): boolean => isObject(row) && Number.isSafeInt
 /** The fader of a cue stack reads the level of its play. The cell of a cue stack with Cue timing reads the rows of Go and Back of its play (A 147). */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.stack) &&
-  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isActiveRow) && (play.cue === null || positive(play.cue)) &&
+  isLevel(play.priority) && isByte(play.level) && Array.isArray(play.rows) && play.rows.every(isActiveRow) && (play.cue === null || positive(play.cue)) && (play.next_in === undefined || play.next_in === null || Number.isSafeInteger(play.next_in)) &&
   typeof play.waits === "boolean";
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>

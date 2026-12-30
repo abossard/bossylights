@@ -626,6 +626,9 @@ pub struct Play {
     /// The cue of its cue stack that shows, counted from 1, also with chase timing. Only a picture has it,
     /// as the rows.
     pub cue: Option<u32>,
+    /// How long this cue still stays, in whole seconds or beats, as its cue stack counts: the next one comes by
+    /// itself then. `None` for a cue that waits for Go. Only a picture has it, as the rows.
+    pub next_in: Option<u32>,
     /// The audio hash of the song whose show it plays (SONG-PLAY-RUN, DECK-SHOWS): then it samples
     /// at the Playhead of the song and not at the time since it began, and it has no cue stack
     /// ([`Self::stack`]). The song can be the open song, a song on a deck, or both, one after
@@ -757,6 +760,7 @@ impl Plays {
                 active: ActiveCues::default(),
                 rows: [None; LEVELS],
                 cue: None,
+                next_in: None,
                 song: None,
             });
         }
@@ -1017,20 +1021,22 @@ impl Plays {
 
     /// The plays for a picture, each with its rows of Go and Back (A 147) and the cue that shows. `rows`
     /// gives them from the plan of a play: each row with the cue that Go starts next in it (A 146), and the
-    /// cue counted from 0. Go starts no cue in a play that does not step.
+    /// cue counted from 0, with how long it still stays. Go starts no cue in a play that does not step.
     pub fn set_rows<I: IntoIterator<Item = ActiveRow>>(
         &mut self,
-        rows: impl Fn(&Play) -> (I, Option<u16>),
+        rows: impl Fn(&Play) -> (I, Option<u16>, Option<Duration>),
     ) {
         for play in self.0.iter_mut().flatten() {
             let active = play.state.plays();
-            let (rows, cue) = rows(play);
+            let (rows, cue, left) = rows(play);
             let mut each = rows.into_iter().map(|row| ActiveRow {
                 next: row.next.filter(|_| active),
                 ..row
             });
             play.rows = core::array::from_fn(|_| each.next());
             play.cue = cue.map(|cue| u32::from(cue) + 1);
+            let whole = |left: Duration| left.as_secs() + u64::from(left.subsec_nanos() > 0);
+            play.next_in = left.and_then(|left| u32::try_from(whole(left)).ok());
         }
     }
 

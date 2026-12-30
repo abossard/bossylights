@@ -3230,7 +3230,9 @@ impl Sender {
                         priority,
                         below.map_or([0; LEVELS], |(rows, _)| rows),
                     ),
-                    below.map_or((when, at_once, u8::MAX), |(_, level)| (When::Now, at_once, level)),
+                    below.map_or((when, at_once, u8::MAX), |(_, level)| {
+                        (When::Now, at_once, level)
+                    }),
                     plan,
                     ends.then_some(long),
                     None,
