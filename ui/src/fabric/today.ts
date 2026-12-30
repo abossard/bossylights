@@ -7,11 +7,11 @@ import { shownValue, targetStep, type Target } from "../kit/machines";
 import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
 import { createSaving } from "../saving";
-import { addressOf } from "./channels";
+import { addressOf, channelOf } from "./channels";
 import { changed } from "./panel";
 import { stepName } from "./steps";
 import { ALL, baseOf } from "./things";
-import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
+import type { Act, Answer, Deeds, Edit, FixtureType, Items, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
 /** The commands of each act. `level` is in percent. */
 const ACTS: Record<Act, (level: number) => Command[]> = {
@@ -138,7 +138,8 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
       if (!of || refused.has(edit)) return;
       const { name, maker, model, mode, channels, panel } = of;
       // The first copy goes exactly there. The copies of each other fixture start at the first free place after them.
-      const free: ChannelNumbers | null = next === at ? at : (await freePlace(engine, next, channels)).at;
+      const [first] = next === at ? [channelOf(at)] : (await places(engine, { copies: [{ kind: "Fixture", id }], quantity: 1 }, channelOf(next))).at;
+      const free = first === undefined ? null : addressOf(first);
       if (!free) return void refused.set(edit, { Refused: { reason: { PastTheEnd: { channels } } } });
       // The engine numbers more than 1 copy after the fixtures with the same name.
       const news = await add({ kind: "Fixture", name: quantity > 1 ? baseOf(name) : name, of: panel ? { panel } : { maker, model, mode }, channels, quantity, into: groups.flatMap((group) => (fixturesOf(group, patch).includes(id) ? [group.name] : [])) }, free, edit);
@@ -182,10 +183,14 @@ export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now
   return { why: [...whys, ...groupWhys].find((why) => why !== undefined), whys, groupWhys, made: made.map((id) => ({ kind: "Fixture", id })) };
 }
 
-/** The first free place for a fixture with this number of channels, from the address `from` on, or after 1 such fixture there. `at` is null when there is none. */
-export async function freePlace(engine: Engine, from: ChannelNumbers, channels: number, isAfter = false): Promise<{ at: ChannelNumbers | null; why?: string | undefined }> {
-  const reply = await engine.nextPlace(from, channels, isAfter ? 1 : 0);
-  return typeof reply === "object" && "NextPlace" in reply ? reply.NextPlace : { at: null, why: commandError(reply, "patch", { picture: engine.picture() }) };
+const newOf = ({ of }: NewFixtures) => ("panel" in of ? { Panel: of.panel } : { Type: of });
+/** Where the engine puts new fixtures or copies ([`Ask.places`]). */
+export async function places(engine: Engine, items: Exclude<Items, { refs: unknown }>, from?: number): Promise<{ at: readonly number[]; why?: string | undefined }> {
+  const [of, quantity] = "new" in items ? [newOf(items.new), items.new.quantity] : [{ CopyOf: idsOf(items.copies) }, items.quantity];
+  const reply = await engine.places(of, quantity, from === undefined ? undefined : addressOf(from));
+  if (typeof reply === "object" && "Places" in reply) return { at: reply.Places.at.map(channelOf) };
+  const isFull = typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "PastTheEnd" in reply.Refused.reason;
+  return { at: [], why: isFull ? undefined : commandError(reply, "patch", { picture: engine.picture() }) };
 }
 
 /** All types of the library, each with its modes. It asks again when the engine read the library again. */

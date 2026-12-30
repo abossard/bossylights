@@ -92,7 +92,7 @@ function OfPicked() {
       {(now) => (
         <>
           <h3>{nameOfPicked(now())}</h3>
-          <Show when={planned()}>{(now) => <p>Press Add to patch at {textOf(now().at)}{now().more.length > 0 ? ` to ${textOf(now().more.at(-1)!)}` : ""}</p>}</Show>
+          <Show when={planned()}>{(now) => <p>Press Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
           <div class="w-fields">
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={(text) => choose(ADDRESS, channelIn(text))} />
             <Show when={all("Group").length > 0}><Picker kind="list" label="Group for the new fixtures" options={named([NO_GROUP, ...all("Group").map(({ name }) => name)])} picked={groupName()} onPick={toGroup} /></Show>

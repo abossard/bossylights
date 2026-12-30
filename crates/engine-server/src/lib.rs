@@ -54,6 +54,7 @@ mod end;
 mod engine_history;
 mod engine_view;
 mod found;
+mod follow;
 mod fx_draw;
 mod fx_film;
 mod fx_scripts;
@@ -104,6 +105,7 @@ use engine::{
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
+    NewFixture,
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
     ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, Mapping,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
@@ -436,6 +438,7 @@ where
         searched,
     );
     let deck_songs = found.deck_songs.clone();
+    let (found_adapters, found_network) = (found.adapters.clone(), found.network.clone());
     let (file_state, _) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
     let (newest_asks, newest_asked) = mpsc::unbounded_channel();
@@ -558,6 +561,7 @@ where
         finished,
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
+    let _follows = tokio::spawn(follow::again(Arc::clone(&api), found_adapters, found_network));
     let awake = tokio::spawn(awake::run(Arc::clone(&api), keep_awake));
     let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let grids = tokio::spawn(songs::keep_grids(Arc::clone(&api), deck_songs));
@@ -852,14 +856,15 @@ impl Picture {
     ) -> Self {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
-        let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(&project));
-        let used: Vec<_> = devices::addresses(&project).collect();
+        let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(moment.show.things()));
+        let used: Vec<_> = devices::addresses(moment.show.things()).collect();
         found.used.send_if_modified(|was| {
             let changed = *was != used;
             *was = used;
             changed
         });
-        let devices = devices::devices(&project, &snapshot, &adapters, &finds.adapters, &finds.network);
+        let devices = devices::devices(moment.show.things(),
+            &project, &snapshot, &adapters, &finds.adapters, &finds.network);
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
@@ -987,9 +992,9 @@ impl Picture {
             })),
             timings: Arc::clone(moment.timings.get_or_init(|| {
                 settings()
-                    .map(|(stack, of)| SavedTiming {
+                    .map(|(stack, _)| SavedTiming {
                         stack,
-                        timing: of.timing,
+                        timing: moment.show.things().timing(stack),
                     })
                     .collect()
             })),
@@ -1884,7 +1889,6 @@ const fn on_message(full: bool, running: bool, heard: Heard) -> Read {
     }
 }
 
-#[derive(Clone, Copy)]
 enum Later {
     Query,
     Subscribe,
@@ -1901,10 +1905,10 @@ enum Later {
     Controls {
         fixture: u16,
     },
-    NextPlace {
-        after: ChannelNumbers,
-        channels: u16,
-        quantity: u16,
+    Places {
+        of: NewFixture,
+        from: Option<ChannelNumbers>,
+        quantity: NonZeroU16,
     },
     Things,
     Sent {
@@ -2439,13 +2443,9 @@ async fn take(
         Request::Failures => Slot::Later(Later::Failures),
         Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
-        Request::NextPlace {
-            after,
-            channels,
-            quantity,
-        } => Slot::Later(Later::NextPlace {
-            after,
-            channels,
+        Request::Places { of, from, quantity } => Slot::Later(Later::Places {
+            of,
+            from,
             quantity,
         }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
@@ -2653,8 +2653,8 @@ fn worker(
                                 let by = (hand, step);
                                 let sent =
                                     boxed(|| change_show(&api, prepare, by, show_id, arrived));
-                                let sent = sent.await;
-                                said(move || std::future::ready(replied(sent)))
+                                let rest = after_outputs(&api, show_id, sent.await);
+                                said(move || async move { replied(rest.await) })
                             }
                             Job::Select(press) => said(move || {
                                 std::future::ready(replied(select(&api, press, show_id)))
@@ -3121,14 +3121,13 @@ async fn answer(
             let now = api.newest().await;
             fixture_controls(&now.patch, fixture)
         }
-        Later::NextPlace {
-            after,
-            channels,
-            quantity,
-        } => {
+        Later::Places { of, from, quantity } => {
             let now = api.newest().await;
-            let at = (now.patch).next_place(after, channels.into(), quantity);
-            json(&Reply::NextPlace { at })
+            let shelf = Arc::clone(&api.shelf.borrow());
+            match (now.patch).places(&of, from, quantity, shelf.fixtures()) {
+                Ok(at) => json(&Reply::Places { at }),
+                Err(reason) => json(&Reply::Refused { reason }),
+            }
         }
         Later::Sent { output } => {
             let now = api.newest().await;
@@ -3530,7 +3529,7 @@ async fn begin(
         && adapters::numbered(kind)
     {
         let numbered = vec![*kind];
-        let show = adapters::outputs_of(&api.pictures.borrow().project).collect();
+        let show = adapters::outputs_of(&api.pictures.borrow().things).collect();
         let named = tokio::task::spawn_blocking(|| adapters::named(numbered, show)).await;
         *kind = named.map_or(*kind, |named| named.first().copied().unwrap_or(*kind));
     }
@@ -3552,38 +3551,8 @@ async fn begin(
         Edited::Stopped => Ok(Reply::Stopping),
         Edited::Failed => Ok(failed(api, "an edit")),
         Edited::Begun(begun) => match *begun {
-            Begun::Opening(opening) => {
-                let opener = Arc::clone(api);
-                let mut stopped = api.life.subscribe();
-                // Keep the opener through the handoff. A busy blocking pool cannot
-                // put another job between publication and delivery of the device.
-                let worker = tokio::task::spawn_blocking(move || {
-                    let opened = opening.open();
-                    let publish =
-                        opener.changing(Turn::Edit, Some(show_id), |sender| {
-                            sender.publish_output(opened)
-                        });
-                    let Some(result) = tokio::runtime::Handle::current().block_on(publish) else {
-                        return Ok(Reply::Stopping);
-                    };
-                    if let Some(handoff) = result?
-                        && !handoff.wait()
-                    {
-                        return Ok(Reply::Stopping);
-                    }
-                    Ok(Reply::Accepted)
-                });
-                let api = Arc::clone(api);
-                // T13 answers the writer while the opener still owns and drains
-                // the old device. The worker finishes cleanup when the driver returns.
-                return Box::pin(async move {
-                    tokio::select! {
-                        biased;
-                        _ = stopped.wait_for(|life| life.ending()) => Ok(Reply::Stopping),
-                        answer = worker => answer.unwrap_or_else(|_| Ok(failed(&api, "a device open"))),
-                    }
-                });
-            }
+            // the devices follow the show after its edit
+            Begun::Opening(_) => Ok(Reply::Accepted),
             Begun::Queued => Ok(Reply::Accepted),
             Begun::Patched { fixture } => Ok(Reply::Patched { fixture }),
             Begun::Started { play } => Ok(Reply::Started { play }),
@@ -3594,7 +3563,23 @@ async fn begin(
         },
         Edited::Refused(reason) => Err(reason),
     };
-    Box::pin(std::future::ready(reply))
+    after_outputs(api, show_id, reply)
+}
+
+/// The answer `reply` to an edit, once the devices follow the outputs of the show ([`follow`]).
+fn after_outputs(
+    api: &Arc<Api>,
+    show_id: u32,
+    reply: Result<Reply<'static>, Refusal>,
+) -> Rest<Result<Reply<'static>, Refusal>> {
+    let api = Arc::clone(api);
+    Box::pin(async move {
+        if reply.is_err() || follow::outputs(&api, show_id).await {
+            reply
+        } else {
+            Ok(Reply::Stopping)
+        }
+    })
 }
 
 /// Admits `command`, which is no edit, as [`send`] does. Gives with it the number of the last
@@ -3638,7 +3623,7 @@ async fn program(
         let change = |programmer: &Programmer, sender: &Sender| {
             programmer.act(act, &Now { sender, picture })
         };
-        return match hold(api, kind, change, hand, show_id, arrived).await {
+        return match hold(api, change, hand, show_id, arrived).await {
             Some(taken) => {
                 taken?;
                 api.program(|programmer, _| programmer.changed(Vec::new()));
@@ -3688,10 +3673,9 @@ struct Taken {
 /// The programmer takes what `change` makes of the selection and of the values that it holds, in one
 /// turn: so 2 fast hands lose no value, and all targets have it in one frame. The next press on a
 /// fixture then starts a new selection. The first refusal when no target takes a value, or when a
-/// command is refused, and then the selection stays. `kind` is the kind of the commands.
+/// command is refused, and then the selection stays.
 async fn hold(
     api: &Api,
-    kind: Kind,
     change: impl FnOnce(&Programmer, &Sender) -> Result<Change, Refusal>,
     hand: Hand,
     show_id: u32,
@@ -3788,11 +3772,8 @@ async fn edit(
     );
     // the patch that the edit changed
     let mut before = None;
-    let waiting_since = Instant::now();
     for _ in 0..PREPARES {
-        // T12. Read the base and the state of this output under the same lock.
-        // Refusal and stop can both end the wait while the engine clock is held.
-        let base = loop {
+        let base = {
             let front = api.turn(Turn::Edit).await;
             #[cfg(feature = "test-support")]
             for command in commands {
@@ -3809,24 +3790,11 @@ async fn edit(
             if at_playhead && front.publisher.sender.song() != state.playhead().song() {
                 return Edited::Refused(Refusal::Stale);
             }
-            let waits = |command| front.publisher.sender.waits_for_cutover(command);
-            if !commands.iter().any(waits) {
-                before = Some(front.publisher.sender.patch());
-                let base = front.publisher.sender.base();
-                break base
-                    .at_playhead(playhead_of(&state))
-                    .linking(linked)
-                    .seen_as(saw.show());
-            }
-            drop(front);
-            if waiting_since.elapsed() >= CUTOVER_WAIT {
-                return Edited::Refused(Refusal::Opening);
-            }
-            // In virtual time the cutover moves only with engine frames.
-            if let Some(clock) = &api.clock {
-                clock.frame().await;
-            }
-            tokio::time::sleep(engine_core::BEAT).await;
+            before = Some(front.publisher.sender.patch());
+            let base = front.publisher.sender.base();
+            base.at_playhead(playhead_of(&state))
+                .linking(linked)
+                .seen_as(saw.show())
         };
         let shelf = Arc::clone(shelf);
         #[cfg(feature = "test-support")]

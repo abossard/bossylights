@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -69,8 +69,8 @@ export interface Engine {
   /** Each channel of a patched fixture with its rules, in cells. */
   controls: (fixture: number) => Promise<Reply | undefined>;
   /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
-  /** Where the next fixture of `channels` channels goes after `quantity` of them from `after` on. */
-  nextPlace: (after: ChannelNumbers, channels: number, quantity: number) => Promise<Reply | undefined>;
+  /** Where `quantity` times `of` would go: the first one at the first free place from `from` on, or with none where the engine selects. */
+  places: (of: NewFixture, quantity: number, from?: ChannelNumbers) => Promise<Reply | undefined>;
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
   /** The lowest and the highest byte of a channel in each 250 ms of the last 60 s, the newest last. */
   channelHistory: (channel: ChannelNumbers) => Promise<Reply | undefined>;
@@ -404,7 +404,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     types: () => answered("Types"),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
-    nextPlace: (after, channels, quantity) => answered({ NextPlace: { after, channels, quantity } }),
+    places: (of, quantity, from) => answered({ Places: { of, quantity, ...(from && { from }) } }),
     why: (channel) => answered({ Why: { channel } }),
     channelHistory: (channel) => answered({ ChannelHistory: { channel } }),
     failures: () => answered("Failures"),

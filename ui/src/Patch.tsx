@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, Patched, Reply, Wiring } from "./engine-api";
+import type { Cell, ChannelNumbers, Color, Command, Degrees, DimmerCurve, Limits, Match, ModeChannels, NewFixture, Patched, Reply, Wiring } from "./engine-api";
 import { CHANNELS, fixtureAt, flat, type Picture } from "./picture";
 import { commandError } from "./refusals";
 import { createControls, createReply, travelOf } from "./fixture-controls";
@@ -299,8 +299,8 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     setType(match);
     setMode(match.modes[0]?.name ?? "");
   };
-  /** Sends the command that `patching` makes for the channel of the Universe and Address fields and the Quantity. Each fixture has `channels` channels. Then the fields hold the next free place, when there is one. */
-  const patchAt = async (channels: number, patching: (at: ChannelNumbers, quantity: number) => Command) => {
+  /** Sends the command that `patching` makes for the channel of the Universe and Address fields and the Quantity. Each fixture is `of`. Then the fields hold the next free place, when there is one. */
+  const patchAt = async (of: NewFixture, patching: (at: ChannelNumbers, quantity: number) => Command) => {
     if (!universe()) return setReason("Type the universe");
     if (!address()) return setReason("Type the address");
     setReason("");
@@ -308,18 +308,19 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     const many = Number(quantity());
     const reply = await props.engine.command(patching(at, many));
     if (typeof reply !== "object" || !("Patched" in reply)) return setReason(commandError(reply, "patch", { picture: props.engine.picture() }) ?? "");
-    const next = await props.engine.nextPlace(at, channels, many);
-    if (typeof next === "object" && "NextPlace" in next && next.NextPlace.at) aim(next.NextPlace.at);
+    const next = await props.engine.places(of, 1, at);
+    if (typeof next === "object" && "Places" in next) aim(next.Places.at[0]!);
   };
   const add = async () => {
     const match = type();
     if (!match) return setReason("Select a fixture type");
-    const channels = match.modes.find((each) => each.name === mode())?.channels ?? 0;
-    await patchAt(channels, (at, many) => ({ PatchMany: { name: name() || match.model, maker: match.maker, model: match.model, mode: mode(), at, quantity: many } }));
+    const of = { maker: match.maker, model: match.model, mode: mode() };
+    await patchAt({ Type: of }, (at, many) => ({ PatchMany: { name: name() || match.model, ...of, at, quantity: many } }));
   };
   const addPanel = async () => {
     if (!columns() || !rows()) return setReason("Type the columns and the rows");
-    await patchAt(Number(columns()) * Number(rows()) * PIXEL[colour()].channels, (at, many) => ({ PatchPanel: { name: name() || PIXEL_PANEL, panel: { columns: Number(columns()), rows: Number(rows()), color: colour(), wiring: WIRING }, at, quantity: many } }));
+    const panel = { columns: Number(columns()), rows: Number(rows()), color: colour(), wiring: WIRING };
+    await patchAt({ Panel: panel }, (at, many) => ({ PatchPanel: { name: name() || PIXEL_PANEL, panel, at, quantity: many } }));
   };
   const move = async () => {
     const fixture = selected();

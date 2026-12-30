@@ -1,8 +1,8 @@
 // The DMX address as the place of a fixture. A spot is a channel over all universes, counted from 0.
-import { addressOf, channelIn, channelOf, textOf, universeOf, withGaps } from "./channels";
+import { addressOf, channelIn, textOf, universeOf, withGaps } from "./channels";
 import type { Ask, Place } from "./hand";
 import type { Change, Shows } from "./tables";
-import { refsOf, type Edit, type Items, type NewFixtures, type Ref, type Things } from "./things";
+import { type Edit, type NewFixtures, type Ref, type Things } from "./things";
 
 /** The first channel of a fixture. */
 export const startOf = ({ runs }: Things["Fixture"]) => runs[0]?.start ?? 0;
@@ -37,18 +37,14 @@ export const closeGaps = (over: boolean): Change => ({
   did: newAddresses,
 });
 
-/** The channels of the first new fixture. */
-const channelsOf = (items: Items, get: Ask["get"]) => ("new" in items ? items.new.channels : (get(refsOf(items)![0]!)?.channels ?? 1));
-
 export const ADDRESS: Place<number> = {
   name: "DMX map",
   takes: "Fixture",
-  first: 0,
-  room: async (items, spot, { get, freePlace }) => {
+  room: async (items, spot, { places }) => {
     // A fixture of the show goes exactly there, or the engine says why it cannot.
-    if ("refs" in items) return { at: spot };
-    const { at, why } = await freePlace(addressOf(spot), channelsOf(items, get));
-    return at ? { at: channelOf(at) } : { at: spot, why: why ?? `There is no free place${spot === 0 ? "" : ` from ${textOf(spot)} on`}` };
+    if ("refs" in items) return { at: spot ?? 0 };
+    const { at: [at, ...more], why } = await places(items, spot);
+    return at === undefined ? { at: spot ?? 0, why: why ?? `There is no free place${spot === undefined ? "" : ` from ${textOf(spot)} on`}` } : { at, more };
   },
   edits: (items, at, { get }) => {
     if ("new" in items) return [patch(items.new, at)];

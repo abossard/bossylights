@@ -36,7 +36,7 @@
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "rate": {"frames_per_second": 44, "frame_time": 1200000}}}` | `"Accepted"`: the frames of the Visualizer, or of the pictures of the rig, of this window in the last second, and the mean time of one in ns. `Load` has the numbers of each window, in 2D and in 3D. `"rate": null` takes those of this way away, and the end of the connection takes both away |
 //! | `"HoldVisualizer"` | `"Accepted"`: this connection draws the Visualizer in its own window until it ends, so the desk windows draw it no more (`visualizer_window`). `VisualizerIsOpen` while another connection holds it |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
-//! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the first free place for a fixture of `channels` channels after `quantity` of them from `after` on, or `null`. A `quantity` of 0 starts at `after` |
+//! | `{"Places": {"of": {"Type": {"maker": ..., "model": ..., "mode": ...}}, "from": {"universe": ..., "address": ...}, "quantity": ...}}` | `{"Places": {"at": [{"universe": ..., "address": ...}, ...]}}`: where `quantity` such fixtures go, or `Panel`s, or a `CopyOf` some fixtures: the first one at the first free place from `from` on. With no `from`, a panel starts on an empty universe. Or the refusal that the command gives which adds them |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "name": ..., "sources": [...], "masters": [...], "slot": ...}}`: each source of the channel now, the one in control first, with its reason, its time and who started it, and each master with the value before and after it, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `{"ChannelHistory": {"channel": {"universe": ..., "address": ...}}}` | `{"ChannelHistory": {"channel": ..., "slots": [[0, 255], ...], "now": ...}}`: the lowest and the highest byte of the channel in each 250 ms of the last 60 s, the newest last, and its byte now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
@@ -132,10 +132,12 @@ pub use song::{
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, Watched};
 
+use core::num::NonZeroU16;
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
+    NewFixture,
     FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
     InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
@@ -325,12 +327,16 @@ pub enum Request {
     HoldVisualizer,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
-    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on:
-    /// after 0 the first free place from `after` itself.
-    NextPlace {
-        after: ChannelNumbers,
-        channels: u16,
-        quantity: u16,
+    /// Where `quantity` times `of` would go: the first one at the first free place from `from` on. With no
+    /// `from`, a pixel panel starts on an empty universe. The command that then adds them at the first of
+    /// these places puts them there.
+    Places {
+        of: NewFixture,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        from: Option<ChannelNumbers>,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        quantity: NonZeroU16,
     },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
@@ -1021,8 +1027,8 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         takes: &'a [Taken],
     },
-    /// The answer to `NextPlace`: `None` when no universe has room.
-    NextPlace { at: Option<ChannelNumbers> },
+    /// The answer to `Places`: the address of each fixture.
+    Places { at: Vec<ChannelNumbers> },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
     /// The show did not open. The current show stays live.

@@ -7,21 +7,18 @@
 //!                                                                    EngineCommand
 //! ```
 
-use crate::api::Items;
+use crate::api::List;
 use crate::{ChannelNumbers, Color, Controls, Property, Refusal, Rgb, Text, Value};
+use alloc::collections::BTreeSet;
 use core::num::NonZeroU16;
 use core::time::Duration;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// What a light command names: one light, every light of a fixture, every member of a
 /// group, or every member of a list. Counted from 1, as a client sends them. Not checked yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "no heap in a client's command: the members travel in place (`Members::MOST` says why)"
-)]
 pub enum Target {
     Light {
         light: u16,
@@ -34,7 +31,7 @@ pub enum Target {
         group: Text,
     },
     /// Every light of each member, as in a group: the fixtures that the programmer selects
-    /// one by one. More than [`Members::MOST`] is not a command.
+    /// one by one.
     Members {
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
         members: Members,
@@ -66,25 +63,14 @@ impl Default for Member {
     }
 }
 
-/// The members of a group in their order, in place: at most [`Members::MOST`]. A client
-/// sends them as a list; a longer one is not a command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct Members(Items<Member, { Members::MOST }>);
+/// The members of a group in their order. A client sends them as a list. A member that is a fixture
+/// counts once, however many lights it has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Members(List<Member>);
 
 impl Members {
-    /// The most members of one group: 512. A member that is a fixture counts once,
-    /// however many lights it has, so a strip of any length is one member.
-    ///
-    /// Why a limit: `engine-core` has no heap, so a client's command carries the members
-    /// in place, 4 bytes each: 512 make [`crate::Command`] about 2 KB, moved once per
-    /// request, off the tick thread. More are refused at set group
-    /// ([`crate::Refusal::TooManyMembers`]), never at set light: a set on a group of any
-    /// size reaches the tick thread in one wake.
-    pub const MOST: usize = 512;
-
-    /// `None` when there are more than [`Members::MOST`].
-    pub fn new(members: &[Member]) -> Option<Self> {
-        Items::new(members).map(Self)
+    pub fn new(members: &[Member]) -> Self {
+        Self(List::new(members))
     }
 
     pub fn as_slice(&self) -> &[Member] {
@@ -92,52 +78,10 @@ impl Members {
     }
 }
 
-impl<'de> Deserialize<'de> for Members {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Items::deserialize(deserializer)?.whole().map(Self)
-    }
-}
-
-/// The members of a group as a client sends them: a list that fits, or one of more than
-/// [`Members::MOST`], refused at set group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "no heap in a client's command: the members travel in place (`Members::MOST` says why)"
-)]
-pub enum MemberList {
-    Fits(Members),
-    TooMany,
-}
-
-impl MemberList {
-    /// The members, or the refusal of a list of more than [`Members::MOST`].
-    pub fn fitting(self) -> Result<Members, Refusal> {
-        match self {
-            Self::Fits(members) => Ok(members),
-            Self::TooMany => Err(Refusal::TooManyMembers {
-                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
-            }),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for MemberList {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let members = Items::deserialize(deserializer)?;
-        Ok(match members.too_many() {
-            true => Self::TooMany,
-            false => Self::Fits(Members(members)),
-        })
-    }
-}
-
 /// A client's command that the patch checks: it changes the patch, or names a light the
 /// patch has. Made from a [`crate::Command`] by [`crate::Project::update`].
-/// No heap: `Patch` carries its four names in place, and `SetGroup` its members.
 /// Moved once per request, off the tick thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PatchCommand {
     Patch {
         name: Text,
@@ -392,7 +336,7 @@ pub struct Layout {
 }
 
 /// The options of one fixture (Q11). The default changes nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FixtureOptions {
@@ -439,9 +383,9 @@ pub enum FixtureOption {
 }
 
 impl FixtureOptions {
-    /// The options with `option`. `pan` and `tilt` are the travel of the fixture in degrees. `None`
-    /// when a home value has no room.
-    pub fn with(mut self, option: FixtureOption, (pan, tilt): (u16, u16)) -> Option<Self> {
+    /// The options with `option`. `pan` and `tilt` are the travel of the fixture in degrees.
+    #[must_use]
+    pub fn with(mut self, option: FixtureOption, (pan, tilt): (u16, u16)) -> Self {
         let from = |limits: Option<Limits>, max| limits.unwrap_or(Limits { min: 0, max });
         match option {
             FixtureOption::ExcludeGrandMaster(on) => self.exclude_grand_master = on,
@@ -473,10 +417,10 @@ impl FixtureOptions {
                 });
             }
             FixtureOption::Home { channel, value } => {
-                self.home = self.home.with(Home { channel, value })?;
+                self.home = self.home.with(Home { channel, value });
             }
         }
-        Some(self)
+        self
     }
 }
 
@@ -523,33 +467,29 @@ pub struct Home {
     pub value: u8,
 }
 
-/// The home values of a fixture, in place: at most [`Homes::MOST`]. A client sends them
-/// as a list; a longer one is not a command. For a channel set twice, the last counts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct Homes(Items<Home, { Homes::MOST }>);
+/// The home values of a fixture. A client sends them
+/// as a list. For a channel set twice, the last counts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Homes(List<Home>);
 
 impl Homes {
-    /// The most home values of one fixture: one for each channel of a universe. As for
-    /// [`Members::MOST`], a client's command carries them in place, 4 bytes each.
-    pub const MOST: usize = 512;
-
-    /// `None` when there are more than [`Homes::MOST`].
-    pub fn new(homes: &[Home]) -> Option<Self> {
-        Items::new(homes).map(Self)
+    pub fn new(homes: &[Home]) -> Self {
+        Self(List::new(homes))
     }
 
     pub fn as_slice(&self) -> &[Home] {
         self.0.as_slice()
     }
 
-    /// The home values with `home` in place of the one of its channel. `None` when it has no room.
-    fn with(mut self, home: Home) -> Option<Self> {
-        let mut held = self.0.as_mut_slice().iter_mut().rev();
+    /// The home values with `home` in place of the one of its channel.
+    fn with(&self, home: Home) -> Self {
+        let mut homes = self.as_slice().to_vec();
+        let mut held = homes.iter_mut().rev();
         match held.find(|held| held.channel == home.channel) {
             Some(held) => *held = home,
-            None => self.0.push(home)?,
+            None => homes.push(home),
         }
-        Some(self)
+        Self::new(&homes)
     }
 
     /// The home value of `channel` (counted from 1 in the mode), if it has one.
@@ -562,36 +502,39 @@ impl Homes {
     }
 }
 
-impl<'de> Deserialize<'de> for Homes {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Items::deserialize(deserializer)?.whole().map(Self)
-    }
-}
-
-/// The numbers of the fixtures that a change of the patch is for, in the order of the hand. A
-/// longer list than [`Members::MOST`] is refused, as one of members.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Fixtures(Items<u16, { Members::MOST }>);
+/// The numbers of the fixtures that a change of the patch is for, in the order of the hand.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fixtures(List<u16>);
 
 impl Fixtures {
-    /// `None` when there are more than [`Members::MOST`].
-    pub fn new(fixtures: &[u16]) -> Option<Self> {
-        Items::new(fixtures).map(Self)
+    pub fn new(fixtures: &[u16]) -> Self {
+        Self(List::new(fixtures))
     }
 
     /// The numbers, each once.
-    pub fn numbers(&self) -> Result<impl Iterator<Item = u16> + Clone + '_, Refusal> {
-        if self.0.too_many() {
-            return Err(Refusal::TooManyMembers {
-                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
-            });
-        }
-        let all = self.0.as_slice();
-        let first =
-            |at: usize, number: &u16| all.iter().position(|each| each == number) == Some(at);
-        Ok((all.iter().enumerate())
-            .filter_map(move |(at, number)| first(at, number).then_some(*number)))
+    pub fn numbers(&self) -> impl Iterator<Item = u16> + '_ {
+        let mut seen = BTreeSet::new();
+        (self.0.as_slice().iter().copied()).filter(move |number| seen.insert(*number))
     }
+}
+
+/// What a client can add to the patch, and asks the free places for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum NewFixture {
+    /// A fixture of the library.
+    Type {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        maker: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        model: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        mode: Text,
+    },
+    Panel(Panel),
+    /// A copy of each of these fixtures, in the order of their addresses.
+    CopyOf(#[cfg_attr(feature = "ts", ts(type = "number[]"))] Fixtures),
 }
 
 /// The channels of a pixel in the order of the wire.
@@ -697,7 +640,7 @@ impl ChannelRun {
 }
 
 /// A patched fixture, as the picture shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Patched<'a> {
     /// Its number, from 1. Kept while it is patched.
@@ -726,7 +669,7 @@ pub struct Patched<'a> {
 
 /// A cell of the grid of a group: its column from the left and its row from the top,
 /// counted from 1. A pair `[column, row]` on the wire and in the show file, short because
-/// a group of 512 members has 512 cells.
+/// a group has a cell for each member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GridCell(pub u16, pub u16);
@@ -742,8 +685,8 @@ pub struct Grid<'a> {
 }
 
 impl Grid<'_> {
-    /// The most cells of one grid: one for each member a group can have.
-    pub const MOST: usize = Members::MOST;
+    /// The most cells of one grid. It stops a wrong number: the window draws each cell.
+    pub const MOST: usize = 65_535;
 
     /// Whether this grid is a list: one row, its members in their order.
     pub fn is_list(&self) -> bool {

@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -30,7 +30,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "NextPlace": { after: ChannelNumbers, channels: number, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -38,7 +38,7 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" }, name: string, 
+step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Output": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" }, name: string, 
 /**
  * The group that shows it. `None`: each fixture that can.
  */
@@ -168,7 +168,7 @@ export type Color = "Rgb" | "Rgbw";
 
 export type Rate = "30" | "44" | "60";
 
-export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
+export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -181,7 +181,7 @@ fade_out: Real,
 /**
  * An empty name is no solo group.
  */
-solo_group: string | null, order: ChaseOrder, timing: StackTiming, speed: Speed, unit: "Seconds" | "Beats", 
+solo_group: string | null, order: ChaseOrder, speed: Speed, unit: "Seconds" | "Beats", 
 /**
  * `None` for the first colour of its light.
  */
@@ -194,6 +194,10 @@ stack: number, name: string,
  * In seconds, as the Hold.
  */
 fade_in: Real, hold: Real, 
+/**
+ * With Go it keeps its Hold for later. A new cue takes this from the last cue of its cue stack.
+ */
+next: "Go" | "Hold", 
 /**
  * The cue stack that it plays in place of values of its own.
  */
@@ -222,7 +226,19 @@ own: string | null,
 /**
  * The id of the page of Execute that it shows. `None` for the page that the desk shows.
  */
-page: number | null, } } | { "Page": { 
+page: number | null, } } | { "Output": { 
+/**
+ * The number that a command names, from 1. A new output with none gets the first free one.
+ */
+number: number, name: string, 
+/**
+ * `None` for an output that has no address yet: it sends nothing.
+ */
+device: OutputKind | null, universes: Array<number>, 
+/**
+ * `None` for the rate of the device.
+ */
+rate: Rate | null, } } | { "Page": { 
 /**
  * `None`: the page shows its number.
  */
@@ -242,7 +258,7 @@ control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group
 /**
  * The ids of a kind that has an order of its own.
  */
-order: { [key in "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
+order: { [key in "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -2758,7 +2774,7 @@ mixed: boolean,
 /**
  * The programmer has a value for 1 light or more.
  */
-held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
+held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -3088,7 +3104,7 @@ travel: Degrees,
 /**
  * The properties that a value can set on it.
  */
-takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "NextPlace": { at: ChannelNumbers | null, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, 
+takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>, } } | { "Places": { at: Array<ChannelNumbers>, } } | { "SaveFailed": { why: SaveFailure, } } | { "OpenFailed": { why: Unopened, } } | { "Sent": { output: number, 
 /**
  * Each universe in the bytes, one after the other, and how many of its channels. In a test
  * the first 512 bytes are the channels of the test, whatever the universes are.
@@ -3144,7 +3160,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyMembers": { most: number, } } | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | { "ScreensFull": { most: number, } } | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | "WorkLimit" | { "StackInUse": { stack: number, } } | { "TooManyCues": { most: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | { "TooManyEntries": { most: number, } } | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "TooManyLayers" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "GrabFull": { most: number, } } | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NoSuchThing" | "NoGroupSelected" | "TooManyLayers" | "VisualizerIsOpen";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3632,6 +3648,8 @@ panel: Panel | null, options: FixtureOptions, };
 
 export type Pixels = number;
 
+export type NewFixture = { "Type": { maker: string, model: string, mode: string, } } | { "Panel": Panel } | { "CopyOf": number[] };
+
 export type Panel = { columns: Pixels, rows: Pixels, color: PixelOrder, wiring: Wiring, };
 
 export type PixelOrder = "Rgb" | "Grb" | "Bgr" | "Rgbw" | "Grbw";
@@ -3743,7 +3761,7 @@ export type PositionPalette = { name: string, };
 
 export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
+export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell", id: number, 
 /**
  * Empty when the file has no name for it.
  */
@@ -3751,7 +3769,7 @@ name: string,
 /**
  * The cue stack of a cue. `None` for a cue stack, and when the file does not have it.
  */
-stack: { id: number, name: string, } | null, field: string, } } | { "StackTaken": { stack: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
+stack: { id: number, name: string, } | null, field: string, } } | { "StackTaken": { stack: number, } } | { "Refused": { reason: Refusal, } };
 
 export type Waveform = { 
 /**
@@ -3913,13 +3931,12 @@ export const LIMITS = {
   coordinate: [-100000,100000],
   fx_of_a_cue: 8,
   fx_speed: [0,200],
-  grid_cells: 512,
+  grid_cells: 65535,
   haze: [0,100],
   history_slots: 240,
   layout_columns: [6,16],
   layout_rows: [4,12],
   report_period: [1,1000],
-  screens: 131072,
   room_side: [1000,100000],
   strip_length: [1,100000],
   strip_row_spacing: [0,100000],

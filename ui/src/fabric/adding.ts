@@ -2,7 +2,6 @@
 import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
 import type { Panel } from "../engine-api";
 import { ADDRESS } from "./address";
-import { addressOf, channelOf } from "./channels";
 import type { Ask, DeskHand, Ghost } from "./hand";
 import { isSame, PANEL } from "./library";
 import { changed, NEW_PANEL, sizeFault, sizeOf } from "./panel";
@@ -18,11 +17,6 @@ export interface Size {
 export const nameOfPicked = (picked: Picked) => (picked === "panel" ? PANEL : picked.type.model);
 
 export const MOST = 999;
-/** Where Add would put the new fixtures. `more` has the places after the first one, at most `SHOWN` of them. */
-export interface Planned extends Ghost<number> {
-  more: readonly number[];
-}
-const SHOWN = 100;
 /** So many types stay under "Recently used". */
 const RECENT = 5;
 
@@ -60,7 +54,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
   });
 
   /** Where Add would put them now. The answer for an older type, spot or patch is thrown away. */
-  const [planned, setPlanned] = createSignal<Planned>();
+  const [planned, setPlanned] = createSignal<Ghost<number>>();
   createEffect(() => {
     desk.patch();
     const now = desk.isUsed() && hand.isEmpty() ? items() : undefined;
@@ -70,21 +64,7 @@ export function createAdding(desk: { hand: DeskHand; ask: Ask; isUsed: Accessor<
     }
     let isLast = true;
     onCleanup(() => { isLast = false; });
-    const plan = async (spot: number) => {
-      const room = await ADDRESS.room(now, spot, desk.ask);
-      if (!isLast) return;
-      setPlanned(room.why === undefined ? { items: now, ...room, more: [] } : undefined);
-      const more: number[] = [];
-      if (room.why !== undefined || !("new" in now)) return;
-      while (more.length + 1 < Math.min(now.new.quantity, SHOWN)) {
-        const { at } = await desk.ask.freePlace(addressOf(more.at(-1) ?? room.at), now.new.channels, true);
-        if (!isLast) return;
-        if (!at) break;
-        more.push(channelOf(at));
-      }
-      if (more.length > 0) setPlanned({ items: now, ...room, more });
-    };
-    plan(hand.chosenIn(ADDRESS) ?? ADDRESS.first).catch(failed);
+    ADDRESS.room(now, hand.chosenIn(ADDRESS), desk.ask).then((room) => isLast && setPlanned(room.why === undefined ? { items: now, ...room } : undefined), failed);
   });
 
   return {

@@ -68,7 +68,7 @@ mod show;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
-    ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
+    ExecuteControl, ExecutePage, Function, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
     FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
     MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
@@ -105,7 +105,7 @@ pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
     Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members,
-    NameChange, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
+    NameChange, NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
     Split, Target, Wire, Wiring,
 };
 pub use playback::{
@@ -114,10 +114,10 @@ pub use playback::{
     next_cue, rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
-pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
+pub use project::{Wish, ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
-use core::num::{NonZeroU16, NonZeroU32};
+use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -835,14 +835,6 @@ pub enum Command {
     },
     /// The output sends the light of the show again. `ReleaseAll` ends each test too.
     EndTest { output: OutputNumber },
-    /// How long from a press to the light is acceptable on this output, in µs, as the
-    /// user sets it on its card. `None` clears it. 0 is not a number this takes.
-    /// Refused (`NoSuchOutput`) while the output shows nothing.
-    SetAcceptableDelay {
-        output: OutputNumber,
-        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-        delay_us: Option<NonZeroU32>,
-    },
     /// Add a fixture of the library in one of its modes, from `at` on. The reply carries
     /// its number. A fixture on any of the same channels is refused (`Overlaps`).
     Patch {
@@ -1749,8 +1741,7 @@ impl Command {
             | Self::RemoveGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::AddOutput { .. }
-            | Self::RemoveOutput { .. }
-            | Self::SetAcceptableDelay { .. } => Kind::Output,
+            | Self::RemoveOutput { .. } => Kind::Output,
             Self::SetIntensity { .. }
             | Self::SetColour { .. }
             | Self::SetProperty { .. }

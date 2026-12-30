@@ -7,7 +7,7 @@ import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
 import { ADDRESS, newAddresses } from "./address";
-import { createAdding, type Picked, type Planned, type Size } from "./adding";
+import { createAdding, type Picked, type Size } from "./adding";
 import { createEdit } from "./edit";
 import { createFiles, oldFileWords } from "./files";
 import { opened } from "./grid";
@@ -20,7 +20,7 @@ import { isSame } from "./library";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Subject, Tables } from "./tables";
 import { ALL, freeName, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
-import { change as send, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
+import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
 import { createTour } from "./tour";
 import { createUses } from "./uses";
@@ -114,7 +114,7 @@ export interface Fabric {
   /** Adds new fixtures of the selected type, at the chosen spot or at the first free one. */
   add: () => void;
   /** Where they would go now, while the actions work on the type. */
-  planned: () => Planned | undefined;
+  planned: () => Ghost<number> | undefined;
   /** The patch that comes in from a table. */
   importing: Importing;
   /** The inputs, the outputs and the MIDI controller. */
@@ -277,7 +277,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const file = createShowFile(engine);
   const files = createFiles({ file, failed });
   createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));
-  const ask: Ask = { get, freePlace: (from, channels, isAfter) => freePlace(engine, from, channels, isAfter) };
+  const ask: Ask = { get, places: (items, from) => placesOf(engine, items, from) };
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
   createEffect(on(engine.ready, (ready) => ready || hand.end()));
   const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, failed });
@@ -290,8 +290,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const [naming, setNaming] = createSignal<Ref>();
   /** Fixtures go into a group. A new group gets a name that is free, and its name is open. */
   const GROUPS: Place<GroupSpot> = {
-    name: "groups in the widget Selection", takes: "Fixture", first: "new",
-    room: async (_, at) => ({ at }),
+    name: "groups in the widget Selection", takes: "Fixture",
+    room: async (_, at = "new") => ({ at }),
     edits: (items, at) => {
       const fixtures = refsOf(items) ?? [];
       return at === "new" ? [{ Put: { kind: "Group", is: { name: freeName(all("Group")), fixtures: fixtures.map(({ id }) => id) } } }] : [{ Do: { Join: { fixtures, group: { kind: "Group", id: at } } } }];

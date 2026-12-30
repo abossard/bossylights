@@ -465,8 +465,8 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
     let channel = |address| json!({"universe": 3, "address": address});
     let press = |address| json!({"SetChannel": {"channel": channel(address), "value": 91}});
     let unpatch = |fixture| json!({"Unpatch": {"fixtures": [fixture]}});
-    let place = json!({"NextPlace": {
-        "after": {"universe": 4, "address": 1}, "channels": 40, "quantity": 1
+    let place = json!({"Places": {
+        "of": {"CopyOf": [1]}, "from": {"universe": 4, "address": 1}, "quantity": 1
     }});
     let mut old = vec![];
     for (change, request) in [

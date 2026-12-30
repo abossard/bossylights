@@ -176,17 +176,18 @@ function Universes(props: { ghost: Accessor<Ghost<number> | undefined>; found: r
   const items = createMemo(() => shown()?.items);
   const shapesOf = (of: Items): Shape[] => {
     if ("new" in of) return [{ name: of.new.name, runs: [{ start: 0, count: of.new.channels }], from: 0 }];
-    const refs = refsOf(of)!;
-    const from = lowest(refs, get);
-    return refs.flatMap((ref) => { const fixture = get(ref); return fixture ? [{ name: fixture.name, runs: fixture.runs, from }] : []; });
+    const fixtures = refsOf(of)!.flatMap((ref) => get(ref) ?? []);
+    if ("copies" in of) return fixtures.sort((a, b) => startOf(a) - startOf(b)).map((fixture) => ({ name: fixture.name, runs: fixture.runs, from: startOf(fixture) }));
+    const from = lowest(of.refs, get);
+    return fixtures.map(({ name, runs }) => ({ name, runs, from }));
   };
   // A move of the mouse changes only the place of each ghost.
   const shapes = createMemo(() => {
-    const of = items();
-    const first = of ? shapesOf(of) : [];
-    const now = ghost() ? undefined : planned();
-    return now ? [...first, ...now.more.flatMap((at) => first.map((shape) => ({ ...shape, from: now.at - at })))] : first;
-  });
+    const now = shown();
+    const each = items() ? shapesOf(items()!) : [];
+    // Each new fixture has its own place, one round of copies after the other.
+    return now?.more ? [now.at, ...now.more].map((at, nth): Shape => { const shape = each[nth % each.length]!; return { ...shape, from: shape.from + now.at - at }; }) : each;
+  }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** The fixtures that he moves now. */
   const moved = createMemo(() => { const now = ghost(); return now && now.why === undefined && "refs" in now.items ? now.items : undefined; });
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));

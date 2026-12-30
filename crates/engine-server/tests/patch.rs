@@ -70,7 +70,12 @@ async fn until_both<const N: usize>(
 
 /// A served engine in virtual time with the test definitions, its devices opened by `open`.
 async fn serve(open: Open) -> SocketAddr {
-    let (engine, sender, clock) = Virtual::start_with(Universes::new(2).unwrap(), open).unwrap();
+    serve_on(2, open).await
+}
+
+async fn serve_on(universes: u16, open: Open) -> SocketAddr {
+    let universes = Universes::new(universes).unwrap();
+    let (engine, sender, clock) = Virtual::start_with(universes, open).unwrap();
     let definitions =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
     common::serve_virtual(engine, sender, clock, Some(definitions)).await
@@ -325,14 +330,20 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     );
 }
 
-/// `NextPlace` with the quantity 0 gives the first free place from the given place on, and with a
-/// quantity the first one after so many fixtures. The strips have 30 channels from 1:1, 30 from 1:41
-/// and 411 from 2:101.
+/// `Places` gives where new fixtures go: the first one at the first free place from the given one on, or
+/// where the engine selects, and each other one at the next free place. The strips have 30 channels from
+/// 1:1, 30 from 1:41 and 411 from 2:101. The panel, 9 channels at 4:1, has universe 4. The command that
+/// adds the fixtures at the first place puts them on each of these places.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_next_place_is_the_first_free_one_from_the_given_place_on() {
-    let address = serve(open_virtual(None)).await;
+async fn new_fixtures_go_where_the_engine_says_before_it_adds_them() {
+    let address = serve_on(8, open_virtual(None)).await;
     let mut socket = connect(address).await;
     let at = |(universe, address): (u16, u16)| json!({"universe": universe, "address": address});
+    let panel = |columns, rows, color| {
+        json!({"columns": columns, "rows": rows, "color": color, "wiring": {
+            "corner": "TopLeft", "wire": "Snake", "along": "Rows", "split": "FullPixels",
+        }})
+    };
     let strips = [(1, 10, (1, 1)), (2, 10, (1, 41)), (3, 137, (2, 101))];
     for (fixture, pixels, place) in strips {
         let strip = json!({"PatchStrip": {
@@ -343,35 +354,76 @@ async fn the_next_place_is_the_first_free_one_from_the_given_place_on() {
             json!({"Patched": {"fixture": fixture}})
         );
     }
-    let patched = strips.map(|(fixture, ..)| json!({"fixture": fixture}));
-    until_picture(&mut socket, "patch", &json!(patched)).await;
-    // (case, the given place, the channels of a fixture, the quantity, the answer)
+    let add = |of: &Value, place, quantity| {
+        json!({"PatchPanel": {"name": "Panel", "panel": of, "at": place, "quantity": quantity}})
+    };
+    let small = panel(3, 1, "Rgb");
+    assert_eq!(
+        command(&mut socket, add(&small, at((4, 1)), 1)).await,
+        json!({"Patched": {"fixture": 4}})
+    );
+    // the engine reads the library while it already answers
+    let rgb = json!({"Type": {"maker": "Generic", "model": "Generic RGB", "mode": "RGB"}});
+    loop {
+        send(&mut socket, &json!({"Places": {"of": rgb, "quantity": 1}})).await;
+        if answer(&mut socket).await["Places"].is_object() {
+            break;
+        }
+    }
+    // (case, what is new, the given place, how many, their places)
+    let copy = |fixtures: &[u16]| json!({"CopyOf": fixtures});
+    let of = |panel: &Value| json!({"Panel": panel});
     let cases = [
-        ("the place is free", (1, 200), 4, 0, Some((1, 200))),
-        ("the place is used", (1, 1), 10, 0, Some((1, 31))),
-        ("the middle of a fixture", (1, 15), 10, 0, Some((1, 31))),
-        ("a gap that is too small", (1, 1), 11, 0, Some((1, 71))),
-        ("the rest of a gap", (1, 35), 6, 0, Some((1, 35))),
-        ("too small a rest", (1, 35), 7, 0, Some((1, 71))),
-        ("the last channels", (1, 509), 4, 0, Some((1, 509))),
-        ("over the end of 1", (1, 510), 4, 0, Some((2, 1))),
-        ("no free place", (2, 101), 2, 0, None),
-        ("the last channel", (2, 101), 1, 0, Some((2, 512))),
-        ("over the end of 2", (2, 512), 2, 0, None),
-        ("after 1 fixture", (1, 200), 4, 1, Some((1, 204))),
-        ("after 2 fixtures", (1, 200), 4, 2, Some((1, 208))),
+        ("the place is free", copy(&[1]), Some((1, 200)), 1, vec![(1, 200)]),
+        ("the place is used", copy(&[1]), Some((1, 1)), 1, vec![(1, 71)]),
+        ("the middle of a fixture", copy(&[4]), Some((1, 15)), 1, vec![(1, 31)]),
+        ("one after the other", copy(&[4]), Some((1, 31)), 2, vec![(1, 31), (1, 71)]),
+        ("over the end of 1", copy(&[1]), Some((1, 500)), 1, vec![(2, 1)]),
+        ("2 fixtures, 2 times", copy(&[3, 4]), Some((3, 1)), 2, vec![(3, 1), (3, 412), (4, 10), (4, 421)]),
+        ("a strip with no given place", copy(&[3]), None, 2, vec![(1, 71), (3, 1)]),
+        ("a type of the library", rgb.clone(), Some((1, 511)), 2, vec![(2, 1), (2, 4)]),
+        ("a panel on an empty universe", of(&small), None, 1, vec![(3, 1)]),
+        ("a panel at a given place", of(&small), Some((1, 1)), 1, vec![(1, 31)]),
+        // 170 pixels use 510 channels of a universe
+        ("2 panels of 2 universes", of(&panel(34, 10, "Rgb")), None, 2, vec![(5, 1), (7, 1)]),
     ];
-    for (case, after, channels, quantity, place) in cases {
-        let request = json!({"NextPlace": {
-            "after": at(after), "channels": channels, "quantity": quantity,
-        }});
+    let there = [1, 2, 3, 4].map(|fixture| json!({"fixture": fixture}));
+    for (case, of, from, quantity, places) in cases {
+        let request = json!({"Places": {"of": of, "from": from.map(at), "quantity": quantity}});
+        send(&mut socket, &request).await;
+        let answered: Vec<Value> = places.into_iter().map(at).collect();
+        assert_eq!(answer(&mut socket).await, json!({"Places": {"at": answered}}), "{case}");
+        // a panel goes there, and away again
+        let Some(panel) = of.get("Panel") else {
+            continue;
+        };
+        assert_eq!(
+            command(&mut socket, add(panel, answered[0].clone(), quantity)).await,
+            json!({"Patched": {"fixture": 5}}),
+            "{case}"
+        );
+        let patched = [there.as_slice(), &answered].concat();
+        until_picture(&mut socket, "patch", &json!(patched)).await;
+        command(&mut socket, json!("Undo")).await;
+        until_picture(&mut socket, "patch", &json!(there)).await;
+    }
+    // With no given place, a lamp stays out of the universe of a panel.
+    command(&mut socket, json!({"Unpatch": {"fixtures": [1, 2]}})).await;
+    command(&mut socket, add(&small, at((1, 1)), 1)).await;
+    for (from, place) in [(None, (2, 1)), (Some((1, 1)), (1, 10))] {
+        let request = json!({"Places": {"of": rgb, "from": from.map(at), "quantity": 1}});
         send(&mut socket, &request).await;
         assert_eq!(
             answer(&mut socket).await,
-            json!({"NextPlace": {"at": place.map(at)}}),
-            "{case}"
+            json!({"Places": {"at": [at(place)]}})
         );
     }
+    let request = json!({"Places": {"of": copy(&[3]), "from": at((8, 500)), "quantity": 1}});
+    send(&mut socket, &request).await;
+    assert_eq!(
+        answer(&mut socket).await,
+        json!({"Refused": {"reason": {"PastTheEnd": {"channels": 411}}}})
+    );
 }
 
 /// A patch test checks the row that the patch adds. It compares no key of the options

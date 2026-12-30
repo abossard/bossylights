@@ -11,7 +11,7 @@ use engine_core::{
     Speed, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, StackTiming, Status,
     StoredLayout, Target, TempoSource, TimeUnit, Unopened, Value, View, Wheel, When,
 };
-use engine_core::{Along, ChannelRun, Corner, Panel, PixelOrder, Split, Wire, Wiring};
+use engine_core::{Along, ChannelRun, Corner, NewFixture, Panel, PixelOrder, Split, Wire, Wiring};
 use engine_core::{BeatOffset, FxSpeed, Percent, Real, ReportPeriod};
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
@@ -100,8 +100,6 @@ fn limits() -> String {
             "report_period",
             json!([ReportPeriod::LEAST, ReportPeriod::MOST]),
         ),
-        // The bytes of all screens together.
-        ("screens", json!(Screens::MOST)),
         ("room_side", json!([Room::SIDE_LEAST, Room::SIDE_MOST])),
         ("strip_length", json!([Strip::LEAST, Strip::MOST])),
         ("strip_row_spacing", json!([0, Strip::MOST])),
@@ -239,6 +237,7 @@ fn typescript_types_match_the_rust_types() {
             Target::decl(&config),
             Patched::decl(&config),
             Pixels::decl(&config),
+            NewFixture::decl(&config),
             Panel::decl(&config),
             PixelOrder::decl(&config),
             Wiring::decl(&config),

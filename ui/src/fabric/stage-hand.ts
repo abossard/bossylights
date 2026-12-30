@@ -11,8 +11,7 @@ export const pointOfSpot = (spot: string) => spot.split(",").map(Number) as [num
 export const placeIn = (stage: Stage): Place<string> => ({
   name: "stage",
   takes: "Fixture",
-  first: "0,0,0",
-  room: (_items, spot) => Promise.resolve({ at: spot }),
+  room: (_items, spot = "0,0,0") => Promise.resolve({ at: spot }),
   edits: () => [],
   put: async (items, at) => ({ why: await stage.put((refsOf(items) ?? []).map(({ id }) => id), pointOfSpot(at)) }),
 });

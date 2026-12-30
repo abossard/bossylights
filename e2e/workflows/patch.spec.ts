@@ -335,7 +335,7 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
 //   The choice stays until he selects another type;
 // - before Move, the region "Actions" has the text field "Quantity" and the buttons "Add" (key Enter, from Quantity) and "Place" (key P, `aria-pressed` while it waits for a press on the map).
 //   With no selected type both are off: "Add: Select a type in the library". After Add the quantity is 1 again;
-// - a drag of a type and Place show the ghost: the note "Analogue Dimmer 6Ch". It stands at the first free place from the pointer on (`NextPlace` with the quantity 0), and the drop goes there;
+// - a drag of a type and Place show the ghost: the note "Analogue Dimmer 6Ch". It stands at the first free place from the pointer on (`Places`), and the drop goes there;
 // - a double press on a type and Enter put it at the free channel that he pressed last on the map, else at the first free place of the show. The first Enter in the search takes the first result and goes to Quantity.
 //   Enter in Quantity adds, and the keys stay in Quantity. A quick second Enter waits for the first one: 3 times Enter are 3 fixtures at 3 places;
 // - the new fixtures are selected. 1 gesture is 1 step of Undo;
@@ -1051,6 +1051,14 @@ test.describe(() => {
     expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 2 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
     await fullAt(2);
     await expectOutput(Object.fromEntries(Array.from({ length: 64 }, (_, pixel) => [`4/${pixel * 4 + 1}`, 255])), "the second panel in red");
+
+    // 5. With no address from the operator, Add puts each panel on an empty universe, where Fixture details said it.
+    for (const address of ["1/1", "3/1"]) {
+      await panel.click();
+      await expect(details).toContainText(`Press Add to patch at ${address}`);
+      await actionOf(page, "Add").click();
+      await expect(map.getByRole("option", { name: `Pixel panel, ${address}, 256 channels`, exact: true })).toHaveAttribute("aria-selected", "true");
+    }
   });
 });
 

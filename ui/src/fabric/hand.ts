@@ -1,17 +1,18 @@
 // What the operator holds, and where he puts it down. This file knows no fixture and no map: a place says what a spot in it means, and a target says where the spot is in the window.
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
-import type { ChannelNumbers } from "../engine-api";
 import { createDrag, listen, type Guard } from "./drag";
 import { refsOf, WORD_OF, type Answer, type Edit, type Holdable, type Items, type Kind, type Ref, type Things } from "./things";
 
-/** What a place can ask: a thing of the show, and the engine for a free address. */
+/** What a place can ask: a thing of the show, and the engine for free addresses. */
 export interface Ask {
   get: <K extends Kind>(ref: Ref<K>) => Things[K] | undefined;
-  freePlace: (from: ChannelNumbers, channels: number, isAfter?: boolean) => Promise<{ at: ChannelNumbers | null; why?: string | undefined }>;
+  /** The channel where each new fixture goes, from the channel `from` on, or with none where the engine selects. None: `why` says it. */
+  places: (items: Exclude<Items, { refs: unknown }>, from?: number) => Promise<{ at: readonly number[]; why?: string | undefined }>;
 }
-/** The spot where the things go when he puts them at another one. `why`: they cannot go there. */
+/** The spot where the things go when he puts them at another one, and those of the other ones when each has its own. `why`: they cannot go there. */
 export interface Room<Spot> {
   at: Spot;
+  more?: readonly Spot[] | undefined;
   why?: string | undefined;
 }
 /** A kind of place where things can go. A spot is a number or a text, so that 2 equal spots are the same. He gives one with the mouse on a target, or types it. */
@@ -19,9 +20,8 @@ export interface Place<Spot extends string | number> {
   /** As in "A fixture goes on the DMX map". */
   name: string;
   takes: Holdable;
-  /** Where new things go when he gives no spot. */
-  first: Spot;
-  room: (items: Items, spot: Spot, ask: Ask) => Promise<Room<Spot>>;
+  /** With no `spot`, the place selects one. */
+  room: (items: Items, spot: Spot | undefined, ask: Ask) => Promise<Room<Spot>>;
   /** What changes when the things go there. Nothing: they are there already. */
   edits: (items: Items, at: Spot, ask: Ask) => Edit[];
   /** Puts them there itself, in place of `edits`, for a place that is no address. */
@@ -117,13 +117,13 @@ export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<
   let last: Promise<unknown> = Promise.resolve();
   /**
    * Puts things down. Each way to add or to move something ends here. It waits for the one before it, so 2 quick presses never get the same free place.
-   * `what` runs when its turn comes. With no spot, the things go to the chosen one, or else to the first one of the place.
+   * `what` runs when its turn comes. With no spot, the things go to the chosen one, or else where the place selects.
    */
   const land = <Spot extends string | number>(place: Place<Spot>, what: () => { items: Items; spot?: Spot } | undefined): Promise<Room<Spot> | undefined> => {
     const landed = last.then(async () => {
       const now = what();
       if (!now) return undefined;
-      const room = await place.room(now.items, now.spot ?? chosenIn(place) ?? place.first, desk.ask);
+      const room = await place.room(now.items, now.spot ?? chosenIn(place), desk.ask);
       if (room.why !== undefined) {
         desk.say(room.why);
         return room;
