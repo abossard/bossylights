@@ -10,7 +10,7 @@ export const ABOUT: Record<MapPart, { name: string; does: string }> = {
   controls: { name: "Controller, inputs", does: "The MIDI controller sends the same commands as the window. VirtualDJ and the Audio input give the beat." },
   desk: { name: "Entrance of the engine", does: "It reads all commands. When the engine refuses a command, it says why." },
   show: { name: "Show", does: "It has the fixtures, groups, cue stacks, pages, songs and outputs, and it stores each change in the show file." },
-  values: { name: "Values", does: "The Programmer keeps the values that you set until you record or release them." },
+  values: { name: "Values", does: "The engine stores the values that you set until you record or release them." },
   preview: { name: "Preview", does: "It calculates the values for the previews. It runs beside the output loop and does not stop it." },
   light: { name: "DMX calculation", does: "It calculates the DMX values from the cue stacks, the FX, the song and the tempo." },
   output: { name: "Output loop", does: "It calculates each engine frame and sends it to the outputs. A window that fails does not stop it." },

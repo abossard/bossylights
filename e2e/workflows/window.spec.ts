@@ -20,7 +20,7 @@ const HALF: Lit = { "1/1": 128, "1/3": 128, "1/6": 128, "1/14": 128, "1/21": 5, 
 /** The widgets of the dock that comes with the desk in this slice. The operator cannot remove the first 3. */
 const DOCK = ["Blackout", "Grand Master", "Release", "State of the rig"];
 /** What Release says at a press while it is off. */
-const NOTHING_HELD = "The Programmer has no values";
+const NOTHING_HELD = "Set a value first";
 /** What a widget shows after a fault in it, and its button. */
 const STOPPED = "This widget stopped. The others and the output work.";
 const AGAIN = "Show it again";

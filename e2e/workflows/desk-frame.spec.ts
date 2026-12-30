@@ -5186,7 +5186,7 @@ test("each content of the region at the right edge has a head that stays and one
 });
 
 /** Why Release is off. */
-const HOLDS_NOTHING = "The Programmer has no values";
+const HOLDS_NOTHING = "Set a value first";
 
 // UI-FRAME: the bar and the frame of the desk keep their places in the window in which the app opens and in a small window. A control that comes, changes or is refused moves no other control.
 test("Release gets a reason, a value and a refusal, and Space holds Blackout: no control of the desk moves at 1280 x 800 and in a small window, each press gives its DMX values, and a press at the old place of a layout button shows its layout", { tag: ["@UI-FRAME"] }, async ({ page, engine: ENGINE, network }) => {

@@ -976,7 +976,7 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
   await expectOutput(opened, FRONT_ORANGE, "Record does not change the output");
   const release = (await barControls(page)).getByRole("button", { name: "Release", exact: true });
   await expectPinkFill(release, false, "after Record");
-  await expect(release).toHaveAccessibleDescription("The Programmer has no values");
+  await expect(release).toHaveAccessibleDescription("Set a value first");
 
   // The programmer holds channel 1 of the UV wash at 200: Release is filled. Then the operator clears the selection.
   await selectFixture(page, "UV wash");
@@ -1011,7 +1011,7 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
   await opened.clock.advance((FADE * 1000) / 2);
   await expectOutput(opened, FRONT_ORANGE, "Release with no fixture selected gives the output of Cue stack 1");
   await expectPinkFill(release, false, "after Release");
-  await expect(release).toHaveAccessibleDescription("The Programmer has no values");
+  await expect(release).toHaveAccessibleDescription("Set a value first");
   await useLayout(page, "Show");
   await expect(playing(page)).toHaveCount(1);
   await expect(playing(page)).toContainText("Cue stack 1");

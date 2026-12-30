@@ -38,7 +38,7 @@ export function goesOf(plays: readonly string[], holds: boolean): string[] {
   const who = plays.length > NAMES_SHOWN ? `${plays.length} cue stacks` : LIST.format(plays);
   return [
     ...(plays.length > 0 ? [`${who} ${plays.length === 1 ? "plays. It stops" : "play. They stop"} when another show opens. A device that the new show does not use keeps its last DMX values.`] : []),
-    ...(holds ? ["The Programmer has values that you did not record. You lose them when another show opens."] : []),
+    ...(holds ? ["You set values that you did not record. You lose them when another show opens."] : []),
   ];
 }
 export const oldFileWords = (name: string) => `The old file stays beside the new one: ${name}`;

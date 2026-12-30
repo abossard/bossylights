@@ -49,7 +49,7 @@ const LIT: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96, "
 const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine.";
 /** What the menu says before another show opens. */
 const PLAYS = `${VIOLET} plays. It stops when another show opens. A device that the new show does not use keeps its last DMX values.`;
-const HOLDS = "The Programmer has values that you did not record. You lose them when another show opens.";
+const HOLDS = "You set values that you did not record. You lose them when another show opens.";
 const NOT_WRITTEN = "Could not write the show. Choose a writable folder or check the disk space.";
 const EXISTS = "A file already exists there. Choose a new name.";
 

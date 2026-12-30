@@ -5,7 +5,7 @@ import { createCues, type Cue } from "../fabric/today-cues";
 
 const of = (desk: Fabric) => desk.part(createCues);
 type Cues = ReturnType<typeof of>;
-const EMPTY = "The Programmer has no values";
+const EMPTY = "Set a value first";
 const NO_STACK = "Select a cue stack first";
 /** An action on the open cue stack. */
 const onStack = (off: (cues: Cues) => string | undefined, does: (cues: Cues) => unknown) => ({

@@ -29,7 +29,7 @@ export const WORDS = {
   NotInShow: "This is no longer in the show.",
   NoSuchStack: "This cue stack is no longer in the show.",
   NoSuchCue: "This cue is no longer in the show.",
-  EmptyProgrammer: "The Programmer has no values.",
+  EmptyProgrammer: "Set a value first.",
   NothingToUndo: "No change to undo",
   NothingToRedo: "No change to do again",
   NothingToGo: "Start a cue stack with cue timing first",
