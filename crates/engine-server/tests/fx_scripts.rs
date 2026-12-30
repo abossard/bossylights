@@ -234,7 +234,7 @@ async fn each_request_reads_the_shipped_scripts_and_the_scripts_of_the_operator(
 
     write("later.js", &script("Later wave"));
     let (second, _) = scripts(&mut socket).await;
-    assert_eq!(second.len(), 71);
+    assert_eq!(second.len(), 79);
     assert_eq!(name(&second, "later.js"), Some("Later wave"));
 }
 

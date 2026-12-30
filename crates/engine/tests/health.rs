@@ -110,14 +110,14 @@ impl Desk {
 #[test]
 fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
     #[derive(Clone, Default)]
-    struct HoldFirst {
+    struct HoldFailure {
         entered: Arc<AtomicBool>,
         release: Arc<AtomicBool>,
     }
 
-    impl Device for HoldFirst {
+    impl Device for HoldFailure {
         fn take(&mut self, frame: &[u8]) -> Outcome {
-            if frame.first() == Some(&91) {
+            if frame.first() == Some(&254) {
                 self.entered.store(true, Ordering::Release);
                 while !self.release.load(Ordering::Acquire) {
                     thread::yield_now();
@@ -134,8 +134,13 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
         universes: UniverseSet::run(1, 1),
         rate,
     };
-    for (reconfigure, generation, outages) in [(true, 2, 0), (false, 1, 1)] {
-        let gate = HoldFirst::default();
+    // (another rate, generation, status before the failure, frames, status after it, outages)
+    let failed = Status::Reconnecting { failures: 1 };
+    for (reconfigure, generation, before, frames, after, outages) in [
+        (true, 2, Status::NotFound, 2, Status::Connecting, 0),
+        (false, 1, Status::Connecting, 1, failed, 1),
+    ] {
+        let gate = HoldFailure::default();
         let device = gate.clone();
         let mut desk = Desk::with_open(
             Universes::new(2).unwrap(),
@@ -145,31 +150,29 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
         let _release = Release(Arc::clone(&gate.release));
         desk.sender.send(set_output(None)).unwrap();
         desk.press(91);
-        desk.wakes.wake_at(desk.start).unwrap();
-        while !gate.entered.load(Ordering::Acquire) {
-            thread::yield_now();
-        }
+        desk.frames(desk.start, 1);
 
-        // Queue the failure behind the held acceptance. Both return in order
-        // after the optional reconfigure: NotFound -> Connecting -> Reconnecting.
+        // The device holds the frame that fails. It returns after the optional reconfigure.
         let due = desk.start + rate.period();
         desk.press(254);
         desk.wakes.wake_at(due).unwrap();
+        while !gate.entered.load(Ordering::Acquire) {
+            thread::yield_now();
+        }
         if reconfigure {
-            let slower = set_output(Some(Rate::Thirty)); // the same output again changes nothing
+            // the same output again changes nothing, and a new rate sends a frame at once
+            desk.press(1);
+            let slower = set_output(Some(Rate::Thirty));
             desk.sender.send(slower).unwrap();
         }
-        let before = desk.sample(due, 1);
-        assert_eq!(
-            (before.generation, before.status),
-            (generation, Status::NotFound)
-        );
+        let sample = desk.sample(due, 1);
+        assert_eq!((sample.generation, sample.status), (generation, before));
         gate.release.store(true, Ordering::Release);
-        desk.frames(due, 2);
+        desk.frames(due, frames);
         let sample = desk.sample(due, 1);
         assert_eq!(
             (sample.status, sample.failed, sample.outages),
-            (Status::Reconnecting { failures: 1 }, 1, outages),
+            (after, 1, outages),
             "generation {generation}"
         );
     }
