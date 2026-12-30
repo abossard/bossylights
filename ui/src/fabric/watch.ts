@@ -30,7 +30,16 @@ export function createWatch(engine: Engine, nameOf: (group: Ref<"Group">) => str
     if (now && (now.length > 0 || (before?.[0]?.length ?? 0) > 0)) void engine.watch(now);
   }));
 
-  const watch = (topic: Accessor<Topic | undefined>): Accessor<TopicAnswer | undefined> => {
+  /** With a `name`, a changed topic keeps its id, so the scripts of an FX go on while he changes a setting. 1 part of the window has the name. */
+  const watch = (topic: Accessor<Topic | undefined>, name?: string): Accessor<TopicAnswer | undefined> => {
+    if (name !== undefined) {
+      createEffect(() => {
+        const now = topic();
+        setTopics((before) => { const next = new Map(before); if (now) next.set(name, { id: before.get(name)?.id ?? ++last, topic: now, users: 1 }); else next.delete(name); return next; });
+      });
+      onCleanup(() => setTopics((before) => { const next = new Map(before); next.delete(name); return next; }));
+      return createMemo(() => (topic() ? answers().get(topics().get(name)?.id ?? 0) : undefined));
+    }
     const key = createMemo(() => { const now = topic(); return now && JSON.stringify(now); });
     createEffect(() => {
       const now = key();

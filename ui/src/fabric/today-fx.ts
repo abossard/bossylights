@@ -1,40 +1,26 @@
-// The messages of today for the layout FX: the scripts with their films, the FX of 1 cue, its light before it plays, and the command for each change. No widget of the layout knows a message.
-import { createEffect, createMemo, createSignal, on, untrack } from "solid-js";
-import type { Engine } from "../engine";
-import { type Command, type Cue, type CueColour, type GridCell, type Reply } from "../engine-api";
-import { shownValue, targetStep, type Target } from "../kit/machines";
-import { stacksOf } from "../picture";
+// The FX that the operator builds: its layers and what it drives, for the fixtures and groups that he selected. This file has the messages for it, and no widget knows one.
+import { batch, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import type { Engine, ShowEdits, ShowThings } from "../engine";
+import type { Command, CueColour } from "../engine-api";
 import { commandError } from "../refusals";
+import { changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Pattern, type ScriptFile } from "./fx";
 import type { Fabric } from "./store";
-import { until } from "./today";
+import { ALL, freeName, type Ref } from "./things";
+import { until, wireRefs, type Topic } from "./today";
 
-export type Fx = NonNullable<Cue["fx"]>[number];
-export type FxChange = Extract<Command, { SetFx: unknown }>["SetFx"]["change"];
-export type Script = Extract<Fx["kind"], { Script: unknown }>["Script"];
-export type Move = Extract<Fx["kind"], { Move: unknown }>["Move"];
-/** A script as the script folders have it. */
-export type ScriptFile = Extract<Reply, { FxScripts: unknown }>["FxScripts"]["scripts"][number];
-/** What an FX draws, as the library shows it. */
-export type Pattern = { script: ScriptFile } | { shape: Move["shape"] } | "One colour";
+export type { ScriptFile } from "./fx";
 /** What a script draws to an example of music: red, green and blue of each cell of each picture. */
 export interface Film { columns: number; rows: number; rate: number; pictures: Uint8Array }
+/** The FX in the widgets. `of`: the FX of the show that it comes from. */
+interface Draft { name: string; of: number | undefined; fx: Fx }
+/** An FX of the show. */
+export interface Stored { id: number; name: string; fx: Fx }
+type Is = ShowThings["things"][number]["is"];
+type Row = NonNullable<Extract<Is, { Hand: unknown }>["Hand"]["fx"]>[number];
+type Taker = Ref<"Fixture" | "Group">;
 
-/** The movements, by their names on the screen. */
-export const MOVEMENTS: Record<string, Move["shape"]> = { Circle: "Circle", Eight: "Eight", Line: "Line", "Line 2": "Line2", Diamond: "Diamond", Square: "Square", "Square choppy": "SquareChoppy", "Square true": "SquareTrue", Leaf: "Leaf" };
-export const nameOfPattern = (pattern: Pattern) => (pattern === "One colour" ? pattern : "script" in pattern ? pattern.script.name : Object.keys(MOVEMENTS).find((name) => MOVEMENTS[name] === pattern.shape)!);
-
-const changeTo = (pattern: Pattern): FxChange => (pattern === "One colour" ? "OneColour" : "script" in pattern ? { Script: pattern.script.file } : { Shape: pattern.shape });
-/** All changes that make a new FX the same as this one. */
-function changesOf({ kind, speed, size }: Fx): FxChange[] {
-  const both: FxChange[] = [{ Speed: speed }, { Size: size }];
-  if ("Colour" in kind) return [{ Colour: kind.Colour }, ...both];
-  if ("Move" in kind) { const { shape, width, height, turn, spread } = kind.Move; return [{ Shape: shape }, { Width: width }, { Height: height }, { Turn: turn }, { Spread: spread }, ...both]; }
-  const { file, colours, settings, turn, mirror: { blend, ...mirror }, on_beat, white, gives, join } = kind.Script;
-  return [
-    { Script: file }, ...colours.map((colour, at): FxChange => ({ ScriptColour: { at: at + 1, colour } })), ...Object.entries(settings).map(([name, value]): FxChange => ({ Setting: { name, value } })),
-    { ScriptTurn: turn }, { Mirror: mirror }, { Blend: blend }, ...(on_beat ? [{ OnBeat: on_beat.effect }, { BeatParts: on_beat.selection }, { Along: on_beat.along }] satisfies FxChange[] : []), { White: white }, { Gives: gives }, { Join: join }, ...both,
-  ];
-}
+const HAND = { kind: "Hand", id: 1 } as const;
+const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
 
 /** Asks for the films one after the other, and each one 1 time. */
 function createFilms(engine: Engine) {
@@ -56,144 +42,143 @@ function createFilms(engine: Engine) {
 }
 
 export function createFx(engine: Engine, desk: Fabric) {
-  const { picture } = engine;
   const [scripts, setScripts] = createSignal<readonly ScriptFile[]>([]);
-  createEffect(() => {
-    if (engine.ready()) void engine.fxScripts().then((reply) => typeof reply === "object" && "FxScripts" in reply && setScripts(reply.FxScripts.scripts));
-  });
+  createEffect(() => { if (engine.ready()) void engine.fxScripts().then((reply) => typeof reply === "object" && "FxScripts" in reply && setScripts(reply.FxScripts.scripts)); });
+  const nameOf = (pattern: Pattern) => nameOfPattern(pattern, scripts());
 
-  /** Sends the commands of 1 press, which are 1 step of Undo, and stops at the first one that the engine refuses. It says why, and answers whether the engine took all of them. */
-  const send = async (commands: readonly Command[], step = engine.newStep()) => {
-    for (const command of commands) {
-      const why = commandError(await engine.command(command, step), undefined, { picture: untrack(picture) });
-      if (why !== undefined) { desk.say(why); return false; }
-    }
-    return true;
-  };
-
-  const all = createMemo(() => picture()?.cues ?? []);
-  const stacks = createMemo(() => stacksOf(all()).map(({ stack: id, name }) => ({ id, name })));
-  const cuesOf = (id: number) => all().filter(({ stack }) => stack === id);
-  const [chosen, setChosen] = createSignal<{ stack: number; cue: number }>();
-  /** The cue whose FX the layout shows, while it is there. */
-  const place = createMemo(() => { const now = chosen(); return now && now.cue <= cuesOf(now.stack).length ? now : undefined; }, undefined, { equals: (was, now) => was?.stack === now?.stack && was?.cue === now?.cue });
-  const cue = createMemo<Cue | undefined>(() => { const now = place(); const row = now && cuesOf(now.stack)[now.cue - 1]; return row && "cue" in row ? row.cue : undefined; });
-  const nameOf = (id: number | undefined) => stacks().find((stack) => stack.id === id)?.name;
-  const layers = createMemo<readonly Fx[]>(() => cue()?.fx ?? []);
-  const [layer, setLayer] = createSignal(1);
-  /** The number of the selected layer, from 1 for the lowest. 0: the cue has none. */
-  const at = createMemo(() => Math.min(layer(), layers().length));
-  const fx = createMemo(() => layers()[at() - 1]);
-  createEffect(on(place, () => setLayer(Infinity), { defer: true }));
-
-  const groups = createMemo(() => picture()?.groups ?? []);
-  const [wanted, setWanted] = createSignal<string>();
-  /** The group of the selected FX, else the one that he selected for the next FX. */
-  const group = createMemo(() => fx()?.group ?? groups().find(({ name }) => name === wanted())?.name ?? groups()[0]?.name);
+  const [draft, setDraft] = createSignal<Draft>({ name: "Fire", of: undefined, fx: newFx({ Script: "audiofire.js" }) });
+  const fx = () => draft().fx;
+  const [picked, setPicked] = createSignal<number>();
+  /** The selected layer, else the highest one. */
+  const layer = createMemo(() => fx().layers.find(({ key }) => key === picked()) ?? fx().layers.at(-1)!);
   /** The next press in the library adds a layer. */
   const [isAdding, setAdding] = createSignal(false);
 
-  const inCue = () => place()!;
-  const patternOf = ({ kind }: Fx): Pattern | undefined => {
-    if ("Colour" in kind) return "One colour";
-    if ("Move" in kind) return { shape: kind.Move.shape };
-    const script = scripts().find(({ file }) => file === kind.Script.file);
-    return script && { script };
-  };
+  // The FX of the show, and those that the Programmer has.
+  const [stored, setStored] = createSignal<ReadonlyMap<number, Omit<Stored, "id">>>(new Map());
+  const [uses, setUses] = createSignal<ReadonlyMap<number, readonly number[]>>(new Map());
+  const [held, setHeld] = createSignal<readonly Row[]>([]);
+  engine.onThings(({ all, things, removed }) => batch(() => {
+    const kept = <T,>(before: ReadonlyMap<number, T>, kind: string, of: (is: Is) => T | undefined) => {
+      const next = new Map(all ? [] : before);
+      for (const gone of removed) if (gone.kind === kind) next.delete(gone.id);
+      for (const { id, is } of things) { const now = of(is); if (now !== undefined) next.set(id, now); }
+      return next;
+    };
+    setStored((before) => kept(before, "Fx", (is) => ("Fx" in is ? { name: is.Fx.name, fx: is.Fx.fx as Fx } : undefined)));
+    setUses((before) => kept(before, "Cue", (is) => ("Cue" in is ? (is.Cue.values?.fx ?? []).flatMap(({ fx: of }) => (typeof of === "object" && "Stored" in of ? [of.Stored] : [])) : undefined)));
+    if (all || removed.some(({ kind }) => kind === "Hand")) setHeld([]);
+    for (const { is } of things) if ("Hand" in is) setHeld(is.Hand.fx ?? []);
+  }));
+  const own = createMemo(() => { const { of } = draft(); return of === undefined ? undefined : stored().get(of); });
 
-  /** The first cell of a page with no button and no control. */
-  const freeCell = (): { page: number; cell: GridCell } | undefined => {
-    const { pages = [], buttons = [], controls = [] } = picture() ?? {};
-    for (const [index, [columns, rows]] of pages.entries()) {
-      const page = index + 1;
-      const isTaken = (column: number, row: number) => controls.some((each) => each.page === page && each.cell[0] === column && each.cell[1] === row)
-        || buttons.some((each) => each.page === page && column >= each.cell[0] && column < each.cell[0] + each.columns && row >= each.cell[1] && row < each.cell[1] + each.rows);
-      for (let row = 1; row <= rows; row++) for (let column = 1; column <= columns; column++) if (!isTaken(column, row)) return { page, cell: [column, row] };
+  // For whom it is: what he selected, else each fixture.
+  const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
+  const wire = (refs: readonly Taker[]) => wireRefs(refs, engine.picture()?.groups ?? [], (group) => desk.get(group)?.name ?? "");
+  const on = createMemo(() => wire(whom()), undefined, { equals: isSame });
+  const row = createMemo(() => { const now = own(); return { on: on() ?? [], fx: now && isSame(now.fx, fx()) ? { Stored: draft().of! } : { Own: fx() } }; });
+  /** The row of the Programmer for these fixtures and groups. */
+  const live = createMemo(() => held().find((each) => each.fx !== "Off" && isSame(each.on, on())));
+
+  const say = (reply: Awaited<ReturnType<Engine["change"]>>) => { const why = commandError(reply); if (why !== undefined) desk.say(why); return why === undefined; };
+  // Only the newest change waits while 1 is on its way, so a slow engine gets no queue from a drag.
+  let next: { edits: ShowEdits; step: number } | undefined;
+  let isSending = false;
+  const toHand = async (edits: ShowEdits) => {
+    next = { edits, step: engine.gesture() };
+    if (isSending) return;
+    isSending = true;
+    try {
+      for (let now = next; now; now = next!) { next = undefined; say(await engine.change(now.edits, now.step)); }
+    } finally {
+      isSending = false;
     }
-    return undefined;
   };
-  /** Makes a cue stack with 1 cue, and its FX go there from now on. */
-  const addStack = async (name: string, step = engine.newStep()) => {
-    const free = freeCell();
-    if (!free) { desk.say("No page has a free cell. Add a page in the layout Show"); return false; }
-    const before = new Set(untrack(stacks).map(({ id }) => id));
-    if (!(await send([{ AddStack: { ...free, name } }], step))) return false;
-    const made = () => stacks().find(({ id }) => !before.has(id));
-    // The reply can come before the picture with the cue stack.
-    await until(() => !engine.ready() || made() !== undefined);
-    const stack = untrack(made);
-    if (stack) setChosen({ stack: stack.id, cue: 1 });
-    return stack !== undefined;
-  };
+  const give = () => toHand([{ Do: { Give: { to: HAND, values: { rows: [], fx: [untrack(row)] } } } }]);
+  /** Changes the FX. While it is on the stage, the stage gets the same change. */
+  const put = (next: Draft) => { const isLive = untrack(live) !== undefined; setDraft(next); if (isLive) void give(); };
+  const change = (make: (fx: Fx) => Fx) => put({ ...untrack(draft), fx: make(untrack(fx)) });
 
-  const [targets, setTargets] = createSignal<ReadonlyMap<string, Target<number>>>(new Map());
-  const frame = () => picture()?.state.frame;
-  /** The value of a fader: what the hand set, until the picture has it. */
-  const shown = (key: string, reported: number) => { const target = targets().get(key); return target ? shownValue(targetStep(target, { picture: frame() }), reported) : reported; };
-  const target = (key: string, event: Parameters<typeof targetStep<number>>[1]) => { const next = targetStep(untrack(targets).get(key) ?? { sent: 0 }, event); setTargets((before) => new Map(before).set(key, next)); return next; };
-  /** The step of Undo of the drag of now. */
-  let drag = engine.newStep();
+  /** The group for which the FX is, with the places of its fixtures. */
+  const group = createMemo(() => { const [ref, ...more] = whom(); return ref?.kind === "Group" && ref.id !== ALL.id && more.length === 0 ? engine.picture()?.groups.find(({ name }) => name === desk.get(ref)?.name) : undefined; });
 
-  const plays = createMemo(() => { const now = place(); return now && picture()?.state.plays.find(({ stack }) => stack === now.stack); });
-  const answer = desk.watch(() => { const now = place(); return now && { light: { Cue: now }, at: "Now" }; });
-  const light = createMemo(() => { const now = answer(); return place() && now && "Light" in now ? now.Light.at[0] : undefined; });
+  const [favourites, setFavourites] = createSignal<ReadonlySet<string>>(new Set(["audiofire.js", "audiodigitalrain.js", "audioplasma.js", "shaperainbow.js", "shapewave.js", "audioequalizer2d.js"]));
 
   return {
-    scripts, film: createFilms(engine), stacks, cuesOf, place, choose: (stack: number, cue: number) => setChosen({ stack, cue }), nameOf, cue, layers, at, setLayer, fx, patternOf, groups, group, isAdding, setAdding,
-    palettes: createMemo(() => picture()?.palettes ?? []),
-    /** The light of the cue now, as if nothing else plays. */
-    light,
-    isOnStage: () => plays() !== undefined,
-    /** The FX gets this pattern, or a new layer with it when he adds one. With no cue, a new cue stack gets the FX. */
-    pick: async (pattern: Pattern, isNew = isAdding()) => {
-      const of = group();
-      if (of === undefined) return desk.say("An FX runs over a group. Make a group in the layout Patch first");
-      const step = engine.newStep();
-      if (!place() && !(await addStack(nameOfPattern(pattern), step))) return;
-      if (cue()?.refers_to !== undefined) return desk.say("This cue plays another cue stack, so it has no FX of its own");
-      const isFirst = layers().length === 0;
-      const to = isNew || isFirst ? layers().length + 1 : at();
-      const took = await send([...(isNew || isFirst ? [{ AddFx: { ...inCue(), group: of } }] : []), { SetFx: { ...inCue(), at: to, change: changeTo(pattern) } }], step);
-      if (took) { setLayer(to); setAdding(false); }
-    },
-    set: (change: FxChange, layer = at()) => send([{ SetFx: { ...inCue(), at: layer, change } }]),
-    /** A new drag, which is 1 step of Undo. */
-    grab: () => { drag = engine.newStep(); },
-    shown: (key: string, reported: number, layer = at()) => shown(`${layer} ${key}`, reported),
-    slide: async (key: string, value: number, change: FxChange, layer = at()) => {
-      const name = `${layer} ${key}`;
-      const { sent } = target(name, { send: value });
-      const accepted = await send([{ SetFx: { ...inCue(), at: layer, change } }], drag);
-      target(name, { reply: sent, accepted, frame: frame() });
-    },
-    remove: () => send([{ RemoveFx: { ...inCue(), at: at() } }]),
-    move: async (from: number, to: number) => { if (from !== to && (await send([{ MoveFx: { ...inCue(), at: from, to } }]))) setLayer(to); },
-    /** The selected FX runs over another group. The engine has no change for it, so a new FX with the same settings takes the place of the old one. */
-    setGroup: async (name: string) => {
-      const now = fx();
-      if (!now) return void setWanted(name);
-      const [from, last] = [at(), layers().length];
-      await send([{ RemoveFx: { ...inCue(), at: from } }, { AddFx: { ...inCue(), group: name } }, ...changesOf(now).map((change): Command => ({ SetFx: { ...inCue(), at: last, change } })), ...(from === last ? [] : [{ MoveFx: { ...inCue(), at: last, to: from } }])]);
-    },
+    scripts, film: createFilms(engine), nameOf, fx, name: () => draft().name, layer, setLayer: (key: number) => batch(() => { setPicked(key); setAdding(false); }), isAdding, setAdding,
+    change, set: (part: Partial<Layer>, key = layer().key) => change((now) => changeLayer(now, key, part)),
+    /** The selected layer draws this, or a new layer on top when he adds one. */
+    pick: (pattern: Draws, isNew = isAdding(), at = fx().layers.length) => batch(() => {
+      const { name, of, fx: now } = draft();
+      const old = layer();
+      if (!isNew) return put({ of, name: of === undefined && name === nameOf(old.draws) ? nameOf(pattern) : name, fx: changeLayer(now, old.key, { draws: pattern, settings: {} }) });
+      const layerNow = newLayer(pattern, now.layers);
+      put({ of, name, fx: { ...now, layers: [...now.layers.slice(0, at), layerNow, ...now.layers.slice(at)] } });
+      setPicked(layerNow.key);
+      setAdding(false);
+      return undefined;
+    }),
+    remove: (key = layer().key) => { if (fx().layers.length > 1) change((now) => ({ ...now, layers: now.layers.filter((each) => each.key !== key) })); },
+    move: (key: number, to: number) => change((now) => moveLayer(now, key, to)),
+    // For whom, and the picture.
+    whom, group,
+    choose: (ref: Taker) => (ref.kind === ALL.kind && ref.id === ALL.id ? desk.select("Fixture", []) : desk.select(ref.kind, [ref.id])),
+    /** The light of the FX on its fixtures, as if nothing else plays. */
+    topic: (): Topic | undefined => { const to = on(); return to && { light: { Values: { rows: [], fx: [{ on: to, fx: { Own: fx() } }] } }, at: "Now" }; },
     /** The group gets this number of columns or rows, and its fixtures fill the rows in their order. */
-    setGrid: (to: { columns: number } | { rows: number }) => {
-      const now = groups().find(({ name }) => name === group());
-      if (!now) return undefined;
+    setGrid: async (to: { columns: number } | { rows: number }) => {
+      const now = group();
+      if (!now) return;
       const { name, members } = now;
       const columns = "columns" in to ? Math.min(to.columns, members.length) : Math.ceil(members.length / to.rows);
       const rows = Math.ceil(members.length / columns);
+      const step = engine.newStep();
       // The group is 1 row again first, so each cell below it is free.
-      return send([
+      const commands: Command[] = [
         { SetGroup: { name, members } }, { SetGroupGrid: { name, columns: null, rows } },
         ...members.flatMap((member, at): Command[] => (at < columns ? [] : [{ MoveInGroup: { name, member, cell: [(at % columns) + 1, Math.floor(at / columns) + 1] } }])),
         { SetGroupGrid: { name, columns, rows: null } },
-      ]);
+      ];
+      for (const command of commands) { const why = commandError(await engine.command(command, step)); if (why !== undefined) return desk.say(why); }
     },
-    addStack: () => addStack("FX"),
-    addCue: async () => { const { stack } = inCue(); const next = cuesOf(stack).length + 1; if (await send([{ AddCue: { stack, cue: next } }])) setChosen({ stack, cue: next }); },
-    rename: (name: string) => send([{ SetName: { stack: inCue().stack, name } }]),
-    /** Plays the cue stack, or stops it. */
-    toStage: (isOn: boolean) => { const { stack } = inCue(); return send([isOn ? { StartStack: { stack } } : { StopStack: { stack } }]); },
+    // On the stage.
+    isLive: () => live() !== undefined,
+    setLive: (isOn: boolean) => (isOn ? give() : toHand([{ Do: { TakeFxOut: { from: HAND, on: untrack(on) ?? [] } } }])),
+    /** Makes a cue stack with this FX, and a button for it on the first free place of the pages. */
+    record: async () => {
+      const { name } = draft();
+      const cue = { stack: { New: 1 }, values: { fx: [row()] } };
+      if (say(await engine.change([{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: cue } } }, { Put: { new: 3, is: { Cell: { stack: { New: 1 } } } } }]))) desk.say(`${name} is a new cue stack with a button on the page`);
+    },
+    palettes: createMemo(() => engine.picture()?.palettes ?? []),
+    // The FX of the show.
+    stored: createMemo(() => [...stored()].map(([id, { name, fx: of }]): Stored => ({ id, name, fx: of as Fx }))),
+    isStored: () => own() !== undefined, storedName: () => own()?.name, of: () => draft().of,
+    usesOf: (id: number) => [...uses().values()].filter((list) => list.includes(id)).length,
+    open: (next: Draft) => batch(() => { put({ ...next, fx: structuredClone(next.fx) }); setPicked(undefined); setAdding(false); }),
+    fresh: (pattern: Pattern) => batch(() => { put({ name: nameOf(pattern), of: undefined, fx: newFx(pattern) }); setPicked(undefined); }),
+    store: async () => {
+      const { name, fx: now } = draft();
+      const free = [...stored().values()].some((each) => each.name === name) ? freeName([...stored().values()], name) : name;
+      const reply = await engine.change([{ Put: { new: 1, is: { Fx: { name: free, fx: now } } } }]);
+      if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return;
+      const { id } = reply.Made.made[0]!;
+      await until(() => !engine.ready() || stored().has(id));
+      put({ name: free, of: id, fx: now });
+      desk.openField("name");
+      desk.say(`${free} is stored. It is in the Library now`);
+    },
+    replace: async () => {
+      const { of, fx: now } = draft();
+      if (of !== undefined && say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { fx: now } } }]))) desk.say(`${own()?.name} has new values, also in each cue that uses it`);
+    },
+    rename: async (name: string) => {
+      const { of } = draft();
+      if (of !== undefined && !say(await engine.change([{ Set: { of: { kind: "Fx", id: of }, to: { name } } }]))) return;
+      setDraft((now) => ({ ...now, name }));
+    },
+    removeStored: async (id: number) => { if (say(await engine.change([{ Remove: { kind: "Fx", id } }])) && draft().of === id) setDraft((now) => ({ ...now, of: undefined })); },
+    favourites, favour: (pattern: Pattern) => setFavourites((before) => { const key = keyOfPattern(pattern); const now = new Set(before); if (!now.delete(key)) now.add(key); return now; }),
   };
 }
 export type FxDesk = ReturnType<typeof createFx>;

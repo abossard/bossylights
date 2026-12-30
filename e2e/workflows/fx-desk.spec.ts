@@ -7,25 +7,21 @@ import { afterEngine } from "../settled";
 test.use({ ownFxScripts: "e2e/fx-scripts" });
 
 const OUTPUT = 12;
-/** "LED Matrix line 1" of the garage rig: 80 pixels with red, green, blue and white, from 2/1. */
-const LINE = 6;
 
+// "LED Matrix line 1" of the garage rig has 80 pixels with red, green, blue and white, from 2/1.
 // By hand from e2e/fx-scripts/steps.js: in step 0 the row 0 has the first colour. In the column x its high value is 56 + 2x and its low value is 2 (x % 20).
 // The white of the strip takes the low value, and the first colour has the rest.
-// Column 0: high 56, low 0. Column 1: high 58, low 2. Column 79: high 214, low 38.
+// Column 0: high 56, low 0. Column 1: high 58, low 2.
 /** The first pixels from the left, with the first colour on its channel: 1 is red and 2 is green. */
 const FROM_LEFT = { green0: 56, white0: 0, green1: 56, white1: 2 };
-/** After Turn 180° the first pixel has the column 79. */
-const TURNED = { green0: 176, white0: 38 };
+/** The 4 LED lines are 4 rows of 80. After Turn 180° the first pixel of line 1 has the column 79 of the row 3, which has the first colour too: high 56 + 2 (79 + 5 x 3) = 244, low 2 ((79 + 3 x 3) % 20) = 16. */
+const TURNED = { green0: 228, white0: 16 };
 
-test("the layout FX: the operator finds a script, sees it on a group before it is on the stage, changes its colour and its turn, plays it, adds a layer and takes it away", async ({ page, engine: ENGINE, network, clock }) => {
+test("the layout FX: the operator finds a script, sees it before it is on the stage, changes its colour and its turn, puts it on the stage, stores it, adds a layer and records it", async ({ page, engine: ENGINE, network, clock }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [2], rate: null } })).toBe("Accepted");
-  expect(await send(ENGINE, { SetGroup: { name: "Line", members: [{ Fixture: { fixture: LINE } }] } })).toBe("Accepted");
-  expect(await send(ENGINE, { SetGroup: { name: "Lines", members: [{ Fixture: { fixture: LINE } }, { Fixture: { fixture: LINE + 1 } }] } })).toBe("Accepted");
   const frame = async () => clock.advance(2 * (await framePeriod(ENGINE)));
   const lit = async () => (await litAt(ENGINE, OUTPUT, [2])).lit;
-  const fxOf = async () => (await query(ENGINE)).cues.flatMap((row) => ("cue" in row ? (row.cue.fx ?? []) : []));
 
   await openDesk(page, ENGINE);
   await widgetOf(page, "Layouts").getByRole("button", { name: "FX", exact: true }).click();
@@ -33,21 +29,22 @@ test("the layout FX: the operator finds a script, sees it on a group before it i
   const preview = widgetOf(page, "FX preview");
   const settings = widgetOf(page, "FX settings");
   const layers = widgetOf(page, "Layers").getByRole("option");
+  const scripts = library.getByRole("region", { name: "Scripts without music", exact: true });
 
   // Each script has a film, also a script of the operator.
-  const steps = library.getByRole("button", { name: "Steps", exact: true });
-  await library.getByRole("button", { name: "Audio Fire", exact: true }).scrollIntoViewIfNeeded();
-  await expect(library.getByRole("button", { name: "Audio Fire", exact: true }).locator("[data-drawn]")).toHaveCount(1);
+  const fire = library.getByRole("region", { name: "Scripts with music", exact: true }).getByRole("button", { name: "Fire", exact: true });
+  await fire.scrollIntoViewIfNeeded();
+  await expect(fire.locator("[data-drawn]")).toHaveCount(1);
   await library.getByRole("searchbox", { name: "Search" }).fill("steps");
-  await expect(library.getByRole("button", { name: "Audio Fire", exact: true })).toHaveCount(0);
+  await expect(fire).toHaveCount(0);
   await library.getByRole("radio", { name: "With music", exact: true }).click();
-  await expect(steps).toHaveCount(0);
+  await expect(scripts).toHaveCount(0);
   await library.getByRole("radio", { name: "Without music", exact: true }).click();
 
-  // The press puts it into a new cue stack. The preview shows it, and the output stays dark.
-  await steps.click();
-  await expect(layers).toHaveCount(1);
-  await expect.poll(fxOf).toMatchObject([{ group: "Line", kind: { Script: { file: "steps.js" } } }]);
+  // The show has no group. The FX is for all fixtures, and the preview shows it while the output stays dark.
+  await scripts.getByRole("button", { name: "Steps", exact: true }).click();
+  await expect(layers).toHaveText([/Steps/]);
+  await expect(preview.getByRole("combobox", { name: "For" })).toContainText("All");
   /** The brightest part of the picture of the preview. */
   const brightest = () => preview.getByRole("img", { name: "Picture of the FX" }).evaluate((canvas: HTMLCanvasElement) => {
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
@@ -55,43 +52,42 @@ test("the layout FX: the operator finds a script, sees it on a group before it i
   });
   await frame();
   await afterEngine(brightest, "the preview shows the light of the FX").toBeGreaterThan(150);
-  await afterEngine(lit, "the output is dark while the cue does not play").toEqual({});
+  await afterEngine(lit, "the output is dark before On stage").toEqual({});
 
   await settings.getByRole("button", { name: "Colour 1", exact: true }).click();
-  await settings.getByRole("button", { name: "Green", exact: true }).first().click();
-  await expect.poll(async () => (await fxOf())[0]).toMatchObject({ kind: { Script: { colours: [{ red: 0, green: 100, blue: 0 }, {}, {}, {}, {}] } } });
-
-  await actionOf(page, "On stage").click();
-  await expect(actionOf(page, "On stage")).toHaveAttribute("aria-pressed", "true");
+  await settings.getByLabel("Another colour", { exact: true }).first().fill("#00ff00");
+  const onStage = actionOf(page, "On stage");
+  await onStage.click();
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
   await frame();
   await afterEngine(lit, "the FX is on the stage in green").toMatchObject({ "2/2": FROM_LEFT.green0, "2/6": FROM_LEFT.green1, "2/8": FROM_LEFT.white1 });
 
+  // It is on the stage, so each change goes there at once.
   await settings.getByRole("radio", { name: "180°", exact: true }).click();
-  await expect.poll(async () => (await fxOf())[0]).toMatchObject({ kind: { Script: { turn: "Half" } } });
   await frame();
   await afterEngine(lit, "the picture is turned").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 
-  // A new layer hides the script, and without it the script shows again.
+  // The stored FX is in the Library, and it is on the stage with the same light.
+  await actionOf(page, "Store").click();
+  await library.getByRole("searchbox", { name: "Search" }).fill("");
+  await expect(library.getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "Steps", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toContainText("Stored");
+  await expect(onStage).toHaveAttribute("aria-pressed", "true");
+
   await actionOf(page, "Add layer").click();
-  await library.getByRole("searchbox", { name: "Search" }).fill("one");
-  await library.getByRole("button", { name: "One colour", exact: true }).click();
-  await expect(layers).toHaveCount(2);
+  await library.getByRole("region", { name: "Shapes", exact: true }).getByRole("button", { name: "1 colour", exact: true }).click();
+  await expect(layers).toHaveText([/1 colour/, /Steps/]);
   await actionOf(page, "Remove layer").click();
-  await expect(layers).toHaveCount(1);
-  expect(await fxOf()).toMatchObject([{ kind: { Script: { file: "steps.js", turn: "Half" } } }]);
+  await expect(layers).toHaveText([/Steps/]);
 
-  // The FX runs over another group with the same settings, and the group gets 2 rows.
-  await preview.getByRole("combobox", { name: "For" }).click();
-  await preview.getByRole("option", { name: "Lines", exact: true }).click();
-  await expect.poll(fxOf).toMatchObject([{ group: "Lines", kind: { Script: { file: "steps.js", turn: "Half", colours: [{ red: 0, green: 100, blue: 0 }, {}, {}, {}, {}] } } }]);
-  await preview.getByRole("button", { name: "Arrange", exact: true }).click();
-  const rows = preview.getByLabel("Rows", { exact: true });
-  await rows.fill("2");
-  await rows.press("Enter");
-  await expect.poll(async () => (await query(ENGINE)).groups.find(({ name }) => name === "Lines")?.grid).toEqual({ columns: 1, rows: 2, cells: [[1, 1], [1, 2]] });
-
-  await actionOf(page, "On stage").click();
-  await expect(actionOf(page, "On stage")).toHaveAttribute("aria-pressed", "false");
+  // Record makes a cue stack with this FX. It gives the same light when the Programmer has no FX.
+  await actionOf(page, "Record").click();
+  await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Steps" }]);
+  await onStage.click();
+  await expect(onStage).toHaveAttribute("aria-pressed", "false");
   await frame();
-  await afterEngine(lit, "the output is dark after the stop").toEqual({});
+  await afterEngine(lit, "the output is dark with no FX in the Programmer").toEqual({});
+  expect(await send(ENGINE, { Go: { stack: 1 } })).not.toHaveProperty("Refused");
+  await frame();
+  await afterEngine(lit, "the cue has the FX").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 });

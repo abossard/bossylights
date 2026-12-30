@@ -1,6 +1,7 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { fileOf, isFound, isShape, keyOfPattern, LAYER, movement, MOVEMENTS, type Layer, type Pattern } from "../fabric/fx";
 import { useFabric } from "../fabric/store";
-import { createFx, MOVEMENTS, nameOfPattern, type Pattern } from "../fabric/today-fx";
+import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Field, named, Picker } from "../kit/index";
 import { FxFilm } from "./FxFilm";
@@ -10,42 +11,59 @@ const KINDS = ["All", "With music", "Without music"] as const;
 
 /** All scripts and shapes as moving pictures. A press puts one into the selected layer. */
 export function FxLibrary() {
-  const { fx, isAdding, patternOf, pick, scripts } = useFabric().part(createFx);
+  const { favour, favourites, isAdding, layer, nameOf, of, open, pick, removeStored, scripts, stored, usesOf } = useFabric().part(createFx);
   const [text, setText] = createSignal("");
   const [kind, setKind] = createSignal<string>(KINDS[0]);
-  const isFound = (pattern: Pattern) => { const name = nameOfPattern(pattern).toLowerCase(); return text().toLowerCase().split(/\s+/).every((word) => name.includes(word)); };
-  const shapes = createMemo(() => (kind() === "With music" ? [] : (["One colour"] as Pattern[]).filter(isFound)));
-  const movements = createMemo(() => (kind() === "With music" ? [] : Object.values(MOVEMENTS).map((shape): Pattern => ({ shape })).filter(isFound)));
-  const all = createMemo(() => scripts().map((script) => ({ script })));
-  const withMusic = createMemo(() => (kind() === "Without music" ? [] : all().filter(({ script }) => script.music).filter(isFound)));
-  const without = createMemo(() => (kind() === "With music" ? [] : all().filter(({ script }) => !script.music).filter(isFound)));
-  const found = () => [shapes, movements, withMusic, without].reduce((sum, part) => sum + part().length, 0);
-  const now = createMemo(() => { const layer = fx(); const pattern = layer && patternOf(layer); return pattern && nameOfPattern(pattern); });
+  const found = (all: readonly Pattern[]) => all.filter((pattern) => isFound(text(), nameOf(pattern), fileOf({ draws: pattern })));
+  const files_ = (is: (file: ReturnType<typeof scripts>[number]) => boolean) => found(scripts().filter(is).map(({ file }): Pattern => ({ Script: file })));
+  const isMusic = createMemo(() => new Map(scripts().map(({ file, music }) => [file, music])));
+  const fits = (withMusic: boolean) => kind() === "All" || (kind() === "With music") === withMusic;
+  const shapes = createMemo(() => (fits(false) ? [...found(["Colour"]), ...files_(({ file }) => isShape(file))] : []));
+  const movements = createMemo(() => (fits(false) ? found(Object.values(MOVEMENTS).map(movement)) : []));
+  const withMusic = createMemo(() => (fits(true) ? files_(({ music }) => music) : []));
+  const without = createMemo(() => (fits(false) ? files_(({ file, music }) => !music && !isShape(file)) : []));
+  const stars = createMemo(() => (text() === "" ? [...shapes(), ...movements(), ...withMusic(), ...without()].filter((pattern) => favourites().has(keyOfPattern(pattern))) : []));
+  const own = createMemo(() => stored().filter(({ name }) => isFound(text(), name)));
+  const count = () => [shapes, movements, withMusic, without, own].reduce((sum, part) => sum + part().length, 0);
+  const isNow = (pattern: Pattern) => keyOfPattern(layer().draws) === keyOfPattern(pattern);
+  const layersOf = (draws: Pattern): Pick<Layer, "draws" | "colours" | "join" | "level" | "on">[] => [{ ...LAYER, draws }];
   const Tile = (props: { of: Pattern }) => {
-    const name = nameOfPattern(props.of);
+    const name = () => nameOf(props.of);
+    const isStar = () => favourites().has(keyOfPattern(props.of));
     return (
-      <div class="x-tile" data-on={now() === name ? "" : undefined}>
-        <button type="button" aria-label={name} aria-pressed={now() === name} title={name} onClick={() => void pick(props.of)}><FxFilm pattern={props.of} /><b>{name}</b></button>
-        <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Add ${name} as a layer`} title="Add it as a new layer on top" onClick={() => void pick(props.of, true)}>+</button>
+      <div class="x-tile" data-on={isNow(props.of) ? "" : undefined} data-music={isMusic().get(fileOf({ draws: props.of }) ?? "") ? "" : undefined}>
+        <button type="button" aria-label={name()} aria-pressed={isNow(props.of)} title={`${name()}: press to use it`} onClick={() => pick(props.of)}><FxFilm layers={layersOf(props.of)} /><b>{name()}</b></button>
+        <button type="button" class="x-star" data-mouse tabindex={-1} aria-pressed={isStar()} aria-label={`Favourite ${name()}`} title="Favourites are also in the widget FX" onClick={() => favour(props.of)}>★</button>
+        <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Add ${name()} as a layer`} title="Add it as a new layer on top" onClick={() => pick(props.of, true)}>+</button>
       </div>
     );
   };
-  const Part = (props: { name: string; of: readonly Pattern[] }) => (
-    <Show when={props.of.length > 0}><section aria-label={props.name}><h3>{props.name}</h3><div class="x-tiles"><For each={props.of}>{(pattern) => <Tile of={pattern} />}</For></div></section></Show>
-  );
+  const Section = (props: { name: string; when: boolean; children: JSX.Element }) => <Show when={props.when}><section aria-label={props.name}><h3>{props.name}</h3><div class="x-tiles">{props.children}</div></section></Show>;
+  const Part = (props: { name: string; of: readonly Pattern[] }) => <Section name={props.name} when={props.of.length > 0}><For each={props.of}>{(pattern) => <Tile of={pattern} />}</For></Section>;
   return (
-    <View name="FX library" reading={isAdding() ? "Press one for the new layer" : text().trim() !== "" || kind() !== KINDS[0] ? String(found()) : ""}>
+    <View name="FX library" reading={isAdding() ? "Press one for the new layer" : text().trim() !== "" || kind() !== KINDS[0] ? String(count()) : ""}>
       <div class="x-library">
         <div class="w-search" data-goal="search">
           <Field kind="search" label="Search" placeholder="Search  ⌘K" value={text()} onText={setText} />
           <Picker kind="cards" label="Music" options={named(KINDS)} picked={kind()} onPick={setKind} />
         </div>
         <div class="x-list">
+          <Section name="Stored" when={own().length > 0}>
+            <For each={own()}>
+              {(each) => (
+                <div class="x-tile" data-on={of() === each.id ? "" : undefined}>
+                  <button type="button" aria-label={each.name} aria-pressed={of() === each.id} title={`${each.name}: press to open it`} onClick={() => open({ ...each, of: each.id })}><FxFilm layers={each.fx.layers} /><b>{each.name}</b></button>
+                  <button type="button" class="x-plus" data-mouse tabindex={-1} aria-label={`Remove ${each.name}`} title={usesOf(each.id) > 0 ? `Used in ${usesOf(each.id)} ${usesOf(each.id) === 1 ? "cue" : "cues"}` : "Remove it from the show"} onClick={() => void removeStored(each.id)}>×</button>
+                </div>
+              )}
+            </For>
+          </Section>
+          <Part name="Favourites" of={stars()} />
           <Part name="Shapes" of={shapes()} />
           <Part name="Movement" of={movements()} />
           <Part name="Scripts with music" of={withMusic()} />
           <Part name="Scripts without music" of={without()} />
-          <Show when={found() === 0}><p>No result for “{text()}”.</p></Show>
+          <Show when={count() === 0}><p>No result for “{text()}”.</p></Show>
         </div>
       </div>
     </View>

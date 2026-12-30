@@ -369,23 +369,33 @@ fn arranged(tiles: Vec<Tile>) -> Board {
     let wall = (tiles.iter().enumerate())
         .filter(|(_, tile)| tile.is_wall())
         .max_by_key(|(at, tile)| (count(tile), usize::MAX - at));
+    // the lines of 1 wall can be fixtures of their own
+    let is_line = |tile: &Tile| {
+        let columns = wall.filter(|(_, wall)| wall.rows() == 1);
+        tile.rows() == 1 && columns.is_some_and(|(_, wall)| wall.columns == tile.columns)
+    };
+    let lines = tiles.iter().filter(|tile| is_line(tile)).count();
     let first = tiles.first().map_or(0, |tile| tile.columns);
     let bars = first > 1 && (tiles.iter()).all(|tile| tile.columns == first && tile.rows() == 1);
     let (columns, rows) = match wall {
-        Some((_, wall)) => (wall.columns, wall.rows()),
+        Some((_, wall)) => (wall.columns, wall.rows().max(lines)),
         None if bars => (first, tiles.len()),
         None => (total, 1),
     };
-    let wall = wall.map(|(at, _)| at);
+    let own = wall.map(|(at, _)| at);
     let in_walls: usize = tiles.iter().filter(|tile| tile.is_wall()).map(count).sum();
     let rest = (total - in_walls).max(1);
     let mut next = 0;
+    let mut line = 0;
     let mut cells = Vec::new();
     for (number, tile) in tiles.iter().enumerate() {
         let start = cells.len();
+        let above = line * columns;
+        line += usize::from(is_line(tile));
         for (at, (light, _)) in tile.lights.iter().enumerate() {
-            let cell = match wall {
-                Some(own) if own == number => at,
+            let cell = match own {
+                Some(own) if own == number && lines == 0 => at,
+                Some(_) if is_line(tile) => above + at,
                 Some(_) if tile.is_wall() => {
                     let (x, y) = (at % tile.columns, at / tile.columns);
                     let x = (2 * x + 1) * columns / (2 * tile.columns);

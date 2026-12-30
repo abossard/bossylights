@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
 import { useFabric } from "../fabric/store";
+import { ALL } from "../fabric/things";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { Button, Field, named, Picker } from "../kit/index";
@@ -10,6 +11,8 @@ import "./fx.css";
 interface Lamp { name: string; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
 interface Panel { columns: number; rows: number; rgb: readonly number[] }
 const DARK = "#1c1916";
+/** A fixture with more lights is a panel in the picture, and the lights of the others are lamps. */
+const WALL = 32;
 /** The height of the names in the picture. */
 const LETTERS = 11;
 const css = (rgb: readonly number[]) => `rgb(${rgb.join()})`;
@@ -56,20 +59,20 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], c
   });
 }
 
-/** The light of the cue on the lights of its group, before it is on the stage. The engine calculates it as if nothing else plays. */
+/** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
-  const { all, part } = useFabric();
-  const { choose, cuesOf, group, groups, isOnStage, light, nameOf, place, rename, setGrid, setGroup, stacks, toStage } = part(createFx);
+  const { all, fixturesOf, part, watch } = useFabric();
+  const { choose, fx, group, isLive, isStored, name, rename, setGrid, setLive, topic, whom } = part(createFx);
   const { bodies } = useFabric().light();
+  const answer = watch(topic, "fx");
+  const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
   const fixtures = createMemo(() => new Map(all("Fixture").map((fixture) => [fixture.id, fixture])));
   const lights = createMemo(() => new Map(light()?.fixtures.map((each) => [each.fixture, each])));
-  /** The fixtures of the group in their order, and the columns of its grid. */
-  const grid = createMemo(() => groups().find(({ name }) => name === group())?.grid);
+  /** The fixtures in their order, and the columns of the grid of their group. */
   const [isArranging, setArranging] = createSignal(false);
   const shape = createMemo(() => {
-    const now = grid();
-    const ids = all("Group").find(({ name }) => name === group())?.fixtures ?? [];
-    return { ids, columns: now && now.rows > 1 ? now.columns : undefined };
+    const grid = group()?.grid;
+    return { ids: [...new Set(whom().flatMap(({ kind, id }) => (kind === "Group" ? fixturesOf(id) : [id])))], columns: grid && grid.rows > 1 ? grid.columns : undefined };
   });
   const shown = createMemo(() => {
     const of = new Map<number, Body>(bodies().map((body) => [body.fixture, body]));
@@ -80,7 +83,7 @@ export function FxPreview() {
       const now: StageLight | undefined = lights().get(id);
       const heads = body?.heads ?? 1;
       const rgb = now?.rgb ?? Array<number>(heads * 3).fill(0);
-      if (body?.columns && heads > 1) {
+      if (body?.columns && (heads > WALL || (heads > 1 && body.columns === heads))) {
         const rows = Math.ceil(heads / body.columns);
         const last = panels.at(-1);
         // Bars with 1 length lie below each other, with no gap.
@@ -89,12 +92,17 @@ export function FxPreview() {
       }
       else for (let head = 0; head < Math.max(1, rgb.length / 3); head++) {
         const aim = now?.heads[head];
-        lamps.push({ name: fixtures().get(id)?.name ?? "", rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
+        const name = fixtures().get(id)?.name ?? "";
+        lamps.push({ name: heads > 1 ? `${name} ${head + 1}` : name, rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
       }
     }
     return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
   });
-  const count = () => shown().lamps.length + shown().panels.reduce((sum, { columns, rows }) => sum + columns * rows, 0);
+  const reading = () => {
+    const { lamps, panels: [first, ...more] } = shown();
+    const count = lamps.length + [first, ...more].reduce((sum, panel) => sum + (panel ? panel.columns * panel.rows : 0), 0);
+    return `${first ? `${first.columns} x ${first.rows}, ` : ""}${count} ${count === 1 ? "light" : "lights"}`;
+  };
   let box: HTMLDivElement | undefined, canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
   onMount(() => {
@@ -114,38 +122,40 @@ export function FxPreview() {
       if (lamps.length > 0) paintLamps(context, lamps, columns, [20, 12 + panels.length * 2 * each, wide - 40, each]);
     });
   });
-  const stackNames = createMemo(() => stacks().map(({ id, name }) => ({ id, label: `${id} ${name}` })));
-  const labelOf = (id: number | undefined) => stackNames().find((stack) => stack.id === id)?.label ?? "";
+  /** All, each group, and the fixtures that he selected in another widget. */
+  const places = createMemo(() => [{ name: "All", ref: ALL }, ...all("Group").map(({ id, name: label }) => ({ name: label, ref: { kind: "Group", id } as const }))]);
+  const selected = () => {
+    const [first, ...more] = whom();
+    if (!first) return "";
+    if (more.length > 0) return `${shape().ids.length} fixtures`;
+    return first.kind === "Fixture" ? (fixtures().get(first.id)?.name ?? "") : (places().find(({ ref }) => ref.id === first.id)?.name ?? "");
+  };
+  const options = () => { const names = places().map((place) => place.name); return named(names.includes(selected()) ? names : [selected(), ...names]); };
   const fault = () => light()?.scripts.some(({ shows }) => shows !== "Waits");
   return (
-    <View name="FX preview" reading={group() === undefined ? "" : `${group()}, ${count()} ${count() === 1 ? "light" : "lights"}`} tools={<>
-      <Picker kind="list" label="For" options={named(groups().map(({ name }) => name))} picked={group() ?? ""} onPick={(name) => void setGroup(name)} />
-      <Button kind="toggle" local label="Arrange" state={isArranging() ? "on" : "off"} {...(grid() ? {} : { off: { by: "x-why" } })} onPress={() => setArranging(!isArranging())} />
-      <Button kind="toggle" label="On stage" colour="manual" state={isOnStage() ? "on" : "off"} {...(place() ? {} : { off: { by: "x-why" } })} onPress={() => void toStage(!isOnStage())} />
+    <View name="FX preview" reading={reading()} tools={<>
+      <Picker kind="list" label="For" options={options()} picked={selected()} onPick={(label) => { const to = places().find((place) => place.name === label); if (to) choose(to.ref); }} />
+      <Button kind="toggle" local label="Arrange" state={isArranging() ? "on" : "off"} {...(group() ? {} : { off: { by: "x-why" } })} onPress={() => setArranging(!isArranging())} />
+      <Button kind="toggle" label="On stage" colour="manual" state={isLive() ? "on" : "off"} {...(fx().drives.length > 0 ? {} : { off: { by: "x-why" } })} onPress={() => void setLive(!isLive())} />
     </>}>
       <div class="x-preview">
         <div class="x-name">
-          <Picker kind="list" label="Cue stack" options={named(stackNames().map(({ label }) => label))} picked={labelOf(place()?.stack)} onPick={(label) => { const to = stackNames().find((stack) => stack.label === label); if (to) choose(to.id, 1); }} />
-          <Show when={place()} fallback={<small id="x-why">Press a script or a shape. A new cue stack gets it.</small>}>
-            {(now) => (<>
-              <Picker kind="list" label="Cue" options={named(cuesOf(now().stack).map((_, at) => `${at + 1}`))} picked={`${now().cue}`} onPick={(to) => choose(now().stack, Number(to))} />
-              <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={nameOf(now().stack) ?? ""} onText={(name) => void rename(name)} /></span>
-            </>)}
-          </Show>
+          <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} onText={(text) => void rename(text)} /></span>
+          <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
           <Show when={fault()}><small role="alert">The script has a fault and draws no new picture.</small></Show>
         </div>
-        <Show when={isArranging() && grid()}>
+        <Show when={isArranging() && group()?.grid}>
           {(now) => (
             <div class="x-name">
-            <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${now().columns}`} onText={(text) => void setGrid({ columns: Number(text) })} />
-            <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${now().rows}`} onText={(text) => void setGrid({ rows: Number(text) })} />
+              <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${now().columns}`} onText={(text) => void setGrid({ columns: Number(text) })} />
+              <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${now().rows}`} onText={(text) => void setGrid({ rows: Number(text) })} />
               <small>The fixtures fill the rows in their order.</small>
             </div>
           )}
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
-          <Show when={groups().length === 0}><p>An FX runs over a group. Make a group in the layout Patch.</p></Show>
+          <Show when={shape().ids.length === 0}><p>Add fixtures in the layout Patch. The FX shows here on their lights.</p></Show>
         </div>
       </div>
     </View>

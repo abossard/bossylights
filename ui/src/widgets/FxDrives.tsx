@@ -1,29 +1,31 @@
-import { Match, Switch } from "solid-js";
-import { JOIN_HIDES } from "../engine-api";
+import { For, Show } from "solid-js";
+import { drives, DRIVES, drivesOf, toggleDrive } from "../fabric/fx";
 import { useFabric } from "../fabric/store";
 import { createFx } from "../fabric/today-fx";
 import { View } from "../fabric/View";
 import { FxChoice } from "./FxChoice";
 import "./fx.css";
 
-/** What the selected FX changes on the lights: their colour, their brightness, or where they point. */
+/** The channels that the FX moves on the selected fixtures. The others keep their values. */
 export function FxDrives() {
-  const { fx, set } = useFabric().part(createFx);
-  const script = () => { const now = fx()?.kind; return now && "Script" in now ? now.Script : undefined; };
-  const isMove = () => { const now = fx()?.kind; return now !== undefined && "Move" in now; };
+  const { part, watch } = useFabric();
+  const { change, fx, whom } = part(createFx);
+  const answer = watch(() => ({ choices: whom() }));
+  const can = () => { const now = answer(); return now && "Choices" in now ? drivesOf(now.Choices.controls) : []; };
+  /** What the FX drives and the selected fixtures do not have. */
+  const lacks = () => Object.keys(DRIVES).filter((name) => drives(fx(), name) && !can().includes(name));
   return (
     <View name="Drives" reading="">
       <div class="x-drives">
-        <Switch>
-          <Match when={script()}>
-            {(now) => (<>
-              <FxChoice label="The FX drives" of={{ Colour: "Colour", Dimmer: "Brightness" }} now={now().gives} onPick={(gives) => void set({ Gives: gives })} />
-              {now().gives === "Colour" && JOIN_HIDES[now().join] && <FxChoice label="Colour with" of={{ RGB: "Rgb", RGBW: "Rgbw", "RGBW brighter": "RgbwBrighter" }} now={now().white} onPick={(white) => void set({ White: white })} />}
-            </>)}
-          </Match>
-          <Match when={isMove()}><p>The FX drives pan and tilt.</p></Match>
-          <Match when={fx()}><p>The FX drives the colour.</p></Match>
-        </Switch>
+        <div class="x-toggles" role="group" aria-label="The channels that the FX moves">
+          <For each={[...can(), ...lacks()]}>
+            {(name) => <button type="button" aria-pressed={drives(fx(), name)} data-lacks={can().includes(name) ? undefined : ""} title={can().includes(name) ? (drives(fx(), name) ? `The FX moves ${name}` : `${name} keeps its value`) : `The selection has no ${name}`} onClick={() => change((now) => toggleDrive(now, name))}>{name}</button>}
+          </For>
+        </div>
+        <Show when={drives(fx(), "Colour") && can().some((name) => /white/i.test(name))}>
+          <FxChoice label="Colour with" of={{ RGB: "Rgb", RGBW: "Rgbw", "RGBW brighter": "RgbwBrighter" }} now={fx().white} onPick={(white) => change((now) => ({ ...now, white }))} />
+        </Show>
+        <p>{fx().drives.length === 0 ? "Select 1 or more channels." : lacks().length > 0 ? `The selection has no ${lacks().join(", ")}.` : "The other channels keep their values."}</p>
       </div>
     </View>
   );

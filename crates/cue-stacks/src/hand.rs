@@ -98,16 +98,14 @@ impl Show {
     fn values_after(&self, mut own: Values, edit: &Edit, patch: &Patch) -> Result<Values, Refusal> {
         let places = Places::of(patch);
         let inside = |of| places.inside(of);
-        match edit {
-            Edit::Do(Deed::Give { values, .. }) => {
-                let on = values.rows.iter().map(|row| &row.on);
-                let mut on = on.chain(values.fx.iter().map(|row| &row.on));
-                on.try_for_each(|on| rig::choices::check(on, patch))?;
-                let stored = |id| Some(self.things().fx(id)?.fx.clone());
-                own.put(values.clone(), &inside, patch.controls().parts(), &stored);
-            }
-            Edit::Do(Deed::TakeFxOut { on, .. }) => own.take_fx_out(on, &inside),
-            _ => {}
+        if let Edit::Do(Deed::Give { values, .. }) = edit {
+            let on = values.rows.iter().map(|row| &row.on);
+            let mut on = on.chain(values.fx.iter().map(|row| &row.on));
+            on.try_for_each(|on| rig::choices::check(on, patch))?;
+            let stored = |id| Some(self.things().fx(id)?.fx.clone());
+            own.put(values.clone(), &inside, patch.controls().parts(), &stored);
+        } else if let Edit::Do(Deed::TakeFxOut { on, .. }) = edit {
+            own.take_fx_out(on, &inside);
         }
         Ok(own)
     }

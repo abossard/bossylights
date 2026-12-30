@@ -4,7 +4,8 @@ import type { Engine } from "../engine";
 import type { Rgb } from "../engine-api";
 import type { Fabric } from "./store";
 import { ALL, type Ref } from "./things";
-import { createFx, MOVEMENTS } from "./today-fx";
+import { MOVEMENTS } from "./fx";
+import { createFx } from "./today-fx";
 import { createShow, type Added } from "./today-show";
 
 export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Groups", "Functions"] as const;
