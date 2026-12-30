@@ -55,6 +55,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Back to row | The button of Edit room that puts the selected fixtures back in the rows by group. | none |
 | Back to the desk | The button at the top right of the start view, when you opened it with Tours. It closes the start view. | none |
 | Back wall | The wall of the room that is the farthest from the audience. A fixture can hang on it. | none |
+| Background | In FX settings: the colour of each light that the picture of the layer leaves dark. Off: it stays dark. | none |
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. The Timeline shows it for the selected phase or cue. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beam | The attribute with the zoom, the focus, the iris, the frost, the prism, the strobes, the speeds and the gobos of a fixture. | none |
@@ -142,7 +143,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Doctor | The button in the line under the bar, and the region at the right edge that it opens. Doctor checks the real rig with you: the desk decides what it can see, and asks you for the light. The button says Ready, or the 1 thing that is open. While PERFORM is on, Doctor only reads. In the new window, Doctor opens from the state of the rig in the dock: it shows each fault with its reason, and 1 button that shows the place or repairs it. | none |
 | Down | In Edit room, how far the rows of Grid or As group are apart, in m. | none |
 | Drawing | In the Load line of the Timeline: the drawing of the waveform and of the rows Energy and Stems. It reports how many times the desk drew one of them since the window opened, and the times of the last 1000 draws. | none |
-| Drives | In the layout FX of the new window: what the selected FX changes on the lights. A Script drives Colour or Dimmer, and a movement drives pan and tilt. | none |
+| Drives | In the layout FX: the channels that the FX moves on its fixtures, for example Colour, White, Dimmer or Strobe. The other channels keep their values. A movement moves pan and tilt. | none |
 | Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
 | Edit layout | The button in the dock that lets you change the layout that shows, and the dock. You drag a widget to another place, change its size at its corner, remove it, or add another one. The widgets do nothing until you press Done. Only the keys of Blackout, Undo and Escape work. | none |
 | Edit room | The button of the Visualizer in 3D that shows the fields of the Place of the selected fixtures. No edit of the room changes the light. It also shows the fields of the Room, and the fields of the Strip when an LED strip or a panel is selected. | none |
@@ -164,6 +165,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%, or an angle in degrees. | Slider |
 | Fan | The fader in Position that turns the selected fixtures away from each other, to the left and to the right of the middle where they look now. In the layout Stage, key F: the selected moving heads look along a line that you drag in the room, from one end to the other. | none |
+| Favourites | The scripts and shapes with a star in the FX library. They are at the top of the library. | none |
 | File | The menu at the top with the commands for files, key Command O: New, Open, Save as, Retry save, Recent shows, Copies, Import a patch, Export the patch and Print the patch. It says what stops when another show opens. | none |
 | Fill each universe | The choice of Split where a pixel panel uses each channel of a universe before it goes on in the next one. A pixel can then be in 2 universes. | none |
 | Fill the page | The button on the line of actions of the layout Show, key Command F. An empty page also shows it. It puts buttons on the free cells of the page for the fixtures of the show: a row of colours, a row with a colour chase, movements and FX, a row for each group, a button for the fixtures with no colour, and a row of gobos. It leaves out each button that the page has. | none |
@@ -259,6 +261,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Layouts | The widget of the dock with a button for each layout, the button + and Edit layout. The button + opens the list of the layouts, where you make, rename, copy, remove or reset one. | none |
 | Left wall | The wall of the room at the left, as the audience sees it. A fixture can hang on it. | none |
+| Length of 1 round | In FX settings: the beats or the seconds after which the picture starts again, for each Order but Loop. | none |
 | Library | The widget of the layout Show with all that can go on a page: the cue stacks, the palettes, the gobos, the FX and the controls. A drag puts a new button on a cell, and Enter or a double press puts it on the next free cell. The buttons that the cue stack has stay. "Show" selects 1 kind. "For" selects the group that a palette, a gobo or an FX is for. Remove takes the selected cue stack out of the show and off each page. | Virtual Console |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED controller | The name of an output that sends DDP to a device on the network, for example a WLED device. | none |
@@ -341,6 +344,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Numbers | The field in the widget Selection that selects fixtures by their numbers, for example 1 to 4, 9. | none |
 | Odd | The button in the widget Selection that keeps the first, the third, the fifth and so on of the selected fixtures. | none |
 | Off | The action that stops a cue stack in a take, or that turns Blackout off. | none |
+| Offset X, Offset Y | In FX settings: how many lights the picture moves to the right and down. | none |
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
 | On | The action that starts a cue stack in a take, or that turns Blackout on. A cue stack that ran when the recording started has On at that place. | none |
 | On for | In Why, the time that a source is on: a cue stack since its start, the programmer and Doctor since they have the channel. A part of the show of a song counts in the time of the song, and an FX as its cue. | none |
@@ -501,6 +505,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Stop all | The button in the dock that stops each cue stack with its Fade out, and ends each test of an output. The key is Command and period. | Stop All Functions |
 | Store group | The action that puts the selected fixtures into a group: press Store group, then press a group or New group. With no selected fixture its name is New group. | none |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
+| Stored FX | An FX with a name in the FX library. A cue uses it, so Replace changes each cue that uses it. When the operator removes it, these cues keep its values. | none |
 | Strip | In Edit room, the fields for the real form of the selected LED strips and pixel panels. They change only the 3D picture and not the light. | none |
 | Strobe | The buttons in Intensity that make a fixture flash. Off is steady light. Strobe has short flashes, Pulse has soft flashes, Ramp up and Ramp down have flashes that get brighter or darker, and Random has flashes at random times. Random pulse, Random ramp up and Random ramp down are the same at random. The buttons show only what the first selected fixture has. | none |
 | Take | What you did with the desk while a song ran, as a list of actions. The Timeline shows one row for each thing that you triggered. A take plays with its song, above the cue stacks of the phases and the cues, and below the cue stacks that you start in Execute. A value or a palette of the programmer that the take has is above the cue stacks of the take. You select, move and delete actions on the Timeline. When you move or press a thing that the take has, you have it up to the next action of the take on it. A cue stack that you turn off stays off up to its next On. Play and a jump give all of it back to the take. | none |
