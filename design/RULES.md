@@ -53,6 +53,7 @@ A second window, a controller and Learn make the same requests, and one owner in
 | engine `blackout.rs` | Latch and hold of Blackout | |
 | engine `tick.rs` | When an effect comes into a frame | Whether a press is permitted |
 | engine `fx_lane.rs` | Which scripts are loaded, and which FX has which thread | Which FX can start next: `cue-stacks` says it |
+| `show` | The things of the show with their ids and records, and what an edit of them makes | A plan, a channel, a file, the time |
 | `cue-stacks`, `rig` | Cue stacks, names, patch, channels, the light of a fixture | The state of a play now |
 | engine-server `lib.rs` | Connections, the picture | A rule of a play or of Lock |
 | engine-server `why.rs` | Which sources and masters Why shows | Which source wins, what a master does to a value |
