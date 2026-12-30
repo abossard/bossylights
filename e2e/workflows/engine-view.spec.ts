@@ -1190,9 +1190,9 @@ withLogs.describe(() => {
     expect(inFile.slice(-2), "then it has the press in the bar and the press on Remove FX").toEqual([{ at: expect.any(Number), act: "Group master", from: "window", play: null }, { at: expect.any(Number), act: "Cue stack", from: "window", play: { kind: "cuestack", number: 1 } }]);
     const heard = (message: number[]) => lines.flatMap(({ midi }) => midi?.MidiIn ?? []).filter((line) => String(line.message) === String(message)).map((line) => ({ ...line, at: logged(line.at) }));
     const press = [0x90, pad, 0x7f];
-    expect(heard(press), "the message of the pad has the time of its press").toEqual([{ at: traces.started.at, message: press, control: "Pad 1, 1", commands: [{ PressButton: { stack: 1 } }], frame: expect.any(Number) }]);
+    expect(heard(press), "the message of the pad has the time of its press").toEqual([{ at: traces.started.at, input: 1, message: press, control: "Pad 1, 1", commands: [{ PressCell: { cell: 1, press: null } }], frame: expect.any(Number) }]);
     const move = [0xb0, 0x31, 64];
-    expect(heard(move), "the message of the fader has the level, and not the name of the group").toEqual([{ at: expect.any(Number), message: move, control: "Fader 2", commands: [{ SetGroupMaster: { group: null, level: 129 } }], frame: expect.any(Number) }]);
+    expect(heard(move), "the message of the fader has the level, and not the name of the group").toEqual([{ at: expect.any(Number), input: 1, message: move, control: "Fader 2", commands: [{ SetGroupMaster: { group: null, level: 129 } }], frame: expect.any(Number) }]);
 
     const { id, version } = lines[0].session!;
     const words = [id, version, "Metrics", "Traces", ...pressesOf(lines).map(({ act }) => act), ...textsIn(presses.map(({ from, play }) => [from, play])), "Pad 1, 1", "Fader 2", "Pad 2, 1"];

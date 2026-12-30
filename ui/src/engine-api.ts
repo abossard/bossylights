@@ -2927,7 +2927,11 @@ audio_input: { count: number, mean: { secs: number, nanos: number }, median: { s
 /**
  * The latency of each MIDI controller of the show, from its message to the command.
  */
-controllers: Array<{ name: string, 
+controllers: Array<{ 
+/**
+ * Its id in the show. The session log has the load, and no name of the show.
+ */
+input: number, 
 /**
  * The time from its message to the command. `None` before its first command.
  */

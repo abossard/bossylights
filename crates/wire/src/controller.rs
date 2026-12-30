@@ -137,7 +137,8 @@ pub enum ProfileKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ControllerLoad {
-    pub name: String,
+    /// Its id in the show. The session log has the load, and no name of the show.
+    pub input: u32,
     /// The time from its message to the command. `None` before its first command.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub latency: Option<Summary>,

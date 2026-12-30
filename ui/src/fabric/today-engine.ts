@@ -36,7 +36,7 @@ const NAMES: Record<string, string> = {
 const wordsOf = (path: readonly string[]) => { const text = path.join(" ").replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
 
 /** Each number of the load, whatever parts the engine has: a new part of the load shows with no change here. */
-export function readLoad(load: EngineLoad, outputNamed: (output: number) => string): { work: Work[]; readings: Reading[] } {
+export function readLoad(load: EngineLoad, outputNamed: (output: number) => string, controllerNamed: (input: number) => string): { work: Work[]; readings: Reading[] } {
   const work: Work[] = [];
   const readings: Reading[] = [];
   const read = (value: unknown, path: readonly string[], owner: string) => {
@@ -45,9 +45,9 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
     else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;
-      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.name === "string" ? each.name : String(at + 1));
+      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.input === "number" ? controllerNamed(each.input) : String(at + 1));
     });
-    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output" && key !== "name" && key !== "scripts") read(each, [...path, key], owner); }
+    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output" && key !== "input" && key !== "scripts") read(each, [...path, key], owner); }
     else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
   };
   read(load, [], "");
@@ -68,7 +68,8 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   const answer = createMemo<EngineAnswer | undefined>((was) => newest() ?? was);
   const newestLoad = engine.observeLoad(() => true);
   const loadNow = createMemo<EngineLoad | undefined>((was) => newestLoad() ?? was);
-  const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed) : { work: [], readings: [] }; });
+  const controllerNamed = (id: number) => picture()?.controller.devices.find(({ input }) => input === id)?.name ?? "MIDI controller";
+  const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed, controllerNamed) : { work: [], readings: [] }; });
 
   /** The names of the scripts by their files. It asks again when a script runs that it does not know. */
   const [names, setNames] = createSignal<ReadonlyMap<string, string>>(new Map());

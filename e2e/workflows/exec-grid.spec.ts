@@ -1998,9 +1998,8 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   expect((await tapped(opened, tap)).bpm, "the last tempo of the song changes nothing").toBeCloseTo(135.84, 6);
 });
 
-/** The refusals of Page options (PAGE-SIZE, A 149): a step past a limit of the page, and a step that leaves a control in a column or row that goes. */
-const COLUMNS_LIMIT = "A page has 4 to 12 columns.";
-const ROWS_LIMIT = "A page has 4 to 12 rows.";
+/** The refusals of Page options (PAGE-SIZE, A 149): a step that leaves the page no column or no row, and a step that leaves a control in a column or row that goes. */
+const NONE_LEFT = "This value does not fit.";
 const LAST_COLUMN = "A control is in the last column. Move it first.";
 const LAST_ROW = "A control is in the last row. Move it first.";
 
@@ -2023,17 +2022,18 @@ type Step = { step: "More" | "Fewer"; axis: "columns" | "rows" };
  */
 type Walk = Step & { times: number; grid: Size; refusal?: string; read?: true };
 
-/** Page 2 goes from 8 by 8 to 4 columns, to 12 columns, to 12 rows, to 4 rows, and back to 8 rows: it meets each limit once from each side. */
+/** Page 2 goes from 8 by 8 to 1 column, to 12 columns, to 12 rows, to 13 by 13, to 1 row, and back to 12 by 8. A page has no highest number of columns and rows. */
 const WALK: Walk[] = [
-  { step: "Fewer", axis: "columns", times: 4, grid: [4, 8] },
-  { step: "Fewer", axis: "columns", times: 1, grid: [4, 8], refusal: COLUMNS_LIMIT },
-  { step: "More", axis: "columns", times: 8, grid: [12, 8] },
-  { step: "More", axis: "columns", times: 1, grid: [12, 8], refusal: COLUMNS_LIMIT },
+  { step: "Fewer", axis: "columns", times: 7, grid: [1, 8] },
+  { step: "Fewer", axis: "columns", times: 1, grid: [1, 8], refusal: NONE_LEFT },
+  { step: "More", axis: "columns", times: 11, grid: [12, 8] },
   { step: "More", axis: "rows", times: 4, grid: [12, 12], read: true },
-  { step: "More", axis: "rows", times: 1, grid: [12, 12], refusal: ROWS_LIMIT },
-  { step: "Fewer", axis: "rows", times: 8, grid: [12, 4] },
-  { step: "Fewer", axis: "rows", times: 1, grid: [12, 4], refusal: ROWS_LIMIT },
-  { step: "More", axis: "rows", times: 4, grid: [12, 8] },
+  { step: "More", axis: "columns", times: 1, grid: [13, 12] },
+  { step: "More", axis: "rows", times: 1, grid: [13, 13] },
+  { step: "Fewer", axis: "rows", times: 12, grid: [13, 1] },
+  { step: "Fewer", axis: "rows", times: 1, grid: [13, 1], refusal: NONE_LEFT },
+  { step: "More", axis: "rows", times: 7, grid: [13, 8] },
+  { step: "Fewer", axis: "columns", times: 1, grid: [12, 8] },
 ];
 
 /** A button of Cue stack 1 on Page 2, with 12 columns and 8 rows, and the step of Page options that it cuts. A button cuts a step when it fills a cell in the last column or row, not only when its first cell is there. */
@@ -2055,10 +2055,10 @@ async function expectGrid(grid: Locator, columns: number, rows: number) {
   await expect(cellOf(grid, 1, rows + 1)).toHaveCount(0);
 }
 
-// PAGE-SIZE (FR9.1, DP9.1): the tool Page options of Execute gives the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first.
+// PAGE-SIZE (FR9.1, DP9.1): the tool Page options of Execute gives the page that shows its columns and its rows, 8 by 8 at first.
 // The operator records Cue stack 1 (the UV wash at full), and it plays on Page 1 during the whole test. Page options show in the region at the right edge, with
-// "Columns" and "Rows" of the page that shows. Page 1 and the new Page 2 have 8 columns and 8 rows. The operator walks Page 2 to each limit and back, and the desk refuses
-// each step past a limit. Then the operator moves Cue stack 1 to column 12, row 8 of Page 2: a new column. Four steps of Page options cut it, as a control in the last
+// "Columns" and "Rows" of the page that shows. Page 1 and the new Page 2 have 8 columns and 8 rows. The operator walks Page 2 to 1 column, to 13 by 13, to 1 row and back, and the desk refuses
+// a step to no column and to no row. Then the operator moves Cue stack 1 to column 12, row 8 of Page 2: a new column. Four steps of Page options cut it, as a control in the last
 // column or row, and as a control that fills the last column or row from the cell before. The desk refuses each of them. After the operator moves the control, the step works.
 // The operator saves the show with "Save as…" and a new engine opens it: Page 1 and Page 3 have 8 by 8, Page 2 has 12 by 8, and a press on column 12, row 8 of Page 2 plays
 // Cue stack 1 at the DMX output. Only a page of 8 by 8 mirrors the MIDI controller one to one (FR9.3, DP9.3, APC-MINI): the hardware behaviour is not a part of this test.
@@ -2068,7 +2068,7 @@ async function expectGrid(grid: Locator, columns: number, rows: number) {
 // CELL-REMOVE (owner, 2026-12-22; product audit): the Page options have Remove page. Lock refuses it. The second press says what goes with the page. The page goes with its
 // buttons and its controls. Its cue stacks stay in the show, and those that play give the same DMX values, also when a cue on another page refers to one of them. The next page keeps its size, its controls
 // and its name at its new place. A page with nothing on it goes with one press. The last page cannot go. The desk opens the show file, and the cue stack that stays gives its DMX values.
-test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page away and keeps its cue stacks in the show and on the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, network, reopen }, testInfo) => {
+test("Page options in Execute give the page that shows its columns and its rows, 8 by 8 at first: the desk refuses a step to no column or no row and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page away and keeps its cue stacks in the show and on the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -2158,7 +2158,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await toggle(pageTool, true);
   await expectPageOptions("Page 2");
 
-  // Walk Page 2 to each limit. Each press that works changes the grid by 1 column or 1 row. A press past a limit gives its refusal and changes nothing.
+  // Walk Page 2. Each press that works changes the grid by 1 column or 1 row. A press that leaves no column or no row gives its refusal and changes nothing.
   // The next press that works removes the refusal. Cue stack 1 on Page 1 keeps its output: 255 at 1/27.
   let size: Size = [8, 8];
   for (const run of WALK) {
@@ -2654,7 +2654,7 @@ test.describe(() => {
     for (const _ of [1, 2, 3, 4]) await other("Undo");
     await plays(LIT_PAGES, "Three", "Undo gives page Three back, and it shows again");
 
-    // A new engine at the same address gives the pages the ids 1, 2 and 3 again. The window comes back to the page with its number, and it holds the new id.
+    // A new engine at the same address reads the pages with their ids from the show file. The window comes back to its page.
     /** The engine ends, `change` runs, and the engine starts again with the show file. The window connects again. */
     const restart = async (change: () => void) => {
       await own.end();
@@ -2667,16 +2667,22 @@ test.describe(() => {
     await showPage(pages, "Three");
     await other({ RemovePage: { page: 2 } });
     await expectPages(pages, ["One", "Three", "Four"], "Three");
-    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).pages).toEqual([[8, 8, "One"], [8, 8, "Three"], [8, 8, "Four"]]);
+    /** The pages in the show file: the id and the name of each. */
+    const inFile = () => (JSON.parse(readFileSync(show, "utf8")) as { things: { id: number; is: { Page?: { name: string } } }[] }).things.flatMap(({ id, is }) => (is.Page ? [[id, is.Page.name]] : []));
+    await afterFile(show, inFile).toEqual([[1, "One"], [3, "Three"], [4, "Four"]]);
     await restart(() => {});
-    expect(await ids(), "the new engine numbers the pages again").toEqual([1, 2, 3]);
+    expect(await ids(), "the pages keep their ids in the new engine").toEqual([1, 3, 4]);
     await plays(["One", "Three", "Four"], "Three", "a new engine at the same address");
     await other({ RemovePage: { page: 1 } });
     await plays(["Three", "Four"], "Three", "page One goes in the new engine");
 
     // The show of the new engine has fewer pages than the number that showed: its last page shows.
     await showPage(pages, "Four");
-    await restart(() => writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), things: [], ...pagesShow(["One"]) })));
+    await restart(() => {
+      const { order: _, things, ...file } = JSON.parse(readFileSync(show, "utf8")) as { order: unknown; things: { is: object }[] };
+      const others = things.filter(({ is }) => !["Stack", "Cue", "Page", "Cell"].some((kind) => kind in is));
+      writeFileSync(show, JSON.stringify({ ...file, things: others, ...pagesShow(["One"]) }));
+    });
     await plays(["One"], "One", "a new engine with 1 page");
   });
 });
@@ -3799,7 +3805,8 @@ test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its c
   again.tap(rightKey(2));
   await expectLeds(again, page2(WHITE_OFF), "Page 2 shows while Cue stack 1 is at 100%");
   again.move(1, 20);
-  await expectTraced(() => again.press(first), "90387f", "Pad 1, 1", `PressButton(stack=${plain})`, page2(WHITE_RUNS), { ...MOVER_RED, ...UV_FULL });
+  const { id: cell } = (await query(engine)).buttons.find(({ stack }) => stack === plain)!;
+  await expectTraced(() => again.press(first), "90387f", "Pad 1, 1", `PressCell(cell=${cell},press=null)`, page2(WHITE_RUNS), { ...MOVER_RED, ...UV_FULL });
   again.release(first);
   await expectLeds(again, page2(WHITE_OFF), "Cue stack 2 is off on Page 2");
   await expectOutput(engine, debug, MOVER_RED);
@@ -4509,7 +4516,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await accepted({ RemoveLayout: { name: "Club" } });
 
   // Cue stack 2 and the group go, with their mappings, while the fader 4 plays Cue stack 2. The Mover stays.
-  // UNDO: Undo gives the group back, and then Cue stack 2 with its cell, its fader and its mapping. It does not play, so the output stays, and the fader 4 plays it again. Then both go again.
+  // UNDO: Undo gives the group back, and then Cue stack 2 with its cell, its fader, its mapping and its play, because it played. Then both go again.
   const before = await executeOf(engine);
   const removeBoth = async () => {
     controller.move(4, 0, 127);
@@ -4521,7 +4528,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await removeBoth();
   for (const _ of ["the group", "Cue stack 2"]) await pressUndo(page);
   await afterEngine(() => executeOf(engine), "Undo gives back Cue stack 2 and the group, with their mappings").toEqual(before);
-  await expectHeld(engine, MOVER_RED);
+  await expectHeld(engine, { ...MOVER_RED, ...UV_FULL });
   await removeBoth();
   await toggle(learn, true);
   const kept = [ON_PAD_5, ON_PAD_6, "Blackout on Shift and Below 1", "Tap on Below 2", "Grand Master on Fader 3", "Strobes on Below 8"];

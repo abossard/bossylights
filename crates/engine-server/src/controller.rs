@@ -337,11 +337,12 @@ pub(crate) fn loads(api: &Api) -> Vec<ControllerLoad> {
     let times = api.controller_times.lock();
     let times = times.unwrap_or_else(PoisonError::into_inner);
     let place = api.place.borrow();
-    let load = |device: &Device| ControllerLoad {
-        name: device.name.clone(),
-        latency: (device.input.and_then(|id| times.get(&id))).and_then(Times::summary),
+    let load = |device: &Device| {
+        let input = device.input?;
+        let latency = times.get(&input).and_then(Times::summary);
+        Some(ControllerLoad { input, latency })
     };
-    place.controllers().map(load).collect()
+    place.controllers().filter_map(load).collect()
 }
 
 /// The colours of the LEDs of each controller, by its id: the drawing in I/O shows them.
