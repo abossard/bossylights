@@ -10,7 +10,7 @@ import { createShow, type Added } from "./today-show";
 
 export const PARTS = ["Cue stacks", "Palettes", "Gobos", "FX", "Groups", "Functions"] as const;
 export type Part = (typeof PARTS)[number];
-/** A thing of the Library. `colour` is a colour of CSS, and `picture` is the file of a gobo. */
+/** A thing of the Library. `colour` is a colour of CSS, `picture` is the file of a gobo, and `group` is the group that a button selects. */
 export interface Item {
   part: Part;
   name: string;
@@ -18,6 +18,7 @@ export interface Item {
   text: string;
   colour?: string | undefined;
   picture?: string | undefined;
+  group?: Ref<"Group"> | undefined;
 }
 
 /** A list whose items stay the same objects while nothing in them is other, so a row and a drag on it stay. */
@@ -52,7 +53,7 @@ export function createLibrary(engine: Engine, desk: Fabric) {
     ...Object.entries(MOVEMENTS).map(([name, shape]): Item => ({ part: "FX", name, what: { source: { Shape: shape }, name: named(name), on: on() }, text: "Movement" })),
     ...scripts().map(({ file, name }): Item => ({ part: "FX", name, what: { source: { Script: file }, name: named(name), on: on() }, text: "Script" })),
   ]);
-  const groups = list(() => [{ name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ name, fixtures }) => ({ part: "Groups", name, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
+  const groups = list(() => [{ id: ALL.id, name: "All", fixtures: desk.all("Fixture") }, ...desk.all("Group")].map(({ id, name, fixtures }) => ({ part: "Groups", name, group: { kind: "Group", id }, what: { control: { Do: { Group: { group: name } } } }, text: `A button that selects it · ${fixtures.length} ${fixtures.length === 1 ? "fixture" : "fixtures"}` })));
   const functions = list(() => show.offered().map(({ name, control }) => ({ part: "Functions", name, what: { control }, text: "Function" })));
 
   return {

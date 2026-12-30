@@ -54,7 +54,7 @@ export interface Fabric {
   /** The controls of the selected fixtures, and each change of their values. */
   values: Values;
   /** The groups as places for fixtures: `storing` is true while the selected fixtures wait for a press on a group. */
-  groups: { place: Place<GroupSpot>; storing: () => boolean; store: () => void; make: () => void };
+  groups: { place: Place<GroupSpot>; storing: () => boolean; store: () => void; make: () => void; makeOfSelected: () => void };
   /** The thing whose name is open, for example a new group. */
   naming: () => Ref | undefined;
   setNaming: (ref: Ref | undefined) => void;
@@ -341,6 +341,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     select("Fixture", NOTHING);
     hand.land(GROUPS, () => ({ items: { refs: [] }, spot: "new" })).catch(failed);
   });
+  /** A new group with the selected fixtures. With none, it is empty. */
+  const makeOfSelected = guarded(() => { hand.land(GROUPS, () => ({ items: { refs: selected("Fixture") }, spot: "new" })).catch(failed); });
   const named: Fabric["named"] = (refs) => refs.map((ref) => (ref.kind === "Group" && ref.id === ALL.id ? "All" : get(ref)?.name)).join(", ");
 
   const itemsOf = ({ on: of, does }: ActionRow): Items | undefined => {
@@ -518,7 +520,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }

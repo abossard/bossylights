@@ -42,8 +42,8 @@ export interface Places extends Size {
   of: ReadonlyMap<number, Place>;
 }
 
-/** The height of a name, and the smallest width that it needs. */
-const NAME = { high: 14, wide: 40 };
+/** The height of a name, the smallest width that it needs, and the smallest room for it at the left of a body. */
+const NAME = { high: 14, wide: 40, left: 112 };
 /** The smallest height of a line of pixels, so that he can press it. */
 const LINE = 8;
 /** The part of the width that the fixtures use. */
@@ -74,7 +74,7 @@ function inBlocks(bodies: readonly Body[], { wide }: Size, largest: number, top:
   const blocksOf = (across: number) => {
     const slot = { wide: (wide * USED) / across, high: (bottom - top) / Math.ceil(bodies.length / across) };
     // The name stands at the left of the body, or below it when only this has room.
-    const left = slot.wide >= 480 && slot.high >= NAME.high - 2 ? slot.wide * 0.13 : 0;
+    const left = slot.wide >= 480 && slot.high >= NAME.high - 2 ? Math.max(NAME.left, slot.wide * 0.13) : 0;
     const below = left === 0 && slot.high >= 3 * NAME.high ? NAME.high : 0;
     const room = { wide: slot.wide * 0.97 - left, high: Math.max(2, slot.high - below - Math.min(6, slot.high / 4)) };
     const pixels = grids.map(({ columns, rows }) => Math.min(largest, room.wide / columns, room.high / rows));

@@ -71,7 +71,7 @@
 .s-search .k-field { width: 100%; }
 .s-search .k-input { width: 100%; min-width: 0; box-sizing: border-box; background: var(--room); }
 .s-search .k-field-label { position: absolute; clip-path: inset(50%); }
-.s-library h3 { margin: 0; padding: var(--sp-2) var(--pad) var(--sp-1); color: var(--mute); font: 800 var(--display-sm) / 1.2 var(--font-display); }
+.s-library h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: var(--sp-2) var(--pad) var(--sp-1); color: var(--mute); font: 800 var(--display-sm) / 1.2 var(--font-display); }
 .s-stacks { flex: 1; min-height: 0; overflow: auto; scrollbar-color: var(--line) transparent; }
 .s-stacks > p { margin: 0; padding: 0 var(--pad); color: var(--mute); line-height: 1.4; }
 .s-stacks > [role="option"] { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--pad); height: 2.5rem; padding: 0 var(--pad); cursor: grab; }
