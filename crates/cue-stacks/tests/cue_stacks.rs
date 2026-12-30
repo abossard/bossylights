@@ -7,6 +7,7 @@ use cue_stacks::{Plan, Show};
 use engine_core::*;
 use rig::Patch;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -339,7 +340,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         plan.offer(
             (since, true),
             (active, &AtPress::default(), &mut Pages::default()),
-            targets,
+            (targets, &BTreeSet::new()),
             |field, word, _| words.push((field, word)),
         );
         words
@@ -523,7 +524,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         plan.offer(
             (Duration::ZERO, true),
             (showing, &AtPress::default(), &mut unclaimed),
-            targets,
+            (targets, &BTreeSet::new()),
             |field, word, fade| shown.push((field, word, fade)),
         );
         let none = shown[0].2;
@@ -559,7 +560,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
             plan.offer(
                 (Duration::from_millis(500), false),
                 (step, &at, &mut unclaimed),
-                targets,
+                (targets, &BTreeSet::new()),
                 |field, word, fade| offered.push((field, word, fade)),
             ),
             "{case}"

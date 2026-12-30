@@ -101,6 +101,8 @@ impl RowFx {
 pub struct ProgrammerFx {
     pub words: Words,
     pub(crate) fx: Box<[LeafFx]>,
+    /// The lights where No FX stops the FX of the cue stacks too.
+    pub(crate) no_fx: BTreeSet<u32>,
 }
 
 impl ProgrammerFx {
@@ -108,10 +110,11 @@ impl ProgrammerFx {
     /// there.
     pub fn of(rows: &[RowFx], patch: &Patch, lit: impl Fn(LightNumber) -> bool) -> Self {
         let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
-        let lights = FxLights::of(patch, &on, BTreeSet::new(), lit);
+        let mut lights = FxLights::of(patch, &on, BTreeSet::new(), lit);
+        let no_fx = core::mem::take(&mut lights.stopped);
         let words = patch.under(&lights);
         let fx = LeafFx::of_rows(rows, lights, (None, 0), Speed::Normal);
-        Self { words, fx }
+        Self { words, fx, no_fx }
     }
 
     /// The lights that the FX `rows` give light.
@@ -395,13 +398,13 @@ impl LeafFx {
     }
 
     /// Adds its movement, as it is `now`, to the values below it in `offers`, for the play with the
-    /// entry `entry` (M11). Another FX adds nothing. `level` is the level of the item
-    /// ([`Offers::item`]), and `stays` the part that the Fade out of the play leaves. Allocates
-    /// nothing.
+    /// entry `entry` (M11). Another FX adds nothing, and a light in `no_fx` does not move. `level` is the
+    /// level of the item ([`Offers::item`]), and `stays` the part that the Fade out of the play leaves.
+    /// Allocates nothing.
     pub fn offer(
         &self,
         now: FxNow,
-        targets: Targets<'_>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         (offers, entry): (&mut Offers<'_>, usize),
         (level, stays): (u8, f64),
     ) {
@@ -414,7 +417,7 @@ impl LeafFx {
                 let path = path_of(path);
                 // the fields of a head come one after the other
                 let mut last = None;
-                for swing in swings.iter() {
+                for swing in swings.iter().filter(|swing| !no_fx.contains(&swing.light)) {
                     let by = match last {
                         Some((head, by)) if head == swing.head => by,
                         _ => path.offset(now.count / CYCLE, swing.head, *count),

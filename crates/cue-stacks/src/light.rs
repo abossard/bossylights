@@ -3,6 +3,7 @@
 //! ([`Scripts`]) and reads its own clock ([`Measure`]).
 
 use crate::{FxDrawing, LeafFx, Plan, Pressed, ProgrammerFx, Sounding};
+use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -76,6 +77,9 @@ pub fn light(
     state.sort_sounding(order);
     let (patch, targets) = plans.table.parts();
     let desk = desk_of(state);
+    let programmer = plans.programmer.as_deref();
+    let none = BTreeSet::new();
+    let no_fx = programmer.map_or(&none, |own| &own.no_fx);
     engine_core::frame(state, grabs, raw, patch, (channels, scratch), |offers| {
         let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
             for (entry, words) in boxes.iter().enumerate() {
@@ -158,7 +162,7 @@ pub fn light(
                         join_layers(
                             plans,
                             (running, own_fx),
-                            (targets, &*scripts, &mut *measure),
+                            ((targets, no_fx), &*scripts, &mut *measure),
                             |field, by| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
                                     by.offer(offers, entry, field);
@@ -168,7 +172,7 @@ pub fn light(
                         sounding.plan.offer(
                             (since, at_once),
                             (own.active, own.pressed, &mut *unclaimed),
-                            targets,
+                            (targets, no_fx),
                             |field, word, fade| {
                                 if intensities.is_none_or(|only| only == field.is_intensity()) {
                                     let fade = Fade { fade_out, ..fade };
@@ -197,17 +201,17 @@ pub fn light(
         // below it, and the picture adds its own part.
         offers.copy_values_below_pictures(played);
         for (at, fx) in running.iter().enumerate() {
-            offer_movement(plans, (at, fx), (&mut *offers, targets), &mut *measure);
+            let on = (&mut *offers, (targets, no_fx));
+            offer_movement(plans, (at, fx), on, &mut *measure);
         }
         offers.copy_sources(sources);
-        let programmer = plans.programmer.as_deref();
         let own_fx = running.len();
         if let Some(own) = programmer {
             run_programmer_fx(desk, own, (&mut *places, &mut *scripts), running);
             join_layers(
                 plans,
                 (running, own_fx..running.len()),
-                (targets, &*scripts, &mut *measure),
+                ((targets, no_fx), &*scripts, &mut *measure),
                 |field, by| by.offer(offers, PROGRAMMER_FX, field),
             );
             own.words
@@ -217,7 +221,8 @@ pub fn light(
         offers.dim(targets.dimmed());
         grab_words(offers, false);
         for (at, fx) in running.iter().enumerate().skip(own_fx) {
-            offer_movement(plans, (at, fx), (&mut *offers, targets), &mut *measure);
+            let on = (&mut *offers, (targets, no_fx));
+            offer_movement(plans, (at, fx), on, &mut *measure);
         }
         // the fields that the programmer let go of fade out to the value below (A 65)
         leaves.offer(offers, state.now);
@@ -830,7 +835,11 @@ impl Joined {
 fn join_layers(
     plans: &Plans,
     (running, own): (&[RunningFx], Range<usize>),
-    (targets, scripts, measure): (Targets<'_>, &impl Scripts, &mut impl Measure),
+    ((targets, no_fx), scripts, measure): (
+        (Targets<'_>, &BTreeSet<u32>),
+        &impl Scripts,
+        &mut impl Measure,
+    ),
     mut emit: impl FnMut(Field, Joined),
 ) {
     let mut from = own.start;
@@ -851,10 +860,11 @@ fn join_layers(
                 (scripts.shown(fx.now.place), part)
             })
         };
-        layers
-            .white
-            .offer(targets, |field, word| emit(field, Joined::White(word)));
-        layers.offsets(&picture, targets, |field, by| {
+        let has_fx = |light: u32| !no_fx.contains(&light);
+        (layers.white).offer_from(&Words::default(), targets, has_fx, |field, word, _| {
+            emit(field, Joined::White(word));
+        });
+        layers.offsets(&picture, (targets, no_fx), |field, by| {
             emit(field, Joined::Picture(by))
         });
         measure.ends(work);
@@ -900,12 +910,12 @@ fn run_programmer_fx(
 fn offer_movement(
     plans: &Plans,
     (at, fx): (usize, &RunningFx),
-    (offers, targets): (&mut Offers<'_>, Targets<'_>),
+    (offers, on): (&mut Offers<'_>, (Targets<'_>, &BTreeSet<u32>)),
     measure: &mut impl Measure,
 ) {
     if let Some(of) = fx.of(plans).filter(|of| of.layers().is_none()) {
         measure.begins(Work::Fx(at..at + 1));
-        of.offer(fx.now, targets, (offers, fx.entry), (fx.level, fx.stays));
+        of.offer(fx.now, on, (offers, fx.entry), (fx.level, fx.stays));
         measure.ends(Work::Fx(at..at + 1));
     }
 }

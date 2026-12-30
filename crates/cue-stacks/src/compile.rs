@@ -8,7 +8,12 @@ use crate::fx::{LeafFx, RowFx, place_after};
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
-use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
+use alloc::{
+    boxed::Box,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    vec::Vec,
+};
 use core::array;
 use core::borrow::Borrow;
 use core::iter::{from_fn, once, successors};
@@ -99,6 +104,8 @@ pub(crate) struct Leaf {
     rows: Box<[RowFx]>,
     times: Times,
     pub words: Words,
+    /// The words with no FX, for the lights where the Programmer stops them. `None` for a cue with no FX.
+    plain: Option<Words>,
     /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
     /// order, with its value (PROGRAMMER-CHANNELS). A Move of a fixture gives a new plan.
     direct: Box<[(u32, u8)]>,
@@ -126,6 +133,7 @@ impl Leaf {
         } else {
             LeafFx::bind_rows((cue, &rows), (number, at), speed, patch)?
         };
+        let plain = (!rows.is_empty()).then(|| patch.bind_cue(cue));
         Ok(Self {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
@@ -134,8 +142,37 @@ impl Leaf {
             rows,
             times,
             words,
+            plain: plain.transpose()?,
             direct: patch.bind_channels(cue)?.into(),
         })
+    }
+
+    /// The words on a light: `is_plain` where No FX stops its FX.
+    fn words_on(&self, is_plain: bool) -> &Words {
+        let plain = self.plain.as_ref().filter(|_| is_plain);
+        plain.unwrap_or(&self.words)
+    }
+
+    /// Each word of the cue on its field, with that of `earlier` on the same field of the same light. The lights
+    /// in `no_fx` have the words with no FX. Allocates nothing.
+    fn offer(
+        &self,
+        earlier: Option<&Self>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
+        mut emit: impl FnMut(Field, u16, Option<u16>),
+    ) {
+        let none = Words::default();
+        let parts: &[bool] = if no_fx.is_empty() {
+            &[false]
+        } else {
+            &[false, true]
+        };
+        for &is_plain in parts {
+            let before = earlier.map_or(&none, |leaf| leaf.words_on(is_plain));
+            let on = |light: u32| no_fx.contains(&light) == is_plain;
+            self.words_on(is_plain)
+                .offer_from(before, targets, on, &mut emit);
+        }
     }
 
     /// The word of the channel value on the channel `at`: a byte takes its high byte.
@@ -1494,25 +1531,18 @@ fn fades_in(from: FadeStart, fade_in: Progress, at_once: bool) -> Fade {
 fn offer_after(
     leaf: &Leaf,
     earlier: Option<&Leaf>,
-    targets: Targets<'_>,
+    on: (Targets<'_>, &BTreeSet<u32>),
     mut emit: impl FnMut(Field, u16, FadeStart),
 ) {
-    match earlier {
-        Some(earlier) => leaf
-            .words
-            .offer_from(&earlier.words, targets, |field, word, from| {
-                let cued = |word| {
-                    FadeStart::Cue(CueWord::Attribute {
-                        word,
-                        intensity: None,
-                    })
-                };
-                emit(field, word, from.map_or(FadeStart::Below, cued));
-            }),
-        None => leaf
-            .words
-            .offer(targets, |field, word| emit(field, word, FadeStart::Below)),
-    }
+    leaf.offer(earlier, on, |field, word, from| {
+        let cued = |word| {
+            FadeStart::Cue(CueWord::Attribute {
+                word,
+                intensity: None,
+            })
+        };
+        emit(field, word, from.map_or(FadeStart::Below, cued));
+    });
 }
 
 /// The field of each channel in `sets`: a pair once, and one channel of
@@ -2326,6 +2356,8 @@ impl Plan {
     /// In a take `pressed` has the cues before the press in place of the output.
     ///
     /// The show of a song offers nothing itself: each of its parts offers ([`Self::sounding`]).
+    ///
+    /// The lights in `no_fx` get the words of the cue with no FX.
     pub fn offer<'a>(
         &self,
         (since, at_once): (impl Into<Since>, bool),
@@ -2334,7 +2366,7 @@ impl Plan {
             impl Into<Pressed<'a>>,
             &mut Pages<ChannelSet>,
         ),
-        targets: Targets<'_>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
         let since = since.into();
@@ -2352,7 +2384,7 @@ impl Plan {
                 if let Before::Leaf(earlier) = before
                     && !self.direct
                 {
-                    offer_after(leaf, earlier, targets, |field, word, from| {
+                    offer_after(leaf, earlier, (targets, no_fx), |field, word, from| {
                         each(field, word, fades_in(from, fade_in, at_once));
                     });
                     return offered;
@@ -2371,7 +2403,7 @@ impl Plan {
                 if leaves {
                     origin.controlled(unclaimed, targets);
                 }
-                leaf.words.offer(targets, |field, word| {
+                leaf.offer(None, (targets, no_fx), |field, word, _| {
                     if leaves {
                         field.take_from(unclaimed);
                     }

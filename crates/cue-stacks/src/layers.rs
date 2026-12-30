@@ -4,6 +4,7 @@
 //! says which layers a light shows ([`Patch::bind_layers`]), and [`FxJoin::of`] joins 2 values.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use engine_core::{
     Cue, Field, FxGives, FxJoin, FxKind, FxScript, FxWhite, InFade, Percent, Refusal, Rgb,
@@ -162,14 +163,15 @@ impl Layers {
     }
 
     /// What the layers add to the word of their cue on each field, in 16 bits: a layer in a fade adds a part
-    /// of its step. `picture` gives that of the FX at a place of the cue. Allocates nothing.
+    /// of its step. `picture` gives that of the FX at a place of the cue. A light in `no_fx` has no layers.
+    /// Allocates nothing.
     pub fn offsets<'a>(
         &'a self,
         picture: &'a impl Fn(usize) -> Picture<'a>,
-        targets: Targets<'_>,
+        (targets, no_fx): (Targets<'_>, &BTreeSet<u32>),
         mut emit: impl FnMut(Field, InFade<i32>),
     ) {
-        for light in self.lights.iter() {
+        for light in (self.lights.iter()).filter(|light| !no_fx.contains(&light.light)) {
             let fields = targets.of(light.light);
             let below = light.colour.unwrap_or(BLACK);
             let colours = || self.fold(light.colours, below, picture, Layer::colour);

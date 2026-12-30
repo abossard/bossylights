@@ -152,6 +152,25 @@ async fn a_cue_follows_the_stored_fx_that_it_uses() {
     assert_eq!(change(s, json!([replace([0, 100, 0])])).await, none);
     shows(&wire, [0, 255, 0], "Undo of Remove, and Replace").await;
 
+    // No FX in the Programmer: the cue keeps its own values
+    let mut red = values(json!({"Own": colour([0, 100, 0])}));
+    let row = |what: Value| json!({"on": [{"kind": "Fixture", "id": 1}], "what": what});
+    red["rows"] = json!([
+        row(json!({"Colour": {"red": 100, "green": 0, "blue": 0}})),
+        row(json!({"Amount": {"of": "Intensity", "at": 100}})),
+    ]);
+    let cue_has =
+        |to: Value| json!([{"Set": {"of": {"kind": "Cue", "id": cue}, "to": {"values": to}}}]);
+    let hand = json!({"kind": "Hand", "id": 1});
+    let give = json!([{"Do": {"Give": {"to": hand, "values": values(json!("Off"))}}}]);
+    let of_all = json!([{"Do": {"TakeFxOut": {"from": hand, "on": []}}}]);
+    assert_eq!(change(s, give).await, none);
+    shows(&wire, [0; 3], "No FX in the Programmer").await;
+    assert_eq!(change(s, cue_has(red)).await, none);
+    shows(&wire, [255, 0, 0], "No FX over a cue with a colour").await;
+    assert_eq!(change(s, of_all).await, none);
+    shows(&wire, [0, 255, 0], "the Programmer releases No FX").await;
+
     let off = json!({"Set": {
         "of": {"kind": "Cue", "id": cue}, "to": {"values": values(json!("Off"))},
     }});

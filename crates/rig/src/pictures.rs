@@ -37,6 +37,8 @@ pub struct FxLights {
     /// White for each light with a colour whose FX moves its intensity and not its colour. It shows while
     /// nothing gives the light a colour.
     pub white: Words,
+    /// The lights where No FX has the priority.
+    pub stopped: BTreeSet<u32>,
 }
 
 /// An FX on its lights.
@@ -107,7 +109,12 @@ impl FxLights {
             .map(|place| Some(board(patch, &places, place.on, place.fx?)))
             .collect();
         let owners = owners(&places, all);
-        let mut bound = Self::default();
+        let is_off = |number: usize| all.get(number).is_some_and(|place| place.fx.is_none());
+        let stopped = (owners.iter()).filter(|(_, number)| is_off(**number));
+        let mut bound = Self {
+            stopped: stopped.map(|(light, _)| *light).collect(),
+            ..Self::default()
+        };
         let mut under: BTreeMap<u32, (LightNumber, Light)> = BTreeMap::new();
         let mut first = 0;
         let mut white_lights = Vec::new();

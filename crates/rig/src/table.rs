@@ -371,23 +371,27 @@ impl Words {
 
     /// Each word on its field, through `targets`: `emit` takes it.
     pub fn offer(&self, targets: Targets<'_>, mut emit: impl FnMut(Field, u16)) {
-        self.offer_from(&Self::default(), targets, |field, word, _| {
-            emit(field, word)
-        });
+        self.offer_from(
+            &Self::default(),
+            targets,
+            |_| true,
+            |field, word, _| emit(field, word),
+        );
     }
 
     /// Each word on its field, through `targets`, with the word of `before` on the same
-    /// field of the same light if it has one: `emit` takes them. The runs of `before` are
-    /// in light order and do not overlap, as the words of a cue.
+    /// field of the same light if it has one: `emit` takes them. Only the lights that `on` has. The runs of
+    /// `before` are in light order and do not overlap, as the words of a cue.
     pub fn offer_from(
         &self,
         before: &Self,
         targets: Targets<'_>,
+        on: impl Fn(u32) -> bool,
         mut emit: impl FnMut(Field, u16, Option<u16>),
     ) {
         for (run, start) in &self.runs {
             let first = run.first().index();
-            for light in first..first.saturating_add(run.count()) {
+            for light in (first..first.saturating_add(run.count())).filter(|light| on(*light)) {
                 let fields = targets.of(light);
                 let words = self.pool.get(*start as usize..).unwrap_or_default();
                 let earlier = before.words_of(light);

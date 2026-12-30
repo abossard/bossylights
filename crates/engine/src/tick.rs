@@ -19,6 +19,7 @@ use engine_core::{
     SourceTag, StopWay, TempoSource, TimeUnit, first_due,
 };
 use measure::{SharedSum, Times};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// The time that the engine took for the parts of a frame, beside [`crate::capacity::Plays::took`].
@@ -1182,7 +1183,7 @@ impl Ticker {
             && version.plan.offer(
                 (since, play.at_once),
                 (play.active, pressed, &mut self.room.live.unclaimed),
-                targets,
+                (targets, &BTreeSet::new()),
                 |_, _, _| {},
             )
         {
