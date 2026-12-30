@@ -43,7 +43,7 @@ export function Actions() {
   const Action = (props: { row: ActionRow }) => {
     const { row } = props;
     return (
-      <div class="f-action" data-last={row.last ? "" : undefined} style={{ "--wide": row.on === "own" ? row.wide : undefined }}>
+      <div class="f-action" data-line={row.line} data-action={row.name} data-last={row.last ? "" : undefined} style={{ "--wide": row.on === "own" ? row.wide : undefined }}>
         <Press label={row.on === "own" ? row.called?.(inside) ?? row.name : row.name} sub={sub(row)} colour={row.last ? "danger" : "plain"} filled={row.does === "add" ? subject() === "Type" : asked() !== undefined && (asked() === row.does || asked() === row)} on={row.does === "hold" || row.does === "copy" ? waits() === row : row.on === "own" ? row.isOn?.(inside) : undefined} off={offOf(row)} onPress={() => run(row)} />
       </div>
     );

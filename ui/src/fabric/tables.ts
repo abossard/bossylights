@@ -3,6 +3,7 @@ import type { JSX } from "solid-js";
 import type { Layout } from "./grid";
 import type { Fabric } from "./store";
 import type { Edit, Holdable, Ref, Things } from "./things";
+import type { Way } from "./tour";
 
 /** A field that a key goes to: the search, or the name or the address of the selected things. The widget marks the box of the field with `data-goal`. */
 export type Goal = "search" | "name" | "address";
@@ -77,4 +78,6 @@ export interface Tables {
   /** The first one shows at the start. */
   layouts: readonly [DeskLayout, ...DeskLayout[]];
   dock: Layout;
+  /** The ways to start with a new show. */
+  tours: readonly Way[];
 }

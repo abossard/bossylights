@@ -51,6 +51,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Back to analysis | The button of the tool line of the Timeline, key B. It takes the corrections that you made in Bossylights away from the selected phase. | none |
 | Back to general form | The button of Edit room that takes the form that you gave the selected LED strips and panels away. A bar with no grid shows its beams again. | none |
 | Back to row | The button of Edit room that puts the selected fixtures back in the rows by group. | none |
+| Back to the desk | The button at the top right of the start view, when you opened it with Tours. It closes the start view. | none |
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. The Timeline shows it for the selected phase or cue. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beam | The attribute with the zoom, the focus, the iris, the frost, the prism, the strobes, the speeds and the gobos of a fixture. | none |
@@ -433,6 +434,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Signal | In the view Engine, the tab that shows how the parts give their data to the lights, and what a finding reaches. | none |
 | Size | The fader of an FX: the level of its light or of its picture, or how far a movement FX goes, 100% at the top. With the Layer Mask, Add or Subtract, it is how much the picture changes the layers below. The fader of the cue stack and the fades act on it too. On the DMX map: S, M or L, for 512, 64 or 32 channels in a line. | none |
+| Skip | The button at the top right of the start view in a new show. It closes the start view, and the start view does not open by itself again in this show. Escape does the same. | none |
+| Skip this step | The button in the line of a tour that goes to the next step, also when you did not do this one. | none |
 | Snake | The wire of a pixel panel where each second row goes back. | none |
 | Snap | The button of the tool line of the Timeline, key S. The first selected action goes to its nearest beat, and the other selected actions go the same way. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
@@ -484,6 +487,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Tool options | The region at the right edge, with the options of the tool that is on: for example the Layout options, the Cue stack options and Learn. The name is for a screen reader. | none |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
+| Tours | The button at the top that opens the start view: the ways to start, side by side. Each way is a tour. A tour marks the next control of the desk, says what it does, and goes on when you pressed it. The start view opens by itself only in a new show with nothing in it. | none |
 | Travel | How far the pan and the tilt of a fixture turn. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. With a Script, the list Turn turns its picture clockwise: 0°, 90°, 180° or 270°. | Rotation |
 | Undo | Take back the last change of the show, or of the layout that shows. The button Undo of Edit layout takes back only what you changed since you pressed Edit layout. | none |

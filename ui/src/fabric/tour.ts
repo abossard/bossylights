@@ -1,0 +1,157 @@
+// The tours: which way he goes, at which step he is, and where the control of this step is on the screen. The steps are data in `widgets/tours.ts`. A tour never presses for him.
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
+import type { Engine } from "../engine";
+import type { Edit } from "./edit";
+import type { Layouts } from "./layouts";
+import type { Fabric } from "./store";
+import type { Tables } from "./tables";
+import { createGuide } from "./today-tours";
+
+const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input" } as const;
+
+/** Where a control is: the button of the first layout that has a widget, an action of the line of a widget, a row of the menu File or its button, or a thing in a widget with its role and its name. Without a name it is the first one. */
+export type Place =
+  | { opens: string }
+  | { widget: string; action: string }
+  | { file: string }
+  | { widget: string; role: keyof typeof ROLES; name?: string | RegExp; last?: true };
+
+/** What a step can ask. `before` is what its `before` gave at its start. */
+export interface Asks { desk: Fabric; before: unknown; shows: (place: Place) => boolean }
+export interface Step {
+  /** What the control does, in 1 sentence. */
+  say: string;
+  /** The control. A second list is the place where a drag ends. In each list, the first control that is on the screen gets the mark. */
+  at: readonly Place[];
+  to?: readonly Place[];
+  /** The word at the mark. Left out: Press, or Drag this. */
+  word?: string;
+  /** What he can do when the control is not there. */
+  none?: string;
+  before?: (desk: Fabric) => unknown;
+  done: (asks: Asks) => boolean;
+  /** It made a thing of the show: when Undo takes it away, the tour goes back to this step. */
+  keep?: true;
+  /** It can open another show: the tour goes on there. */
+  leaves?: true;
+}
+/** A way to start. `gives` is its result, `end` says what he has then, and `next` are other ways that use it. */
+export interface Way { id: string; name: string; text: string; gives: string; steps: readonly Step[]; end: string; next: readonly string[] }
+
+/** The tour of now. `did`: the steps that he did. `waits`: he does something else. */
+type Now = { is: "step"; way: Way; step: number; before: unknown; did: readonly number[]; waits: boolean } | { is: "end"; way: Way };
+interface Mark { word: string; box: DOMRect }
+
+/** A tour that opened another show. The window makes a new desk for each show. */
+let carried: Now | undefined;
+
+const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? (element.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ") || element.textContent) ?? "").trim();
+const isSame = (was: readonly Mark[], now: readonly Mark[]) => was.length === now.length && was.every(({ word, box }, at) => word === now[at]!.word && (["x", "y", "width", "height"] as const).every((side) => box[side] === now[at]!.box[side]));
+const find = (selector: string, name?: string | RegExp, last = false) => {
+  const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility() && (name === undefined || (typeof name === "string" ? nameOf(each) === name : name.test(nameOf(each)))));
+  return all.at(last ? -1 : 0);
+};
+
+export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Tables; layouts: Layouts; edit: Edit }) {
+  const { edit, fabric, layouts, tables } = desk;
+  const guide = createGuide(engine);
+  const [isAsked, setAsked] = createSignal(false);
+  const [now, setNow] = createSignal<Now>();
+  const [marks, setMarks] = createSignal<readonly Mark[]>([], { equals: isSame });
+  /** A control of this step is not on the screen. */
+  const [isLost, setLost] = createSignal(false);
+
+  const isOpen = createMemo(() => !edit.editing() && (isAsked() || guide.isOffered()));
+  const close = () => { if (!untrack(isOpen)) return false; setAsked(false); guide.see(); return true; };
+  // He selects a layout: he works already.
+  createEffect(on(layouts.chosen, close, { defer: true }));
+
+  if (carried && !guide.isFresh()) setNow(carried);
+  carried = undefined;
+  onCleanup(() => { const at = now(); carried = at?.is === "step" && at.way.steps[at.step]!.leaves ? at : undefined; });
+
+  const elementAt = (place: Place): HTMLElement | undefined => {
+    if ("opens" in place) { const row = layouts.list().find(({ layout }) => layout.widgets.some(({ widget }) => widget === place.opens)); return row && find(".f-layouts button", row.name); }
+    if ("file" in place) return find(".f-file button:not([aria-disabled])", place.file);
+    if ("action" in place) { const line = tables.widgets[place.widget]?.line; return line && find(`.f-actions [data-line="${line}"][data-action="${place.action}"] button`); }
+    return find(`.f-layout [data-widget="${place.widget}"] ${ROLES[place.role]}`, place.name, place.last);
+  };
+  const first = (places: readonly Place[]) => { for (const place of places) { const found = elementAt(place); if (found) return found; } return undefined; };
+  const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
+
+  /** Goes to a step, or after the last one to the end. */
+  const go = (way: Way, step: number, did: readonly number[] = []) => {
+    setMarks([]);
+    setLost(false);
+    const next = way.steps[step];
+    if (next) return setNow({ is: "step", way, step, before: next.before?.(fabric), did, waits: false });
+    guide.finish(way.id);
+    return setNow({ is: "end", way });
+  };
+  let scrolled: Step | undefined;
+  const look = () => {
+    const at = now();
+    if (at?.is !== "step" || isOpen() || !engine.ready()) { setMarks([]); return; }
+    const { way, step, before, did } = at;
+    const back = way.steps.findIndex((each, index) => index < step && each.keep && did.includes(index) && !isDone(each, undefined));
+    if (back >= 0) return void go(way, back, did.filter((each) => each < back));
+    const here = way.steps[step]!;
+    if (isDone(here, before)) return void go(way, step + 1, [...did, step]);
+    const found = [first(here.at), ...(here.to ? [first(here.to)] : [])];
+    const all = found.filter((each) => each !== undefined);
+    setLost(all.length < found.length);
+    if (scrolled !== here && all.length === found.length) { scrolled = here; for (const each of all) each.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    setMarks(all.length < found.length ? [] : all.map((each, index) => ({ word: index > 0 ? "to here" : here.word ?? (here.to ? "Drag this" : "Press"), box: each.getBoundingClientRect() })));
+  };
+  createEffect(look);
+  // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a tour shows a step.
+  const runs = createMemo(() => now()?.is === "step");
+  createEffect(() => {
+    if (!runs()) return;
+    const again = () => untrack(look);
+    const changes = new MutationObserver(again);
+    changes.observe(document.body, { subtree: true, childList: true, attributeFilter: ["style", "aria-disabled", "aria-expanded", "aria-label"] });
+    window.addEventListener("scroll", again, true);
+    window.addEventListener("resize", again);
+    onCleanup(() => { changes.disconnect(); window.removeEventListener("scroll", again, true); window.removeEventListener("resize", again); });
+  });
+  /** A press beside the marks is his own work: the tour waits, and says so. */
+  const pressed = ({ target, clientX: x, clientY: y }: PointerEvent) => {
+    const at = now();
+    if (at?.is !== "step" || isOpen() || !(target instanceof Element) || target.closest(".t-bar, .f-tours")) return;
+    const isOn = marks().some(({ box }) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
+    if (isOn === at.waits) setNow({ ...at, waits: !isOn });
+  };
+  window.addEventListener("pointerdown", pressed, true);
+  onCleanup(() => window.removeEventListener("pointerdown", pressed, true));
+
+  /** The widget with the control of this step, while the layout does not show it. */
+  const hidden = () => {
+    const at = now();
+    if (at?.is !== "step" || !isLost()) return undefined;
+    const { at: from, to = [] } = at.way.steps[at.step]!;
+    return [...from, ...to].flatMap((place) => ("widget" in place && !fabric.isOpen(place.widget) ? [place.widget] : []))[0];
+  };
+  return {
+    ways: tables.tours, isDone: guide.isDone, now, marks,
+    isOpen, close,
+    /** The start view closes for the first time in a new show. */
+    isFirst: guide.isOffered,
+    open: () => { setAsked(true); if (now()?.is === "end") setNow(undefined); },
+    start: (id: string) => { const way = tables.tours.find((each) => each.id === id); close(); if (way) go(way, 0); },
+    leave: () => setNow(undefined),
+    /** He goes on without this step. */
+    skipStep: () => { const at = now(); if (at?.is === "step") go(at.way, at.step + 1, at.did); },
+    /** What the step says. */
+    says: () => {
+      const at = now();
+      if (at?.is !== "step") return "";
+      const { say, none } = at.way.steps[at.step]!;
+      return isLost() && !hidden() && none ? none : say;
+    },
+    /** Shows the widget with the control of this step. */
+    showWidget: () => { const widget = hidden(); if (widget) fabric.goTo(widget); },
+    isHidden: () => hidden() !== undefined,
+  };
+}
+export type Tour = ReturnType<typeof createTour>;

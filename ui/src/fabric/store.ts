@@ -22,6 +22,7 @@ import type { ActionRow, Change, Subject, Tables } from "./tables";
 import { ALL, freeName, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, freePlace } from "./today";
 import { createHeld, cuesOf } from "./today-values";
+import { createTour } from "./tour";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
 import { createWatch, type Watch } from "./watch";
@@ -438,7 +439,7 @@ export function createFabric(engine: Engine, tables: Tables) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const keys = createKeys({ files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (!io.escape()) select("Fixture", NOTHING); }, next, guarded });
+  const keys = createKeys({ files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
   const io = createIo(engine, { say: (text) => say(() => text), failed });
   const placed = (widget: string) => layouts.now().layout.widgets.find((each) => each.widget === widget);
@@ -462,7 +463,8 @@ export function createFabric(engine: Engine, tables: Tables) {
     return parts.get(make) as T;
   };
   const names: Fabric = { part, all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdNew, target: hand.target, choose, chosen: hand.chosenIn, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
-  return { ...names, ...keys, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
+  const tour = createTour(engine, { fabric: names, tables, layouts, edit });
+  return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }
 
 /** What the parts of the fabric know. A widget sees only `Fabric`. */

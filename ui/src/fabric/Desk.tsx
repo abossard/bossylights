@@ -1,7 +1,7 @@
 import { createMemo, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Engine } from "../engine";
-import { DeskContext, type Desk as Asked } from "../kit/index";
+import { Button, DeskContext, type Desk as Asked } from "../kit/index";
 import { engineGone, ENGINE_GONE } from "../kit/situations";
 import { AddWidget, Caught, EditBar } from "./EditLayout";
 import { FileMenu, ShowName } from "./FileMenu";
@@ -11,6 +11,7 @@ import { SliderNumber } from "./SliderNumber";
 import { SongSound } from "./SongSound";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
+import { Start, TourBar, TourMarks } from "./Tours";
 import { Collapsed, Widgets } from "./Widgets";
 import "./fabric.css";
 
@@ -36,6 +37,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
                 <b>Bossylights</b>
                 <Caught><FileMenu /></Caught>
                 <Caught><ShowName /></Caught>
+                <span class="f-tours"><Button local label="Tours" onPress={fabric.tour.open} /></span>
                 <Show when={fabric.places() === 0}><Said /></Show>
               </>
             }>
@@ -44,10 +46,14 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
             <Show when={props.lost}><b id={ENGINE_GONE.by} role="alert">{engineGone(engine.stopped())}</b></Show>
             <span data-testid="status" data-status={engine.connection()} data-frame={fabric.drawnFrame()}>{engine.connection()}</span>
           </header>
-          <div class="f-main">
-            <Collapsed side="left" />
-            <Widgets where="layout" />
-            <Collapsed side="right" />
+          <Caught><TourBar /></Caught>
+          <div class="t-room">
+            <div class="f-main" inert={fabric.tour.isOpen()}>
+              <Collapsed side="left" />
+              <Widgets where="layout" />
+              <Collapsed side="right" />
+            </div>
+            <Caught><Start /></Caught>
           </div>
           <Widgets where="dock" />
           <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
@@ -55,6 +61,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
           <Caught><SongSound /></Caught>
           <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
           <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
+          <Caught><TourMarks /></Caught>
         </main>
       </FabricContext.Provider>
     </DeskContext.Provider>

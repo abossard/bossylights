@@ -50,6 +50,8 @@ export function createKeys(desk: {
   actions: Accessor<readonly ActionRow[]>; leading: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
   selectNone: () => void; selectAll: () => void;
   files: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
+  /** Closes the start view. It answers whether it was open. */
+  closeStart: () => boolean;
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
@@ -115,7 +117,7 @@ export function createKeys(desk: {
       return true;
     }
     if (!field) {
-      if (edit.press("Esc")) return true;
+      if (edit.press("Esc") || desk.closeStart()) return true;
       const own = ownWith("Esc");
       if (own && hand.isEmpty() && desk.offOf(own) === undefined) run(own);
       else if (hand.isEmpty()) desk.selectNone();

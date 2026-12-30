@@ -56,7 +56,7 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     }),
   ]);
   const dock = createMemo(() => ofDesk(DOCK, tables.dock));
-  const [chosen, setChosen] = createSignal<Key>(tables.layouts[0].of);
+  const [chosen, setChosen] = createSignal<Key>(tables.layouts[0].of, { equals: false });
   /** The layout that shows. When it goes, the first one shows. */
   const now = createMemo(() => list().find(({ key }) => key === chosen()) ?? list()[0]!);
   const rowOf = (key: Key) => (key === DOCK ? dock() : list().find((each) => each.key === key));
@@ -99,6 +99,8 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
 
   return {
     list, dock, now, least, change,
+    /** The layout that he selected last. It also tells when he selects the one that shows. */
+    chosen,
     show: setChosen,
     /** The next free name for a copy. */
     nameFor: (typed: string) => {
