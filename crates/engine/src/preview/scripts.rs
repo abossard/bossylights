@@ -190,9 +190,14 @@ impl Painters {
         (painter.open).is_some_and(|since| self.now.saturating_sub(since) >= ANSWERS)
     }
 
-    fn at_work(&self) -> usize {
+    /// The threads whose script does not answer, also of a topic that nobody watches any more.
+    pub(super) fn no_answer(&self) -> usize {
         let painters = self.painters.values();
-        painters.filter(|one| !self.is_silent(one)).count()
+        painters.filter(|one| self.is_silent(one)).count()
+    }
+
+    fn at_work(&self) -> usize {
+        self.painters.len() - self.no_answer()
     }
 
     fn painter_of(&self, key: Key) -> Option<&Painter> {

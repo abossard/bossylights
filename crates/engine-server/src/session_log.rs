@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! thread "records": records --> projection::Traces --+
-//!                   messages of the MIDI controller --+--> room for 4,096 lines --> thread "session log" --> file
+//!      messages of the MIDI controller, previews --+--> room for 4,096 lines --> thread "session log" --> file
 //!                   each 10 s: what GET /load says ---+                                          |
 //!                                                                    collector.rs <----------------+
 //! ```
@@ -19,6 +19,7 @@ use crate::collector::{Collector, Spans};
 use crate::controller::without_names;
 use crate::{Api, load_report};
 use axum::extract::ws::Utf8Bytes;
+use engine::LightWay;
 use engine_core::record::{Part, Record};
 use projection::{Trace, Traces};
 use serde::Serialize;
@@ -139,6 +140,8 @@ struct Traced {
     traces: Traces,
     /// The messages of the MIDI controller.
     midi: broadcast::Receiver<Utf8Bytes>,
+    /// The first light of each topic that a client watches.
+    previews: broadcast::Receiver<LightWay>,
 }
 
 struct LogFile {
@@ -241,6 +244,7 @@ impl SessionLog {
             let traced = (choice == LogChoice::Traces).then(|| Traced {
                 traces: Traces::new(outputs()),
                 midi: self.api.trace.subscribe(),
+                previews: self.api.preview_ways.subscribe(),
             });
             self.running = Some(Running::start(choice, file, loaded, traced)?);
         }
@@ -363,21 +367,37 @@ impl Running {
 }
 
 impl Traced {
-    /// The messages of the MIDI controller since the last call. `lost` counts each one that this
-    /// thread was too late for.
+    /// The messages of the MIDI controller and the previews since the last call. `lost` counts each
+    /// one that this thread was too late for.
     fn heard(&mut self, lost: &AtomicU64) -> Vec<Line> {
-        let mut lines = Vec::new();
-        loop {
-            match self.midi.try_recv() {
-                Ok(text) => {
-                    let line = without_names(&text);
-                    lines.extend(line.map(Line::Midi));
-                }
-                Err(TryRecvError::Lagged(missed)) => {
-                    lost.fetch_add(missed, Ordering::Relaxed);
-                }
-                Err(TryRecvError::Empty | TryRecvError::Closed) => return lines,
+        let midi = came(&mut self.midi, lost);
+        let mut lines: Vec<Line> = (midi.iter())
+            .flat_map(|text| without_names(text).map(Line::Midi))
+            .collect();
+        let previews = came(&mut self.previews, lost).into_iter();
+        lines.extend(previews.map(|way| {
+            let ns = |time: Duration| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
+            Line::Trace(Trace::Preview {
+                at: ns(way.asked),
+                begun: ns(way.begun),
+                made: ns(way.made),
+                taken: ns(way.taken),
+            })
+        }));
+        lines
+    }
+}
+
+/// What came on `from` since the last call. `lost` counts each one that this thread was too late for.
+fn came<T: Clone>(from: &mut broadcast::Receiver<T>, lost: &AtomicU64) -> Vec<T> {
+    let mut came = Vec::new();
+    loop {
+        match from.try_recv() {
+            Ok(one) => came.push(one),
+            Err(TryRecvError::Lagged(missed)) => {
+                lost.fetch_add(missed, Ordering::Relaxed);
             }
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return came,
         }
     }
 }

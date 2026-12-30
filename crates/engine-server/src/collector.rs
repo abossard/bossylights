@@ -253,12 +253,25 @@ struct Step {
 
 /// The steps of `trace`. The first one is all of it, and the others are in it.
 fn steps(trace: &Trace) -> Vec<Step> {
+    let step = |name, start, end| Step { name, start, end };
     let (name, ago, way) = match trace {
+        Trace::Preview {
+            at,
+            begun,
+            made,
+            taken,
+        } => {
+            return vec![
+                step("Preview".into(), *at, *taken),
+                step("Wait".into(), *at, *begun),
+                step("Calculation".into(), *begun, *made),
+                step("Send".into(), *made, *taken),
+            ];
+        }
         Trace::Press { act, ago, way, .. } => (*act, ago.unwrap_or(0), way),
         Trace::Report { way, .. } => ("Report", 0, way),
         Trace::Beat { way, .. } => ("Beat", 0, way),
     };
-    let step = |name, start, end| Step { name, start, end };
     let read = way.at + u64::from(way.read);
     let mut steps = match trace {
         Trace::Beat {
@@ -275,7 +288,9 @@ fn steps(trace: &Trace) -> Vec<Step> {
                 step("FX step".into(), read, *next),
             ]
         }
-        Trace::Press { .. } | Trace::Report { .. } => vec![step("Read".into(), way.at, read)],
+        Trace::Press { .. } | Trace::Report { .. } | Trace::Preview { .. } => {
+            vec![step("Read".into(), way.at, read)]
+        }
     };
     if let Some(frame) = way.frame {
         let sent = frame.at + u64::from(frame.work);

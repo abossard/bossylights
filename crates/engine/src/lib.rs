@@ -75,7 +75,7 @@ pub use front::{
 use front::{free, recover};
 pub use fx_lane::{Draw, FX_SCRIPTS, FxPicture, LoadDraw};
 pub use grabs::CueStart;
-pub use preview::{Previews, Stage, Wake};
+pub use preview::{LightWay, PreviewLoad, Previews, Stage, TakenLight, Wake};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{

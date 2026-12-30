@@ -91,7 +91,7 @@ use channel_history::ChannelHistory;
 use cue_stacks::preview::{Topic, TopicLight};
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
-    Arrived, Base, Begun, CueStart, Engine, Hand, LightsNow, OutputWaits, Prepared, Previews,
+    Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared, Previews,
     ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus, ValuesBefore,
 };
 use engine_core::health::HealthSample;
@@ -133,7 +133,7 @@ use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
     Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting, NamedTake,
-    OpenSong, OutputLoad, PhaseStacks, Reply, Request, RoomPicture, SaveFailure, ScopeStacks,
+    OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, SaveFailure, ScopeStacks,
     Select, ShownPage, SongCues, SongPhases, SongStack,
 };
 
@@ -384,7 +384,7 @@ where
     let songs = songs::Songs::new(listed, sources.virtualdj.clone());
     let load = fx_draw::load_from(fx_scripts.clone(), sources.input.clone());
     engine.draw_with(&load)?;
-    let previews = Previews::start(engine.universes(), &load)?;
+    let previews = Previews::start(engine.universes(), &load, engine.output_waits())?;
     let (tell_sides, sides) = watch::channel([None; 2]);
     sources.virtualdj.tell_sides(move |songs| {
         tell_sides.send_replace(songs);
@@ -396,6 +396,7 @@ where
     let (record_live, told) = RecordLive::new();
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
+    let preview_ways = broadcast::channel(PREVIEW_WAYS).0;
     let session_log = watch::channel(Arc::default()).0;
     let shown_doctor = watch::channel(None).0;
     let (doctor_acts, acted) = mpsc::unbounded_channel();
@@ -511,6 +512,7 @@ where
         channel_history: ChannelHistory::new(engine.universes()),
         values_before: engine.values_before(),
         previews,
+        preview_ways,
         newest_asks,
         shelf,
         test_page: test_page(),
@@ -710,6 +712,8 @@ struct Api {
     readings: Readings,
     /// The messages of the MIDI controller, for each trace that runs.
     trace: broadcast::Sender<Utf8Bytes>,
+    /// The way of the first light of each topic, for the session log.
+    preview_ways: broadcast::Sender<LightWay>,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -1988,11 +1992,17 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     }
 }
 
+/// How many first lights the session log can be late before it misses one.
+const PREVIEW_WAYS: usize = 512;
+
 /// The next light that `hand` watches. `came` says that there can be one.
 async fn next_light(api: &Api, hand: Hand, came: &Notify) -> TopicLight {
     loop {
-        if let Some(light) = api.previews.light(hand) {
-            return light;
+        if let Some(taken) = api.previews.light(hand) {
+            if let Some(way) = taken.way {
+                let _ = api.preview_ways.send(way); // refused when nobody writes the traces
+            }
+            return taken.light;
         }
         came.notified().await;
     }
@@ -3114,6 +3124,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         });
     }
     let load = now.load(api.hashes.made_load());
+    let previews = api.previews.load();
     json(&Reply::Load {
         outputs: &outputs,
         playhead: load.playhead,
@@ -3124,6 +3135,12 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         controller: api.controller_work.load(),
         song_data: load.song_data,
         link: load.link,
+        previews: PreviewLoad {
+            watched: previews.watched,
+            round: previews.round,
+            age: previews.age,
+            no_answer: previews.no_answer,
+        },
         visualizer: api.visualizer.borrow().map(|(_, drew)| drew).into(),
     })
 }

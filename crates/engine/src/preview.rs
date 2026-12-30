@@ -21,6 +21,7 @@ mod scripts;
 
 use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
+use crate::output_wait::OutputWaits;
 use crate::tick::channels;
 use cue_stacks::light::{Frame, Live, Plans, Version, light};
 use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
@@ -29,6 +30,7 @@ use engine_core::{
     ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
     State, Universes, When, update,
 };
+use measure::{Summary, Times};
 use rig::Patch;
 use scripts::Painters;
 use std::collections::BTreeMap;
@@ -54,8 +56,42 @@ pub struct Stage {
     pub state: State,
 }
 
+/// What the previews report about their work. A `Summary` is `None` before its first count.
+pub struct PreviewLoad {
+    /// The topics that all clients watch now.
+    pub watched: usize,
+    /// The time of each round that calculated a light: all topics, one after the other.
+    pub round: Option<Summary>,
+    /// How old each light was when its client took it: the time since the engine frame that it is
+    /// calculated from.
+    pub age: Option<Summary>,
+    /// The scripts that did not answer in the last round.
+    pub no_answer: usize,
+}
+
+/// A light that a client takes.
+pub struct TakenLight {
+    pub light: TopicLight,
+    /// For the first light of a topic.
+    pub way: Option<LightWay>,
+}
+
+/// The way of the first light of a topic. Each time is one of the engine clock.
+#[derive(Clone, Copy)]
+pub struct LightWay {
+    /// The client gave the topic.
+    pub asked: Duration,
+    /// The calculation of the light started.
+    pub begun: Duration,
+    pub made: Duration,
+    /// The client took the light.
+    pub taken: Duration,
+}
+
 /// The previews of all clients, on a thread of their own. It ends with this value.
 pub struct Previews {
+    /// It has the engine clock.
+    clock: Arc<OutputWaits>,
     inbox: Arc<Mutex<Inbox>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -68,6 +104,12 @@ struct Inbox {
     /// The last number that an id or a turn got.
     count: u64,
     over: bool,
+    /// The time of each round that calculated a light.
+    rounds: Times,
+    /// The age of each light that a client took.
+    ages: Times,
+    /// The scripts that did not answer in the last round.
+    no_answer: usize,
 }
 
 struct Client {
@@ -78,12 +120,23 @@ struct Client {
 
 struct Watched {
     topic: Arc<Topic>,
+    /// When the client gave the topic. `None` after its first light.
+    asked: Option<Duration>,
     /// The newest light that the client did not take yet.
-    light: Option<TopicLight>,
+    light: Option<Made>,
     /// The number of its id, which is a new one after a list without the id.
     id: u64,
     /// A new number each time that the client takes a light of it. The lowest one is the next.
     turn: u64,
+}
+
+/// A light with its times on the engine clock.
+struct Made {
+    light: TopicLight,
+    /// The engine frame that it is calculated from.
+    frame: Duration,
+    begun: Duration,
+    made: Duration,
 }
 
 impl Inbox {
@@ -105,7 +158,11 @@ impl Inbox {
 
 impl Previews {
     /// The scripts of the FX draw with those that `load` gives.
-    pub fn start(universes: Universes, load: &LoadDraw) -> io::Result<Self> {
+    pub fn start(
+        universes: Universes,
+        load: &LoadDraw,
+        clock: Arc<OutputWaits>,
+    ) -> io::Result<Self> {
         let inbox = Arc::new(Mutex::new(Inbox::default()));
         let frame = Frame::new(channels()?);
         let thread = thread::Builder::new()
@@ -115,9 +172,11 @@ impl Previews {
             .spawn({
                 let inbox = Arc::clone(&inbox);
                 let load = Arc::clone(load);
-                move || Previewer::new(universes, frame, load).run(&inbox)
+                let clock = Arc::clone(&clock);
+                move || Previewer::new(universes, frame, load).run(&clock, &inbox)
             })?;
         Ok(Self {
+            clock,
             inbox,
             thread: Some(thread),
         })
@@ -146,6 +205,7 @@ impl Previews {
     /// `hand` watches `topics` and nothing else. The later one of 2 topics with 1 id counts.
     pub fn watch(&self, hand: Hand, topics: Vec<Topic>) {
         let topics: BTreeMap<u32, Topic> = topics.into_iter().map(|t| (t.id, t)).collect();
+        let asked = Some(self.clock.now());
         let mut inbox = lock(&self.inbox);
         let Inbox { clients, count, .. } = &mut *inbox;
         let Some(client) = clients.get_mut(&hand) else {
@@ -157,6 +217,7 @@ impl Previews {
                 Some(last) if *last.topic == topic => last,
                 Some(last) => Watched {
                     topic: Arc::new(topic),
+                    asked,
                     light: None,
                     ..last
                 },
@@ -164,6 +225,7 @@ impl Previews {
                     *count += 1;
                     Watched {
                         topic: Arc::new(topic),
+                        asked,
                         light: None,
                         id: *count,
                         turn: *count,
@@ -181,15 +243,43 @@ impl Previews {
 
     /// A light that `hand` did not take yet, of the topic of its newest list that waits longest for
     /// its turn.
-    pub fn light(&self, hand: Hand) -> Option<TopicLight> {
+    pub fn light(&self, hand: Hand) -> Option<TakenLight> {
         let mut inbox = lock(&self.inbox);
-        let Inbox { clients, count, .. } = &mut *inbox;
+        let Inbox {
+            clients,
+            count,
+            ages,
+            ..
+        } = &mut *inbox;
         let next = (clients.get_mut(&hand)?.topics.values_mut())
             .filter(|watched| watched.light.is_some())
             .min_by_key(|watched| watched.turn)?;
         *count += 1;
         next.turn = *count;
-        next.light.take()
+        let made = next.light.take()?;
+        let taken = self.clock.now();
+        ages.count(taken.saturating_sub(made.frame));
+        Some(TakenLight {
+            light: made.light,
+            way: next.asked.take().map(|asked| LightWay {
+                asked,
+                begun: made.begun,
+                made: made.made,
+                taken,
+            }),
+        })
+    }
+
+    pub fn load(&self) -> PreviewLoad {
+        let inbox = lock(&self.inbox);
+        PreviewLoad {
+            watched: (inbox.clients.values())
+                .map(|client| client.topics.len())
+                .sum(),
+            round: inbox.rounds.summary(),
+            age: inbox.ages.summary(),
+            no_answer: inbox.no_answer,
+        }
     }
 
     /// `hand` is gone.
@@ -223,14 +313,14 @@ fn lock(inbox: &Mutex<Inbox>) -> MutexGuard<'_, Inbox> {
     inbox.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Gives `hand` the light `at` of `topic`, unless its list has another topic now.
-fn tell(inbox: &Mutex<Inbox>, hand: Hand, topic: &Arc<Topic>, at: Vec<LightAt>) {
+/// Gives `hand` the light `made` of `topic`, unless its list has another topic now.
+fn tell(inbox: &Mutex<Inbox>, hand: Hand, topic: &Arc<Topic>, made: Made) {
     let mut inbox = lock(inbox);
     if let Some(client) = inbox.clients.get_mut(&hand)
         && let Some(watched) = client.topics.get_mut(&topic.id)
         && Arc::ptr_eq(&watched.topic, topic)
     {
-        watched.light = Some(TopicLight { id: topic.id, at });
+        watched.light = Some(made);
         let wake = Arc::clone(&client.wake);
         drop(inbox);
         wake();
@@ -284,8 +374,10 @@ impl Previewer {
         }
     }
 
-    fn run(mut self, inbox: &Mutex<Inbox>) {
+    fn run(mut self, clock: &OutputWaits, inbox: &Mutex<Inbox>) {
         loop {
+            let started = clock.now();
+            let mut calculated = false;
             let (stage, topics) = {
                 let inbox = lock(inbox);
                 if inbox.over {
@@ -313,23 +405,45 @@ impl Previewer {
                             run: last.and_then(|known| known.run),
                         },
                     };
-                    if self.renews(id, &stage, &mut known) {
-                        tell(inbox, hand, &topic, known.light.clone());
+                    let begun = clock.now();
+                    if let Some(is_other) = self.renews(id, &stage, &mut known) {
+                        calculated = true;
+                        if is_other {
+                            let light = TopicLight {
+                                id: topic.id,
+                                at: known.light.clone(),
+                            };
+                            let made = Made {
+                                light,
+                                frame: (known.from.as_ref()).map_or(begun, |from| from.state.now),
+                                begun,
+                                made: clock.now(),
+                            };
+                            tell(inbox, hand, &topic, made);
+                        }
                     }
                     self.known.insert(id, known);
                 }
             }
             drop(before);
             (self.painters).take_turns(|id| self.known.contains_key(&id));
+            {
+                let mut inbox = lock(inbox);
+                if calculated {
+                    inbox.rounds.count(clock.now().saturating_sub(started));
+                }
+                inbox.no_answer = self.painters.no_answer();
+            }
             thread::park();
         }
     }
 
     /// Calculates the light of `known`, which has the number `id`, again when the stage or a script has
-    /// something else for it. A topic that moves has that in each frame. Whether it shows something else.
+    /// something else for it. A topic that moves has that in each frame. Whether it shows something else,
+    /// and `None` with no calculation.
     /// A topic that had no light yet and is not in the show has none: an edit can be accepted before the
     /// stage has it.
-    fn renews(&mut self, id: u64, newest: &Arc<Stage>, known: &mut Known) -> bool {
+    fn renews(&mut self, id: u64, newest: &Arc<Stage>, known: &mut Known) -> Option<bool> {
         let (stack, _) = known.topic.light.first();
         let saved = |stage: &Stage| stage.show.plan(stack).ok().as_ref().map(Arc::as_ptr);
         let bpm = |stage: &Stage| stage.state.clock().reading().bpm;
@@ -345,7 +459,7 @@ impl Previewer {
                 } else if self.painters.renews(id) {
                     Arc::clone(from)
                 } else {
-                    return false;
+                    return None;
                 }
             }
             _ => {
@@ -359,7 +473,7 @@ impl Previewer {
         let shows = light.iter().map(LightAt::shows);
         let other = !shows.eq(known.light.iter().map(LightAt::shows));
         known.light = light;
-        other
+        Some(other)
     }
 
     /// The light of `known` at each of its times. Empty when the show does not have it.

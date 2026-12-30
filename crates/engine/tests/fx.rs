@@ -325,8 +325,8 @@ impl<'a> Client<'a> {
     /// Waits for its next light.
     fn light(&self) -> TopicLight {
         loop {
-            if let Some(light) = self.previews.light(self.hand) {
-                return light;
+            if let Some(taken) = self.previews.light(self.hand) {
+                return taken.light;
             }
             self.told.recv().unwrap();
         }
@@ -334,7 +334,9 @@ impl<'a> Client<'a> {
 
     /// The lights that it did not take yet.
     fn lights(&self) -> Vec<TopicLight> {
-        std::iter::from_fn(|| self.previews.light(self.hand)).collect()
+        std::iter::from_fn(|| self.previews.light(self.hand))
+            .map(|taken| taken.light)
+            .collect()
     }
 
     /// Waits for its next light with a picture of each script.
@@ -389,7 +391,7 @@ fn stage_at(
 fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
     let (mut engine, mut sender, wakes) = movers();
     send_all(&mut sender, put(FxShape::Circle));
-    let previews = Previews::start(Universes::ONE, &scripts(0).1).unwrap();
+    let previews = Previews::start(Universes::ONE, &scripts(0).1, engine.output_waits()).unwrap();
     let [slow, fast] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     // 250 ms after the press the head is at another place of the circle with each tempo
     let topic = |id| cue_at(id, (1, 1), At::After(vec![250]));
@@ -406,7 +408,7 @@ fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
             stage_at((&mut engine, &sender, &wakes), &previews, at);
             fast.light();
         }
-        taken.extend(previews.light(slow.hand).map(|light| light.id));
+        taken.extend(previews.light(slow.hand).map(|taken| taken.light.id));
     }
     assert!(
         [1, 2].iter().all(|id| taken.contains(id)),
@@ -3295,7 +3297,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let step = BEAT / 5;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(Universes::ONE, &load).unwrap();
+    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=1);
     send_all(&mut sender, put_script_of((2, 1), 1));
     let [still, moving, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
@@ -3380,7 +3382,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let little = step / 10;
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load, _draws) = scripts(2);
-    let previews = Previews::start(Universes::ONE, &load).unwrap();
+    let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3403,10 +3405,12 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     stage(press + step * 10 - little);
     other.wait();
     assert_eq!(still.lights(), [], "before 1 second");
+    assert_eq!(previews.load().no_answer, 0, "before 1 second");
     stage(press + step * 10 + little);
     other.wait();
     let after: Vec<_> = still.lights().iter().map(shows).collect();
     assert_eq!(after, std::slice::from_ref(&no_answer), "after 1 second");
+    assert_eq!(previews.load().no_answer, 1, "after 1 second");
 
     // another topic with the same file, and one with another file
     same.watch(vec![cue_at(1, (2, 1), At::After(vec![500]))]);
@@ -3464,7 +3468,7 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
         let step = BEAT / 5;
         let (mut engine, mut sender, wakes) = movers();
         let (scripts, load, _draws) = scripts(9);
-        let previews = Previews::start(Universes::ONE, &load).unwrap();
+        let previews = Previews::start(Universes::ONE, &load, engine.output_waits()).unwrap();
         put_chase((&mut engine, &mut sender, &wakes), 2, 1..=9);
         for cue in 1..=9 {
             send_all(&mut sender, put_script_of((2, cue.into()), cue));
@@ -3543,7 +3547,7 @@ fn a_watched_script_takes_no_thread_from_the_stage() {
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, load_script, _draws) = scripts(CUES);
     engine.draw_with(&load_script).unwrap();
-    let previews = Previews::start(Universes::ONE, &load_script).unwrap();
+    let previews = Previews::start(Universes::ONE, &load_script, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
         send_all(&mut sender, put_script_of((2, cue.into()), cue));

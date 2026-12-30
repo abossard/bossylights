@@ -116,24 +116,33 @@ function paint(context: CanvasRenderingContext2D, image: CanvasRenderingContext2
 
 /**
  * The rig with the light of each fixture: the light of the output, or any other. A fixture that `lights` does not have is dark.
- * `children` gets the place of each fixture in the picture and draws over it.
+ * `drew` hears the time of each picture in ms: the calculation and the painting. `children` gets the place of each fixture in the picture and draws over it.
  */
-export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; children?: (placeOf: (fixture: number) => Place | undefined) => JSX.Element }) {
+export function RigPicture(props: { label: string; bodies: readonly Body[]; lights: ReadonlyMap<number, { stage: StageLight }>; drew?: (time: number) => void; children?: (placeOf: (fixture: number) => Place | undefined) => JSX.Element }) {
   let box: HTMLDivElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
   const [size, setSize] = createSignal({ wide: 0, high: 0 });
   const places = createMemo(() => placesOf(size().wide > 0 && size().high > 0 ? props.bodies : [], size()));
   /** The time of the picture in ms. It goes on only while something in it moves. */
   const [now, setNow] = createSignal(performance.now());
-  const picture: Accessor<Drawn> = createMemo(() => drawn(places(), props.lights, now()));
+  const picture: Accessor<{ shown: Drawn; work: number }> = createMemo(() => {
+    const [at, lights, time] = [places(), props.lights, now()];
+    const from = performance.now();
+    return { shown: drawn(at, lights, time), work: performance.now() - from };
+  });
   onMount(() => {
     const [context, image] = [canvas!.getContext("2d")!, document.createElement("canvas").getContext("2d")!];
     const resized = new ResizeObserver(() => setSize({ wide: box!.clientWidth, high: box!.clientHeight }));
     resized.observe(box!);
     onCleanup(() => resized.disconnect());
-    createEffect(() => paint(context, image, picture()));
     createEffect(() => {
-      if (!picture().moves) return;
+      const { shown, work } = picture();
+      const from = performance.now();
+      paint(context, image, shown);
+      props.drew?.(work + performance.now() - from);
+    });
+    createEffect(() => {
+      if (!picture().shown.moves) return;
       const next = requestAnimationFrame(setNow);
       onCleanup(() => cancelAnimationFrame(next));
     });

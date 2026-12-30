@@ -21,7 +21,7 @@ pub const fn is_only_traced(what: What) -> bool {
     )
 }
 
-/// A press, a report of a deck or a beat of the sound. Each time is in ns, and each `at` is a time of the engine clock.
+/// A press, a report of a deck, a beat of the sound or a preview. Each time is in ns, and each `at` is a time of the engine clock.
 /// It has numbers and no names: a name can be the title of a song or a path.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -53,6 +53,17 @@ pub enum Trace {
         step: u64,
         #[serde(flatten)]
         way: Way,
+    },
+    /// The first light of a topic that a client watches. The server makes it, and no record of the engine is in it.
+    Preview {
+        /// The client gave the topic.
+        at: u64,
+        /// The calculation of the light started.
+        begun: u64,
+        /// The light was ready.
+        made: u64,
+        /// The connection took it to send it.
+        taken: u64,
     },
 }
 

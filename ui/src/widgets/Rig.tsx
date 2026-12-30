@@ -6,7 +6,7 @@ import { View } from "../fabric/View";
 /** The rig with the light that the outputs send. A press on a fixture selects it, and a press beside all of them selects nothing. */
 export function Rig() {
   const { all, hold, light, live, offer, reach, select, selected } = useFabric();
-  const { bodies, lights } = light();
+  const { bodies, lights, drew } = light();
   let list: HTMLDivElement | undefined;
   const refOf = (id: number) => ({ kind: "Fixture" as const, id });
   const row = () => all("Fixture").map(({ id }) => refOf(id));
@@ -19,7 +19,7 @@ export function Rig() {
   };
   return (
     <View name="Rig" reading={live().blackout ? "Blackout" : ""}>
-      <RigPicture label="Picture of the rig" bodies={bodies()} lights={lights()}>
+      <RigPicture label="Picture of the rig" bodies={bodies()} lights={lights()} drew={drew}>
         {(placeOf) => (
           <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
             <For each={all("Fixture")}>

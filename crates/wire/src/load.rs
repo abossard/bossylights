@@ -68,6 +68,23 @@ pub struct LinkLoad {
     pub refused: u32,
 }
 
+/// The load of the previews (`Watch`): the thread that calculates the light before the press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PreviewLoad {
+    /// The topics that all connections watch now.
+    pub watched: usize,
+    /// The time of each round that calculated a light: all topics, one after the other.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub round: Option<Summary>,
+    /// How old each light was when it left the engine: the time since the engine frame that it is
+    /// calculated from.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub age: Option<Summary>,
+    /// The scripts that did not answer in the last round.
+    pub no_answer: usize,
+}
+
 /// How a window drew the Visualizer in the last second (VISUALIZER-LIVE).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

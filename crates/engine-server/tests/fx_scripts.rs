@@ -269,7 +269,8 @@ async fn the_library_of_the_operator_is_never_the_library() {
 }
 
 /// A client watches a cue whose script has no file: the heads are dark in the preview, and it says why.
-/// Then the script gives 1 colour to each cell, and each head has this colour.
+/// Then the script gives 1 colour to each cell, and each head has this colour. The load says what the
+/// previews do, and the session log has the way of the first light of the topic.
 // proves: f-cue-stacks
 #[tokio::test]
 async fn the_preview_of_a_cue_shows_what_its_script_draws() {
@@ -280,8 +281,16 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let source = script_with("One colour", cells);
     fs::write(own.path().join("one.js"), source).unwrap();
     let own = own.path().to_path_buf();
-    let (_running, mut socket) = engine(&[("--own-fx-scripts", &own)]).await;
+    let logs = tempfile::tempdir().unwrap();
+    let folder = logs.path().to_path_buf();
+    let (_running, mut socket) =
+        engine(&[("--own-fx-scripts", &own), ("--session-logs", &folder)]).await;
     let s = &mut socket;
+    let log = |choice: &str| json!({"SessionLog": {"Choice": choice}});
+    assert_eq!(ask(s, log("Traces")).await, "Accepted");
+    let load = ask(s, json!("Load")).await;
+    let none = json!({"watched": 0, "round": null, "age": null, "no_answer": 0});
+    assert_eq!(load["Load"]["previews"], none);
     let script = |file: &str| {
         let change = json!({"Script": file});
         json!({"SetFx": {"stack": 1, "cue": 1, "at": 1, "change": change}})
@@ -313,4 +322,25 @@ async fn the_preview_of_a_cue_shows_what_its_script_draws() {
     let at = preview_with(s, change, json!([])).await;
     let head = [255, 102, 102];
     assert_eq!(at["fixtures"][0]["rgb"], json!([head; 3].concat()), "{at}");
+
+    let load = ask(s, json!("Load")).await;
+    let previews = &load["Load"]["previews"];
+    assert_eq!(previews["watched"], 1, "{load}");
+    for part in ["round", "age"] {
+        let count = previews[part]["count"].as_u64();
+        assert!(count >= Some(2), "{part}: {load}");
+    }
+    // the file has each line when the engine accepted Off
+    assert_eq!(ask(s, log("Off")).await, "Accepted");
+    let file = fs::read_dir(logs.path()).unwrap().next().unwrap().unwrap();
+    let text = fs::read_to_string(file.path()).unwrap();
+    let lines = text.lines().map(|line| serde_json::from_str(line).unwrap());
+    let ways: Vec<Value> = lines
+        .filter_map(|line: Value| line.get("preview").cloned())
+        .collect();
+    let [way] = &ways[..] else {
+        panic!("1 topic has 1 first light: {ways:?}");
+    };
+    let times = ["at", "begun", "made", "taken"].map(|time| way[time].as_u64().unwrap());
+    assert!(times.is_sorted(), "{way}");
 }

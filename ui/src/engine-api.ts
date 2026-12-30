@@ -2448,9 +2448,26 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, 
+refused: number, }, previews: { 
 /**
- * How the window draws the Visualizer.
+ * The topics that all connections watch now.
+ */
+watched: number, 
+/**
+ * The time of each round that calculated a light: all topics, one after the other.
+ */
+round: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * How old each light was when it left the engine: the time since the engine frame that it is
+ * calculated from.
+ */
+age: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The scripts that did not answer in the last round.
+ */
+no_answer: number, }, 
+/**
+ * How the window draws the Visualizer or the pictures of the rig.
  */
 visualizer: { two_d: { frames_per_second: number, frame_time: { secs: number, nanos: number }, } | null, three_d: { frames_per_second: number, frame_time: { secs: number, nanos: number }, } | null, }, } } | { "Engine": { 
 /**
