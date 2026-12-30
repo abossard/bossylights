@@ -27,7 +27,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Dark green instead of light green: the window of the WLED simulator does not draw the white LED (`~/Desktop/projects/wled-simulator/internal/gui/app.go`, lines 351 to 356). The owner said yes to the repair. It is done there with a test (`internal/state/visible.go`), and not committed, because that repository has other open changes of the owner.
   - Black parts for a moment: they are not in the bytes. The cause is probably the window of the simulator. Nobody has proven that.
 
-- **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass.
+- **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass. The time of a frame is equal within the noise: 1.2 % more for the frame, 3.1 % less for the chase with its FX, and 2 runs of the same engine differ by 2.5 to 8.6 % (`node harness/out/b4/frame-time.mjs 3`, debug builds, 3 runs each).
 
 ## Light: contract
 
