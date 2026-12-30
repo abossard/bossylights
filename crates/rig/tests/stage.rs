@@ -374,3 +374,20 @@ fn a_gobo_shows_its_slot_and_the_way_it_turns() {
         );
     }
 }
+
+/// The file of this head names its prism only in the text of the range. The head of the spot has it, and that of
+/// the wash does not.
+#[test]
+fn a_prism_with_only_a_name_is_in_the_beam() {
+    let hero = "../../../../fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf";
+    let patch = alone(mode(hero, "16 Channel"));
+    for (byte, facets) in [(0, [0, 0]), (50, [3, 0]), (200, [3, 0])] {
+        let mut frame = [Levels::ZERO];
+        frame[0].0[9] = byte;
+        let lights = patch.lights(|universe| frame.get(universe));
+        let seen: Vec<_> = (lights.iter().flat_map(|light| &light.heads))
+            .map(|head| head.facets)
+            .collect();
+        assert_eq!(seen, facets, "{byte}");
+    }
+}

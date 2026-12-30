@@ -812,17 +812,24 @@ fn gate(at: usize, channel: &Channel, role: &Function) -> Option<Dial<Gate>> {
 
 /// The facets of the prism at each value. It stays in the beam while it turns.
 fn prism(at: usize, channel: &Channel) -> Option<Dial<u8>> {
-    let facets = |range: &Range| {
-        let Some(Does::Prism { faces }) = range.does else {
-            return None;
-        };
-        Some(faces.unwrap_or(FACETS))
+    let facets = |range: &Range| match range.does {
+        Some(Does::Prism { faces }) => Some(faces.unwrap_or(FACETS)),
+        None => names_a_prism(&range.label).then_some(FACETS),
+        Some(_) => None,
     };
     let first = channel.ranges.iter().find_map(facets)?;
     Dial::said(at, channel, |range| {
         let turns = matches!(range.does, Some(Does::Rotation(_)));
         facets(range).or(turns.then_some(first))
     })
+}
+
+/// Whether a label names a prism that is in the beam: "Prism", and not "Prism off".
+fn names_a_prism(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    let mut words = label.split(|letter: char| !letter.is_ascii_alphanumeric());
+    (label.contains("prism") || label.contains("facet"))
+        && !words.any(|word| matches!(word, "off" | "open" | "no" | "without"))
 }
 
 /// How a range turns a gobo. `None` when it stands still.

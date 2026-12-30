@@ -32,13 +32,12 @@ export function StageFixtures() {
   const row = () => [...waiting(), ...places().flatMap(({ fixtures }) => fixtures)].map(({ id }) => ({ kind: "Fixture" as const, id }));
   offer({ kind: "Fixture", element: () => list, row });
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
-  /** The mean colour of all heads of these fixtures. */
+  /** The mean colour of the heads of each fixture, and of these the highest red, green and blue. */
   const colourOf = (...ids: readonly number[]) => {
-    const heads = ids.flatMap((id) => lights().get(id)?.pixels ?? []);
-    const count = heads.reduce((sum, { length }) => sum + length / 4, 0);
-    if (count === 0) return "transparent";
-    const mean = [0, 1, 2].map((part) => { let sum = 0; for (const pixels of heads) for (let at = part; at < pixels.length; at += 4) sum += pixels[at]!; return Math.round(sum / count); });
-    return `rgb(${mean.join(" ")})`;
+    const fixtures = ids.flatMap((id) => { const pixels = lights().get(id)?.pixels; return pixels && pixels.length > 0 ? [pixels] : []; });
+    if (fixtures.length === 0) return "transparent";
+    const highest = [0, 1, 2].map((part) => Math.max(...fixtures.map((pixels) => { let sum = 0; for (let at = part; at < pixels.length; at += 4) sum += pixels[at]!; return Math.round((sum * 4) / pixels.length); })));
+    return `rgb(${highest.join(" ")})`;
   };
   const Light = (props: { of: readonly number[] }) => <i class="w-group-light" aria-hidden="true" style={{ background: colourOf(...props.of) }} />;
   const Row = (props: { of: Fixture }) => {
