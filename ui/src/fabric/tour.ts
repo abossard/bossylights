@@ -7,14 +7,15 @@ import type { Fabric } from "./store";
 import type { Tables } from "./tables";
 import { createGuide } from "./today-tours";
 
-const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input" } as const;
+const ROLES = { button: "button", option: '[role="option"]', slider: '[role="slider"]', combobox: '[role="combobox"]', textbox: "input", radio: '[role="radio"]', img: '[role="img"]' } as const;
 
-/** Where a control is: the button of the first layout that has a widget, an action of the line of a widget, a row of the menu File or its button, or a thing in a widget with its role and its name. Without a name it is the first one. */
+/** Where a control is: the button of the first layout that has a widget, the strip of a collapsed widget, an action of the line of a widget, a row of the menu File or its button, or a thing in a widget with its role and its name. Without a name it is the first one. `on`: only a control that is on. `part`: only this part of the thing gets the mark, as [left, top, width, height] from 0 to 1. */
 export type Place =
   | { opens: string }
+  | { strip: string }
   | { widget: string; action: string }
   | { file: string }
-  | { widget: string; role: keyof typeof ROLES; name?: string | RegExp; last?: true };
+  | { widget: string; role: keyof typeof ROLES; name?: string | RegExp; last?: true; on?: true; part?: readonly [number, number, number, number] };
 
 /** What a step can ask. `before` is what its `before` gave at its start. */
 export interface Asks { desk: Fabric; before: unknown; shows: (place: Place) => boolean }
@@ -46,6 +47,8 @@ interface Mark { word: string; box: DOMRect }
 let carried: Now | undefined;
 
 const nameOf = (element: Element) => (element.getAttribute("aria-label") ?? (element.getAttribute("aria-labelledby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join(" ") || element.textContent) ?? "").trim();
+/** The box of an element, or of a part of it. */
+const boxOf = (element: Element, [left, top, width, height]: readonly [number, number, number, number] = [0, 0, 1, 1]) => { const box = element.getBoundingClientRect(); return new DOMRect(box.x + left * box.width, box.y + top * box.height, width * box.width, height * box.height); };
 const isSame = (was: readonly Mark[], now: readonly Mark[]) => was.length === now.length && was.every(({ word, box }, at) => word === now[at]!.word && (["x", "y", "width", "height"] as const).every((side) => box[side] === now[at]!.box[side]));
 const find = (selector: string, name?: string | RegExp, last = false) => {
   const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((each) => each.checkVisibility() && (name === undefined || (typeof name === "string" ? nameOf(each) === name : name.test(nameOf(each)))));
@@ -72,11 +75,12 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
 
   const elementAt = (place: Place): HTMLElement | undefined => {
     if ("opens" in place) { const row = layouts.list().find(({ layout }) => layout.widgets.some(({ widget }) => widget === place.opens)); return row && find(".f-layouts button", row.name); }
+    if ("strip" in place) return find(".f-collapsed button", `Expand ${edit.nameOf(place.strip)}`);
     if ("file" in place) return find(".f-file button:not([aria-disabled])", place.file);
     if ("action" in place) { const line = tables.widgets[place.widget]?.line; return line && find(`.f-actions [data-line="${line}"][data-action="${place.action}"] button`); }
-    return find(`.f-layout [data-widget="${place.widget}"] ${ROLES[place.role]}`, place.name, place.last);
+    return find(`.f-layout [data-widget="${place.widget}"] ${ROLES[place.role]}${place.on ? '[aria-checked="true"]' : ""}`, place.name, place.last);
   };
-  const first = (places: readonly Place[]) => { for (const place of places) { const found = elementAt(place); if (found) return found; } return undefined; };
+  const first = (places: readonly Place[]) => { for (const place of places) { const element = elementAt(place); if (element) return { element, part: "part" in place ? place.part : undefined }; } return undefined; };
   const isDone = ({ done }: Step, before: unknown) => done({ desk: fabric, before, shows: (place) => elementAt(place) !== undefined });
 
   /** Goes to a step, or after the last one to the end. */
@@ -96,12 +100,13 @@ export function createTour(engine: Engine, desk: { fabric: Fabric; tables: Table
     const back = way.steps.findIndex((each, index) => index < step && each.keep && did.includes(index) && !isDone(each, undefined));
     if (back >= 0) return void go(way, back, did.filter((each) => each < back));
     const here = way.steps[step]!;
-    if (isDone(here, before)) return void go(way, step + 1, [...did, step]);
+    // What a step makes can come later than the sign that he did it, for example the new group after its open name.
+    if (isDone(here, before) && (!here.keep || isDone(here, undefined))) return void go(way, step + 1, [...did, step]);
     const found = [first(here.at), ...(here.to ? [first(here.to)] : [])];
     const all = found.filter((each) => each !== undefined);
     setLost(all.length < found.length);
-    if (scrolled !== here && all.length === found.length) { scrolled = here; for (const each of all) each.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-    setMarks(all.length < found.length ? [] : all.map((each, index) => ({ word: index > 0 ? "to here" : here.word ?? (here.to ? "Drag this" : "Press"), box: each.getBoundingClientRect() })));
+    if (scrolled !== here && all.length === found.length) { scrolled = here; for (const { element } of all) element.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    setMarks(all.length < found.length ? [] : all.map(({ element, part }, index) => ({ word: index > 0 ? "to here" : here.word ?? (here.to ? "Drag this" : "Press"), box: boxOf(element, part) })));
   };
   createEffect(look);
   // The control of a step can come or move later, so the window looks again when the page changes. It does so only while a tour shows a step.

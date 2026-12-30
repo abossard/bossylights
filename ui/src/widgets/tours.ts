@@ -20,28 +20,37 @@ const oneMore = (count: (desk: Fabric) => number): Pick<Step, "before" | "done" 
 const hasFixtures = (desk: Fabric) => desk.all("Fixture").length > 0;
 /** Each fixture type. The pixel panel is the first row of the list, before the makers. */
 const TYPE: Place = { widget: "library", role: "option", name: /^(?!Pixel panel)/ };
-const FREE: Place = { widget: "page", role: "option", name: /^Free cell/ };
-const NAME: Place = { widget: "page", role: "textbox", name: "Name of a new cue stack" };
+/** The first maker. The other buttons of the library are New type and the letters. */
+const MAKER: Place = { widget: "library", role: "button", name: /^(?!New type$|.$)/ };
 const BUTTON: Place = { widget: "page", role: "option", name: /^(?!Free cell)/ };
 const controller = ({ io }: Fabric) => io.inputs().find(({ id }) => id === "controller");
 const DROP: PhaseRow = "Drop";
+const HEADS: Place = { widget: "library", role: "radio", name: "Moving head" };
+/** Whether a moving head is in the patch, and with a place on the stage too. */
+const hasHead = (desk: Fabric, isPlaced = false) => desk.part(createStage).room().places.some(({ sort, own }) => sort === "Head" && (own || !isPlaced));
+const layersOf = (desk: Fabric) => fxOf(desk).fx().layers;
+const LIBRARY_FX: Place = { widget: "things", role: "option", name: "Rainbow" };
+const FLOOR: Place = { widget: "stage", role: "img", name: "3D", part: [0.6, 0.8, 0.06, 0.08] };
 
 const SET_UP_COLOURS: Step = { say: "Set up your colours. Press Add 10 colours, or store a colour of your own.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
+
+const SET_INTENSITY: Step = { say: "Drag this fader up. The fixture gives light.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Press the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) };
+const PRESS_COLOUR: Step = { say: "Press a colour. The fixture shows it.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before };
 
 export const TOURS: readonly Way[] = [
   {
     id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library and give it light.", gives: "A fixture with light",
     steps: [
       open("library", "Open the layout with the fixture library."),
-      { say: "Press the maker of your fixture, or type a name in the search above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, { widget: "library", role: "button" }], done: ({ shows }) => shows(TYPE) },
+      { say: "Press the maker of your fixture, or type a name in the search above the list.", at: [{ widget: "library", role: "button", name: /^Generic/ }, MAKER], done: ({ shows }) => shows(TYPE) },
       { say: "Press the type of your fixture.", at: [{ widget: "library", role: "option", name: /\b(RGB|RGBW|PAR|Wash|Spot|Dimmer)\b/i }, TYPE], done: ({ desk }) => desk.picked() !== undefined },
       { say: "Press Add. The fixture gets the next free address.", at: [{ widget: "library", action: "Add" }], ...oneMore(({ all }) => all("Fixture").length) },
       open("selection", "Open the layout Programmer. Here you set the values of fixtures."),
-      { say: "Drag this fader up. The fixture gives light.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Press the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) },
+      SET_INTENSITY,
       SET_UP_COLOURS,
-      { say: "Press a colour. The fixture shows it.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before },
+      PRESS_COLOUR,
     ],
-    end: "Your fixture is in the patch, and the Programmer holds its light. To send it to the fixture, connect its universe to an output.", next: ["devices", "idea"],
+    end: "Your fixture is in the patch, and the Programmer holds its light. To send it to the fixture, connect its universe to an output.", next: ["devices", "idea", "room"],
   },
   {
     id: "idea", name: "I have an idea", text: "Make a group and an FX before you have the fixtures.", gives: "A button that plays",
@@ -57,7 +66,7 @@ export const TOURS: readonly Way[] = [
       open("page", "Open the layout with the page. The cue stack has a button there."),
       { say: "Press the button. It plays until you press it again.", at: [BUTTON], done: ({ desk }) => plays(desk) },
     ],
-    end: "You have a group and a button that plays an FX for it. Fixtures that you add to the group later get this FX.", next: ["fixtures", "songs"],
+    end: "You have a group and a button that plays an FX for it. Fixtures that you add to the group later get this FX.", next: ["fixtures", "songs", "fx"],
   },
   {
     id: "devices", name: "I have new devices", text: "Connect an LED controller, and give a function to a pad of a MIDI controller.", gives: "A pad that works",
@@ -66,47 +75,63 @@ export const TOURS: readonly Way[] = [
       { say: "The desk found this device on the network. Press Add.", at: [{ widget: "connections", role: "button", name: /^Add \d/ }], none: "No device answers on the network. Connect an LED controller, and the desk shows it here.", keep: true, done: ({ desk }) => desk.io.outputs().length > 0 },
       { say: "Drag from the point of universe 1 to the output.", at: [{ widget: "connections", role: "button", name: "Connect universe 1" }], to: [{ widget: "connections", role: "option", name: /^(?!Universe )/, last: true }], keep: true, done: ({ desk }) => desk.io.outputs().some(({ universes }) => universes.length > 0) },
       { say: "The desk found your MIDI controller. Press Add.", at: [{ widget: "inputs", role: "button", name: /^Add / }], none: "Connect a MIDI controller, for example an APC mini mk2. The desk shows it in Inputs.", keep: true, done: ({ desk }) => controller(desk) !== undefined },
-      { say: "Press your MIDI controller in Inputs.", at: [{ widget: "inputs", role: "option", name: /^(?!VirtualDJ|Audio input)/ }], done: ({ desk }) => desk.io.input()?.id === "controller" },
-      { say: "Press a pad on the controller itself. The desk selects this pad.", at: [], done: ({ desk }) => desk.io.control() !== undefined },
-      { say: "Select a function for this pad, for example Blackout.", at: [{ widget: "ioDetails", role: "combobox", name: /^Function/ }], word: "Select", ...oneMore(({ io }) => io.mappings().length) },
-      { say: "Press the pad on the controller again. It does its function.", at: [], before: ({ io }) => io.heard.rows()[0], done: ({ desk, before }) => desk.io.heard.rows()[0] !== before },
+      { say: "Press Map controls. It shows the controller and the Library beside each other.", at: [{ widget: "inputs", action: "Map controls" }], done: ({ desk }) => desk.isOpen("controller") && desk.isOpen("things") },
+      { say: "Drag an FX from the Library to a pad.", at: [LIBRARY_FX], to: [{ widget: "controller", role: "option" }], ...oneMore(({ io }) => io.mappings().length) },
+      { say: "Press this pad on the controller itself. The FX plays.", at: [], before: ({ io }) => io.heard.rows()[0], done: ({ desk, before }) => desk.io.heard.rows()[0] !== before },
     ],
-    end: "You have an output with a universe, and a pad with a function.", next: ["fixtures", "idea"],
+    end: "You have an output with a universe, and a pad that plays an FX.", next: ["fixtures", "idea", "songs"],
   },
   {
-    id: "songs", name: "I have songs", text: "Add your songs, and give a cue stack to a phase.", gives: "A phase with a cue stack",
+    id: "songs", name: "I have songs", text: "Add your songs, and give an FX to a phase.", gives: "A phase with an FX",
     steps: [
       open("timeline", "Open the layout Song."),
       { say: "Press Add songs.", at: [{ widget: "songs", role: "button", name: "Add songs" }], done: ({ desk, shows }) => shows({ widget: "songs", role: "button", name: "Select files…" }) || songOf(desk).list().length > 0 },
       { say: "Select your song files.", at: [{ widget: "songs", role: "button", name: "Select files…" }, { widget: "songs", role: "button", name: "Add songs" }], keep: true, done: ({ desk }) => songOf(desk).list().length > 0 },
       { say: "Press a song to open it.", at: [{ widget: "songs", role: "button", name: /^(?!Add songs|Select )/ }], done: ({ desk }) => songOf(desk).open() !== undefined },
-      { say: "Press a free cell of the page, type a name and press Enter. This makes a cue stack.", at: [NAME, FREE], ...oneMore((desk) => stacksOf(desk).length) },
-      { say: "Press the phase Drop.", at: [{ widget: "phases", role: "option", name: DROP }], done: ({ desk }) => songOf(desk).pickedRow() === DROP },
-      { say: "Press Add to Drop. The cue stack plays in each drop of the song.", at: [{ widget: "phases", action: "Add as cue" }], keep: true, done: ({ desk }) => [true, false].some((all) => songOf(desk).stacksOf(DROP, all).length > 0) },
+      { say: "Open the Library at the left side.", at: [{ strip: "things" }], done: ({ desk }) => desk.isOpen("things") },
+      { say: "Drag an FX from the Library to the phase Drop. It plays in each drop of the song.", at: [LIBRARY_FX], to: [{ widget: "phases", role: "option", name: DROP }], keep: true, done: ({ desk }) => [true, false].some((all) => songOf(desk).stacksOf(DROP, all).length > 0) },
     ],
-    end: "You have a song, and a cue stack that plays in its drops. You can record cues in this cue stack later.", next: ["fixtures", "idea"],
+    end: "You have a song, and an FX that plays in its drops. Fixtures that you patch later get this FX.", next: ["fixtures", "fx", "devices"],
   },
   {
-    id: "room", name: "I have a room", text: "Give the room its size and put a booth in it.", gives: "Your room on the stage",
+    id: "room", name: "I have a room", text: "Put a moving head on the stage and point it at a place.", gives: "A beam that points at a place",
     steps: [
+      { ...open("library", "Open the layout with the fixture library, to patch a moving head."), done: ({ desk }) => hasHead(desk) || desk.isOpen("library") },
+      { say: "Press Moving head. The list then shows only moving heads.", at: [HEADS], done: ({ desk, shows }) => hasHead(desk) || shows({ ...HEADS, on: true }) },
+      { say: "Press the maker of your moving head.", at: [{ widget: "library", role: "button", name: /^Clay Paky/ }, MAKER], done: ({ desk, shows }) => hasHead(desk) || shows(TYPE) },
+      { say: "Press the type of your moving head.", at: [TYPE], done: ({ desk }) => hasHead(desk) || desk.picked() !== undefined },
+      { say: "Press Add. The moving head gets the next free address.", at: [{ widget: "library", action: "Add" }], keep: true, done: ({ desk }) => hasHead(desk) },
+      open("selection", "Open the layout Programmer, to give the moving head light."),
+      SET_INTENSITY,
+      SET_UP_COLOURS,
+      PRESS_COLOUR,
       open("stage", "Open the layout Stage."),
-      ...([["Width", ([left, right]) => right - left], ["Depth", ([, , back, front]) => front - back]] as [string, (sides: readonly [number, number, number, number]) => number][]).map(([name, read]): Step => ({
-        say: `Type the ${name.toLowerCase()} of your room and press Enter.`, at: [{ widget: "stageDetails", role: "textbox", name }], word: "Type",
-        before: ({ part }) => read(part(createStage).size().sides), done: ({ desk, before }) => read(desk.part(createStage).size().sides) !== before,
-      })),
-      { say: "Press Add booth. It stands in the room, and you can change its size and its place.", at: [{ widget: "stageDetails", role: "button", name: "Add booth" }], ...oneMore((desk) => desk.part(createStage).room().things.length) },
+      { say: "Press Place. The moving head goes to the truss.", at: [{ widget: "stageDetails", role: "button", name: "Place" }, { widget: "stageFixtures", role: "button", name: "Place all" }], keep: true, done: ({ desk }) => hasHead(desk, true) },
+      { say: "Press the floor of the stage. The beam points there.", at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
+      { say: "Press Store beside Position. The desk keeps this position as a palette.", at: [{ widget: "palettes", role: "button", name: "Store Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
     ],
-    end: "You have a room with its size and a booth. Fixtures that you patch can get their places here.", next: ["fixtures", "songs"],
+    end: "You have a moving head on the stage, and a position palette that you can use in each cue.", next: ["fixtures", "idea", "songs"],
   },
   {
-    id: "file", name: "I have a file", text: "Open a show, or import a patch from a CSV file.", gives: "Your show, with a button that plays",
+    id: "fx", name: "I want to try FX", text: "See the scripts and shapes move, change them, and store your own FX.", gives: "An FX of your own",
+    steps: [
+      open("fxLibrary", "Open the layout FX."),
+      { say: "Press a script. The preview shows it.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
+      { say: "Press the + of a shape. It becomes a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", role: "button", name: /^Add .* as a layer$/ }], done: ({ desk }) => layersOf(desk).length > 1 },
+      { say: "Select how this layer mixes with the one below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", before: (desk) => layersOf(desk).map(({ join }) => join).join(), done: ({ desk, before }) => layersOf(desk).map(({ join }) => join).join() !== before },
+      { say: "Press Store. Then you can type a name.", at: [{ widget: "fxLibrary", action: "Store" }], ...oneMore((desk) => fxOf(desk).stored().length) },
+    ],
+    end: "You have an FX of your own in the FX library. Press On stage and then Record to get a button that plays it.", next: ["idea", "songs", "fixtures"],
+  },
+  {
+    id: "file", name: "I have a file", text: "Open a show, or import a patch from a CSV file.", gives: "A page with buttons",
     steps: [
       { say: "Press File at the top.", at: [{ file: "File" }], done: ({ desk, shows }) => shows({ file: "Import a patch from a CSV file…" }) || hasFixtures(desk) },
       { say: "Open a show file. You can also import a patch from a CSV file.", at: [{ file: "Open…" }, { file: "Import a patch from a CSV file…" }, { file: "File" }], leaves: true, done: ({ desk }) => hasFixtures(desk) || stacksOf(desk).length > 0 },
       open("page", "Open the layout with the page."),
-      { say: "Press a free cell of the page, type a name and press Enter. This makes a button with a cue stack.", at: [NAME, FREE], keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
+      { say: "Press Fill the page. It makes buttons for your fixtures.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
       { say: "Press a button. It plays until you press it again.", at: [BUTTON], done: ({ desk }) => plays(desk) },
     ],
-    end: "You have your fixtures and a page with buttons.", next: ["songs", "devices"],
+    end: "You have your fixtures and a page with buttons.", next: ["songs", "devices", "fx"],
   },
 ];
