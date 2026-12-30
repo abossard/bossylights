@@ -12,7 +12,7 @@ const NEXT_FRAMES_MS = 40;
 /** By hand from the garage show: the Mover is at 1/1. Its dimmers are 1/6 and 1/14, and its Color macro at 1/21 rests at 5. */
 const MOVER = 1;
 const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
-const MOVER_FULL = { "1/6": 255, "1/14": 255, "1/21": 5 };
+const MOVER_FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 const start = (page: Page) => page.getByRole("region", { name: "Start", exact: true });
 const tour = (page: Page) => page.getByRole("region", { name: "Tour", exact: true });
@@ -54,17 +54,23 @@ test("Tours: a new show opens with the ways to start, 2 of them give light at th
   // I have fixtures: from the library to the light.
   expect(await fresh("Club")).toBe("Accepted");
   await start(page).getByRole("button", { name: "I have fixtures", exact: true }).click();
-  for (const step of ["1 of 6", "2 of 6", "3 of 6"]) await press(page, step);
+  for (const step of ["1 of 8", "2 of 8", "3 of 8"]) await press(page, step);
   // He does something else, and the tour waits.
-  await expect(tour(page)).toContainText("4 of 6");
+  await expect(tour(page)).toContainText("4 of 8");
   await widgetOf(page, "DMX map").click({ position: { x: 200, y: 200 } });
   await expect(tour(page)).toContainText("The tour waits for you");
-  await widgetOf(page, "Fixture library").getByRole("option").nth(1).click();
-  for (const step of ["4 of 6", "5 of 6"]) await press(page, step);
+  // The LED PAR has red, green and blue on its first channels.
+  await widgetOf(page, "Fixture library").getByRole("button", { name: /^Equinox/ }).click();
+  await widgetOf(page, "Fixture library").getByRole("option", { name: /LED PAR 56/ }).click();
+  for (const step of ["4 of 8", "5 of 8"]) await press(page, step);
   await afterEngine(async () => (await query(ENGINE)).patch.length, "Add").toBe(1);
-  await expect(tour(page)).toContainText("6 of 6");
+  await expect(tour(page)).toContainText("6 of 8");
   const fader = await markAt(page, "Drag up");
-  await drag(page, fader, { x: fader.x, y: fader.y - 200 });
+  await drag(page, fader, { x: fader.x, y: fader.y - 500 });
+  // The colours: he adds the 10 colours and presses one. The LED PAR is at 1/391, where he pressed the map.
+  await press(page, "7 of 8");
+  await afterEngine(async () => (await query(ENGINE)).palettes.length, "Add 10 colours").toBe(10);
+  await press(page, "8 of 8");
   await expect(tour(page)).toContainText("A fixture with light.");
 
   // I have new devices: the light goes to a device. He leaves this way in the middle.
@@ -75,7 +81,7 @@ test("Tours: a new show opens with the ways to start, 2 of them give light at th
   // A change of an output ends with its next frame.
   await afterEngine(async () => { await clock.advance(NEXT_FRAMES_MS); return (await query(ENGINE)).project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind.universes] : [])); }, "the drag").toEqual([[1]]);
   await expect(tour(page)).toContainText("4 of 8");
-  await afterFrames(frames.log, () => Object.values(litOf(1, strip.last()?.channels ?? [])).some((value) => value > 0), "the first light at the device").toBe(true);
+  await afterFrames(frames.log, () => [391, 392, 393].map((channel) => litOf(1, strip.last()?.channels ?? [])[`1/${channel}`] ?? 0), "the first light at the device: the fixture is red").toEqual([255, 0, 0]);
   await expect(tour(page)).toContainText("Connect a MIDI controller");
   await tour(page).getByRole("button", { name: "Leave the tour", exact: true }).click();
   await expect(tour(page)).toHaveCount(0);
@@ -132,11 +138,14 @@ test("Tours: the ways I have an idea, I have songs and I have a room mark each c
 
   await tour(page).getByRole("button", { name: "All ways", exact: true }).click();
   await start(page).getByRole("button", { name: "I have an idea", exact: true }).click();
-  for (const step of ["1 of 7", "2 of 7"]) await press(page, step);
-  await type("3 of 7", "Movers");
-  await expect(tour(page)).toContainText("4 of 7");
+  for (const step of ["1 of 10", "2 of 10"]) await press(page, step);
+  await type("3 of 10", "Movers");
+  // He skips the colours.
+  await expect(tour(page)).toContainText("Set up your colours");
+  await tour(page).getByRole("button", { name: "Skip this step", exact: true }).click();
+  await expect(tour(page)).toContainText("5 of 10");
   await page.screenshot({ path: "harness/out/b4/tours-idea.png" });
-  for (const step of ["4 of 7", "5 of 7", "6 of 7", "7 of 7"]) await press(page, step);
+  for (const step of ["5 of 10", "6 of 10", "7 of 10", "8 of 10", "9 of 10", "10 of 10"]) await press(page, step);
   await expect(tour(page)).toContainText("A button that plays.");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button plays").toBe(1);
 });

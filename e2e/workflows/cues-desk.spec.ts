@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { query, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { actionOf, drag, expectWhole, middleOf, openDesk, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, expectWhole, middleOf, openDesk, showLayout, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine } from "../settled";
 
@@ -9,7 +9,7 @@ const OUTPUT = 12;
 /** Fixtures of the garage rig. */
 const [MOVER, STROBE] = [1, 5];
 // By hand from the show file of the garage rig: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. The dimmer of the UV wash is at 1/27.
-const REST: Lit = { "1/21": 5 };
+const REST: Lit = { "1/1": 128, "1/3": 128, "1/21": 5, "1/31": 128, "1/33": 96 };
 const mover = (level: number): Lit => ({ ...REST, "1/6": level, "1/14": level });
 /** 50% is the level round(50 × 255 / 100) = 128, and 20% is 51. */
 const [FULL, HALF, FIFTH] = [mover(255), mover(128), mover(51)];
@@ -185,6 +185,37 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
     await page.setViewportSize(size);
     await expectWhole(page, ["Cue stack", "Programmer values"]);
   }
+});
+
+/** The 10 colours with the red, green, blue and white of the Strobe. They are from the mockup: hsv() of theorylab/src/round4/shapes.js, times 65535. The white LED gives the part that the 3 colours share, and a channel of 8 bits has the high byte. */
+const COLOURS: readonly (readonly [string, number, number, number, number])[] = [["Red", 255, 0, 0, 0], ["Orange", 255, 92, 0, 0], ["Amber", 230, 138, 0, 25], ["Warm white", 71, 43, 0, 184], ["White", 0, 0, 0, 255], ["Cyan", 0, 255, 255, 0], ["Blue", 0, 40, 255, 0], ["Violet", 115, 0, 230, 25], ["Magenta", 243, 0, 189, 12], ["Green", 0, 255, 25, 0]];
+
+test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo takes all of them away, and each one gives its light to the selected fixture", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  // The Strobe is at 1/81, with its red, green, blue and white on its first channels.
+  const strobe = async () => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); return ["1/81", "1/82", "1/83", "1/84"].map((channel) => lit[channel] ?? 0); };
+  await openDesk(page, ENGINE, "Programmer");
+  const colours = widgetOf(page, "Palettes").getByRole("region", { name: "Colour", exact: true });
+  const add = colours.getByRole("button", { name: "Add 10 colours", exact: true });
+  const names = COLOURS.map(([name]) => name);
+
+  await expectWhole(page, ["Palettes"]);
+  await add.click();
+  await expect(colours.locator(".c-palette")).toHaveText(names);
+  await expect(add).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(colours.locator(".c-palette")).toHaveCount(0);
+  await add.click();
+  await expect(colours.locator(".c-palette")).toHaveText(names);
+
+  await widgetOf(page, "Selection").getByRole("option", { name: "Strobe", exact: true }).click();
+  for (const [name, ...levels] of COLOURS) {
+    await colours.getByRole("button", { name, exact: true }).click();
+    await expect.poll(strobe, `the Strobe is ${name}`).toEqual(levels);
+  }
+  await showLayout(page, "Show");
+  for (const name of names) await expect(widgetOf(page, "Library").getByRole("option", { name, exact: true })).toBeAttached();
 });
 
 test("the layout Programmer: the operator stores a colour, gives it to another fixture, changes its name, and releases the values of 1 fixture", async ({ page, engine: ENGINE, network }) => {

@@ -1,6 +1,8 @@
 // The ways to start with a new show, as data. A new way is 1 entry, and a new step is 1 line. A step names a widget and its action, or a thing in a widget, so it also finds a control that the operator moved to another place.
 import type { Fabric } from "../fabric/store";
 import { createSongDesk } from "../fabric/song";
+import { createPalettes } from "../fabric/today-cues";
+import { createFx } from "../fabric/today-fx";
 import { createShow } from "../fabric/today-show";
 import { createStage } from "../fabric/today-stage";
 import type { Place, Step, Way } from "../fabric/tour";
@@ -8,6 +10,9 @@ import type { PhaseRow } from "../fabric/today-song";
 
 const open = (widget: string, say: string): Step => ({ say, at: [{ opens: widget }], done: ({ desk }) => desk.isOpen(widget) });
 const stacksOf = (desk: Fabric) => desk.part(createShow).stacks();
+const coloursOf = (desk: Fabric) => desk.part(createPalettes);
+const colourNow = (desk: Fabric) => JSON.stringify(coloursOf(desk).colourNow());
+const fxOf = (desk: Fabric) => desk.part(createFx);
 const songOf = (desk: Fabric) => desk.part(createSongDesk);
 const plays = (desk: Fabric) => stacksOf(desk).some(({ id }) => desk.part(createShow).runsOf(id) !== undefined);
 /** He made 1 more of them in this step. */
@@ -21,6 +26,8 @@ const BUTTON: Place = { widget: "page", role: "option", name: /^(?!Free cell)/ }
 const controller = ({ io }: Fabric) => io.inputs().find(({ id }) => id === "controller");
 const DROP: PhaseRow = "Drop";
 
+const SET_UP_COLOURS: Step = { say: "Set up your colours. Press Add 10 colours, or store a colour of your own.", at: [{ widget: "palettes", role: "button", name: "Add 10 colours" }], keep: true, done: ({ desk }) => coloursOf(desk).of("Colour").length > 0 };
+
 export const TOURS: readonly Way[] = [
   {
     id: "fixtures", name: "I have fixtures", text: "Patch a fixture from the library and give it light.", gives: "A fixture with light",
@@ -31,6 +38,8 @@ export const TOURS: readonly Way[] = [
       { say: "Press Add. The fixture gets the next free address.", at: [{ widget: "library", action: "Add" }], ...oneMore(({ all }) => all("Fixture").length) },
       open("selection", "Open the layout Programmer. Here you set the values of fixtures."),
       { say: "Drag this fader up. The fixture gives light.", at: [{ widget: "channels", role: "slider", name: "Intensity" }, { widget: "channels", role: "slider" }], word: "Drag up", none: "Press the group All to select your fixture. Then drag its fader up.", before: ({ live }) => live().holds, done: ({ desk, before }) => (before ? desk.targets().some(desk.isHeld) : desk.live().holds) },
+      SET_UP_COLOURS,
+      { say: "Press a colour. The fixture shows it.", at: [{ widget: "palettes", role: "button", name: "Red" }, { widget: "palettes", role: "button", name: /^(?!All$|Colour$|Position$|Edit |Store |Add )/ }], none: "The show has no colour palette. You can skip this step.", before: colourNow, done: ({ desk, before }) => coloursOf(desk).off("Colour") !== undefined || colourNow(desk) !== before },
     ],
     end: "Your fixture is in the patch, and the Programmer holds its light. To send it to the fixture, connect its universe to an output.", next: ["devices", "idea"],
   },
@@ -40,8 +49,11 @@ export const TOURS: readonly Way[] = [
       open("selection", "Open the layout Programmer."),
       { say: "Press New group. The fixtures can come into the group later.", at: [{ widget: "selection", role: "button", name: "New group" }], keep: true, before: () => "start", done: ({ desk, before }) => (before === undefined ? desk.all("Group").length > 0 : desk.naming()?.kind === "Group") },
       { say: "Type a name, for example Movers, and press Enter.", at: [{ widget: "selection", role: "textbox", name: "Name of the group" }], word: "Type", done: ({ desk }) => desk.naming() === undefined },
+      SET_UP_COLOURS,
       open("fxLibrary", "Open the layout FX."),
-      { say: "Press an FX. The desk makes a cue stack with it for your group.", at: [{ widget: "fxLibrary", role: "button", name: "Circle" }, { widget: "fxLibrary", role: "button" }], ...oneMore((desk) => stacksOf(desk).length) },
+      { say: "Press an FX. It shows in the preview.", at: [{ widget: "fxLibrary", role: "button", name: "Circle" }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
+      { say: "Press On stage. Your group plays the FX.", at: [{ widget: "fxLibrary", action: "On stage" }], done: ({ desk }) => fxOf(desk).isLive() },
+      { say: "Press Record. The desk makes a cue stack with the FX.", at: [{ widget: "fxLibrary", action: "Record" }], ...oneMore((desk) => stacksOf(desk).length) },
       open("page", "Open the layout with the page. The cue stack has a button there."),
       { say: "Press the button. It plays until you press it again.", at: [BUTTON], done: ({ desk }) => plays(desk) },
     ],

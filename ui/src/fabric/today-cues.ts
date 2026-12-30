@@ -72,7 +72,7 @@ export function createCues(engine: Engine, desk: Fabric) {
   };
   const set = (of: readonly Cue[], to: Record<string, unknown>) => change(of.map((cue) => ({ Set: { of: refOf(cue.id), to } })));
   /** The new cue is selected, and its name is open. */
-  const open = (cue: number) => batch(() => { setSelection({ ids: [cue], from: cue }); setPreviewed(undefined); setNaming(cue); });
+  const open = (cue: number) => batch(() => { setSelection({ ids: [cue], from: cue }); setPreviewed(undefined); setNaming(desk.isOpen("cues") ? cue : undefined); });
   /** Does what makes 1 cue, and waits for the cue. */
   const added = async (does: () => ReturnType<Engine["command"]>) => {
     const before = new Set(untrack(order));
@@ -214,7 +214,9 @@ export function createPalettes(engine: Engine, desk: Fabric) {
   const wide = (percent: number) => Math.round((percent * WIDE) / 100);
   return {
     of: (kind: PaletteKind) => list[kind](),
-    off, naming, setNaming,
+    off, naming, setNaming, colourNow,
+    /** The basic colours become palettes of the show. */
+    addBasicColours: () => send("AddBasicColours"),
     /** The selected fixtures and groups take the palette. */
     apply: async (kind: PaletteKind, palette: string) => {
       const step = engine.gesture();
