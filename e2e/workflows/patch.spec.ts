@@ -1413,6 +1413,8 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await key("Tab");
   await expectFrame(fieldOf(page, "Address"), "after Tab in Fixture details");
   await key("Tab");
+  await expectFrame(fieldOf(page, "Number"), "after Tab from the address");
+  await key("Tab");
   await expectFrameIn(dock, "after Tab from the last field of Fixture details");
   await key("ArrowDown");
   await arrowTo("ArrowLeft", blackout, "at the left end of the dock");

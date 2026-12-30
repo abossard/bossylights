@@ -42,7 +42,7 @@ function Made(props: { of: MadeType }) {
       <div data-goal="name"><Field kind="text" saves="enter or leave" label="Name of the type" value={props.of.name} onText={(name) => edit({ name })} onRefused={say} /></div>
       <div class="w-made" role="group" aria-label="Channels of the type">
         <Index each={props.of.channels}>
-          {(channel, at) => <Picker kind="list" label={`Function of channel ${at + 1}`} options={named(FUNCTIONS)} picked={wordOf(channel())} onPick={(word) => void put(props.of.channels.map((each, index) => (index === at ? channelOf(word) : each)))} />}
+          {(channel, at) => <div><b aria-hidden="true">{at + 1}</b><Picker kind="list" label={`Function of channel ${at + 1}`} options={named(FUNCTIONS)} picked={wordOf(channel())} onPick={(word) => void put(props.of.channels.map((each, index) => (index === at ? channelOf(word) : each)))} /></div>}
         </Index>
       </div>
       <div class="w-pair">

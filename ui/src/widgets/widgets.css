@@ -169,9 +169,14 @@
 .w-details .k-pick-opt > .k-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .w-groups { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .w-groups > .k-field-label { flex: 0 0 100%; }
-.f-widget[data-widget="library"] .f-tools .k-btn { flex: none; white-space: nowrap; }
-.w-made { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: var(--gap) var(--pad); }
-.w-pair { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.f-widget[data-widget="library"] .f-head { gap: var(--sp-1); padding-right: var(--sp-1); }
+.f-widget[data-widget="library"] .f-head h2 { font-size: var(--display-sm); letter-spacing: 0; }
+.f-widget[data-widget="library"] .f-tools .k-btn { flex: none; width: auto; height: var(--tool); min-height: 0; padding: 0 var(--sp-2); white-space: nowrap; }
+.w-made { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr)); gap: var(--sp-1) var(--pad); }
+.w-made > div { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: center; }
+.w-made .k-field-label { position: absolute; clip-path: inset(50%); }
+.w-made .k-list-button { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-1); font-size: var(--text-sm); }
+.w-pair { display: grid; gap: var(--sp-1); }
 .w-does { display: grid; gap: var(--gap); margin: 0; font-size: var(--text-sm); line-height: 1.4; }
 .w-does > div { display: grid; grid-template-columns: 4.625rem minmax(0, 1fr); gap: var(--sp-2); }
 .w-does dt { font-weight: 700; }
