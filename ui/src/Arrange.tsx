@@ -99,7 +99,7 @@ export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout
   return {
     reason,
     /** A change is there to take back. */
-    can: () => props.engine.picture()?.undo ?? false,
+    can: () => (props.engine.picture()?.steps.undo ?? null) !== null,
     /** The refusal is gone. */
     clear: () => setReason(""),
     /** The layout that shows is a change that Undo takes back. */

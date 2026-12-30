@@ -8,6 +8,7 @@
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartStack`, `{"Grabbed": {"grab": ...}}` for a set, `{"Layout": {"layout": ...}}` for `Undo` of a change of a layout, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames |
+//! | `"Alive"` | `"Alive"` at once, before the answers that still wait |
 //! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"`, `{"RenameShow":{"name":"..."}}` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
@@ -24,7 +25,7 @@
 //! | nothing | `{"Light": {"id": 1, "at": [{"ms": 0, "fixtures": [...], "scripts": [...]}]}}`: the light of a topic of `Watch` at each of its times in ms after the press, as if nothing else plays, with full masters. It comes 1 time for each new topic, also before the answer to `Watch`, and again when the light changes. A topic with the same id and the same values in the next list is no new one. A topic at `Now` has 1 light, and another `ms` alone sends nothing. With the same id and other values it keeps its clock, and with a new id `ms` starts at 0. `at` is empty when the cue is no longer in the show |
 //! | `{"Watch": {"topics": [{"id": 8, "choices": [{"kind": "Fixture", "id": 1}, {"kind": "Fixture", "id": 10, "part": 1027}, {"kind": "Group", "id": 0}]}]}}` | `"Accepted"`: the connection watches what the operator can set on these fixtures. 1 list can have topics of both kinds. `part` of a fixture is 0 for its own light, else 1 + the head, and on a pixel panel 1 + row x 1,024 + column. Group 0 is all fixtures, group n the n-th group of the patch, and its `part` the place in the order of the grid, from 1. `NotInShow` for a fixture or a group that is not there, `InvalidField` for another kind: then the topics before go on |
 //! | nothing | `{"Choices": {"id": 8, "controls": [{"of": "Intensity", "name": "Intensity", "group": "Intensity", "unit": "%", "most": 100, "ranges": [], "has": 2, "from": 2, "now": {"Amount": {"of": "Intensity", "at": 100}}, "mixed": true, "held": true}, ...], "lost": [{"on": {"kind": "Fixture", "id": 5}, "row": 1, "why": "NotInShow"}]}}`: each control that a selected fixture has, by name, with the ranges that all types with it share. `what` of a range is a full value, and `now` has the same form: what the programmer holds, else the light before the masters and Blackout, of the first selected light with the control. It is `null` between 2 ranges. `mixed`: 2 lights differ. `held`: the programmer has a value for 1 or more. `has` and `from` count fixtures. With 1 type and mode each channel with no control is there as `{"Raw": 22}`. It comes 1 time for each new topic, also before the answer to `Watch`, and again only when it is another one |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "choices": ..., "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `choices` is the time that the controls of 1 topic of `Watch` need for a picture. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controllers": [{"name": ..., "latency": ...}], "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "choices": ..., "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `choices` is the time that the controls of 1 topic of `Watch` need for a picture. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
@@ -52,12 +53,14 @@
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"PutScreen": {"screen": ..., "name": ..., "data": ..., "quiet": ..., "step": ...}}` | `{"Screen": {"screen": ...}}`: the show has this name and this text for the screen with this id, or for a new one when `screen` is `null`. The engine never reads the text. With `quiet` it is no step of `Undo`, and Lock does not refuse it. Refused with `NoSuchScreen`, with `ScreensFull` when it makes the screens larger and all of them would be over the limit, with `Locked`, and with `Stale` for another show. `Undo` of a step that changed a screen has the same answer |
 //! | `{"RemoveScreen": {"screen": ..., "step": ...}}` | `"Accepted"`: the show has no such screen any more. Refused with `NoSuchScreen`, `Locked` and `Stale` |
+//! | `"Profiles"` | `{"Profiles": {"profiles": [{"name": ..., "maker": ...}]}}`: the MIDI profiles that the operator can select |
+//! | `{"ProfileControls": {"input": ...}}` | `{"ProfileControls": {"controls": [...]}}`: the controls in the profile of this MIDI controller of the show, `null` for Generic MIDI. Refused with `NotInShow` |
 //! | `"Things"` | `{"Things": {"show_id": ..., "all": true, "things": [{"id": 1, "is": {"Stack": {...}}}, {"id": 7, "is": {"Cue": {...}}}], "order": {"Cue": [7]}, "removed": []}}`: each thing of the show with its record, as the show file has it, and the ids of all cues in their order. Then the same with `"all": false` after each change, with only the things that changed, those that are gone in `removed`, and the full `order` only when it changed. Another show comes with `"all": true` again |
 //! | `{"Change": {"edits": [{"Set": {"of": {"kind": "Stack", "id": 1}, "to": {"priority": "High"}}}], "step": ...}}` | `{"Made": {"made": []}}`: the show has all of `edits`, and `made` names the things that they made. The other edits are `{"Put": {"new": 1, "is": {"Cue": {"stack": 1}}}}`, `{"Remove": {"kind": "Cue", "id": 7}}`, `{"Order": {"of": ..., "before": ...}}` with `null` for the end of the cue stack, and `{"Do": {"Copy": ...}}`. `{"New": 1}` in the place of an id is the thing that the `Put` with `"new": 1` made in the same change. `to` and `is` have only the fields that are other. When one edit is refused, the show has none of them: `InvalidField` for a field that the record does not have or a value that does not fit, `NoSuchStack`, `NotInShow` for a cue that is not there, the reasons of the commands that do the same, and `Stale` for another show |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
-//! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
+//! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -84,6 +87,8 @@ mod doctor;
 mod engine_view;
 mod library;
 mod load;
+mod output_device;
+pub use output_device::{OutputDevice, OutputDeviceKind, OutputDeviceState};
 mod lowering;
 mod programmer;
 mod room;
@@ -92,7 +97,9 @@ mod song;
 mod virtualdj;
 mod watch;
 
-pub use controller::Controller;
+pub use controller::{
+    Controller, ControllerLoad, Device, DeviceState, ProfileControl, ProfileKind, ProfileName,
+};
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
     Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, SpeedChannel,
@@ -108,9 +115,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
     ModeChannels, ModeSize, NamedChannel, Why, function,
 };
-pub use load::{
-    AudioHash, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, VisualizerDrew, VisualizerLoad,
-};
+pub use load::{AudioHash, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, ScriptLoad, VisualizerDrew, VisualizerLoad, UndoLoad};
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
     Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select,
@@ -173,6 +178,16 @@ pub fn engine_lock(port: u16) -> String {
 /// empty while the engine runs, and after each other end.
 pub const STOPPED: &str = "stopped";
 
+/// The last change that `Undo` takes back and the one that `Redo` does again: `null` when there is none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Steps {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub undo: Option<show::Did>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub redo: Option<show::Did>,
+}
+
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -202,12 +217,18 @@ pub enum Request {
     Query,
     /// The whole picture, then what changed with every frame.
     Subscribe,
+    /// Whether the engine works. Its answer passes the answers that still wait, so a slow save does
+    /// not look like an engine that is gone.
+    Alive,
     /// Stop the engine in an orderly way: answer, close every connection, end.
     Stop,
     /// `Stop`, but the next start offers Play again: macOS ends the app, not the operator.
     StopAndKeep,
     /// Write the current show to its active file, even without a further edit.
     RetrySave,
+    /// Looks for the devices on the network now. The search ends when `searching` of a picture is `false`
+    /// again.
+    SearchNetwork,
     /// Give the show file the name `name` in its folder. Its copies and what `PlayAgain` starts go with
     /// it, and the show goes on.
     RenameShow {
@@ -391,6 +412,12 @@ pub enum Request {
     },
     /// The things of the show, now and after each change ([`Reply::Things`]).
     Things,
+    /// The MIDI profiles that the operator can select ([`Reply::Profiles`]).
+    Profiles,
+    /// The controls of the MIDI controller `input` of the show ([`Reply::ProfileControls`]).
+    ProfileControls {
+        input: u32,
+    },
     /// Makes all of `edits`, or none of them.
     Change {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -522,6 +549,19 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         removed: Vec<Ref>,
     },
+    /// The answer to `Profiles`.
+    Profiles {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        profiles: Vec<ProfileName>,
+    },
+    /// The answer to `ProfileControls`. `None` for Generic MIDI: each message is a control, and the
+    /// message is its name.
+    ProfileControls {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controls: Option<Vec<ProfileControl>>,
+    },
+    /// The engine works. It answers `Alive` and no other request.
+    Alive,
     /// The engine stops: every connection closes, then the process ends.
     Stopping,
     /// The server failed while working on it. The picture says what is live.
@@ -544,6 +584,10 @@ pub enum Reply<'a> {
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
         ddp: &'a [SocketAddrV4],
+        /// The devices that an output can send to: those of the outputs by number, then the others.
+        devices: &'a [OutputDevice],
+        /// A search that a client asked for with [`Request::SearchNetwork`] runs.
+        searching: bool,
         /// The audio inputs that the engine finds now, the one that the operator selected, and
         /// its state (AUDIO-INPUT-DEVICE).
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -578,8 +622,8 @@ pub enum Reply<'a> {
         pages: &'a [ShownPage],
         /// Whether Execute is locked (Q23).
         locked: bool,
-        /// Whether `Undo` has a change to take back.
-        undo: bool,
+        /// What `Undo` and `Redo` do next.
+        steps: Steps,
         /// The cue stack that the last Record made, `null` when there is none, once the programmer
         /// holds a value again and once the show does not have it (RECORD-RESULT).
         recorded: Option<u16>,
@@ -702,6 +746,12 @@ pub enum Reply<'a> {
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
         ddp: &'a [SocketAddrV4],
+        /// The devices that an output can send to: those of the outputs by number, then the others.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        devices: Option<&'a [OutputDevice]>,
+        /// A search that a client asked for with [`Request::SearchNetwork`] runs.
+        searching: bool,
         /// The audio inputs that the engine finds now, the one that the operator selected, and
         /// its state (AUDIO-INPUT-DEVICE).
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -742,9 +792,8 @@ pub enum Reply<'a> {
         /// Whether Execute is locked (Q23) when it changed since the last message, else
         /// `None`.
         locked: Option<bool>,
-        /// Whether `Undo` has a change to take back when it changed since the last message, else
-        /// `None`.
-        undo: Option<bool>,
+        /// What `Undo` and `Redo` do next when it changed since the last message, else `None`.
+        steps: Option<Steps>,
         /// The cue stack that the last Record made, or `null`, when it changed since the last
         /// message. No key when it did not.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -928,16 +977,25 @@ pub enum Reply<'a> {
         fx: Box<[Option<Summary>; FxPlaces::MOST]>,
         #[cfg_attr(feature = "ts", ts(inline))]
         fx_places: FxLoad,
+        /// The script of each FX that runs, and each script that does not answer a preview.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        scripts: &'a [ScriptLoad],
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_hash: Option<Summary>,
         /// The work of the audio input on each push of samples of the device.
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_input: Option<Summary>,
+        /// The latency of each MIDI controller of the show, from its message to the command.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controllers: Vec<ControllerLoad>,
         /// The work of the midi thread on each read of bytes of a controller.
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         song_data: Option<Summary>,
+        /// The time of each calculation of the light of a song for its waveform.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_light: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         link: LinkLoad,
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -989,9 +1047,6 @@ pub enum Reply<'a> {
         channel: ChannelNumbers,
         name: Option<&'a str>,
         /// The name of the line of the fixture controls that moves the channel.
-        /// The time of each calculation of the light of a song for its waveform.
-        #[cfg_attr(feature = "ts", ts(inline))]
-        song_light: Option<Summary>,
         control: Option<&'a str>,
         #[cfg_attr(feature = "ts", ts(inline))]
         sources: &'a [ChannelSource<'a>],

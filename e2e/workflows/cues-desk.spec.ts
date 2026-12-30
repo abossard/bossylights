@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { query, send } from "../api";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, expectWhole, middleOf, openDesk, widgetOf, WINDOWS } from "../desk";
@@ -115,6 +116,25 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await actionOf(page, "Remove cue").click();
   await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
   await expectOutput({ ...REST, "1/27": 128 }, "the cue that shows stays");
+
+  // He removes the cue that shows, and the light goes to the next one. Undo gives the cue back, and it shows again. Redo removes it again. The buttons say what the step did.
+  const steps = widgetOf(page, "Undo and Redo");
+  const [undo, redo] = ["Undo", "Redo"].map((each) => steps.getByRole("button", { name: each, exact: true })) as [Locator, Locator];
+  await expect(redo).toHaveAttribute("aria-disabled", "true");
+  await row(2).locator("td").first().click();
+  await actionOf(page, "Remove cue").click();
+  await expect.poll(names).toEqual(["Intro", "Verse"]);
+  await expectOutput(HALF, "the next cue shows");
+  await expect(undo).toContainText("Remove cue End");
+  await undo.click();
+  await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
+  await expectOutput({ ...REST, "1/27": 128 }, "Undo: the cue shows again");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(names).toEqual(["Intro", "Verse"]);
+  await expectOutput(HALF, "Redo: the next cue shows");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectOutput({ ...REST, "1/27": 128 }, "Undo again");
+  await expect(redo).toHaveAccessibleDescription("Remove cue End");
   await actionOf(page, "Stop").click();
   await expectOutput(REST, "Stop");
 

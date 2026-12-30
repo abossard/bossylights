@@ -9,11 +9,11 @@ use crate::lane::Lane;
 use crate::*;
 use ::show::{Edit, Fields, Ref};
 use cue_stacks::light::Version;
-use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ScreenBefore, SongMaps};
+use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
-    Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PageSize, PaletteKind,
+    Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind,
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, rows_after_back, rows_after_go,
 };
@@ -35,7 +35,7 @@ pub(crate) use opening::{LaneDelivery, free, recover};
 use queue::CommandQueue;
 pub(crate) use queue::Sent;
 pub use show::{Replacement, ShowBase, ShowHandoff};
-use undo::{Step, Steps};
+use undo::{Step, Steps, Way};
 
 /// Who sends: one per connection ([`Sender::hand`]), and the engine's own. What a hand
 /// holds is its own, and goes in the next frame once the hand drops
@@ -49,12 +49,44 @@ impl Hand {
     pub const ENGINE: Self = Self(0);
 }
 
+/// What the command of a press names, and so its release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    Cell(u32),
+    Stack(u16),
+}
+
+/// The button of a press, as it is at the press.
+#[derive(Clone, Copy, Debug)]
+struct Button {
+    spot: Spot,
+    /// Its cell. `None` for a cue stack that is on no page.
+    cell: Option<u32>,
+    press: Press,
+    held: HeldPress,
+    start: When,
+}
+
+/// What keeps a play on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeptBy {
+    /// A command that names no button.
+    Command,
+    /// Only the hands that hold it with Flash.
+    Flash,
+    /// A press with Hybrid or Toggle on the button of this cell.
+    Button(Option<u32>),
+    Fader,
+}
+
 /// A press on the button of a cue stack that a hand holds down (A 35, A 42): the settings
 /// of the button at the press, whether the press started the cue stack, the play that the
 /// release can stop, and when the press becomes a long press on the clock of the engine.
 #[derive(Clone, Copy, Debug)]
 struct Pressed {
     hand: Hand,
+    spot: Spot,
+    cell: Option<u32>,
     stack: u16,
     press: Press,
     held: HeldPress,
@@ -162,6 +194,9 @@ pub struct Sender {
     raw_until: BTreeMap<usize, (NewCue, u8)>,
     /// The song that opened last, with its phases. [`Self::current_song`] says whether it is open.
     last_song: Option<Arc<OpenSong>>,
+    /// The songs that were open and whose shows go on while another song is open (SONG-OPEN): the one that
+    /// plays, and while PERFORM is on each one on a deck.
+    behind: Vec<Arc<OpenSong>>,
     /// The song on each side of the crossfader ([`engine_core::Side::ALL`]), as VirtualDJ said last. One of
     /// them can be the open song too (DECK-SHOWS).
     sides: [Option<Arc<OpenSong>>; 2],
@@ -171,10 +206,6 @@ pub struct Sender {
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
-    /// Visits booked for expanded light commands and retiring plans until their FIFO prefix completes.
-    prefix_work: std::collections::VecDeque<(u64, PrefixWork)>,
-    /// Bytes of immutable plans sent, including versions still waiting for reclamation.
-    plan_bytes: u64,
     /// The generation of the last play started.
     generation: u32,
     /// The live grabs: those that still hold a light.
@@ -194,9 +225,6 @@ pub struct Sender {
     arrival: Option<Arrived>,
     /// What the hands did since the last [`Sender::take_done`].
     done: Vec<Done>,
-    /// The songs that were open and whose shows go on while another song is open (SONG-OPEN): the one that
-    /// plays, and while PERFORM is on each one on a deck.
-    behind: Vec<Arc<OpenSong>>,
     /// Who keeps Blackout on.
     blackout: Blackout,
     /// Who permitted the light of Doctor.
@@ -211,11 +239,6 @@ pub struct Sender {
     clock: Clock,
     /// Bounds for a new project and patch.
     universes: Universes,
-}
-
-enum PrefixWork {
-    Plan(usize),
-    Lights(usize),
 }
 
 /// When a press arrived at the engine ([`crate::OutputWaits::now`]), and the input that gave it.
@@ -353,8 +376,9 @@ pub struct Base {
     /// The audio hash of the song of the Song list that a command names, which only the server
     /// knows ([`Base::linking`]).
     linked: Option<[u8; 32]>,
-    /// The step that Undo takes back.
-    step: Option<Arc<Step>>,
+    /// The steps that Undo and Redo take back.
+    undo: Option<Arc<Step>>,
+    redo: Option<Arc<Step>>,
     /// The things that the client saw, by whose places its commands name a cue ([`Base::seen_as`]).
     saw: Arc<::show::Show>,
 }
@@ -468,8 +492,9 @@ enum Change {
     },
     /// Another patch, other cue stacks or values of the programmer.
     Edit(Box<Chunk>),
-    /// The show as it was before `step`, which `change` gives back.
-    Undo {
+    /// Undo or Redo: the show without `step`, which `change` makes.
+    Travel {
+        way: Way,
         step: Arc<Step>,
         change: Box<Change>,
     },
@@ -509,20 +534,16 @@ enum Change {
         at_once: bool,
         level: u8,
     },
-    /// A press on the button of `stack` goes down: its cue stack, if it starts, at
-    /// `priority` with `plan` and `start`, and the settings of the button.
+    /// A press on a button of `stack` goes down: its cue stack, if it starts, at `priority` with
+    /// `plan`.
     PressButton {
         stack: u16,
         priority: PriorityLevel,
         plan: Arc<Plan>,
-        press: Press,
-        held: HeldPress,
-        start: When,
+        button: Button,
     },
-    /// The press on the button of `stack` comes up.
-    ReleaseButton {
-        stack: u16,
-    },
+    /// The press on a button comes up.
+    ReleaseButton(Spot),
     /// The fader of `stack` moves to `level`: its cue stack, if it starts, at `priority`
     /// with `plan`.
     SetFader {
@@ -628,20 +649,12 @@ impl Prepared {
         }
         self
     }
-
-    /// Plan bytes that snapshot history will pin if this edit is admitted.
-    /// Measured outside the sender lock, against the same base admission checks.
-    pub fn replaced_plan_bytes(&self) -> usize {
-        self.change
-            .show()
-            .map_or(0, |show| self.base.show.replaced_bytes(show))
-    }
 }
 
 impl Change {
     /// The show that an edit, or Undo of one, puts in place of those of now.
     fn show(&self) -> Option<&Show> {
-        if let Self::Undo { change, .. } = self {
+        if let Self::Travel { change, .. } = self {
             change.show()
         } else if let Self::Edit(edit) = self {
             edit.show.as_ref()
@@ -657,7 +670,7 @@ impl Change {
     fn protected(&self) -> bool {
         if let Self::Edit(edit) = self {
             edit.protected
-        } else if let Self::Undo { step, .. } = self {
+        } else if let Self::Travel { step, .. } = self {
             step.protected
         } else {
             matches!(self, Self::NameLayout { .. })
@@ -685,8 +698,8 @@ struct Chunk {
     names: Option<NameChange>,
     /// What the client gets as the answer, when it is not [`Begun::Queued`].
     answer: Option<Begun>,
-    /// The screen that it changes, as it was, for a step of Undo. `None` also for a quiet change.
-    screen: Option<ScreenBefore>,
+    /// It is no step of Undo.
+    quiet: bool,
     /// [`Change::protected`].
     protected: bool,
 }
@@ -820,7 +833,8 @@ impl Base {
             Some(ProjectEffect::Blackout { on, press }) => Change::Blackout { on, press },
             Some(ProjectEffect::BlackoutLost) => Change::BlackoutLost,
             Some(ProjectEffect::Show(command)) => self.stack(command)?,
-            Some(ProjectEffect::Undo) => return self.undo(),
+            Some(ProjectEffect::Undo) => return self.travel(Way::Undo),
+            Some(ProjectEffect::Redo) => return self.travel(Way::Redo),
             Some(ProjectEffect::Patch(PatchCommand::Release {
                 target,
                 property,
@@ -936,8 +950,14 @@ impl Base {
     }
 
     /// The change that `edits` make of the show: all of them, or none. The answer has what they made.
-    pub fn prepare_change(&self, edits: &[Edit]) -> Result<Prepared, Refusal> {
-        let (chunk, made) = self.changed(edits)?;
+    /// `then` gives what else follows from them: it is a part of the same change.
+    pub fn prepare_change(
+        &self,
+        edits: &[Edit],
+        then: impl FnOnce(Show) -> Result<Show, Refusal>,
+    ) -> Result<Prepared, Refusal> {
+        let (mut chunk, made) = self.changed(edits)?;
+        chunk.show = chunk.show.map(then).transpose()?;
         let change = Change::from(Chunk {
             answer: Some(Begun::Made(made)),
             ..chunk
@@ -952,7 +972,7 @@ impl Base {
 
     /// The show after `edits`, and what they made. Lock protects each thing that goes.
     fn changed(&self, edits: &[Edit]) -> Result<(Chunk, Vec<Ref>), Refusal> {
-        let protected = edits.iter().any(|edit| matches!(edit, Edit::Remove(_)));
+        let protected = edits.iter().any(commands::is_protected);
         let show = if protected {
             self.unlocked()?
         } else {
@@ -1077,20 +1097,20 @@ impl Base {
         let quiet = matches!(edit, ScreenEdit::Put { quiet: true, .. });
         let show = if quiet { &self.show } else { self.unlocked()? };
         let now = show.screens();
-        let (id, next, answer) = match edit {
+        let (next, answer) = match edit {
             ScreenEdit::Put {
                 screen, name, data, ..
             } => {
                 let (id, next) = now.put(*screen, name, data)?;
-                (id, next, Some(Begun::Screen(id)))
+                (next, Some(Begun::Screen(id)))
             }
-            ScreenEdit::Remove { screen } => (*screen, Some(now.without(*screen)?), None),
+            ScreenEdit::Remove { screen } => (Some(now.without(*screen)?), None),
         };
         Ok(Prepared {
             base: self.clone(),
             project: self.project,
             change: Change::from(Chunk {
-                screen: (next.is_some() && !quiet).then(|| now.before(id)),
+                quiet,
                 show: next.map(|screens| show.with_screens(screens)),
                 answer,
                 protected: !quiet,
@@ -1189,16 +1209,29 @@ impl Base {
         Ok((self.show).with_phase_edit(song, edit, &self.patch)?.into())
     }
 
-    /// The button of the cue stack `stack` goes down, with `press` in place of its setting "Press".
-    fn press_button(&self, stack: u16, press: Option<Press>) -> Result<Change, Refusal> {
-        let button = self.show.button(stack).ok_or(Refusal::NoSuchStack)?;
+    /// The button at `spot` goes down, with `press` in place of its setting "Press". A cue stack that is
+    /// on no page works as with a new button.
+    fn press_button(&self, spot: Spot, press: Option<Press>) -> Result<Change, Refusal> {
+        let things = self.show.things();
+        let (stack, cell) = match spot {
+            Spot::Stack(stack) => (stack, things.first_cell(stack)),
+            Spot::Cell(id) => {
+                let cell = things.cell(id).ok_or(Refusal::NotInShow)?;
+                (cell.stack.ok_or(Refusal::NoSuchStack)?, Some((id, cell)))
+            }
+        };
+        let (id, of) = cell.unzip();
         Ok(Change::PressButton {
             stack,
             priority: self.show.stack(stack).priority,
             plan: self.show.plan(stack)?,
-            press: press.unwrap_or(button.press),
-            held: button.held,
-            start: button.start,
+            button: Button {
+                spot,
+                cell: id,
+                press: press.or(of.map(|of| of.press)).unwrap_or_default(),
+                held: of.map(|of| of.held).unwrap_or_default(),
+                start: of.map(|of| of.start).unwrap_or_default(),
+            },
         })
     }
 
@@ -1235,7 +1268,7 @@ impl Base {
                 sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             }),
             Command::AddStack { page, cell, name } => {
-                let place = Some((page, cell));
+                let place = Some((self.seen().page(page)?, cell));
                 let (show, _) = (self.show).with_stack(Cue::default(), &name, place, &self.patch)?;
                 show.into()
             }
@@ -1254,44 +1287,6 @@ impl Base {
                         .collect::<Result<Vec<_>, _>>()?,
                     group,
                 })
-            }
-            Command::MoveButton { stack, page, cell } => {
-                self.protected(|show| show.move_button(stack, page, cell))?
-            }
-            Command::SetButtonSize {
-                stack,
-                columns,
-                rows,
-            } => self.protected(|show| show.size_button(stack, columns, rows))?,
-            Command::SetPageSize {
-                page,
-                columns,
-                rows,
-            } => self.protected(|show| show.size_page(page, PageSize(columns, rows)))?,
-            Command::AddPage => self.protected(|show| show.add_page())?,
-            Command::SetPageName { page, name } => self.show.name_page(page, name)?.into(),
-            Command::RemovePage { page } => self.protected(|show| {
-                self.handover(None, show.remove_page(page, &self.patch)?)
-            })?,
-            Command::PutControl {
-                page,
-                cell,
-                control,
-            } => self.protected(|show| show.put_control(page, cell, control, &self.patch))?,
-            Command::RemoveControl { page, cell } => {
-                self.protected(|show| Ok(show.without_control(page, cell)))?
-            }
-            Command::SetButtonPress { stack, press } => {
-                self.protected(|show| show.set_press(stack, press))?
-            }
-            Command::SetHeldPress { stack, held } => {
-                self.protected(|show| show.set_held(stack, held))?
-            }
-            Command::SetPlayback { stack, playback } => {
-                self.protected(|show| show.set_playback(stack, playback))?
-            }
-            Command::SetButtonStart { stack, start } => {
-                self.protected(|show| show.set_start(stack, start))?
             }
             Command::PutPhaseStack { cell, stack, alone } => {
                 self.phase_edit(PhaseEdit::Put { cell, stack, alone })?
@@ -1331,6 +1326,15 @@ impl Base {
                     .with_song_cue_edit(&song.hash, data, self.playhead, edit, &self.patch)?
                     .into()
             }
+            Command::FillPhases { all } => {
+                let open = self.song.as_ref().map(|song| &song.hash);
+                let song = if all {
+                    None
+                } else {
+                    Some(open.ok_or(Refusal::NotACommand)?)
+                };
+                (self.show).with_filled_phases(song, &self.patch)?.into()
+            }
             Command::EditTake { take, edit } => {
                 (self.show).with_take_edit(take, edit, &self.patch)?.into()
             }
@@ -1343,15 +1347,6 @@ impl Base {
             Command::Place { members, act } => self
                 .show
                 .with_placed(members.as_slice(), act, &self.patch)?
-            Command::FillPhases { all } => {
-                let open = self.song.as_ref().map(|song| &song.hash);
-                let song = if all {
-                    None
-                } else {
-                    Some(open.ok_or(Refusal::NotACommand)?)
-                };
-                (self.show).with_filled_phases(song, &self.patch)?.into()
-            }
                 .into(),
             Command::PlaceAsGroup { group, apart } => self
                 .show
@@ -1394,16 +1389,16 @@ impl Base {
                 self.protected(|show| show.with_mapping(mapping, &self.patch))?
             }
             Command::SetMapping {
-                profile,
+                input,
                 control,
                 shift,
                 change,
-            } => self.protected(|show| show.change_mapping(&profile, &control, shift, change))?,
+            } => self.protected(|show| show.change_mapping(input, &control, shift, change))?,
             Command::UnmapControl {
-                profile,
+                input,
                 control,
                 shift,
-            } => self.protected(|show| Ok(show.without_mapping(&profile, &control, shift)))?,
+            } => self.protected(|show| Ok(show.without_mapping(input, &control, shift)))?,
             Command::StartStack {
                 stack,
                 when,
@@ -1420,9 +1415,13 @@ impl Base {
                     level,
                 }
             }
-            Command::PressButton { stack } => self.press_button(stack, None)?,
-            Command::PressMapping { stack, press } => self.press_button(stack, Some(press))?,
-            Command::ReleaseButton { stack } => Change::ReleaseButton { stack },
+            Command::PressCell { cell, press } => self.press_button(Spot::Cell(cell), press)?,
+            Command::ReleaseCell { cell } => Change::ReleaseButton(Spot::Cell(cell)),
+            Command::PressButton { stack } => self.press_button(Spot::Stack(stack), None)?,
+            Command::PressMapping { stack, press } => {
+                self.press_button(Spot::Stack(stack), Some(press))?
+            }
+            Command::ReleaseButton { stack } => Change::ReleaseButton(Spot::Stack(stack)),
             Command::SetFader { stack, level } => Change::SetFader {
                 stack,
                 priority: self.show.stack(stack).priority,
@@ -1525,10 +1524,23 @@ impl Base {
             | Command::MoveInGroup { .. }
             | Command::SetRecordOption { .. }
             | Command::Undo
+            | Command::Redo
             | Command::LockExecute { .. }
             | Command::TapTempo
             // the edits of `commands`
             | Command::RemoveStack { .. }
+            | Command::MoveButton { .. }
+            | Command::SetButtonSize { .. }
+            | Command::SetButtonPress { .. }
+            | Command::SetHeldPress { .. }
+            | Command::SetPlayback { .. }
+            | Command::SetButtonStart { .. }
+            | Command::AddPage
+            | Command::SetPageName { .. }
+            | Command::SetPageSize { .. }
+            | Command::RemovePage { .. }
+            | Command::PutControl { .. }
+            | Command::RemoveControl { .. }
             | Command::AddCue { .. }
             | Command::RemoveCue { .. }
             | Command::MoveCue { .. }
@@ -1585,6 +1597,7 @@ pub type NoRoom = [Option<([u8; 32], Refusal)>; 2];
 #[derive(Clone, Copy)]
 struct Songs<'a> {
     open: Option<&'a OpenSong>,
+    behind: &'a [Arc<OpenSong>],
     sides: [Option<&'a OpenSong>; 2],
 }
 
@@ -1617,7 +1630,6 @@ impl<'a> Songs<'a> {
 /// deck plays it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
-    behind: &'a [Arc<OpenSong>],
     Stack(u16),
     Song([u8; 32]),
 }
@@ -1660,9 +1672,11 @@ struct Live {
     /// it does not know when a waiting play launched ([`Live::sends`]), and the tick says it, and
     /// what a play did by itself ([`Sender::reap`]).
     state: PlayState<(), ()>,
-    /// The work of the play goes first into the part of Record (RECORD-ROOM): Record started
-    /// it, or Play again had no other room for it.
-    recorded: bool,
+    /// The level of its fader.
+    level: u8,
+    kept: KeptBy,
+    /// The level of the fader that the last hand gives back that holds the play with Flash.
+    below_flash: Option<u8>,
     current: Version,
     /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied
     /// every command sent.
@@ -1750,37 +1764,6 @@ impl Live {
         let plan = plan.after(&self.current.plan);
         (plan != self.current.plan).then_some(plan)
     }
-
-    fn work(&self) -> usize {
-        self.versions().map(|v| v.plan.work()).max().unwrap_or(0)
-    }
-
-    /// A once-use may finish at a FIFO event before the frame installs its replacement.
-    fn work_after_edit(&self, plan: &Plan) -> usize {
-        if self.current.plan.ends() {
-            self.work().max(plan.work())
-        } else {
-            plan.work()
-        }
-    }
-
-    /// Once released, only a possible natural end before the release can still sample.
-    /// An explicit stop books its terminal sample when the Keep command is queued.
-    fn work_before_release(&self) -> usize {
-        if !self.state.holds_sample() && self.current.plan.ends() {
-            self.work()
-        } else {
-            0
-        }
-    }
-
-    fn wake_work(&self) -> usize {
-        if self.state.holds_sample() {
-            self.work()
-        } else {
-            cue_stacks::play_work(self.work())
-        }
-    }
 }
 
 impl Drop for Sender {
@@ -1831,9 +1814,8 @@ impl Sender {
             sides: [None, None],
             no_room: [None, None],
             last_song: None,
+            behind: Vec::new(),
             plays: std::array::from_fn(|_| None),
-            prefix_work: Default::default(),
-            plan_bytes: 0,
             generation: 0,
             grabs: Grabs::new(),
             in_flight,
@@ -1865,7 +1847,6 @@ impl Sender {
         {
             return Err(Refusal::Opening);
         }
-            behind: Vec::new(),
         Ok(())
     }
 
@@ -2194,14 +2175,14 @@ impl Sender {
         require_tick(&self.shared.life)?;
         self.here.retain(|here| *here != hand);
         self.reap();
-        let show: Vec<u16> = self
+        let holds: Vec<Spot> = self
             .presses
             .iter()
             .filter(|pressed| pressed.hand == hand)
-            .map(|pressed| pressed.stack)
+            .map(|pressed| pressed.spot)
             .collect();
-        for stack in show {
-            self.release_button(hand, stack)?;
+        for spot in holds {
+            self.release_button(hand, spot)?;
         }
         if self.doctor.is_of(hand) {
             self.end_doctor()?;
@@ -2335,7 +2316,8 @@ impl Sender {
             playhead: None,
             linked: None,
             saw: Arc::clone(self.show.things()),
-            step: self.steps.last().cloned(),
+            undo: self.steps.next(Way::Undo).cloned(),
+            redo: self.steps.next(Way::Redo).cloned(),
         }
     }
 
@@ -2369,7 +2351,7 @@ impl Sender {
         if self.commands.desk().locked && change.protected() {
             return Err(Refusal::Locked);
         }
-        let before = self.before(&change, step.map(|step| (hand, step)));
+        let before = self.before(&change, hand, step);
         if let Change::Edit(edit) = &mut change {
             self.last_hand(&mut edit.effects, None);
         }
@@ -2517,7 +2499,7 @@ impl Sender {
                         output,
                         previous,
                         lane: None,
-                        undoes: None,
+                        travels: None,
                         back: self.abandon.clone(),
                         finished: false,
                     },
@@ -2564,7 +2546,9 @@ impl Sender {
                 }
                 answer.unwrap_or(begun)
             }
-            Change::Undo { step, change } => self.undo(hand, step, *change, project)?,
+            Change::Travel { way, step, change } => {
+                self.travel(hand, (way, step), *change, project)?
+            }
             Change::KeepLayout(layout) => {
                 self.steps.keep_layout(layout);
                 Begun::Queued
@@ -2606,12 +2590,10 @@ impl Sender {
                 stack,
                 priority,
                 plan,
-                press,
-                held,
-                start,
-            } => self.press_button(hand, (stack, priority), plan, (press, held), start)?,
-            Change::ReleaseButton { stack } => {
-                self.release_button(hand, stack)?;
+                button,
+            } => self.press_button(hand, (stack, priority), plan, button)?,
+            Change::ReleaseButton(spot) => {
+                self.release_button(hand, spot)?;
                 Begun::Queued
             }
             Change::SetFader {
@@ -2627,7 +2609,7 @@ impl Sender {
                     if let Some(deed) = deed {
                         self.room_to_take(1, deed)?;
                     }
-                    self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
+                    self.set_level(play, level)?;
                     if let Some(deed) = deed {
                         self.did(What::Did(deed));
                     }
@@ -2713,7 +2695,7 @@ impl Sender {
             gone,
             holds: _,
             answer: _,
-            screen: _,
+            quiet: _,
             names: _,
             protected: _,
         } = edit;
@@ -2811,7 +2793,7 @@ impl Sender {
     /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
     /// that time unless the press that started it comes up before (A 42). Each other cue
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
-    /// With `record`, the work of the play goes into the part of Record, and the programmer
+    /// With `record`, the programmer
     /// lets go of these values in the chunk of the start ([`Sender::push_all`]). Each row of
     /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start. A
     /// cue stack that starts now counts its beats on the beat when its button has Start Beat or
@@ -2832,14 +2814,7 @@ impl Sender {
             .map(|live| live.as_ref().map(|l| l.source));
         let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
-        self.check_work(
-            self.playing_work() + cue_stacks::play_work(plan.work()),
-            0,
-            record.is_some(),
-        )?;
         let solo = (source.stack()).map_or_else(Vec::new, |stack| self.solo_stops(stack));
-        let bytes = plan.bytes() as u64;
-        self.check_plan_bytes(bytes)?;
         let version = Version {
             play,
             sent: self.commands.sent() + 1,
@@ -2910,18 +2885,15 @@ impl Sender {
                 self.stopped(stop);
             }
         }
-        self.plan_bytes += bytes;
         self.generation = generation;
         if let Some(live) = self.plays.get_mut(slot) {
-            if let Some(old) = live.as_ref() {
-                self.prefix_work
-                    .push_back((self.commands.sent(), PrefixWork::Plan(old.wake_work())));
-            }
             *live = Some(Live {
                 play,
                 source,
                 state: PlayState::start(waits.then_some(())),
-                recorded: record.is_some(),
+                level,
+                kept: KeptBy::Command,
+                below_flash: None,
                 current: version,
                 rows: cues,
                 pressed: self.commands.sent(),
@@ -2931,26 +2903,32 @@ impl Sender {
         Ok(play)
     }
 
-    /// The press of `hand` on the button of the cue stack `stack` goes down, with the
-    /// settings `press` and `held` of the button ([`Press::down`]). The cue stack starts at
-    /// `priority` with `plan` as `when` says (A 134), stops, or does not change. The hand
-    /// holds the press until its release: a new press of the hand on the same button takes
-    /// its place. The press keeps a place in the queue for its release; refused
+    /// The press of `hand` on `button` of the cue stack `stack` goes down ([`Press::down`]). The cue
+    /// stack starts at `priority` with `plan` as the button says (A 134), stops, or stays on. When only a
+    /// Flash of another button has it on, Hybrid and Toggle keep it on. A Flash gives a cue stack that is
+    /// on the full level. The hand holds the press until its release: a new press of the hand on the same
+    /// button takes its place. The press keeps a place in the queue for its release; refused
     /// (`QueueFull`), nothing changes.
     fn press_button(
         &mut self,
         hand: Hand,
         (stack, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
-        (press, held): (Press, HeldPress),
-        when: When,
+        button: Button,
     ) -> Result<Begun, Refusal> {
+        let Button {
+            spot,
+            cell,
+            press,
+            held,
+            start: when,
+        } = button;
         let long = self.clock.now() + LONG_PRESS;
         // A new press on the same button keeps the place of the press that it replaces.
         let keeps = !self
             .presses
             .iter()
-            .any(|pressed| (pressed.hand, pressed.stack) == (hand, stack));
+            .any(|pressed| (pressed.hand, pressed.spot) == (hand, spot));
         if keeps {
             if self.commands.slots() == 0 {
                 return Err(Refusal::QueueFull);
@@ -2958,6 +2936,7 @@ impl Sender {
             self.commands.keep(1);
         }
         let runs = self.runs(stack);
+        let kept = runs.and_then(|play| self.live(play)).map(|live| live.kept);
         // The press takes a cue stack from the take of the song that only the take has on. A Flash
         // button has it on in Execute until its release, with no Fade in, because it is on already.
         let taken = runs.is_none() && self.take_has(Held::Stack(stack));
@@ -2968,6 +2947,9 @@ impl Sender {
             },
             down @ (ButtonDown::Start { .. } | ButtonDown::Stop | ButtonDown::Nothing) => down,
         };
+        let keeps_on = kept == Some(KeptBy::Flash)
+            && down == ButtonDown::Stop
+            && !(self.presses.iter()).any(|other| other.play == runs && other.cell == cell);
         let pressed = match down {
             ButtonDown::Start {
                 at_once,
@@ -2982,8 +2964,9 @@ impl Sender {
                     None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
+            ButtonDown::Stop if keeps_on => Ok((runs, Begun::Queued)),
             ButtonDown::Stop => self.stop_stack(stack).map(|begun| (runs, begun)),
-            ButtonDown::Nothing => Ok((runs, Begun::Queued)),
+            ButtonDown::Nothing => self.flash_up(stack, runs).map(|()| (runs, Begun::Queued)),
         };
         let (play, begun) = pressed.inspect_err(|_| {
             if keeps {
@@ -3002,31 +2985,75 @@ impl Sender {
             }
             ButtonDown::Stop | ButtonDown::Nothing => {}
         }
+        let started = keeps_on || matches!(down, ButtonDown::Start { .. });
+        if started && let Some(live) = play.and_then(|play| self.live_mut(play)) {
+            live.kept = match press {
+                Press::Flash => KeptBy::Flash,
+                Press::Hybrid | Press::Toggle => KeptBy::Button(cell),
+            };
+        }
         self.presses
-            .retain(|pressed| (pressed.hand, pressed.stack) != (hand, stack));
+            .retain(|pressed| (pressed.hand, pressed.spot) != (hand, spot));
         self.presses.push(Pressed {
             hand,
+            spot,
+            cell,
             stack,
             press,
             held,
-            started: matches!(down, ButtonDown::Start { .. }),
+            started,
             play,
             long,
         });
         Ok(begun)
     }
 
-    /// The press of `hand` on the button of the cue stack `stack` comes up, with the settings
+    /// The play `play` of `stack` gets the full level while a hand holds it with Flash.
+    fn flash_up(&mut self, stack: u16, play: Option<PlayId>) -> Result<(), Refusal> {
+        let Some(play) = play else {
+            return Ok(());
+        };
+        let level = self.live(play).map_or(u8::MAX, |live| live.level);
+        if level < u8::MAX {
+            self.set_level(play, u8::MAX)?;
+            if let Some(live) = self.live_mut(play) {
+                live.below_flash = Some(level);
+            }
+            self.did(What::Did(Deed::Level {
+                stack,
+                level: u8::MAX,
+            }));
+        }
+        Ok(())
+    }
+
+    /// The last hand lets the Flash on the play `play` of `stack` go, which something else keeps on: its
+    /// fader has the level from before.
+    fn flash_down(&mut self, stack: u16, play: PlayId) -> Result<(), Refusal> {
+        let below = self.live(play).and_then(|live| live.below_flash);
+        if let Some(level) = below {
+            self.set_level(play, level)?;
+            self.did(What::Did(Deed::Level { stack, level }));
+        }
+        Ok(())
+    }
+
+    fn live_mut(&mut self, play: PlayId) -> Option<&mut Live> {
+        let live = self.plays.get_mut(play.slot())?.as_mut();
+        live.filter(|live| live.play == play)
+    }
+
+    /// The press of `hand` on the button at `spot` comes up, with the settings
     /// of the button at the press ([`Press::up`]). It is a long press from 350 ms after the
     /// press on the clock of the engine. Nothing happens when the hand holds no press on it.
     /// The release goes in the place in the queue that the press kept.
-    fn release_button(&mut self, hand: Hand, stack: u16) -> Result<(), Refusal> {
+    fn release_button(&mut self, hand: Hand, spot: Spot) -> Result<(), Refusal> {
         let Some((at, pressed)) = self
             .presses
             .iter()
             .copied()
             .enumerate()
-            .find(|(_, pressed)| (pressed.hand, pressed.stack) == (hand, stack))
+            .find(|(_, pressed)| (pressed.hand, pressed.spot) == (hand, spot))
         else {
             return Ok(());
         };
@@ -3043,7 +3070,16 @@ impl Sender {
         self.presses.iter().any(|other| {
             other.press == Press::Flash
                 && other.play == pressed.play
-                && (other.hand, other.stack) != (pressed.hand, pressed.stack)
+                && (other.hand, other.spot) != (pressed.hand, pressed.spot)
+        })
+    }
+
+    /// Whether a fader or a button other than the one of `cell` keeps `play` on.
+    fn other_keeps(&self, play: PlayId, cell: Option<u32>) -> bool {
+        self.live(play).is_some_and(|live| match live.kept {
+            KeptBy::Command | KeptBy::Flash => false,
+            KeptBy::Button(other) => other != cell,
+            KeptBy::Fader => true,
         })
     }
 
@@ -3051,6 +3087,7 @@ impl Sender {
     /// on while another hand holds it with Flash.
     fn button_up(&mut self, pressed: Pressed) -> Result<(), Refusal> {
         let Pressed {
+            cell,
             stack,
             press,
             held,
@@ -3073,13 +3110,30 @@ impl Sender {
                         self.did(What::Did(Deed::Tap { stack }));
                     }
                 }
-                ButtonUp::Stop { .. } if self.another_holds(pressed) => {}
+                ButtonUp::Stop { .. } if self.another_holds(pressed) => {
+                    let of_button = KeptBy::Button(cell);
+                    if let Some(live) = self.live_mut(play).filter(|live| live.kept == of_button) {
+                        live.kept = KeptBy::Flash;
+                    }
+                }
+                ButtonUp::Stop { .. } if self.other_keeps(play, cell) => {
+                    self.flash_down(stack, play)?;
+                }
                 ButtonUp::Stop { at_once } => {
                     if let Some(stack) = self.end(play, at_once)? {
                         self.did(What::Did(Deed::Up { stack, at_once }));
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn set_level(&mut self, play: PlayId, level: u8) -> Result<(), Refusal> {
+        self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
+        if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+            live.level = level;
+            live.below_flash = None;
         }
         Ok(())
     }
@@ -3106,7 +3160,7 @@ impl Sender {
                 Begun::Queued
             }
             (Some(play), level) => {
-                self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
+                self.set_level(play, level)?;
                 Begun::Queued
             }
             (None, 0) => return Ok(Begun::Queued),
@@ -3122,6 +3176,10 @@ impl Sender {
                 Begun::Started { play }
             }
         };
+        let on = self.runs(stack);
+        if let Some(live) = on.and_then(|play| self.live_mut(play)) {
+            live.kept = KeptBy::Fader;
+        }
         self.did(What::Did(deed));
         Ok(begun)
     }
@@ -3259,12 +3317,19 @@ impl Sender {
         )
     }
 
+    /// Whether there is room for `starts`: each cue stack with its level, its cues and its plan. All the
+    /// checks of the starts come first, so no start after them is refused.
+    fn check_starts(&self, starts: &[(u16, u8, [u16; LEVELS], Arc<Plan>)]) -> Result<(), Refusal> {
+        if self.plays.iter().filter(|live| live.is_none()).count() < starts.len() {
+            return Err(Refusal::PlayFull);
+        }
+        Ok(())
+    }
+
     /// Play again (A 213): the Grand Master takes `master`, then each cue stack of `stacks`
     /// starts now, in their order: with the level of its fader and with the cue of each row of
     /// Go and Back, counted from 0. Its cue has its Fade in, as after a press on its button. A
-    /// cue stack that the show does not have starts nothing. All of them had room before the
-    /// end, the plays of Record too: what does not fit in the [`play_room`] of the rig goes into
-    /// the part of Record. Refused, nothing changes.
+    /// cue stack that the show does not have starts nothing. Refused, nothing changes.
     pub fn play_again(
         &mut self,
         master: u8,
@@ -3278,16 +3343,7 @@ impl Sender {
                 Some((stack, level, cues, self.show.plan(stack).ok()?))
             })
             .collect();
-        // All the checks of the starts come first, so no start after them is refused.
-        if self.plays.iter().filter(|live| live.is_none()).count() < starts.len() {
-            return Err(Refusal::PlayFull);
-        }
-        let (work, bytes) = starts.iter().fold((0, 0), |(work, bytes), (.., plan)| {
-            let booked = cue_stacks::play_work(plan.work());
-            (work + booked, bytes + plan.bytes() as u64)
-        });
-        self.check_work(self.playing_work() + work, 0, true)?;
-        self.check_plan_bytes(bytes)?;
+        self.check_starts(&starts)?;
         // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
         // a stop in its solo group, and all that they take from the take.
         let (full, holds) = (None, None);
@@ -3298,20 +3354,28 @@ impl Sender {
             .sum();
         self.room(1 + 4 * starts.len() + taken, starts.len())?;
         self.set_master(master)?;
-        for (stack, level, cues, plan) in starts {
-            let work = self.playing_work() + cue_stacks::play_work(plan.work());
-            let record = self.check_work(work, 0, false).is_err();
-            self.start_at(
-                (Source::Stack(stack), self.show.stack(stack).priority, cues),
-                (When::Now, false, level),
-                plan,
-                None,
-                record.then_some(&Released::default()),
-                None,
-            )?;
+        for start in starts {
+            let (stack, level, cues, _) = start;
+            self.start_again(start, false)?;
             self.started((stack, level, cues), None);
         }
         Ok(())
+    }
+
+    /// Starts a cue stack with its level and its cues, after [`Self::check_starts`].
+    fn start_again(
+        &mut self,
+        (stack, level, cues, plan): (u16, u8, [u16; LEVELS], Arc<Plan>),
+        at_once: bool,
+    ) -> Result<PlayId, Refusal> {
+        self.start_at(
+            (Source::Stack(stack), self.show.stack(stack).priority, cues),
+            (When::Now, at_once, level),
+            plan,
+            None,
+            None,
+            None,
+        )
     }
 
     /// Pause in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
@@ -3355,6 +3419,9 @@ impl Sender {
             self.end_shows(&ends, Transport::Perform(on))
         };
         if changed.is_ok() {
+            if !on {
+                self.behind.clear();
+            }
             self.did(What::Moved);
         }
         if self.commands.desk().perform {
@@ -3393,6 +3460,7 @@ impl Sender {
         });
         let after = Songs {
             open: Some(&song),
+            behind: &behind,
             ..self.songs()
         };
         let stays = |live: &Live| {
@@ -3409,6 +3477,7 @@ impl Sender {
         let shows: Vec<PlayId> = shows.iter().map(|live| live.play).collect();
         self.end_shows(&shows, Transport::Open(Some(hash)))?;
         self.last_song = Some(song);
+        self.behind = behind;
         self.did(What::Moved);
         if let Some(plan) = starts {
             self.start_song_show(plan, Transport::Perform(true), None)?;
@@ -3449,6 +3518,7 @@ impl Sender {
     fn songs(&self) -> Songs<'_> {
         Songs {
             open: self.current_song().map(Arc::as_ref),
+            behind: &self.behind,
             sides: self.sides.each_ref().map(Option::as_deref),
         }
     }
@@ -3481,6 +3551,12 @@ impl Sender {
         let sides = sides.map(|side| side.map(|(hash, maps)| Arc::new(OpenSong { hash, maps })));
         if sides != self.sides {
             let before = std::mem::replace(&mut self.sides, sides);
+            let was_behind = self.behind.clone();
+            if self.commands.desk().perform {
+                let mut behind = was_behind.clone();
+                behind.retain(|song| self.on_side(&song.hash));
+                self.behind = behind;
+            }
             let show = self.show();
             let gone = self.shows_without_song(&show);
             let ends = (gone.iter())
@@ -3488,6 +3564,7 @@ impl Sender {
                 .collect();
             if let Err(refused) = self.publish(ends, Some(&show), None, &[]) {
                 self.sides = before;
+                self.behind = was_behind;
                 return Err(refused);
             }
             self.forget(|live| gone.contains(&live.play));
@@ -3502,9 +3579,6 @@ impl Sender {
         if !self.commands.desk().perform {
             return;
         }
-            if !on {
-                self.behind.clear();
-            }
         self.no_room = [None, None];
         for (side, song) in self.sides.clone().into_iter().enumerate() {
             let Some(hash) = song.map(|song| song.hash) else {
@@ -3534,7 +3608,6 @@ impl Sender {
 
     /// The songs on the decks that have no show for want of room, and why (DECK-SHOWS): none
     /// while PERFORM is off.
-            behind: &behind,
     pub const fn no_room(&self) -> NoRoom {
         if self.commands.desk().perform {
             self.no_room
@@ -3552,19 +3625,12 @@ impl Sender {
     /// The plan of the show of the open song of `songs`, which can start when the shows `ending` end.
     /// Refused, when it has no room then.
     fn next_song_show(&self, songs: Songs<'_>, ending: &[&Live]) -> Result<Arc<Plan>, Refusal> {
-        self.behind = behind;
         let open = songs.open.ok_or(Refusal::NotACommand)?;
         let plan = Source::Song(open.hash).plan(&self.show, songs)?;
         let ends = ending.len();
         if ends == 0 && self.plays.iter().all(Option::is_some) {
             return Err(Refusal::PlayFull);
         }
-        let ended: usize = ending.iter().map(|live| live.wake_work()).sum();
-        let playing = self.playing_work() - ended + cue_stacks::play_work(plan.work());
-        // The start adds its work after the end, so its show needs the room also when it is smaller.
-        self.check_play_room(playing, false)?;
-        self.check_work(playing, 0, false)?;
-        self.check_plan_bytes(plan.bytes() as u64)?;
         // The end of each show and the song that opens, then the start, which follows the Playhead
         // and turns PERFORM on.
         self.room(ends + 1 + 3, 1)?;
@@ -3593,7 +3659,6 @@ impl Sender {
             self.last_song = Some(before);
         }
         published.map(drop)
-            behind: &self.behind,
     }
 
     /// The corrected phases of the open song for Save, and the Save for [`Self::saved`]: `None` when
@@ -3626,12 +3691,6 @@ impl Sender {
     /// As [`Self::end_saved_drafts`], in each step of Undo: so no Undo gives such a draft back. The
     /// show does not change.
     pub fn end_saved_drafts_of_steps<'a>(
-            let was_behind = self.behind.clone();
-            if self.commands.desk().perform {
-                let mut behind = was_behind.clone();
-                behind.retain(|song| self.on_side(&song.hash));
-                self.behind = behind;
-            }
         &mut self,
         maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
     ) {
@@ -3639,7 +3698,6 @@ impl Sender {
     }
 
     /// The play of the cue stack `stack` that runs. A play in its Fade out does not run (A 40).
-                self.behind = was_behind;
     fn runs(&self, stack: u16) -> Option<PlayId> {
         self.plays
             .iter()
@@ -3845,6 +3903,9 @@ impl Sender {
             let light = PatchEffect::Send(EngineCommand::Transport(Transport::Show));
             return self.store(show, released, vec![light]);
         }
+        if self.another_song().is_some() {
+            return self.store(show, released, Vec::new());
+        }
         // No play has the cues of this song: the cue stacks need no publish.
         let plan = Source::Song(song).plan(&show, self.songs())?;
         let play = self.start_song_show(plan, Transport::Show, Some(released))?;
@@ -3933,8 +3994,7 @@ impl Sender {
         let raw = (self.commands.desk().raw).leave(channels, Duration::ZERO);
         if !held.is_empty() || !raw.is_empty() {
             let patch = Arc::clone(&self.patch);
-            let visits = held.iter().map(|(.., runs)| run_visits(runs)).sum();
-            self.let_go_grabs(raw, None, visits, |grabs| {
+            self.let_go_grabs(raw, None, |grabs| {
                 (held.iter())
                     .flat_map(|(property, _, runs)| {
                         grabs.let_go(Some(*property), runs, &patch, Duration::ZERO)
@@ -3984,9 +4044,6 @@ impl Sender {
                     let held = self.grabs.held_property(property, &runs, parts);
                     let is_part = |own| matches!(own, Property::Control(part) if parts.has(part));
                     let mut values = self.grabs.group_values().to_vec();
-        if self.another_song().is_some() {
-            return self.store(show, released, Vec::new());
-        }
                     values.retain(|of| {
                         let own = of.value.property();
                         let named = own == property || property == Property::Colour && is_part(own);
@@ -4003,10 +4060,7 @@ impl Sender {
                     let channels = (self.patch)
                         .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
                     let held = (self.patch.cue(&[], &[], &[])?)
-                        .with_channels(&channels)
-                        .ok_or(Refusal::TooManyEntries {
-                            most: engine_core::Cue::MOST as u16,
-                        })?;
+                        .with_channels(channels);
                     (cue, held)
                 }
                 Store::PositionPalette { name, runs, group } => {
@@ -4094,10 +4148,7 @@ impl Sender {
             return Err(Refusal::EmptyProgrammer);
         }
         let cue = (self.patch.cue(&values, &self.grabs.group_holds(), groups)?)
-            .with_channels(&channels)
-            .ok_or(Refusal::TooManyEntries {
-                most: engine_core::Cue::MOST as u16,
-            })?;
+            .with_channels(channels);
         let bound = self.patch.bind_channels(&cue)?;
         let raw = self
             .commands
@@ -4127,9 +4178,7 @@ impl Sender {
         let cut = (fade.is_zero() && !runs.is_empty())
             .then(|| Grabs::cut(property, runs, &patch))
             .flatten();
-        // with no Fade the tick only drops the words of these lights
-        let visits = if fade.is_zero() { 0 } else { run_visits(&held) };
-        self.let_go_grabs(raw, cut, visits, |grabs| {
+        self.let_go_grabs(raw, cut, |grabs| {
             grabs.let_go(property, &held, &patch, fade)
         })?;
         let of_group = match target {
@@ -4157,52 +4206,6 @@ impl Sender {
         }
         let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
         self.commands.desk().raw.leave(channels, fade)
-    }
-
-    fn playing_work(&self) -> usize {
-        self.plays.iter().flatten().map(Live::wake_work).sum()
-    }
-
-    /// The work of the plays that Record started (RECORD-ROOM).
-    fn record_work(&self) -> usize {
-        self.plays
-            .iter()
-            .flatten()
-            .filter(|live| live.recorded)
-            .map(Live::wake_work)
-            .sum()
-    }
-
-    /// Checks the work of a command: the plays book `playing` after it, and the lights it
-    /// changes `extra_lights` more. A command that adds play work keeps the plays of the
-    /// wake in the [`play_room`] of the rig and a part of its [`record_room`]: all of it
-    /// for a start in the part of Record (`record`), else only the part that the plays of
-    /// Record use. So the plays never take the reserve of the programmer and a palette
-    /// store, and the cue stacks leave the record room to Record (RECORD-ROOM).
-    /// Even a full set of plans leaves room to write one light property and release it.
-    fn check_work(
-        &self,
-        mut playing: usize,
-        extra_lights: usize,
-        record: bool,
-    ) -> Result<(), Refusal> {
-        if playing > self.playing_work() {
-            self.check_play_room(playing, record)?;
-        }
-        let mut lights = self.grabs.reserved() + extra_lights;
-        for (_, work) in &self.prefix_work {
-            match work {
-                PrefixWork::Plan(visits) => playing += visits,
-                PrefixWork::Lights(visits) => lights += visits,
-            }
-        }
-        let remaining = cue_stacks::WORK_LIMIT
-            .checked_sub(playing)
-            .ok_or(Refusal::WorkLimit)?;
-        if lights > remaining.max(ONE_GRAB) {
-            return Err(Refusal::WorkLimit);
-        }
-        Ok(())
     }
 
     /// Sends `press`, a Go or a Back, to `play`, after which its rows show the cues `rows`. Refused, the
@@ -4239,42 +4242,6 @@ impl Sender {
         }
         if let Some(deed) = deed {
             self.did(What::Did(deed));
-        }
-        Ok(())
-    }
-
-    /// Checks that the plays, which book `playing`, keep in their room ([`Self::check_work`]).
-    fn check_play_room(&self, playing: usize, record: bool) -> Result<(), Refusal> {
-        let queued: usize = (self.prefix_work.iter())
-            .map(|(_, work)| match work {
-                PrefixWork::Plan(visits) => *visits,
-                PrefixWork::Lights(_) => 0,
-            })
-            .sum();
-        let rig = self.patch.patched_lights();
-        let records = if record {
-            record_room(rig)
-        } else {
-            self.record_work().min(record_room(rig))
-        };
-        let room = play_room(rig).saturating_sub(self.control_room(rig));
-        if playing + queued > room + records {
-            return Err(Refusal::WorkLimit);
-        }
-        Ok(())
-    }
-
-    /// The visits of the reserve for the controls that the `rig` lights show, inside the cap of
-    /// [`reserve`].
-    fn control_room(&self, rig: usize) -> usize {
-        let left = (cue_stacks::WORK_LIMIT / 4).saturating_sub(reserve(rig));
-        (self.patch.controls_shown() * ONE_GRAB).min(left)
-    }
-
-    fn check_plan_bytes(&self, extra: u64) -> Result<(), Refusal> {
-        let freed = self.shared.plan_bytes_freed.load(Ordering::Acquire);
-        if self.plan_bytes.saturating_sub(freed) + extra > cue_stacks::PLAN_BYTES as u64 {
-            return Err(Refusal::WorkLimit);
         }
         Ok(())
     }
@@ -4319,8 +4286,6 @@ impl Sender {
         match stop.way() {
             StopWay::FadeOut(_) => live.sends(PlayEvent::FadeOut(())),
             StopWay::Keep => {
-                self.prefix_work
-                    .push_back((self.commands.sent(), PrefixWork::Plan(live.work())));
                 live.sends(PlayEvent::Keep);
             }
             StopWay::Release => self.released(stop.play()),
@@ -4336,12 +4301,8 @@ impl Sender {
 
     /// The front keeps up with the Release of `play`, which the queue took.
     fn released(&mut self, play: PlayId) {
-        if let Some(old) = self.plays.get_mut(play.slot()).and_then(Option::take) {
-            let terminal = old.work_before_release();
-            if terminal > 0 {
-                self.prefix_work
-                    .push_back((self.commands.sent(), PrefixWork::Plan(terminal)));
-            }
+        if let Some(live) = self.plays.get_mut(play.slot()) {
+            *live = None;
         }
     }
 
@@ -4349,13 +4310,6 @@ impl Sender {
     fn reap(&mut self) {
         let applied = self.shared.applied.load(Ordering::Acquire);
         self.grabs.passed(applied);
-        while self
-            .prefix_work
-            .front()
-            .is_some_and(|(sent, _)| *sent <= applied)
-        {
-            self.prefix_work.pop_front();
-        }
         for ((((slot, ended), kept), fading), launched) in self
             .plays
             .iter_mut()
@@ -4396,7 +4350,9 @@ impl Sender {
     }
 
     fn released_all(&mut self) {
+        self.steps.all_stopped();
         self.forget(|_| true);
+        self.behind.clear();
         self.grabs.clear();
         self.raw_until.clear();
         self.grabs.sent(self.commands.sent(), None);
@@ -4404,14 +4360,8 @@ impl Sender {
 
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
         for slot in &mut self.plays {
-            if slot.as_ref().is_some_and(&ends)
-                && let Some(old) = slot.take()
-            {
-                let terminal = old.work_before_release();
-                if terminal > 0 {
-                    self.prefix_work
-                        .push_back((self.commands.sent(), PrefixWork::Plan(terminal)));
-                }
+            if slot.as_ref().is_some_and(&ends) {
+                *slot = None;
                 self.retired += 1;
             }
         }
@@ -4475,7 +4425,6 @@ impl Sender {
             });
         let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
         let mut changed = Vec::new();
-        let mut playing = self.playing_work();
         let mut moved_rows = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
@@ -4486,8 +4435,6 @@ impl Sender {
                     };
                     let (active, _) = live.current.plan.active_after(&plan, active, None);
                     moved_rows.push((live.play, active.cues));
-                    playing = playing - live.wake_work()
-                        + cue_stacks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
                         play: live.play,
                         sent: self.commands.sent() + places as u64 + changed.len() as u64 + 1,
@@ -4502,20 +4449,13 @@ impl Sender {
             .count();
         let returns = tables + changed.len();
         self.room(places + changed.len(), returns)?;
-        let bytes = changed.iter().map(|v| v.plan.bytes() as u64).sum();
-        let visits = effects.iter().map(light_visits).sum::<usize>() + news.visits();
-        let mut book = visits;
         for effect in &effects {
             if let PatchEffect::Grab { value, runs, .. } = effect {
-                book += self.grabs.fits(value.property(), runs)?;
+                self.grabs.fits(value.property(), runs)?;
             }
         }
         for held in &news.set {
-            book += self.grabs.fits(held.value.property(), &held.runs)?;
-        }
-        if !changed.is_empty() || book > 0 {
-            self.check_work(playing, book, !released.is_empty())?;
-            self.check_plan_bytes(bytes)?;
+            self.grabs.fits(held.value.property(), &held.runs)?;
         }
         let room = self.commands.places(places + changed.len(), &self.shared)?;
         let mut queued = Vec::with_capacity(places + changed.len());
@@ -4531,7 +4471,6 @@ impl Sender {
                 }
                 PatchEffect::Send(command) => queued.push((command, Brings::Nothing)),
                 PatchEffect::Gone { lights } => {
-        self.behind.clear();
                     sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
                 }
                 PatchEffect::Rebind { lights } => {
@@ -4587,12 +4526,6 @@ impl Sender {
             self.grabs.sent(self.commands.sent(), sets);
         }
         self.retired += returns as u64;
-        self.plan_bytes += bytes;
-        let lights = visits + run_visits(released);
-        if lights > 0 {
-            self.prefix_work
-                .push_back((self.commands.sent(), PrefixWork::Lights(lights)));
-        }
         for version in changed {
             if let Some(Some(live)) = self.plays.get_mut(version.play.slot()) {
                 if live.current.plan.ends() {
@@ -4615,29 +4548,20 @@ impl Sender {
 
     /// Queues the changes `raw` of the raw holds, `cut`, and the grab changes that `make` makes in the
     /// book, all in one wake: one place of the queue for each change of `raw` and one for the grabs,
-    /// and the book keeps every box until the tick applied them. `visits` are booked for the lights
-    /// that fade. A cut books none: the tick skips it while nothing fades. Nothing changes when there
+    /// and the book keeps every box until the tick applied them. Nothing changes when there
     /// is no room.
     fn let_go_grabs(
         &mut self,
         raw: Vec<RawChange>,
         cut: Option<GrabSet>,
-        visits: usize,
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
-        if visits == 0 && cut.is_none() {
-            return self.push_all(raw.into_iter().map(raw_command).collect(), &[]);
-        }
         let room = self.commands.places(raw.len() + 1, &self.shared)?;
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
         let commands = raw.into_iter().map(raw_command).chain([grabs]);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
-        if visits > 0 {
-            self.prefix_work
-                .push_back((self.commands.sent(), PrefixWork::Lights(visits)));
-        }
         Ok(())
     }
 
@@ -4705,7 +4629,7 @@ impl Sender {
             opened,
             old,
         } = opened;
-        let undoes = lease.undoes.clone();
+        let travels = lease.travels.clone();
         let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
         if reserved {
@@ -4766,7 +4690,7 @@ impl Sender {
         };
         let before = self.project;
         self.project = before.update(event)?.0;
-        self.keep_opened(&before, undoes.as_ref());
+        self.keep_opened(&before, travels);
         sent
     }
 
@@ -4878,10 +4802,11 @@ impl Sender {
     /// Whether the output that `command` changes still switches. Undo changes the output of the
     /// last step.
     pub fn waits_for_cutover(&self, command: &Command) -> bool {
-        let command = if matches!(command, Command::Undo) {
-            self.steps.last().and_then(|step| step.output_command())
-        } else {
-            Some(command)
+        let of = |way| self.steps.next(way).and_then(|step| step.output_command());
+        let command = match command {
+            Command::Undo => of(Way::Undo),
+            Command::Redo => of(Way::Redo),
+            _ => Some(command),
         };
         matches!(
             command,
@@ -5050,10 +4975,6 @@ impl Sender {
         }
         if let Some(sets) = sets {
             self.grabs.sent(self.commands.sent(), Some(sets));
-            self.prefix_work.push_back((
-                self.commands.sent(),
-                PrefixWork::Lights(run_visits(released)),
-            ));
         }
         Ok(())
     }
@@ -5251,62 +5172,6 @@ enum Generation {
     Next {
         cutover: bool,
     },
-}
-
-/// The visits to write one light property and release it.
-const ONE_GRAB: usize = 2;
-
-/// The Records of the full rig that the part of Record holds (RECORD-ROOM).
-const RECORDS: usize = 9;
-
-/// The visits of the part of Record for one light: the plays of [`RECORDS`] Records.
-const RECORD_EACH: usize = RECORDS * cue_stacks::play_work(1);
-
-/// The visits of the reserve for one light: a grab of each property
-/// with a type of its own for the programmer and a palette store, and the part of Record. A
-/// group gives such a value to each of its lights. The controls count on each light that shows them
-/// ([`Sender::control_room`]).
-const RESERVE_EACH: usize = Property::TYPED * ONE_GRAB + RECORD_EACH;
-
-/// The visits of one wake that the work limit keeps from the cue stacks on a rig of
-/// `lights`: the reserve of the programmer and a palette store, and the part of Record.
-/// It takes at most a quarter of the work limit, so the plays keep three quarters on a
-/// very large rig.
-const fn reserve(lights: usize) -> usize {
-    let full = lights.saturating_mul(RESERVE_EACH);
-    let most = cue_stacks::WORK_LIMIT / 4;
-    if full < most { full } else { most }
-}
-
-/// The visits of one wake that the plays of the cue stacks can book on a rig of `lights`:
-/// the work limit less the reserve of the programmer, a palette store and Record.
-pub const fn play_room(lights: usize) -> usize {
-    cue_stacks::WORK_LIMIT - reserve(lights)
-}
-
-/// The part of Record in the reserve on a rig of `lights` (RECORD-ROOM). The plays of
-/// Record book it before the room of the cue stacks, so they never take the reserve of the
-/// programmer and a palette store. In a reserve at its cap, the part keeps its share.
-const fn record_room(lights: usize) -> usize {
-    reserve(lights) * RECORD_EACH / RESERVE_EACH
-}
-
-fn run_visits(runs: &[LightRun]) -> usize {
-    runs.iter().map(|run| usize::from(run.count())).sum()
-}
-
-/// The lights an effect's grab changes visit.
-fn light_visits(effect: &PatchEffect) -> usize {
-    match effect {
-        PatchEffect::Release { runs, .. } | PatchEffect::Grab { runs, .. } => run_visits(runs),
-        PatchEffect::Gone { lights } | PatchEffect::Rebind { lights } => {
-            usize::from(lights.count())
-        }
-        PatchEffect::Fields(_)
-        | PatchEffect::Send(_)
-        | PatchEffect::Patched { .. }
-        | PatchEffect::GroupValue(_) => 0,
-    }
 }
 
 /// Places of the command queue `effect` takes of its own. The grab changes of an edit

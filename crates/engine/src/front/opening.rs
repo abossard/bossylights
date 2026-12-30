@@ -138,8 +138,8 @@ pub(super) struct Lease {
     pub(super) output: OutputNumber,
     pub(super) previous: Option<lane::Control>,
     pub(super) lane: Option<LaneDelivery>,
-    /// The step that Undo takes back with this output. It ends when the output is published.
-    pub(super) undoes: Option<Arc<Step>>,
+    /// The step that Undo or Redo takes back with this output. It ends when the output is published.
+    pub(super) travels: Option<(Way, Arc<Step>)>,
     pub(super) back: Abandon,
     pub(super) finished: bool,
 }
@@ -426,17 +426,9 @@ pub(crate) fn free(mut retired: rtrb::Consumer<Retired>, shared: &Shared) {
                 thread::park_timeout(Duration::from_millis(1));
             }
             let device = matches!(back, Retired::Device(_));
-            let bytes = if let Retired::Plan(plan) = &back {
-                plan.bytes() as u64
-            } else {
-                0
-            };
             match back {
                 Retired::Probe(ready) => ready.store(true, Ordering::Release),
                 Retired::Device(_) | Retired::Plan(_) | Retired::Fields(_) => drop(back),
-            }
-            if bytes > 0 {
-                shared.plan_bytes_freed.fetch_add(bytes, Ordering::Release);
             }
             shared.freed.fetch_add(1, Ordering::Release);
             if device {

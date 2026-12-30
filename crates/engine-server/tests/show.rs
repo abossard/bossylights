@@ -1527,7 +1527,7 @@ impl Screens {
         let start = answer_to(&mut stream, &json!("Subscribe")).await["Picture"].take();
         assert_eq!(start["show"], "Kept");
         assert_eq!(start["screens"], json!(all), "all screens at the start");
-        assert_eq!(start["undo"], false, "no step at the start");
+        assert_eq!(start["steps"]["undo"], json!(null), "no step at the start");
         Self {
             desk,
             stream,
@@ -1541,7 +1541,7 @@ impl Screens {
     async fn shows(&mut self, event: &str, after: Vec<Value>, undo: bool) {
         let now = picture(&mut self.desk).await;
         assert_eq!(now["screens"], json!(after), "{event}");
-        assert_eq!(now["undo"], undo, "{event}: a step of Undo");
+        assert_eq!(now["steps"]["undo"].is_object(), undo, "{event}: a step of Undo");
         if after != self.all {
             let put: Vec<_> = (after.iter())
                 .filter(|screen| !self.all.contains(screen))

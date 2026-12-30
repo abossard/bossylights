@@ -125,21 +125,8 @@ pub enum Refusal {
     TooManyGroupMasters {
         most: u16,
     },
-    /// The desk has at most `most` XY pads in Execute ([`crate::CellControl::XY_PADS`]).
-    TooManyXyPads {
-        most: u16,
-    },
-    /// The desk has at most `most` cells of colour palettes in Execute
-    /// ([`crate::CellControl::COLOUR_PALETTES`]).
-    TooManyColourPalettes {
-        most: u16,
-    },
     /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
     TooManyLayouts {
-        most: u16,
-    },
-    /// The desk stores at most `most` mappings of MIDI controllers ([`crate::Mapping::MOST`]).
-    TooManyMappings {
         most: u16,
     },
     /// The desk stores no layout of that name that can have another name: a layout of the desk
@@ -162,8 +149,7 @@ pub enum Refusal {
     InvalidPageName,
     /// Execute keeps its only page (CELL-REMOVE).
     LastPage,
-    /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
-    /// `most` pages ([`crate::Button::PAGES`]).
+    /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]).
     GridSize {
         most: u16,
     },
@@ -171,16 +157,6 @@ pub enum Refusal {
     /// not on a page of Execute, fills no cell, or fills a cell past the columns or the rows
     /// of its page. Or a page of Execute is not there.
     OutsideGrid,
-    /// A page has `least` to `most` columns ([`crate::PageSize::check`]).
-    PageColumns {
-        least: u16,
-        most: u16,
-    },
-    /// A page has `least` to `most` rows ([`crate::PageSize::check`]).
-    PageRows {
-        least: u16,
-        most: u16,
-    },
     /// A button or a control of Execute fills a cell in the last column of its page: fewer
     /// columns would cut it.
     ControlInLastColumn,
@@ -206,6 +182,15 @@ pub enum Refusal {
     InvalidField,
     /// The show does not have this thing.
     NotInShow,
+    /// The MIDI controller `input` of the show has this port.
+    PortInUse {
+        input: u32,
+    },
+    /// The text is no MIDI profile: the first fault is in this line. Line 0: a number does not fit in
+    /// its MIDI message.
+    InvalidProfile {
+        line: u32,
+    },
     /// No cue stack is saved with that number.
     NoSuchStack,
     /// The cue stack `stack` is not saved, or it has no cue `cue`, counted from 1.
@@ -230,6 +215,8 @@ pub enum Refusal {
     EmptyProgrammer,
     /// `Undo`: no change is there to take back (UNDO).
     NothingToUndo,
+    /// `Redo`: Undo took no change back since the last change.
+    NothingToRedo,
     /// `GoLatest`: no cue stack with cue timing runs.
     NothingToGo,
     /// Record: a cue has at most `most` entries ([`crate::Cue::MOST`]).

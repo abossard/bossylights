@@ -3244,8 +3244,8 @@ for (const { state, scene } of SHOW_FILE_STATES) {
 /** "Undo" is a button in the line under the bar. While no change can be taken back it is off, and it says "No change to undo" (LAYOUT-UNDO, A 91, A 92). */
 const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
 const NO_CHANGE = "No change to undo";
-/** The desk keeps the last 50 changes of the layouts while it is open. */
-const MOST_UNDO = 50;
+/** So many changes of a layout in a row: Undo goes back over all of them. */
+const CHANGES = 51;
 
 /**
  * Undo is in the line under the bar and not in the bar. It is on, or it is off with the text "No change to undo" and the same words as its description.
@@ -3331,12 +3331,12 @@ function gridAfter(count: number): Grid {
 }
 
 // LAYOUT-UNDO (owner, 2026-12-14; desk layout round 3; A 91, A 92): "Undo" in the line under the bar takes back the last change of the layout that shows: a step of Arrange, and a press on a layout button that removed a change that was not stored.
-// With no change it is off with "No change to undo". The desk keeps the last 50 changes while it is open. Undo does not bring a removed layout back. Lock refuses Undo with "The layout is locked."
+// With no change it is off with "No change to undo". The desk keeps all changes while it is open. Undo does not bring a removed layout back. Lock refuses Undo with "The layout is locked."
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press.
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
-// The engine keeps the changes, so they are there when the page opens again (UNDO). Undo has one list for the layouts and the rest of the show: a new group between 2 changes of a layout goes in its order. Reset layout keeps the changes, and Rename gives them the new name. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT", "@UNDO"] }, async ({ page, openShow }, testInfo) => {
+// The engine keeps the changes, so they are there when the page opens again (UNDO). Undo has one list for the layouts and the rest of the show: a new group between 2 changes of a layout goes in its order. Reset layout keeps the changes, and Rename gives them the new name. After 51 changes Undo goes back over all of them. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps all changes; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT", "@UNDO"] }, async ({ page, openShow }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -3362,7 +3362,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     let now: Desk = kept.Show;
     let history: Desk[] = [];
     const push = (before: Desk) => {
-      history = [...history, before].slice(-MOST_UNDO);
+      history = [...history, before];
     };
 
     const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
@@ -3655,9 +3655,10 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await undo("Undo after the page opens again shows the layout after the first change");
     await undo("Undo after the page opens again takes back the first change");
 
-    // The desk keeps the last 50 changes: 51 steps of the grid, and 50 presses on Undo. The 50th press shows the layout after the first change, then Undo is off.
+    // The desk keeps all changes: 51 steps of the grid, and 51 presses on Undo. The last press shows the layout before the first change.
+    const [start, older] = [now, history.length];
     await arrange(true);
-    for (let count = 1; count <= MOST_UNDO + 1; count += 1) {
+    for (let count = 1; count <= CHANGES; count += 1) {
       const { step, axis } = GRID_ROUND[(count - 1) % GRID_ROUND.length];
       await gridStepOf(page, step, axis).click();
       push(now);
@@ -3667,12 +3668,10 @@ test("Undo in the line under the bar takes back the last change of the layout th
       if (count % 4 === 0) await checkLayout(page, `change ${count} of the round`);
     }
     await expectDesk("Show after 51 changes");
-    expect(history.length, `Undo keeps ${MOST_UNDO} changes`).toBe(MOST_UNDO);
-    for (let press = 1; press < MOST_UNDO; press += 1) await undo(`Undo ${press} of ${MOST_UNDO}`, true);
-    await undo(`Undo ${MOST_UNDO} of ${MOST_UNDO}`);
-    expect(now.grid, "the last Undo shows the layout after the first change").toEqual(gridAfter(1));
-    await undoOf(page).click({ force: true });
-    await expectDesk("the layout after the first change, with no more change to undo");
+    expect(history.length - older, "Undo keeps all changes").toBe(CHANGES);
+    for (let press = 1; press < CHANGES; press += 1) await undo(`Undo ${press} of ${CHANGES}`, true);
+    await undo(`Undo ${CHANGES} of ${CHANGES}`);
+    expect(now, "the last Undo shows the layout before the first change").toEqual(start);
   } finally {
     udp.close();
   }

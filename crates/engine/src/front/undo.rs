@@ -1,126 +1,269 @@
-//! Undo (UNDO): the last changes of the show, each as the show was before it. A change is a step
-//! when the patch, the show or an output are other after it, so no list says which command is
-//! one. The desk keeps a layout before each change of it with `KeepLayout`, and these steps are in
-//! the same list. Undo takes the last step back.
+//! Undo and Redo of all changes since the show opened. A step has only the things that it changed, as they
+//! were before it and after it. Undo takes this difference out of the show of now, and all that another
+//! client changed stays. A change is a step
+//! when the patch, the show or an output are other after it, so no list says which command is one. The
+//! old window keeps a layout before each change of it with `KeepLayout`, and these steps are in the same
+//! list.
 
 use super::*;
+use ::show::{Act, Did, How, Part as Of};
 use cue_stacks::Screens;
 
-/// One step, as it was before it.
-#[derive(Clone)]
-pub(super) struct Step {
-    was: Was,
-    /// Lock protects what the step changed, so Undo of it is refused while Execute is locked.
-    pub(super) protected: bool,
-    /// Who made the step, and the number that the page gave it: the next edit with both is a part
-    /// of the same step.
-    part: Option<(Hand, u32)>,
+/// Which list a step comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    Undo,
+    Redo,
 }
 
-#[derive(Clone)]
-enum Was {
-    Show {
-        patch: Arc<Patch>,
-        /// [`Show::authored`].
-        show: Box<Show>,
-        /// The values that the programmer held and that Record took, each as the change that
-        /// holds it again.
-        held: Vec<PatchEffect>,
-        /// The new names that the step gave, in their order.
-        names: Vec<NameChange>,
-        /// Each screen that the step changed. A screen with a quiet change only is not here, so Undo
-        /// leaves it as it is.
-        screens: Vec<ScreenBefore>,
-    },
+pub(super) struct Step {
+    is: Is,
+    did: Did,
+    /// Lock protects what the step changed, so Undo of it is refused while Execute is locked.
+    pub(super) protected: bool,
+    /// Who made the step, and the number that this client gave its gesture: each later change with both
+    /// is a part of the step.
+    who: Hand,
+    gesture: Option<u32>,
+    /// Its memory when it was made.
+    bytes: usize,
+}
+
+enum Is {
+    Show(Box<Versions>),
     /// The layout as the desk showed it.
     Layout(StoredLayout),
-    /// The command that gives the output back: [`Project::output_back`].
+    /// The command that takes the step back: [`Project::output_back`].
     Output(Box<Command>),
 }
+
+/// What the step changed, before it and after it. Redo has the 2 the other way round.
+#[derive(Clone)]
+struct Versions {
+    /// [`Patch::step_to`]. `None` when the patch is the same.
+    patch: Option<[Patch; 2]>,
+    /// [`Show::trim`].
+    show: [Show; 2],
+    /// The values that the programmer held and that Record took, each as the change that holds it
+    /// again.
+    held: Vec<PatchEffect>,
+    /// The new names that the step gave, in their order.
+    names: Vec<NameChange>,
+    /// The plays that the step ended or took to another cue.
+    plays: Vec<Played>,
+}
+
+/// A play of a cue stack, and the id of the cue in each of its rows of Go and Back.
+#[derive(Clone, Copy)]
+pub(super) struct Played {
+    stack: u16,
+    level: u8,
+    play: PlayId,
+    cues: [Option<u32>; LEVELS],
+    /// The cues to which the step took the play. `None`: the step ended it.
+    then: Option<[Option<u32>; LEVELS]>,
+}
+
+/// A cue stack that Undo starts again: its number, its level, its cues and its plan.
+type Again = (u16, u8, [u16; LEVELS], Arc<Plan>);
 
 impl Step {
     /// The command that Undo of the step sends, when it is a change of an output.
     pub(super) fn output_command(&self) -> Option<&Command> {
-        match &self.was {
-            Was::Output(command) => Some(command),
-            Was::Show { .. } | Was::Layout(_) => None,
+        match &self.is {
+            Is::Output(command) => Some(command),
+            Is::Show(_) | Is::Layout(_) => None,
         }
     }
 }
 
-/// The steps, the last one at the end.
-#[derive(Default)]
-pub(super) struct Steps(std::collections::VecDeque<Arc<Step>>);
-
-impl Steps {
-    pub(super) fn last(&self) -> Option<&Arc<Step>> {
-        self.0.back()
+impl Versions {
+    fn is_nothing(&self) -> bool {
+        let [before, after] = &self.show;
+        self.patch.is_none() && before == after
     }
 
-    fn keep(&mut self, step: Step) {
-        self.0.push_back(Arc::new(step));
-        if self.0.len() > Screens::UNDOS {
-            self.0.pop_front();
+    fn did(&self) -> Did {
+        let patch = self.patch.as_ref();
+        let [before, after] = &self.show;
+        (patch.and_then(|[before, after]| after.did(before))).unwrap_or_else(|| after.did(before))
+    }
+
+    fn bytes(&self) -> usize {
+        let patch = self.patch.iter().flatten().map(Patch::bytes);
+        let held = size_of_val(&*self.held) + size_of_val(&*self.plays);
+        size_of::<Step>() + patch.chain(self.show.iter().map(Show::bytes)).sum::<usize>() + held
+    }
+
+    /// This step and the later change `next` of the same gesture as 1 step. Other clients can have
+    /// changed the show between them.
+    fn with(&self, next: Self) -> Self {
+        let patch = match (&self.patch, next.patch) {
+            (Some([a, b]), Some([c, d])) => {
+                let [a, b] = [How::Before, How::After].map(|how| Patch::merge(how, [a, b, &c, &d]));
+                a.step_to(&b)
+            }
+            (one, two) => two.or_else(|| one.clone()),
+        };
+        let ([a, b], [c, d]) = (&self.show, &next.show);
+        let [mut before, mut after] =
+            [How::Before, How::After].map(|how| Show::merge(how, [a, b, c, d]));
+        Show::trim(&mut before, &mut after);
+        // each play stays as it was before the gesture
+        let mut plays = self.plays.clone();
+        for play in next.plays {
+            match plays.iter_mut().find(|kept| kept.stack == play.stack) {
+                Some(kept) => kept.then = play.then,
+                None => plays.push(play),
+            }
+        }
+        Self {
+            patch,
+            show: [before, after],
+            held: [&*self.held, &*next.held].concat(),
+            names: [&*self.names, &*next.names].concat(),
+            plays,
+        }
+    }
+}
+
+/// The steps that Undo takes back and those that Redo does again, the next one at the end.
+#[derive(Default)]
+pub(super) struct Steps {
+    undo: Vec<Arc<Step>>,
+    redo: Vec<Arc<Step>>,
+}
+
+impl Steps {
+    /// How many steps there are, and their memory.
+    pub(super) fn load(&self) -> (usize, usize) {
+        let steps = self.undo.iter().chain(&self.redo);
+        steps.fold((0, 0), |(count, bytes), step| (count + 1, bytes + step.bytes))
+    }
+
+    fn list(&mut self, way: Way) -> &mut Vec<Arc<Step>> {
+        match way {
+            Way::Undo => &mut self.undo,
+            Way::Redo => &mut self.redo,
         }
     }
 
-    /// `step` is taken back. A step that came after it stays.
-    fn done(&mut self, step: &Arc<Step>) {
-        self.0.retain(|kept| !Arc::ptr_eq(kept, step));
+    pub(super) fn next(&self, way: Way) -> Option<&Arc<Step>> {
+        match way {
+            Way::Undo => self.undo.last(),
+            Way::Redo => self.redo.last(),
+        }
     }
 
-    /// The change of an output, a step of its own. Lock does not protect the outputs.
-    fn keep_output(&mut self, back: Command) {
-        self.keep(Step {
-            was: Was::Output(Box::new(back)),
-            protected: false,
-            part: None,
-        });
+    /// Keeps a new step. Redo has nothing after it.
+    fn keep(&mut self, step: Step) {
+        self.redo.clear();
+        self.undo.push(Arc::new(step));
+    }
+
+    /// `step` went the way `way`: `back` takes it the other way. A step that came after it stays.
+    fn went(&mut self, way: Way, step: &Arc<Step>, back: Option<Step>) {
+        self.list(way).retain(|kept| !Arc::ptr_eq(kept, step));
+        let other = match way {
+            Way::Undo => Way::Redo,
+            Way::Redo => Way::Undo,
+        };
+        self.list(other).extend(back.map(Arc::new));
     }
 
     /// The layout as the desk showed it before a change of it.
     pub(super) fn keep_layout(&mut self, layout: StoredLayout) {
         self.keep(Step {
-            was: Was::Layout(layout),
+            did: Did::one(Act::Change, Of::Layout, layout.name.as_str()),
+            is: Is::Layout(layout),
             protected: true,
-            part: None,
+            who: Hand::ENGINE,
+            gesture: None,
+            bytes: size_of::<Step>(),
         });
+    }
+
+    fn all(&mut self) -> impl Iterator<Item = &mut Arc<Step>> {
+        self.undo.iter_mut().chain(&mut self.redo)
+    }
+
+    /// Each version of each step that `change` changes.
+    fn change_versions(&mut self, change: impl Fn(&Versions) -> Option<Versions>) {
+        for step in self.all() {
+            if let Is::Show(versions) = &step.is
+                && let Some(next) = change(versions)
+            {
+                *step = Arc::new(Step {
+                    is: Is::Show(Box::new(next)),
+                    did: step.did.clone(),
+                    ..**step
+                });
+            }
+        }
     }
 
     /// The stored layout `from` has the name `to` in each step (A 93). When it is gone, its
     /// changes are gone too, so Undo gives back no layout that the show does not have.
     pub(super) fn follow_layout(&mut self, from: &Text, to: Option<Text>) {
-        self.0.retain(|step| {
-            to.is_some() || !matches!(&step.was, Was::Layout(layout) if layout.name == *from)
-        });
-        // A step of an output has no layout. It stays the one that its opening holds.
-        for step in (self.0.iter_mut()).filter(|step| step.output_command().is_none()) {
-            match &mut Arc::make_mut(step).was {
-                Was::Show { show, .. } => show.follow_layout(from, to),
-                Was::Layout(layout) => {
-                    if let Some(name) = to.filter(|_| layout.name == *from) {
-                        layout.name = name;
-                    }
-                }
-                Was::Output(_) => {}
+        for list in [&mut self.undo, &mut self.redo] {
+            list.retain(|step| {
+                to.is_some() || !matches!(&step.is, Is::Layout(layout) if layout.name == *from)
+            });
+        }
+        for step in self.all() {
+            if let (Is::Layout(layout), Some(name)) = (&step.is, to)
+                && layout.name == *from
+            {
+                *step = Arc::new(Step {
+                    is: Is::Layout(StoredLayout { name, ..*layout }),
+                    did: Did::one(Act::Change, Of::Layout, name.as_str()),
+                    ..**step
+                });
             }
         }
+        self.change_show(|show| {
+            let mut next = show.clone();
+            next.follow_layout(from, to);
+            (next != *show).then_some(next)
+        });
     }
 
     /// Each step has the show that `change` gives for its own, when it gives some.
     pub(super) fn change_show(&mut self, change: impl Fn(&Show) -> Option<Show>) {
-        for step in &mut self.0 {
-            if let Was::Show { show, .. } = &step.was
-                && let Some(next) = change(show)
-                && let Was::Show { show, .. } = &mut Arc::make_mut(step).was
-            {
-                **show = next;
-            }
-        }
+        self.change_versions(|versions| {
+            let [before, after] = &versions.show;
+            let (new_before, new_after) = (change(before), change(after));
+            (new_before.is_some() || new_after.is_some()).then(|| Versions {
+                show: [
+                    new_before.unwrap_or_else(|| before.clone()),
+                    new_after.unwrap_or_else(|| after.clone()),
+                ],
+                ..versions.clone()
+            })
+        });
+    }
+
+    /// The screens `was` are the screens `now` after a quiet change, which is in no step.
+    fn follow_screens(&mut self, was: &Screens, now: &Screens) {
+        self.change_show(|show| {
+            let mut screens = Screens::clone(show.screens());
+            (screens.follow(was, now)).then(|| show.with_screens(screens))
+        });
+    }
+
+    /// All stopped, so Undo starts nothing of what played before.
+    pub(super) fn all_stopped(&mut self) {
+        self.change_versions(|versions| {
+            (!versions.plays.is_empty()).then(|| Versions {
+                plays: Vec::new(),
+                ..versions.clone()
+            })
+        });
     }
 
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        self.undo.clear();
+        self.redo.clear();
     }
 }
 
@@ -131,25 +274,28 @@ pub(super) struct Before {
     show: Arc<Show>,
     held: Vec<PatchEffect>,
     names: Option<NameChange>,
-    screen: Option<ScreenBefore>,
+    plays: Vec<Played>,
+    quiet: bool,
     protected: bool,
-    part: Option<(Hand, u32)>,
+    who: Hand,
+    gesture: Option<u32>,
+    /// What the client did, when the show does not say it.
+    act: Option<Act>,
 }
 
 impl Base {
-    /// The change that takes the last step back. An output comes back or goes with its own
+    /// The change that takes the last step of `way` back. An output comes back or goes with its own
     /// command, so its opening, its handoff and its last frame are those of that command.
-    pub(super) fn undo(&self) -> Result<Prepared, Refusal> {
-        let step = Arc::clone(self.step.as_ref().ok_or(Refusal::NothingToUndo)?);
-        let (project, change) = match &step.was {
-            Was::Show {
-                patch,
-                show,
-                screens,
-                ..
-            } => (self.project, self.back_to(patch, show, screens)?.into()),
-            Was::Layout(_) => (self.project, Change::Nothing),
-            Was::Output(command) => {
+    pub(super) fn travel(&self, way: Way) -> Result<Prepared, Refusal> {
+        let (step, none) = match way {
+            Way::Undo => (&self.undo, Refusal::NothingToUndo),
+            Way::Redo => (&self.redo, Refusal::NothingToRedo),
+        };
+        let step = Arc::clone(step.as_ref().ok_or(none)?);
+        let (project, change) = match &step.is {
+            Is::Show(versions) => (self.project, self.without(versions)?.into()),
+            Is::Layout(_) => (self.project, Change::Nothing),
+            Is::Output(command) => {
                 let prepared = self.prepare(**command, &[])?;
                 (prepared.project, prepared.change)
             }
@@ -157,7 +303,8 @@ impl Base {
         Ok(Prepared {
             base: self.clone(),
             project,
-            change: Change::Undo {
+            change: Change::Travel {
+                way,
                 step,
                 change: Box::new(change),
             },
@@ -165,42 +312,56 @@ impl Base {
         })
     }
 
-    /// The change from this show to the patch `was` and the show `authored`, with `screens` as they
-    /// were.
-    fn back_to(
-        &self,
-        was: &Arc<Patch>,
-        authored: &Show,
-        screens: &[ScreenBefore],
-    ) -> Result<Chunk, Refusal> {
-        let patch = (*was != self.patch).then(|| Arc::clone(was));
-        let show = self
-            .show
-            .back_to(authored, patch.as_ref().unwrap_or(&self.patch))?
-            .with_screens(self.show.screens().back_to(screens));
+    /// The change from this show to the one without the step `versions`.
+    fn without(&self, versions: &Versions) -> Result<Chunk, Refusal> {
+        let patch = (versions.patch.as_ref())
+            .map(|step| self.patch.without_step(step))
+            .transpose()?
+            .filter(|patch| *patch != *self.patch)
+            .map(Arc::new);
+        let on = patch.as_ref().unwrap_or(&self.patch);
+        let [before, after] = &versions.show;
+        let show = self.show.without_step(before, after, on)?;
+        let screen = before.screens().changed_from(after.screens()).last();
         Ok(Chunk {
-            answer: screens.last().map(|(id, _)| Begun::Screen(*id)),
+            answer: screen.map(Begun::Screen),
             ..self.handover(patch, show)?
         })
     }
 }
 
 impl Sender {
-    /// Whether Undo has a step to take back.
-    pub fn can_undo(&self) -> bool {
-        self.steps.last().is_some()
+    /// What Undo takes back. `None` when it has nothing.
+    pub fn undoes(&self) -> Option<&Did> {
+        self.steps.next(Way::Undo).map(|step| &step.did)
     }
 
-    /// The show before `change`, which is a part of the step `part`. `None` for a change of the
-    /// steps themselves.
-    pub(super) fn before(&self, change: &Change, part: Option<(Hand, u32)>) -> Option<Before> {
-        if let Change::Undo { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } = change {
-            return None;
-        }
-        let records = matches!(
-            change,
-            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. }
-        );
+    /// What Redo does again. `None` when it has nothing.
+    pub fn redoes(&self) -> Option<&Did> {
+        self.steps.next(Way::Redo).map(|step| &step.did)
+    }
+
+    /// How many steps Undo and Redo have, and their memory in bytes.
+    pub fn steps_load(&self) -> (usize, usize) {
+        self.steps.load()
+    }
+
+    /// The show before `change` of `who`, which is a part of the gesture `gesture`. `None` for a change
+    /// of the steps themselves.
+    pub(super) fn before(
+        &self,
+        change: &Change,
+        who: Hand,
+        gesture: Option<u32>,
+    ) -> Option<Before> {
+        let act = match change {
+            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } => return None,
+            Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. } => {
+                Some(Act::Record)
+            }
+            Change::Stores { .. } => Some(Act::Update),
+            _ => None,
+        };
         let edit = if let Change::Edit(edit) = change {
             Some(edit)
         } else {
@@ -210,122 +371,322 @@ impl Sender {
             project: self.project,
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
-            held: if records {
+            held: if act == Some(Act::Record) {
                 self.held_values()
             } else {
                 Vec::new()
             },
             names: edit.and_then(|edit| edit.names),
-            screen: edit.and_then(|edit| edit.screen.clone()),
+            plays: edit.map_or_else(Vec::new, |_| self.played()),
+            quiet: edit.is_some_and(|edit| edit.quiet),
             protected: change.protected(),
-            part,
+            who,
+            gesture,
+            act,
         })
     }
 
-    /// Keeps the change from `before` to the show of now as a step, or as a part of the last one:
-    /// that one keeps how the show was before its first part. A change that changed nothing is no
-    /// step.
+    /// Keeps the change from `before` to the show of now as a step, or as a part of the last step of its
+    /// client when it is the same gesture: other clients can have made steps after this one. A change
+    /// that changed nothing is no step.
     pub(super) fn keep_step(&mut self, before: Before) {
         if let Some(back) = before.project.output_back(&self.project) {
-            return self.steps.keep_output(back);
+            return self.steps.keep(output_step(back, before.who, None));
         }
         if Arc::ptr_eq(&before.patch, &self.patch) && Arc::ptr_eq(&before.show, &self.show) {
             return;
         }
-        let show = before.show.authored();
-        if before.patch == self.patch && before.screen.is_none() && show == self.show.authored() {
+        if before.quiet {
+            let now = self.show();
+            return (self.steps).follow_screens(before.show.screens(), now.screens());
+        }
+        let patch = (!Arc::ptr_eq(&before.patch, &self.patch))
+            .then(|| before.patch.step_to(&self.patch))
+            .flatten();
+        let (mut was, mut now) = (before.show.authored(), self.show.authored());
+        let did = patch.as_ref().and_then(|[was, now]| now.did(was));
+        let did = did.unwrap_or_else(|| now.did(&was));
+        Show::trim(&mut was, &mut now);
+        let versions = Versions {
+            patch,
+            show: [was, now],
+            held: before.held,
+            names: before.names.into_iter().collect(),
+            plays: self.taken_from(before.plays),
+        };
+        if versions.is_nothing() {
             return;
         }
-        if let Some(last) = self.steps.0.back_mut()
-            && before.part.is_some()
-            && last.part == before.part
-            && let Was::Show { screens: kept, .. } = &last.was
+        let did = Did {
+            act: before.act.unwrap_or(did.act),
+            ..did
+        };
+        let open = (self.steps.undo.iter())
+            .rposition(|step| step.who == before.who)
+            .filter(|_| before.gesture.is_some());
+        if let Some(at) = open
+            && let Some(last) = self.steps.undo.get(at)
+            && last.gesture == before.gesture
+            && let Is::Show(first) = &last.is
         {
-            let is_new = |(id, _): &&ScreenBefore| kept.iter().all(|(other, _)| other != id);
-            let new = before.screen.as_ref().filter(is_new);
-            if Screens::one_undo(kept.iter().chain(new)) {
-                let new = new.cloned();
-                let last = Arc::make_mut(last);
-                last.protected |= before.protected;
-                if let Was::Show { names, screens, .. } = &mut last.was {
-                    names.extend(before.names);
-                    screens.extend(new);
+            let whole = first.with(versions);
+            self.steps.redo.clear();
+            if whole.is_nothing() {
+                self.steps.undo.remove(at);
+            } else {
+                // a step has no name of a thing that it did not change
+                let of_all = whole.did();
+                let name = (Some(of_all.name).filter(|name| !name.is_empty()))
+                    .unwrap_or_else(|| last.did.name.clone());
+                let step = Step {
+                    did: Did {
+                        name,
+                        act: before.act.unwrap_or(of_all.act),
+                        ..of_all
+                    },
+                    bytes: whole.bytes(),
+                    is: Is::Show(Box::new(whole)),
+                    protected: last.protected || before.protected,
+                    ..**last
+                };
+                if let Some(last) = self.steps.undo.get_mut(at) {
+                    *last = Arc::new(step);
                 }
-                return;
             }
+            return;
         }
         self.steps.keep(Step {
-            was: Was::Show {
-                patch: before.patch,
-                show: Box::new(show),
-                held: before.held,
-                names: before.names.into_iter().collect(),
-                screens: before.screen.into_iter().collect(),
-            },
+            did,
+            bytes: versions.bytes(),
+            is: Is::Show(Box::new(versions)),
             protected: before.protected,
-            part: before.part,
+            who: before.who,
+            gesture: before.gesture,
         });
     }
 
     /// The opening of an output ended, and `before` is the project before its end. When the output
-    /// is other now, this is a step, or the end of the step `undoes`, which it takes back.
-    pub(super) fn keep_opened(&mut self, before: &Project, undoes: Option<&Arc<Step>>) {
+    /// is other now, this is a step, or the end of the step `travels`, which it takes back.
+    pub(super) fn keep_opened(&mut self, before: &Project, travels: Option<(Way, Arc<Step>)>) {
         let Some(back) = before.output_back(&self.project) else {
             return;
         };
-        match undoes {
-            Some(step) => self.steps.done(step),
-            None => self.steps.keep_output(back),
+        match travels {
+            Some((way, step)) => {
+                let back = output_step(back, step.who, Some(&step.did));
+                self.steps.went(way, &step, Some(back));
+            }
+            None => self.steps.keep(output_step(back, Hand::ENGINE, None)),
         }
     }
 
-    /// Takes `step` back with `change`, which [`Base::undo`] made with the project `project` after
+    /// Takes `step` back with `change`, which [`Base::travel`] made with the project `project` after
     /// it. Refused, the step stays, and also until the device of an output is open. `Stale` when
     /// it is not the last one now.
-    pub(super) fn undo(
+    pub(super) fn travel(
         &mut self,
         hand: Hand,
-        step: Arc<Step>,
+        (way, step): (Way, Arc<Step>),
         mut change: Change,
         project: &Project,
     ) -> Result<Begun, Refusal> {
-        if !(self.steps.last()).is_some_and(|last| Arc::ptr_eq(last, &step)) {
+        if !(self.steps.next(way)).is_some_and(|last| Arc::ptr_eq(last, &step)) {
             return Err(Refusal::Stale);
         }
-        // Record took the values of the programmer. They come back in the chunk in which its cue
-        // goes, so no frame is dark. Each newer value of the programmer stays, and a cue stack that
-        // does not run gives no light to keep.
-        if let (Was::Show { held, .. }, Change::Edit(edit)) = (&step.was, &mut change)
-            && edit.patch.is_none()
-            && edit.gone.iter().all(|stack| self.runs(*stack).is_some())
-        {
-            // a channel that is held now, or that a value of the programmer drives, has a newer value
-            let driven = self.driven(&self.grabs.again(), None).collect();
-            let raw = |effect: PatchEffect| {
-                let PatchEffect::Send(EngineCommand::Raw(change)) = effect else {
-                    return Some(effect);
-                };
-                let change = self.commands.desk().raw.below(change, &driven)?;
-                Some(PatchEffect::Send(EngineCommand::Raw(change)))
-            };
-            let back = self.grabs.below(held, &self.patch);
-            edit.effects.extend(back.into_iter().filter_map(raw));
-        }
-        let begun = self.apply(hand, change, project)?;
-        if let Begun::Opening(mut opening) = begun {
-            opening.lease.undoes = Some(step);
-            return Ok(Begun::Opening(opening));
-        }
-        self.steps.done(&step);
-        if let Was::Show { names, .. } = &step.was {
-            for back in names.iter().rev().filter_map(|change| change.back()) {
-                self.did(What::Did(Deed::Named(back)));
+        let versions = match &step.is {
+            Is::Show(versions) => versions,
+            Is::Layout(layout) => {
+                self.steps.went(way, &step, None);
+                return Ok(Begun::Layout(*layout));
+            }
+            Is::Output(_) => {
+                let back = self.project.output_back(project);
+                let begun = self.apply(hand, change, project)?;
+                if let Begun::Opening(mut opening) = begun {
+                    opening.lease.travels = Some((way, step));
+                    return Ok(Begun::Opening(opening));
+                }
+                let back = back.map(|back| output_step(back, step.who, Some(&step.did)));
+                self.steps.went(way, &step, back);
+                return Ok(begun);
+            }
+        };
+        let played = self.played();
+        let mut again = Vec::new();
+        let mut taken = Vec::new();
+        if let Change::Edit(edit) = &mut change {
+            let show = edit.show.clone().map_or_else(|| self.show(), Arc::new);
+            again = self.to_start(&versions.plays, &show);
+            self.check_starts(&again)?;
+            if way == Way::Redo {
+                taken = self.taken_again(&versions.held);
+            } else if edit.patch.is_none()
+                && edit.gone.iter().all(|stack| self.runs(*stack).is_some())
+            {
+                // The values that Record took come back in the chunk in which its cue goes, so no frame
+                // is dark. A cue stack that does not run gives no light to keep.
+                edit.effects.extend(self.held_again(&versions.held));
             }
         }
-        Ok(match &step.was {
-            Was::Show { .. } | Was::Output(_) => begun,
-            Was::Layout(layout) => Begun::Layout(*layout),
+        let begun = self.apply(hand, change, project)?;
+        // The show is the one without the step now. A play that has no room in the queue stays as it is.
+        self.show_again(&versions.plays);
+        for start in again {
+            let _ = self.start_again(start, true);
+        }
+        if !taken.is_empty() {
+            let _ = self.publish(taken, None, None, &[]);
+        }
+        let names: Vec<NameChange> = match way {
+            Way::Undo => (versions.names.iter().rev())
+                .filter_map(|change| change.back())
+                .collect(),
+            Way::Redo => versions.names.clone(),
+        };
+        for name in names {
+            self.did(What::Did(Deed::Named(name)));
+        }
+        let turned = |[before, after]: [_; 2]| [after, before];
+        let back = Versions {
+            patch: versions.patch.clone().map(turned),
+            show: {
+                let [before, after] = versions.show.clone();
+                [after, before]
+            },
+            plays: self.taken_from(played),
+            ..(**versions).clone()
+        };
+        let back = Step {
+            is: Is::Show(Box::new(back)),
+            did: step.did.clone(),
+            gesture: None,
+            ..*step
+        };
+        self.steps.went(way, &step, Some(back));
+        Ok(begun)
+    }
+
+    /// The values `held` that the programmer holds again. Each newer value of the programmer stays.
+    fn held_again(&self, held: &[PatchEffect]) -> Vec<PatchEffect> {
+        // a channel that is held now, or that a value of the programmer drives, has a newer value
+        let driven = self.driven(&self.grabs.again(), None).collect();
+        let raw = |effect: PatchEffect| {
+            let PatchEffect::Send(EngineCommand::Raw(change)) = effect else {
+                return Some(effect);
+            };
+            let change = self.commands.desk().raw.below(change, &driven)?;
+            Some(PatchEffect::Send(EngineCommand::Raw(change)))
+        };
+        let back = self.grabs.below(held, &self.patch);
+        back.into_iter().filter_map(raw).collect()
+    }
+
+    /// What takes the values `held` from the programmer again. A value that is other now stays.
+    fn taken_again(&self, held: &[PatchEffect]) -> Vec<PatchEffect> {
+        let now = self.held_values();
+        let (mut effects, mut channels) = (Vec::new(), Vec::new());
+        for effect in held.iter().filter(|effect| now.contains(effect)) {
+            match effect {
+                PatchEffect::Grab { value, runs, .. } => effects.push(PatchEffect::Release {
+                    property: value.property(),
+                    runs: runs.clone(),
+                    fade: Duration::ZERO,
+                }),
+                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold { universe, set, .. })) => {
+                    channels.push((*universe, *set));
+                }
+                _ => {}
+            }
+        }
+        let raw = self.raw_leave(channels, Duration::ZERO).into_iter();
+        effects.extend(raw.map(|change| PatchEffect::Send(EngineCommand::Raw(change))));
+        effects
+    }
+
+    /// The id of the cue in each row of Go and Back of `live`.
+    fn cues_of(&self, live: &Live) -> [Option<u32>; LEVELS] {
+        let active = ActiveCues {
+            cues: live.rows,
+            ..ActiveCues::default()
+        };
+        let mut ids = [None; LEVELS];
+        for (id, row) in ids.iter_mut().zip(live.current.plan.rows(active)) {
+            let mut cues = self.show.things().cues(row.stack);
+            *id = cues.nth(row.cue.into()).map(|(id, _)| id);
+        }
+        ids
+    }
+
+    /// Each cue stack that runs.
+    fn played(&self) -> Vec<Played> {
+        let runs = self.plays.iter().flatten().filter(|live| live.state.runs());
+        runs.filter_map(|live| {
+            Some(Played {
+                stack: live.source.stack()?,
+                level: live.level,
+                play: live.play,
+                cues: self.cues_of(live),
+                then: None,
+            })
         })
+        .collect()
+    }
+
+    /// Those of `played` that a change ended or took to another cue.
+    fn taken_from(&self, played: Vec<Played>) -> Vec<Played> {
+        let then = |of: &Played| {
+            let live = self.live(of.play).filter(|live| live.state.runs());
+            live.map(|live| self.cues_of(live))
+        };
+        (played.into_iter())
+            .map(|of| Played {
+                then: then(&of),
+                ..of
+            })
+            .filter(|of| of.then != Some(of.cues))
+            .collect()
+    }
+
+    /// The cue stacks that a step ended and that can start again on `show`. One that runs now stays as
+    /// it is, and so does one that would stop another one of its solo group.
+    fn to_start(&self, plays: &[Played], show: &Show) -> Vec<Again> {
+        let ended = plays.iter().filter(|of| of.then.is_none());
+        ended
+            .filter(|of| self.runs(of.stack).is_none())
+            .filter(|of| {
+                let group = show.stack(of.stack).solo_group;
+                let of_group = |live: &&Live| {
+                    let stack = live.source.stack();
+                    stack.is_some_and(|stack| self.show.stack(stack).solo_group == group)
+                };
+                group.is_none() || !self.plays.iter().flatten().any(|live| of_group(&live))
+            })
+            .filter_map(|of| {
+                let plan = show.plan(of.stack).ok()?;
+                Some((of.stack, of.level, places_of(show, of.cues), plan))
+            })
+            .collect()
+    }
+
+    /// Each cue stack that a step took to another cue shows its cue again. One that somebody stopped or
+    /// took to another cue after the step stays.
+    fn show_again(&mut self, plays: &[Played]) {
+        for of in plays.iter().filter(|of| of.then.is_some()) {
+            // Undo of a later step can have started the cue stack again, as another play
+            let Some(play) = self.runs(of.stack) else {
+                continue;
+            };
+            if self.live(play).map(|live| self.cues_of(live)) != of.then {
+                continue;
+            }
+            let cues = places_of(&self.show, of.cues);
+            let shows = EngineCommand::ShowCues { play, cues };
+            if self.push(shows, Brings::Nothing).is_ok()
+                && let Some(Some(live)) = self.plays.get_mut(play.slot())
+            {
+                live.rows = cues;
+            }
+        }
     }
 
     /// Each value that Record takes from the programmer, as the change that holds it again: the
@@ -339,5 +700,35 @@ impl Sender {
             .into_iter()
             .chain(raw.map(PatchEffect::Send))
             .collect()
+    }
+}
+
+/// The place of each cue in its cue stack, counted from 0: 0 for a cue that `show` does not have.
+fn places_of(show: &Show, cues: [Option<u32>; LEVELS]) -> [u16; LEVELS] {
+    cues.map(|id| {
+        let things = show.things();
+        let place = id.and_then(|id| {
+            let stack = things.cue(id)?.stack;
+            things.cues(stack).position(|(cue, _)| cue == id)
+        });
+        place.map_or(0, |place| u16::try_from(place).unwrap_or(0))
+    })
+}
+
+/// The step of an output, which the command `back` takes back.
+fn output_step(back: Command, who: Hand, did: Option<&Did>) -> Step {
+    let (act, output) = match &back {
+        Command::RemoveOutput { output } => (Act::Add, Some(output)),
+        Command::SetOutput { output, .. } => (Act::Change, Some(output)),
+        _ => (Act::Change, None),
+    };
+    let name = output.map_or_else(String::new, |output| (output.slot() + 1).to_string());
+    Step {
+        did: did.map_or_else(|| Did::one(act, Of::Output, name), Did::clone),
+        is: Is::Output(Box::new(back)),
+        protected: false,
+        who,
+        gesture: None,
+        bytes: size_of::<Step>(),
     }
 }

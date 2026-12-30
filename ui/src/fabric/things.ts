@@ -1,5 +1,8 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
-import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Panel, Wiring } from "../engine-api";
+import type { ChannelFunction, ChannelNumbers, ChannelRun, Form, ModeSize, Panel, Steps, Wiring } from "../engine-api";
+
+/** What a step of Undo did. */
+export type Did = NonNullable<Steps["undo"]>;
 
 /** The things of the show. Each one has an id, which stays while the thing is there. */
 export interface Things {
@@ -129,8 +132,8 @@ export type Deed = { [K in keyof Deeds]: { [Name in K]: Deeds[K] } }[keyof Deeds
 /** `why`: the engine refused it, in words. `whys` has the words for each edit. `groupWhys`: the new fixtures of this edit are in the show, but the engine refused a group of them. `made`: the new things. */
 export type Answer = { why?: string | undefined; whys?: readonly (string | undefined)[] | undefined; groupWhys?: readonly (string | undefined)[] | undefined; made?: readonly Ref[] | undefined };
 
-/** What the operator does now. It is no change of the show, but for Undo. */
-export type Act = "Blackout" | "Go" | "Grand Master" | "Release" | "Stop all" | "Tap" | "Undo";
+/** What the operator does now. It is no change of the show, but for Undo and Redo. */
+export type Act = "Blackout" | "Go" | "Grand Master" | "Redo" | "Release" | "Stop all" | "Tap" | "Undo";
 
 /** What the desk does now. Each part is on its own: a widget that reads one draws only when this part changes. */
 export interface Live {
@@ -149,8 +152,10 @@ export interface Live {
   readonly beat: number;
   /** The input that gives the tempo. Undefined while Tap sets it. */
   readonly tempoFrom: string | undefined;
-  /** There is a change that Undo takes back. */
-  readonly undo: boolean;
+  /** What the change did that Undo takes back, in words. Undefined when there is none. */
+  readonly undo: string | undefined;
+  /** What the change did that Redo does again. */
+  readonly redo: string | undefined;
   /** How many universes the desk has. */
   readonly universes: number;
   /** Why an act does nothing now. */

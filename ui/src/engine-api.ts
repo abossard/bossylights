@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -38,7 +38,19 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } } }>, show_id?: number, 
+step?: number, } } | "Things" | "Profiles" | { "ProfileControls": { input: number, } } | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> } | { "Input": Record<string, unknown> } | { "Page": Record<string, unknown> } | { "Cell": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Saw": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, is: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number | { New: number, }, } } | { "Add": { what: { "Colour": number } | { "Position": number } | { "Gobo": { wheel: number, picture: string | null, slot: number, } } | { "Script": string } | { "Shape": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" }, name: string, 
+/**
+ * The group that shows it. `None`: each fixture that can.
+ */
+on: string | null, 
+/**
+ * `None`: only the cue stack, with no new button.
+ */
+page: number | null, 
+/**
+ * `None`: the first free place of the page.
+ */
+cell: [column: number, row: number] | null, } } | { "Fill": { page: number, scripts: Array<{ file: string, name: string, }>, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -97,7 +109,7 @@ down: number,
  * The columns go along X, and the rows down along Y with row 1 on top. Else the rows go along
  * Z, with row 1 at the back.
  */
-upright: boolean, }, } } | { "ShapeStrip": { members: Array<Member>, act: StripAct, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { profile: string, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { profile: string, control: string, shift: boolean, } } | { "PressButton": { stack: number, } } | { "PressMapping": { stack: number, press: Press, } } | { "ReleaseButton": { stack: number, } } | { "SetFader": { stack: number, level: number, } } | { "StartStack": { stack: number, 
+upright: boolean, }, } } | { "ShapeStrip": { members: Array<Member>, act: StripAct, } } | { "EditRoom": RoomEdit } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "AddLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "KeepLayout": StoredLayout } | { "MapControl": Mapping } | { "SetMapping": { input: number, control: string, shift: boolean, change: { "Press": Press | null } | { "Colour": Rgb | null } | { "Ready": ReadyLed | null } | { "Running": RunningLed | null }, } } | { "UnmapControl": { input: number, control: string, shift: boolean, } } | { "PressCell": { cell: number, press?: Press | null, } } | { "ReleaseCell": { cell: number, } } | { "PressButton": { stack: number, } } | { "PressMapping": { stack: number, press: Press, } } | { "ReleaseButton": { stack: number, } } | { "SetFader": { stack: number, level: number, } } | { "StartStack": { stack: number, 
 /**
  * At once when not given, or on the next beat or bar of the grid: then the
  * play waits, and plays from the frame of that crossing.
@@ -126,11 +138,37 @@ color: Color, } } | { "DmxUsbPro": { adapter: Adapter, } };
 
 export type Adapter = number;
 
+export type OutputDevice = { kind: OutputDeviceKind, 
+/**
+ * The IP address with its port, or the USB serial number.
+ */
+address: string, 
+/**
+ * The number of a DMX USB Pro, as an output has it.
+ */
+adapter: number | null, 
+/**
+ * The name that the device gives itself. Empty when it gives none.
+ */
+name: string, 
+/**
+ * The number of its LEDs, when it says it.
+ */
+leds: number | null, state: OutputDeviceState, 
+/**
+ * The output that uses it.
+ */
+output: OutputNumber | null, };
+
+export type OutputDeviceKind = "Ddp" | "DmxUsbPro";
+
+export type OutputDeviceState = "Found" | "Opening" | "Answers" | "NoAnswer" | "Lost";
+
 export type Color = "Rgb" | "Rgbw";
 
 export type Rate = "30" | "44" | "60";
 
-export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -164,16 +202,68 @@ refers: number | null,
  * Its values. The fields above have the rest of the old form of a cue, which is that of a new cue
  * here.
  */
-light: Cue, } }, }>, 
+light: Cue, } } | { "Input": { name: string, 
+/**
+ * `None` for a port that fits the profile: an old show has no port.
+ */
+port: { name: string, 
+/**
+ * The number that macOS gives it: 2 controllers of the same kind have the same name.
+ */
+id: number, } | null, 
+/**
+ * The name of its MIDI profile.
+ */
+profile: string, 
+/**
+ * The text of a profile file that the operator loaded. It is the profile then.
+ */
+own: string | null, 
+/**
+ * The id of the page of Execute that it shows. `None` for the page that the desk shows.
+ */
+page: number | null, } } | { "Page": { 
+/**
+ * `None`: the page shows its number.
+ */
+name: string | null, columns: number, rows: number, } } | { "Cell": { page: number, 
+/**
+ * The column and the row of its top left corner, from 1.
+ */
+cell: [column: number, row: number], columns: number, rows: number, 
+/**
+ * The cue stack that it plays.
+ */
+stack: number | null, 
+/**
+ * What it is in the place of a cue stack: it has one of the 2.
+ */
+control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } } | null, press: Press, held: HeldPress, playback: Playback, start: When, } }, }>, 
 /**
  * The ids of a kind that has an order of its own.
  */
-order: { [key in "Stack" | "Cue" | "Fixture" | "Group"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+order: { [key in "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
  */
-part?: number, }>, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
+part?: number, }>, } } | { "Profiles": { profiles: Array<{ name: string, maker: string, }>, } } | { "ProfileControls": { controls: Array<{ name: string, kind: "Pad" | "Key" | "Shift" | "Fader" | "Knob", 
+/**
+ * Its column and its row in the drawing.
+ */
+place: [number, number] | null, 
+/**
+ * Its message, for example "CC 7, channel 2".
+ */
+sends: string, 
+/**
+ * What it does with no mapping.
+ */
+first: MappingAction | null, }> | null, } } | "Alive" | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { 
+/**
+ * On the heap, because it has 86 KB and each reply moves through many tasks.
+ */
+state: State, project: Project, library: Library, 
 /**
  * The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in
  * the order of the USB serial numbers of all adapters that are found or in the show.
@@ -188,6 +278,14 @@ visualizer_window: boolean,
  * order: for example `"192.168.1.50:4048"`.
  */
 ddp: Array<string>, 
+/**
+ * The devices that an output can send to: those of the outputs by number, then the others.
+ */
+devices: Array<OutputDevice>, 
+/**
+ * A search that a client asked for with [`Request::SearchNetwork`] runs.
+ */
+searching: boolean, 
 /**
  * The audio inputs that the engine finds now, the one that the operator selected, and
  * its state (AUDIO-INPUT-DEVICE).
@@ -309,7 +407,11 @@ buttons: Array<Button>,
  * Every control in a cell of Execute that is not a cue stack, in the order of
  * putting (A 138).
  */
-controls: Array<{ page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } }, }>, 
+controls: Array<{ 
+/**
+ * The id of its cell.
+ */
+id: number, page: number, cell: GridCell, columns: number, rows: number, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } }, }>, 
 /**
  * The size, the id and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
  * PAGE-NAMES).
@@ -320,9 +422,9 @@ pages: Array<[columns: number, rows: number, id: number, name?: string]>,
  */
 locked: boolean, 
 /**
- * Whether `Undo` has a change to take back.
+ * What `Undo` and `Redo` do next.
  */
-undo: boolean, 
+steps: Steps, 
 /**
  * The cue stack that the last Record made, `null` when there is none, once the programmer
  * holds a value again and once the show does not have it (RECORD-RESULT).
@@ -514,6 +616,10 @@ hash: string,
  */
 title: string, 
 /**
+ * The artist in the tag of the file. Empty when the desk knows none.
+ */
+artist: string, 
+/**
  * The length of the audio in ms.
  */
 length: number, 
@@ -603,10 +709,6 @@ data: "None" | "NewForm" | "Unread" | "Reading" | { "Read": {
 grid: { 
 /**
  * The time of bar 1, in ms from the start of the song.
-/**
- * The artist in the tag of the file. Empty when the desk knows none.
- */
-artist: string, 
  */
 bar_1_ms: number, 
 /**
@@ -697,7 +799,24 @@ linked: boolean,
  * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
  * counts (PHASE-GRID).
  */
-other_grid: boolean, } | null, }, 
+other_grid: boolean, } | null, 
+/**
+ * The song that gives the light while this one is open to edit it. `None` while the open song gives
+ * the light, and while no song does.
+ */
+light: { 
+/**
+ * Its place in `songs`, counted from 0.
+ */
+song: number, 
+/**
+ * The place of its Playhead, in ms from its start.
+ */
+playhead: number, 
+/**
+ * Whether its Playhead runs.
+ */
+runs: boolean, } | null, }, 
 /**
  * Record live of the open song (RECORD-LIVE).
  */
@@ -820,9 +939,37 @@ full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: num
  */
 controller: { 
 /**
- * `None` while no controller has its cable.
+ * The profile of the first controller that works. `None` while there is none.
  */
 name: string | null, 
+/**
+ * Those of the show in the order of their ids, then those that nothing uses.
+ */
+devices: Array<{ 
+/**
+ * The port with its cable, else the port that the show has.
+ */
+port: { name: string, 
+/**
+ * The number that macOS gives it: 2 controllers of the same kind have the same name.
+ */
+id: number, } | null, state: "Found" | "Opening" | "Answers" | "Lost", 
+/**
+ * Its id in the show. `None` while nothing uses it.
+ */
+input: number | null, 
+/**
+ * Its name in the show. A controller that nothing uses has the name of its profile, else of its port.
+ */
+name: string, 
+/**
+ * The name of its MIDI profile. The desk proposes it for a controller that nothing uses.
+ */
+profile: string, 
+/**
+ * The id of the page of Execute that it shows. `None` for the page that the desk shows.
+ */
+page: number | null, }>, 
 /**
  * How many times the controller showed another page. The desk shows `page` when it goes up.
  */
@@ -1314,7 +1461,11 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, }, } } | { "Changed": { 
+refused: number, }, undo: { steps: number, 
+/**
+ * Their memory in bytes. The things that the show has too do not count.
+ */
+bytes: number, }, }, } } | { "Changed": { 
 /**
  * The engine time at which the engine sent it, in ns since the engine started: `Drew`
  * gives it back.
@@ -1334,6 +1485,14 @@ visualizer_window: boolean,
  * order: for example `"192.168.1.50:4048"`.
  */
 ddp: Array<string>, 
+/**
+ * The devices that an output can send to: those of the outputs by number, then the others.
+ */
+devices?: Array<OutputDevice>, 
+/**
+ * A search that a client asked for with [`Request::SearchNetwork`] runs.
+ */
+searching: boolean, 
 /**
  * The audio inputs that the engine finds now, the one that the operator selected, and
  * its state (AUDIO-INPUT-DEVICE).
@@ -1460,7 +1619,11 @@ buttons: Array<Button> | null,
  * Every control in a cell of Execute that is not a cue stack when the show changed
  * since the last message, else `None` (A 138).
  */
-controls: Array<{ page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } }, }> | null, 
+controls: Array<{ 
+/**
+ * The id of its cell.
+ */
+id: number, page: number, cell: GridCell, columns: number, rows: number, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } } | { "Speed": { stack: number, } }, }> | null, 
 /**
  * The size, the id and the name of each page of Execute when the show changed since the last
  * message, else `None` (A 149, PAGE-NAMES).
@@ -1472,10 +1635,9 @@ pages: Array<[columns: number, rows: number, id: number, name?: string]> | null,
  */
 locked: boolean | null, 
 /**
- * Whether `Undo` has a change to take back when it changed since the last message, else
- * `None`.
+ * What `Undo` and `Redo` do next when it changed since the last message, else `None`.
  */
-undo: boolean | null, 
+steps: Steps | null, 
 /**
  * The cue stack that the last Record made, or `null`, when it changed since the last
  * message. No key when it did not.
@@ -1676,6 +1838,10 @@ hash: string,
  */
 title: string, 
 /**
+ * The artist in the tag of the file. Empty when the desk knows none.
+ */
+artist: string, 
+/**
  * The length of the audio in ms.
  */
 length: number, 
@@ -1825,10 +1991,6 @@ song: number | null,
 /**
  * The place of the Playhead in the open song, in ms from its start. 0 when a song opens.
  */
-/**
- * The artist in the tag of the file. Empty when the desk knows none.
- */
-artist: string, 
 playhead: number, 
 /**
  * Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
@@ -1860,7 +2022,24 @@ linked: boolean,
  * Whether the grid that VirtualDJ gives the song is another one than the grid on which the song
  * counts (PHASE-GRID).
  */
-other_grid: boolean, } | null, } | null, 
+other_grid: boolean, } | null, 
+/**
+ * The song that gives the light while this one is open to edit it. `None` while the open song gives
+ * the light, and while no song does.
+ */
+light: { 
+/**
+ * Its place in `songs`, counted from 0.
+ */
+song: number, 
+/**
+ * The place of its Playhead, in ms from its start.
+ */
+playhead: number, 
+/**
+ * Whether its Playhead runs.
+ */
+runs: boolean, } | null, } | null, 
 /**
  * Record live when it changed since the last message, else `None` (RECORD-LIVE).
  */
@@ -1984,9 +2163,37 @@ full?: number, } } | { "Off": { at_once?: boolean, } } | { "Held": { length: num
  */
 controller: { 
 /**
- * `None` while no controller has its cable.
+ * The profile of the first controller that works. `None` while there is none.
  */
 name: string | null, 
+/**
+ * Those of the show in the order of their ids, then those that nothing uses.
+ */
+devices: Array<{ 
+/**
+ * The port with its cable, else the port that the show has.
+ */
+port: { name: string, 
+/**
+ * The number that macOS gives it: 2 controllers of the same kind have the same name.
+ */
+id: number, } | null, state: "Found" | "Opening" | "Answers" | "Lost", 
+/**
+ * Its id in the show. `None` while nothing uses it.
+ */
+input: number | null, 
+/**
+ * Its name in the show. A controller that nothing uses has the name of its profile, else of its port.
+ */
+name: string, 
+/**
+ * The name of its MIDI profile. The desk proposes it for a controller that nothing uses.
+ */
+profile: string, 
+/**
+ * The id of the page of Execute that it shows. `None` for the page that the desk shows.
+ */
+page: number | null, }>, 
 /**
  * How many times the controller showed another page. The desk shows `page` when it goes up.
  */
@@ -2482,7 +2689,11 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Types": { types: Array<{ maker: string, model: string, 
+refused: number, }, undo: { steps: number, 
+/**
+ * Their memory in bytes. The things that the show has too do not count.
+ */
+bytes: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Types": { types: Array<{ maker: string, model: string, 
 /**
  * The name of its kind in the definition.
  */
@@ -2581,7 +2792,7 @@ mixed: boolean,
 /**
  * The programmer has a value for 1 light or more.
  */
-held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -2602,11 +2813,43 @@ used: number,
 /**
  * The FX that wait for a place.
  */
-waiting: number, }, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+waiting: number, }, 
+/**
+ * The script of each FX that runs, and each script that does not answer a preview.
+ */
+scripts: Array<{ file: string, 
+/**
+ * It draws for a preview, and not for the stage.
+ */
+preview: boolean, 
+/**
+ * The cue stack of the FX. `None` for a preview, and in the show of a song.
+ */
+stack: number | null, 
+/**
+ * The frames in 1 second that it did not draw.
+ */
+missed: number, 
+/**
+ * `false` when it gave no picture for 1 second.
+ */
+answers: boolean, 
+/**
+ * Why it did not draw the last frame.
+ */
+fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, }>, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * The work of the audio input on each push of samples of the device.
  */
 audio_input: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The latency of each MIDI controller of the show, from its message to the command.
+ */
+controllers: Array<{ name: string, 
+/**
+ * The time from its message to the command. `None` before its first command.
+ */
+latency: Summary | null, }>, 
 /**
  * The work of the midi thread on each read of bytes of a controller.
  */
@@ -2782,6 +3025,15 @@ carries: boolean, }> | null,
  */
 hidden: number, 
 /**
+ * The frames that the device of each output took in the last second before `as_of`.
+ */
+sent: Array<{ part: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "press" | "tempo" | "playhead" | "programmer" | "cuestack" | "song" | "fx" | "frame" | "output" | "light" | "group", number: number, }, frames: number, }>, 
+/**
+ * The commands of the operator in the last second before `as_of`: the presses, the moves of a
+ * fader and the edits that the engine plays.
+ */
+commands: number, 
+/**
  * The last presses, the newest first.
  */
 presses: Array<{ 
@@ -2789,6 +3041,10 @@ presses: Array<{
  * When it arrived at the engine.
  */
 at: number, 
+/**
+ * What it does, for example Blackout: a term of the glossary.
+ */
+act: string, 
 /**
  * The input that gave it. `None` for a press that the engine gives itself.
  */
@@ -3110,9 +3366,13 @@ zigzag: boolean, }>, };
 
 export type Mapping = { 
 /**
- * The names of the MIDI profile and of its control.
+ * The id of the controller in the show.
  */
-profile: string, control: string, shift: boolean, action: MappingAction, 
+input: number, 
+/**
+ * The name of the control in the MIDI profile of the controller.
+ */
+control: string, shift: boolean, action: MappingAction, 
 /**
  * Only `Stack` and `Blackout` use it.
  */
@@ -3461,7 +3721,11 @@ export type Member = { "Light": { light: number, } } | { "Fixture": { fixture: n
 
 export type GridCell = [number, number];
 
-export type Button = { stack: number, page: number, cell: GridCell, columns: number, rows: number, press: Press, held: HeldPress, playback: Playback, 
+export type Button = { 
+/**
+ * The id of its cell. An old show file has none.
+ */
+id: number, stack: number, page: number, cell: GridCell, columns: number, rows: number, press: Press, held: HeldPress, playback: Playback, 
 /**
  * When a press that starts the cue stack plays it: at once, or on the next beat or
  * bar of the tempo (A 134).
@@ -3498,7 +3762,7 @@ export type PositionPalette = { name: string, };
 
 export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Page" | "Cell", id: number, 
 /**
  * Empty when the file has no name for it.
  */
@@ -3521,6 +3785,16 @@ peaks: Array<number>,
  * In the order of their start.
  */
 bars: Array<BarStems>, };
+
+export type SongLight = { 
+/**
+ * The colour that most fixtures have, while at least half of the fixtures give light.
+ */
+most: [number, number, number] | null, 
+/**
+ * The next colour, or the first one while fewer fixtures give light.
+ */
+few: [number, number, number] | null, };
 
 export type BarStems = { 
 /**
@@ -3706,13 +3980,3 @@ export const VALUES = {
   Corner: ["TopLeft","TopRight","BottomLeft","BottomRight"],
   Along: ["Rows","Columns"],
 } as const;
-export type SongLight = { 
-/**
- * The colour that most fixtures have, while at least half of the fixtures give light.
- */
-most: [number, number, number] | null, 
-/**
- * The next colour, or the first one while fewer fixtures give light.
- */
-few: [number, number, number] | null, };
-

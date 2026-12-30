@@ -228,5 +228,5 @@ fn undo_gives_an_output_back_and_keeps_its_step_until_the_device_is_open() {
         wakes.wake().unwrap();
         assert_eq!(desk(&sender), (outputs, 0), "{why}");
     }
-    assert!(!sender.can_undo());
+    assert_eq!(sender.undoes(), None);
 }

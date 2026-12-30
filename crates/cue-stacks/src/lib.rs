@@ -1,7 +1,6 @@
-//! The saved cue stack graph, its immutable playback plans, the button of each cue stack in
-//! Execute, the controls in the other cells of Execute, the settings of each cue stack and
-//! the layouts that the operator stored. Edits compile off the tick thread. A new
-//! revision shares every plan outside the edited cue stack's parent chain.
+//! The things of the show with the immutable playback plans of its cue stacks, and the layouts that
+//! the operator stored. Edits compile off the tick thread. A new revision shares every plan outside
+//! the edited cue stack's parent chain.
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
 #![forbid(unsafe_code)]
@@ -19,10 +18,11 @@ mod compile;
 mod fx;
 mod holds;
 mod layers;
+mod library;
 pub mod light;
 mod line;
+mod merge;
 mod over;
-mod pages;
 mod phase_map;
 pub mod preview;
 mod replay;
@@ -40,31 +40,29 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
-    ExecuteControl, ExecutePage, Fixtures, GridCell, HeldPress, HoldName, Level, LightRun, Mapping,
-    MappingAction, MappingChange, Member, MixRules, NameChange, PageSize, PhaseLabel, Playback,
-    Press, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour, StackTiming,
-    StoredLayout, TempoSource, Text, When,
+    BeatOffset, Bpm, BpmRange, CellControl, ChaseOrder, ControlSet, Cue, CuePhase, Fixtures,
+    GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules,
+    NameChange, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
+    StackTiming, StoredLayout, TempoSource, Text,
 };
 use rig::Patch;
 use rig::room::Venue;
-use show::{Edit, Fields, Id, New, Ref, Stack};
+use show::{Cell, Edit, Fields, Id, New, Ref, Stack};
 
 use compile::StackSource;
-pub use compile::{Gives, PLAN_BYTES, Placed, Plan, WORK_LIMIT, play_work};
+pub use compile::{Gives, Placed, Plan};
 pub use fx::{FxDrawing, FxStart, LeafFx};
 pub use layers::{Layers, Pictures, Preview};
 pub use line::{Line, Values};
-use pages::Pages;
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};
-pub use screens::{Screen, ScreenBefore, Screens, ScreensChanged};
+pub use screens::{Screen, Screens, ScreensChanged};
 pub use song_show::{DraftPhase, Own, PhaseStacks, SongShow, SongStacks, Sounding, phase_numbers};
 pub use take::{Action, Deed, Did, Pass, Start, Take, TakeTime, Thing};
 pub use trail::{Pressed, Rows};
 
 /// One cue of the show of a song (SONG-PLAY-RUN, A 168, SONG-SHOW-CUES). The cue holds its own
 /// values or refers to a cue stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SongCue {
     /// Its song time in ms from the start of the song. A cue of a phase plays at its place in the
     /// phase, and at this time when it is pinned or the phase is not there.
@@ -73,11 +71,11 @@ pub struct SongCue {
     pub length: Option<u32>,
     /// The phase that it belongs to.
     pub phase: Option<CuePhase>,
+    /// It keeps its time when its phase moves.
+    pub pinned: bool,
     /// The Fade in of its cue stack in this song: `None` when the cue stack fades in as with its
     /// button. A cue with its own values has its Fade in itself.
     pub fade_in: Option<Real>,
-    /// It keeps its time when its phase moves.
-    pub pinned: bool,
     pub cue: Cue,
 }
 
@@ -85,18 +83,11 @@ pub struct SongCue {
 /// sharing its precompiled plan, even while another revision is being prepared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Show {
-    /// The cue stacks and their cues.
+    /// The cue stacks and their cues, the pages and what is on them.
     things: Arc<show::Show>,
     /// The plan of each cue stack.
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
-    /// The button of each cue stack in Execute, by cue stack.
-    buttons: BTreeMap<u16, Button>,
-    /// The controls in the cells of Execute that are not a cue stack, in the order of
-    /// putting (A 138). Each group master has one at most.
-    controls: Vec<ExecuteControl>,
-    /// The pages of Execute, each with its size and its name.
-    pages: Pages,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
     default_fade_out: Real,
     /// The internal tempo that the operator set: the show file keeps it.
@@ -166,14 +157,6 @@ fn keep_plan<K: Ord>(plans: &mut BTreeMap<K, Arc<Plan>>, key: K, plan: Plan) {
     }
 }
 
-/// The bytes of the plans in `before` that `after` does not share.
-fn replaced<K: Ord>(before: &BTreeMap<K, Arc<Plan>>, after: &BTreeMap<K, Arc<Plan>>) -> usize {
-    (before.iter())
-        .filter(|(key, old)| after.get(key).is_none_or(|new| !Arc::ptr_eq(old, new)))
-        .map(|(_, old)| old.bytes())
-        .sum()
-}
-
 impl Show {
     pub fn new() -> Self {
         Self::default()
@@ -236,307 +219,9 @@ impl Show {
         self.things.stack(stack).ok_or(Refusal::NoSuchStack)
     }
 
-    /// The buttons of Execute, by cue stack.
-    pub fn buttons(&self) -> impl Iterator<Item = Button> + '_ {
-        self.buttons.values().copied()
-    }
-
-    /// The button of the cue stack `stack` in Execute.
-    pub fn button(&self, stack: u16) -> Option<Button> {
-        self.buttons.get(&stack).copied()
-    }
-
-    /// The controls in the cells of Execute that are not a cue stack, in the order of
-    /// putting (A 138).
-    pub fn controls(&self) -> impl Iterator<Item = ExecuteControl> + '_ {
-        self.controls.iter().copied()
-    }
-
-    /// Each page of Execute with its size and its name, Page 1 first: at least one.
-    pub fn execute_pages(&self) -> impl Iterator<Item = ExecutePage> + '_ {
-        self.pages.numbered().map(|(_, page)| *page)
-    }
-
-    /// Each page of Execute with its id, Page 1 first. A page keeps its id while the show is open,
-    /// and a later page has a higher id. The show file has no ids: a show that opens has 1, 2, 3.
-    pub fn pages_with_ids(&self) -> impl Iterator<Item = (u32, ExecutePage)> + '_ {
-        self.pages.with_ids()
-    }
-
-    /// Whether a button or a control fills the cell `cell` of the page `page`.
-    fn taken(&self, page: u16, cell: GridCell) -> bool {
-        self.buttons.values().any(|button| button.fills(page, cell))
-            || self
-                .controls
-                .iter()
-                .any(|control| control.page == page && control.cell == cell)
-    }
-
-    /// The first cell that no button and no control fills: its page and the cell. Page by
-    /// page, and row by row on a page (A 22).
-    pub fn free_cell(&self) -> Option<(u16, GridCell)> {
-        (self.pages.numbered())
-            .flat_map(|(page, ExecutePage { size, .. })| {
-                let PageSize(columns, rows) = *size;
-                (1..=rows).flat_map(move |row| {
-                    (1..=columns).map(move |column| (page, GridCell(column, row)))
-                })
-            })
-            .find(|&(page, cell)| !self.taken(page, cell))
-    }
-
-    /// Put the button of the cue stack `button.stack` on its page and cell, with its size.
-    /// The cells that it fills are free.
-    pub fn place(&self, button: Button) -> Result<Self, Refusal> {
-        self.cue_stack(button.stack)?;
-        if !button.on_page(self.pages.size(button.page)?) {
-            return Err(Refusal::OutsideGrid);
-        }
-        if self
-            .buttons
-            .values()
-            .any(|other| other.stack != button.stack && other.overlaps(button))
-            || self
-                .controls
-                .iter()
-                .any(|control| button.fills(control.page, control.cell))
-        {
-            return Err(Refusal::CellTaken);
-        }
-        let mut next = self.clone();
-        next.buttons.insert(button.stack, button);
-        Ok(next)
-    }
-
-    /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
-    /// most, so has the Tap of the tempo (A 140), and so have the XY pad and the colour
-    /// palettes of a group (A 143, A 145) and the speed of a cue stack (CELL-SPEED): a control
-    /// that has a cell leaves it. `NoSuchGroup` when the group of a group master has no group
-    /// master in `patch`, or the group of an XY pad or of colour palettes is not in `patch`.
-    /// `NoSuchStack` for the speed of a cue stack that is not saved. The refusal of
-    /// [`CellControl::limit`] when the other controls of the kind fill its cells.
-    pub fn put_control(
-        &self,
-        page: u16,
-        cell: GridCell,
-        control: CellControl,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        match control {
-            CellControl::GroupMaster { group } => {
-                patch.group_master_slot(group.as_str())?;
-            }
-            CellControl::XyPad { group } | CellControl::ColourPalettes { group } => {
-                if !patch
-                    .groups()
-                    .iter()
-                    .any(|each| each.name == group.as_str())
-                {
-                    return Err(Refusal::NoSuchGroup);
-                }
-            }
-            CellControl::Speed { stack } => {
-                self.cue_stack(stack)?;
-            }
-            CellControl::TapTempo => {}
-        }
-        if !self.pages.size(page)?.holds(cell) {
-            return Err(Refusal::OutsideGrid);
-        }
-        let mut next = self.clone();
-        next.controls.retain(|other| other.control != control);
-        if let Some((most, refusal)) = control.limit() {
-            let kind = core::mem::discriminant(&control);
-            let held = next
-                .controls
-                .iter()
-                .filter(|other| core::mem::discriminant(&other.control) == kind)
-                .count();
-            if held >= most {
-                return Err(refusal);
-            }
-        }
-        if next.taken(page, cell) {
-            return Err(Refusal::CellTaken);
-        }
-        next.controls.push(ExecuteControl {
-            page,
-            cell,
-            control,
-        });
-        Ok(next)
-    }
-
-    /// The show with no control on `cell` of `page` (CELL-REMOVE).
-    pub fn without_control(&self, page: u16, cell: GridCell) -> Self {
-        let mut next = self.clone();
-        next.controls
-            .retain(|at| (at.page, at.cell) != (page, cell));
-        next
-    }
-
-    /// Put the button of the cue stack `stack` on `cell` of `page`. It keeps its size and its
-    /// settings: 1 by 1, Hybrid, At once, Button and Now when the cue stack has no button.
-    pub fn move_button(&self, stack: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
-        let button = self.buttons.get(&stack).map_or(
-            Button {
-                stack,
-                page,
-                cell,
-                columns: 1,
-                rows: 1,
-                press: Press::Hybrid,
-                held: HeldPress::AtOnce,
-                playback: Playback::Button,
-                start: When::Now,
-            },
-            |button| Button {
-                page,
-                cell,
-                ..*button
-            },
-        );
-        self.place(button)
-    }
-
-    /// Give the button of the cue stack `stack` a size of `columns` by `rows` cells: `None`
-    /// keeps the number it has. It keeps its page and its cell.
-    pub fn size_button(
-        &self,
-        stack: u16,
-        columns: Option<u16>,
-        rows: Option<u16>,
-    ) -> Result<Self, Refusal> {
-        let button = self.buttons.get(&stack).ok_or(Refusal::NoSuchStack)?;
-        self.place(Button {
-            columns: columns.unwrap_or(button.columns),
-            rows: rows.unwrap_or(button.rows),
-            ..*button
-        })
-    }
-
-    /// Give the page `page` of Execute the size `size` (A 149). The refusal of
-    /// [`PageSize::check`] comes first. Then `ControlInLastColumn` or `ControlInLastRow` when
-    /// a button or a control on the page fills a cell that the new size takes away: it counts
-    /// each cell that a button fills, not only its first cell. `OutsideGrid` when Execute has
-    /// no such page.
-    pub fn size_page(&self, page: u16, size: PageSize) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.pages.set_size(page, size)?;
-        let buttons = self
-            .buttons
-            .values()
-            .filter(|button| button.page == page)
-            .map(|button| {
-                (
-                    button
-                        .cell
-                        .0
-                        .saturating_add(button.columns)
-                        .saturating_sub(1),
-                    button.cell.1.saturating_add(button.rows).saturating_sub(1),
-                )
-            });
-        let controls = self
-            .controls
-            .iter()
-            .filter(|control| control.page == page)
-            .map(|control| (control.cell.0, control.cell.1));
-        let (column, row) = buttons
-            .chain(controls)
-            .fold((0, 0), |(column, row), (last, below)| {
-                (column.max(last), row.max(below))
-            });
-        if column > size.0 {
-            return Err(Refusal::ControlInLastColumn);
-        }
-        if row > size.1 {
-            return Err(Refusal::ControlInLastRow);
-        }
-        Ok(next)
-    }
-
-    /// Add an empty page after the last page of Execute.
-    pub fn add_page(&self) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.pages.add()?;
-        Ok(next)
-    }
-
-    /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name
-    /// and its own number, for example "Page 2", take the name away: the page then shows
-    /// its number. `InvalidPageName` when another page has the name, or when it is "Page" and
-    /// another number, which a page can show later. `OutsideGrid` when Execute has no such page.
-    pub fn name_page(&self, page: u16, name: Text) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.pages.set_name(page, name)?;
-        Ok(next)
-    }
-
-    /// Remove the page `page` of Execute with the cue stacks and the controls on it
-    /// (CELL-REMOVE). The pages after it move up by one with
-    /// their size, their name, what is on them and their mappings. `OutsideGrid` when Execute has
-    /// no such page, `LastPage` when it is the only one, and `StackInUse` for one of
-    /// them that a cue stack of another page plays.
-    pub fn remove_page(&self, page: u16, patch: &Patch) -> Result<Self, Refusal> {
-        let pages = self.pages.without(page)?;
-        let gone: Vec<Edit> = (self.buttons())
-            .filter(|button| button.page == page)
-            .map(|button| Edit::Remove(Ref::stack(button.stack).into()))
-            .collect();
-        let (mut next, _) = self.changed(&gone, patch)?;
-        next.pages = pages;
-        next.controls.retain(|control| control.page != page);
-        (next.mappings).retain_mut(|mapping| mapping.action.page().is_none_or(|on| *on != page));
-        let mapped = next.mappings.iter_mut();
-        let mapped = mapped.filter_map(|mapping| mapping.action.page());
-        let places = (next.buttons.values_mut().map(|button| &mut button.page))
-            .chain(next.controls.iter_mut().map(|control| &mut control.page))
-            .chain(mapped);
-        for place in places.filter(|place| **place > page) {
-            *place -= 1;
-        }
-        Ok(next)
-    }
-
-    /// Set what a press on the button of the cue stack `stack` does.
-    pub fn set_press(&self, stack: u16, press: Press) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.buttons
-            .get_mut(&stack)
-            .ok_or(Refusal::NoSuchStack)?
-            .press = press;
-        Ok(next)
-    }
-
-    /// Set how a held press on the button of the cue stack `stack` plays it (M23, A 42).
-    pub fn set_held(&self, stack: u16, held: HeldPress) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.buttons
-            .get_mut(&stack)
-            .ok_or(Refusal::NoSuchStack)?
-            .held = held;
-        Ok(next)
-    }
-
-    /// Set when a press on the button of the cue stack `stack` starts it (M10, A 134).
-    pub fn set_start(&self, stack: u16, start: When) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.buttons
-            .get_mut(&stack)
-            .ok_or(Refusal::NoSuchStack)?
-            .start = start;
-        Ok(next)
-    }
-
-    /// Set the control of the cue stack `stack` in Execute: a button or a fader (Q33, A 44).
-    pub fn set_playback(&self, stack: u16, playback: Playback) -> Result<Self, Refusal> {
-        let mut next = self.clone();
-        next.buttons
-            .get_mut(&stack)
-            .ok_or(Refusal::NoSuchStack)?
-            .playback = playback;
-        Ok(next)
+    /// The first button or fader of the cue stack `stack` on the pages ([`show::Show::first_cell`]).
+    pub fn button(&self, stack: u16) -> Option<&Cell> {
+        self.things.first_cell(stack).map(|(_, cell)| cell)
     }
 
     /// The settings of the cue stack `stack`: those of a new one when it is not in the show.
@@ -551,8 +236,38 @@ impl Show {
     /// This show after all of `edits`, and the things that they made. When one is refused, all are. A new
     /// cue stack gets the Default Fade out (M21).
     pub fn changed(&self, edits: &[Edit], patch: &Patch) -> Result<(Self, Vec<Ref>), Refusal> {
-        let (things, made) = self.things.after(edits, self.default_fade_out)?;
+        let (edits, mut made) = self.expanded(edits, patch)?;
+        let (things, new) = self.things.after(&edits, self.default_fade_out)?;
+        made.extend(new);
+        Self::check_groups(&things, &self.things, patch)?;
         Ok((self.with_things(Arc::new(things), patch)?, made))
+    }
+
+    /// `NoSuchGroup` when a control that `was` does not have needs a group, or the master of a group, that
+    /// `patch` does not have.
+    fn check_groups(
+        things: &show::Show,
+        was: &show::Show,
+        patch: &Patch,
+    ) -> Result<(), Refusal> {
+        let has = |group: &Text| patch.groups().iter().any(|each| each.name == group.as_str());
+        for (id, cell) in things.cells() {
+            if was.cell(id).is_some_and(|was| was.control == cell.control) {
+                continue;
+            }
+            match cell.control {
+                Some(CellControl::GroupMaster { group }) => {
+                    patch.group_master_slot(group.as_str())?;
+                }
+                Some(CellControl::XyPad { group } | CellControl::ColourPalettes { group })
+                    if !has(&group) =>
+                {
+                    return Err(Refusal::NoSuchGroup);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// This show with `things`. A cue stack compiles again when its plan needs a cue or a setting that is
@@ -568,6 +283,9 @@ impl Show {
         if !gone.is_empty() {
             next.let_go(&gone, &self.things);
         }
+        let inputs: BTreeSet<u32> = next.things.inputs().map(|(id, _)| id).collect();
+        next.mappings.retain(|each| inputs.contains(&each.input));
+        next.follow_pages(&self.things);
         // the plan of a hit has the Fade out in each order
         let fades = |stack| self.stack(stack).fade_out != next.stack(stack).fade_out;
         let roots: BTreeSet<u16> = (next.numbers())
@@ -591,22 +309,31 @@ impl Show {
             || new.order == ChaseOrder::OneTime && now.fade_out != new.fade_out
     }
 
-    /// Takes the plans and the button of each cue stack of `gone`, the cell of its speed and its mappings
-    /// away. It leaves each phase and each song (SONG-SHOW). A take keeps its actions, which do nothing
+    /// The mappings follow their pages, of which each one after a removed page has another number than in
+    /// `was`. They go with their page.
+    fn follow_pages(&mut self, was: &show::Show) {
+        let things = Arc::clone(&self.things);
+        self.mappings.retain_mut(|mapping| {
+            let Some(page) = mapping.action.page() else {
+                return true;
+            };
+            let now = was.page_id(*page).ok().and_then(|id| things.page_number(id));
+            *page = now.unwrap_or(*page);
+            now.is_some()
+        });
+    }
+
+    /// Takes the plans and the mappings of each cue stack of `gone` away. It leaves each phase and each song (SONG-SHOW). A take keeps its actions, which do nothing
     /// (RECORD-LIVE), with the name from `was`.
     fn let_go(&mut self, gone: &[u16], was: &show::Show) {
         for &stack in gone {
             self.plans.remove(&stack);
             self.hit_plans.remove(&stack);
-            self.buttons.remove(&stack);
             self.unmap(&[
                 MappingAction::Stack { stack },
                 MappingAction::Level(Level::Stack { stack }),
             ]);
         }
-        self.controls.retain(
-            |at| !matches!(at.control, CellControl::Speed { stack } if gone.contains(&stack)),
-        );
         self.phases.retain(|_, stacks| {
             stacks.remove(gone);
             *stacks != PhaseStacks::default()
@@ -915,11 +642,11 @@ impl Show {
                 }
             }
             MappingAction::Page { page } => {
-                self.pages.size(page)?;
+                self.things.page_id(page)?;
             }
             MappingAction::Cell { page, cell } => {
-                let PageSize(columns, rows) = self.pages.size(page)?;
-                if !(1..=columns).contains(&cell.0) || !(1..=rows).contains(&cell.1) {
+                let page = self.things.page(self.things.page_id(page)?);
+                if !page.is_some_and(|page| page.size().holds(cell)) {
                     return Err(Refusal::OutsideGrid);
                 }
             }
@@ -933,31 +660,46 @@ impl Show {
             | MappingAction::TapTempo
             | MappingAction::Level(Level::GrandMaster) => {}
         }
-        let mut next = self.clone();
         let Mapping {
-            profile,
+            input,
             control,
             shift,
             ..
         } = mapping;
+        if self.things.inputs().all(|(id, _)| id != input) {
+            return Err(Refusal::NotInShow);
+        }
+        let mut next = self.clone();
         let mut stored = next.mappings.iter_mut();
-        if let Some(stored) = stored.find(|each| each.is_of(&profile, &control, shift)) {
+        if let Some(stored) = stored.find(|each| each.is_of(input, &control, shift)) {
             *stored = mapping;
-        } else if next.mappings.len() == Mapping::MOST {
-            return Err(Refusal::TooManyMappings {
-                most: u16::try_from(Mapping::MOST).unwrap_or(u16::MAX),
-            });
         } else {
             next.mappings.push(mapping);
         }
         Ok(next)
     }
 
-    /// The show without the mapping of `control` of `profile`, with Shift or without.
-    pub fn without_mapping(&self, profile: &Text, control: &Text, shift: bool) -> Self {
+    /// The show without the mapping of `control` of the controller `input`, with Shift or without.
+    pub fn without_mapping(&self, input: u32, control: &Text, shift: bool) -> Self {
         let mut next = self.clone();
         next.mappings
-            .retain(|each| !each.is_of(profile, control, shift));
+            .retain(|each| !each.is_of(input, control, shift));
+        next
+    }
+
+    /// The show with each mapping of the controller `input` on the control that `partner` gives for
+    /// its control. A mapping with no partner goes.
+    #[must_use]
+    pub fn with_partners(&self, input: u32, partner: impl Fn(&Mapping) -> Option<Text>) -> Self {
+        let mut next = self.clone();
+        next.mappings.retain_mut(|each| {
+            if each.input != input {
+                return true;
+            }
+            let control = partner(each);
+            each.control = control.unwrap_or(each.control);
+            control.is_some()
+        });
         next
     }
 
@@ -967,17 +709,17 @@ impl Show {
             .retain(|mapping| !actions.contains(&mapping.action));
     }
 
-    /// The show with `change` in the mapping of `control` of the MIDI profile `profile`, with Shift
+    /// The show with `change` in the mapping of `control` of the controller `input`, with Shift
     /// or without. `Stale` when the show has no such mapping.
     pub fn change_mapping(
         &self,
-        profile: &Text,
+        input: u32,
         control: &Text,
         shift: bool,
         change: MappingChange,
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let mapping = (next.mappings.iter_mut()).find(|each| each.is_of(profile, control, shift));
+        let mapping = (next.mappings.iter_mut()).find(|each| each.is_of(input, control, shift));
         let mapping = mapping.ok_or(Refusal::Stale)?;
         *mapping = mapping.with(change);
         Ok(next)
@@ -988,42 +730,37 @@ impl Show {
         StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
-    /// The show with a new cue stack of `cue`, and its number. Its button is
-    /// on the cell of `place`, else on the first free one. An empty `name` gives it a name of its own.
+    /// The show with a new cue stack of `cue`, and its number. Its button is on the cell of `place`, a page
+    /// with its id, else on the first free one. With no free cell it is on no page. An empty `name` gives
+    /// it a name of its own.
     pub fn with_stack(
         &self,
         cue: Cue,
         name: &Text,
-        place: Option<(u16, GridCell)>,
+        place: Option<(u32, GridCell)>,
         patch: &Patch,
     ) -> Result<(Self, u16), Refusal> {
-        let (page, cell) = place
-            .or_else(|| self.free_cell())
-            .ok_or(Refusal::CellTaken)?;
-        let stack = Edit::Put {
-            new: 1,
-            is: New::Stack(Fields::one("name", name)?),
-        };
         let of = Id::New { new: 1 };
-        let cue = Edit::Put {
-            new: 2,
-            is: New::Cue(Fields::one("stack", of)?.and("light", cue)?),
-        };
-        let (show, made) = self.changed(&[stack, cue], patch)?;
+        let mut edits = vec![
+            Edit::Put {
+                new: 1,
+                is: New::Stack(Fields::one("name", name)?),
+            },
+            Edit::Put {
+                new: 2,
+                is: New::Cue(Fields::one("stack", of)?.and("light", cue)?),
+            },
+        ];
+        if let Some((page, cell)) = place.or_else(|| self.things.free_place(None)) {
+            let cell = Fields::one("page", page)?.and("cell", cell)?;
+            edits.push(Edit::Put {
+                new: 3,
+                is: New::Cell(cell.and("stack", of)?),
+            });
+        }
+        let (show, made) = self.changed(&edits, patch)?;
         let stack = made.first().and_then(|of| u16::try_from(of.id).ok());
-        let stack = stack.ok_or(Refusal::NoSuchStack)?;
-        let show = show.place(Button {
-            stack,
-            page,
-            cell,
-            columns: 1,
-            rows: 1,
-            press: Press::Hybrid,
-            held: HeldPress::AtOnce,
-            playback: Playback::Button,
-            start: When::Now,
-        })?;
-        Ok((show, stack))
+        Ok((show, stack.ok_or(Refusal::NoSuchStack)?))
     }
 
     /// The cues of the cue stack `stack`, Cue 1 first, its order (A 52), its Speed (A 132), its
@@ -1145,44 +882,19 @@ impl Show {
         Ok(list)
     }
 
-    /// Bytes of compiled plans kept solely by older revisions after this edit.
-    pub fn replaced_bytes(&self, next: &Self) -> usize {
-        replaced(&self.plans, &next.plans)
-            + replaced(&self.song_plans, &next.song_plans)
-            + replaced(&self.hit_plans, &next.hit_plans)
-            + replaced(&self.take_plans, &next.take_plans)
-    }
-
-    /// What Undo gives back of this show: all but the stored layouts of the desk, the screens and the
-    /// ids of the next things and of the next page, which it leaves as they are. It has no plans, so a kept change pins none (UNDO).
+    /// What a step of Undo keeps of this show: all but the layouts of the old window and the ids of the
+    /// next things. It has no plans, so a step pins none.
     #[must_use]
     pub fn authored(&self) -> Self {
-        self.clone().with_unowned_of(&Self::default())
-    }
-
-    /// This show with each part of `live` that Undo does not give back. A new field that is not
-    /// here is a part that Undo gives back.
-    fn with_unowned_of(self, live: &Self) -> Self {
         Self {
-            things: Arc::new(self.things.numbered_on(&live.things)),
-            plans: live.plans.clone(),
-            song_plans: live.song_plans.clone(),
-            hit_plans: live.hit_plans.clone(),
-            take_plans: live.take_plans.clone(),
-            layouts: live.layouts.clone(),
-            screens: Arc::clone(&live.screens),
-            pages: self.pages.numbered_on(&live.pages),
-            ..self
+            things: Arc::new(self.things.numbered_on(&show::Show::default())),
+            plans: BTreeMap::new(),
+            song_plans: BTreeMap::new(),
+            hit_plans: BTreeMap::new(),
+            take_plans: BTreeMap::new(),
+            layouts: Vec::new(),
+            ..self.clone()
         }
-    }
-
-    /// The show `was` ([`Self::authored`]) in place of these, with the stored layouts of these,
-    /// compiled against `patch` as [`Self::rebind`] does. A plan that stays the same keeps its
-    /// place, so a play of it goes on.
-    pub fn back_to(&self, was: &Self, patch: &Patch) -> Result<Self, Refusal> {
-        let mut next = was.clone().with_unowned_of(self);
-        next.plans.retain(|stack, _| was.cue_stack(*stack).is_ok());
-        next.rebind(patch)
     }
 
     /// The cue stacks `stacks`, and each one that refers to one of them, also through others.
@@ -1201,8 +913,7 @@ impl Show {
         }
     }
 
-    /// Restore the complete graph of `things`, then the pages of Execute with the size and the name of
-    /// each, its buttons and its controls.
+    /// Restore the complete graph of `things`.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the show file"
@@ -1210,9 +921,6 @@ impl Show {
     pub fn restore(
         things: Arc<show::Show>,
         rules: MixRules,
-        buttons: impl IntoIterator<Item = Button>,
-        controls: impl IntoIterator<Item = ExecuteControl>,
-        pages: impl IntoIterator<Item = ExecutePage>,
         default_fade_out: Real,
         tempo: Bpm,
         tempo_source: TempoSource,
@@ -1228,15 +936,11 @@ impl Show {
             tempo_source,
             beat_offset,
             start_on_audio,
-            pages: Pages::restored(pages)?,
             ..Self::default()
         };
         all.things.check(&all.things)?;
+        Self::check_groups(&all.things, &show::Show::empty(), patch)?;
         all.recompile(patch, &all.numbers().collect(), false)?;
-        let all = (buttons.into_iter()).try_fold(all, |all, button| all.place(button))?;
-        let all = (controls.into_iter()).try_fold(all, |all, at| {
-            all.put_control(at.page, at.cell, at.control, patch)
-        })?;
         let all = all.with_default_fade_out(default_fade_out);
         (layouts.into_iter()).try_fold(all, |all, row| all.with_layout(row))
     }
@@ -1251,14 +955,13 @@ impl Show {
 
     /// The whole graph without the lights `gone` of a removed fixture, compiled against
     /// `patch`, the patch without it: each cue loses its entries on them and keeps its other
-    /// fixtures, as the delete of a fixture in MagicQ (FR2.1). `TooManyEntries` when a cue
-    /// then needs more entries than a cue has; a failed rebind names the definition that
+    /// fixtures, as the delete of a fixture in MagicQ (FR2.1). A failed rebind names the definition that
     /// would no longer play. The channel values and the place of a fixture that `patch` does not
     /// have go too.
     pub fn without_lights(&self, gone: &[LightRun], patch: &Patch) -> Result<Self, Refusal> {
         let next =
             self.pruned(patch, |cue| {
-                let cue = gone.iter().try_fold(*cue, |cue, gone| cue.without(*gone))?;
+                let cue = (gone.iter()).fold(cue.clone(), |cue, gone| cue.without(*gone));
                 Some(cue.without_channels(|fixture| {
                     (patch.member(Member::Fixture { fixture })).is_err()
                 }))
@@ -1269,7 +972,7 @@ impl Show {
     /// The whole graph after a change of the type or the mode of `fixtures`,
     /// compiled against `patch`, the patch after `before`: each cue keeps the values of these
     /// fixtures, by attribute ([`Patch::cue_from`]), and loses their channel values: a channel
-    /// number means another channel then. `TooManyEntries` and a failed rebind as
+    /// number means another channel then. A failed rebind as
     /// [`Self::without_lights`].
     pub fn retyped(
         &self,
@@ -1287,7 +990,7 @@ impl Show {
     /// The whole graph after `change`, compiled against `patch`, the patch that the change made
     /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each cell
     /// of Execute and each mapping follows the name of its group. A cell and a mapping go with
-    /// their group or their group master (A 38, A 143, A 145). `TooManyEntries` and a failed
+    /// their group or their group master (A 38, A 143, A 145). A failed
     /// rebind as [`Self::without_lights`].
     pub fn after(
         &self,
@@ -1296,12 +999,7 @@ impl Show {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let mut named = self.clone();
-        named.controls = (self.controls.iter())
-            .filter_map(|at| {
-                let control = at.control.after(change)?;
-                Some(ExecuteControl { control, ..*at })
-            })
-            .collect();
+        named.things = Arc::new(self.things.with_names(change));
         named.mappings = (self.mappings.iter())
             .filter_map(|mapping| {
                 let action = mapping.action.after(change)?;
@@ -1315,18 +1013,15 @@ impl Show {
     }
 
     /// The whole graph with each cue as `prune` gives it, compiled against `patch`.
-    /// `TooManyEntries` when `prune` gives no cue.
+    /// `InvalidField` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let too_many = Refusal::TooManyEntries {
-            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-        };
-        next.things = Arc::new(self.things.with_lights(&prune).ok_or(too_many)?);
+        next.things = Arc::new(self.things.with_lights(&prune).ok_or(Refusal::InvalidField)?);
         for show in next.song_shows.values_mut() {
             let kept = (show.cues.iter())
-                .map(|each| prune(&each.cue).map(|cue| SongCue { cue, ..*each }))
+                .map(|each| prune(&each.cue).map(|cue| SongCue { cue, ..each.clone() }))
                 .collect::<Option<_>>()
-                .ok_or(too_many)?;
+                .ok_or(Refusal::InvalidField)?;
             Arc::make_mut(show).cues = kept;
         }
         let roots = next.numbers().collect();
@@ -1344,40 +1039,20 @@ impl Show {
         roots: &BTreeSet<u16>,
         rebinding: bool,
     ) -> Result<(), Refusal> {
-        // Count unaffected roots and the cues of the songs first. A valid edit may shrink
-        // one parent and grow another. Never charge the replaced roots to the prospective
-        // revision.
-        let mut bytes = self
-            .plans
-            .iter()
-            .filter(|(stack, _)| !roots.contains(stack))
-            .map(|(_, plan)| plan.bytes())
-            .chain(self.song_plans.values().map(|plan| plan.bytes()))
-            .chain(self.take_plans.values().map(|plan| plan.bytes()))
-            .sum::<usize>();
         for &stack in roots {
-            let room = Plan::content_room(PLAN_BYTES - bytes).map_err(|reason| {
-                if rebinding && reason != Refusal::WorkLimit {
-                    Refusal::StackInUse { stack }
-                } else {
-                    reason
-                }
-            })?;
             let plan = Plan::cues(
                 stack,
                 self.stack(stack).fade_out.duration(),
                 &|stack| self.cues_of(stack),
                 patch,
-                room,
             )
             .map_err(|reason| {
-                if rebinding && reason != Refusal::WorkLimit {
+                if rebinding {
                     Refusal::StackInUse { stack }
                 } else {
                     reason
                 }
             })?;
-            bytes += plan.bytes();
             keep_plan(&mut self.plans, stack, plan);
         }
         if rebinding {
@@ -1387,22 +1062,18 @@ impl Show {
         self.recompile_hits(patch)
     }
 
-    /// Compile the cues of each song with own values against `patch`, in the room that the plans
-    /// of the cue stacks leave. A cue that refers plays the plan of its cue stack.
+    /// Compile the cues of each song with own values against `patch`. A cue that refers plays the plan of its cue stack.
     pub(crate) fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
-        let mut bytes = self.plans.values().map(|plan| plan.bytes()).sum::<usize>();
         let mut before = core::mem::take(&mut self.song_plans);
         for (song, show) in &self.song_shows {
-            let chain: Vec<(Duration, Cue)> = (show.chain().into_iter())
-                .map(|each| (Duration::from_millis(u64::from(each.time)), each.cue))
+            let chain: Vec<(Duration, &Cue)> = (show.chain().into_iter())
+                .map(|each| (Duration::from_millis(u64::from(each.time)), &each.cue))
                 .collect();
             let chain = (!chain.is_empty()).then_some((None, chain));
             let own = (show.own_values().enumerate())
-                .map(|(n, (each, _))| (Some(n), vec![(Duration::ZERO, each.cue)]));
+                .map(|(n, (each, _))| (Some(n), vec![(Duration::ZERO, &each.cue)]));
             for (of, cues) in chain.into_iter().chain(own) {
-                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
-                let plan = Plan::song(cues.into_iter(), patch, room)?;
-                bytes += plan.bytes();
+                let plan = Plan::song(cues.into_iter(), patch)?;
                 let key = (*song, of);
                 // an equal plan stays the one that it was
                 if let Some(prior) = before.remove(&key) {
@@ -1414,14 +1085,8 @@ impl Show {
         Ok(())
     }
 
-    /// Compile what each take that a song plays holds in the programmer against `patch`, in the room
-    /// that the other plans leave (RECORD-LIVE).
+    /// Compile what each take that a song plays holds in the programmer against `patch` (RECORD-LIVE).
     fn recompile_takes(&mut self, patch: &Patch) -> Result<(), Refusal> {
-        let plans = [&self.plans, &self.hit_plans];
-        let plans = plans.into_iter().flat_map(BTreeMap::values);
-        let mut bytes = (plans.chain(self.song_plans.values()))
-            .map(|plan| plan.bytes())
-            .sum::<usize>();
         let mut before = core::mem::take(&mut self.take_plans);
         let played: BTreeSet<u16> = (self.song_shows.values())
             .filter_map(|show| show.plays)
@@ -1431,14 +1096,10 @@ impl Show {
                 continue;
             };
             for hold in take.holds(patch) {
-                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
-                let Some(plan) = hold.plan(patch, room)? else {
+                let Some(plan) = hold.plan(patch) else {
                     continue;
                 };
-                bytes += plan.bytes();
-                let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
-                let alone = hold.plan_alone(patch, room)?;
-                bytes += alone.as_ref().map_or(0, Plan::bytes);
+                let alone = hold.plan_alone(patch);
                 let key = HoldKey {
                     take: number,
                     name: hold.name,
@@ -1475,17 +1136,11 @@ impl Show {
         hits
     }
 
-    /// Compile one pass of each hit against `patch`, in the room that the other plans leave: Cue
+    /// Compile one pass of each hit against `patch`: Cue
     /// 1 to the last cue in order, also of a cue stack with cue timing or another order.
     fn recompile_hits(&mut self, patch: &Patch) -> Result<(), Refusal> {
         let hits = self.drop_hit_plans();
-        let mut bytes = (self.plans.values())
-            .chain(self.song_plans.values())
-            .chain(self.take_plans.values())
-            .map(|plan| plan.bytes())
-            .sum::<usize>();
         for stack in hits {
-            let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
             // no cue stack refers to itself, so only the hit itself gets another order
             let one_pass = |each| {
                 let source = self.cues_of(each)?;
@@ -1500,8 +1155,7 @@ impl Show {
                 })
             };
             let fade_out = self.stack(stack).fade_out.duration();
-            let plan = Plan::cues(stack, fade_out, &one_pass, patch, room)?;
-            bytes += plan.bytes();
+            let plan = Plan::cues(stack, fade_out, &one_pass, patch)?;
             keep_plan(&mut self.hit_plans, stack, plan);
         }
         Ok(())

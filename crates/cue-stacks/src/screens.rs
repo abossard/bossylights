@@ -1,12 +1,13 @@
 //! The screens that a client stores in the show: each one an id, a name and a text. The engine never
 //! reads the text: only the client knows what it means.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::Refusal;
 use serde::{Deserialize, Serialize};
+use show::{How, trim_map};
 
 /// It has one form in the show file and in the API.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,9 +26,6 @@ impl Screen {
     }
 }
 
-/// The screen with this id as it was before a change: `None` when it was not there.
-pub type ScreenBefore = (u32, Option<Arc<Screen>>);
-
 /// The screens of a show, in the order of their ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Screens {
@@ -39,13 +37,6 @@ pub struct Screens {
 impl Screens {
     /// The most bytes of all screens together after a Put that makes them larger.
     pub const MOST: usize = 128 * 1024;
-
-    /// The most steps that Undo takes back (A 92).
-    pub const UNDOS: usize = 50;
-
-    /// The most bytes of all screens together after Undo, which no limit refuses: each step gives
-    /// back screens of at most [`Self::MOST`] bytes ([`Self::one_undo`]).
-    pub const MOST_AFTER_UNDO: usize = (1 + Self::UNDOS) * Self::MOST;
 
     /// The screens of a show file, also above the limit. `None` when 2 of them have one id.
     pub fn restored(rows: Vec<Screen>) -> Option<Self> {
@@ -65,13 +56,8 @@ impl Screens {
         self.list.is_empty()
     }
 
-    fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.iter().map(Screen::bytes).sum()
-    }
-
-    /// The screen `id` as it is now, for Undo of its next change.
-    pub fn before(&self, id: u32) -> ScreenBefore {
-        (id, self.list.get(&id).cloned())
     }
 
     /// These screens with the name and the text of the screen `id`, or of a new one, and its id. No
@@ -99,7 +85,9 @@ impl Screens {
             name: name.into(),
             data: data.into(),
         };
-        let next = self.back_to(&[(id, Some(Arc::new(screen)))]);
+        let mut next = self.clone();
+        next.last = next.last.max(id);
+        next.list.insert(id, Arc::new(screen));
         let bytes = next.bytes();
         if bytes > Self::MOST && bytes > self.bytes() {
             return Err(full);
@@ -108,33 +96,47 @@ impl Screens {
     }
 
     pub fn without(&self, id: u32) -> Result<Self, Refusal> {
-        if self.list.contains_key(&id) {
-            Ok(self.back_to(&[(id, None)]))
-        } else {
-            Err(Refusal::NoSuchScreen)
+        let mut next = self.clone();
+        next.list.remove(&id).ok_or(Refusal::NoSuchScreen)?;
+        Ok(next)
+    }
+
+    /// The screens of 4 versions, as `how` says. No screen gets an id a second time.
+    #[must_use]
+    pub fn merge(how: How, of: [&Self; 4]) -> Self {
+        Self {
+            list: how.map(of.map(|screens| &screens.list), How::one),
+            last: of[3].last,
         }
     }
 
-    /// These screens with each one of `before` as it was. All others stay.
-    #[must_use]
-    pub fn back_to(&self, before: &[ScreenBefore]) -> Self {
-        let mut next = self.clone();
-        for (id, screen) in before {
-            next.last = next.last.max(*id);
-            if let Some(screen) = screen {
-                next.list.insert(*id, Arc::clone(screen));
-            } else {
-                next.list.remove(id);
+    /// The ids of the screens that are other than in `was`.
+    pub fn changed_from<'a>(&'a self, was: &'a Self) -> impl Iterator<Item = u32> + 'a {
+        let ids = self.list.keys().chain(was.list.keys());
+        let other = ids.filter(|id| self.list.get(id) != was.list.get(id));
+        other.copied().collect::<BTreeSet<_>>().into_iter()
+    }
+
+    /// Takes each screen out that both versions of a step have.
+    pub(crate) fn trim(was: &mut Self, after: &mut Self) {
+        trim_map(&mut was.list, &mut after.list);
+        (was.last, after.last) = (0, 0);
+    }
+
+    /// Each screen that is equal to the one of `was` has the text of `now`: a quiet change is in no step
+    /// of Undo. `false` when no screen is.
+    pub fn follow(&mut self, was: &Self, now: &Self) -> bool {
+        let mut follows = false;
+        for id in now.changed_from(was) {
+            if self.list.contains_key(&id) && self.list.get(&id) == was.list.get(&id) {
+                follows = true;
+                match now.list.get(&id) {
+                    Some(screen) => _ = self.list.insert(id, Arc::clone(screen)),
+                    None => _ = self.list.remove(&id),
+                }
             }
         }
-        next
-    }
-
-    /// Whether 1 step of Undo can give back all of `before`. With more bytes, the show file has no
-    /// most bytes after Undo.
-    pub fn one_undo<'a>(before: impl IntoIterator<Item = &'a ScreenBefore>) -> bool {
-        let screens = before.into_iter().filter_map(|(_, screen)| screen.as_ref());
-        screens.map(|screen| screen.bytes()).sum::<usize>() <= Self::MOST
+        follows
     }
 
     /// What is other in these screens than in `last`: `None` when nothing is.

@@ -35,6 +35,7 @@ use engine_core::room::{
 };
 use engine_core::{GridCell, MAX_LIGHTS, Member, Patched, Refusal};
 use serde::Serialize;
+use show::{How, trim_list, trim_map};
 
 /// From one fixture of a line to the next, in mm.
 const FIXTURE: i32 = 1200;
@@ -390,6 +391,35 @@ impl Venue {
         next.places.retain(|&fixture, _| has(fixture));
         next.strips.retain(|&fixture, _| has(fixture));
         next
+    }
+
+    /// Takes all out that both versions of a step have.
+    pub fn trim(was: &mut Self, after: &mut Self) {
+        trim_list(&mut was.things, &mut after.things, |thing| thing.thing);
+        trim_map(&mut was.places, &mut after.places);
+        trim_map(&mut was.strips, &mut after.strips);
+    }
+
+    /// The memory of the room.
+    pub fn bytes(&self) -> usize {
+        let places = self.places.len() * size_of::<Place>();
+        let strips = self.strips.len() * size_of::<Strip>();
+        size_of_val(&*self.things) + places + strips
+    }
+
+    /// The room of 4 versions, as `how` says.
+    #[must_use]
+    pub fn merge(how: How, of: [&Self; 4]) -> Self {
+        Self {
+            room: how.one(of.map(|venue| &venue.room)),
+            things: how.list(
+                of.map(|venue| &*venue.things),
+                |thing| thing.thing,
+                How::one,
+            ),
+            places: how.map(of.map(|venue| &venue.places), How::one),
+            strips: how.map(of.map(|venue| &venue.strips), How::one),
+        }
     }
 
     /// The size of the room, the rows, the place of each fixture of `patch` and the form of each strip

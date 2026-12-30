@@ -1,10 +1,11 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import { LIMITS, VALUES } from "./engine-api.ts";
-import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup, SavedTiming, Steps, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Rate, Reply, RoomPicture, SavedCue, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 /** What a client stored in the show for its own use. */
 type Screen = Extract<Reply, { Picture: unknown }>["Picture"]["screens"][number];
+type OutputDevice = Extract<Reply, { Picture: unknown }>["Picture"]["devices"][number];
 type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
@@ -157,7 +158,7 @@ export interface Picture {
   /** Whether Execute is locked (Q23). */
   locked: boolean;
   /** Whether Undo has a change to take back (UNDO). */
-  undo: boolean;
+  steps: Steps;
   /** The cue stack that the last Record made, until the programmer holds a value again (RECORD-RESULT). */
   recorded: number | null;
   /** The priority level of each saved cue stack. */
@@ -232,6 +233,10 @@ export interface Picture {
   visualizer_window: boolean;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
+  /** The devices that an output can send to: those of the outputs, then the others. */
+  devices: OutputDevice[];
+  /** The operator asked for a search of the network, and it runs. */
+  searching: boolean;
   /** The audio inputs that the engine finds now, the one that the operator selected, and its state. */
   audio_input: AudioInput;
   /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, or the value of `blank` when the first `Picture` had none. Each place that reads a part shows a fault (A 112, A 114). */
@@ -379,13 +384,17 @@ const isPhaseStacks = (stacks: unknown): boolean => {
 const isColours = (colours: unknown): boolean =>
   Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.stack) && isRgb(each.colour) && typeof each.set === "boolean");
 
+/** A step of Undo or Redo with its name, or null. */
+const isStep = (did: unknown): boolean => did === null || (typeof did === "object" && did !== undefined && "act" in did && typeof did.act === "string" && "of" in did && typeof did.of === "string" && "name" in did && typeof did.name === "string" && "count" in did && typeof did.count === "number");
+const isSteps = (steps: unknown): boolean => typeof steps === "object" && steps !== null && "undo" in steps && isStep(steps.undo) && "redo" in steps && isStep(steps.redo);
+
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
   buttons: isButtons,
   controls: isControls,
   pages: isPages,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
-  undo: (undo: unknown): boolean => typeof undo === "boolean",
+  steps: isSteps,
   priorities: isPriorities,
   fade_outs: isFadeOuts,
   solo_groups: isSoloGroups,
@@ -428,6 +437,9 @@ const isLayouts = (layouts: unknown): boolean =>
 const isFollows = (follows: unknown): boolean =>
   follows === null || (isObject(follows) && between(follows.deck, 1, 255) && typeof follows.pitch === "number" && typeof follows.linked === "boolean" && typeof follows.other_grid === "boolean");
 
+/** The song that gives the light beside the open song is a place in the Song list, with its Playhead. */
+const isSongOfLight = (light: unknown): boolean => light === null || (isObject(light) && unsigned(light.song, 0xffff_ffff) && unsigned(light.playhead, 0xffff_ffff) && typeof light.runs === "boolean");
+
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
@@ -437,9 +449,6 @@ const isOpenSong = (open: unknown): boolean =>
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
 /** The form of a strip or a panel: its segments and rows, its lengths, how the wire goes, the head of each segment, and what does not fit. */
 const isShape = (shape: unknown): boolean =>
-/** The song that gives the light beside the open song is a place in the Song list, with its Playhead. */
-const isSongOfLight = (light: unknown): boolean => light === null || (isObject(light) && unsigned(light.song, 0xffff_ffff) && unsigned(light.playhead, 0xffff_ffff) && typeof light.runs === "boolean");
-
   isObject(shape) && number16(shape.fixture) && typeof shape.own === "boolean" && between(shape.segments, 1, 0xffff) && between(shape.rows, 1, 0xffff) &&
   [shape.length, shape.width, shape.row_spacing, shape.row_step, shape.segment_length].every(Number.isSafeInteger) && typeof shape.start === "string" && typeof shape.zigzag === "boolean" &&
   (shape.order === null || (Array.isArray(shape.order) && shape.order.every((head) => head === null || between(head, 0, WORD)))) && between(shape.unused, 0, WORD) && between(shape.unpatched, 0, WORD);
@@ -523,7 +532,7 @@ const isMappingAction = (action: unknown): boolean => {
 /** Learn shows each mapping with its settings. */
 const isMappings = (mappings: unknown): boolean =>
   Array.isArray(mappings) &&
-  mappings.every((each) => isObject(each) && isText(each.profile) && isText(each.control) && typeof each.shift === "boolean" && isMappingAction(each.action) && (each.colour === null || isRgb(each.colour)) && [each.press, each.ready, each.running].every((setting) => setting === null || isText(setting)));
+  mappings.every((each) => isObject(each) && unsigned(each.input, 0xffff_ffff) && isText(each.control) && typeof each.shift === "boolean" && isMappingAction(each.action) && (each.colour === null || isRgb(each.colour)) && [each.press, each.ready, each.running].every((setting) => setting === null || isText(setting)));
 
 /** The attributes by name, in the order of the view Attribute. */
 const ATTRIBUTE_NAMES: Record<Programmed["attribute"], true> = { Intensity: true, Colour: true, Position: true, Beam: true, FX: true, Channels: true, Palettes: true };
@@ -541,9 +550,13 @@ const isShownControl = (control: unknown): boolean =>
 const isProgrammed = (programmer: unknown): boolean =>
   isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && (programmer.shows == null || number16(programmer.shows)) && (programmer.light == null || number16(programmer.light)) && (programmer.coloured == null || unsigned(programmer.coloured, WORD)) && Array.isArray(programmer.groups) && programmer.groups.every((each) => isObject(each) && isText(each.group) && isObject(each.held)) && (programmer.controls == null || (Array.isArray(programmer.controls) && programmer.controls.every(isShownControl))) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
 
+const isPort = (port: unknown): boolean => isObject(port) && typeof port.name === "string" && Number.isSafeInteger(port.id);
+/** A MIDI controller that is plugged in or in the show. */
+const isDevice = (device: unknown): boolean =>
+  isObject(device) && (device.port === null || isPort(device.port)) && ["Found", "Opening", "Answers", "Lost"].includes(device.state as string) && (device.input === null || unsigned(device.input, 0xffff_ffff)) && typeof device.name === "string" && typeof device.profile === "string" && (device.page === null || unsigned(device.page, 0xffff_ffff));
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
-  isObject(controller) && (controller.name === null || typeof controller.name === "string") && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
+  isObject(controller) && (controller.name === null || typeof controller.name === "string") && Array.isArray(controller.devices) && controller.devices.every(isDevice) && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
 
 /** The tab Session log marks the choice and shows the file and the collector. */
 const isSessionLog = (log: unknown): boolean =>
@@ -948,7 +961,7 @@ const blank = (library: Library): Picture => ({
   controls: [],
   pages: [[8, 8, 1]],
   locked: false,
-  undo: false,
+  steps: { undo: null, redo: null },
   recorded: null,
   priorities: [],
   fade_outs: [],
@@ -968,7 +981,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null },
   record_live: { on: false, take: null, refused: null, tail: [] },
-  controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, learn: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   doctor: null,
   virtualdj: { report_period: 10, mixer: null },
@@ -982,10 +995,12 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], fx_places: { used: 0, waiting: 0 }, link: { latency: null, work: null, refused: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, fx: [], fx_places: { used: 0, waiting: 0 }, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 } },
   adapters: 0,
   visualizer_window: false,
   ddp: [],
+  devices: [],
+  searching: false,
   audio_input: { devices: [], chosen: null, state: "Off" },
   unread: [],
 });
@@ -1065,7 +1080,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -1073,6 +1088,8 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
+  const devices = Array.isArray(body.devices) && body.devices.every(isObject) ? (body.devices as OutputDevice[]) : picture.devices;
+  const searching = typeof body.searching === "boolean" ? body.searching : picture.searching;
   const lost = typeof body.lost_at_quit === "boolean" ? body.lost_at_quit : picture.lost_at_quit;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
@@ -1088,6 +1105,8 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((recent || "recent_files" in body) && { recent_files: recent }),
       ...((old || "old_file" in body) && { old_file: old }),
       ...((copies || "copies" in body) && { copies }),
+      devices,
+      searching,
       ...((again || "play_again" in body) && { play_again: again }),
       ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,

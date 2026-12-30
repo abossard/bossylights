@@ -1,8 +1,9 @@
 //! The real-time core: everything that runs per tick, as calculations.
 //!
-//! No `std` and no `alloc`. The clock, files, the network and the heap do not exist
-//! here, so code that would use them does not compile. Time comes in as a value: the
-//! time since the engine started. `crates/engine` is the thin action around this crate:
+//! No `std`. The clock, files and the network do not exist here, so code that would use them does
+//! not compile. Time comes in as a value: the time since the engine started. The things of a show
+//! have lists that grow on the heap. A frame takes none of it: what a frame needs is made before,
+//! and `crates/engine/tests/allocation.rs` counts it. `crates/engine` is the thin action around this crate:
 //! it reads the clock, sleeps, calls [`update`] and publishes the state.
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // tests and the TypeScript types may use std
@@ -13,6 +14,8 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
+
+extern crate alloc;
 
 mod api;
 mod channel;
@@ -184,9 +187,6 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     song: Playhead,
-    /// The Playhead of the song on each side of the crossfader (DECK-SHOWS), in the order of
-    /// [`Side::ALL`]. While PERFORM is on, the open song on a side has the same Playhead here and in
-    /// `song`, so its show goes on when it opens, and when another song opens.
     /// The Playhead of the song that plays while another song is open to edit it (SONG-OPEN), with PERFORM
     /// off. It counts while the show of its song plays ([`Self::behind`]).
     ///
@@ -200,6 +200,9 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     behind: Option<Playhead>,
+    /// The Playhead of the song on each side of the crossfader (DECK-SHOWS), in the order of
+    /// [`Side::ALL`]. While PERFORM is on, the open song on a side has the same Playhead here and in
+    /// `song`, so its show goes on when it opens, and when another song opens.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     sides: [Playhead; 2],
@@ -238,10 +241,10 @@ impl State {
             launches: Launches::from(1).0,
             clock: Clock::START,
             song: Playhead::START,
+            behind: None,
             sides: [Playhead::START; 2],
             hands: Hands::NONE,
             take: [None; MODIFIERS],
-            behind: None,
         }
     }
 
@@ -435,19 +438,19 @@ impl State {
     /// Each view that says what a show does asks this.
     pub fn lit(&self, song: &[u8; 32]) -> Option<Lit> {
         if !self.song.perform() {
+            let playhead =
+                Some(self.leads()).filter(|leads| leads.song().as_ref() == Some(song))?;
             return Some(Lit {
                 side: Side::Left,
                 crossfader: None,
-            let playhead =
-                Some(self.leads()).filter(|leads| leads.song().as_ref() == Some(song))?;
                 deck: None,
                 from: playhead.ran()?,
             });
         }
+        let open = || self.is_open(song).then_some(self.song);
         let lit = |side, playhead: Playhead, from| Lit {
             side,
             crossfader: Some(playhead.level()),
-        let open = || self.is_open(song).then_some(self.song);
             deck: playhead.followed().map(|deck| deck.number),
             from,
         };
@@ -1158,13 +1161,16 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         channels: ChannelRuns,
     },
-    /// Undo (UNDO): take back the last change of the show, or of a layout that the desk showed
-    /// (`KeepLayout`). The show has its patch, its cue stacks, Execute, its palettes, its groups,
-    /// its settings and its outputs from before the change. A change of a layout is answered with
-    /// the layout, for the desk to show. An output that comes back opens its device as `SetOutput`
-    /// does: the change stays the last one until then. Refused with `NothingToUndo` when no change is kept, and with
-    /// `Locked` while Execute is locked for a change that Lock protects.
+    /// Take back the last change of the show, or of a layout that the desk showed (`KeepLayout`). Only
+    /// what the change did goes: what somebody else changed after it stays. What the change stopped
+    /// plays again. A change of a layout is answered with the layout, for the desk to show. An output
+    /// that comes back opens its device as `SetOutput` does: the change stays the last one until then.
+    /// Refused with `NothingToUndo` when no change is kept, and with `Locked` while Execute is locked
+    /// for a change that Lock protects.
     Undo,
+    /// Do the last change again that `Undo` took back. A new change ends it. Refused with
+    /// `NothingToRedo` when there is none, else as `Undo`.
+    Redo,
     /// Add a cue after the last cue of the cue stack `stack` that refers to the cue stack
     /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
     /// Refused with `StackCycle` when the cue makes a loop of references (A 61). The cue
@@ -1184,8 +1190,7 @@ pub enum Command {
         columns: Option<u16>,
         rows: Option<u16>,
     },
-    /// Give the page `page` of Execute `columns` by `rows` cells, from 4 to 12 each (PAGE-SIZE,
-    /// A 149). Refused with `PageColumns` or `PageRows` outside these numbers, with
+    /// Give the page `page` of Execute `columns` by `rows` cells (PAGE-SIZE, A 149). Refused with
     /// `ControlInLastColumn` or `ControlInLastRow` when a button or a control fills a cell
     /// that the new size takes away, and with `OutsideGrid` when Execute has no such page.
     SetPageSize { page: u16, columns: u16, rows: u16 },
@@ -1200,11 +1205,9 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
-    /// Remove the page `page` of Execute with the cue stacks and the controls on it
-    /// (CELL-REMOVE): each play of these cue stacks ends in the same frame, and the pages after
-    /// it move up by one. Refused with `OutsideGrid` when Execute has no such page, with
-    /// `LastPage` for the only page, and with `StackInUse` when a cue of a cue stack on another
-    /// page refers to a cue stack of the page.
+    /// Remove the page `page` of Execute with the buttons and the controls on it (CELL-REMOVE).
+    /// Its cue stacks stay in the show and play on. The pages after it move up by one. Refused
+    /// with `OutsideGrid` when Execute has no such page, and with `LastPage` for the only page.
     RemovePage { page: u16 },
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
     /// and 1 row. A group master has one cell at most, so has the Tap of the tempo
@@ -1212,8 +1215,7 @@ pub enum Command {
     /// speed of a cue stack (CELL-SPEED): a control that has a cell leaves it. Refused with
     /// `NoSuchGroup` when the group of a group master has no group master or the group of an XY
     /// pad or of colour palettes does not exist, with `NoSuchStack` for the speed of a cue stack
-    /// that does not exist, and with `TooManyXyPads` or `TooManyColourPalettes` past the limit of
-    /// the kind ([`CellControl::limit`]).
+    /// that does not exist.
     PutControl {
         page: u16,
         cell: GridCell,
@@ -1375,12 +1377,12 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         edit: SongCueEdit,
     },
-    /// Store every value of the programmer as a cue of the open song, at the place and with the
-    /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change
     /// Put cue stacks of Execute on the phases with each label, for the open song, or for `all` songs.
     /// The names of the cue stacks say their labels. When no name does, the cue stacks go round the
     /// labels in the order of their buttons. Refused with `NoSuchStack` when Execute has no cue stack.
     FillPhases { all: bool },
+    /// Store every value of the programmer as a cue of the open song, at the place and with the
+    /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change
     /// (SONG-CUES). Refused with `NotACommand` while no song is open.
     RecordSongCue,
     /// Put the label at the Playhead of the open song, on the bar that starts nearest to it, as
@@ -1461,28 +1463,38 @@ pub enum Command {
     /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
     /// Refused while Execute is locked.
     MapControl(Mapping),
-    /// Change one setting of the mapping of `control` of the MIDI profile `profile`, the one with
+    /// Change one setting of the mapping of `control` of the MIDI controller `input`, the one with
     /// Shift or the one without. The others stay. Refused while Execute is locked.
     SetMapping {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        profile: Text,
+        input: u32,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         control: Text,
         shift: bool,
         #[cfg_attr(feature = "ts", ts(inline))]
         change: MappingChange,
     },
-    /// Take the mapping of `control` of the MIDI profile `profile` out, the one with Shift or the
+    /// Take the mapping of `control` of the MIDI controller `input` out, the one with Shift or the
     /// one without. The control has its default function again. Refused while Execute is locked.
     UnmapControl {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        profile: Text,
+        input: u32,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         control: Text,
         shift: bool,
     },
-    /// The press on the button of the cue stack `stack` goes down, and the connection holds
-    /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
+    /// The press on the cell `cell` of a page goes down, and the connection holds it until its
+    /// `ReleaseCell`: as `PressButton`, with the settings of this cell. A cue stack that another button
+    /// or a fader keeps on stays on after a Flash. The Flash shows it at the full level, and after it the
+    /// level is the one from before. `press` takes the place of the setting "Press" of the cell.
+    PressCell {
+        cell: u32,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        press: Option<Press>,
+    },
+    /// The press on the cell `cell` that this connection holds comes up.
+    ReleaseCell { cell: u32 },
+    /// The press on the first button of the cue stack `stack` goes down, and the connection holds
+    /// the button until its `ReleaseButton`. A cue stack with no button has the settings of a new one. The settings "Press" and "Held press" of the
     /// button give what it does ([`Press::down`]): answered `Started` with its play when it
     /// starts the cue stack. A press of 350 ms or more is a long press, on the clock of the
     /// engine (A 35, A 42).
@@ -1670,6 +1682,7 @@ impl Command {
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
             | Self::Undo
+            | Self::Redo
             | Self::KeepLayout(_)
             | Self::ReferCue { .. }
             | Self::AddStack { .. }
@@ -1710,6 +1723,7 @@ impl Command {
             | Self::DiscardCorrections
             | Self::SelectGrid { .. }
             | Self::EditSongCues { .. }
+            | Self::FillPhases { .. }
             | Self::RecordSongCue
             | Self::LabelPlayhead { .. }
             | Self::EditTake { .. }
@@ -1723,7 +1737,6 @@ impl Command {
             | Self::StoreLayout(_)
             | Self::AddLayout(_)
             | Self::RenameLayout { .. }
-            | Self::FillPhases { .. }
             | Self::RemoveLayout { .. }
             | Self::MapControl(_)
             | Self::SetMapping { .. }
@@ -1763,6 +1776,8 @@ impl Command {
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
             | Self::SetRecordOption { .. }
+            | Self::PressCell { .. }
+            | Self::ReleaseCell { .. }
             | Self::PressButton { .. }
             | Self::PressMapping { .. }
             | Self::ReleaseButton { .. }

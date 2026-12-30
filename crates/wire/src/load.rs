@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 use core::{fmt, time::Duration};
-use engine_core::{Draws, FxLoad, FxPlaces, OutputNumber, health::OutputWait};
+use engine_core::{Draws, FxFault, FxLoad, FxPlaces, OutputNumber, Text, health::OutputWait};
 use measure::Summary;
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -53,6 +53,17 @@ pub struct Load {
     /// The link to VirtualDJ (A 186). The field is always there.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub link: LinkLoad,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub undo: UndoLoad,
+}
+
+/// The steps that Undo and Redo keep since the show opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct UndoLoad {
+    pub steps: usize,
+    /// Their memory in bytes. The things that the show has too do not count.
+    pub bytes: usize,
 }
 
 /// The load of the link to VirtualDJ (VDJ-LINK-LATENCY, A 186). A `Summary` is `None` until
@@ -87,6 +98,25 @@ pub struct PreviewLoad {
     pub age: Option<Summary>,
     /// The scripts that did not answer in the last round.
     pub no_answer: usize,
+}
+
+/// A script of an FX that runs, or a script of a preview that does not answer.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ScriptLoad {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub file: Text,
+    /// It draws for a preview, and not for the stage.
+    pub preview: bool,
+    /// The cue stack of the FX. `None` for a preview, and in the show of a song.
+    pub stack: Option<u16>,
+    /// The frames in 1 second that it did not draw.
+    pub missed: u32,
+    /// `false` when it gave no picture for 1 second.
+    pub answers: bool,
+    /// Why it did not draw the last frame.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub fault: Option<FxFault>,
 }
 
 /// How a window drew the Visualizer, or the pictures of the rig, in one way (VISUALIZER-LIVE).

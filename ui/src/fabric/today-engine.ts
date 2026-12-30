@@ -1,8 +1,8 @@
 // The messages of today for the layout Engine and for Doctor: the incidents, the parts with their times, the last presses, the load and the session log. No widget of the layout knows a message.
-import { createMemo, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine, EngineLoad, LogSetting } from "../engine";
 import { samePart, timeText, type EngineAnswer, type Part } from "../incidents";
-import { collectorSays } from "../picture";
+import { collectorSays, fxFaultText } from "../picture";
 import { commandError } from "../refusals";
 import { createSaving } from "../saving";
 import type { MapPart } from "./engine-map";
@@ -28,6 +28,7 @@ const NAMES: Record<string, string> = {
   "outputs.lateness": "Output late", "outputs.press": "Press to the output", "outputs.wait.overdue": "Late now", "outputs.wait.press": "Oldest press", "outputs.wait.last_gap": "Last gap", "outputs.wait.last_gap.duration": "Last gap", "outputs.wait.last_gap.missed": "Frames missed in the last gap", "outputs.last_press": "Last press",
   playhead: "Playhead", playhead_error: "Playhead error", fx: "FX", audio_hash: "Audio hash", song_data: "Song data", song_light: "Light of a song for its waveform", audio_input: "Audio input", controller: "MIDI controllers, reading a message", "controllers.latency": "message to command",
   "link.latency": "VirtualDJ, message to engine frame", "link.work": "VirtualDJ, reading a message", "link.refused": "VirtualDJ, messages not readable",
+  "undo.steps": "Steps of Undo and Redo", "undo.bytes": "Memory of Undo and Redo, bytes",
   "previews.watched": "Previews", "previews.round": "All previews, 1 time", "previews.age": "Age of a preview", "previews.no_answer": "FX scripts with no answer",
   "visualizer.two_d": "Picture of the rig", "visualizer.three_d": "Room in 3D", "visualizer.three_d.frames_per_second": "Pictures of the room in 1 second", "visualizer.three_d.frame_time": "Time to draw the room",
   "visualizer.two_d.frames_per_second": "Pictures of the rig in 1 second", "visualizer.two_d.frame_time": "Time to draw the rig",
@@ -44,9 +45,9 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
     else if (isSpan(value)) readings.push({ ...base, value: spanText(value) });
     else if (Array.isArray(value)) value.forEach((each: unknown, at) => {
       if (each === null) return;
-      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : String(at + 1));
+      read(each, path, isObject(each) && typeof each.output === "number" ? outputNamed(each.output) : isObject(each) && typeof each.name === "string" ? each.name : String(at + 1));
     });
-    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output") read(each, [...path, key], owner); }
+    else if (isObject(value)) for (const [key, each] of Object.entries(value)) { if (key !== "output" && key !== "name" && key !== "scripts") read(each, [...path, key], owner); }
     else readings.push({ ...base, value: value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value) });
   };
   read(load, [], "");
@@ -59,22 +60,32 @@ const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !=
 /** The window keeps so many presses for the session log. */
 const MOST_PRESSES = 100;
 
-/** What the engine says of its parts. It is asked while the window is open, because the dock shows the first fault. `looks`: a widget shows the load. */
-export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>, looks: Accessor<boolean>, outputNamed: (output: number) => string) {
+/** What the engine says of its parts. It is asked while the window is open, because the dock shows the first fault. */
+export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>, outputNamed: (output: number) => string) {
   const { picture, ready } = engine;
   const newest = engine.observeEngine(() => true, () => ({ part: part(), text: false }));
   /** The last answer stays while no new one comes. */
   const answer = createMemo<EngineAnswer | undefined>((was) => newest() ?? was);
-  const newestLoad = engine.observeLoad(looks);
+  const newestLoad = engine.observeLoad(() => true);
   const loadNow = createMemo<EngineLoad | undefined>((was) => newestLoad() ?? was);
   const load = createMemo(() => { const now = loadNow(); return now ? readLoad(now, outputNamed) : { work: [], readings: [] }; });
+
+  /** The names of the scripts by their files. It asks again when a script runs that it does not know. */
+  const [names, setNames] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const files = createMemo(() => (loadNow()?.scripts ?? []).map(({ file }) => file).sort().join("\n"));
+  createEffect(() => {
+    if (files() === "" || files().split("\n").every((file) => untrack(names).has(file))) return;
+    void engine.fxScripts().then((reply) => { if (typeof reply === "object" && "FxScripts" in reply) setNames(new Map(reply.FxScripts.scripts.map(({ file, name }) => [file, name]))); });
+  });
+  /** The scripts of the FX that run, and those of a preview that do not answer. */
+  const scripts = createMemo(() => (loadNow()?.scripts ?? []).map((script) => ({ ...script, name: names().get(script.file) ?? script.file, fault: script.fault === null ? undefined : fxFaultText(script.fault) })));
 
   const nameOf = ({ kind, number }: Part): string => {
     const now = picture();
     switch (kind) {
       case "engine": return "Engine";
       case "window": return "Window";
-      case "controller": return now?.controller.name ?? now?.mappings[0]?.profile ?? "MIDI controller";
+      case "controller": return now?.controller.devices.find(({ input }) => input !== null)?.name ?? "MIDI controller";
       case "virtualdj": return "VirtualDJ";
       case "audio": return "Audio input";
       case "press": return "Presses";
@@ -103,7 +114,11 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   const saving = createSaving(shown);
   const log = createMemo(() => picture()?.session_log);
   return {
-    answer, load, nameOf, ready,
+    answer, load, scripts, nameOf, ready,
+    /** The frames that the device of an output took in the last second. The engine counts them, and it has no count of an output whose device never took one. */
+    framesOf: (output: number | undefined) => { const now = answer(); return ready() && now ? (now.sent.find(({ part: of }) => of.number === output)?.frames ?? 0) : undefined; },
+    /** The commands of the operator in the last second. */
+    commands: () => answer()?.commands ?? 0,
     parts: () => answer()?.parts ?? [],
     incidents: () => answer()?.incidents ?? [],
     needs: () => answer()?.needs ?? [],

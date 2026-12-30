@@ -89,6 +89,7 @@
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
 //! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks and the cues. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
 //! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
+//! | `next_ids` | the id of the next new thing of a kind, so that no new thing gets the id of a removed one. Only for a kind whose last thing was removed |
 //! | `execute` | the button of each cue stack, by cue stack: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
 //! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
 //! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
@@ -105,7 +106,7 @@
 //! | `room` | the room of the Visualizer (VISUALIZER-ROOM): its left, right, back and front side and its height in mm, the haze of the picture in percent, and each wall and booth by number, with its middle, its angle in tenths of a degree and its width, height and depth. Only when the operator changed it. It has no `size` while the size follows the patch |
 //! | `places` | the place of each fixture that the operator moved in the room, by fixture: its mounting point as X, Y and Z in mm, and its angles around X, Y and Z in tenths of a degree. A fixture with no row has its start place |
 //! | `strips` | the real form of each LED strip and panel that has one, by fixture: the segments of a row, the rows, the length and the width of a row and the distance between rows in mm, where the first segment is, and if each second row goes back. All rows together have at most as many segments as a patch has lights |
-//! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
+//! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the id of its controller in `things`, the name of its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by its number, a later one above an earlier one. A cue stack that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. |
 //! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. |
 //! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `saved_phases` says where each phase of the last Save is in these corrections, so that Discard gives it its cue stacks back: `{"Is": {"of": ..., "now": ...}}` with the phase of the last Save in `of` and the phase that it is now in `now`, or `{"Gone": ...}` with an entry as in `stacks` for a phase that is not there now. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `saved_phases`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one |
@@ -147,8 +148,8 @@ use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, ChannelNumbers, Command, Controls, Cue,
     CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home,
-    Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
-    PhaseLabel, Position, Rate, Real, Refusal, ReportPeriod, Rgb, SavedCue, SavedTiming,
+    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
+    PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed, SavedCue, SavedTiming,
     SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup,
     StackSpeed, StackTimeUnit, StoredLayout, TempoSource, Text, UniverseSet, Unopened, Wiring,
 };
@@ -158,7 +159,7 @@ use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use show::{Record, Stack};
+use show::{Input, Record, Stack};
 
 const VERSION: u32 = 2;
 
@@ -167,9 +168,8 @@ const VERSION: u32 = 2;
 pub const MOST_BYTES: usize = 64 * 1024 * 1024;
 
 /// The longest file that is read: the screens are beside [`MOST_BYTES`], so that they never make a save
-/// fail. Each of their bytes is 6 bytes at most, as `\u0001`, and the 64 bytes that each screen counts
-/// more are longer than the rest of its line.
-pub const MOST_READ: usize = MOST_BYTES + 6 * Screens::MOST_AFTER_UNDO;
+/// fail.
+pub const MOST_READ: usize = 2 * MOST_BYTES;
 
 /// The text of a definition as the file has it, under the key of its mode, indented to sit
 /// in the file.
@@ -273,15 +273,7 @@ pub fn write_with_masters(
         parts.0.push(("things", list(&things, '[', ']')));
     }
     parts.changed("order", &show.things().order())?;
-    parts.rows("execute", show.buttons())?;
-    parts.rows("controls", show.controls())?;
-    // each page, or only how many there are when none has its own size or name
-    let pages: Vec<ExecutePage> = show.execute_pages().collect();
-    if pages.iter().any(|page| !is_default(page)) {
-        parts.value("pages", &pages)?;
-    } else if pages.len() > 1 {
-        parts.value("pages", &pages.len())?;
-    }
+    parts.changed("next_ids", &show.things().next_ids())?;
     parts.changed("default_fade_out", &show.default_fade_out())?;
     parts.changed("tempo", &show.tempo())?;
     parts.changed("tempo_source", &show.tempo_source())?;
@@ -508,16 +500,11 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     if text.len() > MOST_READ {
         return Err(too_big);
     }
-    let Counts {
-        old_cues,
-        things,
-        screens,
-    } = serde_json::from_str(text).map_err(broken)?;
+    let Counts { old_cues, screens } = serde_json::from_str(text).map_err(broken)?;
     if text.len() > MOST_BYTES && screens.is_empty() {
         return Err(too_big);
     }
-    // each cue stack has a cue
-    if old_cues.len() > CUES || things.len() > 2 * CUES {
+    if old_cues.len() > CUES {
         return Err(Unopened::Refused {
             reason: Refusal::TooManyCues { most: CUES as u16 },
         });
@@ -532,6 +519,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         old_cues,
         things,
         order,
+        next_ids,
         execute,
         controls,
         priorities,
@@ -712,10 +700,14 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         .iter()
         .map(|row| show::Cue::of(row.stack, &row.cue));
     let cues = (1..).zip(cues.map(|cue| Arc::new(Record::Cue(cue))));
-    let mut records = show::Show::default();
+    let used = (things.iter()).filter(|thing| matches!(*thing.is, Record::Input(_)));
+    let last = used.map(|thing| thing.id).max().unwrap_or(0);
+    let (mappings, inputs) = MappingIn::with_inputs(mappings, last);
+    let mut records = show::Show::empty();
     for (id, is) in (things.into_iter().map(|thing| (thing.id, thing.is)))
         .chain(old)
         .chain(cues)
+        .chain(inputs)
     {
         if !records.add(id, is) {
             return Err(Unopened::StackTaken {
@@ -724,12 +716,13 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
         }
     }
     records.sort(&order);
+    if records.pages().next().is_none() {
+        records.add_pages(pages.each(), execute, controls);
+    }
+    records.number_from(&next_ids);
     let show = Show::restore(
         Arc::new(records),
         rules.into(),
-        execute,
-        controls,
-        pages.each(),
         default_fade_out,
         tempo,
         tempo_source,
@@ -787,8 +780,6 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
 
 /// One song of the Song list (SONG-ADD-FOLDER): an audio file that the desk knows, or a recording.
 #[derive(Clone, Debug, PartialEq)]
-    /// The artist in the tag of the file. Empty when the tag has none, and for a song of an old file.
-    pub artist: String,
 pub struct Song {
     /// The path of the audio file on the engine. Empty for a song with no file: ask [`Self::file`].
     pub path: String,
@@ -796,6 +787,8 @@ pub struct Song {
     pub hash: [u8; 32],
     /// The title in the tag of the file, or the name of the file when the tag has no title.
     pub title: String,
+    /// The artist in the tag of the file. Empty when the tag has none, and for a song of an old file.
+    pub artist: String,
     /// The length of the audio in ms.
     pub length: u32,
     /// The beat grid of each source that has one. A song has none until a source stores one.
@@ -805,7 +798,6 @@ pub struct Song {
 impl Song {
     /// The recording with the number `number`, from 1 (SONG-CUES): a song with no file. Its hash
     /// is its number after zeros, which no audio has.
-            artist: String::new(),
     pub fn recording(number: u32) -> Self {
         let mut hash = [0; 32];
         hash[28..].copy_from_slice(&number.to_be_bytes());
@@ -813,6 +805,7 @@ impl Song {
             path: String::new(),
             hash,
             title: format!("Recording {number}"),
+            artist: String::new(),
             length: 0,
             grids: BeatGrids::default(),
         }
@@ -824,8 +817,6 @@ impl Song {
     }
 }
 
-    #[serde(skip_serializing_if = "str::is_empty")]
-    artist: &'a str,
 /// A song as the file has it: its hash is 64 lowercase hex characters.
 #[derive(Serialize)]
 struct SongRow<'a> {
@@ -833,6 +824,8 @@ struct SongRow<'a> {
     path: Option<&'a str>,
     hash: String,
     title: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    artist: &'a str,
     length: u32,
     #[serde(skip_serializing_if = "no_grids")]
     grids: &'a BeatGrids,
@@ -842,7 +835,6 @@ struct SongRow<'a> {
 fn no_grids(grids: &&BeatGrids) -> bool {
     **grids == BeatGrids::default()
 }
-            artist: &song.artist,
 
 impl<'a> SongRow<'a> {
     fn of(song: &'a Song) -> Self {
@@ -850,6 +842,7 @@ impl<'a> SongRow<'a> {
             path: song.file(),
             hash: hex(&song.hash),
             title: &song.title,
+            artist: &song.artist,
             length: song.length,
             grids: &song.grids,
         }
@@ -1085,8 +1078,6 @@ impl From<CorrectionRow> for Correction {
 /// phase, Pin and the cue.
 #[derive(Serialize)]
 struct SongCueRow<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fade_in: Option<Real>,
     time: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     length: Option<u32>,
@@ -1094,6 +1085,8 @@ struct SongCueRow<'a> {
     phase: Option<CuePhase>,
     #[serde(skip_serializing_if = "is_default")]
     pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fade_in: Option<Real>,
     cue: &'a Cue,
 }
 
@@ -1107,7 +1100,6 @@ impl<'a> SongShowRow<'a> {
                 .map(|draft| draft.iter().copied().map(Into::into).collect()),
             saved_phases: show.saved_phases.iter().map(Into::into).collect(),
             takes: &show.takes,
-                    fade_in: each.fade_in,
             plays: show.plays,
             cues: (show.cues.iter())
                 .map(|each| SongCueRow {
@@ -1115,6 +1107,7 @@ impl<'a> SongShowRow<'a> {
                     length: each.length,
                     phase: each.phase,
                     pinned: each.pinned,
+                    fade_in: each.fade_in,
                     cue: &each.cue,
                 })
                 .collect(),
@@ -1147,8 +1140,6 @@ struct SongShowIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SongCueIn {
-    #[serde(default)]
-    fade_in: Option<Real>,
     time: u32,
     #[serde(default)]
     length: Option<u32>,
@@ -1156,12 +1147,13 @@ struct SongCueIn {
     phase: Option<CuePhase>,
     #[serde(default)]
     pinned: bool,
+    #[serde(default)]
+    fade_in: Option<Real>,
     cue: Cue,
 }
 
 impl SongShowIn {
     /// The audio hash of the song and what the show has for it.
-                fade_in: each.fade_in,
     fn show(self) -> ([u8; 32], SongShow) {
         let cues = (self.cues.into_iter())
             .map(|each| SongCue {
@@ -1169,6 +1161,7 @@ impl SongShowIn {
                 length: each.length,
                 phase: each.phase,
                 pinned: each.pinned,
+                fade_in: each.fade_in,
                 cue: each.cue,
             })
             .collect();
@@ -1225,14 +1218,14 @@ fn one_scope_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SongStacksRow>,
 /// A song as a file holds it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-    artist: String,
-    #[serde(default)]
 struct SongIn {
     #[serde(default)]
     path: String,
     #[serde(deserialize_with = "hash_of")]
     hash: [u8; 32],
     title: String,
+    #[serde(default)]
+    artist: String,
     #[serde(default)]
     length: u32,
     #[serde(default, deserialize_with = "grids_of")]
@@ -1242,7 +1235,6 @@ struct SongIn {
     #[serde(rename = "beats", default)]
     _beats: Option<IgnoredAny>,
 }
-            artist: song.artist,
 
 impl From<SongIn> for Song {
     fn from(song: SongIn) -> Self {
@@ -1250,6 +1242,7 @@ impl From<SongIn> for Song {
             path: song.path,
             hash: song.hash,
             title: song.title,
+            artist: song.artist,
             length: song.length,
             grids: song.grids,
         }
@@ -1409,8 +1402,6 @@ struct Counts {
     #[serde(default, rename = "looks")]
     old_cues: Vec<IgnoredAny>,
     #[serde(default)]
-    things: Vec<IgnoredAny>,
-    #[serde(default)]
     screens: Vec<IgnoredAny>,
 }
 
@@ -1424,6 +1415,55 @@ struct Types {
 struct TypeIn {
     maker: String,
     model: String,
+}
+
+/// A mapping as it is read. In an old file it has the name of a MIDI profile in place of a controller.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MappingIn {
+    #[serde(default)]
+    input: u32,
+    profile: Option<Text>,
+    control: Text,
+    shift: bool,
+    action: MappingAction,
+    press: Option<Press>,
+    colour: Option<Rgb>,
+    ready: Option<ReadyLed>,
+    running: Option<RunningLed>,
+}
+
+impl MappingIn {
+    /// The mappings of `rows`, and the new controllers that they need, with their ids: 1 with no port
+    /// for each profile that a row names. `last` is the last id of a controller in the file.
+    fn with_inputs(rows: Vec<Self>, last: u32) -> (Vec<Mapping>, Vec<(u32, Arc<Record>)>) {
+        let mut profiles: Vec<Text> = Vec::new();
+        let mut input_of = |profile: Text| {
+            let at = (profiles.iter().position(|each| *each == profile)).unwrap_or_else(|| {
+                profiles.push(profile);
+                profiles.len() - 1
+            });
+            last + 1 + u32::try_from(at).unwrap_or(0)
+        };
+        let mappings = rows.into_iter().map(|row| Mapping {
+            input: row.profile.map_or(row.input, &mut input_of),
+            control: row.control,
+            shift: row.shift,
+            action: row.action,
+            press: row.press,
+            colour: row.colour,
+            ready: row.ready,
+            running: row.running,
+        });
+        let mappings = mappings.collect();
+        let input = |profile| Input {
+            name: profile,
+            profile,
+            ..Input::default()
+        };
+        let inputs = profiles.into_iter().map(|each| Arc::new(Record::Input(input(each))));
+        (mappings, (last + 1..).zip(inputs).collect())
+    }
 }
 
 /// The things of a file that does not open, each as it is. All other fields are skipped.
@@ -1455,6 +1495,8 @@ struct File {
     things: Vec<show::Thing>,
     #[serde(default)]
     order: BTreeMap<show::Kind, Vec<u32>>,
+    #[serde(default)]
+    next_ids: BTreeMap<show::Kind, u32>,
     #[serde(default)]
     execute: Vec<Button>,
     #[serde(default)]
@@ -1504,7 +1546,7 @@ struct File {
     #[serde(default, deserialize_with = "one_strip_each")]
     strips: Vec<FixtureRow<Strip>>,
     #[serde(default)]
-    mappings: Vec<Mapping>,
+    mappings: Vec<MappingIn>,
     #[serde(default)]
     songs: Vec<SongIn>,
     #[serde(default, deserialize_with = "one_take_each")]

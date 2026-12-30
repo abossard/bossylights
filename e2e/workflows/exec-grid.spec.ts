@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply, Request } from "../../ui/src/engine-api.ts";
-import { connect, framePeriod, query, request, run, send } from "../api";
+import { connect, framePeriod, query, request, run, send, useApcMini } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, latePictures, nameOf, recordCommands, sentBy, type Sent } from "../commands";
 import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
@@ -778,9 +778,9 @@ async function choose(options: Locator, name: string, picked: string) {
 
 /** Sets Press of a mapping, and waits until the desk has it: the settings show the picture of the engine, and the controller reads the same picture. The window sends only this setting (INTENT-ONLY). */
 async function setPress(options: Locator, picked: string) {
-  const [profile, control] = [expect.any(String), expect.any(String)];
+  const [input, control] = [expect.any(Number), expect.any(String)];
   const change = { Press: picked === FROM_PROFILE ? null : picked };
-  expect(await sentBy(options.page(), () => choose(options, "Press", picked)), `Press ${picked} is one setting`).toEqual([{ SetMapping: { profile, control, shift: expect.any(Boolean), change } }]);
+  expect(await sentBy(options.page(), () => choose(options, "Press", picked)), `Press ${picked} is one setting`).toEqual([{ SetMapping: { input, control, shift: expect.any(Boolean), change } }]);
   await expect(options.getByRole("radiogroup", { name: "Press", exact: true }).getByRole("radio", { name: picked, exact: true })).toBeChecked();
 }
 
@@ -2065,10 +2065,10 @@ async function expectGrid(grid: Locator, columns: number, rows: number) {
 // EXECUTE-FILL: with 3 pages, a second press at the place of a tool turns it off and no other tool on, also when the region at the right edge makes Execute narrower.
 // PAGE-NAMES (owner, 2026-12-22; product audit): the Page options have the field Name. The operator names Page 2 while Lock is on and Cue stack 1 plays: the tab and the options show the name, and the
 // output stays. The show file keeps the name: after save and open, a press on this tab and on its cue stack gives the DMX values of the cue. With an empty name the tab shows "Page 2" again.
-// CELL-REMOVE (owner, 2026-12-22; product audit): the Page options have Remove page. Lock refuses it. The second press says what goes with the page. While a cue on another page refers to a cue stack of
-// the page, the desk refuses it. Then the page goes with its 2 cue stacks: the one that plays stops at the DMX output, and a cue stack on the next page plays on. The next page keeps its size, its controls
+// CELL-REMOVE (owner, 2026-12-22; product audit): the Page options have Remove page. Lock refuses it. The second press says what goes with the page. The page goes with its
+// buttons and its controls. Its cue stacks stay in the show, and those that play give the same DMX values, also when a cue on another page refers to one of them. The next page keeps its size, its controls
 // and its name at its new place. A page with nothing on it goes with one press. The last page cannot go. The desk opens the show file, and the cue stack that stays gives its DMX values.
-test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page and its cue stacks out of the show and off the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, network, reopen }, testInfo) => {
+test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open. A page takes a name, which the show file keeps, and Remove page takes a page away and keeps its cue stacks in the show and on the DMX output", { tag: ["@PAGE-SIZE", "@STACK-EDIT", "@CELL-SPEED", "@CELL-REMOVE", "@PAGE-NAMES", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@UNDO"] }, async ({ page, engine, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -2393,53 +2393,49 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await toggle(pageTool, true);
   await expectUnderFinger(removePage(STROBES), removeAgain(STROBES), pages.getByRole("tab", { name: STROBES, exact: true }), [1280]);
   await removePage(STROBES).click();
-  await expect(removeAgain(STROBES)).toContainText("1 cue stack and 1 control go with it");
+  await expect(removeAgain(STROBES)).toContainText("1 button and 1 control go with it");
   await checkLayout(page, "the second press on Remove page");
   await showPage(pages, "Page 3");
   await expect(removePage("Page 3")).toBeVisible();
   await expect(removeAgain("Page 3")).toHaveCount(0);
   await showPage(pages, STROBES);
 
-  // Cue stack 2 on Page 1 refers to Cue stack 1, so the desk refuses Remove page for Strobes. The page stays, and the output stays the same. The engine also refuses a page that is not there.
-  await removeWith(STROBES, "1 cue stack and 1 control go with it");
-  await expectRefusal("Cue stack 2 refers to Cue stack 1.");
-  await expectPages(pages, ["Page 1", STROBES, "Page 3"], STROBES);
+  // The engine refuses a page that is not there.
   expect(await send(AGAIN, { RemovePage: { page: 4 } }), "the engine refuses the removal of a page that is not there").toEqual({ Refused: { reason: "OutsideGrid" } });
   await expectHeld(AGAIN, UV_FULL_MOVER_HALF);
 
-  // Cue stack 2 moves to Strobes. Now 2 cue stacks go with the page, and 2 controls: the speed of Cue stack 1 on Strobes and the speed of Cue stack 2 on Page 3. Cue stack 1 stops, and Cue stack 3 plays on.
-  // Page 3 is now Page 2, with 9 columns, Cue stack 3 and Tap on their cells.
+  // Cue stack 2 moves to Strobes. Now 2 buttons go with the page, and the speed of Cue stack 1. Cue stack 1 and Cue stack 3 play on.
+  // Page 3 is now Page 2, with 9 columns, Cue stack 3, Tap and the speed of Cue stack 2 on their cells.
   expect(await send(AGAIN, { MoveButton: { stack: look2, page: 2, cell: [2, 1] } })).toBe("Accepted");
   await expect(cellOf(grid, 2, 1).getByRole("button", { name: named("Cue stack 2") })).toHaveCount(1);
   const removeStrobes = async () => {
-    await removeWith(STROBES, "2 cue stacks and 2 controls go with it");
+    await removeWith(STROBES, "2 buttons and 1 control go with it");
     await expect(alerts).toHaveCount(0);
     await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
-    await expectHeld(AGAIN, MOVER_HALF);
-    await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(1);
+    await expectHeld(AGAIN, UV_FULL_MOVER_HALF);
+    await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(2);
   };
   const withStrobes = await executeOf(AGAIN);
   await removeStrobes();
-  // UNDO: Undo gives the page back with its name, its size, its 2 cue stacks and the 2 controls. Cue stack 1 played before the removal, and it does not play now: the output stays. A press on its cell plays it again. Then the operator removes the page again.
+  // UNDO: Undo gives the page back with its name, its size, its 2 buttons and its control. Cue stack 1 still plays. Then the operator removes the page again, and stops Cue stack 1.
   await pressUndo(page);
   await expect(pages.getByRole("tab")).toHaveText(["Page 1", STROBES, "Page 3"]);
   await showPage(pages, STROBES);
   await afterEngine(() => executeOf(AGAIN), "Undo gives back each part of the page").toEqual(withStrobes);
   await toggle(pageTool, false);
-  await expect(first, "a cue stack that Undo gives back does not play").toHaveAttribute("aria-pressed", "false");
-  await expectHeld(AGAIN, MOVER_HALF);
-  await pressAt(grid, 12, 8);
-  await expect(first).toHaveAttribute("aria-pressed", "true");
-  await expectOutput(AGAIN, debugAgain, UV_FULL_MOVER_HALF);
+  await expect(first, "a cue stack plays on when its page goes and comes back").toHaveAttribute("aria-pressed", "true");
+  await expectHeld(AGAIN, UV_FULL_MOVER_HALF);
   await toggle(pageTool, true);
   await removeStrobes();
+  expect(await send(AGAIN, { StopStack: { stack: look1 } })).toBe("Accepted");
+  await expectOutput(AGAIN, debugAgain, MOVER_HALF);
   const third = execute.getByRole("button", { name: named("Cue stack 3") });
-  /** The page of Cue stack 3 shows: 9 columns, Cue stack 3 on column 9, row 2, Tap on column 1, row 1, and no speed. A press on the cell of Cue stack 3 gives the values of its cue, and the next press gives the output at rest. */
+  /** The page of Cue stack 3 shows: 9 columns, Cue stack 3 on column 9, row 2, Tap on column 1, row 1, and the speed of Cue stack 2 beside it. A press on the cell of Cue stack 3 gives the values of its cue, and the next press gives the output at rest. */
   const playsThird = async (engine: string, debug: Locator) => {
     await expectGrid(grid, 9, 8);
     await expect(cellOf(grid, 9, 2).getByRole("button", { name: named("Cue stack 3") })).toHaveCount(1);
     await expect(cellOf(grid, 1, 1).getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
-    await expect(cellOf(grid, 2, 1).locator("> *")).toHaveCount(0);
+    await expect(cellOf(grid, 2, 1).locator("> *")).toHaveCount(1);
     for (const [on, lit] of [[true, MOVER_HALF], [false, REST]] as const) {
       await pressAt(grid, 9, 2);
       await expect(third).toHaveAttribute("aria-pressed", String(on));
@@ -2470,7 +2466,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expectOutput(AGAIN, debugAgain, REST);
   await playsThird(AGAIN, debugAgain);
 
-  // The desk opens the show file in a new engine: it has the one page with its name, its size and its cells, and only Cue stack 3.
+  // The desk opens the show file in a new engine: it has the one page with its name, its size and its cells, and all 3 cue stacks.
   expect(await request(AGAIN, "RetrySave")).toBe("Accepted");
   const left = testInfo.outputPath("one-page.bossylights");
   copyFileSync(copy, left);
@@ -2479,7 +2475,7 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugLeft = await debugOf(page, device.address, OUTPUT);
   await expectPages(pages, [MOVERS], MOVERS);
-  expect((await query(LEFT)).cues.map(({ name }) => name), "the show has only Cue stack 3").toEqual(["Cue stack 3"]);
+  expect(new Set((await query(LEFT)).cues.map(({ name }) => name)), "each cue stack of a removed page is in the show").toEqual(new Set(["Cue stack 1", "Cue stack 2", "Cue stack 3"]));
   await playsThird(LEFT, debugLeft);
 });
 
@@ -4097,7 +4093,7 @@ async function settingsOf(page: Page, mapping: string) {
 // - One control has one mapping without Shift and one with Shift: a new one replaces the old one. A mapping follows the new name of its layout, and it goes with its layout, its cue stack or its group.
 // - Lock: the desk refuses Learn and Remove, and the mappings work. A press on a pad plays its cue stack, also when Learn waits for a control.
 // - A picked control goes when Learn goes off, when Arrange or a tool of Execute goes on, which ends Learn, and when the page loads again: the next press on a pad plays its cue stack.
-// - The desk keeps at most 128 mappings. Then it refuses the next pick, and each mapping still works and still changes.
+// - The desk has no limit for the mappings: with 200 of them each one still works and still changes.
 // - The engine stops and starts again with a changed MIDI profile: its press is Flash, Ready is bright on a pad, and the pads 6, 6 and 7, 7 have each other's address. The show file has each mapping.
 //   The pad 5, 5 has its own settings and keeps them. The mapping of the pad 6, 6 has none, so it takes the ones of the profile, at the new address. The DMX values are the same.
 test("Learn gives a control of the APC mini mk2 a function: a layout button, a cue stack, a page, Blackout, Tap, the Grand Master, a fader of a cue stack and a group master. A mapping plays the same DMX values as the control on the screen, and it has its own Press, Colour, Ready LED and Running LED, which change only the LED or the press. The show file keeps the mappings, and a mapping with no settings of its own takes them from the MIDI profile", { tag: ["@APC-MINI", "@UNDO"] }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
@@ -4584,24 +4580,22 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
     expect((await query(engine)).mappings, `the mappings after ${how}`).toEqual(mappings);
   }
 
-  // The desk has 128 mappings, with the ones of another controller: it refuses the next pick, so a press on the pad 1, 1 plays Cue stack 1. A mapping that the desk has still changes.
-  for (let n = mappings.length + 1; n <= 128; n += 1) await accepted({ MapControl: { profile: "Another controller", control: `Key ${n}`, shift: false, action: "TapTempo", press: null, colour: null, ready: null, running: null } });
+  // The desk has 200 mappings: a press on the pad 1, 1 plays Cue stack 1, and each mapping still changes.
+  for (let n = mappings.length + 1; n <= 200; n += 1) await accepted({ MapControl: { input: 1, control: `Key ${n}`, shift: false, action: "TapTempo", press: null, colour: null, ready: null, running: null } });
   const { mappings: all } = await query(engine);
-  expect(all).toHaveLength(128);
+  expect(all).toHaveLength(200);
   await toggle(learn, true);
-  await layoutButton("Patch").click();
-  await expect(region.getByRole("alert")).toHaveText("The desk has at most 128 mappings.");
   for (const [lit, led] of [runs, isOff]) {
     controller.tap(first);
-    await expectLeds(controller, pads(led[0], led[1]), "a press on the pad 1, 1 while the desk has 128 mappings");
+    await expectLeds(controller, pads(led[0], led[1]), "a press on the pad 1, 1 while the desk has 200 mappings");
     await expectHeld(engine, lit);
   }
   await settingsOf(page, ON_PAD_5);
   for (const [ready, led] of [["Bright", BLUE_RUNS], ["Dim", BLUE_OFF]] as const) {
     await choose(region, "Ready LED", ready);
-    await expectLeds(controller, pads(RED_OFF, led), `the Ready LED ${ready} while the desk has 128 mappings`);
+    await expectLeds(controller, pads(RED_OFF, led), `the Ready LED ${ready} while the desk has 200 mappings`);
   }
-  expect((await query(engine)).mappings, "the mappings after the refused pick").toEqual(all);
+  expect((await query(engine)).mappings, "the mappings after 2 changes of 1 setting").toEqual(all);
   await toggle(learn, false);
 
   // The engine stops and starts again with the changed MIDI profile. The show file has each mapping.
@@ -4675,7 +4669,8 @@ async function matrixOf(engine: string, accepted: (command: Command) => Promise<
 test("While the layout Programmer shows, the buttons at the right of the APC mini mk2 select the attribute and press Record, and the buttons below select the groups and the fixtures of the Fixture selection, with Shift for the next 8. The screen and the LEDs show the same selection and the same attribute, and the cue stack that Record makes keeps the DMX values. Each window shows the new cue stack until the programmer holds a value again", { tag: ["@APC-MINI", "@APC-PROGRAMMER", "@SMALL-REST", "@RECORD-RESULT-ALL"] }, async ({ page, engine, network, midi }) => {
   const { debug, execute, pages, accepted } = await openForController(page, engine, network);
   const { lines, numbers } = await matrixOf(engine, accepted);
-  const profile = { profile: "APC mini mk2", press: null, colour: null, ready: null, running: null };
+  await useApcMini(engine);
+  const profile = { input: 1, press: null, colour: null, ready: null, running: null };
   await accepted({ MapControl: { ...profile, control: "Below 1", shift: false, action: { Layout: { name: "Outputs" } } } });
   await accepted({ MapControl: { ...profile, control: "Right 2", shift: true, action: { Layout: { name: "Show" } } } });
 
@@ -5288,7 +5283,7 @@ test("Learn waits for a layout or a cue stack that goes or gets a new name: Lear
     await expect.soft(says, `after ${nameOf(change)}`).toHaveText("Press a control on the screen.");
   }
 
-  const below1 = { profile: "APC mini mk2", control: "Below 1", shift: false };
+  const below1 = { input: 1, control: "Below 1", shift: false };
   expect(await send(engine, { MapControl: { ...below1, action: "Blackout", press: null, colour: null, ready: null, running: null } })).toBe("Accepted");
   const region = await settingsOf(page, "Blackout on Below 1");
   pictures.hold();

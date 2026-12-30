@@ -1,0 +1,281 @@
+//! What the light does when a part of the show goes and Undo brings it back, through the public API to
+//! the DMX values of an output.
+
+#![deny(warnings)]
+
+mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
+
+use engine::*;
+use engine_core::{
+    ChannelNumbers, Color, Command, GridCell, Pixels, PlayId, Refusal, StackTiming, Target, Text,
+    Universes, When,
+};
+use show::{Act, Edit, Fields, Named, Part, Ref};
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+const DARK: [u8; 3] = [0; 3];
+
+fn text(name: &str) -> Text {
+    Text::new(name).unwrap()
+}
+
+fn colour([red, green, blue]: [u8; 3]) -> Command {
+    let wide = |level| u16::from(level) * 257;
+    Command::SetColour {
+        target: Target::Light { light: 1 },
+        red: wide(red),
+        green: wide(green),
+        blue: wide(blue),
+    }
+}
+
+/// A strip of 1 pixel. Cue stack 1 has the cues red, green and blue, and Go steps them. Cue stack 2 is
+/// green, and its button is on page 2. Nothing plays.
+fn desk() -> (mock::SingleOutput, Sender) {
+    let (desk, mut sender) = mock::single_output(Universes::ONE);
+    let strip = Command::PatchStrip {
+        name: text("LED"),
+        pixels: Pixels::try_from(1).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: 1,
+        },
+    };
+    let timing = Command::SetTiming {
+        stack: 1,
+        timing: StackTiming::Cue,
+    };
+    for command in [
+        strip,
+        colour(RED),
+        Command::Record,
+        colour(GREEN),
+        Command::RecordCue { stack: 1 },
+        colour(BLUE),
+        Command::RecordCue { stack: 1 },
+        timing,
+        Command::AddPage,
+        colour(GREEN),
+        Command::Record,
+        Command::MoveButton {
+            stack: 2,
+            page: 2,
+            cell: GridCell(1, 1),
+        },
+        Command::ReleaseAll,
+    ] {
+        sender.send(command).unwrap();
+    }
+    (desk, sender)
+}
+
+fn start(stack: u16) -> Command {
+    Command::StartStack {
+        stack,
+        when: When::Now,
+        at_once: true,
+        level: u8::MAX,
+    }
+}
+
+/// The DMX values after `commands`.
+fn light(desk: &mut mock::SingleOutput, sender: &mut Sender, commands: &[Command]) -> [u8; 3] {
+    for command in commands {
+        sender.send(*command).unwrap();
+    }
+    desk.step(sender).dmx.first()
+}
+
+/// Remove page takes only the buttons: the cue stack of a button stays in the show and plays on.
+#[test]
+fn a_removed_page_keeps_its_cue_stacks_and_what_plays() {
+    let (mut desk, mut sender) = desk();
+    assert_eq!(light(&mut desk, &mut sender, &[]), DARK);
+    assert_eq!(light(&mut desk, &mut sender, &[start(2)]), GREEN);
+    let gone = [Command::RemovePage { page: 2 }];
+    assert_eq!(light(&mut desk, &mut sender, &gone), GREEN);
+    let show = sender.show();
+    assert_eq!(show.numbers().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(show.button(2), None);
+    assert_eq!(light(&mut desk, &mut sender, &[Command::Undo]), GREEN);
+    assert!(sender.show().button(2).is_some_and(|button| button.page == 2));
+}
+
+/// Undo gives back what played before the step, and Redo takes it again. What somebody started or
+/// stopped after the step stays.
+#[test]
+fn undo_gives_back_what_the_step_took_from_the_light() {
+    let remove_cue = |cue| Command::RemoveCue { stack: 1, cue };
+    let remove_stack = Command::RemoveStack { stack: 1 };
+    let go = Command::Go { stack: 1 };
+    // the light with cue 2 on, after the step, after Undo and after Redo
+    for (step, taken) in [
+        (remove_cue(2), BLUE),
+        (remove_cue(1), GREEN),
+        (remove_cue(3), GREEN),
+        (remove_stack, DARK),
+    ] {
+        let (mut desk, mut sender) = desk();
+        let at_first = sender.show().authored();
+        let mut light = |commands: &[Command]| light(&mut desk, &mut sender, commands);
+        assert_eq!(light(&[start(1), go]), GREEN);
+        assert_eq!(light(&[step]), taken, "{step:?}");
+        assert_eq!(light(&[Command::Undo]), GREEN, "Undo of {step:?}");
+        assert_eq!(light(&[Command::Redo]), taken, "Redo of {step:?}");
+        assert_eq!(light(&[Command::Undo]), GREEN, "2nd Undo of {step:?}");
+        // the cue plays on from its place
+        assert_eq!(light(&[go]), BLUE, "Go after Undo of {step:?}");
+        assert_eq!(sender.show().authored(), at_first);
+    }
+    let after_the_step: [(fn(PlayId) -> [Command; 2], _); 3] = [
+        (
+            |_| [Command::RemoveStack { stack: 1 }, Command::ReleaseAll],
+            DARK,
+        ),
+        (
+            |play| [Command::RemoveCue { stack: 1, cue: 2 }, Command::Back { play }],
+            RED,
+        ),
+        (
+            |play| {
+                [
+                    Command::RemoveCue { stack: 1, cue: 2 },
+                    Command::StopPlay { play },
+                ]
+            },
+            DARK,
+        ),
+    ];
+    // 2 steps: the cue goes, and then its cue stack
+    let (mut desk, mut sender) = desk();
+    let steps = [start(1), go, remove_cue(2), remove_stack];
+    assert_eq!(light(&mut desk, &mut sender, &steps), DARK);
+    let mut undo = || light(&mut desk, &mut sender, &[Command::Undo]);
+    assert_eq!([undo(), undo()], [BLUE, GREEN]);
+    drop((desk, sender));
+    for (then, stays) in after_the_step {
+        let (mut desk, mut sender) = self::desk();
+        let Ok(Begun::Started { play }) = sender.begin(start(1), &[]) else {
+            panic!("the cue stack starts no play");
+        };
+        assert_eq!(light(&mut desk, &mut sender, &[go]), GREEN);
+        assert_eq!(light(&mut desk, &mut sender, &then(play)), stays);
+        let undone = light(&mut desk, &mut sender, &[Command::Undo]);
+        assert_eq!(undone, stays, "Undo after {:?}", then(play));
+    }
+}
+
+/// Record takes the values of the programmer. Undo gives them back, and Redo takes them again. No
+/// frame is dark.
+#[test]
+fn undo_and_redo_of_record_keep_the_light() {
+    let (mut desk, mut sender) = desk();
+    let mut light = |commands: &[Command]| light(&mut desk, &mut sender, commands);
+    assert_eq!(light(&[colour(BLUE), Command::Record]), BLUE);
+    assert_eq!(light(&[Command::Undo]), BLUE);
+    assert_eq!(light(&[Command::Redo]), BLUE);
+    let release = Command::Release {
+        target: None,
+        fade: engine_core::Real::default(),
+    };
+    assert_eq!(light(&[release]), BLUE, "the cue gives the light after Redo");
+    assert_eq!(light(&[Command::StopStack { stack: 3 }]), DARK);
+}
+
+/// 2 people drag at the same time, 30 changes each. Each drag is 1 step, so Undo comes to the older
+/// steps, and it takes back only what the step changed. Redo gives all of them again.
+#[test]
+fn two_drags_at_one_time_are_2_steps_and_undo_comes_to_the_older_ones() {
+    let (_, mut sender) = desk();
+    let hands = [sender.hand(), sender.hand()];
+    let at_first = sender.show().authored();
+    let cue = |id| Named::from(Ref::cue(id));
+    let mut change = |hand, step, edit: Edit| {
+        let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+        (sender.admit_as(hand, prepared.part_of(step))).unwrap();
+    };
+    let name = Fields::one("name", "Important").unwrap();
+    let stack = Named::from(Ref::stack(2));
+    change(hands[0], None, Edit::Set { of: stack, to: name });
+    change(hands[0], None, Edit::Remove(cue(3)));
+    for seconds in 2..32 {
+        // both also change 1 cue: the Hold and the Fade in are 2 fields
+        for (hand, of, field) in [
+            (hands[0], 1, "hold"),
+            (hands[1], 2, "hold"),
+            (hands[0], 2, "fade_in"),
+        ] {
+            let to = Fields::one(field, seconds).unwrap();
+            change(hand, Some(7), Edit::Set { of: cue(of), to });
+        }
+    }
+    let at_last = sender.show().authored();
+    let did = |sender: &Sender| sender.undoes().map(|did| (did.act, did.of, did.name.clone()));
+    let mut steps = Vec::new();
+    while let Some(step) = did(&sender) {
+        steps.push(step);
+        sender.send(Command::Undo).unwrap();
+        if steps.len() == 4 {
+            break;
+        }
+    }
+    let text = String::from;
+    assert_eq!(
+        steps,
+        [
+            (Act::Change, Part::Cue, text("Cue stack 1")),
+            (Act::Change, Part::Cue, text("Cue stack 1")),
+            (Act::Remove, Part::Cue, text("Cue stack 1")),
+            (Act::Rename, Part::CueStack, text("Important")),
+        ]
+    );
+    assert_eq!(sender.show().authored(), at_first);
+    for _ in 0..4 {
+        sender.send(Command::Redo).unwrap();
+    }
+    assert_eq!(sender.redoes(), None);
+    assert_eq!(sender.show().authored(), at_last);
+}
+
+/// 2 clients read cue 1, and both make its light new from what they read. The second one is refused, so
+/// the values of the first one stay.
+#[test]
+fn a_change_from_an_old_light_is_refused_and_keeps_the_values_of_the_other_client() {
+    let (mut desk, mut sender) = desk();
+    let [read, green, blue] = [1, 2, 3].map(|cue| {
+        let show = sender.show();
+        let light = &show.things().cue(cue).unwrap().light;
+        Fields::one("light", light).unwrap()
+    });
+    let mut change = |to| {
+        let (of, is) = (Named::from(Ref::cue(1)), read.clone());
+        let edits = [Edit::Saw { of, is }, Edit::Set { of, to }];
+        let prepared = sender.base().prepare_change(&edits, Ok)?;
+        sender.admit(prepared).map(drop)
+    };
+    assert_eq!(change(green), Ok(()));
+    assert_eq!(change(blue), Err(Refusal::Stale));
+    assert_eq!(light(&mut desk, &mut sender, &[start(1)]), GREEN);
+}
+
+/// Undo goes back over all steps since the show opened, and the engine says how many there are.
+#[test]
+fn undo_has_all_steps_since_the_show_opened() {
+    let (_, mut sender) = desk();
+    let at_first = sender.show().authored();
+    let (steps, _) = sender.steps_load();
+    for name in 1..=300 {
+        let name = text(&format!("Name {name}"));
+        sender.send(Command::SetName { stack: 1, name }).unwrap();
+    }
+    assert_eq!(sender.steps_load().0, steps + 300);
+    for _ in 1..=300 {
+        sender.send(Command::Undo).unwrap();
+    }
+    assert_eq!(sender.show().authored(), at_first);
+}

@@ -11,6 +11,7 @@
 .w-slot .k-btn-text { flex-direction: column-reverse; gap: var(--sp-1); }
 .w-slot .k-label { font-size: clamp(var(--text-xs), 22cqw, var(--text-md)); }
 .w-slot .k-btn[aria-disabled="true"] .k-label { color: var(--quiet); }
+.w-undo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.4rem, 26%); gap: 2px; }
 
 .w-tap { position: relative; }
 .w-tap .k-btn { padding-bottom: 1rem; }

@@ -3,7 +3,7 @@
 //!
 //! | Policy | Where |
 //! |---|---|
-//! | revision history: each change keeps its moment until a snapshot passes it, paid in bytes before it: an edit with its plans, a hold press with one revision. One revision stays kept for a release | `Moment`, `REVISION_BYTES`, `Api::history`, `Api::spare`, `Press` |
+//! | revision history: each change keeps its moment until a snapshot passes it | `Moment` |
 //! | an edit prepared on a base another change replaced is prepared again | `PREPARES` |
 //! | an output edit waits for the old route to finish | `CUTOVER_WAIT` |
 //! | an edit turn passes one gate before the front: a press waits for at most one edit turn | `Api::turn`, `Api::edits` |
@@ -18,6 +18,7 @@
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
+//! | `GET /song/<audio hash>/light/<from>/<to>/<count>` | the light of a song at `count` times between 2 of its times in ms, as JSON, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
@@ -45,6 +46,7 @@ mod collector;
 mod controller;
 mod copies;
 mod deck_songs;
+mod devices;
 mod doctor;
 mod doctor_watch;
 mod doctor_work;
@@ -122,7 +124,7 @@ use song_show::{SongPlan, SongShow};
 use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -132,7 +134,7 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{
-    Mutex, MutexGuard, Notify, OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch,
+    Mutex, MutexGuard, Notify, broadcast, mpsc, oneshot, watch,
 };
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -415,6 +417,7 @@ where
         shown_facts.clone(),
     );
     let visualizer_window = watch::channel(None).0;
+    let (searches, searched) = std::sync::mpsc::channel();
     let found = found::start(
         Arc::clone(&hashes),
         found::Asked {
@@ -429,6 +432,7 @@ where
         },
         shown_facts,
         sources.clone(),
+        searched,
     );
     let deck_songs = found.deck_songs.clone();
     let (file_state, _) = watch::channel(opened);
@@ -473,9 +477,9 @@ where
         keeper_stop,
         played,
     ));
-    let (history, spare) = history();
     let api = Arc::new(Api {
         fx_scripts,
+        searches,
         moments,
         patch,
         saves,
@@ -487,14 +491,13 @@ where
             grabs,
         }),
         edits: Mutex::new(()),
-        history,
-        spare,
         tick: engine.tick_status(),
         sends: engine.sends(),
         waits: engine.output_waits(),
         hashes,
         input: sources.input,
         controller_work: midi.as_ref().map(midi::Ports::work).unwrap_or_default(),
+        profiles: midi.as_ref().map(midi::Ports::profiles).unwrap_or_default(),
         songs,
         facts,
         song_data,
@@ -516,15 +519,15 @@ where
         connections: watch::channel(()).0,
         places: AtomicU16::new(0),
         pictures,
+        universes: engine.universes(),
+        song_light: std::sync::Mutex::new(Times::ZERO),
+        controller_times: std::sync::Mutex::default(),
         channel_history: ChannelHistory::new(engine.universes()),
         values_before: engine.values_before(),
         previews,
         choices: choices::Watches::default(),
         preview_ways,
         newest_asks,
-        universes: engine.universes(),
-        song_light: std::sync::Mutex::new(Times::ZERO),
-        controller_times: std::sync::Mutex::default(),
         shelf,
         test_page: test_page(),
         clock: asks,
@@ -570,13 +573,13 @@ where
         .route("/song/{hash}", get(songs::file))
         .route("/song/{hash}/waveform", get(songs::waveform))
         .route("/song/{hash}/detail", get(songs::detail))
+        .route("/song/{hash}/light/{from}/{to}/{count}", get(songs::light))
         .route("/song/{hash}/take/{number}", get(songs::take))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
         )
         .route("/api", get(connect));
-        .route("/song/{hash}/light/{from}/{to}/{count}", get(songs::light))
     #[cfg(feature = "test-support")]
     let routes = routes.route("/test/saved", get(wait_for_saves));
     let routes =
@@ -663,17 +666,14 @@ struct Api {
     /// builds).
     test_page: Option<NonZeroU16>,
     fx_scripts: FxFolders,
+    /// Asks for a search of the network now.
+    searches: std::sync::mpsc::Sender<()>,
     /// The engine front; connections take turns ([`Api::turn`]). Nobody holds it while a
     /// device opens. The tick thread never sees this lock.
     sender: Mutex<Publisher>,
     /// The gate an edit turn passes before the front: at most one edit turn is past it, in
     /// progress or queued at the front.
     edits: Mutex<()>,
-    /// Capacity for revisions awaiting a snapshot, including compiled plans they pin.
-    history: Arc<Semaphore>,
-    /// One revision more, only for a release once `history` is full: what you touch
-    /// stays yours until Release, even while the reader is stalled.
-    spare: Arc<Semaphore>,
     /// The front after each change, in the order of the changes: the reader pairs each
     /// snapshot with the one it was taken under.
     moments: mpsc::UnboundedSender<Moment>,
@@ -694,6 +694,8 @@ struct Api {
     input: Input,
     /// The work of the midi thread, for its load.
     controller_work: midi::Work,
+    /// The MIDI profiles that the operator can select.
+    profiles: midi::Profiles,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
     /// The data of each song of the list. It changes under a turn at the front, once the show of
@@ -738,6 +740,12 @@ struct Api {
     places: AtomicU16,
     /// The newest frame, shared by every connection.
     pictures: watch::Receiver<Arc<Picture>>,
+    /// The universes that the engine can send.
+    universes: Universes,
+    /// The time of each calculation of the light of a song, for its waveform.
+    song_light: std::sync::Mutex<Times>,
+    /// The time from each message of a MIDI controller to its command, by the id of the controller.
+    controller_times: std::sync::Mutex<BTreeMap<u32, Times>>,
     /// What the reader keeps of the last 60 s of each channel, for Why.
     channel_history: ChannelHistory,
     /// The values of the last frame before the masters, for Why.
@@ -748,12 +756,6 @@ struct Api {
     choices: choices::Watches,
     /// Asks the reader to look now ([`Api::newest`]).
     newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
-    /// The universes that the engine can send.
-    universes: Universes,
-    /// The time of each calculation of the light of a song, for its waveform.
-    song_light: std::sync::Mutex<Times>,
-    /// The time from each message of a MIDI controller to its command, by the id of the controller.
-    controller_times: std::sync::Mutex<BTreeMap<u32, Times>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
     /// In virtual time: each command asks the reader for 1 engine frame.
@@ -782,9 +784,12 @@ struct Picture {
     project: Project,
     /// The number of each DMX USB Pro in the old window.
     adapters: Adapters,
+    /// The devices that an output can send to.
+    devices: Vec<wire::OutputDevice>,
     patch: Arc<Patch>,
-    /// Whether Undo has a change to take back.
-    undo: bool,
+    /// What Undo and Redo do next.
+    steps: Steps,
+    undo: UndoLoad,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
     /// The first cue that takes light of the programmer over ([`song_show::hand_over`]).
@@ -850,6 +855,13 @@ impl Picture {
         let project = moment.project.at(&snapshot);
         let finds = Finds::of(shelf, found);
         let adapters = Adapters::of(&finds.adapters, adapters::outputs_of(&project));
+        let used: Vec<_> = devices::addresses(&project).collect();
+        found.used.send_if_modified(|was| {
+            let changed = *was != used;
+            *was = used;
+            changed
+        });
+        let devices = devices::devices(&project, &snapshot, &adapters, &finds.adapters, &finds.network);
         let held = |light| moment.held.get(light);
         let raw = |at| held_byte(&snapshot, at);
         let shown = |light| moment.lights.light(&moment.patch, light, raw);
@@ -910,8 +922,10 @@ impl Picture {
             take,
             takes,
             adapters,
+            devices,
             project,
             patch: Arc::clone(&moment.patch),
+            steps: moment.steps.clone(),
             undo: moment.undo,
             recorded: moment.recorded,
             waits_for_cue: moment.waits_for_cue,
@@ -920,16 +934,23 @@ impl Picture {
             buttons: Arc::clone(
                 moment
                     .buttons
-                    .get_or_init(|| moment.show.buttons().collect()),
+                    .get_or_init(|| moment.show.things().buttons().collect()),
             ),
             controls: Arc::clone(
                 moment
                     .controls
-                    .get_or_init(|| moment.show.controls().collect()),
+                    .get_or_init(|| moment.show.things().controls().collect()),
             ),
             pages: Arc::clone(moment.pages.get_or_init(|| {
-                let pages = moment.show.pages_with_ids();
-                pages.map(|(id, page)| ShownPage { page, id }).collect()
+                let pages = moment.show.things().pages();
+                let shown = |(id, page): (u32, &::show::Page)| ShownPage {
+                    page: engine_core::ExecutePage {
+                        size: page.size(),
+                        name: page.name,
+                    },
+                    id,
+                };
+                pages.map(shown).collect()
             })),
             default_fade_out: moment.show.default_fade_out(),
             audio_input: moment.show.audio_input(),
@@ -1047,8 +1068,8 @@ struct Finds {
     library: Library,
     /// The USB serial number of each DMX USB Pro that the engine finds.
     adapters: Arc<[engine_core::Serial]>,
-    /// The IP address of each DDP device that the engine finds.
-    ddp: Arc<[SocketAddrV4]>,
+    /// The devices on the network.
+    network: found::Network,
     /// The summary of the time of each audio hash that the engine made.
     load: Option<Summary>,
     /// The Song list.
@@ -1081,7 +1102,7 @@ impl Finds {
         Self {
             library: shelf.borrow().library(),
             adapters: Arc::clone(&found.adapters.borrow()),
-            ddp: Arc::clone(&found.ddp.borrow()),
+            network: found.network.borrow().clone(),
             load: *found.load.borrow(),
             songs: SongList(Arc::clone(&found.asked.songs.borrow())),
             facts: found.facts.borrow().clone(),
@@ -1142,6 +1163,7 @@ impl Picture {
             audio_hash,
             song_data: self.finds.facts.load,
             link: self.link,
+            undo: self.undo,
         }
     }
 }
@@ -1153,14 +1175,13 @@ struct Moment {
     show_id: u32,
     sent: u64,
     through: Arc<AtomicU64>,
-    /// Pays for the preceding revision until the reader passes it.
-    credit: Option<OwnedSemaphorePermit>,
     revision: u64,
     project: ProjectView,
     patch: Arc<Patch>,
     show: Arc<Show>,
-    /// Whether Undo has a change to take back.
-    undo: bool,
+    /// What Undo and Redo do next.
+    steps: Steps,
+    undo: UndoLoad,
     /// The cue stack that the last Record made, until the programmer holds a value again.
     recorded: Option<u16>,
     waits_for_cue: Option<CueStart>,
@@ -1301,12 +1322,12 @@ impl Moment {
             show_id,
             sent: sender.sent(),
             through: Arc::new(AtomicU64::new(sender.sent())),
-            credit: None,
             revision: sender.revision(),
             project: sender.project_for_snapshot(),
             patch: sender.patch(),
             show: sender.show(),
-            undo: sender.can_undo(),
+            steps: steps_of(sender),
+            undo: undo_load(sender),
             recorded: sender.recorded(),
             waits_for_cue: sender.waits_for_cue(),
             rows: OnceLock::new(),
@@ -1344,8 +1365,6 @@ fn under(kept: &mut VecDeque<Moment>, applied: u64, revision: u64) -> Option<&Mo
     if moment.revision != revision {
         return None;
     }
-    // Every preceding revision has been dropped. Edits may use its bytes again.
-    moment.credit = None;
     (moment.sent <= applied && applied <= moment.through.load(Ordering::Acquire)).then_some(moment)
 }
 
@@ -1963,6 +1982,11 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
                 return;
             }
             message = socket.recv() => match message {
+                Some(Ok(Message::Text(text))) if text == r#""Alive""# => {
+                    if !deliver(&api, &mut socket, json(&Reply::Alive)).await {
+                        return;
+                    }
+                }
                 Some(Ok(Message::Text(text))) => {
                     let arrived = Arrived {
                         at: arrival.last(&api.waits),
@@ -2263,7 +2287,14 @@ impl Job {
     fn presses(&self) -> bool {
         matches!(
             self,
-            Self::Send(..) | Self::Program(..) | Self::Select(_) | Self::Watch(_)
+            Self::Send(..)
+                | Self::Program(..)
+                | Self::Select(_)
+                | Self::Watch(_)
+                | Self::PlaySong
+                | Self::PauseSong
+                | Self::JumpSong(_)
+                | Self::PerformSong(_)
         ) && !self.edits()
     }
 }
@@ -2371,6 +2402,11 @@ async fn take(
             step,
         } => enqueue(Job::Send(command, step), show_id),
         Request::Pressed { .. } => refused(Refusal::NotACommand),
+        Request::SearchNetwork => {
+            // refused only when the search thread ended with the engine
+            let _ = api.searches.send(());
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::RetrySave => enqueue(Job::Save(Ok(show::Destination::Current)), None),
         Request::RenameShow { name, show_id } => enqueue(
             Job::Save(show::file_name(&name).map(show::Destination::Rename)),
@@ -2404,6 +2440,7 @@ async fn take(
             api.stopping(ServerLife::StoppingKept).await;
             Slot::ready(json(&Reply::Stopping))
         }
+        Request::Alive => Slot::ready(json(&Reply::Alive)),
         Request::Query => Slot::Later(Later::Query),
         Request::Subscribe => Slot::Later(Later::Subscribe),
         Request::Search { text } => Slot::Later(Later::Search { text }),
@@ -2483,6 +2520,8 @@ async fn take(
             step,
         } => enqueue(Job::Screen(ScreenEdit::Remove { screen }, step), show_id),
         Request::Things => Slot::Later(Later::Things),
+        Request::Profiles => Slot::ready(json(&controller::profiles(api))),
+        Request::ProfileControls { input } => Slot::ready(json(&controller::controls(api, input))),
         Request::Change {
             edits,
             show_id,
@@ -2546,16 +2585,12 @@ fn watch(api: &Api, hand: Hand, topics: Vec<Watched>) -> Result<Reply<'static>, 
     Ok(Reply::Accepted)
 }
 
-/// Whether the show `show_id` can get one more mapping.
+/// Whether the controllers of the show `show_id` can get a mapping.
 fn learns(now: &Picture, show_id: u32) -> Result<(), Refusal> {
     if now.show_id != show_id {
         Err(Refusal::Stale)
     } else if now.snapshot.performance().locked {
         Err(Refusal::Locked)
-    } else if now.mappings.len() == Mapping::MOST {
-        Err(Refusal::TooManyMappings {
-            most: u16::try_from(Mapping::MOST).unwrap_or(u16::MAX),
-        })
     } else {
         Ok(())
     }
@@ -2621,7 +2656,10 @@ fn worker(
                                 said(move || std::future::ready(replied(sent)))
                             }
                             Job::Change(edits, step) => {
-                                let prepare = move |base: &Base| base.prepare_change(&edits);
+                                let profiles = api.profiles.clone();
+                                let prepare = move |base: &Base| {
+                                    controller::change(base, &profiles, &edits)
+                                };
                                 let by = (hand, step);
                                 let sent =
                                     boxed(|| change_show(&api, prepare, by, show_id, arrived));
@@ -2659,25 +2697,26 @@ fn worker(
                             }
                             Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
-                                said(move || open_song(api, song, show_id, arrived))
+                                now(|| open_song(api, song, show_id, arrived)).await
                             }
-                            Job::NewRecording => said(move || new_recording(api, show_id, arrived)),
+                            Job::NewRecording => {
+                                now(|| new_recording(api, show_id, arrived)).await
+                            }
                             Job::PlaySong => {
-                                said(move || transport(api, show_id, arrived, Sender::play_song))
+                                now(|| transport(api, show_id, arrived, Sender::play_song)).await
                             }
                             Job::PauseSong => {
-                                said(move || transport(api, show_id, arrived, Sender::pause_song))
+                                now(|| transport(api, show_id, arrived, Sender::pause_song)).await
                             }
-                            Job::JumpSong(at) => said(move || {
-                                transport(api, show_id, arrived, move |sender| {
-                                    sender.jump_song(Duration::from_millis(u64::from(at)))
-                                })
-                            }),
-                            Job::PerformSong(on) => said(move || {
-                                transport(api, show_id, arrived, move |sender| {
-                                    sender.perform_song(on)
-                                })
-                            }),
+                            Job::JumpSong(at) => {
+                                let at = Duration::from_millis(u64::from(at));
+                                let jump = move |sender: &mut Sender| sender.jump_song(at);
+                                now(|| transport(api, show_id, arrived, jump)).await
+                            }
+                            Job::PerformSong(on) => {
+                                let perform = move |sender: &mut Sender| sender.perform_song(on);
+                                now(|| transport(api, show_id, arrived, perform)).await
+                            }
                             Job::RecordLive(on) => said(move || async move {
                                 let turned = api.record_live.turn(on, show_id).await;
                                 turned.map_or(Reply::Stopping, |turned| {
@@ -2720,6 +2759,15 @@ fn said<F: Future<Output = Reply<'static>> + Send + 'static>(
 ) -> Rest<Option<String>> {
     let reply = boxed(reply);
     Box::pin(async move { json(&reply.await) })
+}
+
+/// As [`said`], for a job that ends before the next press starts: Play of a song comes after its
+/// Open.
+async fn now<F: Future<Output = Reply<'static>> + Send + 'static>(
+    reply: impl FnOnce() -> F,
+) -> Rest<Option<String>> {
+    let reply = json(&boxed(reply).await);
+    Box::pin(std::future::ready(reply))
 }
 
 /// The work that `make` gives, on the heap, with no copy of it in the frame of the caller. A
@@ -2806,7 +2854,7 @@ fn listed(outcome: songs::Outcome) -> Reply<'static> {
 /// While PERFORM is on, the show starts now and follows the deck that has the song (SONG-FOLLOW).
 async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> Reply<'static> {
     let opened = api
-        .pressing(arrived, Some(show_id), &mut None, |sender| {
+        .pressing(arrived, Some(show_id), |sender| {
             let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
             sender.open_song(hash, api.facts.borrow().maps_of(&hash))?;
             api.songs.follow(hash);
@@ -2829,7 +2877,7 @@ async fn transport(
     press: impl FnOnce(&mut Sender) -> Result<(), Refusal>,
 ) -> Reply<'static> {
     let changed = api
-        .pressing(arrived, Some(show_id), &mut None, |sender| {
+        .pressing(arrived, Some(show_id), |sender| {
             sender.song().ok_or(Refusal::NotACommand)?;
             press(sender)?;
             api.song_begun(sender);
@@ -2843,7 +2891,7 @@ async fn transport(
 /// Refused with `NotACommand` while there is none.
 async fn play_again(api: Arc<Api>, show_id: u32, arrived: Arrived) -> Reply<'static> {
     let started = api
-        .pressing(arrived, Some(show_id), &mut None, |sender| {
+        .pressing(arrived, Some(show_id), |sender| {
             let offer = api.offer.now().ok_or(Refusal::NotACommand)?;
             offer.start(sender)?;
             api.offer.close();
@@ -2856,7 +2904,7 @@ async fn play_again(api: Arc<Api>, show_id: u32, arrived: Arrived) -> Reply<'sta
 /// The reply to `ClosePlayAgain`: the desk shows Play again no more, and nothing starts.
 async fn close_play_again(api: Arc<Api>, show_id: u32) -> Reply<'static> {
     let closed = api
-        .changing(Turn::Press, Some(show_id), &mut None, |_| {
+        .changing(Turn::Press, Some(show_id), |_| {
             api.offer.close();
             Ok(Reply::Accepted)
         })
@@ -2927,6 +2975,7 @@ fn song_cues_of(whole: &Show, facts: &SongFacts) -> Arc<[SongCues]> {
                 note: each.cue.note(),
                 phase: each.phase,
                 pinned: each.pinned,
+                fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song, show.grid)),
             })
             .collect(),
         })
@@ -2944,6 +2993,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     let state = &picture.snapshot.performance();
     let playhead = state.playhead();
     let open = playhead.song();
+    let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
     let other_grid = || {
         open.is_some_and(|song| {
             let selected = picture.selected_grids.get(&song).copied();
@@ -2961,11 +3011,17 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
             linked: playhead.linked(),
             other_grid: other_grid(),
         }),
+        light: state.light_beside().and_then(|playhead| {
+            Some(SongOfLight {
+                song: songs::in_list(songs, &playhead.song()?)?.0,
+                playhead: ms(playhead.at(state.now)),
+                runs: playhead.runs(),
+            })
+        }),
     }
 }
 
 /// Whether the open song has the same takes and plays the same one in both pictures.
-                fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song, show.grid)),
 fn same_takes(last: &Picture, now: &Picture) -> bool {
     let same = match (&last.take, &now.take) {
         (Some(last), Some(now)) => Arc::ptr_eq(last, now),
@@ -2983,7 +3039,6 @@ fn take_times(picture: &Picture) -> &[TakeTime] {
     plan.map_or(&[], |plan| &plan.take_times)
 }
 
-    let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
 /// Whether Record live of `now` is as in `last`.
 fn same_record_live(last: &Picture, now: &Picture) -> bool {
     last.finds.record_live == now.finds.record_live
@@ -3001,13 +3056,6 @@ fn lost_at_quit(show: ShowFile) -> bool {
 }
 
 /// Record live of `now` for the messages, after the message of `last`. The take does not go out with
-        light: state.light_beside().and_then(|playhead| {
-            Some(SongOfLight {
-                song: songs::in_list(songs, &playhead.song()?)?.0,
-                playhead: ms(playhead.at(state.now)),
-                runs: playhead.runs(),
-            })
-        }),
 /// each action: then the message has only the actions that are other.
 fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordLive<'a> {
     let view = &now.finds.record_live;
@@ -3196,16 +3244,40 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
     }
     let load = now.load(api.hashes.made_load());
     let previews = api.previews.load();
+    let of_stage = now.snapshot.scripts().map(|script| ScriptLoad {
+        file: script.file,
+        preview: false,
+        stack: script.stack,
+        missed: script.missed,
+        answers: script.answers,
+        fault: script.fault,
+    });
+    let of_previews = previews.silent.iter().map(|&file| ScriptLoad {
+        file,
+        preview: true,
+        stack: None,
+        missed: 0,
+        answers: false,
+        fault: None,
+    });
+    let scripts: Vec<_> = of_stage.chain(of_previews).collect();
     json(&Reply::Load {
         outputs: &outputs,
         playhead: load.playhead,
         playhead_error: load.playhead_error,
         fx: Box::new(load.fx),
         fx_places: load.fx_places,
+        scripts: &scripts,
         audio_hash: load.audio_hash,
         audio_input: api.input.load(),
         controller: api.controller_work.load(),
+        controllers: controller::loads(api),
         song_data: load.song_data,
+        song_light: api
+            .song_light
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .summary(),
         link: load.link,
         previews: PreviewLoad {
             watched: previews.watched,
@@ -3263,11 +3335,6 @@ fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
             json(&Reply::Controls {
                 fixture,
                 cells,
-        song_light: api
-            .song_light
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .summary(),
                 speeds: &wire::speeds(cells),
                 travel: wire::travel(cells),
                 takes: &takes,
@@ -3275,6 +3342,18 @@ fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
         })
     };
     controls().unwrap_or_else(|reason| json(&Reply::Refused { reason }))
+}
+
+fn undo_load(sender: &Sender) -> UndoLoad {
+    let (steps, bytes) = sender.steps_load();
+    UndoLoad { steps, bytes }
+}
+
+fn steps_of(sender: &Sender) -> Steps {
+    Steps {
+        undo: sender.undoes().cloned(),
+        redo: sender.redoes().cloned(),
+    }
 }
 
 /// An edit is prepared off the front and may wait for a device: an engine edit or an
@@ -3408,80 +3487,6 @@ impl Drop for Waits<'_> {
     }
 }
 
-/// Even an edit which shares all its plans needs a place in snapshot history.
-const REVISION_BYTES: usize = cue_stacks::PLAN_BYTES.div_ceil(engine::QUEUE);
-
-// One revision pays for a moment holding all lights: 16,384 x 15 bytes and the moment.
-const _: () = assert!(
-    size_of::<Moment>()
-        + 2 * size_of::<usize>()
-        + engine_core::MAX_LIGHTS as usize * size_of::<Held>()
-        <= REVISION_BYTES
-);
-
-/// The bytes of a moment of `patch` that a hold makes: one revision, and more for a large rig whose
-/// lights can hold a control.
-fn revision_bytes(patch: &Patch) -> usize {
-    let lights = if patch.controls_shown() == 0 {
-        0
-    } else {
-        patch.patched_lights()
-    };
-    let each = size_of::<Held>() + size_of::<(u16, Controls)>();
-    (size_of::<Moment>() + 2 * size_of::<usize>() + lights * each).max(REVISION_BYTES)
-}
-
-/// History and its release spare, both free: `PLAN_BYTES` together, one revision of it
-/// the spare.
-fn history() -> (Arc<Semaphore>, Arc<Semaphore>) {
-    (
-        Arc::new(Semaphore::new(cue_stacks::PLAN_BYTES - REVISION_BYTES)),
-        Arc::new(Semaphore::new(REVISION_BYTES)),
-    )
-}
-
-/// What a press pays before it is admitted: a press that can change the held lights
-/// keeps a moment with all of them (#312).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Press {
-    /// Changes no hold: never a moment of its own.
-    Free,
-    /// Sets or changes a hold: one revision of `history`.
-    Holds,
-    /// Lets a hold go: one revision of `history`, else of `spare`.
-    Releases,
-}
-
-impl Press {
-    const fn of(kind: Kind) -> Self {
-        match kind {
-            Kind::Hold => Self::Holds,
-            Kind::Release => Self::Releases,
-            // An edit or an output change pays in `edit`.
-            Kind::Edit | Kind::Output | Kind::Free => Self::Free,
-        }
-    }
-
-    /// Its credit, taken before the press: `WorkLimit` when history has no room.
-    fn credit(self, api: &Api) -> Result<Option<OwnedSemaphorePermit>, Refusal> {
-        match self {
-            Self::Free => Ok(None),
-            Self::Holds => {
-                reserve(&api.history, revision_bytes(api.patch.borrow().patch())).map(Some)
-            }
-            Self::Releases => reserve(&api.history, REVISION_BYTES)
-                .or_else(|_| reserve(&api.spare, REVISION_BYTES))
-                .map(Some),
-        }
-    }
-}
-
-fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermit, Refusal> {
-    Arc::clone(history)
-        .try_acquire_many_owned(u32::try_from(bytes).map_err(|_| Refusal::WorkLimit)?)
-        .map_err(|_| Refusal::WorkLimit)
-}
-
 /// Sends `command` to the front, with the library as it is read so far. A press is
 /// prepared and admitted under the front at once: no thread hop between it and the next
 /// frame. An edit ([`Kind::Edit`]) is prepared on a thread of the blocking pool,
@@ -3521,7 +3526,6 @@ async fn begin(
         let named = tokio::task::spawn_blocking(|| adapters::named(numbered, show)).await;
         *kind = named.map_or(*kind, |named| named.first().copied().unwrap_or(*kind));
     }
-    let mut credit = None;
     let begun = if is_edit(command.kind()) {
         let shelf = Arc::clone(&api.shelf.borrow());
         let edits = Edits {
@@ -3529,7 +3533,7 @@ async fn begin(
             step,
             saw: api.patch.borrow().clone(),
         };
-        boxed(|| edit(api, edits, &shelf, &mut credit, hand, show_id, arrived)).await
+        boxed(|| edit(api, edits, &shelf, hand, show_id, arrived)).await
     } else {
         let pressed = boxed(|| press(api, command, hand, show_id, arrived)).await;
         pressed.map_or(Edited::Stopped, |pressed| {
@@ -3548,7 +3552,7 @@ async fn begin(
                 let worker = tokio::task::spawn_blocking(move || {
                     let opened = opening.open();
                     let publish =
-                        opener.changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
+                        opener.changing(Turn::Edit, Some(show_id), |sender| {
                             sender.publish_output(opened)
                         });
                     let Some(result) = tokio::runtime::Handle::current().block_on(publish) else {
@@ -3596,26 +3600,12 @@ async fn press(
     arrived: Arrived,
 ) -> Option<Result<(Begun, Option<u64>), Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
-    let mut credit = match Press::of(command.kind()).credit(api) {
-        Ok(credit) => credit,
-        Err(reason) => return Some(Err(reason)),
-    };
-    // A value of a channel holds no light, but it ends the line of Record: only then it needs a place
-    // in the history.
-    let channel = matches!(command, Command::SetChannel { .. });
-    if channel {
-        credit = Press::Holds.credit(api).unwrap_or_default();
-    }
-    let unpaid = channel && credit.is_none();
     // These controls belong to the desk. A release after Open still ends the hold.
     let desk = matches!(
         command,
         Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
-    api.pressing(arrived, (!desk).then_some(show_id), &mut credit, |sender| {
-        if unpaid && sender.recorded().is_some() {
-            return Err(Refusal::WorkLimit);
-        }
+    api.pressing(arrived, (!desk).then_some(show_id), |sender| {
         let before = sender.sent();
         let begun = api.begun(sender.begin_as(hand, command, shelf.fixtures()))?;
         let sent = sender.sent();
@@ -3671,9 +3661,7 @@ async fn program(
         saw,
     };
     let shelf = Arc::clone(&api.shelf.borrow());
-    // no store opens a device
-    let mut credit = None;
-    let stored = boxed(|| edit(api, edits, &shelf, &mut credit, hand, show_id, arrived)).await;
+    let stored = boxed(|| edit(api, edits, &shelf, hand, show_id, arrived)).await;
     match stored {
         Edited::Begun(_) => Ok(Reply::Accepted),
         Edited::Refused(reason) => Err(reason),
@@ -3702,11 +3690,7 @@ async fn hold(
     arrived: Arrived,
 ) -> Option<Result<Taken, Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
-    let mut credit = match Press::of(kind).credit(api) {
-        Ok(credit) => credit,
-        Err(reason) => return Some(Err(reason)),
-    };
-    api.pressing(arrived, Some(show_id), &mut credit, |sender| {
+    api.pressing(arrived, Some(show_id), |sender| {
         let before = sender.sent();
         let programmer = Arc::clone(api.place.borrow().programmer());
         let change = change(&programmer, sender)?;
@@ -3777,7 +3761,6 @@ async fn edit(
         saw,
     }: Edits<'_>,
     shelf: &Arc<Shelf>,
-    opening_credit: &mut Option<OwnedSemaphorePermit>,
     hand: Hand,
     show_id: u32,
     arrived: Arrived,
@@ -3846,7 +3829,7 @@ async fn edit(
             ref stores => base.prepare_stores(stores),
         };
         let by = (hand, step);
-        begun = admit(api, base, by, arrived, show_id, opening_credit, prepare).await;
+        begun = admit(api, base, by, arrived, show_id, prepare).await;
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
             break;
         }
@@ -3884,7 +3867,7 @@ async fn change_show(
         };
         let prepare = Arc::clone(&prepare);
         let prepare = move |base: &Base| prepare(base);
-        match admit(api, base, by, arrived, show_id, &mut None, prepare).await {
+        match admit(api, base, by, arrived, show_id, prepare).await {
             Edited::Begun(begun) => {
                 return Ok(match *begun {
                     Begun::Screen(screen) => Reply::Screen { screen },
@@ -3908,51 +3891,28 @@ async fn change_show(
 
 /// Prepares an edit on `base` with `prepare`, on the blocking pool, and admits it for the hand and as
 /// a part of its step of Undo. Load counts it from `arrived`. `Stale` when another change replaced the
-/// base. `opening_credit` gets the place in the history that the edit keeps while its device opens.
+/// base.
 async fn admit(
     api: &Api,
     base: Base,
     (hand, step): (Hand, Option<u32>),
     arrived: Arrived,
     show_id: u32,
-    opening_credit: &mut Option<OwnedSemaphorePermit>,
     prepare: impl FnOnce(&Base) -> Result<Prepared, Refusal> + Send + 'static,
 ) -> Edited {
-    // Bound in-flight edits too. A full history refuses before compiling.
-    let mut credit = match reserve(&api.history, REVISION_BYTES) {
-        Ok(credit) => credit,
-        Err(reason) => return Edited::Refused(reason),
-    };
-    let history = Arc::clone(&api.history);
-    let prepared = tokio::task::spawn_blocking(move || {
-        let prepared = prepare(&base)?.part_of(step);
-        let extra = prepared
-            .replaced_plan_bytes()
-            .saturating_sub(credit.num_permits());
-        if extra > 0 {
-            credit.merge(reserve(&history, extra)?);
-        }
-        Ok((prepared, credit))
-    })
-    .await;
+    let prepared = tokio::task::spawn_blocking(move || Ok(prepare(&base)?.part_of(step))).await;
     if !api.running() {
         return Edited::Stopped;
     }
     match prepared {
-        Ok(Ok((prepared, credit))) => {
-            let mut credit = Some(credit);
+        Ok(Ok(prepared)) => {
             let admitted = api
-                .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
+                .changing(Turn::Edit, Some(show_id), |sender| {
                     let now = api.pictures.borrow().snapshot.performance();
                     let prepared = prepared.admitted_at(playhead_of(&now));
                     sender.arrived(arrived, |sender| api.begun(sender.admit_as(hand, prepared)))
                 })
                 .await;
-            if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
-                // The pending open has no visible change yet. Keep its place
-                // in history until the device is ready and finish publishes it.
-                *opening_credit = credit;
-            }
             admitted.map_or(Edited::Stopped, Edited::from_result)
         }
         Ok(Err(reason)) => Edited::Refused(reason),
@@ -4039,8 +3999,7 @@ impl Api {
     }
 
     /// Changes the front with `change`, and tells the reader the front as `change` left
-    /// it, before another change: each moment is one the engine was in, paid by
-    /// `credit` until a snapshot passes it. A press that changes what the grabs hold is a
+    /// it, before another change: each moment is one the engine was in. A press that changes what the grabs hold is a
     /// moment of its own ([`Press`]): its held lights are up to one per light. The show file
     /// hears only of a change of the patch or the show: a refusal or a press saves
     /// nothing. `None` once the engine stops ([`Api::stopping`]): nothing changes then,
@@ -4049,7 +4008,6 @@ impl Api {
         &self,
         kind: Turn,
         show_id: Option<u32>,
-        credit: &mut Option<OwnedSemaphorePermit>,
         change: impl FnOnce(&mut Sender) -> Result<T, Refusal>,
     ) -> Option<Result<T, Refusal>> {
         let mut turn = self.turn(kind).await;
@@ -4059,7 +4017,7 @@ impl Api {
         if show_id.is_some_and(|id| id != turn.publisher.show_id) {
             return Some(Err(Refusal::Stale));
         }
-        let changed = self.publish(&mut turn.publisher, credit, change);
+        let changed = self.publish(&mut turn.publisher, change);
         // In virtual time the change runs 1 engine frame, published before the reply.
         if let Some(clock) = &self.clock {
             clock.frame().await;
@@ -4072,10 +4030,9 @@ impl Api {
         &self,
         arrived: Arrived,
         show_id: Option<u32>,
-        credit: &mut Option<OwnedSemaphorePermit>,
         press: impl FnOnce(&mut Sender) -> Result<T, Refusal>,
     ) -> Option<Result<T, Refusal>> {
-        self.changing(Turn::Press, show_id, credit, |sender| {
+        self.changing(Turn::Press, show_id, |sender| {
             sender.arrived(arrived, press)
         })
         .await
@@ -4101,14 +4058,13 @@ impl Api {
     fn publish<T>(
         &self,
         publisher: &mut Publisher,
-        credit: &mut Option<OwnedSemaphorePermit>,
         change: impl FnOnce(&mut Sender) -> T,
     ) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
         let says = |sender: &Sender| {
             let waits = sender.waits_for_cue();
-            (sender.can_undo(), sender.recorded(), waits)
+            (steps_of(sender), sender.recorded(), waits)
         };
         let said = says(sender);
         let changed = change(sender);
@@ -4121,7 +4077,7 @@ impl Api {
         let outputs = !before.same_outputs(&sender.project_for_snapshot());
         let holds = sender.grabs_revision() != publisher.grabs;
         if edited || outputs || holds || says(sender) != said {
-            self.revise(publisher, credit.take());
+            self.revise(publisher);
         } else {
             let sent = sender.sent();
             publisher.through.store(sent, Ordering::Release);
@@ -4141,12 +4097,10 @@ impl Api {
     }
 
     /// Tell the reader which snapshot will contain this change.
-    fn revise(&self, publisher: &mut Publisher, credit: Option<OwnedSemaphorePermit>) {
+    fn revise(&self, publisher: &mut Publisher) {
         let sender = &mut publisher.sender;
         sender.revise();
-        let mut moment = Moment::of(sender, publisher.show_id);
-        moment.credit = credit;
-        debug_assert!(moment.credit.is_some(), "every moment is paid");
+        let moment = Moment::of(sender, publisher.show_id);
         publisher.through = Arc::clone(&moment.through);
         publisher.grabs = sender.grabs_revision();
         // The reader is gone only once the server stops.
@@ -4183,9 +4137,7 @@ impl Api {
         before: &show::Kept,
         next: engine::Replacement,
         songs: Arc<[show_file::Song]>,
-        bytes: usize,
     ) -> Result<show::Kept, show::Trouble> {
-        let credit = reserve(&self.history, bytes.max(REVISION_BYTES))?;
         let runtime = tokio::runtime::Handle::current();
         let mut turn = runtime.block_on(self.turn(Turn::Edit));
         if !self.running() {
@@ -4204,7 +4156,7 @@ impl Api {
         let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
         self.patch.send_replace(saved.clone());
         self.program(|_, _| Programmer::default());
-        self.revise(publisher, Some(credit));
+        self.revise(publisher);
         // The show is committed. Never hold the publisher while an old output
         // finishes its last write: the operator must still control Blackout.
         drop(turn);
@@ -4290,7 +4242,7 @@ impl Api {
             return None;
         }
         let queued = turn.publisher.sender.sent();
-        let did = self.publish(&mut turn.publisher, &mut None, act);
+        let did = self.publish(&mut turn.publisher, act);
         if turn.publisher.sender.sent() != queued
             && let Some(clock) = &self.clock
         {
@@ -4400,7 +4352,9 @@ fn picture(
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
-        ddp: &now.finds.ddp,
+        ddp: &now.finds.network.addresses(),
+        devices: &now.devices,
+        searching: now.finds.network.searching,
         audio_input: audio_input(now),
         virtualdj: virtualdj(now, songs),
         patch: &now.patch.fixtures(),
@@ -4416,7 +4370,7 @@ fn picture(
         controls: &now.controls,
         pages: &now.pages,
         locked: now.snapshot.performance().locked,
-        undo: now.undo,
+        steps: now.steps.clone(),
         recorded: now.recorded,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
@@ -4624,7 +4578,9 @@ fn changed(
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
         visualizer_window: now.finds.visualizer_window,
-        ddp: &now.finds.ddp,
+        ddp: &now.finds.network.addresses(),
+        devices: (last.devices != now.devices).then_some(&*now.devices),
+        searching: now.finds.network.searching,
         audio_input: audio_input(now),
         virtualdj: Some(virtualdj(now, &now.finds.songs.0))
             .filter(|virtualdj| *virtualdj != self::virtualdj(last, &last.finds.songs.0)),
@@ -4639,7 +4595,7 @@ fn changed(
         controls,
         pages,
         locked,
-        undo: (last.undo != now.undo).then_some(now.undo),
+        steps: (last.steps != now.steps).then(|| now.steps.clone()),
         recorded: (last.recorded != now.recorded).then_some(now.recorded),
         priorities,
         fade_outs,

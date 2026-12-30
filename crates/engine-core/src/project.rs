@@ -200,6 +200,8 @@ pub enum ProjectEffect {
     Show(Command),
     /// The front gives the show back as it was before its last change (UNDO).
     Undo,
+    /// The front does the last change again that Undo took back.
+    Redo,
     /// The output keeps its lane and universes. Its rate may change.
     Keep {
         output: OutputNumber,
@@ -537,9 +539,9 @@ impl Project {
                     | Command::DiscardCorrections
                     | Command::SelectGrid { .. }
                     | Command::EditSongCues { .. }
+                    | Command::FillPhases { .. }
                     | Command::RecordSongCue
                     | Command::LabelPlayhead { .. }
-                    | Command::FillPhases { .. }
                     | Command::SetStackColour { .. }
                     | Command::Place { .. }
                     | Command::PlaceAsGroup { .. }
@@ -552,6 +554,8 @@ impl Project {
                     | Command::MapControl(_)
                     | Command::SetMapping { .. }
                     | Command::UnmapControl { .. }
+                    | Command::PressCell { .. }
+                    | Command::ReleaseCell { .. }
                     | Command::PressButton { .. }
                     | Command::PressMapping { .. }
                     | Command::ReleaseButton { .. }
@@ -661,6 +665,7 @@ impl Project {
                         fade: fade.duration(),
                     }),
                     Command::Undo => ProjectEffect::Undo,
+                    Command::Redo => ProjectEffect::Redo,
                     Command::SetPageName { page, name } => {
                         ProjectEffect::Show(Command::SetPageName {
                             page,

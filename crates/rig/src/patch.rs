@@ -43,6 +43,8 @@
 //!
 //! An output is no part of the patch: a fixture needs none, and an output can go at any time.
 
+mod merge;
+
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
@@ -61,7 +63,6 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::mem::size_of_val;
 use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
@@ -217,13 +218,6 @@ impl LayerLights {
             intensities: split(&mut layers, own.intensities),
             fields: split(&mut fields, own.fields),
         })
-    }
-
-    /// What it keeps in memory.
-    pub fn bytes(&self) -> usize {
-        size_of_val(self.lights.as_slice())
-            + size_of_val(self.layers.as_slice())
-            + size_of_val(self.fields.as_slice())
     }
 }
 
@@ -1360,14 +1354,14 @@ impl Patch {
     /// `cue`, a cue on the patch `before`, after a change of the type or the mode of the
     /// fixtures `numbers` there made this patch: the values that it gives them go to their
     /// lights here, each attribute as [`Parts::values`] says. A group entry stays, and a head
-    /// entry holds each value that the group entries do not give. `None` when it then has more
-    /// than [`Cue::MOST`] entries.
+    /// entry holds each value that the group entries do not give. `None` when a value has no real
+    /// unit.
     pub fn cue_from(&self, before: &Self, numbers: &Fixtures, cue: &Cue) -> Option<Cue> {
         let cued = before.cue_values(cue).ok()?;
-        let mut others = *cue;
+        let mut others = cue.clone();
         let mut lights: BTreeMap<u16, CueValues> = BTreeMap::new();
         for entry in before.entries(numbers).ok()? {
-            others = others.without(before.run(entry)?)?;
+            others = others.without(before.run(entry)?);
             let was = Parts::of(entry);
             let now = Parts::of(self.entry(entry.number).ok()?);
             for property in Property::ALL {
@@ -1388,7 +1382,7 @@ impl Patch {
     /// this patch: it gives each light the values that it gave there. Each group entry and each
     /// palette number follow the change. An entry takes the colour of a colour palette that goes.
     /// A light takes its position of a position palette that goes, and its values of a group that
-    /// goes, in a head entry. `None` when the cue then has more than [`Cue::MOST`] entries.
+    /// goes, in a head entry. `None` when a value has no real unit.
     pub fn cue_after(&self, before: &Self, cue: &Cue) -> Option<Cue> {
         let mut entries = Vec::new();
         for entry in cue.as_slice() {
@@ -1415,10 +1409,10 @@ impl Patch {
             let light = LightNumber::new(light.checked_sub(1)?, self.lights);
             *values = before.values_after(self, values, light)?;
         }
-        let followed = Cue::new(&entries)?
-            .with_groups(&groups)?
-            .with_channels(cue.channels())?;
-        self.with_values(&cue.with_values_of(&followed).with_fx(&fx)?, lights)
+        let followed = Cue::new(entries)
+            .with_groups(groups)
+            .with_channels(cue.channels());
+        self.with_values(&cue.clone().with_values_of(followed).with_fx(&fx)?, lights)
     }
 
     /// `values` on this patch, as they are on the patch `now` that a change made of it: each
@@ -1463,8 +1457,8 @@ impl Patch {
     }
 
     /// `cue` with a head entry for each value of `lights`, by light counted from 1, that `cue`
-    /// does not give the light. It stays as it is when it gives them all. `None` when it then
-    /// has more than [`Cue::MOST`] entries. A colour is complete: with another colour, or with one
+    /// does not give the light. It stays as it is when it gives them all. `None` when a group or a
+    /// palette of it is gone. A colour is complete: with another colour, or with one
     /// part less, the entry has the colour and each part.
     fn with_values(
         &self,
@@ -1493,9 +1487,9 @@ impl Patch {
             (light, own)
         }));
         if missing.is_empty() {
-            return Some(*cue);
+            return Some(cue.clone());
         }
-        cue.updated(&Cue::new(&missing)?, self.controls.parts())
+        Some(cue.clone().updated(&Cue::new(missing), self.controls.parts()))
     }
 
     /// This patch after [`Self::add`] added the fixtures `numbers`, and the reply, which says the
@@ -1529,7 +1523,7 @@ impl Patch {
     /// number of a palette refers to that palette in place of its colour or its position
     /// (Q21), a colour with each part that the palette gives. For each value of `groups`, in their order, the cue has one group entry when
     /// each head of the group holds its property and the lights where it still holds have
-    /// one value of it (M6): at most [`Cue::GROUPS`] groups. The entry of a group also has its
+    /// one value of it (M6). The entry of a group also has its
     /// `values`. The head entries hold each
     /// other value, so the cue gives each light what it holds: lights one after the other
     /// with the same values share one head entry.
@@ -1539,14 +1533,9 @@ impl Patch {
         groups: &[GroupHold],
         values: &[GroupValue],
     ) -> Result<Cue, Refusal> {
-        let most = Refusal::TooManyEntries {
-            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-        };
         let lights = self.held_values(held)?;
-        let grouped = Cue::new(&[])
-            .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups, values)))
-            .ok_or(most)?;
-        self.with_values(&grouped, lights).ok_or(most)
+        let grouped = Cue::default().with_groups(self.group_entries(&lights, groups, values));
+        (self.with_values(&grouped, lights)).ok_or(Refusal::InvalidField)
     }
 
     /// The values that each light of `held` holds, in real units, by light counted from 1, in
@@ -1583,8 +1572,7 @@ impl Patch {
     /// The group entries of a cue of `lights`, by light counted from 1 in light order (M6):
     /// for each value of `groups`, in their order, when each head of its group holds its
     /// property in `lights`, and the lights where the value still holds have one value of
-    /// it. The values of one group share its entry. A group that no longer is gives none, and
-    /// none past [`Cue::GROUPS`].
+    /// it. The values of one group share its entry. A group that no longer is gives none.
     fn group_entries(
         &self,
         lights: &[(u16, CueValues)],
@@ -1601,7 +1589,6 @@ impl Patch {
         };
         let mut entries: Vec<CueGroupEntry> = Vec::new();
         let mut give = |group: Text, value: CueValues| {
-            let room = entries.len() < Cue::GROUPS;
             match entries.iter_mut().find(|entry| entry.group == group) {
                 Some(entry) => {
                     // the group holds each part of a colour beside the colour
@@ -1609,11 +1596,10 @@ impl Patch {
                     entry.values = entry.values.with_held(&value, ControlSet::NONE);
                     entry.values.controls = parts.with(&value.controls);
                 }
-                None if room => entries.push(CueGroupEntry {
+                None => entries.push(CueGroupEntry {
                     group,
                     values: value,
                 }),
-                None => {}
             }
         };
         for each in values {
@@ -2501,12 +2487,9 @@ impl Patch {
                 .ok()
                 .and_then(|at| channels.get(&at).copied())
         });
-        cue.updated(held, self.controls.parts())
-            .and_then(|cue| self.settled(&cue))
-            .and_then(|cue| cue.with_channels(&channels))
-            .ok_or(Refusal::TooManyEntries {
-                most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-            })
+        let updated = cue.clone().updated(held, self.controls.parts());
+        let settled = self.settled(updated).ok_or(Refusal::InvalidField)?;
+        Ok(settled.with_channels(channels))
     }
 
     /// Check the channel values of a cue and give each of their channels, counted from 0 over
@@ -2893,7 +2876,7 @@ impl Patch {
     /// `cue` with no entry that refers to a colour palette and has another value of a part of the
     /// colour: such an entry has the colour and each part as its own values. `None` when a value has
     /// no real unit.
-    fn settled(&self, cue: &Cue) -> Option<Cue> {
+    fn settled(&self, cue: Cue) -> Option<Cue> {
         let mut entries = cue.as_slice().to_vec();
         for CueEntry { values, .. } in &mut entries {
             let own = values.controls.held().and(self.controls.parts());
@@ -2915,7 +2898,7 @@ impl Patch {
                 ..*values
             };
         }
-        cue.with_entries(&entries)
+        Some(cue.with_entries(entries))
     }
 
     /// Whether a light of `runs` shows `property`.

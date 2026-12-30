@@ -1,7 +1,7 @@
 //! The commands that are edits of the show, until each client sends edits. The names of the fields are
 //! those of the records in the crate `show`.
 
-use ::show::{Deed, Edit, Fields, New, Ref, Show};
+use ::show::{Cell, Deed, Edit, Fields, Kind, New, Ref, Show};
 use engine_core::{Command, CueFx, Refusal};
 
 /// The show of now, and the one that the client saw when it sent its command: there a command names a cue
@@ -84,9 +84,92 @@ impl Seen<'_> {
                 fx.insert(to, moved);
                 Some(())
             }),
+            Command::MoveButton { stack, page, cell } => {
+                let to = Fields::one("page", self.page(page)?)?.and("cell", cell)?;
+                match self.now.first_cell(stack) {
+                    Some((id, _)) => set(Ref::new(Kind::Cell, id), to),
+                    None => to.and("stack", stack).map(new_cell),
+                }
+            }
+            Command::SetButtonSize {
+                stack,
+                columns,
+                rows,
+            } => {
+                let was = self.first_cell(stack)?.1;
+                let to = Fields::one("columns", columns.unwrap_or(was.columns))?;
+                self.set_button(stack, to.and("rows", rows.unwrap_or(was.rows)))
+            }
+            Command::SetButtonPress { stack, press } => {
+                self.set_button(stack, Fields::one("press", press))
+            }
+            Command::SetHeldPress { stack, held } => {
+                self.set_button(stack, Fields::one("held", held))
+            }
+            Command::SetPlayback { stack, playback } => {
+                self.set_button(stack, Fields::one("playback", playback))
+            }
+            Command::SetButtonStart { stack, start } => {
+                self.set_button(stack, Fields::one("start", start))
+            }
+            Command::AddPage => Ok(Edit::Put {
+                new: 1,
+                is: New::Page(Fields::default()),
+            }),
+            Command::SetPageName { page, name } => {
+                set(Ref::new(Kind::Page, self.page(page)?), Fields::one("name", name)?)
+            }
+            Command::SetPageSize {
+                page,
+                columns,
+                rows,
+            } => {
+                let to = Fields::one("columns", columns)?.and("rows", rows)?;
+                set(Ref::new(Kind::Page, self.page(page)?), to)
+            }
+            Command::RemovePage { page } => {
+                Ok(Edit::Remove(Ref::new(Kind::Page, self.page(page)?).into()))
+            }
+            // here each control is on 1 place, so it leaves the one that it has
+            Command::PutControl {
+                page,
+                cell,
+                control,
+            } => {
+                let to = Fields::one("page", self.page(page)?)?.and("cell", cell)?;
+                let mut cells = self.now.cells();
+                match cells.find(|(_, cell)| cell.control == Some(control)) {
+                    Some((id, _)) => set(Ref::new(Kind::Cell, id), to),
+                    None => to.and("control", control).map(new_cell),
+                }
+            }
+            Command::RemoveControl { page, cell } => {
+                let page = self.page(page)?;
+                let is_it = |(_, at): &(u32, &Cell)| {
+                    (at.page, at.cell) == (page, cell) && at.control.is_some()
+                };
+                let Some((id, _)) = self.now.cells().find(is_it) else {
+                    return Ok(Some(Vec::new()));
+                };
+                Ok(Edit::Remove(Ref::new(Kind::Cell, id).into()))
+            }
             _ => return Ok(None),
         };
         Ok(Some(vec![edit?]))
+    }
+
+    /// The id of the page with the number `number`, as the client saw it.
+    pub(super) fn page(&self, number: u16) -> Result<u32, Refusal> {
+        self.saw.page_id(number)
+    }
+
+    /// The button that a command means which names only its cue stack.
+    fn first_cell(&self, stack: u16) -> Result<(u32, &Cell), Refusal> {
+        self.now.first_cell(stack).ok_or(Refusal::NoSuchStack)
+    }
+
+    fn set_button(&self, stack: u16, to: Result<Fields, Refusal>) -> Result<Edit, Refusal> {
+        set(Ref::new(Kind::Cell, self.first_cell(stack)?.0), to?)
     }
 
     /// The cue at the place `number` of the cue stack `stack`, as the client saw it: Cue 1 is 1.
@@ -127,7 +210,7 @@ impl Seen<'_> {
         }
         let mut fx = light.fx().to_vec();
         change(&mut fx).ok_or(Refusal::Stale)?;
-        let light = light.with_fx(&fx).ok_or(Refusal::TooManyLayers)?;
+        let light = engine_core::Cue::clone(light).with_fx(&fx).ok_or(Refusal::TooManyLayers)?;
         set(of, Fields::one("light", light)?)
     }
 }
@@ -139,6 +222,28 @@ fn place(number: u16) -> Option<usize> {
 
 fn set(of: Ref, to: Fields) -> Result<Edit, Refusal> {
     Ok(Edit::Set { of: of.into(), to })
+}
+
+/// Whether Lock protects what `edit` does: each thing that goes, and what is on the pages.
+pub(super) fn is_protected(edit: &Edit) -> bool {
+    match edit {
+        Edit::Remove(_) => true,
+        Edit::Put { is, .. } => matches!(is, New::Page(_) | New::Cell(_)),
+        Edit::Set { of, to } => match of.kind {
+            Kind::Cell => true,
+            Kind::Page => !to.are_only("name"),
+            Kind::Stack | Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input => false,
+        },
+        Edit::Do(Deed::Add(_) | Deed::Fill(_)) => true,
+        Edit::Order { .. } | Edit::Do(Deed::Copy(_)) | Edit::Saw { .. } => false,
+    }
+}
+
+fn new_cell(fields: Fields) -> Edit {
+    Edit::Put {
+        new: 1,
+        is: New::Cell(fields),
+    }
 }
 
 /// A new cue with `fields`.

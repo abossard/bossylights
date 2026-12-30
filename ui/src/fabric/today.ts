@@ -9,6 +9,7 @@ import { commandError, refusalWords, WORDS } from "../refusals";
 import { createSaving } from "../saving";
 import { addressOf } from "./channels";
 import { changed } from "./panel";
+import { stepName } from "./steps";
 import { ALL, baseOf } from "./things";
 import type { Act, Answer, Deeds, Edit, FixtureType, Kind, Live, Mode, NewFixtures, Ref, Things, TypeName } from "./things";
 
@@ -23,6 +24,7 @@ const ACTS: Record<Act, (level: number) => Command[]> = {
   "Stop all": () => ["StopAll"],
   Tap: () => ["TapTempo"],
   Undo: () => ["Undo"],
+  Redo: () => ["Redo"],
 };
 
 /** Why an act does nothing now. */
@@ -31,7 +33,8 @@ const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Release: (live) => (live.holds ? undefined : WORDS.EmptyProgrammer),
   "Stop all": (live) => (live.runs ? undefined : "No cue stack plays"),
   Tap: (live) => (live.tempoFrom === undefined ? undefined : `The tempo comes from ${live.tempoFrom}`),
-  Undo: (live) => (live.undo ? undefined : WORDS.NothingToUndo),
+  Undo: (live) => (live.undo === undefined ? WORDS.NothingToUndo : undefined),
+  Redo: (live) => (live.redo === undefined ? WORDS.NothingToRedo : undefined),
 };
 
 const idsOf = (refs: readonly Ref[]) => refs.map(({ id }) => id);
@@ -250,7 +253,8 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   // The beat can be below 0.
   const beat = createMemo(() => ((Math.floor(clock()?.beat ?? 0) % 4) + 4) % 4);
   const tempoFrom = createMemo(() => { const from = clock()?.selected; return from === "Number" ? undefined : from; });
-  const undo = createMemo(() => picture()?.undo === true);
+  const undo = createMemo(() => { const did = picture()?.steps.undo; return did ? stepName(did) : undefined; });
+  const redo = createMemo(() => { const did = picture()?.steps.redo; return did ? stepName(did) : undefined; });
   const universes = createMemo(() => picture()?.universes.length ?? 0);
   const live: Live = {
     get blackout() { return blackout(); },
@@ -262,6 +266,7 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     get beat() { return beat(); },
     get tempoFrom() { return tempoFrom(); },
     get undo() { return undo(); },
+    get redo() { return redo(); },
     get universes() { return universes(); },
     off: (act) => OFF[act]?.(live),
   };

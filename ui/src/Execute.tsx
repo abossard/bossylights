@@ -987,7 +987,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (source === undefined) return;
     void send([{ SetTempoSource: { source } }]);
   };
-  /** Gives the page that shows 1 column or 1 row more or fewer. The engine refuses a step past 4 to 12, and a step that cuts a button or a control (A 149). */
+  /** Gives the page that shows 1 column or 1 row more or fewer. The engine refuses a step that cuts a button or a control (A 149). */
   const stepPage = async (axis: Axis, by: 1 | -1) => {
     const [columns, rows] = size();
     const reply = await props.engine.command({ SetPageSize: { page: shown(), columns: axis === 0 ? columns + by : columns, rows: axis === 1 ? rows + by : rows } });
@@ -1008,26 +1008,21 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (why !== undefined || text === pageNumber(page)) setTypedPage(undefined);
     setReason(why ?? "");
   };
-  /** The cue stacks on the page that shows. */
-  const stacksHere = () => props.engine.picture()?.buttons.filter((each) => each.page === shown()).map((each) => each.stack) ?? [];
-  /** What goes with the page that shows, for example "2 cue stacks and 1 control go with it": a speed on another page goes with its cue stack. Undefined for a page with nothing on it. */
+  /** What goes with the page that shows, for example "2 buttons and 1 control go with it". Undefined for a page with nothing on it. */
   const goesWithPage = () => {
-    const gone = stacksHere();
-    const controls = props.engine.picture()?.controls.filter(({ page, control }) => page === shown() || (typeof control === "object" && "Speed" in control && gone.includes(control.Speed.stack))) ?? [];
-    const count = (number: number, word: string) => (number === 0 ? [] : [`${number} ${word}${number === 1 ? "" : "s"}`]);
-    const parts = [...count(gone.length, "cue stack"), ...count(controls.length, "control")];
-    return parts.length === 0 ? undefined : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
+    const here = (each: { page: number }) => each.page === shown();
+    const { buttons = [], controls = [] } = props.engine.picture() ?? {};
+    const gone = [buttons.filter(here).length, controls.filter(here).length];
+    const parts = ["button", "control"].flatMap((word, at) => (gone[at] === 0 ? [] : [`${gone[at]} ${word}${gone[at] === 1 ? "" : "s"}`]));
+    return parts.length === 0 ? undefined : `${parts.join(" and ")} ${gone[0] + gone[1] === 1 ? "goes" : "go"} with it`;
   };
-  /**
-   * Removes the page that shows with its cue stacks and its controls (CELL-REMOVE). The next page shows, and after the last page the one before it.
-   * The desk refuses it while a cue on another page refers to a cue stack of the page: then the reason names both.
-   */
+  /** Removes the page that shows with its buttons and its controls (CELL-REMOVE). Its cue stacks stay in the show. The next page shows, and after the last page the one before it. */
   const removePage = async () => {
     const page = shown();
     setChosen(undefined);
     const next = idOf(page + 1);
     const reply = await props.engine.command({ RemovePage: { page } });
-    const why = commandError(reply, undefined, { picture: props.engine.picture(), removed: stacksHere() });
+    const why = commandError(reply);
     if (why === undefined && next !== undefined) setPage({ id: next });
     setReason(why ?? "");
   };

@@ -1,0 +1,189 @@
+use crate::{Record, Show};
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+use core::iter;
+use engine_core::Text;
+use serde::Serialize;
+
+/// What a step of Undo did, as data: "Remove", "Cue", "Strobe". The window has the words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Did {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub act: Act,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub of: Part,
+    /// The name of the first thing, or an empty text. A cue with no name has the name of its cue stack.
+    pub name: String,
+    /// How many things: 1 for a setting.
+    pub count: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Act {
+    Add,
+    Change,
+    Rename,
+    Move,
+    Remove,
+    Record,
+    Update,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Part {
+    Fixture,
+    Group,
+    Palette,
+    Page,
+    CueStack,
+    Cue,
+    Button,
+    Control,
+    Controller,
+    Mapping,
+    Song,
+    Phase,
+    Take,
+    Stage,
+    Layout,
+    Output,
+    Setting,
+}
+
+impl Did {
+    /// A step that has no list of things.
+    pub fn one(act: Act, of: Part, name: impl Into<String>) -> Self {
+        Self {
+            act,
+            of,
+            name: name.into(),
+            count: 1,
+        }
+    }
+
+    /// What is other in the things `after` than in `was`, each with its id, its name and all but its name.
+    pub fn compare<K: Ord, T: PartialEq>(
+        of: Part,
+        was: impl IntoIterator<Item = (K, String, T)>,
+        after: impl IntoIterator<Item = (K, String, T)>,
+    ) -> Option<Self> {
+        let mut was: BTreeMap<K, (String, T)> =
+            (was.into_iter()).map(|(id, name, is)| (id, (name, is))).collect();
+        let (mut added, mut renamed, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, name, is) in after {
+            match was.remove(&id) {
+                None => added.push((name, is)),
+                Some((_, old)) if old != is => changed.push(name),
+                Some((old, _)) if old != name => renamed.push(name),
+                Some(_) => {}
+            }
+        }
+        let mut gone = was.into_values();
+        let (act, names) = match (added.pop(), gone.next()) {
+            // the name is the id of a group and of a palette
+            (Some((new, is)), Some((_, old))) if is == old => (Act::Rename, vec![new]),
+            (Some((new, _)), None) => {
+                let first = added.into_iter().map(|(name, _)| name);
+                (Act::Add, first.chain([new]).collect())
+            }
+            (None, Some((old, _))) => {
+                let more = gone.map(|(name, _)| name);
+                (Act::Remove, iter::once(old).chain(more).collect())
+            }
+            (Some((new, _)), Some(_)) => (Act::Change, vec![new]),
+            (None, None) if changed.is_empty() => (Act::Rename, renamed),
+            (None, None) => (Act::Change, changed),
+        };
+        let count = names.len();
+        let name = names.into_iter().next()?;
+        Some(Self {
+            act,
+            of,
+            name,
+            count,
+        })
+    }
+}
+
+impl Show {
+    /// What the step from `was` to this show did with its things. A step that did several things has the
+    /// name of the largest one: Remove page also takes its buttons away.
+    pub fn did(&self, was: &Self) -> Option<Did> {
+        let of = |part: Part| {
+            [was, self].map(|show| {
+                let things = show.things.iter();
+                things.filter_map(move |(id, is)| {
+                    let (is, name) = show.named(part, id.id, is)?;
+                    Some((*id, name, is))
+                })
+            })
+        };
+        let compare = |part| {
+            let [was, after] = of(part);
+            Did::compare(part, was, after)
+        };
+        let moved = || {
+            let (number, _) = (self.cues.iter()).find(|(stack, cues)| was.cues.get(stack) != Some(cues))?;
+            Some(Did::one(Act::Move, Part::Cue, self.stack(*number)?.name.as_str()))
+        };
+        let buttons = || {
+            let did = compare(Part::Button)?;
+            let moves = self.cells().any(|(id, new)| {
+                let old = was.cell(id);
+                old.is_some_and(|old| (old.page, old.cell) != (new.page, new.cell))
+            });
+            let act = if did.act == Act::Change && moves { Act::Move } else { did.act };
+            Some(Did { act, ..did })
+        };
+        compare(Part::Page)
+            .or_else(|| compare(Part::CueStack))
+            .or_else(|| compare(Part::Cue))
+            .or_else(moved)
+            .or_else(|| compare(Part::Controller))
+            .or_else(buttons)
+            .or_else(|| compare(Part::Control))
+    }
+
+    /// The record `is` without its name, and its name, when it is a `part`.
+    fn named(&self, part: Part, id: u32, is: &Record) -> Option<(Record, String)> {
+        let none = Text::default();
+        let text = |name: Text| String::from(name.as_str());
+        match (part, is) {
+            (Part::CueStack, Record::Stack(stack)) => {
+                let is = crate::Stack { name: none, ..*stack };
+                Some((Record::Stack(is), text(stack.name)))
+            }
+            (Part::Cue, Record::Cue(cue)) => {
+                let stack = self.stack(cue.stack).map(|stack| stack.name);
+                let name = Some(cue.name).filter(|name| !name.as_str().is_empty()).or(stack);
+                let mut is = cue.clone();
+                is.name = none;
+                Some((Record::Cue(is), text(name.unwrap_or_default())))
+            }
+            (Part::Controller, Record::Input(input)) => {
+                let mut is = input.clone();
+                is.name = none;
+                Some((Record::Input(is), text(input.name)))
+            }
+            (Part::Page, Record::Page(page)) => {
+                let is = crate::Page { name: None, ..*page };
+                let number = || self.page_number(id).unwrap_or(0).to_string();
+                Some((Record::Page(is), page.name.map_or_else(number, text)))
+            }
+            (Part::Button, Record::Cell(cell)) if cell.control.is_none() => {
+                let stack = cell.stack.and_then(|stack| self.stack(stack));
+                let name = stack.map_or_else(String::new, |stack| text(stack.name));
+                Some((is.clone(), name))
+            }
+            (Part::Control, Record::Cell(cell)) if cell.control.is_some() => {
+                Some((is.clone(), String::new()))
+            }
+            _ => None,
+        }
+    }
+}

@@ -326,7 +326,9 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
         .collect();
     assert_eq!(
         keys,
-        ["version", "patch", "groups", "rules", "modes", "outputs"]
+        [
+            "version", "patch", "groups", "things", "rules", "modes", "outputs"
+        ]
     );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
@@ -345,6 +347,11 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
     };
     assert_eq!(roles(reopened), roles(saved));
     assert_eq!(reopened, saved);
+}
+
+/// The row of the page `id` in the file.
+fn page(id: u32, columns: u16, rows: u16, name: Option<&str>) -> Value {
+    serde_json::json!({"id": id, "is": {"Page": {"name": name, "columns": columns, "rows": rows}}})
 }
 
 /// A channel that declares nothing: no `declared` in the file.
@@ -370,6 +377,7 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
     let mut expected: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
     expected["version"] = 2.into();
     expected.as_object_mut().unwrap().remove("looks"); // the cues are things now
+    expected["things"] = serde_json::json!([page(1, 8, 8, None)]);
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
     assert_eq!(written, expected);
 }
@@ -791,8 +799,8 @@ fn lasers(mode: &mut Value) {
 }
 
 /// A show of the head with the data of `fixture`, a PAR after it, and what names the head: each
-/// option, a group, both kinds of palette, a cue stack with a channel value and an FX, its place in
-/// Execute, and the room with the place of each fixture and the form of a strip.
+/// option, a group, both kinds of palette, a cue stack with a channel value and an FX, its place on
+/// Page 1, and the room with the place of each fixture and the form of a strip.
 fn show_of(fixture: &Fixture) -> Value {
     let command = PatchCommand::Patch {
         name: text("Head"),
@@ -833,12 +841,13 @@ fn show_of(fixture: &Fixture) -> Value {
         {"id": 1, "is": {"Cue": {
             "stack": 1, "name": "", "fade_in": 0, "hold": 1, "refers": null, "light": light,
         }}},
+        page(1, 8, 8, None),
+        {"id": 1, "is": {"Cell": {
+            "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "stack": 1, "control": null,
+            "press": "Hybrid", "held": "AtOnce", "playback": "Button", "start": "Now",
+        }}},
     ]);
     show["order"] = serde_json::json!({"Cue": [1]});
-    show["execute"] = serde_json::json!([{
-        "look": 1, "page": 1, "cell": [1, 1], "columns": 1, "rows": 1, "press": "Hybrid",
-        "held": "AtOnce", "playback": "Button", "start": "Now",
-    }]);
     show["room"] = serde_json::json!({
         "size": {"sides": [-2500, 2500, -6000, 6000], "height": 2600},
         "haze": 20,
@@ -1105,7 +1114,7 @@ fn saved(stack: u16, values: Light) -> SavedCue {
     SavedCue {
         stack,
         name: text("red"),
-        cue: Cue::new(&[entry]).unwrap(),
+        cue: Cue::new(&[entry]),
     }
 }
 
@@ -1137,7 +1146,8 @@ const RED: Light = Light {
 /// `stack` are names that the script of an operator has: they are no key of the desk. 3 parts have a
 /// new form: the version, the universes of an output are a list, and each cue stack and each cue is 1
 /// thing, with the order of the cues beside them, in place of its row in `looks` and in up to 8 lists.
-/// The cues have the ids 1, 2, 3 .. in the order of their rows.
+/// The cues have the ids 1, 2, 3 .. in the order of their rows. The pages, the buttons of `execute` and
+/// the controls are things too, with their ids in the order of their rows: the buttons, then the controls.
 #[test]
 fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_each_other_byte() {
     let old = include_str!("old_show.bossylights");
@@ -1163,6 +1173,9 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         assert_eq!(kept.matches(from).count(), 1);
         kept = kept.replace(from, to);
     }
+    // the old file names a MIDI profile: the show gets 1 controller with it
+    kept = kept.replace(r#"{"profile":"APC mini mk2","#, r#"{"input":1,"#);
+    kept = kept.replace("  \"pages\": [[8,8],[12,8,\"Strobes\"]],\n", "");
     let end = "\n  ],\n";
     for key in [
         "looks",
@@ -1174,6 +1187,8 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         "speeds",
         "time_units",
         "colours",
+        "execute",
+        "controls",
     ] {
         let start = kept.find(&format!("  \"{key}\": [\n")).unwrap();
         let after = start + kept[start..].find(end).unwrap() + end.len();
@@ -1213,6 +1228,18 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         }}})
     };
     let new_times = || [0.into(), 1.into()];
+    let cell = |id: u32, page: u32, cell: [u16; 2], other: Value| {
+        let mut is = serde_json::json!({
+            "page": page, "cell": cell, "columns": 1, "rows": 1, "stack": null, "control": null,
+            "press": "Hybrid", "held": "AtOnce", "playback": "Button", "start": "Now",
+        });
+        for (field, value) in other.as_object().unwrap() {
+            is[field] = value.clone();
+        }
+        serde_json::json!({"id": id, "is": {"Cell": is}})
+    };
+    let control =
+        |id: u32, at: [u16; 2], is: Value| cell(id, 1, at, serde_json::json!({"control": is}));
     let wanted = [
         stack(
             1,
@@ -1247,17 +1274,47 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         cue(3, 1, "", new_times(), Value::Null),
         cue(4, 2, "", new_times(), Value::Null),
         cue(5, 3, "", new_times(), Value::Null),
+        serde_json::json!({"id": 1, "is": {"Input": {
+            "name": "APC mini mk2", "port": null, "profile": "APC mini mk2", "own": null, "page": null,
+        }}}),
+        page(1, 8, 8, None),
+        page(2, 12, 8, Some("Strobes")),
+        cell(
+            1,
+            1,
+            [1, 1],
+            serde_json::json!({
+                "stack": 1, "columns": 2, "press": "Flash", "playback": "Fader", "start": "Bar",
+            }),
+        ),
+        cell(2, 2, [3, 2], serde_json::json!({"stack": 2})),
+        control(
+            3,
+            [1, 8],
+            serde_json::json!({"GroupMaster": {"group": "Front"}}),
+        ),
+        control(4, [2, 8], "TapTempo".into()),
+        control(5, [3, 8], serde_json::json!({"XyPad": {"group": "Front"}})),
+        control(
+            6,
+            [4, 8],
+            serde_json::json!({"ColourPalettes": {"group": "Back"}}),
+        ),
+        control(7, [5, 8], serde_json::json!({"Speed": {"stack": 1}})),
     ];
     let lines: Vec<&str> = things.lines().collect();
     let rows: Vec<Value> = (lines.iter())
         .map(|line| serde_json::from_str(line.trim_end_matches(',')).unwrap())
         .collect();
-    assert_eq!(rows, wanted, "1 line for each cue stack and each cue");
+    assert_eq!(
+        rows, wanted,
+        "1 line for each cue stack, each cue, the controller, each page and each place on it"
+    );
 
     // a field that is not in the file has the value of a new cue stack or a new cue
     let short_cue = serde_json::json!({"id": 5, "is": {"Cue": {"stack": 3, "light": light(4)}}});
     let short = (new.replace(lines[2], r#"    {"id":3,"is":{"Stack":{"name":"Wave"}}},"#))
-        .replace(lines[7], &format!("    {short_cue}"));
+        .replace(lines[7], &format!("    {short_cue},"));
     for text in [&new, &short] {
         let read = open(text);
         assert_eq!(write(&read), new);
@@ -1277,17 +1334,17 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         (
             "a field that a cue does not have",
             7,
-            r#"    {"id":5,"is":{"Cue":{"stack":3,"note":"Drop"}}}"#,
+            r#"    {"id":5,"is":{"Cue":{"stack":3,"note":"Drop"}}},"#,
         ),
         (
             "a cue of no cue stack",
             7,
-            r#"    {"id":5,"is":{"Cue":{}}}"#,
+            r#"    {"id":5,"is":{"Cue":{}}},"#,
         ),
         (
             "a cue of a cue stack that is not there",
             7,
-            r#"    {"id":5,"is":{"Cue":{"stack":9}}}"#,
+            r#"    {"id":5,"is":{"Cue":{"stack":9}}},"#,
         ),
     ] {
         let read = show_file::read(&new.replace(lines[line], wrong), &empty()).map(|_| ());
@@ -1343,6 +1400,34 @@ fn a_show_written_and_read_back_is_the_same_show() {
             );
         }
     }
+}
+
+/// A new cue stack and its cue never get the id of ones that were removed, also after a restart.
+#[test]
+fn a_removed_id_does_not_come_back_after_a_restart() {
+    let patch = patched(vec![lib(par("PAR 1", 1))]);
+    let two = [saved(1, RED), saved(2, RED)];
+    let show = (two.iter()).fold(Show::new(), |show, saved| with_stack(&show, saved, &patch));
+    let gone = show::Edit::Remove(show::Ref::stack(2).into());
+    let (show, _) = show.changed(&[gone], &patch).unwrap();
+    let file = show_file::write(&patch, &show, &[]).unwrap();
+    let (_, read, _) = show_file::read(&file, &empty()).unwrap();
+    let new = |show: &Show| {
+        let stack = show::Edit::Put {
+            new: 1,
+            is: show::New::Stack(show::Fields::default()),
+        };
+        let of = show::Fields::one("stack", show::Id::New { new: 1 }).unwrap();
+        let cue = show::Edit::Put {
+            new: 2,
+            is: show::New::Cue(of),
+        };
+        let (show, _) = show.changed(&[stack, cue], &patch).unwrap();
+        let things = show.things().things().map(|thing| thing.id);
+        things.collect::<Vec<_>>()
+    };
+    assert_eq!(new(&read), new(&show));
+    assert_eq!(new(&read), [1, 3, 1, 3, 1], "the last is Page 1");
 }
 
 /// ALL-FADERS: an old show has the zoom as a value with its own name, in a cue and in a take. It is
@@ -1738,6 +1823,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
         path: "/music/Purple Hat.mp3".into(),
         hash: [0x23; 32],
         title: "Purple Hat".into(),
+        artist: String::new(),
         length: 330_000,
         grids: engine_core::BeatGrids::default(),
     };
@@ -1823,7 +1909,6 @@ fn a_file_keeps_its_outputs_each_number_once() {
     let key = file
         .lines()
         .position(|line| line.starts_with("  \"outputs\""))
-        artist: String::new(),
         .unwrap();
     let first = u32::try_from(key + 2).unwrap();
     let twice = pro.replace(r#""id":2"#, r#""id":1"#);

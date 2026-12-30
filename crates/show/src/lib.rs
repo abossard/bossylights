@@ -13,7 +13,12 @@
 extern crate alloc;
 
 mod cue;
+mod did;
 mod edit;
+mod input;
+mod merge;
+mod page;
+mod source;
 mod stack;
 mod values;
 mod wrong;
@@ -23,11 +28,16 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 pub use cue::Cue;
+pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
+pub use input::{Input, Port};
+pub use merge::{How, trim_list, trim_map};
+pub use page::{Cell, Page};
 use engine_core::{Cue as Light, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+pub use source::{Add, Fill, Script, Source};
 pub use stack::Stack;
 pub use values::{Flash, Is, Of, Place, What};
 pub use wrong::wrong;
@@ -69,7 +79,9 @@ impl Ref {
     const fn missing(self) -> Refusal {
         match self.kind {
             Kind::Stack => Refusal::NoSuchStack,
-            Kind::Cue | Kind::Fixture | Kind::Group => Refusal::NotInShow,
+            Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input | Kind::Page | Kind::Cell => {
+                Refusal::NotInShow
+            }
         }
     }
 }
@@ -79,6 +91,9 @@ impl Ref {
 pub enum Record {
     Stack(#[cfg_attr(feature = "ts", ts(inline))] Stack),
     Cue(#[cfg_attr(feature = "ts", ts(inline))] Cue),
+    Input(#[cfg_attr(feature = "ts", ts(inline))] Input),
+    Page(#[cfg_attr(feature = "ts", ts(inline))] Page),
+    Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
 }
 
 impl Record {
@@ -86,6 +101,9 @@ impl Record {
         match self {
             Self::Stack(_) => Kind::Stack,
             Self::Cue(_) => Kind::Cue,
+            Self::Input(_) => Kind::Input,
+            Self::Page(_) => Kind::Page,
+            Self::Cell(_) => Kind::Cell,
         }
     }
 
@@ -98,15 +116,23 @@ impl Record {
         serde_json::from_value(Value::Object(json)).map_err(|_| Refusal::InvalidField)
     }
 
+    fn fields(&self) -> Result<Map<String, Value>, Refusal> {
+        // the name of the kind is around the fields
+        match serde_json::to_value(self) {
+            Ok(Value::Object(record)) => record.into_iter().next().and_then(|(_, fields)| match fields {
+                Value::Object(fields) => Some(fields),
+                _ => None,
+            }),
+            _ => None,
+        }
+        .ok_or(Refusal::InvalidField)
+    }
+
     /// This record with the fields `to`, refused as [`Self::read`].
     fn with(&self, to: Map<String, Value>) -> Result<Self, Refusal> {
-        let mut json = serde_json::to_value(self).map_err(|_| Refusal::InvalidField)?;
-        // the name of the kind is around the fields
-        (json.as_object_mut())
-            .and_then(|record| record.values_mut().next()?.as_object_mut())
-            .ok_or(Refusal::InvalidField)?
-            .extend(to);
-        serde_json::from_value(json).map_err(|_| Refusal::InvalidField)
+        let mut fields = self.fields()?;
+        fields.extend(to);
+        Self::read(self.kind(), fields)
     }
 }
 
@@ -121,7 +147,7 @@ pub struct Thing {
 }
 
 /// The things of a show. The show after an edit shares each record that stays the same.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Show {
     things: BTreeMap<Ref, Arc<Record>>,
     /// The ids of the cues of each cue stack, Cue 1 first.
@@ -130,7 +156,25 @@ pub struct Show {
     next: BTreeMap<Kind, u32>,
 }
 
+impl Default for Show {
+    /// A new show has page 1.
+    fn default() -> Self {
+        let mut show = Self::empty();
+        show.add(1, Arc::new(Record::Page(Page::default())));
+        show
+    }
+}
+
 impl Show {
+    /// The show before the things of a file go into it. [`Self::check`] refuses it.
+    pub const fn empty() -> Self {
+        Self {
+            things: BTreeMap::new(),
+            cues: BTreeMap::new(),
+            next: BTreeMap::new(),
+        }
+    }
+
     /// Each thing, by kind and id.
     pub fn things(&self) -> impl Iterator<Item = Thing> {
         self.things.iter().map(thing)
@@ -144,6 +188,26 @@ impl Show {
         order.into_iter().collect()
     }
 
+    /// The id of the next new thing of each kind whose last thing was removed. For each other kind it comes
+    /// after the highest id. So no new thing gets the id of an old one.
+    pub fn next_ids(&self) -> BTreeMap<Kind, u32> {
+        let mut implied = BTreeMap::new();
+        for of in self.things.keys() {
+            implied.insert(of.kind, of.id.saturating_add(1));
+        }
+        let next = self.next.iter().map(|(kind, id)| (*kind, *id));
+        next.filter(|(kind, id)| *id > implied.get(kind).copied().unwrap_or(1))
+            .collect()
+    }
+
+    /// The next new thing of a kind gets no id below the one in `next`.
+    pub fn number_from(&mut self, next: &BTreeMap<Kind, u32>) {
+        for (kind, id) in next {
+            let next = self.next.entry(*kind).or_insert(1);
+            *next = (*next).max(*id);
+        }
+    }
+
     /// Each cue stack with its number.
     pub fn stacks(&self) -> impl Iterator<Item = (u16, &Stack)> {
         (self.cues.keys()).filter_map(|number| Some((*number, self.stack(*number)?)))
@@ -152,7 +216,7 @@ impl Show {
     pub fn stack(&self, number: u16) -> Option<&Stack> {
         match &**self.things.get(&Ref::stack(number))? {
             Record::Stack(stack) => Some(stack),
-            Record::Cue(_) => None,
+            _ => None,
         }
     }
 
@@ -165,8 +229,24 @@ impl Show {
     pub fn cue(&self, id: u32) -> Option<&Cue> {
         match &**self.things.get(&Ref::cue(id))? {
             Record::Cue(cue) => Some(cue),
-            Record::Stack(_) => None,
+            _ => None,
         }
+    }
+
+    /// Each MIDI controller with its id.
+    pub fn inputs(&self) -> impl Iterator<Item = (u32, &Input)> {
+        self.of_kind(Kind::Input).filter_map(|(id, is)| match is {
+            Record::Input(input) => Some((id, input)),
+            _ => None,
+        })
+    }
+
+    fn of_kind(&self, kind: Kind) -> impl Iterator<Item = (u32, &Record)> {
+        let ids = Ref::new(kind, 0)..=Ref {
+            part: Some(u32::MAX),
+            ..Ref::new(kind, u32::MAX)
+        };
+        self.things.range(ids).map(|(of, is)| (of.id, &**is))
     }
 
     fn list(&mut self, stack: u16) -> &mut Vec<u32> {
@@ -186,6 +266,7 @@ impl Show {
                 Err(_) => return false,
             },
             Record::Cue(cue) => self.list(cue.stack).push(id),
+            Record::Input(_) | Record::Page(_) | Record::Cell(_) => {}
         }
         let next = self.next.entry(of.kind).or_insert(1);
         *next = (*next).max(id.saturating_add(1));

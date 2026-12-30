@@ -6,6 +6,9 @@ use crate::{
     ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, GridCell, Light,
     LightRun, NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
+use alloc::vec::Vec;
+use core::iter::Peekable;
+use core::slice::Iter;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -1013,23 +1016,23 @@ impl<'de> Deserialize<'de> for Real {
 
 /// A cue: the values that Record took from the programmer, as head entries on lights that
 /// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
-/// and its note (A 57). Bounded lists, as a cue stack. A cue with no `groups` has no group
+/// and its note (A 57). A cue with no `groups` has no group
 /// entry, a cue with no `channels` has no channel value, a cue with no `fx` has no FX, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
 /// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
 /// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Cue {
     #[cfg_attr(feature = "ts", ts(type = "Array<CueEntry>"))]
-    entries: Items<CueEntry, { Cue::MOST }>,
-    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    entries: Vec<CueEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(
         feature = "ts",
         ts(type = "Array<{ group: string, values: CueValues }>", optional = nullable)
     )]
-    groups: Items<CueGroupEntry, { Cue::GROUPS }>,
-    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    groups: Vec<CueGroupEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(
         feature = "ts",
         ts(
@@ -1037,7 +1040,7 @@ pub struct Cue {
             optional = nullable
         )
     )]
-    channels: Items<CueChannels, { Cue::MOST }>,
+    channels: Vec<CueChannels>,
     /// The FX in the order of their layers, the lowest first.
     #[serde(default, skip_serializing_if = "Items::is_empty")]
     #[cfg_attr(
@@ -1067,9 +1070,9 @@ impl Default for Cue {
     /// A new cue with no value.
     fn default() -> Self {
         Self {
-            entries: Items::default(),
-            groups: Items::default(),
-            channels: Items::default(),
+            entries: Vec::new(),
+            groups: Vec::new(),
+            channels: Vec::new(),
             fx: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
@@ -1080,22 +1083,17 @@ impl Default for Cue {
 }
 
 impl Cue {
-    pub const MOST: usize = 64;
-
-    /// The most group entries of a cue.
-    pub const GROUPS: usize = 16;
-
     /// The most FX that run at the same time (FX-ITEM), and so the most FX of a cue.
     pub const FX: usize = 8;
 
     /// A cue with a Fade in of 0 s, so Record does not change the output (M12), a Hold of
     /// 1 s, so a new chase goes to the next cue each second (A 49), and an empty note
     /// (A 57).
-    pub fn new(entries: &[CueEntry]) -> Option<Self> {
-        Items::new(entries).map(|entries| Self {
-            entries,
+    pub fn new(entries: impl Into<Vec<CueEntry>>) -> Self {
+        Self {
+            entries: entries.into(),
             ..Self::default()
-        })
+        }
     }
 
     /// A cue that refers to the cue stack `stack` and plays it (M4, A 59). It has no entries,
@@ -1107,16 +1105,16 @@ impl Cue {
         }
     }
 
-    /// This cue with the group entries `groups` (M6). `None` for more than
-    /// [`Cue::GROUPS`].
-    pub fn with_groups(self, groups: &[CueGroupEntry]) -> Option<Self> {
-        Items::new(groups).map(|groups| Self { groups, ..self })
+    /// This cue with the group entries `groups` (M6).
+    pub fn with_groups(self, groups: impl Into<Vec<CueGroupEntry>>) -> Self {
+        let groups = groups.into();
+        Self { groups, ..self }
     }
 
-    /// This cue with the channel values `channels` (PROGRAMMER-CHANNELS). `None` for more than
-    /// [`Cue::MOST`].
-    pub fn with_channels(self, channels: &[CueChannels]) -> Option<Self> {
-        Items::new(channels).map(|channels| Self { channels, ..self })
+    /// This cue with the channel values `channels` (PROGRAMMER-CHANNELS).
+    pub fn with_channels(self, channels: impl Into<Vec<CueChannels>>) -> Self {
+        let channels = channels.into();
+        Self { channels, ..self }
     }
 
     /// This cue with the FX `fx`, in the order of their layers. `None` for more than
@@ -1135,7 +1133,7 @@ impl Cue {
     }
 
     /// This cue with the Fade in `seconds`.
-    pub const fn with_fade_in(self, seconds: Real) -> Self {
+    pub fn with_fade_in(self, seconds: Real) -> Self {
         Self {
             fade_in: seconds,
             ..self
@@ -1143,7 +1141,7 @@ impl Cue {
     }
 
     /// This cue with the Hold `seconds`.
-    pub const fn with_hold(self, seconds: Real) -> Self {
+    pub fn with_hold(self, seconds: Real) -> Self {
         Self {
             hold: seconds,
             ..self
@@ -1161,7 +1159,7 @@ impl Cue {
     }
 
     /// The values of this cue with `own` beside them.
-    pub const fn with_own(self, (fade_in, hold, note, refers_to): CueOwn) -> Self {
+    pub fn with_own(self, (fade_in, hold, note, refers_to): CueOwn) -> Self {
         Self {
             fade_in,
             hold,
@@ -1181,7 +1179,7 @@ impl Cue {
 
     /// This cue with the values of the cue `was`, and its references to palettes.
     /// Its Fade in, its Hold, its note and the cue stack that it refers to stay.
-    pub const fn with_values_of(self, was: &Self) -> Self {
+    pub fn with_values_of(self, was: Self) -> Self {
         Self {
             entries: was.entries,
             groups: was.groups,
@@ -1190,10 +1188,9 @@ impl Cue {
         }
     }
 
-    /// This cue with the head entries `entries`. `None` when they are too many.
-    pub fn with_entries(self, entries: &[CueEntry]) -> Option<Self> {
-        let entries = Items::new(entries)?;
-        Some(Self { entries, ..self })
+    /// This cue with the head entries `entries`.
+    pub fn with_entries(self, entries: Vec<CueEntry>) -> Self {
+        Self { entries, ..self }
     }
 
     /// The time that the cue takes to reach its values when it starts.
@@ -1207,12 +1204,12 @@ impl Cue {
     }
 
     pub fn as_slice(&self) -> &[CueEntry] {
-        self.entries.as_slice()
+        &self.entries
     }
 
     /// The group entries, in their order: a later one has priority over an earlier one.
     pub fn groups(&self) -> &[CueGroupEntry] {
-        self.groups.as_slice()
+        &self.groups
     }
 
     /// The FX, the lowest layer first: each one is above the entries of the cue (FX-ITEM).
@@ -1222,27 +1219,24 @@ impl Cue {
 
     /// The channel values, which have priority over the head entries and the group entries.
     pub fn channels(&self) -> &[CueChannels] {
-        self.channels.as_slice()
+        &self.channels
     }
 
     pub fn too_many(&self) -> bool {
-        self.entries.too_many()
-            || self.groups.too_many()
-            || self.channels.too_many()
-            || self.fx.too_many()
-            || self.fx().iter().any(CueFx::too_many)
+        self.fx.too_many() || self.fx().iter().any(CueFx::too_many)
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
     /// loses those of its lights, and a head entry around them splits in 2. Its group
     /// entries, its Fade in, its Hold, its note and the cue stack that it refers to stay: the
-    /// fixture leaves its groups. `None` when it then has more than [`Cue::MOST`] entries.
-    pub fn without(&self, gone: LightRun) -> Option<Self> {
+    /// fixture leaves its groups.
+    #[must_use]
+    pub fn without(self, gone: LightRun) -> Self {
         // the lights of an entry count from 1
         let first = gone.first().index().saturating_add(1);
         let end = first.saturating_add(gone.count());
-        let mut entries = Items::default();
-        for entry in self.as_slice() {
+        let mut entries = Vec::with_capacity(self.entries.len());
+        for entry in &self.entries {
             let before = CueEntry {
                 count: first.saturating_sub(entry.light).min(entry.count),
                 ..*entry
@@ -1258,23 +1252,20 @@ impl Cue {
             };
             for part in [before, after] {
                 if part.count > 0 {
-                    entries.push(part)?;
+                    entries.push(part);
                 }
             }
         }
-        Some(Self { entries, ..*self })
+        Self { entries, ..self }
     }
 
     /// This cue without the channel values of each fixture that `gone` gives, as Remove fixture
     /// and another type or mode leave it: a channel number means another channel then. Its
     /// other entries stay.
-    pub fn without_channels(&self, gone: impl Fn(u16) -> bool) -> Self {
-        let mut channels = Items::default();
-        for entry in self.channels().iter().filter(|entry| !gone(entry.fixture)) {
-            // no more than the cue had
-            let _ = channels.push(*entry);
-        }
-        Self { channels, ..*self }
+    #[must_use]
+    pub fn without_channels(mut self, gone: impl Fn(u16) -> bool) -> Self {
+        self.channels.retain(|entry| !gone(entry.fixture));
+        self
     }
 
     /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each
@@ -1283,33 +1274,36 @@ impl Cue {
     /// priority over the group entries, so the values of `held` show, except where the cue has a
     /// channel value: it stays, and wins. The values of a group entry of `held` come into the entry
     /// of the group in the same way. Its
-    /// Fade in, its Hold, its note and the cue stack that it refers to stay. `None` when it
-    /// then has more than [`Cue::MOST`] entries. `parts` are the controls that are a part of the
+    /// Fade in, its Hold, its note and the cue stack that it refers to stay. `parts` are the controls that are a part of the
     /// colour ([`CueValues::with_held`]).
-    pub fn updated(&self, held: &Self, parts: ControlSet) -> Option<Self> {
-        // The lights between two edges have the same values in the cue and in `held`.
-        let mut edges = [0_u32; 4 * Self::MOST];
-        let mut count = 0;
-        for entry in self.as_slice().iter().chain(held.as_slice()) {
-            for edge in [
-                u32::from(entry.light),
-                u32::from(entry.light) + u32::from(entry.count),
-            ] {
-                *edges.get_mut(count)? = edge;
-                count += 1;
-            }
+    #[must_use]
+    pub fn updated(mut self, held: &Self, parts: ControlSet) -> Self {
+        fn ends(entry: &CueEntry) -> [u32; 2] {
+            let first = u32::from(entry.light);
+            [first, first + u32::from(entry.count)]
         }
-        let edges = edges.get_mut(..count)?;
+        // The entries of a cue do not overlap: the first one that ends after a light has it.
+        fn at(entries: &mut Peekable<Iter<'_, CueEntry>>, light: u32) -> Option<CueValues> {
+            while entries.next_if(|entry| ends(entry)[1] <= light).is_some() {}
+            let entry = entries.peek().filter(|entry| ends(entry)[0] <= light);
+            entry.map(|entry| entry.values)
+        }
+        // The lights between two edges have the same values in the cue and in `held`.
+        let both = self.entries.iter().chain(&held.entries);
+        let mut edges: Vec<u32> = both.flat_map(ends).collect();
         edges.sort_unstable();
-        let mut entries: Items<CueEntry, { Self::MOST }> = Items::default();
+        edges.dedup();
+        self.entries.sort_unstable_by_key(|entry| entry.light);
+        let mut over = held.entries.clone();
+        over.sort_unstable_by_key(|entry| entry.light);
+        let (mut here, mut over) = (self.entries.iter().peekable(), over.iter().peekable());
+        let mut entries: Vec<CueEntry> = Vec::new();
         for pair in edges.windows(2) {
-            let [from, to] = pair else { continue };
-            if from == to {
+            let &[from, to] = pair else { continue };
+            let (Ok(light), Ok(count)) = (u16::try_from(from), u16::try_from(to - from)) else {
                 continue;
-            }
-            let light = u16::try_from(*from).ok()?;
-            let count = u16::try_from(to - from).ok()?;
-            let (here, over) = (self.values_at(light), held.values_at(light));
+            };
+            let (here, over) = (at(&mut here, from), at(&mut over, from));
             if here.is_none() && over.is_none() {
                 continue;
             }
@@ -1317,43 +1311,24 @@ impl Cue {
                 .unwrap_or_default()
                 .with_held(&over.unwrap_or_default(), parts);
             match entries.last_mut() {
-                Some(last)
-                    if last.values == values
-                        && u32::from(last.light) + u32::from(last.count) == *from =>
-                {
-                    last.count = last.count.checked_add(count)?;
+                Some(last) if last.values == values && ends(last)[1] == from => {
+                    last.count = last.count.saturating_add(count);
                 }
                 _ => entries.push(CueEntry {
                     light,
                     count,
                     values,
-                })?,
+                }),
             }
         }
-        let mut groups = self.groups;
+        self.entries = entries;
         for over in held.groups() {
-            let own = groups.as_mut_slice().iter_mut();
-            match own.into_iter().find(|entry| entry.group == over.group) {
+            match (self.groups.iter_mut()).find(|entry| entry.group == over.group) {
                 Some(entry) => entry.values = entry.values.with_held(&over.values, parts),
-                None => groups.push(*over)?,
+                None => self.groups.push(*over),
             }
         }
-        Some(Self {
-            entries,
-            groups,
-            ..*self
-        })
-    }
-
-    /// The values of the head entry that has `light`, counted from 1.
-    pub fn values_at(&self, light: u16) -> Option<CueValues> {
-        self.as_slice()
-            .iter()
-            .find(|entry| {
-                light >= entry.light
-                    && u32::from(light) < u32::from(entry.light) + u32::from(entry.count)
-            })
-            .map(|entry| entry.values)
+        self
     }
 }
 
@@ -1447,12 +1422,6 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
         *self.items.get_mut(usize::from(self.len))? = item;
         self.len = self.len.checked_add(1)?;
         Some(())
-    }
-
-    /// The last item.
-    fn last_mut(&mut self) -> Option<&mut T> {
-        let last = usize::from(self.len).checked_sub(1)?;
-        self.items.get_mut(last)
     }
 
     pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
@@ -1669,23 +1638,6 @@ impl Default for PageSize {
 }
 
 impl PageSize {
-    /// A page has at least this many columns and rows.
-    pub const LEAST: u16 = 4;
-    /// A page has at most this many columns and rows.
-    pub const MOST: u16 = 12;
-
-    /// `PageColumns` or `PageRows` when the columns or the rows are not `LEAST` to `MOST`.
-    pub fn check(self) -> Result<(), crate::Refusal> {
-        let (least, most) = (Self::LEAST, Self::MOST);
-        if !(least..=most).contains(&self.0) {
-            Err(crate::Refusal::PageColumns { least, most })
-        } else if !(least..=most).contains(&self.1) {
-            Err(crate::Refusal::PageRows { least, most })
-        } else {
-            Ok(())
-        }
-    }
-
     /// Whether `cell` is in the columns and rows of the page.
     #[must_use]
     pub const fn holds(self, cell: crate::GridCell) -> bool {
@@ -1745,7 +1697,7 @@ impl<'de> Deserialize<'de> for ExecutePage {
     }
 }
 
-/// A button in Execute: the cue stack that it plays, its page, the cell of its top left
+/// A button in Execute. A cue stack can have several. The cue stack that it plays, its page, the cell of its top left
 /// corner, what a press does, how a held press plays, whether it is a button or a fader,
 /// and when a press starts the cue stack. It fills `columns` cells to the right and `rows`
 /// cells down from that cell. A row `{stack, page, cell, columns, rows, press, held,
@@ -1756,6 +1708,9 @@ impl<'de> Deserialize<'de> for ExecutePage {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Button {
+    /// The id of its cell. An old show file has none.
+    #[serde(default)]
+    pub id: u32,
     #[serde(alias = "look")] // its key in a show file
     pub stack: u16,
     pub page: u16,
@@ -1775,9 +1730,6 @@ pub struct Button {
 }
 
 impl Button {
-    /// The most pages of Execute.
-    pub const PAGES: u16 = u16::MAX;
-
     /// Whether the button fits on a page of the size `size`: it fills at least one cell,
     /// and each cell that it fills is in the columns and rows of the page.
     #[must_use]
@@ -1860,46 +1812,41 @@ impl CellControl {
             Self::TapTempo | Self::Speed { .. } => self,
         })
     }
-
-    /// The desk puts at most this many XY pads in Execute (A 143).
-    pub const XY_PADS: usize = 16;
-
-    /// The desk puts at most this many cells of colour palettes in Execute (A 145).
-    pub const COLOUR_PALETTES: usize = 16;
-
-    /// How many controls of this kind the desk puts in Execute at most, with the refusal for
-    /// one more. A group master has its own limit (`TooManyGroupMasters`), the Tap of the tempo
-    /// has one cell, and so has the speed of each cue stack.
-    pub fn limit(self) -> Option<(usize, crate::Refusal)> {
-        let most = |most: usize| u16::try_from(most).unwrap_or(u16::MAX);
-        match self {
-            Self::GroupMaster { .. } | Self::TapTempo | Self::Speed { .. } => None,
-            Self::XyPad { .. } => Some((
-                Self::XY_PADS,
-                crate::Refusal::TooManyXyPads {
-                    most: most(Self::XY_PADS),
-                },
-            )),
-            Self::ColourPalettes { .. } => Some((
-                Self::COLOUR_PALETTES,
-                crate::Refusal::TooManyColourPalettes {
-                    most: most(Self::COLOUR_PALETTES),
-                },
-            )),
-        }
-    }
 }
 
-/// A control of Execute that is not a cue stack, on its page and its cell. It fills 1
-/// column and 1 row (A 138). A row `{page, cell, control}` on the wire and in the show file.
+/// A control of Execute that is not a cue stack, on its page, its cell and its size (A 138). A row
+/// `{id, page, cell, columns, rows, control}` on the wire, and `{page, cell, control}` in an old show file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExecuteControl {
+    /// The id of its cell.
+    #[serde(default)]
+    pub id: u32,
     pub page: u16,
     pub cell: crate::GridCell,
+    #[serde(default = "one")]
+    pub columns: u16,
+    #[serde(default = "one")]
+    pub rows: u16,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub control: CellControl,
+}
+
+impl ExecuteControl {
+    /// Whether the control fills the cell `cell` of the page `page`.
+    #[must_use]
+    pub const fn fills(self, page: u16, cell: crate::GridCell) -> bool {
+        self.page == page
+            && self.cell.0 <= cell.0
+            && cell.0 < self.cell.0.saturating_add(self.columns)
+            && self.cell.1 <= cell.1
+            && cell.1 < self.cell.1.saturating_add(self.rows)
+    }
+}
+
+const fn one() -> u16 {
+    1
 }
 
 /// The priority level of a saved cue stack (M16). A pair `{stack, priority}` on the wire.
@@ -2345,7 +2292,7 @@ impl MappingAction {
     }
 
     /// Whether `command` can take away what this function names, or give it another name or
-    /// number. Then Learn waits for nothing. Undo can do each of them.
+    /// number. Then Learn waits for nothing. Undo and Redo can do each of them.
     pub fn is_lost_by(self, command: &Command) -> bool {
         match self {
             Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) => false,
@@ -2354,15 +2301,18 @@ impl MappingAction {
                     *command,
                     Command::RenameLayout { from: gone, .. } | Command::RemoveLayout { name: gone }
                         if gone == name
-                ) || matches!(command, Command::Undo)
+                ) || matches!(command, Command::Undo | Command::Redo)
             }
-            // the cue stacks of a page go with it, and the pages after it move up
+            // the pages after a page that goes move up
             Self::Page { .. } | Self::Cell { .. } => {
-                matches!(command, Command::Undo | Command::RemovePage { .. })
+                matches!(
+                    command,
+                    Command::Undo | Command::Redo | Command::RemovePage { .. }
+                )
             }
             Self::Stack { stack } | Self::Level(Level::Stack { stack }) => {
                 matches!(*command, Command::RemoveStack { stack: gone } if gone == stack)
-                    || matches!(command, Command::Undo | Command::RemovePage { .. })
+                    || matches!(command, Command::Undo | Command::Redo)
             }
             Self::Level(Level::GroupMaster { group }) => {
                 matches!(
@@ -2371,7 +2321,7 @@ impl MappingAction {
                     | Command::RemoveGroup { name: gone }
                     | Command::RemoveGroupMaster { group: gone }
                         if gone == group
-                ) || matches!(command, Command::Undo)
+                ) || matches!(command, Command::Undo | Command::Redo)
             }
         }
     }
@@ -2421,9 +2371,9 @@ pub enum RunningLed {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Mapping {
-    /// The names of the MIDI profile and of its control.
-    #[cfg_attr(feature = "ts", ts(type = "string"))]
-    pub profile: Text,
+    /// The id of the controller in the show.
+    pub input: u32,
+    /// The name of the control in the MIDI profile of the controller.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub control: Text,
     pub shift: bool,
@@ -2457,12 +2407,9 @@ impl Mapping {
         }
     }
 
-    /// The most mappings that the desk stores.
-    pub const MOST: usize = 128;
-
-    /// Whether this is the mapping of `control` of `profile`, with Shift or without.
-    pub fn is_of(&self, profile: &Text, control: &Text, shift: bool) -> bool {
-        self.profile == *profile && self.control == *control && self.shift == shift
+    /// Whether this is the mapping of `control` of the controller `input`, with Shift or without.
+    pub fn is_of(&self, input: u32, control: &Text, shift: bool) -> bool {
+        self.input == input && self.control == *control && self.shift == shift
     }
 }
 
@@ -2534,7 +2481,7 @@ pub struct StackColour {
 
 /// One cue of a cue stack. A cue stack has one row for each cue, one after the other in the
 /// order of its cues, Cue 1 first: each row has the number and the name of the cue stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SavedCue {

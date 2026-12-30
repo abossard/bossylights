@@ -1,9 +1,15 @@
 import { KEYS } from "../fabric/keys";
 import { Press } from "../fabric/Press";
 import { useFabric } from "../fabric/store";
+import { WORDS } from "../refusals";
 
-/** Takes the last change of the show back. */
+/** Takes the last change of the show back, and does it again. Each button says what the change did. */
 export function Undo() {
   const { live, act } = useFabric();
-  return <div class="w-slot"><Press label="Undo" sub={KEYS.Undo} off={live().off("Undo")} onPress={() => act("Undo")} /></div>;
+  return (
+    <div class="w-slot w-undo">
+      <Press label={live().undo ?? "Nothing"} says="Undo" sub={`Undo ${KEYS.Undo}`} title={live().undo ?? WORDS.NothingToUndo} off={live().off("Undo")} onPress={() => act("Undo")} />
+      <Press label={KEYS.Redo} says="Redo" sub="Redo" title={live().redo ?? WORDS.NothingToRedo} off={live().off("Redo")} onPress={() => act("Redo")} />
+    </div>
+  );
 }

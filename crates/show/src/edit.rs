@@ -1,4 +1,5 @@
-use crate::{Kind, Record, Ref, Show};
+use crate::{Add, Fill, Input, Kind, Page, Record, Ref, Show};
+use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -26,6 +27,11 @@ impl Fields {
         let value = serde_json::to_value(value).map_err(|_| Refusal::InvalidField)?;
         self.0.insert(name.into(), value);
         Ok(self)
+    }
+
+    /// Whether these are at most the field `name`.
+    pub fn are_only(&self, name: &str) -> bool {
+        self.0.keys().all(|field| field == name)
     }
 }
 
@@ -67,6 +73,10 @@ impl From<Ref> for Named {
 pub enum New {
     Stack(#[cfg_attr(feature = "ts", ts(inline))] Fields),
     Cue(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    Input(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    Page(#[cfg_attr(feature = "ts", ts(inline))] Fields),
+    /// With no `cell` it goes on the first free place of its page, and with no `page` of all pages.
+    Cell(#[cfg_attr(feature = "ts", ts(inline))] Fields),
 }
 
 /// What an edit does beside its fields.
@@ -75,6 +85,9 @@ pub enum New {
 pub enum Deed {
     /// A copy of a cue, directly after it.
     Copy(#[cfg_attr(feature = "ts", ts(inline))] Named),
+    /// The crate that knows the fixtures makes edits of the next 2 before [`Show::after`].
+    Add(#[cfg_attr(feature = "ts", ts(inline))] Add),
+    Fill(#[cfg_attr(feature = "ts", ts(inline))] Fill),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -93,7 +106,15 @@ pub enum Edit {
         #[cfg_attr(feature = "ts", ts(inline))]
         to: Fields,
     },
-    /// A cue stack takes its cues with it.
+    /// The client made the change from these values. It is refused with `Stale` when one is other now, so
+    /// that it takes no value away that somebody stored in the meantime.
+    Saw {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: Named,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        is: Fields,
+    },
+    /// A cue stack takes its cues and its cells with it, and a page its cells.
     Remove(#[cfg_attr(feature = "ts", ts(inline))] Named),
     /// The cue `of` goes before the cue `before` of the same cue stack, or to its end.
     Order {
@@ -118,13 +139,15 @@ impl News {
         }
     }
 
-    /// `fields` with the id in the place of each `{"New": 1}`. Each id in a record is a cue stack.
+    /// `fields` with the id in the place of each `{"New": 1}`: of a page in the field `page`, else of a
+    /// cue stack.
     fn fill(&self, Fields(fields): &Fields) -> Result<Map<String, Value>, Refusal> {
         let new_in = |value: &Value| u32::try_from(value.get("New")?.as_u64()?).ok();
         let filled = fields.iter().map(|(name, value)| {
             let value = match new_in(value) {
                 Some(new) => {
-                    let (kind, id) = (Kind::Stack, Id::New { new });
+                    let kind = if name == "page" { Kind::Page } else { Kind::Stack };
+                    let id = Id::New { new };
                     self.find(Named { kind, id })?.id.into()
                 }
                 None => value.clone(),
@@ -148,18 +171,23 @@ impl Show {
                     let (kind, fields) = match is {
                         New::Stack(fields) => (Kind::Stack, fields),
                         New::Cue(fields) => (Kind::Cue, fields),
+                        New::Input(fields) => (Kind::Input, fields),
+                        New::Page(fields) => (Kind::Page, fields),
+                        New::Cell(fields) => (Kind::Cell, fields),
                     };
                     let of = next.put(kind, news.fill(fields)?, fade_out)?;
                     news.0.insert(*new, of);
                     made.push(of);
                 }
                 Edit::Set { of, to } => next.set(news.find(*of)?, news.fill(to)?)?,
+                Edit::Saw { of, is } => next.saw(news.find(*of)?, news.fill(is)?)?,
                 Edit::Remove(of) => next.remove(news.find(*of)?)?,
                 Edit::Order { of, before } => {
                     let before = before.map(|before| news.find(before)).transpose()?;
                     next.order_cue(news.find(*of)?, before)?;
                 }
                 Edit::Do(Deed::Copy(of)) => made.push(next.copy(news.find(*of)?)?),
+                Edit::Do(Deed::Add(_) | Deed::Fill(_)) => return Err(Refusal::InvalidField),
             }
         }
         next.check(self)?;
@@ -169,9 +197,16 @@ impl Show {
     fn put(
         &mut self,
         kind: Kind,
-        fields: Map<String, Value>,
+        mut fields: Map<String, Value>,
         fade_out: Real,
     ) -> Result<Ref, Refusal> {
+        if kind == Kind::Cell && !fields.contains_key("cell") {
+            let page = fields.get("page").and_then(Value::as_u64);
+            let page = page.and_then(|page| page.try_into().ok());
+            let (page, cell) = self.free_place(page).ok_or(Refusal::CellTaken)?;
+            let Fields(place) = Fields::one("page", page)?.and("cell", cell)?;
+            fields.extend(place);
+        }
         let fades = fields.contains_key("fade_out");
         let mut is = Record::read(kind, fields)?;
         let of = self.new_ref(kind)?;
@@ -184,7 +219,11 @@ impl Show {
                 stack.name = self.free_name()?;
             }
         }
+        if let Record::Input(input) = &mut is {
+            input.name = self.name_of(input);
+        }
         self.add(of.id, Arc::new(is));
+        self.name_page(of)?;
         Ok(of)
     }
 
@@ -205,6 +244,30 @@ impl Show {
             .ok_or(Refusal::InvalidStackName)
     }
 
+    /// The name of the new controller `new`. With none it is the name of its profile, with the first
+    /// number from 2 on that makes it other than the names of the show.
+    fn name_of(&self, new: &Input) -> Text {
+        let name = new.name.trimmed();
+        if !name.as_str().is_empty() {
+            return name;
+        }
+        let is_free = |name: &Text| self.inputs().all(|(_, input)| input.name != *name);
+        let numbers = 2..=self.inputs().count() + 1;
+        let numbered = numbers.map(|n| Text::cut(&alloc::format!("{} {n}", new.profile.as_str())));
+        (core::iter::once(new.profile).chain(numbered))
+            .find(is_free)
+            .unwrap_or(new.profile)
+    }
+
+    fn saw(&self, of: Ref, is: Map<String, Value>) -> Result<(), Refusal> {
+        let now = self.things.get(&of).ok_or(of.missing())?;
+        if now.with(is)? == **now {
+            Ok(())
+        } else {
+            Err(Refusal::Stale)
+        }
+    }
+
     fn set(&mut self, of: Ref, to: Map<String, Value>) -> Result<(), Refusal> {
         let was = Arc::clone(self.things.get(&of).ok_or(of.missing())?);
         let mut is = was.with(to)?;
@@ -212,6 +275,7 @@ impl Show {
             (Record::Stack(was), Record::Stack(is)) if was.name != is.name => {
                 is.name = is.name.given(Refusal::InvalidStackName)?;
             }
+            (Record::Input(_), Record::Input(is)) => is.name = is.name.given(Refusal::InvalidField)?,
             (Record::Cue(was), Record::Cue(is)) if was.stack != is.stack => {
                 self.list(was.stack).retain(|cue| *cue != of.id);
                 self.list(is.stack).push(of.id);
@@ -220,6 +284,17 @@ impl Show {
         }
         if is != *was {
             self.things.insert(of, Arc::new(is));
+            self.name_page(of)?;
+        }
+        Ok(())
+    }
+
+    /// The page `of` has the name of [`Self::page_name`].
+    fn name_page(&mut self, of: Ref) -> Result<(), Refusal> {
+        if let Some(page) = self.page(of.id).filter(|_| of.kind == Kind::Page).copied() {
+            let name = self.page_name(of.id, page.name)?;
+            let page = Record::Page(Page { name, ..page });
+            self.things.insert(of, Arc::new(page));
         }
         Ok(())
     }
@@ -227,12 +302,15 @@ impl Show {
     fn remove(&mut self, of: Ref) -> Result<(), Refusal> {
         let gone = self.things.remove(&of).ok_or(of.missing())?;
         match &*gone {
+            Record::Input(_) | Record::Cell(_) => {}
+            Record::Page(_) => self.drop_cells(),
             Record::Cue(cue) => self.list(cue.stack).retain(|cue| *cue != of.id),
             Record::Stack(_) => {
                 let number = u16::try_from(of.id).unwrap_or(u16::MAX);
                 for cue in self.cues.remove(&number).unwrap_or_default() {
                     self.things.remove(&Ref::cue(cue));
                 }
+                self.drop_cells();
             }
         }
         Ok(())
@@ -243,7 +321,7 @@ impl Show {
         let is = self.things.get(&of).ok_or(of.missing())?;
         match &**is {
             Record::Cue(cue) => Ok((cue.stack, is)),
-            Record::Stack(_) => Err(Refusal::InvalidField),
+            _ => Err(Refusal::InvalidField),
         }
     }
 
@@ -312,10 +390,17 @@ impl Show {
                 }
             }
         }
+        let mut ports = BTreeMap::new();
+        for (id, input) in self.inputs() {
+            let port = input.port.map(|port| (port.name.as_str().to_owned(), port.id));
+            if let Some(input) = port.and_then(|port| ports.insert(port, id)) {
+                return Err(Refusal::PortInUse { input });
+            }
+        }
         if self.cues.values().map(Vec::len).sum::<usize>() > CUES {
             return Err(TOO_MANY);
         }
-        Ok(())
+        self.check_pages(was)
     }
 }
 
