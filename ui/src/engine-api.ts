@@ -3945,7 +3945,11 @@ export type Naming = "Group" | "Number" | "Keep";
 
 export type NewFixture = { "Type": { maker: string, model: string, mode: string, } } | { "Panel": Panel } | { "CopyOf": number[] };
 
-export type MadeType = { id: number, name: string, channels: Array<MadeChannel>, };
+export type MadeType = { id: number, name: string, 
+/**
+ * The kind that follows from its channels, as the library names it: "Moving Head".
+ */
+kind: string, channels: Array<MadeChannel>, };
 
 export type MadeChannel = { does: Work, name?: string, };
 

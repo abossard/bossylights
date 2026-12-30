@@ -54,12 +54,14 @@ pub struct MadeChannel {
     pub name: Option<Text>,
 }
 
-/// A type that the operator made, as the picture and the show file have it.
+/// A type that the operator made, as the picture has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MadeType<'a> {
     pub id: u32,
     pub name: &'a str,
+    /// The kind that follows from its channels, as the library names it: "Moving Head".
+    pub kind: &'a str,
     pub channels: &'a [MadeChannel],
 }
 
