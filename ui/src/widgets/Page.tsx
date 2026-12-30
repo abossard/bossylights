@@ -14,6 +14,21 @@ import { Steps } from "./Steps";
 const placeOf = ([column, row]: GridCell, columns = 1, rows = 1) => ({ "grid-area": `${row} / ${column} / span ${rows} / span ${columns}` });
 const keyOf = (cell: GridCell) => cell.join(" ");
 
+/** The number of letters in the longest line, when a name stands on this number of lines at most. A line ends only between 2 words. */
+function longestLine(words: readonly string[], lines: number) {
+  for (let most = Math.max(...words.map(({ length }) => length)); ; most++) {
+    let [count, line] = [1, 0];
+    for (const { length } of words) {
+      if (line > 0 && line + 1 + length > most) [count, line] = [count + 1, length];
+      else line += (line > 0 ? 1 : 0) + length;
+    }
+    if (count <= lines) return most;
+  }
+}
+
+/** The longest line of a name on 1 to 4 lines. The style sheet takes the largest letters that fit into the button. */
+const linesOf = (name: string) => { const words = name.trim().split(/\s+/); return { "--on-1": longestLine(words, 1), "--on-2": longestLine(words, 2), "--on-3": longestLine(words, 3), "--on-4": longestLine(words, 4) }; };
+
 /** The name of a new cue stack, or the new name of one. Enter takes it. */
 function Name(props: { label: string; value: string; onName: (name: string) => void; onEnd: () => void }) {
   let box: HTMLInputElement | undefined;
@@ -132,8 +147,8 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined && !isUnder()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() && !isUnder() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} moves={isOver()} />
-      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label"><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
-        <div class="s-fader" inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
+      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
+        <div class="s-fader" style={linesOf(props.stack.name)} inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
       <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={(name) => { show.setNaming(undefined); void show.rename(props.stack.id, name); }} onEnd={() => show.setNaming(undefined)} /></Show>
       <Corner of={props.of} />
@@ -162,7 +177,7 @@ function ControlCell(props: { of: Cell }) {
   return (
     <div class="s-cell" role="group" aria-label="Control" data-cell={keyOf(spot().cell)} data-kind="control" data-chosen={isChosen() ? "" : undefined} style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerDown={select}>
       <div class="s-control" inert={show.isEditing()}>
-        <Switch fallback={<span class="s-label"><b>{show.nameOf(props.of)}</b></span>}>
+        <Switch fallback={<span class="s-label" style={linesOf(show.nameOf(props.of))}><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={`${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
           <Match when={deed()}>{(does) => <Button label={show.nameOf(props.of)} sub={typeof does() === "object" ? "Select" : undefined} onPress={() => void show.run(does())} />}</Match>
           <Match when={master()}>{(group) => <Fader across={spot().rows <= spot().columns} label={group()} most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>

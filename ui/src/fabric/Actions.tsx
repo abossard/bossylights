@@ -53,7 +53,7 @@ export function Actions() {
   return (
     <div class="f-actions">
       <div class="f-what">
-        <b>{what()}</b>
+        <b data-long={(what() ?? "").length > 20 ? "" : undefined}>{what()}</b>
         {/* Its own bar shows it in Edit layout. */}
         <Show when={!edit.editing()}><Said hint={hint()} /></Show>
       </div>

@@ -2,10 +2,11 @@
 .c-none { margin: 0; padding: var(--pad); color: var(--mute); line-height: 1.4; }
 
 /* ---- the cue stack */
-.c-stack-name { min-width: 0; overflow: hidden; color: var(--mute); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.c-stack-name { min-width: 0; overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; }
 .c-stack-name:has(input) { overflow: visible; }
-.f-widget[data-widget="cues"] .f-tools > .k-list { flex: 0 1 11rem; min-width: 0; }
-.f-widget[data-widget="cues"] .f-tools .k-list-button { width: 100%; min-width: 0; height: var(--tool); }
+.c-stack-name > .k-in-place > span { white-space: normal; }
+.f-widget[data-widget="cues"] .f-tools > .k-list { flex: 0 1 14rem; min-width: 0; }
+.f-widget[data-widget="cues"] .f-tools .k-list-button { width: 100%; min-width: 0; height: var(--tool); gap: var(--sp-1); padding: 0 var(--sp-2); font-size: 0.75rem; line-height: 1; overflow-wrap: anywhere; }
 .f-widget[data-widget="cues"] .f-tools:has(.c-stack-name input) > .k-list { display: none; }
 /* the light in the Rig is of a cue, and not of the output */
 .c-previewed { overflow: hidden; color: var(--paper); font-size: var(--text-md); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
