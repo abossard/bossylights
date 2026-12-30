@@ -687,6 +687,7 @@ impl Project {
                     Command::MoveInGroup { name, member, cell } => {
                         ProjectEffect::Patch(PatchCommand::MoveInGroup { name, member, cell })
                     }
+                    Command::AddBasicColours => ProjectEffect::Patch(PatchCommand::AddBasicColours),
                     Command::SetColourPalette {
                         name,
                         red,

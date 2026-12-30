@@ -237,6 +237,8 @@ pub enum PatchCommand {
         colour: Rgb,
         parts: Controls,
     },
+    /// Each basic colour whose name no colour palette has, as a colour palette.
+    AddBasicColours,
     /// A new direct grab of the colour and of each part of the palette `palette` on the lights `target` names,
     /// with the Fade `fade`.
     ApplyPalette {

@@ -327,15 +327,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
         .collect();
     assert_eq!(
         keys,
-        [
-            "version",
-            "patch",
-            "groups",
-            "colour_palettes",
-            "things",
-            "rules",
-            "modes"
-        ]
+        ["version", "patch", "groups", "things", "rules", "modes"]
     );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
@@ -364,7 +356,7 @@ fn page(id: u32, columns: u16, rows: u16, name: Option<&str>) -> Value {
 /// A channel that declares nothing: no `declared` in the file.
 const DIMMER: &str = r#"{
         "patch": [{"fixture":1,"name":"Dimmer","mode":"Generic / Dimmer / 1ch","at":{"universe":1,"address":1},"first":1}],
-        "groups": [], "colour_palettes": [], "looks": [],
+        "groups": [], "looks": [],
         "rules": {"other_end":"Reveal"},
         "modes": {"Generic / Dimmer / 1ch": {"maker":"Generic","model":"Dimmer","mode":{
             "name":"1ch","channels":[{"name":"Dimmer","byte":"Coarse","default":null,"direction":null,"ranges":[]}],
@@ -1922,21 +1914,6 @@ fn an_old_file_gives_each_of_its_outputs_to_the_show_each_number_once() {
             line
         });
         assert_eq!(read, expected, "{row}");
-    }
-}
-
-/// A file of before the palettes of a new show has no key for them when it has no palette. A show whose
-/// palettes the operator removed stays with none.
-#[test]
-fn only_a_file_with_no_key_for_colour_palettes_gets_those_of_a_new_show() {
-    let with_key = write(&empty()).unwrap();
-    let without_key = with_key.replace("  \"colour_palettes\": [],\n", "");
-    assert_ne!(without_key, with_key);
-    for (file, expected) in [(with_key, 0), (without_key, 10)] {
-        let opened = read(&file, &empty()).unwrap();
-        assert_eq!(opened.palettes().len(), expected, "{file}");
-        let again = read(&write(&opened).unwrap(), &empty()).unwrap();
-        assert_eq!(again.palettes(), opened.palettes(), "{file}");
     }
 }
 

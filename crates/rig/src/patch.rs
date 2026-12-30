@@ -21,6 +21,7 @@
 //! | remove group | its group master goes too | |
 //! | add, remove group master | each fixture of the group follows a group master or not | no such group, more than [`GROUP_MASTERS`] |
 //! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
+//! | add basic colours | makes a colour palette of each colour of [`BASIC_COLOURS`] whose name no colour palette has | |
 //! | rename palette | another name for a colour palette or a position palette, which keeps its number | no such palette, an empty name, a name in use |
 //! | remove palette | each higher number of its kind goes down by 1 | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame, and a set keeps the name of the group (M6) | not patched, no such light, no such group |
@@ -671,20 +672,6 @@ impl Patch {
         }
     }
 
-    /// This patch with the colour palettes of a new show, and with no other colour palette.
-    #[must_use]
-    pub fn with_colours_of_a_new_show(self) -> Self {
-        let palettes = BASIC_COLOURS.map(|(name, [red, green, blue])| NamedColour {
-            name: name.to_string(),
-            colour: Rgb { red, green, blue },
-            parts: Controls::NONE,
-        });
-        Self {
-            palettes: palettes.into(),
-            ..self
-        }
-    }
-
     /// The controls of the configuration.
     pub fn controls(&self) -> &ControlLines {
         &self.controls
@@ -1037,6 +1024,25 @@ impl Patch {
                 Some(self.with_palette(name, colour, Controls::NONE)),
                 vec![],
             )),
+            PatchCommand::AddBasicColours => {
+                let missing = BASIC_COLOURS.into_iter().filter(|(name, _)| {
+                    let mut names = self.palettes.iter().map(|p| p.name.as_str());
+                    !names.any(|own| own == *name)
+                });
+                let missing: Vec<_> = missing
+                    .map(|(name, [red, green, blue])| NamedColour {
+                        name: name.to_string(),
+                        colour: Rgb { red, green, blue },
+                        parts: Controls::NONE,
+                    })
+                    .collect();
+                if missing.is_empty() {
+                    return Ok((None, vec![]));
+                }
+                let mut patch = self.clone();
+                patch.palettes.extend(missing);
+                Ok((Some(patch), vec![]))
+            }
             PatchCommand::StoreColourPalette {
                 name,
                 colour,

@@ -78,7 +78,7 @@
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `types` | the fixture types that the operator made, each with its name and what each of its channels does. Only when there is one |
-//! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). A file with no such key gets the colour palettes of a new show |
+//! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
 //! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
@@ -402,7 +402,7 @@ fn patch_parts<'a>(
             channels: of.channels,
         }),
     )?;
-    parts.always(
+    parts.rows(
         "colour_palettes",
         (patch.palettes().iter())
             .zip(patch.colour_parts_of_palettes())
@@ -688,10 +688,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
             *level = master.level;
         }
     }
-    if colour_palettes.is_none() {
-        patch = patch.with_colours_of_a_new_show();
-    }
-    for palette in colour_palettes.into_iter().flatten() {
+    for palette in colour_palettes {
         let set = PatchCommand::StoreColourPalette {
             name: palette.name,
             colour: palette.colour,
@@ -1550,8 +1547,8 @@ struct File {
     group_masters: Vec<GroupMasterIn>,
     #[serde(default)]
     types: Vec<MadeTypeIn>,
-    /// A file of before the palettes of a new show does not have this key when it has no palette.
-    colour_palettes: Option<Vec<ColourPaletteIn>>,
+    #[serde(default)]
+    colour_palettes: Vec<ColourPaletteIn>,
     #[serde(default)]
     position_palettes: Vec<PositionPaletteIn>,
     /// The cues of a file of before the things.
@@ -1684,7 +1681,7 @@ impl File {
             (group.name.as_str(), group.members.as_slice(), grid)
         });
         let masters = self.group_masters.iter();
-        let palettes = self.colour_palettes.iter().flatten();
+        let palettes = self.colour_palettes.iter();
         let positions = self.position_palettes.iter();
         let patch = empty.version(
             placed,
