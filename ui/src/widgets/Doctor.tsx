@@ -35,7 +35,7 @@ export function Doctor() {
   const { faults, last, rig } = part(createEngineDesk);
   return (
     <View name="Doctor" reading={faults().length > 0 ? `${faults().length} ${faults().length === 1 ? "fault" : "faults"}` : ""}>
-      <Show when={faults().length > 0} fallback={<p class="e-well" data-lamp={rig().lamp}><b>{rig().says}</b> {rig().lamp === "ok" ? "Each output in use works." : rig().lamp === "danger" ? "The window is not connected to the engine." : "No output is in use."}</p>}>
+      <Show when={faults().length > 0} fallback={<p class="e-well" data-lamp={rig().lamp}><b>{rig().says}</b> {rig().lamp === "ok" ? "Each output in use works." : rig().lamp === "danger" ? "The window is not connected to the engine." : "Connect an output in I/O to send DMX."}</p>}>
         <Faults of={faults()} onPress={edit.close} />
       </Show>
       <Show when={last()?.total}>{(total) => <p class="e-line">The last press reached the DMX output in <b>{total().toFixed(1)} ms</b>.</p>}</Show>

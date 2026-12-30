@@ -73,12 +73,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   const [selected, setSelected] = createSignal<MapPart>();
   const [picked, setPicked] = createSignal<Part>();
   const isLooked = createMemo(() => looks() > 0);
-  /** The name of an output as I/O shows it, with its address when 2 outputs have the same name. */
-  const outputNamed = (output: number) => {
-    const one = io.outputs().find(({ number }) => number === output);
-    if (!one) return `Output ${output}`;
-    return one.network && io.outputs().filter(({ name }) => name === one.name).length > 1 ? `${one.name} ${one.network.address}` : one.name;
-  };
+  /** The name of each output as I/O shows it, with its address when 2 outputs have the same name. A removed output stays here, because the session log still names it. */
+  const outputNames = createMemo<ReadonlyMap<number, string>>((was) => new Map([...was, ...io.outputs().flatMap(({ name, network, number }, _, all) => (number === undefined ? [] : [[number, network && all.filter((each) => each.name === name).length > 1 ? `${name} ${network.address}` : name] as const]))]), new Map());
+  const outputNamed = (output: number) => outputNames().get(output) ?? `Output ${output}`;
   const now = createEngineNow(engine, () => (isLooked() ? curved() : undefined), outputNamed);
   const { nameOf } = now;
 
@@ -250,7 +247,9 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
     }
   };
 
-  const story = createMemo((): Story[] => {
+  const story = createMemo<Story[]>((was) => {
+    // A press keeps its words, also when the operator renames or deletes its cue stack.
+    const told = new Map(was.map(({ key, text }) => [key, text]));
     // The same fault of many fixtures at the same time is 1 row. A note that comes again and again is 1 row too: the last one, with the number of times.
     const second = (ms: number) => Math.round(ms / SECOND_MS);
     const same = grouped(now.incidents(), ({ id, cause, held, says, start, end, open }) => (cause.length === 1 && held.length === 0 ? `${says} ${second(start)} ${open ? "open" : second(end)}` : String(id)));
@@ -266,21 +265,24 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
       ];
     });
     const presses = now.presses().map((press): Story => {
-      return { key: `press ${press.at}`, at: press.at, text: `${target(press)} (${sender(press)})`, took: tookText(press), place: "desk" };
+      const key = `press ${press.at}`;
+      return { key, at: press.at, text: told.get(key) ?? `${target(press)} (${sender(press)})`, took: tookText(press), place: "desk" };
     });
     return [...rows, ...presses].sort((a, b) => b.at - a.at);
-  });
+  }, []);
 
   return {
     ...now, faults, notes, at, part, selected, show, members, does, curved, curve, graph, isWhy, setWhy, workAt, readingsAt, last, says, story,
     pick: (one: Part) => { show(PLACE_OF[one.kind], one); },
     leave: () => { setSelected(undefined); setPicked(undefined); },
-    /** The state of a part of the map: its worst fault, or it works, or nothing is there. */
+    /** The state of a part of the map: its worst fault, or it works, or the show uses nothing there. */
     stateOf: (place: MapPart): { lamp: Lamp | "ok" | "off"; words: string } => {
       const list = at(place);
       const worst = list.find(({ lamp }) => lamp === "danger") ?? list[0];
       if (!now.ready()) return { lamp: "off", words: "Not known" };
-      return worst ? { lamp: worst.lamp, words: worst.name } : { lamp: "ok", words: "Good" };
+      if (worst) return { lamp: worst.lamp, words: worst.name };
+      const isEmpty = place === "devices" ? io.outputs().every(({ universes }) => universes.length === 0) : place === "controls" && members(place).every(({ state }) => state !== "ok");
+      return isEmpty ? { lamp: "off", words: "Not in use" } : { lamp: "ok", words: "Good" };
     },
     /** What the dock says of the rig: the first fault. `more`: it is 1 of several. */
     rig: createMemo((): { lamp: Lamp | "ok" | "plain"; says: string; more?: string } => {
