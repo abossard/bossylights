@@ -387,11 +387,12 @@ async fn a_cue_goes_to_a_bar_of_its_song_while_the_grid_of_the_song_before_it_co
     let (engine, sender, clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let data = path("support/QLC+/edm-analysis");
+    let data = path("support/Musicky/edm-analysis");
     let files = Files {
         fixtures: None,
         show: Some(show::Source::File(file)),
         song_data: Some(path("support")),
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders {
             shipped: None,

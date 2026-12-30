@@ -89,6 +89,14 @@ body { overflow: hidden; background: var(--room); }
 .f-copies { display: grid; grid-template-columns: 1fr 1fr; }
 .f-copies > :is(h3, p) { grid-column: 1 / -1; }
 
+.f-settings { top: calc(var(--tool) + var(--gap)); left: 50%; width: min(40rem, 100% - 2 * var(--sp-3)); max-height: calc(100vh - var(--tool) - var(--sp-3)); display: grid; gap: var(--sp-2); transform: translateX(-50%); }
+.f-settings > header, .f-settings-do { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.f-settings-do { justify-content: flex-start; }
+.f-settings h4 { margin: 0; }
+.f-settings p { margin: 0; color: var(--mute); overflow-wrap: anywhere; }
+.f-settings p[role="status"] { color: var(--paper); }
+.f-settings p[data-fault] { border-left: var(--frame) solid var(--warn); padding-left: var(--pad); }
+
 /* the printed patch: the paper has only this, and the screen never shows it */
 .f-paper { display: none; }
 @media print {

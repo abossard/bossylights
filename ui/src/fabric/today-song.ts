@@ -106,6 +106,8 @@ export function createSongs(engine: Engine) {
   const grid = memo<BeatGrid | undefined>(() => openSongOf(picture())?.grid ?? undefined);
   const phases = createMemo(() => open()?.phases ?? []);
   const reads = memo(() => openSongOf(picture())?.data === "Reading");
+  /** The open song has a file, and the Musicky folder has no analysis of it. A recording has none. */
+  const hasNoAnalysis = memo(() => { const song = openSongData(picture()); return !!song && song.path !== null && song.data === "None"; });
   /** The open song with its data, as a text: the waveform comes with the data, so it is another one when this is. Nothing while the engine is gone. */
   const waveOf = memo(() => { const song = openSongData(picture()); return engine.ready() && song && song.path !== null && song.data !== "Reading" ? { hash: song.hash, data: song.data } : undefined; });
 
@@ -176,7 +178,7 @@ export function createSongs(engine: Engine) {
   const correct = (change: Extract<Command, { CorrectPhase: unknown }>["CorrectPhase"]["change"]) => command({ CorrectPhase: { change } });
 
   return {
-    list, open, grid, phases, reads, length, pieces, takes, take, stacks, nameOf,
+    list, open, grid, phases, reads, hasNoAnalysis, length, pieces, takes, take, stacks, nameOf,
     playhead, runs, perform, follows, light,
     /** Whether a song plays, by its row of the list. */
     isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },

@@ -16,7 +16,7 @@ import { DDP, gestures, presses } from "./presses.mjs";
 function songIn(folder) {
   const [music] = readdirSync(".music").filter((name) => name.includes("Purple Hat"));
   const song = join(folder, "songs", "song.mp3");
-  const analysis = join(folder, "data", "QLC+", "edm-analysis");
+  const analysis = join(folder, "data", "Musicky", "edm-analysis");
   mkdirSync(join(folder, "songs"));
   mkdirSync(join(analysis, "final"), { recursive: true });
   copyFileSync(join(".music", music), song);

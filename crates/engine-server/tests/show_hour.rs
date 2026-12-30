@@ -553,6 +553,7 @@ async fn start(folder: &Path, got: &[Arc<Mutex<Got>>; 2]) -> Socket {
         fixtures: None,
         show: Some(Source::File(file)),
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders {
             shipped: Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fx-scripts")),

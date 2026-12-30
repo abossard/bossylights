@@ -13,8 +13,8 @@ import { createSongs, WHOLE, type Label, type PhaseRow, type PhaseStack, type Pi
 
 /** The 1 function that opens the selector of macOS for songs. The app gives it to its page. The answer has the paths, or it is null after Cancel. */
 type Selector = (folder: boolean, title: string) => Promise<readonly string[] | null>;
-const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SONGS__?: Selector }).__BOSSYLIGHTS_PICK_SONGS__;
-const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine";
+export const selectorNow = () => (window as Window & { __BOSSYLIGHTS_PICK_SONGS__?: Selector }).__BOSSYLIGHTS_PICK_SONGS__;
+export const NO_SELECTOR = "The file selector opens only in the app Bossylights, on the computer of the engine";
 const NO_SONG = "Select a song in the Song list first";
 const NO_STACK = "Select a button of the page first";
 const NO_GRID = "This song has no beat grid, so it has no bars";

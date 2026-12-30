@@ -1,4 +1,4 @@
-//! The files of the two programs below the folder for application data.
+//! The files of the two programs below the Musicky folder. Only this file knows the paths below it.
 
 use crate::project::with_grid;
 use crate::waveform::waveform_of;
@@ -40,6 +40,16 @@ pub enum Found {
     Read(Song),
 }
 
+impl Songs {
+    /// What the error of the reading of a folder says about it.
+    fn of(error: std::io::Error) -> Self {
+        match error.kind() {
+            ErrorKind::NotFound | ErrorKind::NotADirectory => Self::NotFound,
+            _ => Self::Unread,
+        }
+    }
+}
+
 /// The change time of each folder that holds song data. A program writes a file new and
 /// renames it, so each write and each removal changes a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,33 +68,83 @@ struct Corrections {
     track: Result<Track, LeftOut>,
 }
 
+/// What a folder below the Musicky folder has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Songs {
+    /// The number of the songs with a file in the folder.
+    Count(usize),
+    #[default]
+    NotFound,
+    /// The desk cannot read the folder.
+    Unread,
+}
+
+/// A folder that the reader reads.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Folder {
+    pub path: PathBuf,
+    pub songs: Songs,
+}
+
+/// The Musicky folder of an operator who selected no other one, in the folder for application data
+/// `support`.
+pub fn default_folder(support: &Path) -> PathBuf {
+    support.join("Musicky")
+}
+
 /// Reads the song data. It reads the index and the corrections one time: make a new reader to
 /// see a change.
 pub struct Reader {
-    support: PathBuf,
+    musicky: PathBuf,
     /// `None`: the index is there, and the desk cannot read it.
     index: OnceCell<Option<BTreeMap<String, Indexed>>>,
     corrections: OnceCell<BTreeMap<String, Vec<Corrections>>>,
 }
 
 impl Reader {
-    /// A reader of the folder for application data at `support`.
-    pub fn new(support: PathBuf) -> Self {
+    /// A reader of the Musicky folder `musicky`.
+    pub fn new(musicky: PathBuf) -> Self {
         Self {
-            support,
+            musicky,
             index: OnceCell::new(),
             corrections: OnceCell::new(),
         }
     }
 
     fn analysis_folder(&self) -> PathBuf {
-        self.support.join("QLC+/edm-analysis")
+        self.musicky.join("edm-analysis")
+    }
+
+    /// The folder of the analyses, with the number of the songs that have one.
+    pub fn analyses(&self) -> Folder {
+        let path = self.analysis_folder();
+        let songs = fs::read_dir(&path).map_or_else(Songs::of, |_| {
+            match fs::read_dir(path.join("final")) {
+                Ok(files) => Songs::Count(
+                    files
+                        .flatten()
+                        .filter(|file| file.path().extension().is_some_and(|end| end == "json"))
+                        .count(),
+                ),
+                Err(error) if error.kind() == ErrorKind::NotFound => Songs::Count(0),
+                Err(_) => Songs::Unread,
+            }
+        });
+        Folder { path, songs }
+    }
+
+    /// The folder of the corrections, with the number of the songs that have some.
+    pub fn corrected(&self) -> Folder {
+        let path = corrections_folder(&self.musicky);
+        let songs =
+            fs::read_dir(&path).map_or_else(Songs::of, |_| Songs::Count(self.corrections().len()));
+        Folder { path, songs }
     }
 
     /// Another value after a write or a removal of a file that the reader reads.
     pub fn changed(&self) -> Changed {
         let analysis = self.analysis_folder();
-        let corrections = corrections_folder(&self.support);
+        let corrections = corrections_folder(&self.musicky);
         let mut folders = vec![analysis.join("final"), analysis, corrections.clone()];
         folders.extend(in_folder(&corrections));
         folders.sort();
@@ -256,7 +316,7 @@ impl Reader {
 
     fn corrections(&self) -> &BTreeMap<String, Vec<Corrections>> {
         self.corrections.get_or_init(|| {
-            in_folder(&corrections_folder(&self.support))
+            in_folder(&corrections_folder(&self.musicky))
                 .filter_map(|folder| {
                     let id = folder.file_name()?.to_str()?.to_owned();
                     let files = [
@@ -274,8 +334,8 @@ impl Reader {
 }
 
 /// The folder below `support` with one folder of corrections for each song, by its id.
-pub(crate) fn corrections_folder(support: &Path) -> PathBuf {
-    support.join("Musicky/corrections")
+pub(crate) fn corrections_folder(musicky: &Path) -> PathBuf {
+    musicky.join("corrections")
 }
 
 /// What the folder `folder` holds: nothing when the desk cannot read it.

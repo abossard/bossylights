@@ -155,6 +155,7 @@ impl Desk {
                 fixtures: None,
                 show: Some(Source::File(show)),
                 song_data: None,
+                musicky_setting: None,
                 copies: None,
                 fx_scripts: FxFolders::default(),
                 engine_rules: None,

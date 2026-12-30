@@ -379,6 +379,7 @@ pub async fn serve_scripts(
         fixtures,
         show: None,
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts,
         engine_rules: None,

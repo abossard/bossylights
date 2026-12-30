@@ -38,6 +38,7 @@ pub fn files(show: PathBuf, session_logs: PathBuf) -> Files {
         fixtures: None,
         show: Some(Source::File(show)),
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders {
             shipped: Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fx-scripts")),

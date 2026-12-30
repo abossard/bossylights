@@ -24,6 +24,8 @@ interface Note {
 
 /** The key that opens the menu. The frame then goes to the row with this key. */
 export const OPEN_KEY = "⌘O";
+/** The key that opens the dialog Settings, as on macOS. */
+export const SETTINGS_KEY = "⌘,";
 const NEW_FILE = "Save a new show file";
 const LIST = new Intl.ListFormat("en-GB");
 /** The menu names up to so many cue stacks. For more it says how many play. */

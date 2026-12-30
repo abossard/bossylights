@@ -13,7 +13,7 @@
 use crate::found::{LOOK_EVERY, look};
 use crate::hashes::Hashes;
 use crate::songs::{has_same_bars, in_list};
-use crate::{Api, Turn};
+use crate::{Api, Turn, musicky};
 use cue_stacks::{CorrectedPhase, Correction, PhaseMap, Show, SongMaps, phase_numbers};
 use engine::Sender;
 use engine_core::{BeatGrid, PhaseLabel, SelectedGrid};
@@ -159,6 +159,8 @@ pub(crate) struct SongFacts {
     saves: u64,
     /// Whether the desk reads song data: it has a folder of it.
     pub(crate) reads: bool,
+    /// The Musicky folder of this reading, and what is below it.
+    pub(crate) musicky: Arc<wire::Musicky>,
 }
 
 impl SongFacts {
@@ -436,7 +438,7 @@ pub(crate) async fn save(api: &Api) -> bool {
         let read = Arc::clone(api.facts.borrow().songs.get(&song.hash)?);
         Some((read.id.clone()?, read))
     });
-    let (Some(song), Some((id, read)), Some(support)) = (song, read, api.song_data.clone()) else {
+    let (Some(song), Some((id, read)), Some(musicky)) = (song, read, api.musicky.folder()) else {
         return false;
     };
     let hash = song.hash;
@@ -461,7 +463,7 @@ pub(crate) async fn save(api: &Api) -> bool {
             seconds: seconds(song.length),
         };
         let now = SystemTime::now();
-        song_data::save(&support, &id, &song, &parts, &read.analysis, now)
+        song_data::save(&musicky, &id, &song, &parts, &read.analysis, now)
     });
     let written = (written.await).unwrap_or_else(|error| Err(io::Error::other(error)));
     if let Err(error) = written {
@@ -475,35 +477,46 @@ pub(crate) async fn save(api: &Api) -> bool {
 
 impl PartialEq for SongFacts {
     fn eq(&self, other: &Self) -> bool {
-        self.same_songs(other) && (self.load, self.saves) == (other.load, other.saves)
+        self.same_songs(other)
+            && (self.load, self.saves, &self.musicky) == (other.load, other.saves, &other.musicky)
     }
 }
 
-/// Reads the song data below `support` for each song of `songs`. With no folder, no song has
-/// data, and each has only the grids of the Song list. After each Save in `shown`, the data that the
-/// desk has, it reads again.
+/// Reads the song data below the Musicky folder `folder` for each song of `songs`. With no folder,
+/// no song has data, and each has only the grids of the Song list. After each Save in `shown`, the
+/// data that the desk has, and after each other folder, it reads again.
 pub(crate) fn watch(
-    support: Option<PathBuf>,
+    folder: watch::Receiver<Option<PathBuf>>,
+    default: Option<PathBuf>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     hashes: Arc<Hashes>,
     shown: watch::Receiver<SongFacts>,
 ) -> watch::Receiver<SongFacts> {
-    let watched = support.clone().map(Reader::new);
     let mut times = Times::ZERO;
     let mut seen = None;
-    let mut facts = SongFacts::before_reading(support.is_some());
+    let mut facts = SongFacts::before_reading(folder.borrow().is_some());
     look("song data", LOOK_EVERY, facts.clone(), move || {
         // No borrow of the list while the files are read.
         let list = Arc::clone(&songs.borrow());
         let saves = shown.borrow().saves;
-        let changed = watched.as_ref().map(Reader::changed);
+        let musicky = folder.borrow().clone();
+        // The paths are in it, so another folder is a change too.
+        let changed = musicky
+            .clone()
+            .map(|musicky| Reader::new(musicky).changed());
         if (seen.as_ref()).is_some_and(|(files, read)| {
             *files == changed && Arc::ptr_eq(read, &list) && facts.saves == saves
         }) {
             return facts.clone();
         }
         let begun = Instant::now();
-        let reader = support.clone().map(Reader::new);
+        let reader = musicky.clone().map(Reader::new);
+        facts.reads = reader.is_some();
+        let shown = musicky::shown(musicky.as_deref(), reader.as_ref(), default.as_deref());
+        // The same `Arc` for the same folder, as for the songs.
+        if *facts.musicky != shown {
+            facts.musicky = Arc::new(shown);
+        }
         let read: Facts = list
             .iter()
             .map(|song| {
@@ -625,13 +638,13 @@ fn hash_of(hashes: &Hashes) -> impl Fn(&Path) -> Option<[u8; 32]> {
     |path| Some(hashes.of(path.to_str()?).ok()?.hash)
 }
 
-/// The waveform of `song` from the song data below `support`. Blocks: call it on the blocking pool.
+/// The waveform of `song` from the song data below the Musicky folder `musicky`. Blocks: call it on the blocking pool.
 pub(crate) fn waveform(
-    support: PathBuf,
+    musicky: PathBuf,
     hashes: &Hashes,
     song: &show_file::Song,
 ) -> Option<Waveform> {
-    let read = Reader::new(support).waveform(
+    let read = Reader::new(musicky).waveform(
         song.file()?.as_ref(),
         song.hash,
         f64::from(song.length) / 1000.0,

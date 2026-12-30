@@ -147,6 +147,8 @@ export interface Fabric {
   setOpen: (widget: string, open: boolean) => void;
   /** Shows a layout that has this widget, and opens the widget there. It stays in the layout of now when this one has it. */
   goTo: (widget: string) => void;
+  /** The dialog Settings. */
+  settings: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
 }
 
 /** The fixtures of the rig with their bodies, and what each one shows. Until the engine told the light of now, no fixture has light. */
@@ -317,6 +319,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   };
   const file = createShowFile(engine);
   const files = createFiles({ file, failed });
+  const [isSettings, setSettings] = createSignal(false);
+  const settings = { isOpen: isSettings, setOpen: (open: boolean) => { setSettings(open); } };
   createEffect(on(file.oldFile, (name) => name !== undefined && say(() => oldFileWords(name)), { defer: true }));
   const ask: Ask = { get, places: (items, from) => placesOf(engine, items, from) };
   const hand = createHand({ ask, change, say: (text) => say(() => text), next, guarded, failed });
@@ -508,7 +512,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });
   };
-  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
+  const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, settings, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
   const io = createIo(engine, {
     say: (text) => say(() => text), tell: say, failed,
@@ -537,7 +541,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, notFree: adding.notFree, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, notFree: adding.notFree, importing, io, settings, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   // The controller and the window show the same place: `turn` counts each press on the controller that opens a layout or a page. The first picture shows none.
   const show = part(createShow);
   const [seen, setSeen] = createSignal<number>();

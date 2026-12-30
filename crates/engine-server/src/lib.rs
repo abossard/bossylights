@@ -2777,9 +2777,9 @@ fn worker(
                             Job::SaveCorrections => {
                                 said(move || async move { did(song_facts::save(&api).await) })
                             }
-                            Job::MusickyFolder(folder) => said(move || async move {
-                                did(musicky::choose(api, folder).await)
-                            }),
+                            Job::MusickyFolder(folder) => {
+                                said(move || async move { did(musicky::choose(api, folder).await) })
+                            }
                             Job::AddFolder(path) => said(move || add_folder(api, path, show_id)),
                             Job::OpenSong(song) => {
                                 now(|| open_song(api, song, show_id, arrived)).await

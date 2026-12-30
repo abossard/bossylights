@@ -225,7 +225,11 @@ export function Timeline() {
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">
-            <Show when={phases().length === 0 && song.open()}><p>{song.off.phases() ?? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro"}</p></Show>
+            <Show when={phases().length === 0 && song.open()}>
+              <Show when={song.hasNoAnalysis()} fallback={<p>{song.off.phases() ?? "This song has no phases. To add the first one, select a name in the list Phase, for example Intro"}</p>}>
+                <p class="w-tl-none">This song has no analysis<Button local label="Settings…" onPress={() => fabric.settings.setOpen(true)} /></p>
+              </Show>
+            </Show>
             <For each={phases().map((phase, at) => ({ phase, at })).filter(({ phase }) => shows(phase))}>
               {({ phase, at }) => (
                 <div class="w-phase" role="button" aria-label={phase.name} aria-pressed={song.pickedPhase()?.bar === (border()?.to === phase.bar ? border()!.from : phase.bar)} data-phase={phase.label} data-drop-row={phase.label} data-over={song.held()?.row === phase.label ? "" : undefined} data-on={song.phaseNow()?.name === phase.name ? "" : undefined} title={`${phase.name}, ${song.placeText(phase.start)}, ${song.lengthText(phase.end - phase.start)}`} style={box(phase)} onPointerDown={(event) => holdPhase(event, at)} onDblClick={() => void song.jump(phase.start)}>

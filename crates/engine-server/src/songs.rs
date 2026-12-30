@@ -312,9 +312,9 @@ fn with_hash(api: &Api, hash: &str) -> Option<Song> {
 /// `GET /song/<audio hash>/waveform`: the waveform of the song in the Song list as JSON
 /// (`wire::Waveform`). Status 404 when no song has the hash or the song has no waveform.
 pub(crate) async fn waveform(State(api): State<Arc<Api>>, Part(hash): Part<String>) -> Response {
-    let found = match (api.song_data.clone(), with_hash(&api, &hash)) {
-        (Some(support), Some(song)) => tokio::task::spawn_blocking(move || {
-            song_facts::waveform(support, &api.hashes, &song)
+    let found = match (api.musicky.folder(), with_hash(&api, &hash)) {
+        (Some(musicky), Some(song)) => tokio::task::spawn_blocking(move || {
+            song_facts::waveform(musicky, &api.hashes, &song)
                 .and_then(|read| serde_json::to_string(&read).ok())
         })
         .await

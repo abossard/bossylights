@@ -2,7 +2,7 @@
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
-import { OPEN_KEY } from "./files";
+import { OPEN_KEY, SETTINGS_KEY } from "./files";
 import { createFrame, isField, isOption, isSearch, isSlider, OPTION, type Way } from "./frame";
 import type { DeskHand } from "./hand";
 import type { Layouts } from "./layouts";
@@ -27,8 +27,8 @@ const ARROW_SIGNS: Record<string, string> = { ARROWLEFT: "←", ARROWRIGHT: "→
 const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
 /** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
-const IN_TEXT = /^⌘[1-9BKO.]$/;
-const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
+const IN_TEXT = /^⌘[1-9BKO.,]$/;
+const IN_DIGITS = /^(⌘[1-9BKO.,⌫]|[A-Z])$/;
 
 /**
  * | Key                | What it does                                                                                                   |
@@ -43,9 +43,10 @@ const IN_DIGITS = /^(⌘[1-9BKO.⌫]|[A-Z])$/;
  * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | Command O          | opens the menu File. An arrow then goes through it, and Escape gives the frame back                              |
+ * | Command comma      | opens the dialog Settings                                                                                      |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
- * While a dialog is open, the keys do nothing behind it: only Blackout, Command O, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
+ * While a dialog is open, the keys do nothing behind it: only Blackout, Command O, Command comma, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
  * The frame is the focus of the browser. `next` hears each press, and `guarded` hears a fault. Only Tab and the arrows repeat while he holds them down.
  */
 export function createKeys(desk: {
@@ -56,6 +57,7 @@ export function createKeys(desk: {
   /** The widget whose actions are on the line. */
   main: Accessor<string | undefined>;
   files: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
+  settings: { isOpen: Accessor<boolean>; setOpen: (open: boolean) => void };
   /** Closes the start view. It answers whether it was open. */
   closeStart: () => boolean;
   next: () => void; guarded: Guard;
@@ -125,6 +127,7 @@ export function createKeys(desk: {
       return true;
     }
     if (!field) {
+      if (desk.settings.isOpen()) { desk.settings.setOpen(false); return true; }
       if (edit.press("Esc") || desk.closeStart()) return true;
       const own = ownWith("Esc");
       if (own && hand.isEmpty() && desk.offOf(own) === undefined) run(own);
@@ -161,6 +164,7 @@ export function createKeys(desk: {
   let before: HTMLElement | undefined;
   const openFile = () => {
     if (!desk.files.isOpen()) before = frame.at();
+    desk.settings.setOpen(false);
     desk.files.setOpen(true);
     frame.go(document.querySelector<HTMLElement>(`[data-key="${OPEN_KEY}"] button`) ?? undefined);
     return true;
@@ -170,6 +174,7 @@ export function createKeys(desk: {
     // The widgets do nothing in Edit layout. Only Blackout works there.
     if (edit.editing() && key !== KEYS.Blackout) return false;
     if (key === OPEN_KEY) return openFile();
+    if (key === SETTINGS_KEY) { desk.files.setOpen(false); desk.settings.setOpen(true); return true; }
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
     const inLead = desk.leading().find((each) => each.key === key);
@@ -193,7 +198,7 @@ export function createKeys(desk: {
     if (way) return !(field && shift) && frame.arrow(way);
     if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
     if (key === "Esc") return escape(field);
-    if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
+    if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY && key !== SETTINGS_KEY) return false;
     if (key === ENTER) return enter(frame.at());
     if (field && key === KEYS.Go && isNewName(field)) field.blur();
     else if (field && !(field === numberField() && !field.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key)) return false;

@@ -63,7 +63,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 63999] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 63999] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--musicky-setting <file>] [--copies <folder>] [--fx-scripts <folder>] [--own-fx-scripts <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>] [--engine-rules <file>] [--controls <file>] [--session-logs <folder>] [--doctor-checks <folder> --doctor <folder> [--build <commit>]]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -83,6 +83,8 @@ struct Settings {
     fixtures: Option<PathBuf>,
     /// The folder for application data with the song data of other programs.
     song_data: Option<PathBuf>,
+    /// The file that keeps the Musicky folder of the operator.
+    musicky_setting: Option<PathBuf>,
     /// Where the show file is: the patch and the groups.
     show: Option<Source>,
     copies: Option<PathBuf>,
@@ -183,6 +185,7 @@ async fn run(settings: Settings) {
         fixtures: settings.fixtures,
         show: settings.show,
         song_data: settings.song_data,
+        musicky_setting: settings.musicky_setting,
         copies: settings.copies,
         fx_scripts: settings.fx_scripts,
         engine_rules: settings.engine_rules,
@@ -322,6 +325,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         fixtures: None,
         show: None,
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: engine_server::FxFolders::default(),
         os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
@@ -365,6 +369,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
             "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
             "--song-data" => settings.song_data = Some(PathBuf::from(value)),
+            "--musicky-setting" => settings.musicky_setting = Some(PathBuf::from(value)),
             "--copies" => {
                 let folder = PathBuf::from(value);
                 if !folder.is_absolute() {

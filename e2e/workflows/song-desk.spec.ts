@@ -68,7 +68,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(row).toHaveAttribute("aria-pressed", "true");
   await expect(row, "the title and the artist of the tag of the file").toContainText(/Purple Hat.*Sofi Tukker/);
   const [song] = (await query(ENGINE)).songs;
-  const analysis = join(songData!, "QLC+", "edm-analysis");
+  const analysis = join(songData!, "Musicky", "edm-analysis");
   const bars = Math.floor((song!.length / 1000 - 1) / 2);
   writeNew(join(analysis, "final", "0000000000000001.json"), {
     schema: "qlcplus-edm-final/3",

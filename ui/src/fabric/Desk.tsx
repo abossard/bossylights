@@ -8,6 +8,7 @@ import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { createLit } from "./lit";
 import { Said } from "./Said";
+import { Settings } from "./Settings";
 import { SliderNumber } from "./SliderNumber";
 import { ToAccept } from "./ToAccept";
 import { SongSound } from "./SongSound";
@@ -68,6 +69,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean; fir
           <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
           <SliderNumber />
           <Caught><SongSound /></Caught>
+          <Show when={fabric.settings.isOpen()}><Caught><Settings engine={engine} /></Caught></Show>
           <Show when={isMenu()}><Caught><LayoutList /></Caught></Show>
           <Show when={opened()} keyed>{({ at, row }) => <section class="f-over f-opened" data-top={isTop() ? "" : undefined} aria-label={row.name} style={{ "--at": at }}><Caught><Dynamic component={row.view} /></Caught></section>}</Show>
           <Caught><TourMarks /></Caught>

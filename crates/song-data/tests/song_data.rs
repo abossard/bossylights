@@ -1,18 +1,19 @@
 //! SONG-DATA: the public API of the crate. The crate reads the analysis of a song and the corrections of Musicky and of Bossylights, and it writes only the file of Bossylights.
 //! The shared examples are a copy of `docs/song-corrections-examples.json` of Musicky: each program calculates the same results.
 //!
-//! - `save(support, id, &SongId { audio, path, seconds }, &[Part], analysis: &[Part], now) -> io::Result<()>` writes `Musicky/corrections/<id>/bossylights.json`. The song has it back in `Song::saved`, and `Song::below` has the phases without it.
+//! - `save(musicky, id, &SongId { audio, path, seconds }, &[Part], analysis: &[Part], now) -> io::Result<()>` writes `corrections/<id>/bossylights.json`. The song has it back in `Song::saved`, and `Song::below` has the phases without it.
 //! - Each section of that file has in `analysis` what the parts `analysis` of `save` say in its range. A part with `Part::changed` keeps the field of the file instead. `Part::changed` of `Song::saved` says that the field and the analysis now differ.
 //! - `project(&Analysis, &[(Source, Track)], &[Source]) -> Song`. `Analysis`, `Track`, `Source` and `Label` deserialize from the form of the files.
-//! - `Reader::new(support).song(path, audio hash, length in s, grid of VirtualDJ, hash of a file) -> Found` and `changed()`.
-//! - `Reader::waveform(path, audio hash, length in s, hash of a file) -> Option<Waveform>`, from the raw analysis `QLC+/edm-analysis/<id>.json`.
+//! - `Reader::new(musicky).song(path, audio hash, length in s, grid of VirtualDJ, hash of a file) -> Found` and `changed()`.
+//! - `Reader::waveform(path, audio hash, length in s, hash of a file) -> Option<Waveform>`, from the raw analysis `edm-analysis/<id>.json`.
 
 use serde_json::{Value, json};
 use song_data::{
-    Analysis, Found, Grid, Label, Part, Phase, Reader, START_ORDER, Song, SongId, Source, Track,
-    Waveform, project, save,
+    Analysis, Folder, Found, Grid, Label, Part, Phase, Reader, START_ORDER, Song, SongId, Songs,
+    Source, Track, Waveform, default_folder, project, save,
 };
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -292,12 +293,12 @@ fn write(support: &Path, file: &str, text: &str) {
     fs::rename(path.with_extension("new"), path).unwrap();
 }
 
-const INDEX: &str = "QLC+/edm-analysis/index.json";
+const INDEX: &str = "edm-analysis/index.json";
 fn final_file() -> String {
-    format!("QLC+/edm-analysis/final/{ID}.json")
+    format!("edm-analysis/final/{ID}.json")
 }
 fn corrections(program: &str) -> String {
-    format!("Musicky/corrections/{ID}/{program}.json")
+    format!("corrections/{ID}/{program}.json")
 }
 
 /// The analysis of the examples as the file has it: its beats are 12 ms late.
@@ -895,7 +896,7 @@ fn each_write_and_each_removal_changes_what_the_reader_watches() {
 }
 
 fn raw_file() -> String {
-    format!("QLC+/edm-analysis/{ID}.json")
+    format!("edm-analysis/{ID}.json")
 }
 
 /// The raw analysis as the file has it: its bar starts are 12 ms late, and it has `NaN` where it has no value, which a strict JSON reader refuses.
@@ -956,4 +957,39 @@ fn a_song_has_no_waveform_without_a_raw_analysis_that_the_desk_knows() {
             "{schema}, rate {rate}"
         );
     }
+}
+
+#[test]
+fn a_folder_says_how_many_songs_it_has_or_what_is_wrong_with_it() {
+    let one = analyzed("folders-one");
+    write(&one, &corrections("musicky"), &track("musicky", json!({})));
+    let closed = analyzed("folders-closed");
+    write(&closed, &corrections("musicky"), "{}");
+    let cannot_read = |mode| {
+        for name in ["edm-analysis", "corrections"] {
+            fs::set_permissions(closed.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    cannot_read(0o000);
+    let cases = [
+        ("1 song", one.clone(), Songs::Count(1)),
+        ("no folder", one.join("wrong"), Songs::NotFound),
+        ("a file", one.join(INDEX), Songs::NotFound),
+        (
+            "a folder that the desk cannot read",
+            closed.clone(),
+            Songs::Unread,
+        ),
+    ];
+    for (what, musicky, songs) in cases {
+        let reader = Reader::new(musicky.clone());
+        let folder = |name: &str| Folder {
+            path: musicky.join(name),
+            songs,
+        };
+        assert_eq!(reader.analyses(), folder("edm-analysis"), "{what}");
+        assert_eq!(reader.corrected(), folder("corrections"), "{what}");
+    }
+    cannot_read(0o755);
+    assert_eq!(default_folder(&one), one.join("Musicky"));
 }

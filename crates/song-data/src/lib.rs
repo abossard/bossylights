@@ -2,8 +2,8 @@
 //! files: `docs/song-data.md` of its repository.
 //!
 //! ```text
-//! QLC+/edm-analysis/index.json, final/<id>.json          the analysis
-//! Musicky/corrections/<id>/{musicky,bossylights}.json    the corrections
+//! <Musicky folder>/edm-analysis/index.json, final/<id>.json        the analysis
+//! <Musicky folder>/corrections/<id>/{musicky,bossylights}.json     the corrections
 //!        --> Reader::song --> project(analysis, tracks, order) --> Song
 //! the corrections of the operator + the analysis --> save --> bossylights.json
 //! ```
@@ -19,6 +19,6 @@ pub use project::{
     Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, bars_to,
     project, time_of,
 };
-pub use reader::{Changed, Found, Reader};
+pub use reader::{Changed, Folder, Found, Reader, Songs, default_folder};
 pub use waveform::{BarStems, Waveform};
 pub use writer::{SongId, save};

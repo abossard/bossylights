@@ -82,6 +82,7 @@ async fn open(file: &Path) -> SocketAddr {
         fixtures: None,
         show: Some(Source::File(file.to_owned())),
         song_data: None,
+        musicky_setting: None,
         copies: None,
         fx_scripts: FxFolders::default(),
         engine_rules: None,

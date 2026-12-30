@@ -18,21 +18,21 @@ pub struct SongId<'a> {
     pub seconds: f64,
 }
 
-/// Writes `parts` as the corrections of Bossylights of the song `id` below the folder `support`,
+/// Writes `parts` as the corrections of Bossylights of the song `id` below the Musicky folder `musicky`,
 /// first as a new file and then in its place. The grid and each unknown field of the file stay. With
 /// no part and no grid, the file goes. Each section gets in `analysis` what the parts `analysis` say
 /// in its time, and a part with [`Part::changed`] keeps what the file says there (PHASE-PROJECT).
 /// After an error the file stays as it was. One of a form that the desk does not know can have
 /// corrections of a newer desk, so the desk does not write over it (D3). Blocks.
 pub fn save(
-    support: &Path,
+    musicky: &Path,
     id: &str,
     song: &SongId,
     parts: &[Part],
     analysis: &[Part],
     now: SystemTime,
 ) -> io::Result<()> {
-    let folder = corrections_folder(support).join(id);
+    let folder = corrections_folder(musicky).join(id);
     let file = folder.join(OWN_FILE);
     let before = match fs::read(&file) {
         Ok(text) => Some(known(&text).ok_or_else(other_form)?),

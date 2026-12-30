@@ -960,6 +960,10 @@ fn engine_args(
             data.join("engine-rules.txt").into(),
         ]);
         args.extend(["--controls".into(), data.join("controls.txt").into()]);
+        args.extend([
+            "--musicky-setting".into(),
+            data.join("musicky-folder.txt").into(),
+        ]);
         args.extend(["--session-logs".into(), data.join("session-logs").into()]);
         args.extend(["--doctor".into(), data.join("doctor").into()]);
         // The commit that `scripts/app.mjs` builds.
