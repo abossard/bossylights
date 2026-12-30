@@ -242,3 +242,9 @@ His words: "I don't have my own show you dummy", "The stuff was barely working u
 His words: "lets rename "Tour" to "Guides"".
 
 - The button at the top is "Guides", and 1 of them is a guide. The word tour is not used any more. This replaces the word in the older texts and in the mockup.
+
+# A recorded DJ set, the owner, 30 December 2026
+
+His words for the test with VirtualDJ: "record a live busking during a longer DJ set, e.g. 3-4 songs mixed over each other and then have record on then busk the lights, with midi and have the lights recordded, and then manually adapt the recording", "then is should make anew dj set in VDJ and play the same songs, but different order and this time with perform on so what was recoeded is being shown in the light and do some live bsuking on top of it", "and on top of that it should edit tne analysis a bit and prepare some songs and also check these when played with vdj".
+
+- So the operator turns Record live on 1 time and plays the light through a complete set. Each song gets what he played during it, and it comes back in any other set with this song.
