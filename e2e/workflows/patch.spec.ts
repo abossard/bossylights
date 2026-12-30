@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, lineOf, middleOf, openDesk, spotOf, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, layoutsOf, lineOf, middleOf, openDesk, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine, afterTransitions, fitted, settled } from "../settled";
 
@@ -1194,11 +1194,11 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await key("Shift+Tab");
   await expectFrameIn(dock, "after Shift and Tab from the library");
 
-  // 9. Another client stores a layout of 12 x 8 cells with the library at the right. Command 8 shows it, and Tab goes through its widgets as they stand there.
+  // 9. Another client stores a layout of 12 x 8 cells with the library at the right. Its key is Command with its place in the row of the layouts, and Tab goes through its widgets as they stand there.
   const data = JSON.stringify({ layout: 1, columns: 12, rows: 8, widgets: [{ key: 1, widget: "library", at: [8, 0, 4, 8] }, { key: 2, widget: "map", at: [0, 0, 8, 8] }] });
   expect(await request(ENGINE, { PutScreen: { screen: null, name: "Map left", data } })).toHaveProperty("Screen");
   await expect(widgetOf(page, "Layouts").getByRole("button", { name: "Map left", exact: true })).toBeVisible();
-  await key("Meta+8");
+  await key(`Meta+${(await layoutsOf(page)).indexOf("Map left") + 1}`);
   await expect(page.getByRole("group", { name: "Layout Map left", exact: true })).toBeVisible();
   await key("Meta+k");
   await expectFrame(search, "after Command K in the other layout");

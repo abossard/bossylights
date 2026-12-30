@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { type Area, type Cells, cellsOf, drag, expectWhole, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS } from "../desk";
+import { type Area, type Cells, cellsOf, drag, expectWhole, layoutsOf, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { pixelsAt } from "../layout";
 import { afterEngine, fitted, settled } from "../settled";
@@ -650,11 +650,14 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   }
 
   // 2. Another layout, with a press and with Command 1 to 9. A Move that waits for a press ends with it.
-  const names = ["Show", "Programmer", "Patch", "I/O", "Stage", "Song", "FX", "Small club", "Large club"];
+  // The layouts of the desk come first, with those of the mockup at Command 1 to 7, and then the own ones.
+  const names = await layoutsOf(page);
+  expect(names.slice(0, 7)).toEqual(["Show", "Programmer", "Patch", "I/O", "Stage", "Song", "FX"]);
+  expect(names.slice(-2)).toEqual(["Small club", "Large club"]);
   await expectLayout("Large club", names, "the new layout shows");
   await layoutButton("Small club").click();
   await expectLayout("Small club", names, "a press on a layout");
-  for (const [at, name] of names.entries()) {
+  for (const [at, name] of names.slice(0, 9).entries()) {
     await page.keyboard.press(`Meta+${at + 1}`);
     await expectLayout(name, names, `Command ${at + 1}`);
   }
@@ -668,8 +671,8 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   const free = await spotOf(page, 1, 101);
   await page.mouse.click(free.x, free.y);
   await expectOutput(FULL, "a press on 1/101 moves nothing");
-  await page.keyboard.press("Meta+9");
-  await expectLayout("Large club", names, "Command 9");
+  await layoutButton("Large club").click();
+  await expectLayout("Large club", names, "a press on Large club");
 
   // 3. The borders of the large layout. The first one stops when the middle map has its minimum, 6 columns: it ends at 18, so the border stops at 12.
   const { name: large, empty: grid } = FROM_EMPTY[1]!;
@@ -747,7 +750,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   await expect(bar).toContainText(`Edit layout: ${large} 2`);
   await pressIn(bar, "Done");
   await expectStep(`${large} 2`, four, "the copy");
-  const all = ["Patch", "Attic", large, `${large} 2`];
+  const all = ["Show", "Patch", "Attic", large, `${large} 2`];
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await expectWhole(page, ["DMX map", ...FULL_DOCK]);
@@ -758,13 +761,15 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   await pressIn(rowOf(`${large} 2`), "Remove");
   await pressMenu();
   await expect(menu).toHaveCount(0);
-  await expectLayout("Patch", all.slice(0, 3), "after Remove");
+  await expectLayout("Show", all.slice(0, 4), "after Remove");
   await expect(layoutButton(`${large} 2`)).toHaveCount(0);
   const { [`${large} 2`]: copy, ...rest } = screens;
   await expectStored(rest, "after Remove");
   await pressUndo();
   await expectStored({ ...rest, [`${large} 2`]: copy! }, "Undo of Remove");
-  await expectLayout("Patch", all, "Undo of Remove");
+  await expectLayout("Show", all, "Undo of Remove");
+  await layoutButton("Patch").click();
+  await expectLayout("Patch", all, "a press on Patch");
 
   // Reset of a layout of the desk and of the dock. The screens stay, because a pad can name them.
   await editButton.click();

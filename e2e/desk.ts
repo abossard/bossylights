@@ -34,6 +34,11 @@ export async function showLayout(page: Page, name: string) {
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
+/** The names of the layouts in the order of their buttons. Command 1 to 9 shows a layout by its place here. */
+export async function layoutsOf(page: Page): Promise<string[]> {
+  return widgetOf(page, "Layouts").getByRole("button").evaluateAll((buttons) => buttons.filter((button) => button.hasAttribute("aria-pressed")).map((button) => button.getAttribute("aria-label")!));
+}
+
 /** The widget `name`, for example "DMX map": a region with its name, in the layout or in the dock. */
 export const widgetOf = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
