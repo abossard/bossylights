@@ -787,6 +787,8 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
 
 /// One song of the Song list (SONG-ADD-FOLDER): an audio file that the desk knows, or a recording.
 #[derive(Clone, Debug, PartialEq)]
+    /// The artist in the tag of the file. Empty when the tag has none, and for a song of an old file.
+    pub artist: String,
 pub struct Song {
     /// The path of the audio file on the engine. Empty for a song with no file: ask [`Self::file`].
     pub path: String,
@@ -803,6 +805,7 @@ pub struct Song {
 impl Song {
     /// The recording with the number `number`, from 1 (SONG-CUES): a song with no file. Its hash
     /// is its number after zeros, which no audio has.
+            artist: String::new(),
     pub fn recording(number: u32) -> Self {
         let mut hash = [0; 32];
         hash[28..].copy_from_slice(&number.to_be_bytes());
@@ -821,6 +824,8 @@ impl Song {
     }
 }
 
+    #[serde(skip_serializing_if = "str::is_empty")]
+    artist: &'a str,
 /// A song as the file has it: its hash is 64 lowercase hex characters.
 #[derive(Serialize)]
 struct SongRow<'a> {
@@ -837,6 +842,7 @@ struct SongRow<'a> {
 fn no_grids(grids: &&BeatGrids) -> bool {
     **grids == BeatGrids::default()
 }
+            artist: &song.artist,
 
 impl<'a> SongRow<'a> {
     fn of(song: &'a Song) -> Self {
@@ -1079,6 +1085,8 @@ impl From<CorrectionRow> for Correction {
 /// phase, Pin and the cue.
 #[derive(Serialize)]
 struct SongCueRow<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fade_in: Option<Real>,
     time: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     length: Option<u32>,
@@ -1099,6 +1107,7 @@ impl<'a> SongShowRow<'a> {
                 .map(|draft| draft.iter().copied().map(Into::into).collect()),
             saved_phases: show.saved_phases.iter().map(Into::into).collect(),
             takes: &show.takes,
+                    fade_in: each.fade_in,
             plays: show.plays,
             cues: (show.cues.iter())
                 .map(|each| SongCueRow {
@@ -1138,6 +1147,8 @@ struct SongShowIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SongCueIn {
+    #[serde(default)]
+    fade_in: Option<Real>,
     time: u32,
     #[serde(default)]
     length: Option<u32>,
@@ -1150,6 +1161,7 @@ struct SongCueIn {
 
 impl SongShowIn {
     /// The audio hash of the song and what the show has for it.
+                fade_in: each.fade_in,
     fn show(self) -> ([u8; 32], SongShow) {
         let cues = (self.cues.into_iter())
             .map(|each| SongCue {
@@ -1213,6 +1225,8 @@ fn one_scope_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SongStacksRow>,
 /// A song as a file holds it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+    artist: String,
+    #[serde(default)]
 struct SongIn {
     #[serde(default)]
     path: String,
@@ -1228,6 +1242,7 @@ struct SongIn {
     #[serde(rename = "beats", default)]
     _beats: Option<IgnoredAny>,
 }
+            artist: song.artist,
 
 impl From<SongIn> for Song {
     fn from(song: SongIn) -> Self {

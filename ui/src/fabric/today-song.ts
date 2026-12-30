@@ -1,7 +1,7 @@
 // The messages of today for songs: what the widgets of a song show, from the picture, and the requests for what the operator does. No other file of the layout Song knows a message.
 import { createMemo } from "solid-js";
 import type { Engine } from "../engine";
-import type { Command, Reply, Waveform } from "../engine-api";
+import type { Command, Reply, SongLight, Waveform } from "../engine-api";
 import { correctedSong, openSongData, openSongOf, type Song } from "../picture";
 import { commandError } from "../refusals";
 import type { SongCueEdit } from "../song-cues";
@@ -30,6 +30,8 @@ export interface SongRow {
   place: number;
   hash: string;
   title: string;
+  /** Empty when the desk knows none. */
+  artist: string;
   length: number;
   bpm: number | undefined;
   phases: readonly SongPhase[];
@@ -46,6 +48,8 @@ export interface Piece {
   stack: number | undefined;
   start: number;
   end: number;
+  /** The Fade in in s with which the song starts a cue. A thing of the take has none here. */
+  fade: number | undefined;
 }
 /** A cue stack in a row of Phases. `shared`: it comes from all songs. */
 export interface PhaseStack {
@@ -57,6 +61,14 @@ export interface TakeRow {
   take: number;
   name: string;
   plays: boolean;
+}
+
+/** The light of a part of a song, from `from` to `to` in ms. The times of `at` have equal distances. */
+export interface LightOfPart {
+  hash: string;
+  from: number;
+  to: number;
+  at: readonly SongLight[];
 }
 
 const BY_CONTENT = { equals: (was: unknown, now: unknown) => JSON.stringify(was) === JSON.stringify(now) };
@@ -86,7 +98,7 @@ export function createSongs(engine: Engine) {
   const songs = createMemo(() => picture()?.songs);
   const corrected = createMemo(() => picture()?.song_phases);
   const list = memo<SongRow[]>(() => (songs() ?? []).map((song, place) => ({
-    place, hash: song.hash, title: song.title, length: song.length, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
+    place, hash: song.hash, title: song.title, artist: song.artist, length: song.length, bpm: song.grid ? 60_000 / song.grid.period_ms : undefined,
     phases: phasesOf(correctedSong(corrected(), song)), cues: cueCount().get(song.hash) ?? 0, isRecording: song.path === null,
   })));
   const openPlace = createMemo(() => picture()?.open_song.song ?? undefined);
@@ -101,6 +113,8 @@ export function createSongs(engine: Engine) {
   const runs = createMemo(() => picture()?.open_song.runs === true);
   const perform = createMemo(() => picture()?.open_song.perform === true);
   const follows = memo(() => picture()?.open_song.follows ?? undefined);
+  /** The song that gives the light while he looks at another one. */
+  const light = memo(() => { const now = picture()?.open_song.light; return now ? list()[now.song] : undefined; });
 
   const saved = createMemo(() => picture()?.cues);
   /** The name of each cue stack, in the order of the show. */
@@ -125,12 +139,12 @@ export function createSongs(engine: Engine) {
   const lastAt = createMemo(() => Math.max(playhead(), ...cues().map(({ time, length }) => time + (length ?? 0)), ...lanes().flatMap(({ actions }) => actions.map(endOf))));
   const length = createMemo(() => { const song = open(); return song ? shownLength({ path: song.isRecording ? null : "", length: song.length }, lastAt()) : 0; });
 
-  const cuePieces = createMemo<Piece[]>(() => cues().map(({ cue, time, length: long, stack, note }) => ({
-    id: `cue ${cue}`, cue, parts: [], live: false, name: stack === null ? note || "Own values" : nameOf(stack), stack: stack ?? undefined, start: time, end: long === null ? length() : time + long,
+  const cuePieces = createMemo<Piece[]>(() => cues().map(({ cue, time, length: long, stack, note, fade_in: fade }) => ({
+    id: `cue ${cue}`, cue, parts: [], live: false, name: stack === null ? note || "Own values" : nameOf(stack), stack: stack ?? undefined, start: time, end: long === null ? length() : time + long, fade,
   })));
   /** Each time in which the take has a thing on is 1 piece. A thing with no such time, for example a master, has a piece for each action. */
   const lanePieces = ({ thing, actions, runs: on }: Lane, at: number): Piece[] => {
-    const base = { cue: undefined, name: thingName(thing, "Release all", names), stack: stackOf(thing) };
+    const base = { cue: undefined, fade: undefined, name: thingName(thing, "Release all", names), stack: stackOf(thing) };
     const placesOf = (is: (at: number) => boolean) => actions.flatMap(({ at, place }) => (place !== undefined && is(at) ? place : []));
     if (on.length === 0) return actions.map(({ at: start, did, fresh, place }, number) => ({ ...base, id: `take ${at} ${number}`, parts: place === undefined ? [] : [place], live: fresh, start, end: endOf({ at: start, did }) }));
     return on.map(({ start, end = Infinity, fresh }, number) => {
@@ -163,16 +177,26 @@ export function createSongs(engine: Engine) {
 
   return {
     list, open, grid, phases, reads, length, pieces, takes, take, stacks, nameOf,
-    playhead, runs, perform, follows,
+    playhead, runs, perform, follows, light,
+    /** Whether a song plays, by its row of the list. */
+    isPlaying: ({ place }: SongRow) => { const now = picture()?.open_song; return now !== undefined && (now.light ? now.light.runs && now.light.song === place : now.runs && now.song === place); },
     colourOf: (stack: number | undefined) => (stack === undefined ? undefined : colours().get(stack)),
     isRecording: createMemo(() => live()?.on === true),
     /** Why the song does not play what he recorded last. */
     unplayed: createMemo(() => { const reason = live()?.refused; return reason ? commandError({ Refused: { reason } }) : undefined; }),
-    /** The address of the sound of the open song, and whether this window plays it. */
-    sound: createMemo(() => { const song = open(); return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
+    /** The address of the sound of the song that plays, its Playhead, and whether this window plays it. */
+    sound: createMemo(() => { const song = light() ?? open(); return song && !song.isRecording ? engine.sound(song.hash) : undefined; }),
+    soundAt: () => picture()?.open_song.light?.playhead ?? playhead(),
     sounds: transport.sounds,
     waveOf,
     waveform: ({ hash }: { hash: string }): Promise<Waveform | undefined> => engine.waveform(hash).catch(() => undefined),
+
+    /** Everything that the light of a song comes from. It is another object when one of them changes. */
+    lightComesFrom: createMemo(() => { const now = picture(); return [now?.cues, now?.colours, now?.patch, now?.phase_stacks, now?.song_cues, now?.song_phases, now?.songs, take()]; }, undefined, { equals: (was, now) => was.every((each, at) => each === now[at]) }),
+    lightOf: async (hash: string, from: number, to: number, count: number): Promise<LightOfPart | undefined> => {
+      const at = await engine.songLight(hash, from, to, count).catch(() => undefined);
+      return at && { hash, from, to, at };
+    },
 
     /** Adds songs from paths of files and folders. */
     add: async (paths: readonly string[]) => {
@@ -210,18 +234,15 @@ export function createSongs(engine: Engine) {
     namePhase: (bar: number, label: Label) => correct({ Put: { at: bar, label } }),
     removePhase: (bar: number) => correct({ Delete: { at: bar } }),
 
-    /** Adds a cue for each cue stack. The engine puts it at the bar nearest to the Playhead. With `at`, the last new cues go there. */
-    addCues: async (ids: readonly number[], at?: { start: number; end: number }) => {
-      const step = engine.newStep();
-      const last = Math.max(-1, ...cues().map(({ cue }) => cue));
-      const why = await command({ EditSongCues: { edit: { Add: { stacks: ids.map((id) => [id, id]) } } } }, step);
-      if (why !== undefined || !at) return why;
-      for (let number = 1; number <= ids.length; number++) {
-        const refused = await command({ EditSongCues: { edit: { Place: { cue: last + number, ...at } } } }, step);
-        if (refused !== undefined) return refused;
-      }
-      return undefined;
-    },
+    /** Whether no phase has a cue stack, in this song and in all songs. */
+    isBare: () => LABELS.every((row) => sharedOf(row).length === 0 && (ownOf(row)?.cue_stacks.length ?? 0) === 0),
+    /** Puts cue stacks of the page on the phases of this song, or of all songs. */
+    fillPhases: (all: boolean) => command({ FillPhases: { all } }),
+
+    /** Adds a cue for each cue stack, at the bar nearest to the Playhead or to the time `at`. */
+    addCues: (ids: readonly number[], at?: number) => editCues([{ Add: { stacks: ids.map((id) => [id, id]), ...(at === undefined ? {} : { at: Math.round(at) }) } }]),
+    /** The Fade in of cues in s. */
+    fadeCues: (all: readonly number[], seconds: number) => editCues(all.map((cue) => ({ FadeIn: { cue, seconds } }))),
     placeCues: (places: readonly { cue: number; start: number; end: number }[]) => editCues(places.map((place) => ({ Place: place }))),
     copyCue: (cue: number) => editCues([{ Copy: { cue } }]),
     /** The engine counts the cues again after each one that goes, so the last one goes first. */

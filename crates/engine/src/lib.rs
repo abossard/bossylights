@@ -63,6 +63,7 @@ mod records;
 use records::Arrivals;
 pub use records::Records;
 mod snapshot;
+mod song_light;
 mod tick;
 #[cfg(feature = "test-support")]
 mod timing;
@@ -76,6 +77,7 @@ use front::{free, recover};
 pub use fx_lane::{Draw, FX_SCRIPTS, FxPicture, LoadDraw};
 pub use grabs::CueStart;
 pub use preview::{LightWay, PreviewLoad, Previews, Stage, TakenLight, Wake};
+pub use song_light::{SongColours, song_colours};
 use tick::{Ticker, TickerStart};
 
 use engine_core::{

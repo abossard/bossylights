@@ -1,9 +1,9 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { Waveform } from "../engine-api";
 import { createDrag } from "../fabric/drag";
 import { createSongDesk, type Part, type Time } from "../fabric/song";
 import { useFabric } from "../fabric/store";
-import type { Piece, SongPhase } from "../fabric/today-song";
+import type { LightOfPart, Piece, SongPhase } from "../fabric/today-song";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
 import { exactTime, songLength, startBeat } from "../song-time";
@@ -17,8 +17,15 @@ import "./song.css";
 const LINE = 3;
 /** The least room of a line of a bar, in px. */
 const BAR_ROOM = 40;
-/** The waveform, and the bars behind it. */
-function Wave(props: { wave: Waveform | undefined; bars: { first: number; every: number } | undefined; scale: Scale }) {
+/** A colour of the light for the waveform. A low light has a darker colour, and it can still be seen. */
+function inkOf(colour: readonly [number, number, number]) {
+  const high = Math.max(1, ...colour);
+  const share = (0.5 + (0.5 * high) / 255) * (255 / high);
+  return `rgb(${colour.map((part) => Math.round(part * share)).join(" ")})`;
+}
+
+/** The waveform in the colours of the light, and the bars behind it. A line has the colour of most fixtures, and a thin line at the bottom has the colour of a light of fewer fixtures. */
+function Wave(props: { wave: Waveform | undefined; light: LightOfPart | undefined; bars: { first: number; every: number } | undefined; scale: Scale }) {
   let canvas: HTMLCanvasElement | undefined;
   const [high, setHigh] = createSignal(0);
   onMount(() => {
@@ -27,7 +34,7 @@ function Wave(props: { wave: Waveform | undefined; bars: { first: number; every:
     onCleanup(() => resized.disconnect());
   });
   createEffect(() => {
-    const { wave, bars, scale } = props;
+    const { wave, light, bars, scale } = props;
     const [wide, tall, sharp] = [scale.width, high(), Math.min(2, devicePixelRatio)];
     if (wide === 0 || tall === 0) return;
     const context = canvas!.getContext("2d")!;
@@ -36,12 +43,21 @@ function Wave(props: { wave: Waveform | undefined; bars: { first: number; every:
     context.setTransform(sharp, 0, 0, sharp, 0, 0);
     context.fillStyle = style.getPropertyValue("--well-line");
     if (bars) for (const { ms } of barsOf(scale, bars, BAR_ROOM)) context.fillRect(Math.round(xOf(scale, ms)), 0, 1, tall);
-    if (!wave) return;
-    context.fillStyle = style.getPropertyValue("--wave");
-    columnsOf(wave, scale, Math.ceil(wide / LINE)).forEach((column, at) => {
+    const none = style.getPropertyValue("--wave");
+    const lit = (at: number) => { const ms = timeAt(scale, at * LINE); return light && light.at[Math.floor(((ms - light.from) / (light.to - light.from)) * light.at.length)]; };
+    const count = Math.ceil(wide / LINE);
+    if (wave) columnsOf(wave, scale, count).forEach((column, at) => {
       const size = Math.max(1, ((column?.peak ?? 0) / 255) * (tall - 4));
+      const most = lit(at)?.most;
+      context.fillStyle = most ? inkOf(most) : none;
       context.fillRect(at * LINE, (tall - size) / 2, 2, size);
     });
+    for (let at = 0; at < count; at++) {
+      const few = lit(at)?.few;
+      if (!few) continue;
+      context.fillStyle = inkOf(few);
+      context.fillRect(at * LINE, tall - 3, LINE, 3);
+    }
   });
   return <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Waveform" />;
 }
@@ -109,6 +125,19 @@ export function Timeline() {
   const pieceOf = (id: string) => pieces().find((piece) => piece.id === id);
 
   const [wave] = createResource(song.waveOf, song.waveform);
+  // The light of the part that shows. 1 request is on its way at a time, and the next one asks for the newest part.
+  const [light, setLight] = createSignal<LightOfPart>();
+  const part = createMemo(() => { const { from, to } = song.span(); const open = song.open(); return open && width() > 0 && to > from ? { hash: open.hash, from: Math.floor(from), to: Math.ceil(to), count: Math.ceil(width() / LINE), of: song.lightComesFrom() } : undefined; });
+  let isAsking = false;
+  createEffect(on(part, async (now) => {
+    if (isAsking) return;
+    isAsking = true;
+    for (let asked: typeof now; now && asked !== now; now = untrack(part)) {
+      asked = now;
+      setLight(await song.lightOf(now.hash, now.from, now.to, now.count));
+    }
+    isAsking = false;
+  }));
 
   /** A press moves the Playhead, and a drag takes it along. */
   const scrub = (event: PointerEvent) => {
@@ -180,7 +209,9 @@ export function Timeline() {
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
-      <small class="w-deck" role="status">{state()}</small>
+      <Show when={song.light()} fallback={<small class="w-deck" role="status">{state()}</small>}>
+        {(light) => <span class="w-away"><Button ellipsis label={`Light: ${light().title}`} title="Show the song that gives the light" onPress={() => song.openSong(light().place)} /></span>}
+      </Show>
       <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="What you press or stop while the song plays goes into the song" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
       <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="VirtualDJ plays, and the show of the song follows it" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
       <span class="w-zoom">
@@ -192,7 +223,7 @@ export function Timeline() {
   );
   return (
     <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()}><Transport /></Show>}>
-      <div class="w-timeline" data-live={song.isRecording() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
+      <div class="w-timeline" data-live={song.isRecording() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>
           <div class="w-tl-phases">
@@ -206,7 +237,7 @@ export function Timeline() {
               )}
             </For>
           </div>
-          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} bars={song.bars()} scale={scale()} /></div>
+          <div class="w-tl-wave" onPointerDown={scrub}><Wave wave={song.waveOf() && wave.latest} light={light()?.hash === song.open()?.hash ? light() : undefined} bars={song.bars()} scale={scale()} /></div>
           <div class="w-tl-cues" style={{ "--lines": lines().count }} onPointerDown={scrub}>
             <Show when={pieces().length === 0 && !ghost()}><p>{song.open() ? "Select a button of the page and press Add as cue" : "Select a song in the Song list"}</p></Show>
             <For each={ids()}>

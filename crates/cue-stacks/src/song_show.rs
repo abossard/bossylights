@@ -41,7 +41,7 @@ use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
     ActiveCues, BEATS_PER_BAR, Cue, CuePhase, Hands, Held, HoldName, MODIFIERS, PhaseCell,
-    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Refusal, SelectedGrid, Since,
+    PhaseEdit, PhaseLabel, PriorityLevel, Progress, Property, Real, Refusal, SelectedGrid, Since,
     SongCueEdit, SongLevel, SongPlace, SongScope, TakeEdit, Text, TimeUnit, When,
 };
 
@@ -127,6 +127,8 @@ pub struct Sounding<'a> {
     pub fade_out: Option<Progress>,
     /// The Fade in of a part is over: the press of the take ended it.
     pub at_once: bool,
+    /// As [`ActiveCues::fade_in`].
+    pub fade_in: Option<Duration>,
     /// What the operator did with the cue stack of a part of a take: `None` for each other part.
     pub own: Option<Own<'a>>,
     /// The values that a take holds in the programmer: `None` for each other part.
@@ -146,7 +148,10 @@ impl Sounding<'_> {
 
     /// The cues that it shows: its own, else those of its play, which has `play`.
     pub fn active(&self, play: ActiveCues) -> ActiveCues {
-        self.own.map_or(play, |own| own.active)
+        ActiveCues {
+            fade_in: self.fade_in,
+            ..self.own.map_or(play, |own| own.active)
+        }
     }
 }
 
@@ -269,6 +274,7 @@ impl SongCue {
             length: Some(length),
             phase: None,
             pinned: false,
+            fade_in: None,
             cue,
         }
         .put(at, phases)
@@ -599,6 +605,20 @@ fn kept<'a>(before: &'a [Phase], after: &'a [Phase]) -> Vec<(&'a Phase, &'a Phas
     pairs
 }
 
+/// Whether a cue stack with the name `name` is for the phases with `label`: it is one of those that
+/// Fill the page makes for them, or the label is in its name.
+fn fits(name: &str, label: PhaseLabel) -> bool {
+    let (word, names): (&str, &[&str]) = match label {
+        PhaseLabel::Intro => ("intro", &["blue", "wave"]),
+        PhaseLabel::Buildup => ("buildup", &["violet", "chase"]),
+        PhaseLabel::Drop => ("drop", &["colour chase", "circle", "haze"]),
+        PhaseLabel::Breakdown => ("breakdown", &["cyan", "line"]),
+        PhaseLabel::Outro => ("outro", &["blue", "sparkle"]),
+    };
+    let name = name.to_lowercase();
+    names.contains(&name.as_str()) || name.contains(word)
+}
+
 /// The cue with the number `cue` in the list `cues` of a song.
 fn cue_of(cues: &mut [SongCue], cue: u16) -> Result<&mut SongCue, Refusal> {
     cues.get_mut(usize::from(cue)).ok_or(Refusal::NotACommand)
@@ -734,6 +754,8 @@ pub(crate) struct Run {
     pub(crate) full: Duration,
     /// The song time at which it is gone, also from its Fade out.
     pub(crate) gone: Duration,
+    /// As [`SongCue::fade_in`].
+    pub(crate) fade_in: Option<Real>,
 }
 
 impl Run {
@@ -745,6 +767,7 @@ impl Run {
             age: Duration::ZERO,
             full: Duration::MAX,
             gone: Duration::MAX,
+            fade_in: None,
         }
     }
 
@@ -935,6 +958,8 @@ struct Part {
     since_bar: Duration,
     /// From here it has no Fade in.
     full: Duration,
+    /// As [`Sounding::fade_in`].
+    fade_in: Option<Duration>,
     take: Option<Taken>,
     values: Option<Values>,
 }
@@ -981,6 +1006,7 @@ impl Part {
             age: Duration::ZERO,
             since_bar,
             full: Duration::MAX,
+            fade_in: None,
             take: None,
             values: None,
         }
@@ -1043,6 +1069,7 @@ impl Part {
                 time: self.fade_out,
             }),
             at_once: self.full <= at,
+            fade_in: self.fade_in,
             own: (taken.map(|(take, stack)| take.at(last, (stack, hands)))).or_else(|| {
                 let active = ActiveCues {
                     at: Some(Since::at_tempo(let_go?, beat)),
@@ -1439,6 +1466,45 @@ impl Show {
         Ok(next)
     }
 
+    /// This show with the cue stacks of Execute on the phases with each label (Fill the phases): for the
+    /// song with the audio hash `song`, or for all songs with `None`. The name of a cue stack says its
+    /// labels ([`fits`]). When no name says one, the cue stacks go round the labels in the order of
+    /// their buttons, so that each phase has light. `NoSuchStack` when Execute has no cue stack.
+    pub fn with_filled_phases(
+        &self,
+        song: Option<&[u8; 32]>,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut buttons: Vec<_> = (self.numbers())
+            .filter_map(|stack| Some((self.button(stack)?, stack)))
+            .collect();
+        buttons.sort_by_key(|(at, _)| (at.page, at.cell.1, at.cell.0));
+        let stacks: Vec<u16> = buttons.into_iter().map(|(_, stack)| stack).collect();
+        let named: Vec<(PhaseLabel, u16)> = (PhaseLabel::ALL.into_iter())
+            .flat_map(|label| stacks.iter().map(move |&stack| (label, stack)))
+            .filter(|&(label, stack)| fits(self.stack(stack).name.as_str(), label))
+            .collect();
+        let filled = if named.is_empty() {
+            let rounds = stacks.len().max(PhaseLabel::ALL.len());
+            let labels = PhaseLabel::ALL.into_iter().cycle();
+            (labels.zip(stacks.iter().copied().cycle()))
+                .take(rounds)
+                .collect()
+        } else {
+            named
+        };
+        if filled.is_empty() {
+            return Err(Refusal::NoSuchStack);
+        }
+        (filled.into_iter()).try_fold(self.clone(), |show, (label, stack)| {
+            let of = SongScope::Each { label };
+            let hit = false;
+            let cell = song.map_or(PhaseCell::Show { label, hit }, |_| PhaseCell::Song { of, hit });
+            let alone = false;
+            show.with_phase_edit(song, PhaseEdit::Put { cell, stack, alone }, patch)
+        })
+    }
+
     /// This show with the Song link of the song with the audio hash `song` (DECK-SHOWS): `stack`
     /// is the one cue stack of This song for the Whole song, and `None` takes each one away. The
     /// rest of This song stays.
@@ -1495,6 +1561,19 @@ impl Show {
         cues
     }
 
+    /// The Fade in in s with which a song whose data gives `data` starts `cue`: its own one, or the one
+    /// of the first cue of its cue stack.
+    pub fn song_cue_fade_in(&self, cue: &SongCue, data: Option<&PhaseMap>) -> Real {
+        let of_stack = || {
+            let stack = cue.cue.refers_to()?;
+            let first = self.plans.get(&stack)?.first_fade_in();
+            let time = self.stack(stack).unit.time(first, beat_of(data));
+            Some(Real::of_millis(millis(time)))
+        };
+        (cue.fade_in.or_else(of_stack))
+            .unwrap_or_else(|| Real::of_millis(millis(cue.cue.fade_in())))
+    }
+
     /// The number that the cue `cue` of the song with the audio hash `song` in the show `before` has
     /// in these, after one edit or its Undo. `None` when it is not there any more.
     pub fn song_cue_after(&self, before: &Self, song: &[u8; 32], cue: u16) -> Option<u16> {
@@ -1549,8 +1628,9 @@ impl Show {
         let phases = self.numbered_phases(song, data);
         self.with_song_cues(song, patch, |cues| {
             match edit {
-                SongCueEdit::Add { stacks } => {
-                    let at = new_cue_at(data, playhead.ok_or(Refusal::NotACommand)?);
+                SongCueEdit::Add { stacks, at } => {
+                    let at = at.map(|at| Duration::from_millis(at.into())).or(playhead);
+                    let at = new_cue_at(data, at.ok_or(Refusal::NotACommand)?);
                     for stack in (stacks.as_slice().iter()).flat_map(|&(first, last)| first..=last)
                     {
                         self.cue_stack(stack)?;
@@ -1564,6 +1644,14 @@ impl Show {
                         length: Some(length.ok_or(Refusal::NotACommand)?),
                         ..cue.put(start, &phases)
                     };
+                }
+                SongCueEdit::FadeIn { cue, seconds } => {
+                    let cue = cue_of(cues, cue)?;
+                    if cue.cue.refers_to().is_some() {
+                        cue.fade_in = seconds;
+                    } else {
+                        cue.cue = cue.cue.with_fade_in(seconds.unwrap_or_default());
+                    }
                 }
                 SongCueEdit::Pin { cue, on } => {
                     let cue = cue_of(cues, cue)?;
@@ -1684,7 +1772,10 @@ impl Show {
                 let end = each
                     .length
                     .map_or(Duration::MAX, |length| end(start, length));
-                Some(Run::new(stack, start, end))
+                Some(Run {
+                    fade_in: each.fade_in,
+                    ..Run::new(stack, start, end)
+                })
             })
             .collect();
         stacks.sort_by_key(|run| (self.stack(run.stack).priority, run.start));
@@ -1855,12 +1946,23 @@ impl Show {
             &self.plans
         };
         let plan = Arc::clone(plans.get(&run.stack)?);
-        let end = pass(&plan, beat_of(data)).map_or(run.stops(), |pass| {
+        // the Fade in that the cue has in place of its first one makes a pass longer or shorter
+        let beat = beat_of(data);
+        let pass = pass(&plan, beat).map(|pass| {
+            let of_stack = self.stack(run.stack).unit.time(plan.first_fade_in(), beat);
+            run.fade_in.map_or(pass, |own| {
+                (pass.saturating_sub(of_stack)).saturating_add(own.duration())
+            })
+        });
+        let end = pass.map_or(run.stops(), |pass| {
             (run.stops()).min(run.start.saturating_add(pass.saturating_sub(run.age)))
         });
-        let fade_out = self.stack(run.stack).fade_out.duration();
+        let stack = self.stack(run.stack);
+        let fade_out = stack.fade_out.duration();
+        let in_unit = |seconds: Real| Since::at_tempo(seconds.duration(), beat).of(stack.unit);
         Some(Part {
             fade_out,
+            fade_in: run.fade_in.map(in_unit),
             until: end.saturating_add(fade_out).min(run.gone),
             gone: run.gone,
             age: run.age,

@@ -483,6 +483,7 @@ fn a_place_of_the_song_gives_the_cue_stacks_of_its_phase_at_their_own_time() {
             length: None,
             phase: None,
             pinned: false,
+            fade_in: None,
             cue: red(seconds(1)),
         };
         let with_cues = saved
@@ -1475,6 +1476,7 @@ fn timed(time: u32, length: Option<u32>, cue: Cue) -> SongCue {
         length,
         phase: None,
         pinned: false,
+        fade_in: None,
         cue,
     }
 }
@@ -3276,6 +3278,7 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
                     cues: vec![free, in_the_drop],
                     ..SongShow::default()
                 },
+        at: None,
             )],
             &patch,
         )
@@ -3301,6 +3304,52 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
                 (1, in_the_drop),
                 (2, in_drop(1, 6_000, looped(16_000, 4_000))),
                 (
+        CueEditCase {
+            name: "a new cue at a time goes to its nearest bar, and not to the Playhead",
+            edit: SongCueEdit::Add {
+                stacks: StackRuns::new(&[(1, 1)]).unwrap(),
+                at: Some(15_000),
+            },
+            playhead: Some(60_000),
+            data: song,
+            after: Ok(&[
+                (1, in_the_drop),
+                (2, in_drop(1, 6_000, looped(16_000, 4_000))),
+                (0, free),
+            ]),
+        },
+        CueEditCase {
+            name: "the song starts a cue stack with the Fade in of the cue",
+            edit: SongCueEdit::FadeIn {
+                cue: 1,
+                seconds: Some(seconds(2)),
+            },
+            playhead: None,
+            data: song,
+            after: Ok(&[
+                (
+                    1,
+                    SongCue {
+                        fade_in: Some(seconds(2)),
+                        ..in_the_drop
+                    },
+                ),
+                (0, free),
+            ]),
+        },
+        CueEditCase {
+            name: "a cue with its own values has its Fade in itself",
+            edit: SongCueEdit::FadeIn {
+                cue: 0,
+                seconds: Some(seconds(2)),
+            },
+            playhead: None,
+            data: song,
+            after: Ok(&[
+                (1, in_the_drop),
+                (0, timed(61_000, Some(500), own.with_fade_in(seconds(2)))),
+            ]),
+        },
                     3,
                     in_drop(1, 6_000, timed(16_000, Some(4_000), Cue::refers(FADES))),
                 ),

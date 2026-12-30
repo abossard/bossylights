@@ -551,7 +551,7 @@ fn play_drop(sender: &mut Sender, by: By, stack: u16) {
         }
         By::Cue => {
             let stacks = StackRuns::new(&[(stack, stack)]).unwrap();
-            let edit = SongCueEdit::Add { stacks };
+            let edit = SongCueEdit::Add { stacks, at: None };
             let base = sender.base().at_playhead(drop.start);
             let cue = base.prepare(Command::EditSongCues { edit }, &[]).unwrap();
             sender.admit(cue).unwrap();
@@ -966,6 +966,7 @@ fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
             length: Some(1_500),
             phase: None,
             pinned: false,
+            fade_in: None,
             cue: cues[at],
         });
         let show = SongShow {

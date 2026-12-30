@@ -96,8 +96,9 @@ pub(super) struct SongShow<'a> {
     /// How it gives light, as [`State::lit`] says.
     pub(super) lit: Lit,
     pub(super) song: [u8; 32],
-    /// Whether it is the show of the open song: only that one has the hands and the take.
-    open: bool,
+    /// Whether it is the show of the song that plays ([`State::plays_led`]): only that one has the
+    /// hands and the take.
+    leads: bool,
     plan: &'a Plan,
     since: Since,
     hands: Hands,
@@ -114,7 +115,7 @@ impl<'a> SongShow<'a> {
             play,
             lit,
             song,
-            open: state.plays_open(&play),
+            leads: state.plays_led(&play),
             plan: &plans.iter().find(|each| each.song == song)?.plan,
             since,
             hands: *state.hands_of(&play),
@@ -190,7 +191,7 @@ impl<'a> SongShow<'a> {
         let parts: Vec<(SongPart, SongStack)> = (shows.iter())
             .flat_map(|show| {
                 show.parts().filter_map(|(part, sounding)| {
-                    let take = (sounding.own).filter(|_| show.open && sounding.fade_out.is_none());
+                    let take = (sounding.own).filter(|_| show.leads && sounding.fade_out.is_none());
                     let plan = sounding.plan;
                     let stack = SongStack {
                         level: part.level,

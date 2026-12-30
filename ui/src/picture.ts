@@ -431,12 +431,15 @@ const isFollows = (follows: unknown): boolean =>
 /** The open song is a place in the Song list or none, the Playhead is a time in ms, it runs or holds, PERFORM is on or off, and it follows a deck or none. */
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
-  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows));
+  (open.perform === undefined || typeof open.perform === "boolean") && (open.follows === undefined || isFollows(open.follows)) && (open.light === undefined || isSongOfLight(open.light));
 
 /** `length` whole numbers: the coordinates or the angles of a place, or the sides or the size of a thing. */
 const isWhole = (values: unknown, length: number): boolean => Array.isArray(values) && values.length === length && values.every(Number.isSafeInteger);
 /** The form of a strip or a panel: its segments and rows, its lengths, how the wire goes, the head of each segment, and what does not fit. */
 const isShape = (shape: unknown): boolean =>
+/** The song that gives the light beside the open song is a place in the Song list, with its Playhead. */
+const isSongOfLight = (light: unknown): boolean => light === null || (isObject(light) && unsigned(light.song, 0xffff_ffff) && unsigned(light.playhead, 0xffff_ffff) && typeof light.runs === "boolean");
+
   isObject(shape) && number16(shape.fixture) && typeof shape.own === "boolean" && between(shape.segments, 1, 0xffff) && between(shape.rows, 1, 0xffff) &&
   [shape.length, shape.width, shape.row_spacing, shape.row_step, shape.segment_length].every(Number.isSafeInteger) && typeof shape.start === "string" && typeof shape.zigzag === "boolean" &&
   (shape.order === null || (Array.isArray(shape.order) && shape.order.every((head) => head === null || between(head, 0, WORD)))) && between(shape.unused, 0, WORD) && between(shape.unpatched, 0, WORD);
@@ -561,7 +564,7 @@ const isSongPhases = (songs: unknown): boolean => Array.isArray(songs) && songs.
 const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
 
 /** The Song list shows the title, the length and the phases of each song. */
-const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff) && isSongData(song.data) && Array.isArray(song.all_grids));
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && (song.artist === undefined || typeof song.artist === "string") && unsigned(song.length, 0xffff_ffff) && isSongData(song.data) && Array.isArray(song.all_grids));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isActiveRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.stack) && positive(row.cue) && (row.next === null || positive(row.next));
@@ -963,7 +966,7 @@ const blank = (library: Library): Picture => ({
   song_cues: [],
   song_phases: [],
   songs: [],
-  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null },
+  open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null },
   record_live: { on: false, take: null, refused: null, tail: [] },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },

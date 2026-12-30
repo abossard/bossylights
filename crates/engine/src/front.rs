@@ -194,6 +194,9 @@ pub struct Sender {
     arrival: Option<Arrived>,
     /// What the hands did since the last [`Sender::take_done`].
     done: Vec<Done>,
+    /// The songs that were open and whose shows go on while another song is open (SONG-OPEN): the one that
+    /// plays, and while PERFORM is on each one on a deck.
+    behind: Vec<Arc<OpenSong>>,
     /// Who keeps Blackout on.
     blackout: Blackout,
     /// Who permitted the light of Doctor.
@@ -1340,6 +1343,15 @@ impl Base {
             Command::Place { members, act } => self
                 .show
                 .with_placed(members.as_slice(), act, &self.patch)?
+            Command::FillPhases { all } => {
+                let open = self.song.as_ref().map(|song| &song.hash);
+                let song = if all {
+                    None
+                } else {
+                    Some(open.ok_or(Refusal::NotACommand)?)
+                };
+                (self.show).with_filled_phases(song, &self.patch)?.into()
+            }
                 .into(),
             Command::PlaceAsGroup { group, apart } => self
                 .show
@@ -1568,7 +1580,8 @@ pub struct SaveOfPhases {
 /// why (DECK-SHOWS).
 pub type NoRoom = [Option<([u8; 32], Refusal)>; 2];
 
-/// The songs whose shows can play: the open song, and the song on each side of the crossfader.
+/// The songs whose shows can play: the open song, those that were open, and the song on each side of the
+/// crossfader.
 #[derive(Clone, Copy)]
 struct Songs<'a> {
     open: Option<&'a OpenSong>,
@@ -1581,7 +1594,8 @@ impl<'a> Songs<'a> {
         let mut songs = self
             .open
             .into_iter()
-            .chain(self.sides.into_iter().flatten());
+            .chain(self.sides.into_iter().flatten())
+            .chain(self.behind.iter().map(Arc::as_ref));
         songs.find(|song| song.hash == *hash)
     }
 
@@ -1589,10 +1603,12 @@ impl<'a> Songs<'a> {
         self.open.is_some_and(|open| open.hash == *hash)
     }
 
-    /// Whether the song with the audio hash `hash` has a show in `show`: the open song always has
-    /// one, and a song on a deck only its own ([`Show::has_own_show`]).
+    /// Whether the song with the audio hash `hash` has a show in `show`: the open song and one that
+    /// was open always have one, and another song on a deck only its own ([`Show::has_own_show`]).
     fn have_show(self, hash: &[u8; 32], show: &Show) -> bool {
-        self.is_open(hash) || (self.with(hash).is_some() && show.has_own_show(hash))
+        self.is_open(hash)
+            || self.behind.iter().any(|song| song.hash == *hash)
+            || (self.with(hash).is_some() && show.has_own_show(hash))
     }
 }
 
@@ -1601,6 +1617,7 @@ impl<'a> Songs<'a> {
 /// deck plays it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
+    behind: &'a [Arc<OpenSong>],
     Stack(u16),
     Song([u8; 32]),
 }
@@ -1848,6 +1865,7 @@ impl Sender {
         {
             return Err(Refusal::Opening);
         }
+            behind: Vec::new(),
         Ok(())
     }
 
@@ -2086,7 +2104,8 @@ impl Sender {
         let Deed::Release { target, property } = deed else {
             return false;
         };
-        let song = self.song_shows().next();
+        let song = (self.another_song().and_then(|play| self.live(play)))
+            .or_else(|| self.song_shows().next());
         let held = song.and_then(|song| song.current.plan.held(name));
         let Some(mut lights) = held else {
             return false;
@@ -2103,7 +2122,7 @@ impl Sender {
         property.is_none_or(|property| property == name.property) && lights.all(has)
     }
 
-    /// Whether the take of the open song had `thing` in the last frame (RECORD-LIVE).
+    /// Whether the take of the song that plays had `thing` in the last frame (RECORD-LIVE).
     fn take_has(&self, thing: Held) -> bool {
         self.shared
             .before_masters
@@ -3169,15 +3188,16 @@ impl Sender {
     /// Play in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
     /// open song runs from its place on the engine time. The show of the open song starts when it
     /// does not play: from then on its cue stacks and its cues at the Playhead play, also while
-    /// Pause holds the Playhead, below each cue stack of Execute (SONG-SHOW). Refused, nothing
-    /// changes: with `NotACommand` while no song is open.
+    /// Pause holds the Playhead, below each cue stack of Execute (SONG-SHOW). The song that played
+    /// while this one was open ends (SONG-OPEN). Refused, nothing changes: with `NotACommand` while no
+    /// song is open.
     pub fn play_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.require_no_perform()?;
         if self.has_song_show() {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
-            self.start_song_show(self.open_plan()?, Transport::Play, None)?;
+            self.lead(Transport::Play)?;
         }
         self.did(What::Moved);
         Ok(())
@@ -3189,10 +3209,35 @@ impl Sender {
         self.song_shows().next().is_some()
     }
 
-    /// The plan of the show of the open song.
-    fn open_plan(&self) -> Result<Arc<Plan>, Refusal> {
-        let open = self.current_song().ok_or(Refusal::NotACommand)?;
-        Source::Song(open.hash).plan(&self.show, self.songs())
+    /// The show of the open song starts with `transport`, and the show of the song that played while this
+    /// one was open ends. While PERFORM comes on, the show of a song on a deck goes on.
+    fn lead(&mut self, transport: Transport) -> Result<(), Refusal> {
+        let performs = matches!(transport, Transport::Perform(true));
+        let goes_on = |song: &[u8; 32]| performs && self.on_side(song);
+        let ends: Vec<&Live> = (self.plays.iter().flatten())
+            .filter(|live| live.source.song().is_some_and(|song| !goes_on(&song)))
+            .collect();
+        let plan = self.next_song_show(self.songs(), &ends)?;
+        let ends: Vec<PlayId> = ends.iter().map(|live| live.play).collect();
+        let mut behind = self.behind.clone();
+        behind.retain(|song| goes_on(&song.hash));
+        for play in ends {
+            self.release(play)?;
+        }
+        self.behind = behind;
+        self.start_song_show(plan, transport, None).map(drop)
+    }
+
+    /// The play of the show of the song that plays while another one is open, with PERFORM off
+    /// (SONG-OPEN).
+    fn another_song(&self) -> Option<PlayId> {
+        let shows = (!self.commands.desk().perform).then(|| self.side_shows())?;
+        shows.first().copied()
+    }
+
+    /// Whether the song with the audio hash `song` is on a side of the crossfader.
+    fn on_side(&self, song: &[u8; 32]) -> bool {
+        (self.sides.iter().flatten()).any(|side| side.hash == *song)
     }
 
     /// Starts the show of the open song with `plan`, with `transport` in the chunk of the start. With
@@ -3304,9 +3349,7 @@ impl Sender {
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         let changed = if on && !self.has_song_show() {
-            (self.open_plan())
-                .and_then(|plan| self.start_song_show(plan, Transport::Perform(true), None))
-                .map(drop)
+            self.lead(Transport::Perform(true))
         } else {
             let ends = if on { Vec::new() } else { self.side_shows() };
             self.end_shows(&ends, Transport::Perform(on))
@@ -3331,21 +3374,29 @@ impl Sender {
     }
 
     /// The song with the audio hash `hash` and the phases `maps` opens (SONG-OPEN,
-    /// SONG-PLAY-RUN): the show of the song that was open ends at once, and the Playhead is at the
-    /// start of the song and holds, in one chunk. While PERFORM is on, the show of the song starts
-    /// then, and it follows the deck that has the song (SONG-FOLLOW). Refused, nothing changes.
+    /// SONG-PLAY-RUN): its Playhead is at the start of the song and holds. The light follows the song
+    /// that plays, so the show of the song that was open goes on, and when that song opens again it is at
+    /// its place. While PERFORM is on, only the shows of the songs on the decks go on. The show of the
+    /// song starts then, and it follows the deck that has the song (SONG-FOLLOW). Refused, nothing
+    /// changes.
     pub fn open_song(&mut self, hash: [u8; 32], maps: SongMaps) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
         let song = Arc::new(OpenSong { hash, maps });
-        // The show of a song on a deck goes on, also when its song opens, and when it was open.
+        let performs = self.commands.desk().perform;
+        let mut behind = self.behind.clone();
+        behind.extend(self.current_song().cloned());
+        behind.retain(|old| {
+            let source = Some(Source::Song(old.hash));
+            let plays = (self.plays.iter().flatten()).any(|live| Some(live.source) == source);
+            plays && old.hash != hash && (!performs || self.on_side(&old.hash))
+        });
         let after = Songs {
             open: Some(&song),
             ..self.songs()
         };
         let stays = |live: &Live| {
-            let has_show = |of: [u8; 32]| after.have_show(&of, &self.show);
-            self.commands.desk().perform && live.source.song().is_some_and(has_show)
+            (live.source.song()).is_some_and(|song| after.have_show(&song, &self.show))
         };
         let (goes_on, shows): (Vec<&Live>, Vec<&Live>) = (self.plays.iter().flatten())
             .filter(|live| live.source.song().is_some())
@@ -3451,6 +3502,9 @@ impl Sender {
         if !self.commands.desk().perform {
             return;
         }
+            if !on {
+                self.behind.clear();
+            }
         self.no_room = [None, None];
         for (side, song) in self.sides.clone().into_iter().enumerate() {
             let Some(hash) = song.map(|song| song.hash) else {
@@ -3480,6 +3534,7 @@ impl Sender {
 
     /// The songs on the decks that have no show for want of room, and why (DECK-SHOWS): none
     /// while PERFORM is off.
+            behind: &behind,
     pub const fn no_room(&self) -> NoRoom {
         if self.commands.desk().perform {
             self.no_room
@@ -3497,6 +3552,7 @@ impl Sender {
     /// The plan of the show of the open song of `songs`, which can start when the shows `ending` end.
     /// Refused, when it has no room then.
     fn next_song_show(&self, songs: Songs<'_>, ending: &[&Live]) -> Result<Arc<Plan>, Refusal> {
+        self.behind = behind;
         let open = songs.open.ok_or(Refusal::NotACommand)?;
         let plan = Source::Song(open.hash).plan(&self.show, songs)?;
         let ends = ending.len();
@@ -3537,6 +3593,7 @@ impl Sender {
             self.last_song = Some(before);
         }
         published.map(drop)
+            behind: &self.behind,
     }
 
     /// The corrected phases of the open song for Save, and the Save for [`Self::saved`]: `None` when
@@ -3569,6 +3626,12 @@ impl Sender {
     /// As [`Self::end_saved_drafts`], in each step of Undo: so no Undo gives such a draft back. The
     /// show does not change.
     pub fn end_saved_drafts_of_steps<'a>(
+            let was_behind = self.behind.clone();
+            if self.commands.desk().perform {
+                let mut behind = was_behind.clone();
+                behind.retain(|song| self.on_side(&song.hash));
+                self.behind = behind;
+            }
         &mut self,
         maps: impl Fn(&[u8; 32]) -> Option<&'a SongMaps>,
     ) {
@@ -3576,6 +3639,7 @@ impl Sender {
     }
 
     /// The play of the cue stack `stack` that runs. A play in its Fade out does not run (A 40).
+                self.behind = was_behind;
     fn runs(&self, stack: u16) -> Option<PlayId> {
         self.plays
             .iter()
@@ -3730,7 +3794,8 @@ impl Sender {
     /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
     /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is. When
     /// the cue starts after `now`, the place of the Playhead now, the programmer lets its values go only
-    /// there ([`Self::hand_over`]).
+    /// there ([`Self::hand_over`]). While another song plays, the light stays with that one, and the
+    /// programmer lets its values go at once.
     /// `Stale` when the open song is not `pressed`, the one of the press.
     fn record_song_cue(
         &mut self,
@@ -3748,7 +3813,7 @@ impl Sender {
         // the new cue has the last number
         let new = (show.song_cues(&song.hash, data).into_iter()).max_by_key(|(number, _)| *number);
         let (number, cue) = new.ok_or(Refusal::NotACommand)?;
-        if Duration::from_millis(cue.time.into()) <= now {
+        if Duration::from_millis(cue.time.into()) <= now || self.another_song().is_some() {
             let begun = self.store_song_cue(show, song.hash, &released)?;
             self.did_record(&released);
             return Ok(begun);
@@ -3767,7 +3832,8 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The show `show` with a new cue of the open song `song`, whose show gives light from now on.
+    /// The show `show` with a new cue of the open song `song`, whose show gives light from now on, unless
+    /// another song plays.
     /// The programmer lets the values `released` go in the same change.
     fn store_song_cue(
         &mut self,
@@ -3918,6 +3984,9 @@ impl Sender {
                     let held = self.grabs.held_property(property, &runs, parts);
                     let is_part = |own| matches!(own, Property::Control(part) if parts.has(part));
                     let mut values = self.grabs.group_values().to_vec();
+        if self.another_song().is_some() {
+            return self.store(show, released, Vec::new());
+        }
                     values.retain(|of| {
                         let own = of.value.property();
                         let named = own == property || property == Property::Colour && is_part(own);
@@ -4462,6 +4531,7 @@ impl Sender {
                 }
                 PatchEffect::Send(command) => queued.push((command, Brings::Nothing)),
                 PatchEffect::Gone { lights } => {
+        self.behind.clear();
                     sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
                 }
                 PatchEffect::Rebind { lights } => {

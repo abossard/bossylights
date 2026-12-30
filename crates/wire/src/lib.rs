@@ -121,8 +121,8 @@ pub use session_log::{LogChoice, LogSetting, SessionLog};
 pub use song::{
     BarStems, CueTime, EventKind, Follows, LabelStacks, LeftOutCorrections, NamedTake, OpenSong,
     OtherTake, Phase, PhaseStacks, RecordLive, Recorded, ScopeStacks, Song, SongCues, SongData,
-    SongDetail, SongEvent, SongParts, SongPhases, SongSource, SongStack, SongStrip, SourceGrid,
-    Waveform,
+    SongDetail, SongEvent, SongLight, SongOfLight, SongParts, SongPhases, SongSource, SongStack,
+    SongStrip, SourceGrid, Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
 pub use watch::{ChoiceShown, ChoicesTopic, Watched};
@@ -989,6 +989,9 @@ pub enum Reply<'a> {
         channel: ChannelNumbers,
         name: Option<&'a str>,
         /// The name of the line of the fixture controls that moves the channel.
+        /// The time of each calculation of the light of a song for its waveform.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_light: Option<Summary>,
         control: Option<&'a str>,
         #[cfg_attr(feature = "ts", ts(inline))]
         sources: &'a [ChannelSource<'a>],

@@ -105,12 +105,12 @@ use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
     ExecuteControl, FxItem, FxLoad, FxPlaces, GroupMaster, Grouped, HeldLight, Kind, Mapping,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
-    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
-    Text, UniverseSet,
+    ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder,
+    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status,
+    StoredLayout, Text, UniverseSet, Universes,
 };
 use library::Shelf;
-use measure::Summary;
+use measure::{Summary, Times};
 use programmer::{Change, Now, Programmer};
 use projection::Question;
 use record_live::{RecordLive, Told};
@@ -127,7 +127,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock, PoisonError, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
@@ -139,9 +139,9 @@ use tokio::time::MissedTickBehavior;
 use wire::{
     API_VERSION, Act, AudioHash, AudioInput, CLOSE_STOPPED, ControlShown, CueTime, DoctorAct,
     DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
-    NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture,
-    SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongPhases, SongStack, VisualizerDrew,
-    Watched,
+    NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture, ScriptLoad,
+    SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongOfLight, SongPhases, SongStack, Steps,
+    VisualizerDrew, Watched, UndoLoad,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -522,6 +522,9 @@ where
         choices: choices::Watches::default(),
         preview_ways,
         newest_asks,
+        universes: engine.universes(),
+        song_light: std::sync::Mutex::new(Times::ZERO),
+        controller_times: std::sync::Mutex::default(),
         shelf,
         test_page: test_page(),
         clock: asks,
@@ -573,6 +576,7 @@ where
             get(move || async move { (any(), API_VERSION.to_string()) }),
         )
         .route("/api", get(connect));
+        .route("/song/{hash}/light/{from}/{to}/{count}", get(songs::light))
     #[cfg(feature = "test-support")]
     let routes = routes.route("/test/saved", get(wait_for_saves));
     let routes =
@@ -744,6 +748,12 @@ struct Api {
     choices: choices::Watches,
     /// Asks the reader to look now ([`Api::newest`]).
     newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
+    /// The universes that the engine can send.
+    universes: Universes,
+    /// The time of each calculation of the light of a song, for its waveform.
+    song_light: std::sync::Mutex<Times>,
+    /// The time from each message of a MIDI controller to its command, by the id of the controller.
+    controller_times: std::sync::Mutex<BTreeMap<u32, Times>>,
     /// The fixture library, once it is read.
     shelf: watch::Receiver<Arc<Shelf>>,
     /// In virtual time: each command asks the reader for 1 engine frame.
@@ -2942,7 +2952,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
     };
     OpenSong {
         song: open.and_then(|song| Some(songs::in_list(songs, &song)?.0)),
-        playhead: u32::try_from(playhead_of(state).as_millis()).unwrap_or(u32::MAX),
+        playhead: ms(playhead_of(state)),
         runs: playhead.runs(),
         perform: playhead.perform(),
         follows: (playhead.followed().filter(|deck| deck.plays)).map(|deck| Follows {
@@ -2955,6 +2965,7 @@ fn open_song_of(songs: &[show_file::Song], picture: &Picture) -> OpenSong {
 }
 
 /// Whether the open song has the same takes and plays the same one in both pictures.
+                fade_in: whole.song_cue_fade_in(&each, facts.phases_of(song, show.grid)),
 fn same_takes(last: &Picture, now: &Picture) -> bool {
     let same = match (&last.take, &now.take) {
         (Some(last), Some(now)) => Arc::ptr_eq(last, now),
@@ -2972,6 +2983,7 @@ fn take_times(picture: &Picture) -> &[TakeTime] {
     plan.map_or(&[], |plan| &plan.take_times)
 }
 
+    let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
 /// Whether Record live of `now` is as in `last`.
 fn same_record_live(last: &Picture, now: &Picture) -> bool {
     last.finds.record_live == now.finds.record_live
@@ -2989,6 +3001,13 @@ fn lost_at_quit(show: ShowFile) -> bool {
 }
 
 /// Record live of `now` for the messages, after the message of `last`. The take does not go out with
+        light: state.light_beside().and_then(|playhead| {
+            Some(SongOfLight {
+                song: songs::in_list(songs, &playhead.song()?)?.0,
+                playhead: ms(playhead.at(state.now)),
+                runs: playhead.runs(),
+            })
+        }),
 /// each action: then the message has only the actions that are other.
 fn record_live_of<'a>(now: &'a Picture, last: Option<&Picture>) -> wire::RecordLive<'a> {
     let view = &now.finds.record_live;
@@ -3244,6 +3263,11 @@ fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
             json(&Reply::Controls {
                 fixture,
                 cells,
+        song_light: api
+            .song_light
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .summary(),
                 speeds: &wire::speeds(cells),
                 travel: wire::travel(cells),
                 takes: &takes,

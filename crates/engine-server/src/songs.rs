@@ -28,6 +28,7 @@ use axum::http::header::{
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use beat_input::VirtualDj;
+use engine::{SongColours, Stage, song_colours};
 use engine_core::{BeatGrid, BeatGrids, SelectedGrid};
 use show_file::Song;
 use std::fmt;
@@ -35,9 +36,10 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use wire::{AudioHash, OtherTake};
+use wire::{AudioHash, OtherTake, SongLight};
 
 /// A folder or a file that the engine could not read.
 #[derive(Debug)]
@@ -111,16 +113,24 @@ impl Songs {
     }
 
     /// Adds each song of `found`, in order, that has an audio hash that no song of the list
-    /// has. Whether the list changed.
+    /// has. A song of the list with no artist gets the one of its file. Whether the list changed.
     fn add(&self, found: Vec<Song>) -> bool {
         self.list.send_if_modified(|list| {
             let mut next = list.to_vec();
+            let mut changed = false;
             for song in found {
-                if next.iter().all(|each| each.hash != song.hash) {
-                    next.push(song);
+                match next.iter_mut().find(|each| each.hash == song.hash) {
+                    Some(known) if known.artist.is_empty() && !song.artist.is_empty() => {
+                        known.artist = song.artist;
+                        changed = true;
+                    }
+                    Some(_) => {}
+                    None => {
+                        next.push(song);
+                        changed = true;
+                    }
                 }
             }
-            let changed = next.len() != list.len();
             if changed {
                 *list = next.into();
             }
@@ -407,6 +417,49 @@ pub(crate) async fn take(
     json_of(found)
 }
 
+/// The most times of a song in one answer: a waveform on a wide screen has fewer lines.
+const MOST_TIMES: u16 = 4096;
+
+/// `GET /song/<audio hash>/light/<from>/<to>/<count>`: the light of the song at `count` times between 2 of
+/// its times in ms, as JSON (`wire::SongLight`), as the show of the last picture gives it. Status 404 when
+/// no song has the hash.
+pub(crate) async fn light(
+    State(api): State<Arc<Api>>,
+    Part((hash, from, to, count)): Part<(String, u32, u32, u16)>,
+) -> Response {
+    let picture = Arc::clone(&api.pictures.borrow());
+    let found = match with_hash(&api, &hash) {
+        Some(song) => tokio::task::spawn_blocking(move || {
+            let begun = Instant::now();
+            let show = picture.source.upgrade()?;
+            let plan = show.song_show(&song.hash, picture.phases_of(&song.hash));
+            let stage = Stage {
+                show,
+                patch: Arc::clone(&picture.patch),
+                state: picture.snapshot.performance(),
+            };
+            let count = u64::from(count.min(MOST_TIMES));
+            let long = u64::from(to.saturating_sub(from));
+            let times: Vec<Duration> = (0..count)
+                .map(|at| Duration::from_millis(u64::from(from) + long * at / count))
+                .collect();
+            let colours = song_colours(&stage, (song.hash, plan), api.universes, &times).ok()?;
+            let answer: Vec<SongLight> = (colours.into_iter())
+                .map(|SongColours { most, few }| SongLight { most, few })
+                .collect();
+            let mut times = (api.song_light.lock()).unwrap_or_else(PoisonError::into_inner);
+            times.count(begun.elapsed());
+            drop(times);
+            serde_json::to_string(&answer).ok()
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+    json_of(found)
+}
+
 /// The song of each MP3 file that `path` names, by file name. A file that it cannot read adds no
 /// song, and the other files go on: the first one that failed is the second part of the answer.
 /// A file that is not an MP3 file adds no song. Blocks: call it on the blocking pool.
@@ -471,6 +524,7 @@ pub(crate) fn views<'a>(
                 path: song.file(),
                 hash: AudioHash(song.hash),
                 title: &song.title,
+                artist: &song.artist,
                 length: song.length,
                 grids: &song.grids,
                 // the bars on which the show of the song counts, once the desk read its data
@@ -503,6 +557,7 @@ fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
         path: path.to_owned(),
         hash: read.hash,
         title: read.title.unwrap_or_else(|| name.to_owned()),
+        artist: read.artist.unwrap_or_default(),
         length: read.length,
         grids: BeatGrids::default(),
     })

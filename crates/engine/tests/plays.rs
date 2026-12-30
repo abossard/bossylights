@@ -12,8 +12,8 @@ use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control, ControlValue, HeldPress,
     Kind, LONG_PRESS, Member, MemberList, Members, OtherEnd, PaletteKind, PhaseCell, PhaseLabel,
-    PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongScope, StackTiming, Target,
-    Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
+    PlayId, Press, Property, Rate, Refusal, SelectedGrid, Setting, SongCueEdit, SongScope,
+    StackRuns, StackTiming, Target, Text, TimeUnit, Transport, UniverseSet, Universes, Value, When,
 };
 use engine_core::{PLAYS, Pixels, Real};
 use std::time::Duration;
@@ -1634,6 +1634,139 @@ fn record_as_cue_goes_into_the_song_of_the_press_or_changes_nothing() {
             "another song opens: {opens_other}"
         );
     }
+}
+
+/// SONG-OPEN: the light follows the song that plays, and never the song that the operator opens to
+/// edit it. Play starts the light of the open song, and ends the one of the other song.
+#[test]
+fn the_light_of_the_song_that_plays_goes_on_while_another_song_is_open() {
+    let [plays, edits, third] = [[1; 32], [2; 32], [3; 32]];
+    let [red, green, blue, dark] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]];
+    let (mut desk, mut sender) = mock::single_output(Universes::ONE);
+    sender.send(strip("LED", 1)).unwrap();
+    // A cue of the open song at `at`, which lasts 8 s, with the light of the programmer.
+    let record = |sender: &mut Sender, at: Duration, [red, green, blue]: [u8; 3]| {
+        let word = |byte| u16::from(byte) * 257;
+        let colour = Command::SetColour {
+            target: Target::Light { light: 1 },
+            red: word(red),
+            green: word(green),
+            blue: word(blue),
+        };
+        sender.send(colour).unwrap();
+        let base = sender.base().at_playhead(at);
+        let prepared = base.prepare(Command::RecordSongCue, &[]).unwrap();
+        sender.admit(prepared).unwrap();
+    };
+    let second = Duration::from_secs(1);
+    let mut frame = |sender: &Sender, at: u32| {
+        desk.time_to(at * second);
+        desk.step(sender);
+        desk.step(sender).dmx.first::<3>()
+    };
+    sender.open_song(plays, SongMaps::default()).unwrap();
+    record(&mut sender, Duration::ZERO, red);
+    sender.jump_song(8 * second).unwrap();
+    record(&mut sender, 8 * second, blue);
+    sender.jump_song(Duration::ZERO).unwrap();
+    sender.play_song().unwrap();
+    assert_eq!(frame(&sender, 1), red, "the song plays");
+
+    sender.open_song(edits, SongMaps::default()).unwrap();
+    assert_eq!(frame(&sender, 2), red, "another song is open");
+    record(&mut sender, Duration::ZERO, green);
+    assert_eq!(frame(&sender, 3), red, "the open song has a new cue");
+    sender.jump_song(second).unwrap();
+    sender.pause_song().unwrap();
+    assert_eq!(frame(&sender, 10), blue, "the song that plays goes on");
+    sender.open_song(third, SongMaps::default()).unwrap();
+    assert_eq!(frame(&sender, 11), blue, "a third song is open");
+
+    sender.open_song(edits, SongMaps::default()).unwrap();
+    sender.play_song().unwrap();
+    assert_eq!(frame(&sender, 12), green, "Play of the open song");
+    sender.open_song(plays, SongMaps::default()).unwrap();
+    sender.open_song(edits, SongMaps::default()).unwrap();
+    assert_eq!(
+        frame(&sender, 13),
+        green,
+        "the song that plays is open again"
+    );
+    sender.send(Command::ReleaseAll).unwrap();
+    assert_eq!(frame(&sender, 14), dark, "Release all");
+}
+
+/// SONG-CUES: a cue at a place of the song starts at the bar nearest to it, and its cue stack fades in as
+/// the cue says. Fill the phases puts the cue stacks of the page on each phase.
+#[test]
+fn a_cue_has_its_own_fade_in_and_fill_the_phases_gives_each_phase_light() {
+    let song = [1; 32];
+    let (mut desk, mut sender) = mock::single_output(Universes::ONE);
+    sender.send(strip("LED", 2)).unwrap();
+    for (light, [red, green, blue]) in [(1, [u16::MAX, 0, 0]), (2, [0, u16::MAX, 0])] {
+        let target = Target::Light { light };
+        let colour = Command::SetColour {
+            target,
+            red,
+            green,
+            blue,
+        };
+        let intensity = u16::MAX;
+        sender.send(colour).unwrap();
+        sender
+            .send(Command::SetIntensity { target, intensity })
+            .unwrap();
+        sender.send(Command::Record).unwrap();
+        sender.send(Command::StopStack { stack: light }).unwrap();
+    }
+    let second = Duration::from_secs(1);
+    let label = |at| [PhaseLabel::Intro, PhaseLabel::Buildup, PhaseLabel::Drop][at];
+    let map = PhaseMap {
+        phases: (0..3)
+            .map(|at| {
+                (
+                    label(at as usize),
+                    (at * 16 * second)..((at + 1) * 16 * second),
+                )
+            })
+            .collect(),
+        bars: (0..24).map(|bar| bar * 2 * second).collect(),
+        beat: second / 2,
+        saved: Vec::new(),
+    };
+    let maps = SongMaps(vec![(SelectedGrid::Analysis, map)]);
+    sender.open_song(song, maps).unwrap();
+    let stacks = StackRuns::new(&[(1, 1)]).unwrap();
+    let edits = [
+        SongCueEdit::Add {
+            stacks,
+            at: Some(4_100),
+        },
+        SongCueEdit::FadeIn {
+            cue: 0,
+            seconds: Some(Real::of_millis(2_000)),
+        },
+    ];
+    for edit in edits {
+        sender.send(Command::EditSongCues { edit }).unwrap();
+    }
+    sender.play_song().unwrap();
+    sender.pause_song().unwrap();
+    let mut at = |sender: &mut Sender, seconds: u32| {
+        sender.jump_song(seconds * second).unwrap();
+        desk.step(sender);
+        let [red, _, _, _, green, _] = desk.step(sender).dmx.first::<6>();
+        [red, green]
+    };
+    let lit = [3, 5, 6, 15, 16].map(|seconds| at(&mut sender, seconds));
+    // half of the Fade in: the red at 50 %, with the intensity at 50 %
+    assert_eq!(lit, [[0, 0], [64, 0], [255, 0], [255, 0], [0, 0]]);
+
+    let delete = SongCueEdit::Delete { cue: 0 };
+    sender.send(Command::EditSongCues { edit: delete }).unwrap();
+    sender.send(Command::FillPhases { all: false }).unwrap();
+    let lit = [1, 17, 33].map(|seconds| at(&mut sender, seconds));
+    assert_eq!(lit, [[255, 0], [0, 255], [255, 0]], "round the phases");
 }
 
 /// RECORD-LIVE: the front says what each press did, at the time of the press, so that Record live can

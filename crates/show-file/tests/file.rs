@@ -1823,6 +1823,7 @@ fn a_file_keeps_its_outputs_each_number_once() {
     let key = file
         .lines()
         .position(|line| line.starts_with("  \"outputs\""))
+        artist: String::new(),
         .unwrap();
     let first = u32::try_from(key + 2).unwrap();
     let twice = pro.replace(r#""id":2"#, r#""id":1"#);

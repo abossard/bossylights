@@ -267,6 +267,7 @@ fn typescript_types_match_the_rust_types() {
             SongDetail::decl(&config),
             Body::decl(&config),
             Form::decl(&config),
+            SongLight::decl(&config),
             Estimate::decl(&config),
             StageLight::decl(&config),
             Aim::decl(&config),

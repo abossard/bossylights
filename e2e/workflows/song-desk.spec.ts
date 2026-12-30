@@ -15,6 +15,7 @@ const UV_FULL: Lit = { ...REST, "1/27": 255 };
 const BOTH_FULL: Lit = { ...MOVER_FULL, "1/27": 255 };
 
 const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
+const OTHER_SONG = "ADAPT - Dawn (Original Mix) 2026 [123 D Major].mp3";
 /** The analysis of the song: bar 1 is at 1 s, and a bar has 2 s. Each phase starts at a bar, counted from 0. */
 const PHASES = [["intro", 0], ["buildup", 16], ["drop", 24], ["breakdown", 56], ["drop", 72], ["outro", 104]] as const;
 const [BAR_1, BAR] = [1000, 2000];
@@ -65,6 +66,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   const row = list.getByRole("group", { name: "Songs" }).getByRole("button");
   await row.click();
   await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(row, "the title and the artist of the tag of the file").toContainText(/Purple Hat.*Sofi Tukker/);
   const [song] = (await query(ENGINE)).songs;
   const analysis = join(songData!, "QLC+", "edm-analysis");
   const bars = Math.floor((song!.length / 1000 - 1) / 2);
@@ -94,6 +96,21 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect.poll(() => high(0.05), { message: "the waveform in the Intro" }).toBeGreaterThan(0);
   expect(await high(0.25), "the waveform in Drop 1").toBeGreaterThan(await high(0.05));
 
+  // Fill the phases gives each phase a cue stack of the page, and the waveform gets the colour of the light. Undo takes all of them back.
+  const underline = (at: number) => timeline.getByRole("img", { name: "Waveform", exact: true }).evaluate((canvas, at) => {
+    const { width, height } = canvas as HTMLCanvasElement;
+    return (canvas as HTMLCanvasElement).getContext("2d")!.getImageData(Math.round(at * width), height - 2, 1, 1).data[3];
+  }, at);
+  expect(await underline(0.25), "no light in Drop 1").toBe(0);
+  const fill = phases.getByRole("group", { name: "Fill the phases", exact: true });
+  await fill.getByRole("button", { name: "This song", exact: true }).click();
+  for (const name of ["Intro", "Buildup", "Drop", "Breakdown", "Outro"]) await expect(phases.getByRole("option", { name, exact: true }).getByRole("group"), `the cue stack of ${name}`).toHaveCount(1);
+  await expect(fill).toHaveCount(0);
+  await expect.poll(() => underline(0.25), { message: "the light of Drop 1 in the waveform" }).toBe(255);
+  await page.keyboard.press("Meta+z");
+  await expect(fill).toBeVisible();
+  await expect.poll(() => underline(0.25), { message: "no light after Undo" }).toBe(0);
+
   // A right press selects a cue stack on the page, and Add to Drop puts it on each Drop of this song.
   await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
   await phases.getByRole("option", { name: "Drop", exact: true }).click({ position: { x: 60, y: 14 } });
@@ -119,6 +136,13 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   const cue = timeline.getByRole("button", { name: /^Cue stack 2,/ });
   await expect(cue).toHaveAttribute("aria-pressed", "true");
   await expectOutput(BOTH_FULL, "with the new cue at the Playhead");
+  // A long Fade in of this cue: the UV wash is not at full at the Playhead. Undo gives it the Fade in of its cue stack again.
+  await table.getByRole("row", { name: /Cue stack 2/ }).getByRole("cell").nth(2).getByRole("button").click();
+  await table.getByRole("textbox", { name: "Fade in of Cue stack 2", exact: true }).fill("1000");
+  await page.keyboard.press("Enter");
+  await afterEngine(async () => (await litAt(ENGINE, OUTPUT, [1])).lit["1/27"] ?? 0, "the UV wash at the start of its Fade in").toBeLessThan(255);
+  await page.keyboard.press("Meta+z");
+  await expectOutput(BOTH_FULL, "with the Fade in of the cue stack");
   const [before] = await cues();
   const box = (await cue.boundingBox())!;
   const from = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
@@ -191,6 +215,26 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await afterPicture(ENGINE, (picture) => picture.open_song.runs, "Stop all holds the song").toBe(false);
   await actionOf(page, "Play").click();
   await expectOutput(UV_FULL, "Play after Stop all");
+
+  // While the song plays, he opens another one and gives it a cue. The light stays with the song that plays, and a press on "Light" opens that one again.
+  copyFileSync(join(resolve(".music"), OTHER_SONG), join(folder, OTHER_SONG));
+  await page.getByRole("button", { name: "Expand Song list", exact: true }).click();
+  await list.getByRole("button", { name: "Add songs", exact: true }).click();
+  await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
+  const others = list.getByRole("group", { name: "Songs" }).getByRole("button", { pressed: false });
+  await expect(others).toHaveCount(1);
+  await others.click();
+  await afterPicture(ENGINE, (picture) => picture.open_song.song, "the other song is open").toBe(1);
+  await expectOutput(UV_FULL, "while another song is open");
+  await board.getByRole("option", { name: "Cue stack 1", exact: true }).click({ button: "right" });
+  await page.keyboard.press("a");
+  await expect(timeline.getByRole("button", { name: /^Cue stack 1,/ })).toBeVisible();
+  await expectOutput(UV_FULL, "with a new cue in the other song");
+  await page.screenshot({ path: "harness/out/b4/song/light-beside.png" });
+  await timeline.getByRole("button", { name: `Light: ${song!.title}`, exact: true }).click();
+  await expect(row.first()).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(UV_FULL, "the song that plays is open again");
+
   // PERFORM waits for VirtualDJ, and Play is then for the deck.
   const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });
   await perform.click();

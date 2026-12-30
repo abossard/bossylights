@@ -1,4 +1,4 @@
-// The transport of this page: Play and Pause, and whether this page has the sound of the open song (SONG-PLAY-AUDIO).
+// The transport of this page: Play and Pause, and whether this page has the sound of the song that plays (SONG-PLAY-AUDIO).
 import { createEffect, createMemo, createSignal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
@@ -14,10 +14,10 @@ export function transportError(reply: Reply | undefined, name: "Play" | "Pause" 
 export function createTransport(engine: Engine) {
   /** Whether a press on Play in this page started the Playhead. */
   const [played, setPlayed] = createSignal(false);
-  /** Whether Play runs the Playhead, and not a deck of VirtualDJ. */
+  /** Whether Play runs the Playhead of the open song or of the song that plays beside it, and not a deck of VirtualDJ. */
   const playRuns = createMemo(() => {
     const song = engine.picture()?.open_song;
-    return song !== undefined && song.runs && !song.perform;
+    return song !== undefined && (song.light ?? song).runs && !song.perform;
   });
   createEffect(() => {
     if (!playRuns()) setPlayed(false);

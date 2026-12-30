@@ -31,23 +31,26 @@ const MPEG2_BITRATES: [usize; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 1
 /// The first frame has data about the file when one of these words is in its first 200 bytes.
 const WORDS: [&[u8; 4]; 3] = [b"Xing", b"Info", b"VBRI"];
 
-/// What the bytes of an MP3 file hold: its audio hash, its title and its length.
+/// What the bytes of an MP3 file hold: its audio hash, its title, its artist and its length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fingerprint<'a> {
     /// The SHA-256 of the MPEG audio frames.
     pub hash: [u8; 32],
     /// The title in the ID3v2 tag, if the file has one.
     pub title: Option<Title<'a>>,
+    /// The artist in the ID3v2 tag, if the file has one.
+    pub artist: Option<Title<'a>>,
     /// The time of the MPEG audio frames in ms.
     pub length: u32,
 }
 
-/// The audio hash, the title and the length of the bytes of an MP3 file.
+/// The audio hash, the title, the artist and the length of the bytes of an MP3 file.
 pub fn fingerprint(file: &[u8]) -> Fingerprint<'_> {
     let frames = audio_frames(file);
     Fingerprint {
         hash: Sha256::digest(frames).into(),
         title: title::title(file),
+        artist: title::artist(file),
         length: length(frames),
     }
 }

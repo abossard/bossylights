@@ -137,7 +137,7 @@ pub fn light(
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
                 let side = state.side_of(&play);
-                let open = state.plays_open(&play);
+                let open = state.plays_led(&play);
                 let playhead = state
                     .playhead_of(&play)
                     .is_some_and(|playhead| playhead.runs());
@@ -526,7 +526,7 @@ pub struct Frame {
     pub intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
     /// Each cue stack, also those of the shows of the songs. It never grows past [`SOUNDS`].
     pub sounds: Vec<Sound>,
-    /// Each cue stack that the take of the open song has on, and each part of the values that it holds
+    /// Each cue stack that the take of the song that plays has on, and each part of the values that it holds
     /// in the programmer. It never grows past [`TAKE`].
     pub take: Vec<Held>,
     /// The run of each FX, by its place.
@@ -648,9 +648,9 @@ impl ScriptOf {
     }
 }
 
-/// The show of the open song, while it gives light, with its plan.
+/// The show of the song that has the take ([`State::plays_led`]), while it gives light, with its plan.
 fn song_of<'a>(state: &State, plans: &'a Plans) -> Option<(Play, &'a Plan)> {
-    let song = (state.sounding_plays()).find(|play| state.plays_open(play))?;
+    let song = (state.sounding_plays()).find(|play| state.plays_led(play))?;
     Some((song, plans.of(song.play.slot())?))
 }
 
@@ -861,7 +861,7 @@ fn gave(sounds: &mut Vec<Sound>, entry: usize, stack: Option<u16>) {
     }
 }
 
-/// What `sounding` holds of the take of the open song. A cue stack in its Fade out is not on.
+/// What `sounding` holds of the take of the song that plays. A cue stack in its Fade out is not on.
 fn take_holds(take: &mut Vec<Held>, sounding: &Sounding<'_>) {
     let held = match (sounding.values, sounding.own, sounding.fade_out) {
         (Some(name), ..) => Some(Held::Values(name)),

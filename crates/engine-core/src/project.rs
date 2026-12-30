@@ -539,6 +539,7 @@ impl Project {
                     | Command::EditSongCues { .. }
                     | Command::RecordSongCue
                     | Command::LabelPlayhead { .. }
+                    | Command::FillPhases { .. }
                     | Command::SetStackColour { .. }
                     | Command::Place { .. }
                     | Command::PlaceAsGroup { .. }

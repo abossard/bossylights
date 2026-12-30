@@ -73,6 +73,9 @@ pub struct SongCue {
     pub length: Option<u32>,
     /// The phase that it belongs to.
     pub phase: Option<CuePhase>,
+    /// The Fade in of its cue stack in this song: `None` when the cue stack fades in as with its
+    /// button. A cue with its own values has its Fade in itself.
+    pub fade_in: Option<Real>,
     /// It keeps its time when its phase moves.
     pub pinned: bool,
     pub cue: Cue,

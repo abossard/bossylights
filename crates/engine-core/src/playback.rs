@@ -351,6 +351,9 @@ pub struct ActiveCues {
     /// The place of each cue stack whose cues or Speed changed while the play showed it, the last
     /// change first.
     pub chases: [Option<ChasePlace>; CHASES],
+    /// The Fade in of the first cue after the start, in the Time unit of the cue stack, when the start
+    /// has its own: a cue of a song can say how its cue stack fades in.
+    pub fade_in: Option<Duration>,
 }
 
 /// The place in the chase of the cue stack `stack`, which started at `start`, after a change of
@@ -450,6 +453,7 @@ impl From<GoCue> for ActiveCues {
             at: go.at.map(Since::from),
             starts: Default::default(),
             chases: Default::default(),
+            fade_in: None,
         }
     }
 }

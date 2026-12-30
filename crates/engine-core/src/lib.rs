@@ -187,10 +187,23 @@ pub struct State {
     /// The Playhead of the song on each side of the crossfader (DECK-SHOWS), in the order of
     /// [`Side::ALL`]. While PERFORM is on, the open song on a side has the same Playhead here and in
     /// `song`, so its show goes on when it opens, and when another song opens.
+    /// The Playhead of the song that plays while another song is open to edit it (SONG-OPEN), with PERFORM
+    /// off. It counts while the show of its song plays ([`Self::behind`]).
+    ///
+    /// | Transport | this song | the open song |
+    /// | --- | --- | --- |
+    /// | Open, the open song has a show | the song that was open | the new one, at its start |
+    /// | Open of this song | none | this one, at its place |
+    /// | Open of a third song | stays | the new one, at its start |
+    /// | Pause, Jump | stays | takes it |
+    /// | Play, Show, PERFORM | none | takes it |
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    behind: Option<Playhead>,
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     sides: [Playhead; 2],
-    /// What the hand took from the take of the open song (RECORD-LIVE).
+    /// What the hand took from the take of the song that plays ([`Self::leads`], RECORD-LIVE).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     hands: Hands,
@@ -228,6 +241,7 @@ impl State {
             sides: [Playhead::START; 2],
             hands: Hands::NONE,
             take: [None; MODIFIERS],
+            behind: None,
         }
     }
 
@@ -420,18 +434,20 @@ impl State {
     /// The level is the one that VirtualDJ says about the song. At the level 0 the show offers nothing.
     /// Each view that says what a show does asks this.
     pub fn lit(&self, song: &[u8; 32]) -> Option<Lit> {
-        let open = || self.is_open(song).then_some(self.song);
         if !self.song.perform() {
             return Some(Lit {
                 side: Side::Left,
                 crossfader: None,
+            let playhead =
+                Some(self.leads()).filter(|leads| leads.song().as_ref() == Some(song))?;
                 deck: None,
-                from: open()?.ran()?,
+                from: playhead.ran()?,
             });
         }
         let lit = |side, playhead: Playhead, from| Lit {
             side,
             crossfader: Some(playhead.level()),
+        let open = || self.is_open(song).then_some(self.song);
             deck: playhead.followed().map(|deck| deck.number),
             from,
         };
@@ -470,9 +486,62 @@ impl State {
         self.song.song().as_ref() == Some(song)
     }
 
-    /// Whether `play` plays the show of the open song.
-    pub fn plays_open(&self, play: &Play) -> bool {
-        play.song.is_some_and(|song| self.is_open(&song))
+    /// Whether the show of the song of `playhead` plays.
+    fn has_show(&self, playhead: Playhead) -> bool {
+        (self.plays.iter()).any(|play| play.song.is_some() && play.song == playhead.song())
+    }
+
+    /// The Playhead of the song that plays while another song is open to edit it (SONG-OPEN). `None`
+    /// while the open song has the light, and while PERFORM is on: then the decks say what plays.
+    pub fn behind(&self) -> Option<Playhead> {
+        self.behind.filter(|behind| self.has_show(*behind))
+    }
+
+    /// The Playhead of the song that has the hand and its take, and the light while PERFORM is off: the
+    /// song that plays, and never the one that the operator opened beside it (SONG-OPEN).
+    fn leads(&self) -> Playhead {
+        self.behind().unwrap_or(self.song)
+    }
+
+    /// The Playhead of the song that gives the light while it is not the open one: with PERFORM on, the
+    /// one with the highest level of the crossfader.
+    pub fn light_beside(&self) -> Option<Playhead> {
+        let shines = |song: &[u8; 32]| self.lit(song).filter(|lit| lit.level() > 0);
+        if self.song.song().is_some_and(|open| shines(&open).is_some()) {
+            return None;
+        }
+        let shows = (self.plays.iter())
+            .filter_map(|play| Some((shines(&play.song?)?.level(), self.playhead_of(play)?)));
+        shows
+            .max_by_key(|(level, _)| *level)
+            .map(|(_, playhead)| playhead)
+    }
+
+    /// Whether `play` plays the show of the song that has the hand and its take.
+    pub fn plays_led(&self, play: &Play) -> bool {
+        play.song.is_some() && play.song == self.leads().song()
+    }
+
+    /// The song `song` opens. The show of the song that plays goes on, and the open song gets its light
+    /// with Play. While PERFORM is on, the show of a song on a deck goes on.
+    fn open(&mut self, song: Option<[u8; 32]>) {
+        if self.song.song() == song {
+            return;
+        }
+        let opened = self.song.after(Transport::Open(song), self.now);
+        if self.song.perform() {
+            let side = song.and_then(|song| self.side_with(&song));
+            self.song = side.map_or(opened, |side| *side.of(&self.sides));
+            return;
+        }
+        let leads = self.leads();
+        let comes_back = leads.song() == song;
+        self.behind = Some(leads).filter(|leads| !comes_back && self.has_show(*leads));
+        self.song = if comes_back {
+            leads.heard(self.song.hearing(), self.now)
+        } else {
+            opened
+        };
     }
 
     /// The side whose place `play`, the show of a song, has in the Mixer ([`SongPart::side`]).
@@ -534,15 +603,17 @@ impl State {
     /// no deck has any more.
     pub fn playhead_of(&self, play: &Play) -> Option<Playhead> {
         let song = play.song?;
-        if self.is_open(&song) {
-            return Some(self.song);
+        let own = [Some(self.song), self.behind()];
+        let own = (own.into_iter().flatten()).find(|playhead| playhead.song() == Some(song));
+        if own.is_some() {
+            return own;
         }
         Some(*self.side_with(&song)?.of(&self.sides))
     }
 
-    /// What the hand took from the take that `play` plays: only the hand on the open song counts.
+    /// What the hand took from the take that `play` plays: only the hand on the song that plays counts.
     pub fn hands_of(&self, play: &Play) -> &Hands {
-        if self.plays_open(play) {
+        if self.plays_led(play) {
             &self.hands
         } else {
             &Hands::NONE
@@ -580,7 +651,7 @@ impl State {
     /// The Playhead is at its place of this frame: after a loop back the take has each thing again
     /// that the hand took later in the song.
     pub fn loop_hands(&mut self) {
-        self.hands.at(self.song.at(self.now));
+        self.hands.at(self.leads().at(self.now));
     }
 
     /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
@@ -1306,6 +1377,10 @@ pub enum Command {
     },
     /// Store every value of the programmer as a cue of the open song, at the place and with the
     /// length that `SongCueEdit::Add` gives it, and let every direct hold go, in one change
+    /// Put cue stacks of Execute on the phases with each label, for the open song, or for `all` songs.
+    /// The names of the cue stacks say their labels. When no name does, the cue stacks go round the
+    /// labels in the order of their buttons. Refused with `NoSuchStack` when Execute has no cue stack.
+    FillPhases { all: bool },
     /// (SONG-CUES). Refused with `NotACommand` while no song is open.
     RecordSongCue,
     /// Put the label at the Playhead of the open song, on the bar that starts nearest to it, as
@@ -1648,6 +1723,7 @@ impl Command {
             | Self::StoreLayout(_)
             | Self::AddLayout(_)
             | Self::RenameLayout { .. }
+            | Self::FillPhases { .. }
             | Self::RemoveLayout { .. }
             | Self::MapControl(_)
             | Self::SetMapping { .. }
@@ -2119,33 +2195,35 @@ impl State {
             }
             EngineCommand::Transport(transport) => {
                 let (now, performed) = (self.now, self.song.perform());
-                let on_side = if let Transport::Open(Some(song)) = transport
-                    && performed
-                {
-                    self.side_with(&song)
-                } else {
-                    None
-                };
-                // the show of a song on a deck goes on when the song opens
-                self.song = on_side.map_or_else(
-                    || self.song.after(transport, now),
-                    |side| *side.of(&self.sides),
-                );
+                let led = self.leads().song();
+                match transport {
+                    Transport::Open(song) => self.open(song),
+                    Transport::Pause | Transport::Jump(_) => {
+                        self.song = self.song.after(transport, now);
+                    }
+                    Transport::Play | Transport::Show | Transport::Perform(_) => {
+                        self.behind = None;
+                        self.song = self.song.after(transport, now);
+                    }
+                }
                 // only PERFORM moves the Playhead of a song on a deck, and the shows start with it
                 if self.song.perform() != performed {
                     self.sides =
                         (self.sides).map(|side| side.after(transport, now).with_new_show(now));
                 }
                 self.join_open();
-                if !matches!(
-                    transport,
-                    Transport::Pause | Transport::Perform(false) | Transport::Show
-                ) {
+                let keeps_hands = match transport {
+                    Transport::Open(_) => self.leads().song() == led,
+                    Transport::Jump(_) => self.behind().is_some(),
+                    Transport::Pause | Transport::Perform(false) | Transport::Show => true,
+                    Transport::Play | Transport::Perform(true) => false,
+                };
+                if !keeps_hands {
                     self.hands = Hands::NONE;
                 }
             }
             EngineCommand::HandTakes { thing, level } => {
-                self.hands.take(thing, self.song.at(self.now), level);
+                self.hands.take(thing, self.leads().at(self.now), level);
             }
             EngineCommand::Feed { bpm } => {
                 self.clock = self.clock.set_feed(bpm);

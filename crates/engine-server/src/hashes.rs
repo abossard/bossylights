@@ -27,6 +27,8 @@ pub(crate) struct Read {
     pub(crate) hash: [u8; 32],
     /// The title in the ID3v2 tag, if the file has one.
     pub(crate) title: Option<String>,
+    /// The artist in the ID3v2 tag, if the file has one.
+    pub(crate) artist: Option<String>,
     /// The length of the audio in ms.
     pub(crate) length: u32,
 }
@@ -81,6 +83,7 @@ impl Hashes {
         let read = Read {
             hash: found.hash,
             title: found.title.map(|title| title.to_string()),
+            artist: found.artist.map(|artist| artist.to_string()),
             length: found.length,
         };
         let time = begun.elapsed();

@@ -1,7 +1,7 @@
 //! The words of the show of a song (SONG-SHOW): the label of a phase, the phases that a change of
 //! This song is for, a correction of the phases, and the beat grid that the operator selected.
 
-use crate::{ActionRuns, StackRuns};
+use crate::{ActionRuns, Real, StackRuns};
 use serde::{Deserialize, Serialize};
 
 /// What a phase is.
@@ -13,6 +13,17 @@ pub enum PhaseLabel {
     Drop,
     Breakdown,
     Outro,
+}
+
+impl PhaseLabel {
+    /// Each label, in the order of a song.
+    pub const ALL: [Self; 5] = [
+        Self::Intro,
+        Self::Buildup,
+        Self::Drop,
+        Self::Breakdown,
+        Self::Outro,
+    ];
 }
 
 /// The phases of a song that a cue stack or a hit of This song is for, from the full song to one
@@ -158,10 +169,13 @@ pub enum TakeEdit {
 pub enum SongCueEdit {
     /// Each cue stack of `stacks` gets a cue at the bar that starts nearest to the Playhead, up to
     /// the end of the phase there. In no phase it lasts 4 bars, and in a song with no bars it starts
-    /// at the Playhead.
+    /// at the Playhead. With `at`, this time takes the place of the Playhead.
     Add {
         #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
         stacks: StackRuns,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        at: Option<u32>,
     },
     /// The cue plays from `start` to `end`, and belongs to the phase at `start`. `NotACommand` when
     /// it would have no length.
@@ -169,6 +183,12 @@ pub enum SongCueEdit {
         cue: u16,
         start: u32,
         end: u32,
+    },
+    /// The Fade in of the cue when the song starts it. `None`: a cue stack fades in as it does with
+    /// its button, and a cue with its own values has no Fade in.
+    FadeIn {
+        cue: u16,
+        seconds: Option<Real>,
     },
     /// The cue keeps its time when its phase moves, while `on`.
     Pin {

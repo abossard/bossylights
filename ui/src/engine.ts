@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, MappingAction, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -126,6 +126,8 @@ export interface Engine {
   detail: (hash: string) => Promise<SongDetail | undefined>;
   /** The take with this number of the song with this audio hash, for Compare. `undefined` when the song has no such take. */
   take: (hash: string, number: number) => Promise<OtherTake | undefined>;
+  /** The light of the song with this audio hash at `count` times from `from` to `to`, each in ms. */
+  songLight: (hash: string, from: number, to: number, count: number) => Promise<SongLight[] | undefined>;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -441,6 +443,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => { clearInterval(looks); send("close"); },
+    songLight: (hash, from, to, count) => ofSong<SongLight[]>(hash, `light/${from}/${to}/${count}`),
   });
   return { ...controls(), forShow: controls };
 }

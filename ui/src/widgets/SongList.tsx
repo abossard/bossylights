@@ -15,7 +15,7 @@ export function SongList() {
   const [text, setText] = createSignal("");
   const [isAdding, setAdding] = createSignal(false);
   let list: HTMLDivElement | undefined;
-  const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); return song.list().filter(({ title }) => words.every((word) => title.toLowerCase().includes(word))); };
+  const found = () => { const words = text().toLowerCase().split(/\s+/).filter(Boolean); return song.list().filter(({ title, artist }) => words.every((word) => `${title} ${artist}`.toLowerCase().includes(word))); };
   const isOpen = ({ hash }: SongRow) => song.open()?.hash === hash;
   /** What the song has, in words. */
   const has = (row: SongRow) => [
@@ -45,14 +45,14 @@ export function SongList() {
               </Show>
             </div>
           </Show>
-          <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title  ⌘K" value={text()} onText={setText} /></div>
+          <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
           <For each={found()} fallback={<p>{song.list().length === 0 ? "No songs yet. Press Add songs, or drop files on this window." : `No song has "${text()}"`}</p>}>
             {(row) => (
-              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={row.title} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
-                <span><b>{isOpen(row) && song.runs() ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
-                <span><small>{row.isRecording ? "" : songLength(row.length)}</small><small class="w-song-has">{has(row)}</small></span>
+              <button type="button" class="w-song" aria-label={row.title} aria-pressed={isOpen(row)} data-deck={isOpen(row) && song.follows() ? "" : undefined} title={[row.title, row.artist, row.isRecording ? "" : songLength(row.length)].filter(Boolean).join(", ")} onClick={() => song.openSong(row.place)} onDblClick={() => { if (!song.runs()) void song.play(); }}>
+                <span><b>{song.isPlaying(row) ? "▶ " : ""}{row.title}</b><em>{row.bpm === undefined ? "" : Math.round(row.bpm)}</em></span>
+                <span><small>{row.isRecording ? "" : row.artist || "Unknown artist"}</small><small class="w-song-has">{has(row)}</small></span>
                 <PhaseTones phases={row.phases} />
               </button>
             )}

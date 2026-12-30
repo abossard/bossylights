@@ -136,6 +136,13 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** The selected pieces get this time. */
   const setStart = (ms: number, { start }: Piece) => void shift("all", ms - start, true);
   const setLength = (inBars: number, { start, end }: Piece) => void shift("end", start + inBars * (bars()?.every ?? 1000) - end, true);
+  /** The selected cues get this Fade in, in s. */
+  const setFade = (seconds: number) => void ask(songs.fadeCues(picked().flatMap(({ cue }) => cue ?? []), seconds));
+  const fill = async (all: boolean) => {
+    if (!(await ask(songs.fillPhases(all)))) return;
+    setForAll(all);
+    desk.say(`Added cue stacks of the page to the phases, ${all ? "in all songs" : "in this song"}`);
+  };
   const remove = async () => {
     const phase = pickedPhase();
     if (phase) { if (await ask(songs.removePhase(phase.bar))) setSelected(undefined); return; }
@@ -150,8 +157,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   /** The cue stack that he selected or played last on the page. */
   const stackNow = () => desk.part(createShow).stack();
   /** Adds a cue for each cue stack at the bar nearest to the Playhead, or at `at`. */
-  const addCues = (ids: readonly number[], at?: number) => adding(songs.addCues(ids, at === undefined ? undefined : timeFor(at)));
-  /** A new cue at `at` lasts to the end of its phase, and with no phase 4 bars, as the engine does it at the Playhead. */
+  const addCues = (ids: readonly number[], at?: number) => adding(songs.addCues(ids, at));
+  /** Where the block of a cue stack shows while he drags it to `at`: to the end of the phase, and with no phase 4 bars. The engine gives the new cue its length. */
   const timeFor = (at: number): Time => {
     const phase = phases().find(({ start, end }) => start <= at + 2 && at + 2 < end);
     return { start: Math.round(at), end: Math.round(phase?.end ?? Math.min(length(), at + 4 * (bars()?.every ?? 2000))) };
@@ -247,7 +254,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     span, zoom, slide, isWhole, toggleWhole,
     selected, setSelected, pick, picked, pickedPhase, pickedRow, phaseNow, isForAll, setForAll,
     barText, lengthText, placeText, readPlace,
-    moved, shift, setStart, setLength, remove, addCues, addToRow, timeFor, stackNow, held, hold,
+    moved, shift, setStart, setLength, setFade, fill, remove, addCues, addToRow, timeFor, stackNow, held, hold,
     setTimeAt: (now: typeof timeAt) => { timeAt = now; },
     jump, play, playBefore, step, borderAt, movePhase, nameOfBar, split,
     takeOut: (row: PhaseRow, stack: PhaseStack) => void ask(songs.takeFromPhase(row, isForAll(), stack)),

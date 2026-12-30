@@ -4,7 +4,8 @@ use crate::AudioHash;
 use alloc::vec::Vec;
 use cue_stacks::{Did, Take, TakeTime, Thing};
 use engine_core::{
-    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Refusal, SelectedGrid, SongLevel, SongScope, Text,
+    BeatGrid, BeatGrids, CuePhase, PhaseLabel, Real, Refusal, SelectedGrid, SongLevel, SongScope,
+    Text,
 };
 use serde::Serialize;
 
@@ -19,6 +20,8 @@ pub struct Song<'a> {
     pub hash: AudioHash,
     /// The title in the tag of the file, or the name of the file when the tag has no title.
     pub title: &'a str,
+    /// The artist in the tag of the file. Empty when the desk knows none.
+    pub artist: &'a str,
     /// The length of the audio in ms.
     pub length: u32,
     /// The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
@@ -177,6 +180,9 @@ pub struct CueTime {
     pub phase: Option<CuePhase>,
     /// It keeps its time when its phase moves.
     pub pinned: bool,
+    /// The Fade in in s with which the song starts it: its own one, or that of the first cue of its
+    /// cue stack.
+    pub fade_in: Real,
 }
 
 /// The waveform of a song, as `/song/<audio hash>/waveform` gives it (TIMELINE-VIEW). It is
@@ -190,6 +196,17 @@ pub struct Waveform {
     pub peaks: Vec<u8>,
     /// In the order of their start.
     pub bars: Vec<BarStems>,
+}
+
+/// The light of a song at 1 of the times that `/song/<audio hash>/light/<from>/<to>/<count>` asks for, for
+/// the colours of the waveform. Each colour is red, green and blue. `null`: no such light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongLight {
+    /// The colour that most fixtures have, while at least half of the fixtures give light.
+    pub most: Option<[u8; 3]>,
+    /// The next colour, or the first one while fewer fixtures give light.
+    pub few: Option<[u8; 3]>,
 }
 
 /// The levels of the stems from the start of a bar.
@@ -264,6 +281,22 @@ pub struct OpenSong {
     /// VirtualDJ plays the open song.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub follows: Option<Follows>,
+    /// The song that gives the light while this one is open to edit it. `None` while the open song gives
+    /// the light, and while no song does.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub light: Option<SongOfLight>,
+}
+
+/// The song that plays, or holds its light, while another song is open (SONG-OPEN).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongOfLight {
+    /// Its place in `songs`, counted from 0.
+    pub song: u32,
+    /// The place of its Playhead, in ms from its start.
+    pub playhead: u32,
+    /// Whether its Playhead runs.
+    pub runs: bool,
 }
 
 /// A deck of VirtualDJ that plays the open song (SONG-FOLLOW).

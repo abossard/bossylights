@@ -1,8 +1,8 @@
-//! The title in the ID3v2 tag at the start of an MP3 file.
+//! The title and the artist in the ID3v2 tag at the start of an MP3 file.
 
 use core::fmt::{self, Write as _};
 
-/// The text of a title frame, in the encoding of the frame. It has at least one character.
+/// The text of a text frame, in the encoding of the frame. It has at least one character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Text<'a> {
     Latin1(&'a [u8]),
@@ -14,7 +14,7 @@ enum Text<'a> {
     },
 }
 
-/// The title of a song: the first text of its title frame. It is a view of the bytes of the
+/// The title of a song, or its artist: the first text of its frame. It is a view of the bytes of the
 /// file. Write it with `Display` or `to_string`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Title<'a>(Text<'a>);
@@ -42,10 +42,21 @@ impl fmt::Display for Title<'_> {
     }
 }
 
-/// The title in the ID3v2 tag at the start of the file (ID3v2.2, 2.3 and 2.4). None when the file
-/// has no tag, the tag has no title frame, the title has no character, or the title frame has a
-/// flag that changes its bytes (compression, encryption, grouping, unsynchronisation, data length).
+/// The title in the ID3v2 tag at the start of the file, as [`text_frame`] reads it.
 pub(crate) fn title(file: &[u8]) -> Option<Title<'_>> {
+    text_frame(file, b"TT2", b"TIT2")
+}
+
+/// The artist in the ID3v2 tag at the start of the file, as [`text_frame`] reads it.
+pub(crate) fn artist(file: &[u8]) -> Option<Title<'_>> {
+    text_frame(file, b"TP1", b"TPE1")
+}
+
+/// The text of a frame in the ID3v2 tag at the start of the file: with the name `short` in ID3v2.2, and
+/// `long` in 2.3 and 2.4. None when the file has no tag, the tag has no such frame, the text has no
+/// character, or the frame has a flag that changes its bytes (compression, encryption, grouping,
+/// unsynchronisation, data length).
+fn text_frame<'a>(file: &'a [u8], short: &[u8; 3], long: &[u8; 4]) -> Option<Title<'a>> {
     let [b'I', b'D', b'3', version, _, flags, rest @ ..] = file else {
         return None;
     };
@@ -53,8 +64,8 @@ pub(crate) fn title(file: &[u8]) -> Option<Title<'_>> {
     let (size, rest) = rest.split_first_chunk::<4>()?;
     let tag = rest.get(..syncsafe(size))?;
     let (id, size_bytes, flag_bytes) = match version {
-        2 => (b"TT2".as_slice(), 3, 0),
-        3 | 4 => (b"TIT2".as_slice(), 4, 2),
+        2 => (short.as_slice(), 3, 0),
+        3 | 4 => (long.as_slice(), 4, 2),
         _ => return None,
     };
     // The extended header: ID3v2.3 does not count its own 4 size bytes, ID3v2.4 does.

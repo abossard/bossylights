@@ -35,26 +35,36 @@ export function Phases() {
   };
   return (
     <View name="Phases" reading="" tools={<Picker kind="segments" label="For which songs" options={named([THIS!, ALL!])} picked={song.isForAll() ? ALL! : THIS!} onPick={(name) => song.setForAll(name === ALL)} />}>
-      <div class="w-phase-rows" role="listbox" aria-label="Phases">
-        <For each={rows()}>
-          {(row) => {
-            const stacks = () => song.stacksOf(row, song.isForAll());
-            return (
-              <div class="w-phase-row" role="option" tabindex={-1} aria-label={row} aria-selected={song.pickedRow() === row} data-phase={row} data-drop-row={row} data-over={song.held()?.row === row ? "" : undefined} data-same={song.pickedPhase()?.label === row ? "" : undefined} data-on={isOn(row) ? "" : undefined} data-off={!song.isForAll() && !song.isRowOf(row) ? "" : undefined} onFocus={() => song.setSelected({ row })} onPointerDown={(event) => { if (event.button === 0) press(row); }}>
-                <i class="w-tone" />
-                <header>
-                  <b>{row}</b><small>{says(row)}</small>
-                  <Show when={!song.isForAll() && row !== WHOLE && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Use the cue stacks of all songs again" onPress={() => song.reset(row)} /></span></Show>
-                </header>
-                <div class="w-pieces">
-                  <For each={stacks()}>{(stack) => <Stack row={row} stack={stack} />}</For>
-                  <Show when={song.held()?.row === row}><span class="w-piece" data-ghost=""><b>{song.nameOf(song.held()!.stack)}</b></span></Show>
-                  <Show when={stacks().length === 0 && row !== WHOLE && song.held()?.row !== row}><small>No cue stack</small></Show>
+      <div class="w-phases">
+        <Show when={song.isBare()}>
+          <div class="w-phase-fill" role="group" aria-label="Fill the phases">
+            <b>Fill the phases</b>
+            <Button label="This song" off={song.open() ? undefined : "Select a song first"} onPress={() => void song.fill(false)} />
+            <Button label="All songs" onPress={() => void song.fill(true)} />
+            <small>With cue stacks from the page. Or drag one to a phase.</small>
+          </div>
+        </Show>
+        <div class="w-phase-rows" role="listbox" aria-label="Phases">
+          <For each={rows()}>
+            {(row) => {
+              const stacks = () => song.stacksOf(row, song.isForAll());
+              return (
+                <div class="w-phase-row" role="option" tabindex={-1} aria-label={row} aria-selected={song.pickedRow() === row} data-phase={row} data-drop-row={row} data-over={song.held()?.row === row ? "" : undefined} data-same={song.pickedPhase()?.label === row ? "" : undefined} data-on={isOn(row) ? "" : undefined} data-off={!song.isForAll() && !song.isRowOf(row) ? "" : undefined} onFocus={() => song.setSelected({ row })} onPointerDown={(event) => { if (event.button === 0) press(row); }}>
+                  <i class="w-tone" />
+                  <header>
+                    <b>{row}</b><small>{says(row)}</small>
+                    <Show when={!song.isForAll() && row !== WHOLE && song.isOwn(row)}><span onPointerDown={(event) => event.stopPropagation()}><Button label="Reset" says={`Reset ${row}`} title="Use the cue stacks of all songs again" onPress={() => song.reset(row)} /></span></Show>
+                  </header>
+                  <div class="w-pieces">
+                    <For each={stacks()}>{(stack) => <Stack row={row} stack={stack} />}</For>
+                    <Show when={song.held()?.row === row}><span class="w-piece" data-ghost=""><b>{song.nameOf(song.held()!.stack)}</b></span></Show>
+                    <Show when={stacks().length === 0 && row !== WHOLE && song.held()?.row !== row}><small>No cue stack</small></Show>
+                  </div>
                 </div>
-              </div>
-            );
-          }}
-        </For>
+              );
+            }}
+          </For>
+        </div>
       </div>
     </View>
   );

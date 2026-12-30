@@ -696,6 +696,21 @@ impl Stack {
         (cue, before.map(|turn| turn.cue), fade_in)
     }
 
+    /// As [`Self::chase`], and the first turn has the Fade in `time` in place of the one of its cue.
+    fn chase_from(&self, time: Duration, since: Duration) -> (usize, Option<usize>, Progress) {
+        let first = self.first_cue();
+        let own = self.fade_in(first);
+        let turn = self.round.first().map_or(Duration::ZERO, |turn| turn.end);
+        let later = since.checked_sub(time.saturating_add(turn.saturating_sub(own)));
+        later.map_or_else(
+            || {
+                let elapsed = since;
+                (first, None, Progress { elapsed, time })
+            },
+            |later| self.chase(turn.saturating_add(later)),
+        )
+    }
+
     /// The turn of the chase `since` its start: the rounds before it, its place in the round and
     /// the time since its start.
     fn turn(&self, since: Duration) -> (u128, usize, Duration) {
@@ -830,17 +845,21 @@ impl Stack {
     fn at(&self, number: Option<u16>, span: Span, active: &ActiveCues) -> Option<Shown> {
         let place = self.place(number, span.start, active);
         let since = self.count(number, span, active);
+        let of_start = (active.fade_in).filter(|_| span.start == Since::default());
         let (cue, before, fade_in) = match &self.timing {
             Timing::Song(times) => self.song(times, since, active)?,
             Timing::Chase | Timing::Cue if self.waits() => {
                 let cue = place.and_then(ChasePlace::waits_on).unwrap_or(0);
                 let fade_in = Progress {
                     elapsed: since,
-                    time: self.fade_in(cue),
+                    time: of_start.unwrap_or_else(|| self.fade_in(cue)),
                 };
                 (cue, None, fade_in)
             }
-            Timing::Chase | Timing::Cue => self.chase(since),
+            Timing::Chase | Timing::Cue => match of_start {
+                Some(time) => self.chase_from(time, since),
+                None => self.chase(since),
+            },
         };
         let from_output = place.and_then(|place| {
             // how far the Fade in was at the change, if this cue showed then
@@ -1099,7 +1118,9 @@ impl Cues {
         let span = Span { start, ..play };
         let fade_in = Progress {
             elapsed: pressed.stack.count(pressed.number, span, active),
-            time: pressed.stack.fade_in(pressed.cue),
+            time: (active.fade_in)
+                .filter(|_| active.at.is_none())
+                .unwrap_or_else(|| pressed.stack.fade_in(pressed.cue)),
         };
         Some(Now {
             row,
@@ -1815,6 +1836,7 @@ impl Plan {
                     beat: None,
                     fade_out: None,
                     at_once: false,
+                    fade_in: None,
                     own: None,
                     values: None,
                     split_from: &[],
@@ -1826,6 +1848,14 @@ impl Plan {
             .into_iter()
             .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds), hands));
         itself.into_iter().chain(parts)
+    }
+
+    /// The Fade in of its first cue, in the Time unit of the cue stack.
+    pub(crate) fn first_fade_in(&self) -> Duration {
+        match &self.kind {
+            PlanKind::Cues(cues) => cues.top.fade_in(cues.top.first_cue()),
+            PlanKind::Show(_) => Duration::ZERO,
+        }
     }
 
     /// How long the Playhead has from `since` to the next beat on which the FX of the show of a song

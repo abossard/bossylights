@@ -9,7 +9,7 @@ import "./song.css";
 
 const NO_TAKE = "No take";
 
-/** The cues of the open song and what he recorded, as a table: the bar, the name and the length. The choice Take says which recording the song plays. */
+/** The cues of the open song and what he recorded, as a table: the bar, the name, the Fade in and the length. The choice Take says which recording the song plays. */
 export function SongCues() {
   const fabric = useFabric();
   const song = fabric.part(createSongDesk);
@@ -22,6 +22,7 @@ export function SongCues() {
   const inBars = ({ start, end }: Piece) => String(Math.round(((end - start) / (song.bars()?.every ?? 1000)) * 4) / 4);
   const placeFault = (text: string) => (song.readPlace(text) === undefined ? `Type a bar${song.bars() ? "" : " time"}, for example 41, or a time as 1:16` : undefined);
   const lengthFault = (text: string) => (/^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? undefined : "Type a number over 0");
+  const fadeFault = (text: string) => (/^\d+(\.\d+)?$/.test(text) ? undefined : "Type a number of seconds");
   const press = (id: string, event: PointerEvent) => { if (event.button === 0 && !(event.target as Element).closest("input, button")) song.pick(id, event); };
   /** A field changes each selected piece when its own is 1 of them. */
   const own = (id: string) => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); return pieceOf(id)!; };
@@ -34,8 +35,8 @@ export function SongCues() {
     }>
       <Show when={ids().length > 0} fallback={<div class="w-no-cues"><p>Select a button of the page and press Add as cue. The cue starts at the bar nearest to the Playhead.</p><p>Or press Record live, then Play, and press the buttons of the page.</p></div>}>
         <table class="f-table w-song-cues" aria-label="Cues of the song" ref={(element) => { table = element; }}>
-          <colgroup><col style={{ width: "4.5rem" }} /><col /><col style={{ width: "6.5rem" }} /></colgroup>
-          <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
+          <colgroup><col style={{ width: "4rem" }} /><col /><col style={{ width: "4.5rem" }} /><col style={{ width: "5.5rem" }} /></colgroup>
+          <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>Fade in, s</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
           <tbody>
             <For each={ids()}>
               {(id) => {
@@ -45,6 +46,7 @@ export function SongCues() {
                   <tr aria-selected={isPicked(id)} tabindex={-1} data-on={isOn() ? "" : undefined} data-live={piece().live ? "" : undefined} onFocus={() => { if (!isPicked(id)) song.pick(id, { shiftKey: false, metaKey: false }); }} onPointerDown={(event) => press(id, event)} onDblClick={() => void song.jump(piece().start)}>
                     <td><InPlace press label={`Bar of ${piece().name}`} value={song.barText(piece().start)} refuse={placeFault} onText={(text) => song.setStart(song.readPlace(text)!, own(id))} /></td>
                     <td><Show when={piece().stack}>{(stack) => <StackPicture stack={stack()} />}</Show>{piece().name}<Show when={piece().cue === undefined}><small>Take</small></Show></td>
+                    <td><Show when={piece().fade !== undefined}><InPlace press label={`Fade in of ${piece().name}`} value={String(piece().fade)} refuse={fadeFault} onText={(text) => { own(id); song.setFade(Number(text)); }} /></Show></td>
                     <td><InPlace press label={`Length of ${piece().name}`} value={inBars(piece())} refuse={lengthFault} onText={(text) => song.setLength(Number(text), own(id))} /></td>
                   </tr>
                 );
