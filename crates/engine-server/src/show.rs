@@ -200,10 +200,10 @@ pub(crate) fn open_with_songs(
     })
 }
 
-/// A new show, with the room that the operator starts with.
+/// A new show, with the room and the colour palettes that the operator starts with.
 fn empty_show(empty: Patch) -> Shown {
     Shown {
-        patch: empty,
+        patch: empty.with_colours_of_a_new_show(),
         show: Show::new().with_venue(Venue::of_a_new_show()),
         group_masters: [u8::MAX; GROUP_MASTERS],
         songs: Vec::new(),

@@ -207,11 +207,12 @@ test("The operator gives a group with no lamp a colour, and stores it as a colou
   await drag(page, "Red");
   await showAttribute(page, "Palettes");
   const programmer = programmerOf(page);
-  await programmer.getByLabel("Palette name", { exact: true }).fill("Red");
+  await programmer.getByLabel("Palette name", { exact: true }).fill("Front red");
   const store = programmer.getByRole("button", { name: /^Store colour palette/ });
   await expect(store, "the programmer holds the red of Front").not.toHaveAttribute("aria-disabled", "true");
   await store.click();
-  await afterEngine(async () => (await query(engine)).palettes).toEqual([expect.objectContaining({ name: "Red", colour: { red: 65535, green: 0, blue: 0 } })]);
+  await afterEngine(async () => (await query(engine)).palettes.map(({ name }) => name), "after the colours of a new show").toEqual(["Red", "Orange", "Amber", "Warm white", "White", "Cyan", "Blue", "Violet", "Magenta", "Green", "Front red"]);
+  expect((await query(engine)).palettes.at(-1)).toMatchObject({ colour: { red: 65535, green: 0, blue: 0 } });
 });
 
 test("The operator tries a new controller, a DDP device and a lamp with nothing in the show: each message of the controller comes, Learn gives its keys Blackout, a layout and an empty cell, and a test of the output finds the lamp. Then he patches it there, and the key of the cell plays the cue stack that he records", { tag: ["@NO-FIXED-ORDER"] }, async ({ page, engine, network, clock, frames, midi }) => {
