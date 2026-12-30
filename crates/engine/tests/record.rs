@@ -490,3 +490,38 @@ fn a_palette_lights_only_a_dark_fixture() {
         assert_eq!(frame(), [holds.unwrap_or(255) as u8, 0, 0], "{case}");
     }
 }
+
+/// A value for the complete panel gives light to each pixel, also when some pixels of it have light.
+#[test]
+fn an_intensity_lights_each_dark_pixel_of_a_panel() {
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let at = wakes.wake().unwrap();
+    let strip = Command::PatchStrip {
+        name: Text::new("panel").unwrap(),
+        pixels: Pixels::try_from(2).unwrap(),
+        color: Color::Rgb,
+        at: ChannelNumbers {
+            universe: 1,
+            address: 1,
+        },
+    };
+    sender.send(strip).unwrap();
+    let left = Target::Light { light: 1 };
+    let mut frames = (1..).map(|count| at + Duration::from_millis(20 * count));
+    for (target, part, sent) in [
+        (left, 204, [204, 204, 204, 0, 0, 0]),
+        (Target::Fixture { fixture: 1 }, 77, [77; 6]),
+    ] {
+        let value = Value::Intensity(part * 0x101);
+        sender.send(Command::SetProperty { target, value }).unwrap();
+        engine.latest();
+        wakes.wake_at(frames.next().unwrap()).unwrap();
+        let frame = engine.latest();
+        assert_eq!(
+            [1, 2, 3, 4, 5, 6].map(|address| frame.sent(1, address)),
+            sent
+        );
+    }
+}

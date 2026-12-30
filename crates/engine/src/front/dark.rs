@@ -1,6 +1,6 @@
 //! A dark fixture gets light with a colour, an intensity or an FX, so that the operator sees what he set. The
-//! engine decides at the press what is dark: a fixture with no light that has a value in the Programmer or in the
-//! last frame.
+//! engine decides at the press for each light if it is dark: it has no value in the Programmer and none in the last
+//! frame.
 
 use super::*;
 use engine_core::Rgb;
@@ -39,14 +39,22 @@ impl Sender {
                     Value::Colour(Rgb::WHITE)
                 };
                 let needs = value.property();
+                let is_dark = |run: &LightRun| {
+                    let light = run.first();
+                    !given.contains(&(needs, light.index())) && self.is_dark(light, needs)
+                };
                 let mut fixtures = self.patch.partners(runs, has, needs);
-                fixtures.retain(|lights| {
-                    lights.iter().all(|run| {
-                        let light = run.first();
-                        !given.contains(&(needs, light.index())) && self.is_dark(light, needs)
-                    })
-                });
-                let runs = fixtures.concat();
+                if needs == Property::Colour {
+                    // A light with a colour wheel is white at rest, so its fixture has light.
+                    let has_wheel = |run: &LightRun| {
+                        (self.patch.fields(run.first())).is_some_and(|own| !own.mixes_colour())
+                    };
+                    fixtures.retain(|lights| {
+                        !(lights.iter()).any(|run| has_wheel(run) && !is_dark(run))
+                    });
+                }
+                let mut runs = fixtures.concat();
+                runs.retain(is_dark);
                 (!runs.is_empty()).then_some(PatchEffect::Grab {
                     value,
                     runs,

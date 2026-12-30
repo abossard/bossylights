@@ -294,7 +294,7 @@ impl LightFields {
     }
 
     /// Whether it mixes its colour from red, green and blue.
-    pub(crate) fn mixes_colour(&self) -> bool {
+    pub fn mixes_colour(&self) -> bool {
         let has = |of: Part| self.takes().any(|(_, take)| take.of == of);
         has(Part::Red) && has(Part::Green) && has(Part::Blue)
     }
