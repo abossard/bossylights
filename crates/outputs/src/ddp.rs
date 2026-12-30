@@ -177,10 +177,10 @@ fn model(packet: &[u8]) -> Option<String> {
 /// Whether the engine can connect to the devices of the network: not in a test with [`TEST_BROADCAST`].
 pub(crate) fn is_real_network() -> bool {
     #[cfg(debug_assertions)]
-    if std::env::var_os(TEST_BROADCAST).is_some() {
-        return false;
-    }
-    true
+    let is_test = std::env::var_os(TEST_BROADCAST).is_some();
+    #[cfg(not(debug_assertions))]
+    let is_test = false;
+    !is_test
 }
 
 /// Whether a packet is the status reply of a device: version 1, Reply, destination 251.

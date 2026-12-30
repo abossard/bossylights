@@ -145,6 +145,10 @@ const WATCH: &str = r#"dns-sd -Z _wled._tcp local & lists=$!; read -r line; kill
 /// The WLED devices that the system hears. `dns-sd` runs as long as the search, and prints each new one.
 struct Announced {
     shell: Child,
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the thread that searches locks, and the output thread never does"
+    )]
     services: Arc<Mutex<BTreeSet<Service>>>,
     reader: JoinHandle<()>,
 }
@@ -158,6 +162,10 @@ struct Service {
 }
 
 impl Announced {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the thread that searches starts the shell and shares its names, and the output thread never does"
+    )]
     fn start() -> io::Result<Self> {
         let mut shell = Command::new("sh")
             .args(["-c", WATCH])
@@ -211,6 +219,10 @@ impl Drop for Announced {
     }
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "the thread that searches locks, and the output thread never does"
+)]
 fn lock(services: &Mutex<BTreeSet<Service>>) -> MutexGuard<'_, BTreeSet<Service>> {
     services.lock().unwrap_or_else(PoisonError::into_inner)
 }
