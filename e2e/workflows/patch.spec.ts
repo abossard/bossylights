@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
-import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, layoutsOf, lineOf, middleOf, openDesk, spotOf, widgetOf, WINDOWS } from "../desk";
+import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, layoutsOf, lineOf, middleOf, openDesk, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { afterEngine, afterTransitions, fitted, settled } from "../settled";
 
@@ -129,7 +129,7 @@ async function expectBeside(parts: Locator, widget: Locator, why: string) {
 // - while the operator holds the fixture, and after a drop that the engine refused, the note "UV wash" is the ghost. It covers the channels where the fixture would go. After a refusal it has the reason as its text, and its edge is `--danger`;
 // - region "Actions", the line of actions, with the buttons "Move" and "Remove". An action that is off has `aria-disabled`. Move has `aria-pressed` while it waits for a press on the map;
 // - region "Undo and Redo" with the button "Undo".
-test("move the UV wash on the DMX map with a drag, or with Move and a press: the light follows to the new address, used channels and a press on Escape change nothing, Undo brings it back, and Remove takes it out of the show", async ({ page, engine: ENGINE, network }) => {
+test("move the UV wash on the DMX map with a drag, or with Move and a press: the light follows to the new address, used channels and a press on Escape change nothing, Undo brings it back, and Remove takes it out of the show", async ({ page, engine: ENGINE, own, network }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const uvWashToFull = async () => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: UV_WASH } }, intensity: FULL } })).toHaveProperty("Grabbed");
