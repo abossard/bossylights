@@ -15,6 +15,7 @@ extern crate alloc;
 mod cue;
 mod edit;
 mod stack;
+mod values;
 mod wrong;
 
 use alloc::collections::BTreeMap;
@@ -28,6 +29,7 @@ use engine_core::{Cue as Light, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use stack::Stack;
+pub use values::{Flash, Is, Of, Place, What};
 pub use wrong::wrong;
 
 /// A thing of the show. The id of a cue stack is its number.
@@ -38,28 +40,36 @@ pub struct Ref {
     #[cfg_attr(feature = "ts", ts(inline))]
     pub kind: Kind,
     pub id: u32,
+    /// A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+    /// part of a group is its place in the order of the grid, from 1. `None`: all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub part: Option<u32>,
 }
 
 impl Ref {
-    pub fn stack(number: u16) -> Self {
+    /// The whole thing.
+    pub const fn new(kind: Kind, id: u32) -> Self {
         Self {
-            kind: Kind::Stack,
-            id: number.into(),
+            kind,
+            id,
+            part: None,
         }
     }
 
+    pub fn stack(number: u16) -> Self {
+        Self::new(Kind::Stack, number.into())
+    }
+
     pub const fn cue(id: u32) -> Self {
-        Self {
-            kind: Kind::Cue,
-            id,
-        }
+        Self::new(Kind::Cue, id)
     }
 
     /// Why an edit of it is refused when the show does not have it.
     const fn missing(self) -> Refusal {
         match self.kind {
             Kind::Stack => Refusal::NoSuchStack,
-            Kind::Cue => Refusal::NotInShow,
+            Kind::Cue | Kind::Fixture | Kind::Group => Refusal::NotInShow,
         }
     }
 }
@@ -166,10 +176,7 @@ impl Show {
     /// Adds the thing `is` with the id `id`, a cue at the end of its cue stack. `false` when the show has
     /// one of its kind with this id: then that one stays. [`Self::check`] comes after the last one.
     pub fn add(&mut self, id: u32, is: Arc<Record>) -> bool {
-        let of = Ref {
-            kind: is.kind(),
-            id,
-        };
+        let of = Ref::new(is.kind(), id);
         if self.things.contains_key(&of) {
             return false;
         }

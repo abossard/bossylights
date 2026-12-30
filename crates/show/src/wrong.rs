@@ -16,7 +16,7 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
         .collect();
     rows().find_map(|(id, kind, fields)| {
         let stack = match kind {
-            Kind::Stack => None,
+            Kind::Stack | Kind::Fixture | Kind::Group => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
                 Some(NamedStack { id, name })
@@ -57,6 +57,8 @@ fn wrong_field(kind: Kind, fields: &Fields) -> Option<&str> {
         Kind::Stack => Fields::new(),
         // the only field that a record must have
         Kind::Cue => Fields::from_iter([("stack".into(), 1.into())]),
+        // the show has no record of it yet
+        Kind::Fixture | Kind::Group => return None,
         // the show has no record of it yet
     };
     let is_wrong = |(field, value): &(&String, &Value)| {

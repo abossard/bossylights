@@ -614,6 +614,24 @@ impl LightFields {
         })
     }
 
+    /// The field of the gobo wheel `wheel`, and the number and the byte of each slot.
+    pub(crate) fn wheel(&self, wheel: Wheel) -> Option<(Field, impl Iterator<Item = (u8, u8)>)> {
+        self.feeds.iter().find_map(|(at, feed)| {
+            let Feed::Picks(slots) = feed else {
+                return None;
+            };
+            let own = feed.property() == Some(Property::Gobo(wheel));
+            let slots = slots.iter().filter_map(|slot| match *slot {
+                Writer::GoboSlot { gobo, value } => Some((gobo.slot, value)),
+                Writer::Fixed { .. }
+                | Writer::Takes { .. }
+                | Writer::Picks { .. }
+                | Writer::ColourSlot { .. } => None,
+            });
+            own.then_some((*at, slots))
+        })
+    }
+
     /// The fields of light `light` (an index), in channel order, from each of its coarse
     /// channels: the lowering's field there, and the writers and the control that `compile` binds to
     /// it. A wheel

@@ -38,6 +38,7 @@
 mod arrival;
 mod awake;
 mod channel_history;
+mod choices;
 mod clock;
 mod collector;
 mod controller;
@@ -89,7 +90,7 @@ use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
 use channel_history::ChannelHistory;
-use cue_stacks::preview::{Topic, TopicLight};
+use cue_stacks::preview::TopicLight;
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
     Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared,
@@ -104,6 +105,7 @@ use engine_core::{
     Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, ReportPeriod, Rgb,
     SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour, StackFadeOut,
     StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout, Text,
+    UniverseSet,
 };
 use library::Shelf;
 use measure::Summary;
@@ -137,6 +139,7 @@ use wire::{
     DrawRate, Follows, HeldChannels, HeldGroup, LabelStacks, Library, LinkLoad, Load, LogSetting,
     NamedTake, OpenSong, OutputLoad, PhaseStacks, PreviewLoad, Reply, Request, RoomPicture,
     SaveFailure, ScopeStacks, Select, ShownPage, SongCues, SongPhases, SongStack, VisualizerDrew,
+    Watched,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -514,6 +517,7 @@ where
         channel_history: ChannelHistory::new(engine.universes()),
         values_before: engine.values_before(),
         previews,
+        choices: choices::Watches::default(),
         preview_ways,
         newest_asks,
         shelf,
@@ -733,6 +737,8 @@ struct Api {
     values_before: ValuesBefore,
     /// The light that each connection watches.
     previews: Previews,
+    /// The controls of the fixtures that each connection watches.
+    choices: choices::Watches,
     /// Asks the reader to look now ([`Api::newest`]).
     newest_asks: mpsc::UnboundedSender<oneshot::Sender<()>>,
     /// The fixture library, once it is read.
@@ -811,6 +817,8 @@ struct Picture {
     held: Arc<HeldLights>,
     /// The controls of the attribute that shows in the programmer (ALL-FADERS).
     programmer_controls: Vec<ControlShown>,
+    /// What the lights show at the output.
+    lights: LightsNow,
     held_groups: Arc<[HeldGroup]>,
 }
 
@@ -997,6 +1005,7 @@ impl Picture {
             source,
             held: Arc::clone(&moment.held),
             programmer_controls,
+            lights: moment.lights.clone(),
             held_groups: Arc::clone(&moment.held_groups),
         }
     }
@@ -1909,6 +1918,7 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
         api: Arc::clone(&api),
         hand,
     };
+    let mut choices = api.choices.open(hand, api.pictures.clone());
     let mut pictures = api.pictures.clone();
     let mut shown = api.show.clone();
     let mut named = api.saves.files.clone();
@@ -1967,6 +1977,11 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
             Some(reply) = results.recv() => waiting.answered(reply),
             light = next_light(&api, hand, &came) => {
                 if !deliver(&api, &mut socket, json(&Reply::Light(&light))).await {
+                    return;
+                }
+            }
+            message = choices.next(&api.choices) => {
+                if !deliver(&api, &mut socket, message).await {
                     return;
                 }
             }
@@ -2100,6 +2115,7 @@ impl Drop for Holding {
     fn drop(&mut self) {
         let (api, hand) = (Arc::clone(&self.api), self.hand);
         api.previews.close(hand);
+        api.choices.close(hand);
         // `talk` runs on the runtime, so does its end
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move { api.let_go(hand).await });
@@ -2153,7 +2169,7 @@ enum Job {
     /// A press in the programmer.
     Select(Select),
     /// What the connection watches.
-    Watch(Vec<Topic>),
+    Watch(Vec<Watched>),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -2488,13 +2504,25 @@ fn select(api: &Api, press: Select, show_id: u32) -> Result<Reply<'static>, Refu
     Ok(Reply::Accepted)
 }
 
-/// `hand` watches `topics` and nothing else. With a cue that is not in the show it watches what it did
-/// before.
-fn watch(api: &Api, hand: Hand, topics: Vec<Topic>) -> Result<Reply<'static>, Refusal> {
+/// `hand` watches `topics` and nothing else. With a cue, a fixture or a group that is not in the show it
+/// watches what it did before. The later one of 2 topics with 1 id counts.
+fn watch(api: &Api, hand: Hand, topics: Vec<Watched>) -> Result<Reply<'static>, Refusal> {
     let kept = api.patch.borrow();
-    (topics.iter()).try_for_each(|topic| kept.show().has(topic.light))?;
+    topics.iter().try_for_each(|topic| match topic {
+        Watched::Light(topic) => kept.show().has(topic.light),
+        Watched::Choices(topic) => rig::choices::check(&topic.choices, kept.patch()),
+    })?;
     drop(kept);
-    api.previews.watch(hand, topics);
+    let topics: BTreeMap<u32, Watched> = topics.into_iter().map(|of| (of.id(), of)).collect();
+    let (mut lights, mut choices) = (Vec::new(), Vec::new());
+    for topic in topics.into_values() {
+        match topic {
+            Watched::Light(topic) => lights.push(topic),
+            Watched::Choices(topic) => choices.push(topic),
+        }
+    }
+    api.previews.watch(hand, lights);
+    api.choices.watch(hand, choices);
     Ok(Reply::Accepted)
 }
 
@@ -3051,8 +3079,15 @@ async fn answer(
         }
         Later::Lights => {
             let now = got(pictures, subscription.as_ref());
+            let outputs = now.project.outputs().iter().flatten();
+            let sent = outputs.flat_map(|output| match output {
+                ProjectOutput::Kind { universes, .. } | ProjectOutput::Attached { universes } => {
+                    universes.iter()
+                }
+            });
             json(&Reply::Lights {
                 fixtures: &now.patch.lights(now.snapshot.bytes()),
+                no_output: &now.patch.outside(UniverseSet::of(sent)),
             })
         }
         Later::Why { channel } => {
@@ -3148,6 +3183,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
             age: previews.age,
             no_answer: previews.no_answer,
         },
+        choices: api.choices.load(),
         visualizer: (api.visualizer.borrow().iter())
             .map(|(&(_, draws), &rate)| (draws, rate))
             .collect(),

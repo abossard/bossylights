@@ -1,0 +1,188 @@
+//! What the operator can set on the fixtures that a connection watches (`Watch` with `choices`).
+//!
+//! ```text
+//! Watch --> Watches::watch --> Watching::next, on each new picture --> a message when a topic has another one
+//! ```
+//!
+//! [`rig::choices`] calculates the controls once for each patch, and their values for each picture. The
+//! connection does this work itself, so no thread that sends frames waits for it.
+
+use crate::{HeldLight, Picture, held_byte, json};
+use engine::Hand;
+use engine_core::{Field, LightNumber};
+use measure::{Summary, Times};
+use rig::Patch;
+use rig::choices::{ChoiceNow, Choices, Values};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
+use tokio::sync::watch;
+use wire::{ChoiceShown, ChoicesTopic, Reply};
+
+type Topics = Arc<[ChoicesTopic]>;
+
+/// The topics of all connections, and the time that the engine needs for them.
+#[derive(Default)]
+pub(crate) struct Watches {
+    clients: Mutex<BTreeMap<Hand, watch::Sender<Topics>>>,
+    /// The work for each topic and picture.
+    work: Mutex<Times>,
+}
+
+impl Watches {
+    /// `hand` can watch until [`Self::close`].
+    pub fn open(&self, hand: Hand, pictures: watch::Receiver<Arc<Picture>>) -> Watching {
+        let (sender, topics) = watch::channel(Topics::default());
+        lock(&self.clients).insert(hand, sender);
+        Watching {
+            topics,
+            pictures,
+            now: Topics::default(),
+            each: Vec::new(),
+        }
+    }
+
+    /// `hand` watches `topics` and nothing else.
+    pub fn watch(&self, hand: Hand, topics: Vec<ChoicesTopic>) {
+        if let Some(client) = lock(&self.clients).get(&hand) {
+            client.send_replace(topics.into());
+        }
+    }
+
+    /// `hand` is gone.
+    pub fn close(&self, hand: Hand) {
+        lock(&self.clients).remove(&hand);
+    }
+
+    pub fn load(&self) -> Option<Summary> {
+        lock(&self.work).summary()
+    }
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The topics of 1 connection, each with its last message.
+pub(crate) struct Watching {
+    topics: watch::Receiver<Topics>,
+    pictures: watch::Receiver<Arc<Picture>>,
+    /// The list of `each`.
+    now: Topics,
+    each: Vec<Watched>,
+}
+
+struct Watched {
+    topic: ChoicesTopic,
+    /// The last picture that it was calculated for.
+    seen: Weak<Picture>,
+    last: Option<Last>,
+}
+
+/// What the last message had.
+struct Last {
+    /// The patch of `choices`.
+    patch: Arc<Patch>,
+    choices: Arc<Choices>,
+    now: Vec<ChoiceNow>,
+}
+
+impl Watching {
+    /// The next message. A call that is dropped loses none.
+    pub async fn next(&mut self, watches: &Watches) -> Option<String> {
+        loop {
+            let topics = Arc::clone(&self.topics.borrow_and_update());
+            if !Arc::ptr_eq(&topics, &self.now) {
+                self.follow(topics);
+            }
+            let picture = Arc::clone(&self.pictures.borrow_and_update());
+            let mut each = self.each.iter_mut();
+            if let Some(message) = each.find_map(|watched| watched.message(&picture, watches)) {
+                return Some(message);
+            }
+            tokio::select! {
+                Ok(()) = self.topics.changed() => {}
+                Ok(()) = self.pictures.changed(), if !self.each.is_empty() => {}
+                else => std::future::pending().await,
+            }
+        }
+    }
+
+    /// Watches `topics`. A topic with the same id and the same selection is no new one.
+    fn follow(&mut self, topics: Topics) {
+        let mut before = std::mem::take(&mut self.each);
+        let watched = topics.iter().map(|topic| {
+            let same = before.iter().position(|last| last.topic == *topic);
+            same.map_or_else(
+                || Watched {
+                    topic: topic.clone(),
+                    seen: Weak::new(),
+                    last: None,
+                },
+                |at| before.swap_remove(at),
+            )
+        });
+        self.each = watched.collect();
+        self.now = topics;
+    }
+}
+
+impl Watched {
+    /// The message for `picture`. `None` when it is the same as the last one.
+    fn message(&mut self, picture: &Arc<Picture>, watches: &Watches) -> Option<String> {
+        let seen = Arc::downgrade(picture);
+        if Weak::ptr_eq(&self.seen, &seen) {
+            return None;
+        }
+        self.seen = seen;
+        let start = Instant::now();
+        let patch = &picture.patch;
+        let last = self.last.take();
+        let choices = match &last {
+            Some(last) if Arc::ptr_eq(&last.patch, patch) => Arc::clone(&last.choices),
+            _ => Arc::new(Choices::of(&self.topic.choices, patch)),
+        };
+        let now = choices.now(patch, &**picture);
+        let is_new = last.is_none_or(|last| {
+            last.now != now
+                || last.choices.controls != choices.controls
+                || last.choices.lost != choices.lost
+        });
+        let message = is_new.then(|| {
+            let controls = choices.controls.iter().zip(&now);
+            let controls: Vec<_> = controls
+                .map(|(control, shows)| ChoiceShown { control, shows })
+                .collect();
+            json(&Reply::Choices {
+                id: self.topic.id,
+                controls: &controls,
+                lost: &choices.lost,
+            })
+        });
+        self.last = Some(Last {
+            patch: Arc::clone(patch),
+            choices,
+            now,
+        });
+        lock(&watches.work).count(start.elapsed());
+        message.flatten()
+    }
+}
+
+impl Values for Picture {
+    fn held(&self, light: u16) -> Option<HeldLight> {
+        self.held.get(light)
+    }
+
+    fn raw(&self, at: u32) -> Option<u8> {
+        held_byte(&self.snapshot, usize::try_from(at).ok()?)
+    }
+
+    fn word(&self, field: Field) -> u16 {
+        (self.lights).word(field, |at| held_byte(&self.snapshot, at))
+    }
+
+    fn intensity(&self, light: LightNumber) -> Option<u16> {
+        self.lights.intensity(light)
+    }
+}

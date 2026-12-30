@@ -19,10 +19,12 @@
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
 //! | `{"FxPicture": {"stack": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
-//! | `"Lights"` | `{"Lights": {"fixtures": [...]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point |
+//! | `"Lights"` | `{"Lights": {"fixtures": [...], "no_output": [7]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point. `no_output` has the number of each fixture with a channel in a universe that no output sends |
 //! | `{"Watch": {"topics": [{"id": 1, "light": {"Cue": {"stack": ..., "cue": ...}}, "at": {"After": [0, 2000]}}]}}` | `"Accepted"`: the connection watches these topics and no others, and an empty list ends all. `{"Refused": {"reason": {"NoSuchCue": ...}}}` for a cue that is not in the show: then the topics before go on. The light `{"Stack": {"stack": ...}}` is a press on the button of the cue stack. `"at": "Now"` is the light as it moves |
 //! | nothing | `{"Light": {"id": 1, "at": [{"ms": 0, "fixtures": [...], "scripts": [...]}]}}`: the light of a topic of `Watch` at each of its times in ms after the press, as if nothing else plays, with full masters. It comes 1 time for each new topic, also before the answer to `Watch`, and again when the light changes. A topic with the same id and the same values in the next list is no new one. A topic at `Now` has 1 light, and another `ms` alone sends nothing. With the same id and other values it keeps its clock, and with a new id `ms` starts at 0. `at` is empty when the cue is no longer in the show |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `GET /load` answers the same JSON |
+//! | `{"Watch": {"topics": [{"id": 8, "choices": [{"kind": "Fixture", "id": 1}, {"kind": "Fixture", "id": 10, "part": 1027}, {"kind": "Group", "id": 0}]}]}}` | `"Accepted"`: the connection watches what the operator can set on these fixtures. 1 list can have topics of both kinds. `part` of a fixture is 0 for its own light, else 1 + the head, and on a pixel panel 1 + row x 1,024 + column. Group 0 is all fixtures, group n the n-th group of the patch, and its `part` the place in the order of the grid, from 1. `NotInShow` for a fixture or a group that is not there, `InvalidField` for another kind: then the topics before go on |
+//! | nothing | `{"Choices": {"id": 8, "controls": [{"of": "Intensity", "name": "Intensity", "group": "Intensity", "unit": "%", "most": 100, "ranges": [], "has": 2, "from": 2, "now": {"Amount": {"of": "Intensity", "at": 100}}, "mixed": true, "held": true}, ...], "lost": [{"on": {"kind": "Fixture", "id": 5}, "row": 1, "why": "NotInShow"}]}}`: each control that a selected fixture has, by name, with the ranges that all types with it share. `what` of a range is a full value, and `now` has the same form: what the programmer holds, else the light before the masters and Blackout, of the first selected light with the control. It is `null` between 2 ranges. `mixed`: 2 lights differ. `held`: the programmer has a value for 1 or more. `has` and `from` count fixtures. With 1 type and mode each channel with no control is there as `{"Raw": 22}`. It comes 1 time for each new topic, also before the answer to `Watch`, and again only when it is another one |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "choices": ..., "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `choices` is the time that the controls of 1 topic of `Watch` need for a picture. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
 //! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
@@ -88,6 +90,7 @@ mod room;
 mod session_log;
 mod song;
 mod virtualdj;
+mod watch;
 
 pub use controller::Controller;
 pub use controls::{
@@ -122,8 +125,9 @@ pub use song::{
     Waveform,
 };
 pub use virtualdj::{Deck, Mixer, OnDeck, VirtualDj};
+pub use watch::{ChoiceShown, ChoicesTopic, Watched};
 
-use cue_stacks::preview::{Topic, TopicLight};
+use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, ExecuteControl, ExecutePage,
@@ -136,6 +140,7 @@ use engine_core::{
 use measure::Summary;
 use projection::Question;
 use rig::GroupProperties;
+use rig::choices::Lost;
 use rig::stage::{Body, Light};
 use serde::{Deserialize, Serialize, Serializer};
 use show::{Edit, Kind, Ref, Thing};
@@ -264,10 +269,11 @@ pub enum Request {
     /// Blackout. A client asks when it shows light: nothing goes to the other ones.
     Lights,
     /// What the client shows and wants the light of: `topics` and nothing else, so an empty list ends
-    /// all. The light of each topic comes as [`Reply::Light`].
+    /// all. The light of a topic comes as [`Reply::Light`], and the controls of the selected fixtures as
+    /// [`Reply::Choices`].
     Watch {
         #[cfg_attr(feature = "ts", ts(inline))]
-        topics: Vec<Topic>,
+        topics: Vec<Watched>,
     },
     /// The load of each running part: its lateness and press latency for each output, the
     /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
@@ -891,10 +897,23 @@ pub enum Reply<'a> {
     Bodies { bodies: &'a [Body] },
     /// The answer to `Lights`, in the order of the patch: the light in the bytes of the
     /// last picture that the connection got.
-    Lights { fixtures: &'a [Light] },
+    Lights {
+        fixtures: &'a [Light],
+        /// Each fixture with a channel in a universe that no output sends.
+        no_output: &'a [u16],
+    },
     /// The light of a topic of `Watch`. It answers no request: it comes when the light is another one,
     /// and it can come before the answer to `Watch`.
     Light(#[cfg_attr(feature = "ts", ts(inline))] &'a TopicLight),
+    /// The controls of the selected fixtures of a topic of `Watch`, and what is `lost` of the selection.
+    /// It answers no request, as `Light`: it comes when a control or its value is another one.
+    Choices {
+        id: u32,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controls: &'a [ChoiceShown<'a>],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        lost: &'a [Lost],
+    },
     /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
     /// and the wait for each output at the time of the request.
     Load {
@@ -920,6 +939,9 @@ pub enum Reply<'a> {
         link: LinkLoad,
         #[cfg_attr(feature = "ts", ts(inline))]
         previews: PreviewLoad,
+        /// The time of each round that calculated the controls of a topic of `Watch`, for 1 picture.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        choices: Option<Summary>,
         /// How each window draws the Visualizer or the pictures of the rig.
         #[cfg_attr(feature = "ts", ts(inline))]
         visualizer: VisualizerLoad,

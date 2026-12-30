@@ -69,6 +69,8 @@ pub enum Unopened {
 pub enum ThingKind {
     Stack,
     Cue,
+    Fixture,
+    Group,
 }
 
 /// A cue stack as the operator finds it.

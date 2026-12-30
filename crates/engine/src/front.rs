@@ -117,9 +117,18 @@ impl LightsNow {
         raw: impl Fn(usize) -> Option<u8>,
     ) -> Option<Light> {
         let light = engine_core::LightNumber::new(light.checked_sub(1)?, Lights::MOST)?;
-        let before = &self.0.before_masters;
         let fields = patch.fields(light)?;
-        Some(fields.seen(|field| before.word(field, &raw), before.intensity(light)))
+        Some(fields.seen(|field| self.word(field, &raw), self.intensity(light)))
+    }
+
+    /// The word on `field`, below the values `raw` of Channels.
+    pub fn word(&self, field: engine_core::Field, raw: impl Fn(usize) -> Option<u8>) -> u16 {
+        self.0.before_masters.word(field, raw)
+    }
+
+    /// The intensity of `light` when no dimmer carries it and a source offered one.
+    pub fn intensity(&self, light: engine_core::LightNumber) -> Option<u16> {
+        self.0.before_masters.intensity(light)
     }
 }
 

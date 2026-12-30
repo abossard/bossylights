@@ -447,16 +447,16 @@ impl Group {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Entry {
-    number: u16,
+pub(crate) struct Entry {
+    pub number: u16,
     name: String,
-    maker: String,
-    model: String,
-    mode: Mode,
+    pub maker: String,
+    pub model: String,
+    pub mode: Mode,
     /// The wiring of a pixel panel.
     wiring: Wiring,
-    taken: Taken,
-    first: LightNumber,
+    pub taken: Taken,
+    pub first: LightNumber,
     lights: u16,
     writers: Vec<Writer>,
     options: FixtureOptions,
@@ -465,7 +465,7 @@ struct Entry {
     /// Its channels that follow a modifier, a pair as one word.
     followers: Vec<Field>,
     /// One per light, in light order.
-    fields: Vec<LightFields>,
+    pub fields: Vec<LightFields>,
     lamps: Lamps,
 }
 
@@ -2568,6 +2568,19 @@ impl Patch {
         self.fixtures.iter().map(light).collect()
     }
 
+    /// The number of each fixture that has a channel in a universe outside of `universes`.
+    pub fn outside(&self, universes: UniverseSet) -> Vec<u16> {
+        let own = |entry: &Entry| {
+            let numbers = (entry.taken.channels()).map(|at| at as usize / ADDRESSES + 1);
+            UniverseSet::of(numbers.filter_map(|number| u16::try_from(number).ok()))
+        };
+        let outside = self
+            .fixtures
+            .iter()
+            .filter(|entry| !universes.covers(own(entry)));
+        outside.map(|entry| entry.number).collect()
+    }
+
     /// Each patched fixture that gives light and that a cue can light, by number. A fixture that only
     /// gives haze is none, and a laser is none ([`stage`]).
     pub fn lit_fixtures(&self) -> impl Iterator<Item = LitFixture<'_>> {
@@ -3375,6 +3388,11 @@ impl Patch {
         self.with(fixtures)
     }
 
+    /// Each fixture, by number.
+    pub(crate) fn all_entries(&self) -> &[Arc<Entry>] {
+        &self.fixtures
+    }
+
     fn entry(&self, number: u16) -> Result<&Entry, Refusal> {
         self.fixtures
             .iter()
@@ -3536,8 +3554,7 @@ impl Entry {
         };
         self.number == other.number
             && self.first == other.first
-            && (self.maker == other.maker && self.model == other.model && self.mode == other.mode
-                || panel(self).is_some_and(|size| panel(other) == Some(size)))
+            && (self.same_type(other) || panel(self).is_some_and(|size| panel(other) == Some(size)))
     }
 
     /// The number of its channels.
@@ -3673,8 +3690,13 @@ impl Entry {
         }
     }
 
+    /// Whether `other` has the same type and the same mode.
+    pub fn same_type(&self, other: &Self) -> bool {
+        self.maker == other.maker && self.model == other.model && self.mode == other.mode
+    }
+
     /// Whether `member` names it or one of its lights.
-    fn holds(&self, member: Member) -> bool {
+    pub fn holds(&self, member: Member) -> bool {
         match member {
             Member::Fixture { fixture } => fixture == self.number,
             Member::Light { light } => self.has(light),
@@ -3713,21 +3735,21 @@ impl Entry {
 
 /// The lights of a fixture by what each is: first the fixture itself, when its mode makes a
 /// light of it, then its heads. A light counts from 1.
-struct Parts<'a> {
+pub(crate) struct Parts<'a> {
     entry: &'a Entry,
     /// How many of its lights are the fixture itself: 0 or 1.
     own: u16,
 }
 
 impl<'a> Parts<'a> {
-    fn of(entry: &'a Entry) -> Self {
+    pub fn of(entry: &'a Entry) -> Self {
         Self {
             entry,
             own: u16::from(has_own(&entry.mode)),
         }
     }
 
-    fn lights(&self) -> Range<u16> {
+    pub fn lights(&self) -> Range<u16> {
         let first = self.entry.first.index() + 1;
         first..first + self.entry.lights
     }
@@ -3741,6 +3763,25 @@ impl<'a> Parts<'a> {
             None => other.own.checked_sub(1)?,
         };
         other.lights().nth(usize::from(at))
+    }
+
+    /// The place, from 0, of the light that the `part` of a `show::Ref` names.
+    pub fn place_of(&self, part: u32) -> Option<usize> {
+        let at = match part.checked_sub(1) {
+            None => self.own.checked_sub(1)?,
+            Some(head) => {
+                let head = match self.panel_size() {
+                    Some((columns, rows)) => {
+                        let (x, y) = (head % 1024, head / 1024);
+                        let is_there = x < columns.into() && y < rows.into();
+                        is_there.then(|| y * u32::from(columns) + x)?
+                    }
+                    None => head,
+                };
+                u16::try_from(head).ok()?.checked_add(self.own)?
+            }
+        };
+        (at < self.entry.lights).then_some(at.into())
     }
 
     /// The columns and the rows of a pixel panel.
@@ -3788,7 +3829,7 @@ impl<'a> Parts<'a> {
 }
 
 /// How far a fixture in `mode` pans and tilts, in degrees: 0 on an axis that does not move.
-fn travel_of(mode: &Mode) -> (u16, u16) {
+pub(crate) fn travel_of(mode: &Mode) -> (u16, u16) {
     mode.degrees
         .map_or((0, 0), |degrees| (degrees.pan, degrees.tilt))
 }

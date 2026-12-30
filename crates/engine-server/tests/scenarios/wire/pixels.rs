@@ -96,6 +96,16 @@ async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
     while frame(udp, expected.len()).await != expected {}
 }
 
+/// Asks until each of `fixtures`, and no other one, has a channel that no output sends.
+async fn until_no_output(socket: &mut Socket, fixtures: &Value) {
+    loop {
+        send(socket, &json!("Lights")).await;
+        if answer(socket).await["Lights"]["no_output"] == *fixtures {
+            return;
+        }
+    }
+}
+
 /// Asks until the picture shows `patch`. The picture can have more fields than `patch` names.
 async fn until_patch(socket: &mut Socket, patch: &Value) {
     loop {
@@ -110,7 +120,8 @@ async fn until_patch(socket: &mut Socket, patch: &Value) {
 // proves: f-ddp
 #[tokio::test(flavor = "multi_thread")]
 async fn a_strip_on_3_universes_has_its_light_at_each_output_that_comes_and_goes() {
-    let mut socket = connect(serve(3).await).await;
+    let address = serve(3).await;
+    let mut socket = connect(address).await;
     let strip = |pixels: u16| {
         json!({"PatchStrip": {
             "name": "Strip", "pixels": pixels, "color": "Rgbw",
@@ -144,12 +155,17 @@ async fn a_strip_on_3_universes_has_its_light_at_each_output_that_comes_and_goes
     light(&mut socket, &pixel, [0, 65535, 0]).await;
     light(&mut socket, &last, [0, 0, 65535]).await;
 
-    // (universes, bytes, the places of the 2 pixels in the stream)
-    for (universes, stream, places) in [
-        (json!([1, 2, 3]), 1536, [Some(680), Some(1196)]),
+    // (universes, bytes, the places of the 2 pixels in the stream, the fixtures with no output)
+    for (universes, stream, places, no_output) in [
+        (
+            json!([1, 2, 3]),
+            1536,
+            [Some(680), Some(1196)],
+            json!([]),
+        ),
         // Universe 2 does not go out, so universe 3 starts at byte 512.
-        (json!([1, 3]), 1024, [None, Some(684)]),
-        (json!([2]), 512, [Some(168), None]),
+        (json!([1, 3]), 1024, [None, Some(684)], json!([1])),
+        (json!([2]), 512, [Some(168), None], json!([1])),
     ] {
         let (udp, ddp) = receiver("Rgbw").await;
         let set =
@@ -162,6 +178,9 @@ async fn a_strip_on_3_universes_has_its_light_at_each_output_that_comes_and_goes
             }
         }
         until_frame(&udp, &expected).await;
+        // the next picture has the output that opened
+        common::advance(address, common::FRAME_TIME).await;
+        until_no_output(&mut socket, &no_output).await;
         // The output goes while the strip uses it, and comes back with Undo.
         let remove = json!({"RemoveOutput": {"output": 1}});
         assert_eq!(command(&mut socket, remove).await, json!("Accepted"));

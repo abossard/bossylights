@@ -1,7 +1,12 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", }>, } } | "Load" | { "Engine": { 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Stop" | "StopAndKeep" | "RetrySave" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, }>, } } | "Load" | { "Engine": { 
 /**
  * The `as_of` of the answer before: the incidents that did not change after it stay out.
  */
@@ -33,7 +38,7 @@ step?: number, } } | { "RemoveScreen": { screen: number, show_id?: number,
 /**
  * As in `Send`.
  */
-step?: number, } } | "Things" | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue", id: number | { New: number, }, } } }>, show_id?: number, 
+step?: number, } } | "Things" | { "Change": { edits: Array<{ "Put": { new: number, is: { "Stack": Record<string, unknown> } | { "Cue": Record<string, unknown> }, } } | { "Set": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, }, to: Record<string, unknown>, } } | { "Remove": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } } | { "Order": { of: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, }, before: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } | null, } } | { "Do": { "Copy": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number | { New: number, }, } } }>, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -107,7 +112,12 @@ export type Color = "Rgb" | "Rgbw";
 
 export type Rate = "30" | "44" | "60";
 
-export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue", id: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { name: string, priority: PriorityLevel, 
+export type Reply = "Accepted" | { "Patched": { fixture: number, } } | { "Started": { play: PlayId, } } | { "Grabbed": { grab: GrabId, } } | { "Layout": { layout: StoredLayout, } } | { "Screen": { screen: number, } } | { "Made": { made: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, } } | { "Things": { show_id: number, all: boolean, things: Array<{ id: number, is: { "Stack": { name: string, priority: PriorityLevel, 
 /**
  * In seconds.
  */
@@ -140,7 +150,12 @@ light: Cue, } }, }>,
 /**
  * The ids of a kind that has an order of its own.
  */
-order: { [key in "Stack" | "Cue"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue", id: number, }>, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
+order: { [key in "Stack" | "Cue" | "Fixture" | "Group"]?: Array<number> }, removed: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }>, } } | "Stopping" | "Failed" | { "Refused": { reason: Refusal, } } | { "Picture": { state: State, project: Project, library: Library, 
 /**
  * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
  * in the order of their USB serial numbers.
@@ -2268,12 +2283,17 @@ most: number, unit: string,
  */
 step: Real, 
 /**
- * The names of its choices, as the first fixture has them. Off is the first one.
+ * Its choices, as the first fixture has them. Off is the first one.
  */
-steps: Array<string>, 
+steps: Array<{ 
 /**
- * The one of `steps`, from 0, that all the selected lights show. `None` when they show none of
- * them or different ones.
+ * What [`Act::Press`] sends. 0 is Off. A strobe, a pulse and a ramp have the same number on each
+ * type, and each other choice has its place in the list.
+ */
+step: number, name: string, }>, 
+/**
+ * The number of the step that all the selected lights show. `None` when they show none of them or
+ * different ones.
  */
 picked: number | null, 
 /**
@@ -2436,7 +2456,11 @@ white: Array<number>,
 /**
  * The frames that the script did not draw, because it was too slow.
  */
-missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, } } | { "Light": { id: number, at: Array<{ ms: number, 
+missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, 
+/**
+ * Each fixture with a channel in a universe that no output sends.
+ */
+no_output: Array<number>, } } | { "Light": { id: number, at: Array<{ ms: number, 
 /**
  * In the order of the patch.
  */
@@ -2444,7 +2468,69 @@ fixtures: Array<StageLight>,
 /**
  * Each FX whose script gives no good picture here.
  */
-scripts: Array<{ stack: number, cue: number, at: number, shows: "Waits" | "NoAnswer" | { "Fault": { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } }, }>, }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
+scripts: Array<{ stack: number, cue: number, at: number, shows: "Waits" | "NoAnswer" | { "Fault": { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } }, }>, }>, } } | { "Choices": { id: number, controls: Array<{ of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, name: string, group: "Intensity" | "Colour" | "Position" | "Beam" | "Other", unit?: string, 
+/**
+ * The amount at the top, in its unit.
+ */
+most?: number, 
+/**
+ * How far the position goes, in degrees: the longest travel of all types.
+ */
+travel?: { pan: number, tilt: number, }, ranges: Array<{ what: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Raw": { channel: number, value: number, } }, name: string, 
+/**
+ * The file of the picture in the fixture library.
+ */
+picture?: string, 
+/**
+ * Red, green and blue of each colour.
+ */
+colours?: Array<[number, number, number]>, 
+/**
+ * The first and the last value of a range of a raw channel.
+ */
+values?: [number, number], 
+/**
+ * The operator can also set an amount.
+ */
+amount?: boolean, }>, 
+/**
+ * How many of the selected fixtures have it.
+ */
+has: number, 
+/**
+ * How many fixtures are selected.
+ */
+from: number, 
+/**
+ * The value of the first light with the control: the one in the programmer, else the one before the
+ * masters and Blackout. `None` between 2 ranges.
+ */
+now: { "Amount": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, at: Real, } } | { "Colour": { red: Real, green: Real, blue: Real, } } | { "Position": { "Angles": { pan: Real, tilt: Real, } } } | { "Choice": { of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, is: "Open" | { "Gobo": { picture?: string, slot: number, } } | { "Prism": { faces: number, } } | { "Flash": { kind: "Strobe" | "Pulse" | "RampUp" | "RampDown", random?: boolean, } } | { "Named": string }, 
+/**
+ * In percent, for a choice that has an amount.
+ */
+amount?: Real, } } | { "Raw": { channel: number, value: number, } } | null, 
+/**
+ * 2 lights have different values.
+ */
+mixed: boolean, 
+/**
+ * The programmer has a value for 1 light or more.
+ */
+held: boolean, }>, lost: Array<{ on: { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
+/**
+ * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
+ * part of a group is its place in the order of the grid, from 1. `None`: all of it.
+ */
+part?: number, }, 
+/**
+ * Its place in the selection, from 0.
+ */
+row: number, why: "NotInShow" | "NoPart", }>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, 
 /**
  * The time from the arrival of the last press to its frame at the device (REAL-DELAY).
  */
@@ -2488,6 +2574,10 @@ age: { count: number, mean: { secs: number, nanos: number }, median: { secs: num
  * The scripts that did not answer in the last round.
  */
 no_answer: number, }, 
+/**
+ * The time of each round that calculated the controls of a topic of `Watch`, for 1 picture.
+ */
+choices: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * How each window draws the Visualizer or the pictures of the rig.
  */
@@ -3321,7 +3411,7 @@ export type PositionPalette = { name: string, };
 
 export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
-export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue", id: number, 
+export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
 /**
  * Empty when the file has no name for it.
  */

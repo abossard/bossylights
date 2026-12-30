@@ -3601,6 +3601,7 @@ dependencies = [
  "fixture-library",
  "rt-thread",
  "serde",
+ "show",
  "ts-rs",
 ]
 

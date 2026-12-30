@@ -244,7 +244,7 @@ pub fn has_dimmer_and_colours(mode: &Mode) -> bool {
             || mode.channels.iter().any(is_colour_wheel))
 }
 
-fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {
+pub(crate) fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {
     channel.byte == Byte::Coarse
         && channel.role() == Function::ColorWheel
         && !channel.drives_a_laser()

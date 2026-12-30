@@ -53,7 +53,7 @@ pub struct Named {
 }
 
 impl From<Ref> for Named {
-    fn from(Ref { kind, id }: Ref) -> Self {
+    fn from(Ref { kind, id, .. }: Ref) -> Self {
         Self {
             kind,
             id: Id::Of(id),
@@ -111,7 +111,7 @@ struct News(BTreeMap<u32, Ref>);
 impl News {
     fn find(&self, Named { kind, id }: Named) -> Result<Ref, Refusal> {
         match id {
-            Id::Of(id) => Ok(Ref { kind, id }),
+            Id::Of(id) => Ok(Ref::new(kind, id)),
             Id::New { new } => (self.0.get(&new).copied())
                 .filter(|of| of.kind == kind)
                 .ok_or(Refusal::NotInShow),
@@ -276,7 +276,7 @@ impl Show {
     /// The next id of `kind`. The number of a cue stack is 16 bits long.
     fn new_ref(&mut self, kind: Kind) -> Result<Ref, Refusal> {
         let next = self.next.entry(kind).or_insert(1);
-        let of = Ref { kind, id: *next };
+        let of = Ref::new(kind, *next);
         if kind == Kind::Stack && u16::try_from(of.id).is_err() {
             return Err(TOO_MANY);
         }
