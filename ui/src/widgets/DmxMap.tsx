@@ -77,9 +77,10 @@ function Output(props: { universe: number }) {
 
 const VIEWS = ["Map", "List"] as const;
 
-/** The rig: each universe with its fixtures at their channels, or a list of the fixtures. The filter finds a part of a number, a name, a type, a group or an address. */
+/** The rig: each universe with its fixtures at their channels, or a list of the fixtures. The filter finds a part of a number, a name, a type, a group or an address, and "new" finds the fixtures that need new settings. */
 export function DmxMap() {
-  const { all, get, selected, target } = useFabric();
+  const { all, get, part, selected, target } = useFabric();
+  const { of: waiting } = part(createWaiting);
   let body: HTMLDivElement | undefined;
   const [view, setView] = createSignal<(typeof VIEWS)[number]>("Map");
   const [size, setSize] = createSignal<Size>("M");
@@ -89,7 +90,7 @@ export function DmxMap() {
   const groupsOf = (id: number) => all("Group").filter(({ fixtures }) => fixtures.includes(id)).map(({ name }) => name).join(", ");
   const found = createMemo(() => {
     const part = text().trim().toLowerCase();
-    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture))].some((word) => word.toLowerCase().includes(part)));
+    return part === "" ? all("Fixture") : all("Fixture").filter((fixture) => [String(fixture.number), fixture.name, fixture.type.model, groupsOf(fixture.id), textOf(startOf(fixture)), waiting(fixture.id) ? "new" : ""].some((word) => word.toLowerCase().includes(part)));
   });
   const ghost = target<number>({
     place: ADDRESS,

@@ -26,6 +26,8 @@ export function newAddresses(before: readonly Things["Fixture"][], { get }: Pick
   const moved = before.filter((fixture) => { const now = get({ kind: "Fixture", id: fixture.id }); return now && startOf(now) !== startOf(fixture); }).length;
   return moved === 0 ? undefined : `${moved} ${moved === 1 ? "fixture has" : "fixtures have"} a new address`;
 }
+/** What a new type or a new mode of these fixtures needs, in words. */
+export const newSettings = (before: readonly Things["Fixture"][], shows: Pick<Shows, "get">) => newAddresses(before, shows) ?? `${before.length} ${before.length === 1 ? "fixture needs" : "fixtures need"} new settings. See Fixture details`;
 /** Moves the fixtures together in each universe, or with `over` in 1 line over their universes. */
 export const closeGaps = (over: boolean): Change => ({
   edits: (refs, show) => {

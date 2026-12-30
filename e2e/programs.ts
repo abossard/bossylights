@@ -25,7 +25,7 @@ export default async function setup() {
   const page = await browser.newPage();
   page.setDefaultTimeout(0);
   await timed(times, "page", async () => {
-    await page.goto(UI);
+    await page.goto(`${UI}/desk.html`);
     await page.getByTestId("status").waitFor();
   });
   await browser.close();

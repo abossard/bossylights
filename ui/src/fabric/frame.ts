@@ -105,6 +105,8 @@ export function createFrame(main: () => string | undefined) {
   return {
     at, go,
     press: (on: Element) => { use(on); pressed = on.closest<HTMLElement>('[role="radio"]') ?? undefined; },
+    /** He works in the widget with this element now, also when a control of another one has the frame. */
+    workIn: (element: Element | undefined) => { if (element) use(element); },
     /** The part where he worked last has this element. */
     isUsed: (element: Element | undefined) => element !== undefined && usedPart()?.contains(element) === true,
     /** Gives the frame to the widget where he worked last. */

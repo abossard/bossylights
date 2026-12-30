@@ -279,7 +279,7 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
     await pressWith("Meta", 31);
     await expect(blockOf(page, "Ball", 31, 49)).toHaveAttribute("aria-selected", ball);
     await expect(selectedOf()).toHaveCount(count);
-    await expect(lineOf(page)).toContainText(`${count} fixtures`);
+    await expect(lineOf(page)).toContainText(count === 4 ? "4 fixtures" : /Haze|Strobe/);
   }
 
   // A drag of the UV wash from 1/300 to 1/400 moves the 3 selected ones by 100 channels: the Haze to 1/125 and the Strobe to 1/181. The Ball stays. Command Z takes the full drag back.
@@ -512,7 +512,7 @@ test.describe(() => {
     // 5. Quantity 4 and Add: 4 fixtures in a row, all selected. The Undo of Add takes all 4 back. The values of the Programmer are steps of their own.
     await quantity.fill("4");
     await actionOf(page, "Add").click();
-    await expect(lineOf(page)).toContainText("4 fixtures");
+    await expect(lineOf(page)).toContainText(/\d+ to \d+/);
     await expectPatched([...seven, 7, 8, 9, 10], "Quantity 4");
     await expect(quantity).toHaveValue("1");
     await expectLightAt([7, 8, 9, 10], "Quantity 4");
@@ -714,7 +714,7 @@ test.describe(() => {
     await page.getByRole("option", { name: /^Front/ }).click();
     await actionOf(page, "Add").click();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
-    await expect(lineOf(page), "the line says where it is").toContainText("Copied to 1/101 as");
+    await expect(lineOf(page), "the line says where it is").toContainText("Added at 1/101 as");
     await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
     await pressUndo();
     await expect(blockOf(page, DIMMER, 101, 6)).toHaveCount(0);
@@ -774,14 +774,15 @@ test.describe(() => {
     await page.keyboard.type("2/101");
     await key("Enter");
     await expect(rows).toHaveCount(8);
-    await afterEngine(async () => (await query(ENGINE)).patch.slice(6).map(({ fixture, universe, address, channels }) => `${fixture}: ${universe}/${address}, ${channels}`), "the copies of 2 fixtures").toEqual(["7: 2/101, 6", "8: 2/107, 5"]);
+    await afterEngine(async () => (await query(ENGINE)).patch.slice(6).map(({ fixture, universe, address, channels }) => `${fixture}: ${universe}/${address}, ${channels}`), "the copies of 2 fixtures").toEqual(["7: 2/101, 6", "8: 2/121, 5"]);
     for (const fixture of [7, 8]) await fullAt(fixture);
     const halves = Object.fromEntries([...Object.keys(fullFrom(1, 101, 106)), ...Object.keys(fullFrom(2, 101, 106))].map((channel) => [channel, 128]));
-    await expectOutput({ ...others, ...halves, "1/125": 255, "2/111": 255 }, "the copies of 2 fixtures at full");
+    await expectOutput({ ...others, ...halves, "1/125": 255, "2/125": 255 }, "the copies of 2 fixtures at full");
     const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
     await blackout.click();
     // Blackout also closes the shutter of a moving head: 0 is the first value of its range "Closed".
-    await expectOutput(halves, "the copies of 2 fixtures in Blackout");
+    const positions = Object.fromEntries(Object.entries(strobes(1, 15, 29, 43)).filter(([, value]) => value === 128));
+    await expectOutput({ ...halves, ...positions }, "the copies of 2 fixtures in Blackout: the heads keep their position");
     await blackout.click();
     for (const _ of ["the copies", "the first option", "the second option"]) await undoOfPatch(page, ENGINE);
     await expectOutput({ ...others, "1/125": 255 }, "1 Undo of the copies, and 2 of the options");
@@ -1429,7 +1430,7 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await expectFrame(quantity, "after a digit");
   await expect(quantity).toHaveValue("2");
   await key("Enter");
-  await expect(lineOf(page)).toContainText("2 fixtures");
+  await expect(lineOf(page)).toContainText(`${DIMMER} 1 to 2`);
   for (const [number, address] of [[1, 88], [2, 94]] as const) await expect(blockOf(page, `${DIMMER} ${number}`, address, 6)).toHaveAttribute("aria-selected", "true");
   await expect(quantity).toHaveValue("1");
   await key("Shift+Tab");
@@ -1886,9 +1887,9 @@ test.describe(() => {
     await test.step("a new name and a new mode for all selected rows", async () => {
       await press("P 1");
       await press("P 4", ["Shift"]);
-      await expect(line).toContainText("4 fixtures");
+      await expect(line).toContainText("P 1 to 4");
       const name = await open("P 2", "Name");
-      await expect(line).toContainText("4 fixtures");
+      await expect(line).toContainText("P 1 to 4");
       await name.fill("Wash");
       await key("Enter");
       await expectRig(["Wash 1, 1/1, 1", "Wash 2, 1/2, 1", "Wash 3, 1/3, 1", "Wash 4, 2/20, 1"], "a new name");

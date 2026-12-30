@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Index, Show, type JSX } from "solid-js";
 import type { MadeChannel, MadeType, Panel } from "../engine-api";
 import { ADDRESS, closeGaps, lowest, startOf, typedMove } from "../fabric/address";
+import { holdLetters } from "../fabric/ahead";
 import { nameOfPicked } from "../fabric/adding";
 import { addressFault, channelIn, textOf, universeOf } from "../fabric/channels";
 import { kindOf as libraryKindOf } from "../fabric/library";
@@ -211,8 +212,10 @@ export function FixtureDetails() {
   );
   const NewGroup = () => {
     const make = async () => {
+      const drop = holdLetters();
       const { made: [group] = [] } = await change([{ Put: { kind: "Group", is: { fixtures: selected("Fixture").map(({ id }) => id) } } }]);
       setNaming(group?.id);
+      if (!group) drop();
     };
     return <Button label="+ New group" onPress={() => void make()} />;
   };
@@ -265,6 +268,7 @@ export function FixtureDetails() {
         <NewGroup />
       </div>
     );
+    const Below = () => <><Waits fixtures={refs.map(({ id }) => id)} /><Groups /></>;
     /** The panels, when he selected only panels. */
     const panels = createMemo(() => { const found = list().flatMap((of) => (of.panel ? [{ of, panel: of.panel }] : [])); return found.length === list().length ? found : []; });
     const changePanels = (to: PanelChange) => edit([{ Do: { ChangePanel: { fixtures: refs, to } } }]);
@@ -275,7 +279,6 @@ export function FixtureDetails() {
     return (
       <>
         <h3>{namesOf(list().map(({ name }) => name))}</h3>
-        <Waits fixtures={refs.map(({ id }) => id)} />
         <div class="w-fields">
           <div data-goal="name"><Field kind="text" saves="enter or leave" label={isOne ? "Name" : "Names"} placeholder="PAR 1" value={(isOne ? list()[0]?.name : same(list().map(({ name }) => baseOf(name)))) ?? ""} onText={(name) => edit([{ Do: { Rename: { fixtures: refs, name } } }])} onRefused={say} /></div>
           <div data-goal="address"><Field kind="text" saves="enter or leave" label={isOne ? "Address" : "First address"} value={textOf(lowest(refs, get))} refuse={(text) => addressFault(text, universeOf(lowest(refs, get)))} onText={(text) => edit(typedMove(refs, text, universeOf(lowest(refs, get))))} onRefused={say} /></div>
@@ -283,7 +286,8 @@ export function FixtureDetails() {
         </div>
         <Show when={numberInName(list(), all("Fixture"))}>{(first) => <Button label={isOne ? `Use ${first()} as the fixture number` : `Use ${first()} to ${first() + refs.length - 1} as the fixture numbers`} onPress={() => void edit(numbersFrom(refs, String(first())))} />}</Show>
         <p>{(type() ? [typeText(type()!.maker, type()!.model)] : [...new Set(list().map((fixture) => fixture.type.model))]).join(", ")}</p>
-        <Show when={type()} fallback={<Groups />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void setMode(refs, now(), mode)}><Groups /></Modes>}</Show>
+        {/* The mode is above the changes to review, so its buttons stay in their place. */}
+        <Show when={type()} fallback={<Below />}>{(now) => <Modes type={now()} picked={same(list().map(({ mode }) => mode))} onPick={(mode) => void setMode(refs, now(), mode)}><Below /></Modes>}</Show>
         <Show when={overUniverses.edits(refs, { all, get }).length > 0}><Button label="Also close the gaps between universes" onPress={() => apply(overUniverses)} /></Show>
         <Show when={panels()[0]}>{(first) => <PanelFields panel={first().panel} at={startOf(first().of)} side={side} onChange={(to) => void changePanels(to)} />}</Show>
       </>
@@ -292,7 +296,7 @@ export function FixtureDetails() {
 
   const count = () => selected("Fixture").length;
   return (
-    <View name="Fixture details" reading={subject() === "Type" ? "Library" : count() > 1 ? String(count()) : ""}>
+    <View name="Fixture details" reading={subject() === "Type" ? "Library" : count() > 1 ? `${count()} selected` : ""}>
       <div class="w-details">
         <Show when={!importing.sheet()} fallback={<Import />}>
           <Show when={subject() === "Fixture"} fallback={<OfPicked />}>

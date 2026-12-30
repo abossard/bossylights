@@ -6,8 +6,9 @@ import type { Body, MadeType, Panel } from "../engine-api";
 import { createDrawRate } from "../draw-rate";
 import { createLights, type FixtureLight } from "../lights";
 import { shownFrame } from "../picture";
-import { ADDRESS, newAddresses } from "./address";
+import { ADDRESS, newSettings } from "./address";
 import { createAdding, type Picked, type Size } from "./adding";
+import { holdLetters } from "./ahead";
 import { createEdit } from "./edit";
 import { createFiles, oldFileWords } from "./files";
 import { opened } from "./grid";
@@ -276,11 +277,13 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     else if (fixtures.length > 0) {
       const made = fixtures.flatMap((id) => { const { name, at } = untrack(() => get({ kind: "Fixture", id })) ?? {}; return name !== undefined && at ? [{ name, at: `${at.universe}/${at.address}` }] : []; });
       const [first, last] = [made[0], made.at(-1)];
+      const isCopy = edits.some((edit) => "Do" in edit && "Copy" in edit.Do);
       const light = cues === 0 ? "" : `. ${fixtures.length === 1 ? "The copy is" : "The copies are"} also in ${cues} ${cues === 1 ? "cue" : "cues"}, with the same values`;
-      if (first && last) say(() => `Copied to ${first === last ? first.at : `${first.at} to ${last.at}`} as ${namesOf(made.map(({ name }) => name))}${light}`);
+      if (first && last) say(() => `${isCopy ? "Copied to" : "Added at"} ${first === last ? first.at : `${first.at} to ${last.at}`} as ${namesOf(made.map(({ name }) => name))}${light}`);
     }
     if (fixtures.length > 0) batch(() => {
       select("Fixture", { ids: fixtures });
+      workInFixtures();
       adding.added();
     });
     return { ...answer, made: [...fixtures.map((id) => ({ kind: "Fixture" as const, id })), ...made("Group").map((id) => ({ kind: "Group" as const, id }))] };
@@ -307,7 +310,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (answer.why === undefined && did) say(() => did(before, { all, get }));
     return answer;
   };
-  const setMode: Fabric["setMode"] = (fixtures, type, mode) => changeAndSay(fixtures, [{ Do: { ChangeType: { fixtures, type, mode } } }], newAddresses);
+  const setMode: Fabric["setMode"] = (fixtures, type, mode) => changeAndSay(fixtures, [{ Do: { ChangeType: { fixtures, type, mode } } }], newSettings);
   /** The operator presses something: what the window said about the press before goes. */
   const next = () => {
     answered = asked();
@@ -342,12 +345,14 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
       return at === "new" ? [{ Put: { kind: "Group", is: { fixtures: fixtures.map(({ id }) => id) } } }] : [{ Do: { Join: { fixtures, group: { kind: "Group", id: at } } } }];
     },
     put: async (items, at) => {
+      const drop = at === "new" ? holdLetters() : undefined;
       const answer = await change(GROUPS.edits(items, at, ask));
       const id = at === "new" ? answer.made?.find(({ kind }) => kind === "Group")?.id : at;
       if (answer.why === undefined && id !== undefined) batch(() => {
         select("Group", { ids: [id], from: id });
         if (at === "new") setNaming({ kind: "Group", id });
       });
+      else drop?.();
       return answer;
     },
   };
@@ -486,7 +491,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     const { name } = type.modes[mode]!;
     const others = selected("Fixture").filter((ref) => { const now = get(ref); return now && !(isSame(now.type, type) && now.mode === name); });
     if (others.length === 0) return say(() => "The fixtures have this type and this mode");
-    setMode(others, type, name).then(({ why }) => { if (why === undefined) setSubject("Fixture"); }).catch(failed);
+    setMode(others, type, name).then(({ why }) => { if (why === undefined) batch(() => { setSubject("Fixture"); workInFixtures(); }); }).catch(failed);
   };
   const run = guarded((row: ActionRow) => {
     if (offOf(row) !== undefined) return say(() => offOf(row) && `${row.name}: ${offOf(row)}`);
@@ -509,6 +514,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     offered.add(list);
     onCleanup(() => offered.delete(list));
   };
+  /** The new or the changed fixtures are selected, so he works in their list now and no longer in the library. */
+  const workInFixtures = () => keys.frame.workIn([...offered].find(({ kind }) => kind === "Fixture")?.element());
   const selectAll = () => {
     const list = [...offered].find(({ element }) => keys.frame.isUsed(element())) ?? [...offered][0];
     if (list) select(list.kind, { ids: list.row().map(({ id }) => id) });

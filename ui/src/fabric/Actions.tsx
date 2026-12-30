@@ -7,17 +7,17 @@ import { Press } from "./Press";
 import { Said } from "./Said";
 import { useInside } from "./store";
 import type { ActionRow } from "./tables";
-import { WORD_OF, type Holdable } from "./things";
+import { type Holdable } from "./things";
 
 const hintOf = (row: ActionRow | undefined) => (row && "hint" in row ? row.hint : undefined);
 
 /** The line of actions: what they work on, what the window says, and the actions of the widget in use. Each action keeps its place while it is off. */
 export function Actions() {
   const inside = useInside();
-  const { actions, asked, edit, get, leading, line, main, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
+  const { actions, asked, edit, leading, line, main, named, offOf, picked, planned, quantity, run, selected, showsSaid, subject, waits } = inside;
   showsSaid();
-  /** The name of the selected thing, or how many there are. */
-  const chosen = (of: Holdable) => { const [first, ...more] = selected(of); return more.length > 0 ? `${more.length + 1} ${WORD_OF[of]}s` : first && get(first)?.name; };
+  /** The names of the selected things, or how many there are. */
+  const chosen = (of: Holdable) => { const refs = selected(of); return refs.length > 0 ? named(refs) : undefined; };
   /** The name of the selected type or thing, else the name of the widget. */
   const what = () => {
     const of = subject();

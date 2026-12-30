@@ -91,7 +91,7 @@
 /* a short name in a narrow block has small letters */
 @container (width < 3.5rem) { .w-block > span { padding-left: 1px; font-size: 0.625rem; letter-spacing: -0.02em; } }
 /* a name with room for less than 3 letters does not show */
-@container (width < 1.9rem) { .w-block > span { display: none; } }
+@container (width < 1.4rem) { .w-block > span { display: none; } }
 /* where the held fixture would go. The reason lies over the map, so it is never cut */
 .w-ghost { position: absolute; z-index: 2; background: color-mix(in srgb, var(--ok) 60%, transparent); outline: var(--rule) solid var(--ok); color: var(--paper); pointer-events: none; }
 .w-ghost[data-refused] { background: color-mix(in srgb, var(--danger) 55%, transparent); outline-color: var(--danger); }
@@ -247,7 +247,7 @@
 .w-change-name:hover:not(:disabled) b { text-decoration: underline; }
 .w-was-now { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--text-xs); }
 .w-was-now :is(th, td) { padding: 2px var(--sp-2) 2px 0; overflow-wrap: break-word; text-align: left; vertical-align: top; }
-.w-was-now thead th:first-child { width: 2.75rem; }
+.w-was-now thead th:first-child { width: 3.75rem; }
 /* the names of the groups have the room of the narrow details */
 table[aria-label="Groups"] :is(th, td, .k-btn) { padding-inline: var(--sp-1); }
 .w-was-now th { color: var(--mute); font-weight: 600; }
