@@ -65,6 +65,7 @@
   .s-fader .k-fader[data-across] .k-status-label { font-size: var(--display-sm); }
 }
 .s-control .k-btn { width: 100%; height: 100%; min-height: 0; }
+.s-control .k-fader[data-across] > .k-reason { position: absolute; top: var(--sp-1); left: var(--sp-2); font-size: var(--text-xs); }
 .s-control .k-pick-wrap { display: flex; padding: var(--sp-1); }
 .s-control .k-field-label { overflow: hidden; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .s-control .k-pick-row, .s-control .k-pick { flex: 1; min-height: 0; width: 100%; }

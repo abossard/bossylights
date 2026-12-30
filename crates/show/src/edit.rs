@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{Real, Refusal, Text};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -27,6 +28,11 @@ impl Fields {
         let value = serde_json::to_value(value).map_err(|_| Refusal::InvalidField)?;
         self.0.insert(name.into(), value);
         Ok(self)
+    }
+
+    /// The field `name`. `None` when these do not have it as a `T`.
+    pub fn get<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        T::deserialize(self.0.get(name)?).ok()
     }
 
     /// Whether these are at most the field `name`.

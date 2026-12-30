@@ -180,7 +180,7 @@ function ControlCell(props: { of: Cell }) {
         <Switch fallback={<span class="s-label" style={linesOf(show.nameOf(props.of))}><b>{show.nameOf(props.of)}</b></span>}>
           <Match when={control() === "TapTempo"}><Button label="Tap" says="Tap" sub={`${live().tempo} BPM`} onPress={() => act("Tap")} /></Match>
           <Match when={deed()}>{(does) => <Button label={show.nameOf(props.of)} sub={typeof does() === "object" ? "Select" : undefined} onPress={() => void show.run(does())} />}</Match>
-          <Match when={master()}>{(group) => <Fader across={spot().rows <= spot().columns} label={group()} most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>
+          <Match when={master()}>{(group) => <Fader across={spot().rows <= spot().columns} label={group()} sub="Group master" most={100} value={show.masterOf(group())} onChange={(percent) => void show.setMaster(group(), percent)} />}</Match>
           <Match when={speedOf()}>{(stack) => <Picker kind="segments" label={`Speed of ${stack().name}`} options={["Half", "Normal", "Double"].map((name) => ({ name }))} picked={stack().speed} onPick={(speed) => void show.set(stack(), { speed: speed as Stack["speed"] })} />}</Match>
         </Switch>
       </div>

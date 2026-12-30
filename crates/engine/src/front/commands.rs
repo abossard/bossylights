@@ -2,7 +2,7 @@
 //! those of the records in the crate `show`.
 
 use ::show::{Cell, Deed, Edit, Fields, Kind, New, Next, Ref, Show};
-use engine_core::{Command, CueFx, OutputNumber, Refusal, StackTiming};
+use engine_core::{CellControl, Command, CueFx, OutputNumber, Refusal, StackTiming, Text};
 
 /// The show of now, and the one that the client saw when it sent its command: there a command names a cue
 /// by its place.
@@ -268,6 +268,28 @@ fn set(of: Ref, to: Fields) -> Result<Edit, Refusal> {
 /// Whether `edit` changes only the FX of the programmer.
 pub(super) fn is_of_programmer(edit: &Edit) -> bool {
     matches!(edit, Edit::Do(Deed::Give { to: of, .. } | Deed::TakeFxOut { from: of, .. }) if of.kind == Kind::Hand)
+}
+
+/// The group whose group master `edit` puts on a cell of a page.
+pub(super) fn master_of(edit: &Edit) -> Option<Text> {
+    let fields = if let Edit::Put {
+        is: New::Cell(fields),
+        ..
+    } = edit
+    {
+        fields
+    } else if let Edit::Set { of, to } = edit
+        && of.kind == Kind::Cell
+    {
+        to
+    } else {
+        return None;
+    };
+    if let Some(CellControl::GroupMaster { group }) = fields.get("control") {
+        Some(group)
+    } else {
+        None
+    }
 }
 
 /// Whether Lock protects what `edit` does: each thing that goes, and what is on the pages.

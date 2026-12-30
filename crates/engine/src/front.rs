@@ -14,9 +14,9 @@ use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, ProgrammerFx, SongM
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, BLACKOUT, ButtonDown, ButtonUp, ChannelHold, ChannelSet, Cue, CueRow, Hands, Held,
-    HoldName, LEVELS, LONG_PRESS, Light, LightNumber, Member, NameChange, PaletteKind,
-    PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
-    Target, Transport, Wish, rows_after_back, rows_after_go,
+    HoldName, LEVELS, LONG_PRESS, Level, Light, LightNumber, MappingAction, Member, NameChange,
+    PaletteKind, PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay,
+    StoredLayout, Target, Transport, Wish, rows_after_back, rows_after_go,
 };
 use rig::{ControlLines, Copied, FieldPlan, GroupValue, PaletteNumbers, Part, PatchEffect};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1125,7 +1125,9 @@ impl Base {
         } else {
             &self.show
         };
-        let (show, made) = show.changed(edits, &self.patch)?;
+        let groups = edits.iter().filter_map(commands::master_of);
+        let (change, made) =
+            self.with_masters(show, groups, |show, patch| show.changed(edits, patch))?;
         let chunk = Chunk {
             protected,
             programmer: if !edits.is_empty() && edits.iter().all(commands::is_of_programmer) {
@@ -1133,9 +1135,33 @@ impl Base {
             } else {
                 InProgrammer::Exact
             },
-            ..self.handover(None, show)?
+            ..change
         };
         Ok((chunk, made))
+    }
+
+    /// What `change` makes of `show`, with a group master for each group of `groups` that has none: a
+    /// group needs no group master before a cell of a page or a control of a controller sets one.
+    fn with_masters<T>(
+        &self,
+        show: &Show,
+        groups: impl IntoIterator<Item = Text>,
+        change: impl FnOnce(&Show, &Patch) -> Result<(Show, T), Refusal>,
+    ) -> Result<(Chunk, T), Refusal> {
+        let mut mastered: Option<Patch> = None;
+        for group in groups {
+            let patch = mastered.as_ref().unwrap_or(&self.patch);
+            let (next, _) = patch.update(PatchCommand::AddGroupMaster { group }, &[])?;
+            mastered = next.or(mastered);
+        }
+        let mastered = mastered.map(Arc::new);
+        let rebound = mastered
+            .as_ref()
+            .map(|patch| show.rebind(patch))
+            .transpose()?;
+        let patch = mastered.as_deref().unwrap_or(&self.patch);
+        let (show, made) = change(rebound.as_ref().unwrap_or(show), patch)?;
+        Ok((self.handover(mastered, show)?, made))
     }
 
     fn seen(&self) -> Seen<'_> {
@@ -1607,7 +1633,19 @@ impl Base {
             },
             Command::KeepLayout(layout) => Change::KeepLayout(layout),
             Command::MapControl(mapping) => {
-                self.protected(|show| show.with_mapping(mapping, &self.patch))?
+                let group = if let MappingAction::Level(Level::GroupMaster { group }) = &mapping.action
+                {
+                    Some(*group)
+                } else {
+                    None
+                };
+                let (change, ()) = self.with_masters(self.unlocked()?, group, |show, patch| {
+                    Ok((show.with_mapping(mapping, patch)?, ()))
+                })?;
+                Change::from(Chunk {
+                    protected: true,
+                    ..change
+                })
             }
             Command::SetMapping {
                 input,

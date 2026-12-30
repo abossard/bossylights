@@ -239,7 +239,6 @@ function Function(props: { control: Control }) {
   /** The first choice of each function. With none, the show has nothing for it yet. */
   const first = (kind: Kind): MappingAction | undefined => {
     const [stack] = io.stacks();
-    const [group] = io.masters();
     if (isDeed(kind)) return { Do: kind };
     const [all] = io.groups();
     switch (kind) {
@@ -253,11 +252,11 @@ function Function(props: { control: Control }) {
       case "blackout": return "Blackout";
       case "tap": return "TapTempo";
       case "master": return { Level: "GrandMaster" };
-      case "group": return group === undefined ? undefined : { Level: { GroupMaster: { group } } };
+      case "group": return all === undefined ? undefined : { Level: { GroupMaster: { group: all } } };
     }
   };
   const kind = () => { const found = kindOf(now()?.action); return found === "stack" && isAny() && isLevel(now()!.action) ? "level" : found; };
-  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", level: "The show has no cue stack", select: "The show has no group", group: "The show has no group master" };
+  const OFF: Partial<Record<Kind, string>> = { stack: "The show has no cue stack", level: "The show has no cue stack", select: "The show has no group", group: "The show has no group" };
   const kinds = () => (isAny() ? [...FOR_BUTTON.slice(0, -1), "master", "level", "group", "none"] as const : isFader() ? FOR_FADER : FOR_BUTTON).map((kind) => ({ kind, name: FUNCTIONS[kind], ...(first(kind) === undefined ? { off: OFF[kind]! } : {}) }));
   const pick = (name: string) => {
     if (name === (kind() ? FUNCTIONS[kind()!] : NONE)) return;
@@ -275,7 +274,7 @@ function Function(props: { control: Control }) {
       <Picker kind="list" label="Function" options={[{ name: NONE }, ...kinds()]} picked={kind() ? FUNCTIONS[kind()!] : (now()?.does ?? NONE)} onPick={pick} />
       <Show when={kind() === "stack" || kind() === "level"}><Picker kind="list" label="Cue stack" options={named(io.stacks().map(nameOf))} picked={stackNow()} onPick={(name) => { const found = io.stacks().find((each) => nameOf(each) === name); if (found) learn(kind() === "level" ? { Level: { Stack: { stack: found.stack } } } : ofStack(found.stack)); }} /></Show>
       <Show when={kind() === "select"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does} onPick={(group) => learn({ Do: { Group: { group } } })} /></Show>
-      <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.masters())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
+      <Show when={kind() === "group"}><Picker kind="list" label="Group" options={named(io.groups())} picked={now()!.does.replace(/^Group master of /, "")} onPick={(group) => learn({ Level: { GroupMaster: { group } } })} /></Show>
       <Show when={kind() === "page"}><Picker kind="list" label="Page" options={named(io.pages())} picked={now()!.does} onPick={(name) => learn({ Page: { page: io.pages().indexOf(name) + 1 } })} /></Show>
       <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>

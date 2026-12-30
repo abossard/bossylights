@@ -387,7 +387,6 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
   /** The things of the show that a control can get, each with its name. */
   const stacks = createMemo(() => (picture()?.cues ?? []).map(({ stack, name }) => ({ stack, name })));
   const pages = createMemo(() => pageNames(picture()?.pages ?? []));
-  const masters = createMemo(() => (picture()?.group_masters ?? []).map(({ group }) => group));
   const answer = async (reply: Promise<Reply | undefined>) => commandError(await reply, "mapping");
   const map = (control: string, shift: boolean, action: MappingAction | undefined) => {
     const input = untrack(idNow);
@@ -402,7 +401,7 @@ export function createIoNow(engine: Engine, layoutName: (text: string) => string
     isSearching, search: engine.searchNetwork,
     /** The levels of a universe in the last frame, from 0 to 255. */
     levels: (universe: number) => picture()?.frame[universe - 1] ?? [],
-    inputs, controls, mappings, heard, map, stacks, pages, masters,
+    inputs, controls, mappings, heard, map, stacks, pages,
     /** The last message of all controllers. */
     lastHeard: messages.last,
     buttonOf, doesOf, waitOf,
