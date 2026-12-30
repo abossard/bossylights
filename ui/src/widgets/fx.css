@@ -9,12 +9,12 @@
 .x-tile[data-on] { border-color: var(--paper); }
 .x-tile > button { border: 0; background: none; color: var(--paper); cursor: pointer; }
 .x-tile > button:first-child { display: block; width: 100%; padding: 0; text-align: left; }
-.x-tile b { display: block; padding: 0.25rem 0.375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 0.7812rem var(--font-ui); }
-.x-tile > .x-plus { position: absolute; top: 0; right: 0; width: 1.5rem; height: 1.5rem; padding: 0; background: #0b0a09b0; font: 700 1.125rem / 1 var(--font-ui); opacity: 0; }
+.x-tile b { display: block; padding: 0.25rem 0.375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 var(--text-sm) var(--font-ui); }
+.x-tile > .x-plus { position: absolute; top: 0; right: 0; width: 1.5rem; height: 1.5rem; padding: 0; background: rgb(from var(--room) r g b / 0.7); font: 700 var(--text-md) / 1 var(--font-ui); opacity: 0; }
 .x-tile:hover .x-plus { opacity: 1; }
-.x-film { position: relative; display: block; width: 100%; aspect-ratio: 4 / 1.4; background: #0b0a09; overflow: hidden; }
+.x-film { position: relative; display: block; width: 100%; aspect-ratio: 4 / 1.4; background: var(--room); overflow: hidden; }
 .x-film canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
-.x-film:has(canvas)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #0b0a0980 1px, transparent 1px) 0 0 / calc(100% / 24) 100%, linear-gradient(#0b0a0980 1px, transparent 1px) 0 0 / 100% calc(100% / 6); }
+.x-film:has(canvas)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--room) 1px, transparent 1px) 0 0 / calc(100% / 24) 100%, linear-gradient(var(--room) 1px, transparent 1px) 0 0 / 100% calc(100% / 6); }
 .x-film svg { width: 100%; height: 100%; display: block; }
 .x-film path { fill: none; stroke: var(--edge); }
 .x-film circle { fill: var(--paper); }
@@ -23,7 +23,7 @@
 .x-name { flex: none; white-space: nowrap; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); min-height: 2.5rem; }
 .x-name small { align-self: center; color: var(--mute); }
 .x-name [role="alert"] { color: var(--danger); }
-.x-stage { flex: 1; position: relative; min-height: 0; background: #0b0a09; }
+.x-stage { flex: 1; position: relative; min-height: 0; background: var(--room); }
 .x-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .x-stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--mute); }
 
@@ -36,7 +36,7 @@
 .x-layers li[data-to="above"]::before { top: -4px; }
 .x-layers li[data-to="below"]::after { bottom: -4px; }
 .x-layers .x-film { height: 1.875rem; aspect-ratio: auto; }
-.x-layers b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 0.875rem var(--font-ui); }
+.x-layers b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 var(--text-md) var(--font-ui); }
 .x-layers b small { margin-left: var(--sp-2); color: var(--mute); font-weight: 500; }
 .x-grip { padding: var(--sp-1); color: var(--mute); font-style: normal; cursor: grab; touch-action: none; }
 
@@ -45,7 +45,7 @@
 .x-group summary { padding: 0.4375rem 0; font: 750 var(--text-sm) var(--font-ui); cursor: pointer; }
 .x-group > div { display: grid; gap: 0.4375rem; padding: 0.125rem 0 var(--sp-3); }
 .x-slots, .x-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.x-slots button { width: 2rem; height: 2rem; padding: 0; border: 2px solid var(--line); color: #fff; font: 750 0.75rem var(--font-ui); text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.x-slots button { width: 2rem; height: 2rem; padding: 0; border: 2px solid var(--line); color: var(--paper); font: 750 var(--text-sm) var(--font-ui); text-shadow: 0 0 0.1875rem var(--room), 0 0 0.125rem var(--room); }
 .x-swatches button { width: 1.5rem; height: 1.5rem; padding: 0; border: 2px solid var(--line); }
 :is(.x-slots, .x-swatches) button[aria-pressed="true"] { border-color: var(--paper); outline: 2px solid var(--ink); outline-offset: -4px; }
 .x-swatches input { width: 2rem; height: 1.5rem; padding: 0; border: 2px solid var(--line); background: none; }
@@ -53,7 +53,7 @@
 .x-row :is(.k-pick-wrap, .k-field), .x-row { min-width: 0; width: 100%; }
 .x-row .k-pick-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); gap: var(--sp-2); align-items: center; }
 .x-row .k-pick { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
-.x-row .k-pick[data-kind="cards"] .k-pick-opt { min-width: 0; min-height: 1.625rem; padding: 0 0.4375rem; font-size: 0.7812rem; }
+.x-row .k-pick[data-kind="cards"] .k-pick-opt { min-width: 0; min-height: 1.625rem; padding: 0 0.4375rem; font-size: var(--text-sm); }
 .x-drives .x-row { width: auto; }
 .x-drives .x-row .k-pick-wrap { display: flex; }
 .x-row .k-list, .x-row > .k-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-2); align-items: center; }

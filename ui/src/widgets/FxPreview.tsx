@@ -10,6 +10,8 @@ import "./fx.css";
 interface Lamp { name: string; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
 interface Panel { columns: number; rows: number; rgb: readonly number[] }
 const DARK = "#1c1916";
+/** The height of the names in the picture. */
+const LETTERS = 11;
 const css = (rgb: readonly number[]) => `rgb(${rgb.join()})`;
 const isLit = (rgb: readonly number[]) => rgb.some((part) => part > 0);
 /** The degrees from the middle to the edge of the box in which the heads move. */
@@ -31,7 +33,7 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], c
   const [across, down] = [wide! / columns, high! / rows];
   const radius = Math.max(2, Math.min(across * 0.36, down * 0.32, 60));
   context.textAlign = "center";
-  context.font = "600 11px Archivo, sans-serif";
+  context.font = `600 ${LETTERS}px Archivo, sans-serif`;
   lamps.forEach(({ name, rgb, aim }, at) => {
     const [cx, cy] = [x! + ((at % columns) + 0.5) * across, y! + (Math.floor(at / columns) + 0.45) * down];
     context.beginPath();
