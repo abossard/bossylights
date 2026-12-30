@@ -36,10 +36,21 @@
 @container widget (width < 24rem) {
   .c-stack-name:not(:has(input)) { display: none; }
   .c-cues col:nth-child(1) { width: 2.25rem; }
-  .c-cues col:nth-child(3) { width: 4rem; }
+  .c-cues col:nth-child(3) { width: 3.75rem; }
   .c-cues col:nth-child(4) { width: 7.75rem; }
+  .c-cues:not([data-waits]) col:nth-child(4) { width: 5rem; }
   .c-cues :is(th, td) { padding-right: 2px; padding-left: 0.25rem; }
   .c-cues th { font-size: var(--text-xs); }
+}
+
+/* a very narrow table: the name keeps its room before the picture and the texts of the buttons */
+@container widget (width < 21rem) {
+  .c-cues col:nth-child(1) { width: 1.875rem; }
+  .c-cues col:nth-child(3) { width: 3.75rem; }
+  .c-cues col:nth-child(4) { width: 6.5rem; }
+  .c-cues :is(.c-next > button, .k-in-place > button) { min-width: 1.75rem; padding: 0 var(--sp-1); font-size: var(--text-xs); }
+  .c-name { gap: var(--sp-1); }
+  .c-picture { flex-basis: 1.75rem; }
 }
 
 /* ---- the values of the programmer */

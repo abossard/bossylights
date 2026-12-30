@@ -91,10 +91,10 @@ export function CueStack() {
       <Show when={stack()} fallback={
         <div class="c-first"><Button label={desk.holds() ? "Record a new cue stack" : NEW} sub="In the next free cell of the page" onPress={() => void (desk.holds() ? desk.record() : desk.addStack())} /></div>
       }>
-        <table class="f-table c-cues" aria-label="Cues">
+        <table class="f-table c-cues" aria-label="Cues" data-waits={waits() ? "" : undefined}>
           <colgroup><col /><col /><col /><col /></colgroup>
           <thead><tr><th>Cue</th><th>Name</th><th>Fade in, {unit()}</th><th>Next cue, {unit()}</th></tr></thead>
-          <tbody ref={body}><For each={ids()}>{(id) => <Row id={id} />}</For></tbody>
+          <tbody ref={(element) => { body = element; }}><For each={ids()}>{(id) => <Row id={id} />}</For></tbody>
         </table>
         <Show when={desk.holds()}><div class="c-record"><Button colour="manual" label={`Record as cue ${cues().length + 1}`} onPress={() => void desk.record()} /></div></Show>
       </Show>
