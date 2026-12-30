@@ -5,7 +5,7 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
 import { debugOf, expectSent, type Lit } from "../delta";
-import { againOf, barControls, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toggle, toolsOf, undoOf, useLayout } from "../layout";
+import { againOf, barControls, lockOf, pressForOneFrame, pressUndo, programmerOf, setChannels, showAttribute, showFader, toggle, toolsOf, undoOf, undoValues, useLayout } from "../layout";
 import { cue, stackOf } from "../devices";
 import { onRig } from "../on-rig";
 import { afterEmitted, afterFile } from "../settled";
@@ -73,12 +73,7 @@ async function faderTo(page: Page, name: string, to: number) {
 /** The values of the programmer are steps too. Takes back the ones that came after the last change of the show, then this change, and lets the values go. */
 async function undoChange(page: Page) {
   const engine = new URL(page.url()).searchParams.get("engine")!.replace(/^ws:\/\/|\/api$/g, "");
-  const last = async () => (await query(engine)).steps.undo;
-  for (let step = await last(); step?.of === "Values"; step = await last()) {
-    const before = (await query(engine)).load.undo.steps;
-    expect(await send(engine, "Undo")).toBeDefined();
-    expect((await query(engine)).load.undo.steps).toBe(before);
-  }
+  await undoValues(page);
   await pressUndo(page);
   expect(await send(engine, { Release: { target: null, fade: 0 } })).toBe("Accepted");
 }

@@ -2,7 +2,7 @@
 // The bar holds Blackout, the layout buttons, Release and the Grand Master. The line under the bar holds Arrange and Lock (ARRANGE-SIZE). A layout button shows its layout and has `aria-pressed`.
 // `showLayout` and `useLayout` read the layout that shows (LAYOUT-READ): one check in one page evaluation, so each workflow test checks each layout that it uses.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { framePeriod } from "./api";
+import { framePeriod, query, send } from "./api";
 import type { Clock } from "./engine";
 import { afterTransitions, fitted, settled } from "./settled";
 
@@ -28,6 +28,12 @@ export const lockOf = (page: Page) => toolsOf(page).getByRole("button", { name: 
 
 /** The button Undo in the line under the bar. */
 export const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
+
+/** The values of the programmer are steps of Undo too. Takes back those that came after the last change of the show. */
+export async function undoValues(page: Page) {
+  const engine = new URL(page.url()).searchParams.get("engine")!.replace(/^ws:\/\/|\/api$/g, "");
+  while ((await query(engine)).steps.undo?.of === "Values") expect(["Accepted", "Kept"]).toContain(await send(engine, "Undo"));
+}
 
 /** Presses Undo, which has a change to take back: the desk gives no refusal. The caller then checks what came back. */
 export async function pressUndo(page: Page) {

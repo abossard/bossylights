@@ -5,7 +5,7 @@ import { expectFade, timeOf, type Recording } from "../checks";
 import { addFxOf } from "../cue-stacks";
 import { betweenShare, canvasOf3D, drawnAs, farPlaces, litOn, pressIn, type Lit } from "../draws-3d";
 import { expect } from "../engine";
-import { againOf, averagesOf, barControls, barOf, boxOf, checkLayout, expectHeldFaders, expectHeldMark, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, undoOf, useLayout } from "../layout";
+import { againOf, averagesOf, barControls, barOf, boxOf, checkLayout, expectHeldFaders, expectHeldMark, pressUndo, programmerOf, selectFixture, setChannels, showAttribute, showFader, undoOf, undoValues, useLayout } from "../layout";
 import { type Desk, NEXT_FRAMES_MS, onRig } from "../on-rig";
 import { doctorIn, press as pressButton, pressBlackout } from "../person";
 import { namesOf, type Bytes } from "../rigs";
@@ -235,12 +235,12 @@ onRig.describe("each attribute of a fixture has a fader", () => {
   );
 
   onRig(
-    "Undo of Record gives back each value that has no newer one, a fader of the colour keeps the amber, a cue refers to a palette only while the programmer holds each part of it, Update with a new colour takes the amber out of the cue, and Update keeps the Cold white of a lamp with only whites that holds a colour",
+    "Undo of Record gives back each value that it took, a fader of the colour keeps the amber, a cue refers to a palette only while the programmer holds each part of it, Update with a new colour takes the amber out of the cue, and Update keeps the Cold white of a lamp with only whites that holds a colour",
     { tag: ["@ALL-FADERS"] },
     async ({ desk }) => {
       onRig.slow();
       const { page, programmer, engine, advance, inOneFrame, palette } = desk;
-      // Channels gives the white LED and the amber LED 10. After Record, the fader Amber has the newer value of its channel, and only the white LED gets the value from Channels again.
+      // Channels gives the white LED and the amber LED 10. After Record, the fader Amber sets its channel. Undo takes this value back, and then Record.
       await selectOnly(desk, FLATS);
       await faderTo(programmer, "Intensity", 100);
       await palette("White");
@@ -250,9 +250,11 @@ onRig.describe("each attribute of a fixture has a fader", () => {
       await selectOnly(desk, FLATS);
       await faderTo(programmer, "Amber", 50);
       await shows(desk, [0, 0, 0, 10, 128], "Amber 50% over the cue with the channels");
+      await undoValues(page);
+      await shows(desk, [0, 0, 0, 10, 10], "Undo of the Amber");
       await pressUndo(page);
       await expect(undoOf(page)).toHaveCount(1);
-      await shows(desk, [0, 0, 0, 10, 128], "Undo of Record: the newer Amber, and channel 4 from before");
+      await shows(desk, [0, 0, 0, 10, 10], "Undo of Record: channels 4 to 5 from before");
       await release(page);
       await shows(desk, DARK, "Release");
 
@@ -262,9 +264,11 @@ onRig.describe("each attribute of a fixture has a fader", () => {
       await selectOnly(desk, FLATS);
       await faderTo(programmer, "Intensity", 50);
       await shows(desk, [0, 0, 0, 128, 64], "a new Intensity over the cue");
+      await undoValues(page);
+      await shows(desk, WARM, "Undo of the Intensity");
       await pressUndo(page);
       await expect(undoOf(page)).toHaveCount(1);
-      await shows(desk, [0, 0, 0, 128, 64], "Undo of Record: the new Intensity, and the colour and the amber from before");
+      await shows(desk, WARM, "Undo of Record: the values from before");
       await expectHeldFaders(page, { Intensity: true, Red: true, Amber: true }, "after Undo of Record");
       await faderTo(programmer, "Intensity", 100);
       await shows(desk, WARM, "the Intensity 100% after Undo");

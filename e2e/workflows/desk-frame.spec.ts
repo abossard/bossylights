@@ -3345,6 +3345,8 @@ test("Undo in the line under the bar takes back the last change of the layout th
     // The show file holds the output, because a new output is a change that Undo takes back (UNDO).
     const rig = JSON.parse(readFileSync(GARAGE, "utf8"));
     rig.outputs = [{ id: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, rate: "60", universes: [1] }];
+    // A cue stack gives the light: a value of the programmer is a step of Undo too. The Mover has the lights 1 to 3.
+    rig.looks = [{ look: 1, name: "Mover", cue: { entries: [{ light: 1, count: 3, values: { intensity: 100 } }] } }];
     const written = testInfo.outputPath("undo.bossylights");
     writeFileSync(written, JSON.stringify(rig));
     const ENGINE = await openShow(written);
@@ -3498,7 +3500,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
       await expectDesk(where);
     };
 
-    // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
+    // The debug mode of the output is on. The cue stack starts: the output has 255 on the two dimmer channels of the Mover.
     await showLayout(page, "Outputs");
     const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await line.getByRole("button", { name: "Debug" }).click();
@@ -3506,8 +3508,8 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await showLayout(page, "Programmer");
     const programmer = programmerOf(page);
     await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
-    await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
-    await output("The Mover at full in the programmer");
+    expect(await send(ENGINE, { StartStack: { stack: 1 } })).toHaveProperty("Started");
+    await output("The cue stack gives the Mover at full");
     await showLayout(page, "Show");
 
     // The start: no change, so Undo is off and says why. The presses on the layout buttons above removed no change, so they are no change. A press on Undo that is off changes nothing.
