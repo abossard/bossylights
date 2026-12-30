@@ -16,7 +16,9 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 ## State
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
-- `theorylab/src/round4` belongs to the lead session until its mail comes.
+- `theorylab/src/round4` belongs to the build now. Its last state has MIDI and the live Engine page (a62de485). Builds to look at: `harness/out/o37/r4/dist24` for MIDI and `dist25` for the Engine page. The texts are at the end of `BEHAVIOR.md`.
+- The owner ordered the live Engine page, but he has not seen the result yet. It is the direction, and it is not locked.
+- 1 fault has 1 colour in all places. In the mockup, an output that is gone is red in the Engine map and orange in Doctor and in the dock. The real desk must not do this.
 - Pictures of the locked mockup, empty and with the Garage example: `node harness/out/b4/mock.mjs`, into `harness/out/b4/mock`.
 
 ## Proven
@@ -85,7 +87,7 @@ The judge found 22 causes in the mockup. They are repaired in db59949f, 8dd5f34f
 
 ## MIDI controllers
 
-The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup has them from 863537a7 on, and 2 agents of the lead session still work there. Read the last state of `theorylab/src/round4` before you build this. The part Devices carries the first 4 rows.
+The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup has them from 863537a7 on. Its work ended with d0e81e4e. `BEHAVIOR.md`, part "MIDI controllers", says what the engine needs. The part Devices carries the first 4 rows.
 
 | What the operator can do | Part | Proven by |
 |---|---|---|

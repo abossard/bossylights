@@ -479,3 +479,41 @@ The owner: "I want the tour as new starter guide. If you have a fresh show, to h
 - Check: `harness/out/o37/r4/verdict-1/guide.mjs`. All checks press Skip in their start function.
 
 **Words that GLOSSARY.md needs:** Skip, Back to the desk.
+
+# MIDI controllers
+
+Code: `profiles.js` (calculations), `make_profiles.py`, `Midi.jsx` (drawing, details, messages), "the controllers" in `store.js`. Checks: `harness/out/o37/r4/midi/` (`work`, `more`, `old-show`).
+
+- **Found** is 1 part for inputs and outputs. Add puts a controller in use, with the profile that fits the name of its port. When he plugs one in, the line of actions says "Launchpad Mini MK3 found" in each layout, with the button Add.
+- **A controller in the show** is a name, a port and a profile. A mapping belongs to 1 controller and 1 control. The mockup gives the 1 controller of an old show its old mappings.
+- **Another profile:** with 2 drawings, a mapping stays at its place. Else it stays with its message (Note or CC). The line says "Kept 6 of 7 mappings". Only Undo brings the others back.
+- **Page:** each controller follows the open page, or keeps 1 page. Then Next page and the buttons Page 1 to 8 of its profile change only its own page.
+- **Not connected:** he can still give functions to its controls. Doctor shows it. Remove a controller with mappings is in Changes.
+- **A profile with no drawing** shows its controls by kind. 32 profiles come from QLC+, and the notice is below the list of profiles.
+
+**What the engine needs, more than fundamental 5** (read in the code, not tested)
+- `midi/src/port.rs` opens only the first profile that has its port. It must open each controller in use, and tell the names of all ports, also of those with no profile.
+- 2 controllers of 1 kind have the same port name. CoreMIDI gives each one a number (`unique_id`), and the show must keep it. When the number is new, the name decides, and he can take another port in the details.
+- `Mapping` (`engine-core/src/api.rs`) has the name of a profile and of a control. It needs the controller. Old shows: 1 controller for each profile that has mappings.
+- Generic MIDI: a control is a message with its MIDI channel. A CC that sends only 0 and 127 is a button. The mockup shows each CC as a fader.
+- A profile without a drawing, without LEDs or without a function at the start must be valid. The channels of QLC+ need a reader: 0 is a CC, 128 a Note, and each 4096 is the next MIDI channel.
+- The page of a controller, Functions off and the LED test belong to 1 controller. When the cable goes out, a button that he holds must end.
+
+**Words that GLOSSARY.md needs:** Found, Port, Generic MIDI, Load a profile, Not connected, The open page, Always (a page), Kept (mappings).
+
+# Engine page
+
+The owner: "Architecture visualization should flow into the engine page."
+
+- **1 drawing, 2 uses.** `MapPicture.jsx` draws the parts and the ways from `architecture.json`. The page Architecture explains with it. The widget **Engine map** (`Engine.jsx`) shows with it what each part does now. `engine.js` has the numbers, `load.js` the times.
+- **Layout Engine** (Command 8): Engine map, Engine details, Session log, Messages. The widgets Load and Output rates are gone, because the map and its details show more.
+- **A press** runs through the parts to the light 1 time. The entrance says the last command and who sent it: the mouse, the keys, or the name of the controller.
+- **A fault** is red at its part. Orange is what he did himself (Blackout, Grand Master below 10, an address to set) or a script that is too slow. The map, Doctor and the dock read 1 list, `faults()`. Each fault now has its part.
+- **Doctor also says** "The light comes late" (longer than 1 frame) and "<name of the script> is too slow" (it misses frames).
+- **The session log** also has Blackout, and each fault of an output or of the light when it starts and ends ("Solved: ...").
+- **Real in the mockup:** frames, times, commands, answer to a press, widgets, pictures, size of the show, missed frames, messages. **Simulated,** and the map says it 1 time: outputs, controllers, storage.
+
+**What the real engine reports today** (read, not run): `crates/projection` answers with parts, their state and readings, incidents with cause and reach, and the last press with its times and its output (`Answer`, `PartNow`, `Press`, `Incident`). `HealthSample` (engine-core/health.rs) has the frames, late frames and outages of an output. The windows, VirtualDJ, audio, presses, frame, outputs and FX are parts of it.
+**What it must report too:** the command and its sender by name; commands in 1 second; the previews with their time; the size of the show and if all changes are stored; and for each of these numbers the last 5 minutes, also before somebody looks. It must name the 10 parts of `architecture.json`, or the window must translate its own parts to them. `api.rs` has none of these numbers.
+
+**Words that GLOSSARY.md needs:** Engine map, Engine details, See it live, Show the fault, The light comes late, Solved.
