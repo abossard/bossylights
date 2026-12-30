@@ -1,10 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { query, request, send } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, layoutsOf, lineOf, middleOf, openDesk, showLayout, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
-import { afterEngine, afterTransitions, fitted, settled } from "../settled";
+import { afterEngine, afterFile, afterTransitions, fitted, settled } from "../settled";
 
 const OUTPUT = 12;
 /** The UV wash of the garage rig. */
@@ -129,7 +130,7 @@ async function expectBeside(parts: Locator, widget: Locator, why: string) {
 // - while the operator holds the fixture, and after a drop that the engine refused, the note "UV wash" is the ghost. It covers the channels where the fixture would go. After a refusal it has the reason as its text, and its edge is `--danger`;
 // - region "Actions", the line of actions, with the buttons "Move" and "Remove". An action that is off has `aria-disabled`. Move has `aria-pressed` while it waits for a press on the map;
 // - region "Undo and Redo" with the button "Undo".
-test("move the UV wash on the DMX map with a drag, or with Move and a press: the light follows to the new address, used channels and a press on Escape change nothing, Undo brings it back, and Remove takes it out of the show", async ({ page, engine: ENGINE, own, network }) => {
+test("move the UV wash on the DMX map with a drag, or with Move and a press: the light follows to the new address, used channels and a press on Escape change nothing, Undo brings it back, and Remove takes it out of the show", async ({ page, engine: ENGINE, own, network, show }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const uvWashToFull = async () => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: UV_WASH } }, intensity: FULL } })).toHaveProperty("Grabbed");
@@ -301,6 +302,30 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
     await expectAt(100, `the window with a width of ${size.width}`);
     await page.screenshot({ path: `harness/out/b4/desk/patch-${size.width}.png` });
   }
+
+  // 11. The engine stops while Move waits for a press: Move ends and is off, and so is Blackout. After the new start, with the same page, Move does not wait, a press on the map moves nothing, and a new Move works down to the output.
+  const move = actionOf(page, "Move");
+  const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+  await blockAt(page, 100).click();
+  await page.keyboard.press("m");
+  await expect(move).toHaveAttribute("aria-pressed", "true");
+  await afterFile(show, () => readFileSync(show, "utf8"), "the last move is in the show file").toMatch(/"name":"UV wash",.*"address":100\}/);
+  await own.end();
+  await expect(page.getByRole("alert").filter({ hasText: "Engine not connected" })).toBeVisible();
+  await expect(widgetOf(page, "State of the rig")).toContainText("Not connected");
+  await expect(move).toHaveAttribute("aria-pressed", "false");
+  for (const control of [move, blackout]) await expect(control).toHaveAttribute("aria-disabled", "true");
+  await own.startAgain();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(move).toHaveAttribute("aria-pressed", "false");
+  await uvWashToFull();
+  await expectAt(100, "after the new start of the engine");
+  await pressSpot(250);
+  await expectAt(100, "a press on the map after the new start");
+  await blockAt(page, 100).click();
+  await page.keyboard.press("m");
+  await pressSpot(250);
+  await expectAt(250, "a new Move after the new start");
 });
 
 // The fixture library, at the left of the DMX map in the layout Patch: `library` in the text of the screen, at [0, 0, 4, 16] of 24 x 16, least 2 x 3 cells of 12 x 8. What the window must have:
