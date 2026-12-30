@@ -2,6 +2,7 @@
 import type { Fabric } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 import { createStage, type Stage } from "../fabric/today-stage";
+import { STAGE_RECORD } from "./cues-actions";
 
 const chosen = ({ selected }: Fabric) => selected("Fixture").map(({ id }) => id);
 const stageOf = ({ part }: Fabric) => part(createStage);
@@ -12,6 +13,7 @@ const waiting = (desk: Fabric) => chosen(desk).filter((id) => !stageOf(desk).isP
 export const spacingOff = (ids: readonly number[], { isPlaced }: Stage) => (ids.filter(isPlaced).length < 3 ? "Select 3 or more fixtures that are on the stage" : undefined);
 
 export const STAGE_ACTIONS: readonly ActionRow[] = [
+  STAGE_RECORD,
   { line: "stage", name: "Place", key: "P", on: "Fixture", does: "hold", hint: "Press a point in the room" },
   { line: "stage", name: "Add to the stage", key: "⏎", on: "own", wide: 1.35, does: (desk) => void stageOf(desk).add(waiting(desk)).then(desk.say), off: (desk) => (waiting(desk).length > 0 ? undefined : chosen(desk).length > 0 ? "The fixtures are already on the stage" : "Select a fixture with no place") },
   { line: "stage", name: "Space evenly", key: "E", on: "own", wide: 1.1, does: (desk) => void stageOf(desk).spaceEvenly(placed(desk)).then(desk.say), off: (desk) => spacingOff(chosen(desk), stageOf(desk)) },

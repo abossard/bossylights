@@ -8,12 +8,15 @@ import { Button, Field } from "../kit/index";
 import "./stage.css";
 
 type Fixture = Things["Fixture"];
+const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixtures"}`;
 
 /** The fixtures of the rig: those that have no place in the room yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {
-  const { all, hold, light, offer, part, reach, say, select, selected } = useFabric();
+  const { all, groups, hold, light, offer, part, reach, say, select, selected } = useFabric();
   const stage = part(createStage);
-  const { lights } = light();
+  const { bodies, lights } = light();
+  /** The fixtures of All: a hazer gives no light. */
+  const everyLight = createMemo(() => { const hazers = new Set(bodies().filter(({ form }) => form === "Hazer").map(({ fixture }) => fixture)); return all("Fixture").flatMap(({ id }) => (hazers.has(id) ? [] : [id])); });
   const [text, setText] = createSignal("");
   let list: HTMLDivElement | undefined;
   const found = createMemo(() => { const typed = text().trim().toLowerCase(); return all("Fixture").filter(({ id, name }) => name.toLowerCase().includes(typed) || String(id) === typed); });
@@ -50,12 +53,14 @@ export function StageFixtures() {
     <View name="Stage fixtures" reading={all("Fixture").length > 0 ? String(all("Fixture").length) : ""}>
       <div class="w-places">
         <div data-goal="search"><Field kind="search" label="Search the stage fixtures" placeholder="Name or number  ⌘K" value={text()} onText={setText} /></div>
-        <Show when={all("Group").length > 0}>
-          <section>
-            <header><h4>Groups</h4></header>
-            <div class="w-places-list"><For each={all("Group")}>{(group) => <Button label={group.name} sub={group.fixtures.length === 0 ? "no fixtures" : group.fixtures.length === 1 ? "1 fixture" : `${group.fixtures.length} fixtures`} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For></div>
-          </section>
-        </Show>
+        <section>
+          <header><h4>Groups</h4></header>
+          <div class="w-places-list">
+            <Button label="All" says="All" sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", not the hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
+            <For each={all("Group")}>{(group) => <Button label={group.name} says={group.name} sub={group.fixtures.length === 0 ? "no fixtures" : plural(group.fixtures.length)} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For>
+            <Button label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} />
+          </div>
+        </section>
         <div role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }}>
           <Show when={waiting().length > 0}>
             <section>

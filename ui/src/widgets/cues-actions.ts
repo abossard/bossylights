@@ -36,13 +36,15 @@ const RECORD = [
 
 /** The rows before the value field. On the line of the cue stack they have only their keys, because the other actions need its room. */
 export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow => ({ line: "values", ...row }));
+/** In the layout Stage he records what the heads look at. */
+export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 
 const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); return more.length > 0 ? undefined : cue; };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [
   ...RECORD.map((row): ActionRow => ({ line: "show", keyOnly: true, ...row })),
-  { line: "show", name: "Go", key: "Space", wide: 1.3, ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" && runs() ? "It goes to the next cue by itself" : undefined), ({ go }) => go()) },
+  { line: "show", name: "Go", key: "Space", besideLead: "G", wide: 1.3, ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" && runs() ? "It goes to the next cue by itself" : undefined), ({ go }) => go()) },
   { line: "show", name: "Back", key: "Z", wide: 0.8, ...onStack(({ stack, runs }) => (stack()?.timing === "Chase" ? "Set Next cue of a cue to Go first" : runs() ? undefined : "It does not play"), ({ back }) => back()) },
   { line: "show", name: "Stop", key: "X", wide: 0.8, ...onStack(({ runs }) => (runs() ? undefined : "It does not play"), ({ stop }) => stop()) },
   { line: "show", name: "Go to cue", key: "⏎", ...onCue(() => undefined, (cue, { goTo }) => goTo(cue)), sub: (desk) => { const cue = oneCue(desk); return cue && `Cue ${cue.number}`; } },
