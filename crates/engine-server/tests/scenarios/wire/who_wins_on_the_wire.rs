@@ -2520,6 +2520,10 @@ async fn each_button_of_a_cue_stack_plays_it_in_its_own_way() {
     command(s, json!({"PressButton": {"stack": 8}})).await;
     until_dmx(&wire, YELLOW, DARK).await;
 
+    send(s, &json!("Stop")).await;
+    assert_eq!(answer(s).await, json!("Stopping"));
+}
+
 /// The colour of PAR 1 at the end of each of `spans`, 1 letter for each. The spans are in ms and come one
 /// after the other, the first one from now.
 async fn colours(wire: &Wire, spans: &[u64]) -> String {

@@ -19,7 +19,7 @@ const UV: Lit = { ...REST, "1/27": 255 };
 // - region "Cue stack": the list box "Cue stacks" with the open one, and the table "Cues" with a row for each cue. The selected rows have `aria-selected`, and the cue that shows has `aria-current`;
 // - region "Programmer values": the list "Values" with an item for each fixture or group, and its button "Release NAME";
 // - region "Palettes": the regions "Colour" and "Position", each with "Store KIND" and a button for each palette.
-test("the layout Programmer: the operator records 3 cues with names and fades, plays them, corrects 1 cue, and changes their order, with no change of the layout", async ({ page, engine: ENGINE, network }) => {
+test("the layout Programmer: the operator records 3 cues with names and fades, plays them, corrects 1 cue, and changes their order, with no change of the layout", async ({ page, engine: ENGINE, network, clock }) => {
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
   const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
@@ -92,6 +92,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
 
   // Next cue: after cue 1 the next one comes by itself, and cue 2 waits for Go.
   await stack.getByRole("button", { name: "Wait time after cue 1", exact: true }).click();
+  await expect(stack.getByRole("button", { name: "Go after cue 1", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await clock.advance(1_200);
   await expect(row(2), "cue 2 comes after the wait time of cue 1").toHaveAttribute("aria-current", "true");
   await expectOutput(HALF, "cue 2 comes by itself and waits");
   await expect(stack.getByRole("button", { name: "Go after cue 2", exact: true })).toHaveAttribute("aria-pressed", "true");
