@@ -15,11 +15,11 @@ The owner, 30 December 2026: "main, finish all work and make it one coherent pro
 | ENGINE: all changes that the new UX still needs | t71 | Values with a meaning, used by all screens |
 | UI FUNDAMENTALS: layout, selection, dock, words | t72 | Widgets on a grid; Library left; 1 selection; Safe editing; The words |
 | SCREEN Programmer | t73 | No fixed order; Select by name or by picture; Everything for a task is in view; The Programmer |
-| SCREEN Show | t74 | 1 selection; You see the light before it goes to the stage |
+| SCREEN Show | t74 | 1 selection; Preview |
 | SCREEN I/O, with the controllers | t75 | Each layout has its own job; MIDI controllers under Found |
 | SCREEN Stage | t76 | The screen shows the real thing |
 | SCREEN Start: starter guide, Tours, the menu File | t77 | Tours; Files and folders |
-| SCREEN FX | t78 | You see the light before it goes to the stage |
+| SCREEN FX | t78 | Preview |
 | SCREEN Patch | t79 | Each layout has its own job; No fixed limits |
 | SCREEN Song | t80 | No fixed order; Everything for a task is in view |
 | SCREEN Engine | t81 | The Engine page; No fixed limits |

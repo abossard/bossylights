@@ -14,7 +14,7 @@ The mockup is `theorylab/src/round4` at the tag `mockup-locked-2026-12-30`. Run 
 - **Each layout has its own job.** Patch shows the outputs, and I/O sets them.
 - **The Programmer** is the place to select, set values, record cues and build cue stacks.
 - **Safe editing.** Undo and Redo for everything. Accept and Reject only for changes that break something.
-- **You see the light before it goes to the stage:** for a cue, a button and an FX.
+- **Preview:** the operator right-clicks a button, or selects a cue or an FX, and the widget Preview shows what it looks like. The DMX output does not change.
 - **Files and folders** open with the selector of macOS.
 - **The words are those of light operators.** `GLOSSARY.md` has them.
 - **Tours** help with a new, empty show, and the operator can skip them.
