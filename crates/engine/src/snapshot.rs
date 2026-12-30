@@ -5,12 +5,12 @@
 //! `Snapshot`.
 
 use crate::grabs::RawRows;
-use crate::tick::Moment;
 use crate::{
     ChannelLevel, ChannelNumbers, FxPicture, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output,
     OutputNumber, Priority, Refusal, State, Universes,
 };
 use cue_stacks::Preview;
+use cue_stacks::light::Moment;
 use engine_core::health::HealthSample;
 use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Cue, Decoded, FxItem, MAX_LIGHTS, MODIFIERS, PLAYS, Play,

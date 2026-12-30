@@ -24,6 +24,7 @@
 
 use crate::QUEUE;
 use crate::wake::Clock;
+use cue_stacks::light::{FxFrame, ScriptOf, Scripts};
 use cue_stacks::{FxDrawing, FxStart, LeafFx, Show};
 use engine_core::{Cue, FxFault, FxItem, FxPlaces, Text};
 use std::io;
@@ -47,22 +48,6 @@ const SECOND: u128 = 1_000_000_000;
 const MOST: u64 = RATE as u64;
 /// The asks that wait while a script draws. With no room the frame is missed.
 const ASKS: usize = 16;
-
-/// A frame of a script.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FxFrame {
-    /// The engine time.
-    pub time: Duration,
-    /// The beat grid: a whole number is a beat, a multiple of 4 is a bar.
-    pub beat: f64,
-    /// The beats that the FX counted at its own speed.
-    pub count: f64,
-    /// The tempo of the desk.
-    pub bpm: f64,
-    /// The engine time up to which the script hears the sound: that of the frame which shows the
-    /// picture.
-    pub sound: Duration,
-}
 
 /// A script that draws the pictures of one run of an FX.
 #[expect(
@@ -101,30 +86,6 @@ pub struct FxPicture {
     took: Duration,
     /// The time of the engine that the thread needed for it, with the load of a script that started.
     needs: Duration,
-}
-
-/// An FX with a script. The FX of a cue stack is the same one in each play, so the script that waits
-/// for it serves the play that starts it first. A cue of a song has no cue stack and its FX have the
-/// names of those of each other cue of a song, so there the entry of its part is a part of the name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ScriptOf {
-    item: FxItem,
-    entry: Option<usize>,
-}
-
-impl ScriptOf {
-    /// The FX `item` that runs with the entry `entry` ([`FxPlaces::run`]).
-    pub(crate) fn new(entry: usize, item: FxItem) -> Self {
-        Self {
-            item,
-            entry: item.stack.is_none().then_some(entry),
-        }
-    }
-
-    /// Whether 2 songs can have it, each with another picture.
-    const fn is_of_a_song(&self) -> bool {
-        self.entry.is_some()
-    }
 }
 
 /// The tick asks for the frames of `drawing` after `from`, up to `to`. With no `from` the FX starts.
@@ -278,7 +239,7 @@ impl FxLane {
         self.asked = Some(to);
         self.wants = Some(Ask {
             start: self.start,
-            item: of.item,
+            item: of.item(),
             drawing: Arc::clone(drawing),
             from,
             to,
@@ -318,40 +279,8 @@ impl FxLanes {
         }
     }
 
-    /// The FX `of` runs in this frame, `frame`, at `place` with the run `run`. It shows the newest
-    /// picture of its script: the first one that waited for it, when the FX starts, and none when
-    /// its script did not wait. When its beats jump, the FX has a new run: its script starts again,
-    /// and the last picture stays until the first one of this run.
-    pub(crate) fn run(
-        &mut self,
-        (place, run): (usize, u64),
-        of: ScriptOf,
-        drawing: &Arc<FxDrawing>,
-        frame: FxFrame,
-    ) {
-        let script = Some((of, drawing.script.file));
-        for lane in self.lanes.iter_mut().filter(|lane| lane.at_place(place)) {
-            let same = lane.script.is_some_and(|(before, _)| before == of);
-            lane.serves = (lane.serves).filter(|(_, before)| *before == run || same);
-        }
-        let find = |is: &dyn Fn(&FxLane) -> bool| self.lanes.iter().position(is);
-        // a thread that still works would hold up the FX
-        let spare = || {
-            (self.lanes.iter().enumerate())
-                .filter(|(_, lane)| lane.waits() && lane.free)
-                .max_by_key(|(_, lane)| lane.rank)
-                .map(|(at, _)| at)
-        };
-        let lane = find(&|lane| lane.at_place(place))
-            .or_else(|| find(&|lane| lane.waits() && lane.script == script))
-            .or_else(spare);
-        if let Some(lane) = lane.and_then(|at| self.lanes.get_mut(at)) {
-            lane.run((place, run), of, drawing, frame);
-        }
-    }
-
     /// The picture that the FX at `place` shows in this frame.
-    pub(crate) fn shown(&self, place: usize) -> Option<&Arc<FxPicture>> {
+    pub(crate) fn picture(&self, place: usize) -> Option<&Arc<FxPicture>> {
         let lane = self.lanes.iter().find(|lane| lane.at_place(place))?;
         lane.shown.as_ref()
     }
@@ -397,10 +326,7 @@ impl FxLanes {
             .filter(|start| !start.item.stack.is_some_and(&plays));
         let pressed = pressed.map(|FxStart { item, drawing }| Next {
             place: usize::MAX,
-            of: ScriptOf {
-                item: *item,
-                entry: None,
-            },
+            of: ScriptOf::of_a_stack(*item),
             drawing,
             frame: desk,
         });
@@ -470,6 +396,45 @@ impl FxLanes {
         for lane in &mut self.lanes {
             lane.ask(next);
         }
+    }
+}
+
+impl Scripts for FxLanes {
+    /// The FX `of` runs in this frame, `frame`, at `place` with the run `run`. It shows the newest
+    /// picture of its script: the first one that waited for it, when the FX starts, and none when
+    /// its script did not wait. When its beats jump, the FX has a new run: its script starts again,
+    /// and the last picture stays until the first one of this run.
+    fn ask(
+        &mut self,
+        (place, run): (usize, u64),
+        of: ScriptOf,
+        drawing: &Arc<FxDrawing>,
+        frame: FxFrame,
+    ) {
+        let script = Some((of, drawing.script.file));
+        for lane in self.lanes.iter_mut().filter(|lane| lane.at_place(place)) {
+            let same = lane.script.is_some_and(|(before, _)| before == of);
+            lane.serves = (lane.serves).filter(|(_, before)| *before == run || same);
+        }
+        let find = |is: &dyn Fn(&FxLane) -> bool| self.lanes.iter().position(is);
+        // a thread that still works would hold up the FX
+        let spare = || {
+            (self.lanes.iter().enumerate())
+                .filter(|(_, lane)| lane.waits() && lane.free)
+                .max_by_key(|(_, lane)| lane.rank)
+                .map(|(at, _)| at)
+        };
+        let lane = find(&|lane| lane.at_place(place))
+            .or_else(|| find(&|lane| lane.waits() && lane.script == script))
+            .or_else(spare);
+        if let Some(lane) = lane.and_then(|at| self.lanes.get_mut(at)) {
+            lane.run((place, run), of, drawing, frame);
+        }
+    }
+
+    /// The picture that the FX at `place` shows in this frame.
+    fn shown(&self, place: usize) -> &[[u8; 3]] {
+        self.picture(place).map_or(&[], |picture| &picture.cells)
     }
 }
 

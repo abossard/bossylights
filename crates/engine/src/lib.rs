@@ -71,7 +71,7 @@ pub use front::{
     ProjectView, Replacement, SaveOfPhases, Sender, ShowBase, ShowHandoff, Unsent, What, play_room,
 };
 use front::{free, recover};
-pub use fx_lane::{Draw, FX_SCRIPTS, FxFrame, FxPicture, LoadDraw};
+pub use fx_lane::{Draw, FX_SCRIPTS, FxPicture, LoadDraw};
 pub use grabs::CueStart;
 use tick::{Ticker, TickerStart};
 

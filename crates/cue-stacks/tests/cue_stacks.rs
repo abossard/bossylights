@@ -425,7 +425,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     for stack in 1..=9 {
         show = show.with_timing(stack, StackTiming::Chase, &patch).unwrap();
     }
-    let mut table = patch.prepare();
+    let table = patch.prepare();
     let (_, targets) = table.parts();
     let shown = |plan: &Plan, active: ActiveCues, since: Duration| {
         let mut words = vec![];
@@ -563,7 +563,7 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
         show = show.fade_in((1, cue), second, &patch).unwrap();
     }
     let plan = show.plan(1).unwrap();
-    let mut table = patch.prepare();
+    let table = patch.prepare();
     let (patched, targets) = table.parts();
     // the words of each cue on its fields, and of light 4, which no cue holds
     let words = |entries: &[CueEntry]| {

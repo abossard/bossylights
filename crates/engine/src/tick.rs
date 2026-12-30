@@ -1,27 +1,24 @@
 //! The mutable tick state, scheduler, and cutover accounting. Nothing in this module
 //! waits for the front: commands arrive through one-way queues.
 
-use crate::before::TAKE;
 use crate::doctor_light::DoctorHolds;
-use crate::front::{Arrived, Brings, Retired, Sent, Version};
-use crate::fx_lane::{FxFrame, FxLanes, ScriptOf};
+use crate::front::{Arrived, Brings, Retired, Sent};
+use crate::fx_lane::FxLanes;
 use crate::lane::{Lane, Prefix};
 use crate::publication::Hand;
 use crate::records::Writer;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
-use cue_stacks::{CueMove, Layers, LeafFx, Pictures, Pressed, Sounding};
-use engine_core::record::{
-    Act, News, Part, PartKind, Record, SOUNDS, Sound, Told, What, nanos, number,
+use cue_stacks::CueMove;
+use cue_stacks::light::{
+    Frame, FxRun, Live, Measure, Plans, Version, Work, desk_of, light, scripts_next,
 };
+use engine_core::record::{Act, News, Part, PartKind, Record, Told, What, nanos, number};
 use engine_core::{
-    ActiveCues, AtPress, CHANNELS, ChannelSet, Cue, Fade, FadeStart, Field, FxNow, FxPlaces, GRABS,
-    GrabChange, GrabEntry, GrabStarts, Grabs, Held, InFade, Leaves, MAX_LIGHTS, MODIFIERS, Offers,
-    Play, Progress, ROWS, RawChange, Reading, RowPress, Side, Since, SongPlace, SourceTag, StopWay,
-    TempoSource, Text, TimeUnit,
+    ActiveCues, ChannelSet, Cue, Field, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange,
+    RowPress, SourceTag, StopWay, TempoSource, TimeUnit,
 };
 use measure::Times;
-use rig::{FieldPlan, Targets, Words};
 use std::time::Instant;
 use std::{io, thread};
 
@@ -34,90 +31,93 @@ fn channels() -> io::Result<Box<Channels>> {
     (made.join()).map_err(|_| io::Error::other("the channels were not made"))
 }
 
-/// No grab started with a Fade, on the heap. Its own frame: what a debug build passes through the stack
-/// is gone again before the engine starts its threads.
-#[inline(never)]
-fn starts() -> Box<GrabStarts> {
-    Box::new(GrabStarts::NONE)
-}
-
-/// No field let go with a Fade, on the heap, in its own frame as [`starts`].
-#[inline(never)]
-fn leaves() -> Box<Leaves> {
-    Box::new(Leaves::NONE)
-}
-
-/// A reader of the records that knows nothing, on the heap, in its own frame as [`starts`].
+/// A reader of the records that knows nothing, on the heap. Its own frame: what a debug build passes
+/// through the stack is gone again before the engine starts its threads.
 #[inline(never)]
 fn told() -> Box<Told> {
     Box::new(Told::NOTHING)
 }
 
-/// What gave values in the last frame, for the records (ENGINE-RECORDS).
-struct Sounded {
-    /// Each cue stack, also those of the shows of the songs. It never grows past [`SOUNDS`].
-    cue_stacks: Vec<Sound>,
-    /// The time that the engine took for each play, by slot.
-    took: [Option<Duration>; PLAYS],
-    /// The time until the engine knew the place in each song, while its Playhead runs.
+/// The time that the engine took for the parts of a frame.
+struct Took {
+    clock: Clock,
+    /// For each play, by slot.
+    plays: [Option<Duration>; PLAYS],
+    /// Until the engine knew the place in each song, while its Playhead runs.
     playhead: Option<Duration>,
-    /// The run of each FX and the time that the engine took for it, by its place.
-    fx: [Option<(FxRun, Duration)>; Cue::FX],
-    /// The play that each channel has while the programmer does not hold it.
-    plays: Box<[SourceTag; CHANNELS]>,
-    /// The same for the intensity of each light that no dimmer carries, by the index of the light.
-    intensities: Box<[SourceTag; MAX_LIGHTS as usize]>,
-    /// Each cue stack that the take of the open song has on, and each part of the values that it holds
-    /// in the programmer. It never grows past [`TAKE`].
-    take: Vec<Held>,
+    /// For each FX, by its place.
+    fx: [Duration; Cue::FX],
+    /// For the samples of the shows of the songs whose Playhead runs, on the wall. `None` while no
+    /// Playhead runs (SONG-PLAYHEAD-LOAD, A 173).
+    songs: Option<Duration>,
+    play_began: Duration,
+    song_began: Instant,
+    fx_began: Duration,
 }
 
-impl Sounded {
-    fn new() -> Self {
+impl Took {
+    fn new(clock: Clock) -> Self {
         Self {
-            cue_stacks: Vec::with_capacity(SOUNDS),
-            took: [None; PLAYS],
+            clock,
+            plays: [None; PLAYS],
             playhead: None,
-            fx: [None; Cue::FX],
-            plays: Box::new([SourceTag::REST; CHANNELS]),
-            intensities: Box::new([SourceTag::REST; MAX_LIGHTS as usize]),
-            take: Vec::with_capacity(TAKE),
+            fx: [Duration::ZERO; Cue::FX],
+            songs: None,
+            play_began: Duration::ZERO,
+            song_began: Instant::now(),
+            fx_began: Duration::ZERO,
         }
     }
 
-    fn clear(&mut self) {
-        self.cue_stacks.clear();
-        self.took = [None; PLAYS];
+    /// Before a frame. The Playhead of the open song also runs with no show.
+    fn clear(&mut self, runs: bool) {
+        self.plays = [None; PLAYS];
         self.playhead = None;
-        self.fx = [None; Cue::FX];
-        self.take.clear();
+        self.fx = [Duration::ZERO; Cue::FX];
+        self.songs = runs.then_some(Duration::ZERO);
     }
+}
 
-    /// The cue stack `stack` gave values from the entry `entry` of the source table. `None` is for
-    /// the cues of a song: their entry says it.
-    fn cue_stack(&mut self, entry: usize, stack: Option<u16>) {
-        if let (Ok(entry), Some(stack)) = (u16::try_from(entry), stack)
-            && self.cue_stacks.len() < SOUNDS
-        {
-            self.cue_stacks.push(Sound { entry, stack });
+impl Measure for Took {
+    fn begins(&mut self, work: Work) {
+        match work {
+            Work::Play { playhead, .. } => {
+                self.play_began = self.clock.now();
+                if playhead {
+                    self.song_began = Instant::now();
+                }
+            }
+            Work::Fx(_) => self.fx_began = self.clock.now(),
+            Work::Place { .. } => {}
         }
     }
 
-    /// `sounding` gave values. A cue stack in its Fade out is not on.
-    fn part(&mut self, sounding: &Sounding<'_>) {
-        let held = match (sounding.values, sounding.own, sounding.fade_out) {
-            (Some(name), ..) => Some(Held::Values(name)),
-            (_, Some(_), None) => sounding.plan.stack().map(Held::Stack),
-            _ => None,
-        };
-        if self.take.len() < TAKE {
-            self.take.extend(held);
-        }
-    }
-
-    fn took(&mut self, slot: usize, time: Duration) {
-        if let Some(took) = self.took.get_mut(slot) {
-            *took = Some(took.unwrap_or_default() + time);
+    fn ends(&mut self, work: Work) {
+        match work {
+            Work::Place { playhead: true } => {
+                let found = self.clock.now();
+                *self.playhead.get_or_insert_default() += found.saturating_sub(self.play_began);
+                self.play_began = found;
+            }
+            Work::Place { playhead: false } => {}
+            Work::Play { slot, playhead } => {
+                let time = self.clock.now().saturating_sub(self.play_began);
+                if let Some(took) = self.plays.get_mut(slot) {
+                    *took.get_or_insert_default() += time;
+                }
+                if playhead {
+                    *self.songs.get_or_insert_default() += self.song_began.elapsed();
+                }
+            }
+            Work::Fx(places) => {
+                let time = self.clock.now().saturating_sub(self.fx_began);
+                let each = time.checked_div(places.count_ones()).unwrap_or_default();
+                for (place, took) in self.fx.iter_mut().enumerate() {
+                    if places & (1 << place) != 0 {
+                        *took += each;
+                    }
+                }
+            }
         }
     }
 }
@@ -125,215 +125,6 @@ impl Sounded {
 /// `play` in the records: its cue stack, or the show of a song.
 fn part_of(play: &Play) -> Part {
     (play.stack()).map_or(Part::only(PartKind::Song), Part::cue_stack)
-}
-
-/// The show of the open song, while it gives light, with its plan.
-fn song_of<'a>(state: &State, plans: &'a [Option<Version>]) -> Option<(Play, &'a Version)> {
-    let song = (state.sounding_plays()).find(|play| state.plays_open(play))?;
-    Some((song, plans.get(song.play.slot())?.as_ref()?))
-}
-
-/// The moment at which a play samples in a frame: the time and the beats since its start, which
-/// stay at its stop in the Fade out, the same as they go on (`moving`), and its Fade out.
-pub(crate) struct Moment {
-    pub(crate) since: Since,
-    moving: Since,
-    fade_out: Option<Progress>,
-}
-
-/// The entry of the source table of what the play in the slot `slot` shows: of a part of the show of a
-/// song, which has `side` in the Mixer, or of the play itself.
-fn entry_of((slot, side): (usize, Side), part: Option<SongPlace>) -> usize {
-    part.map_or(slot, |part| part.on(side).entry())
-}
-
-/// The entry of the FX of what the play in the slot `slot` shows: of the part `fx_of` of the show of a
-/// song, or of the play itself. The FX go on when the show changes its side.
-fn fx_entry_of(slot: usize, fx_of: Option<SongPlace>) -> usize {
-    fx_of.map_or(slot, |part| part.fx_entry(slot))
-}
-
-impl Moment {
-    /// The moment of `play`, and for a kept play the one at which it froze, `frozen`. `None` for a
-    /// play that waits.
-    pub(crate) fn of(state: &State, play: &Play, frozen: Option<Since>) -> Option<Self> {
-        let now = state.sample_since(play);
-        if play.state.holds_sample() {
-            return frozen.map(|since| Self {
-                since,
-                moving: since,
-                fade_out: None,
-            });
-        }
-        let (since, moving) = play.state.samples_at(now)?;
-        Some(Self {
-            since,
-            moving,
-            fade_out: play.state.fade().map(|fade| Progress {
-                elapsed: state.since(fade.since),
-                time: fade.time,
-            }),
-        })
-    }
-
-    /// `sounding`, which the plan of `play` gives at this moment, as it sounds in the play: its FX
-    /// count on in the Fade out of the play, and it fades out and starts at once with the play.
-    fn sounding<'a>(&self, play: &Play, sounding: Sounding<'a>) -> Sounding<'a> {
-        Sounding {
-            moving: (sounding.part).map_or(self.moving, |_| sounding.moving),
-            fade_out: self.fade_out.or(sounding.fade_out),
-            at_once: play.at_once || sounding.at_once,
-            ..sounding
-        }
-    }
-}
-
-/// The level, the cues and the last press on Go or Back of what sounds: of the play, or of the part
-/// of a take, which has its own (RECORD-LIVE).
-struct Own<'a> {
-    level: u8,
-    active: ActiveCues,
-    pressed: Pressed<'a>,
-}
-
-impl<'a> Own<'a> {
-    /// `pressed` is the output at the last press of `play`. The Mixer knows the level of a play.
-    fn of(play: &Play, pressed: &'a AtPress, sounding: &Sounding<'a>) -> Self {
-        let own = sounding.own;
-        Self {
-            level: own.map_or(u8::MAX, |own| own.level),
-            active: sounding.active(play.active),
-            pressed: own.map_or(Pressed::Output(pressed), |own| Pressed::Cues(own.before)),
-        }
-    }
-}
-
-/// The frame `desk` with the beat for the scripts of `sounding`.
-fn frame_of(desk: FxFrame, sounding: &Sounding<'_>) -> FxFrame {
-    let beat = sounding.beat.unwrap_or(desk.beat);
-    FxFrame { beat, ..desk }
-}
-
-/// Runs each FX of `sounding`, what the play of `of` ([`entry_of`]) shows with its `own` level and cues, one
-/// frame in `places`, and gives it a free place in `running`. A script asks its thread for the
-/// frame `desk`.
-fn run_fx<'a>(
-    desk: FxFrame,
-    (of, sounding, own): ((usize, Side), &Sounding<'a>, &Own<'a>),
-    (places, lanes): (&mut FxPlaces, &mut FxLanes),
-    running: &mut [Option<Running<'a>>],
-) {
-    let entry = entry_of(of, sounding.part);
-    let frame = frame_of(desk, sounding);
-    let stays = 1.0 - sounding.fade_out.map_or(0.0, Progress::part);
-    let places_of = fx_entry_of(of.0, sounding.fx_of);
-    sounding.plan.run_fx(
-        (places, places_of),
-        (sounding.since, sounding.moving, sounding.at_once),
-        (&own.active, own.pressed),
-        |fx, now| {
-            if let Some(drawing) = fx.drawing() {
-                let count = now.count;
-                lanes.run(
-                    (now.place, now.run),
-                    ScriptOf::new(places_of, fx.item),
-                    drawing,
-                    FxFrame { count, ..frame },
-                );
-            }
-            if let Some(place) = running.iter_mut().find(|place| place.is_none()) {
-                *place = Some(Running {
-                    fx,
-                    now,
-                    entry,
-                    level: own.level,
-                    stays,
-                    took: Duration::ZERO,
-                });
-            }
-        },
-    );
-}
-
-/// An FX in a frame: the entry of its play, the level of its item, and the part of it that the Fade
-/// out of the play leaves, and the time that its picture took in the frame.
-struct Running<'a> {
-    fx: &'a LeafFx,
-    now: FxNow,
-    entry: usize,
-    level: u8,
-    stays: f64,
-    took: Duration,
-}
-
-/// The number of a run of an FX, and the file of its script: the load of an FX is that of one of
-/// these.
-type FxRun = (u64, Option<Text>);
-
-impl<'a> Running<'a> {
-    /// The layers of its cue, which the picture of its script joins.
-    fn layers(&self) -> Option<&'a Arc<Layers>> {
-        Some(&self.fx.drawing()?.layers)
-    }
-
-    fn run(&self) -> FxRun {
-        let file = self.fx.drawing().map(|drawing| drawing.script.file);
-        (self.now.run, file)
-    }
-}
-
-/// The layers that the FX in `running` of the play with the entry `entry` have, each one time.
-fn layers_of<'a>(
-    running: &[Option<Running<'a>>],
-    entry: usize,
-) -> [Option<&'a Arc<Layers>>; Cue::FX] {
-    let mut all: [Option<&Arc<Layers>>; Cue::FX] = [None; Cue::FX];
-    let own = running.iter().flatten().filter(|fx| fx.entry == entry);
-    for layers in own.filter_map(Running::layers) {
-        let mut places = all.iter_mut();
-        let place = places.find(|held| held.is_none_or(|held| Arc::ptr_eq(held, layers)));
-        if let Some(place) = place {
-            *place = Some(layers);
-        }
-    }
-    all
-}
-
-/// Joins the layers of the cues that the play with the entry `entry` shows, with the pictures of the
-/// scripts of `running` from `lanes`: `emit` takes what they add to each field. The scripts of a cue
-/// have equal parts of the time that `now` gives for the join.
-fn join_layers(
-    running: &mut [Option<Running<'_>>],
-    entry: usize,
-    (targets, lanes): (Targets<'_>, &FxLanes),
-    now: impl Fn() -> Duration,
-    mut emit: impl FnMut(Field, InFade<i32>),
-) {
-    for layers in layers_of(running, entry).into_iter().flatten() {
-        let began = now();
-        let mut pictures: Pictures<'_> = Default::default();
-        let joins = |fx: &Running<'_>| {
-            fx.entry == entry && fx.layers().is_some_and(|of| Arc::ptr_eq(of, layers))
-        };
-        let mut count = 0;
-        for fx in running.iter().flatten().filter(|fx| joins(fx)) {
-            if let Some(part) = pictures.get_mut(fx.fx.item.at) {
-                let picture = lanes.shown(fx.now.place);
-                let cells = picture.map_or(&[][..], |picture| &picture.cells);
-                let part_of = InFade {
-                    now: fx.now.part * fx.stays,
-                    to: fx.now.to,
-                };
-                *part = (cells, part_of);
-            }
-            count += 1;
-        }
-        layers.offsets(&pictures, targets, &mut emit);
-        let took = now().saturating_sub(began).checked_div(count);
-        for fx in running.iter_mut().flatten().filter(|fx| joins(fx)) {
-            fx.took += took.unwrap_or_default();
-        }
-    }
 }
 
 /// What the press `command` changes: a cue stack, the show of the open song or the programmer.
@@ -412,56 +203,27 @@ pub(crate) struct Ticker {
     /// The channels of the test of each output, for as long as it sends its test.
     tests: Box<[Levels; MAX_OUTPUTS]>,
     switching: Box<[Option<Switch>; MAX_OUTPUTS]>,
-    /// The patch's field table: each light index to its fields, every frame.
-    table: FieldPlan,
-    /// Each play's plan, by slot, beside `State::plays`.
-    plans: [Option<Version>; PLAYS],
-    /// The time and the beats since the start of each kept play when it froze, by slot: sampled
-    /// there every frame.
-    frozen: [Option<Since>; PLAYS],
     /// The stop that waits for the launch of a play, by the slot of the play that stops: the
     /// play that launches, and how the other play stops (A 134).
     stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
-    /// The value of each channel in the last frame after the offers, before limits, raw holds
-    /// and modifiers, one row for each universe.
-    mixed: Box<[Levels; MAX_UNIVERSES as usize]>,
-    /// The value of each channel and each intensity of a light that no dimmer carries in
-    /// the last frame after the offers of the plays, before the intensity scales the colour,
-    /// one row for each of [`ROWS`]: a Go or Back fades from there.
-    played: Box<[Levels; ROWS]>,
     /// The time of the last frame.
     framed: Duration,
-    /// The FX that run.
-    places: FxPlaces,
     /// The load of the last FX at each place, and its run: the work of each frame of this run.
     fx: Box<[Times; Cue::FX]>,
     fx_runs: [Option<FxRun>; Cue::FX],
-    /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
-    /// that it shows ([`Self::move_cue`]): its cue fades from there (A 55).
-    pressed: Box<[AtPress]>,
-    /// Room for the channels that a play had control of at its last Go or Back and that it
-    /// did not offer yet in this sample.
-    unclaimed: Box<[ChannelSet; ROWS]>,
-    state: State,
-    universes: Universes,
+    /// What the show gives each frame.
+    plans: Plans,
+    /// What each frame reads and changes. The front keeps a clone of every box of `Live::boxes` until
+    /// this thread applied the command that dropped it: nothing is freed here.
+    live: Live,
+    /// The last frame.
+    out: Frame,
+    /// The time that the parts of the last frame took, for the records (ENGINE-RECORDS).
+    took: Took,
     held: Box<[Levels; MAX_UNIVERSES as usize]>,
     holds: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
     /// The light of Doctor, over the raw channels.
     doctor: DoctorHolds,
-    /// The direct grabs, by entry, beside the words each offers. The front keeps a clone
-    /// of every box until this thread applied the command that dropped it: nothing is
-    /// freed here.
-    grabs: Box<Grabs>,
-    boxes: Box<[Option<Arc<Words>>]>,
-    /// The output at the start of each grab with a Fade: its fade channels fade from there
-    /// (A 64).
-    starts: Box<GrabStarts>,
-    /// The fields that the programmer let go of with a Fade: they fade from the output to the
-    /// value below (A 65).
-    leaves: Box<Leaves>,
-    /// The raw channels that let go with a Fade: they fade from the held value to the value
-    /// below (PROGRAMMER-CHANNELS).
-    raw_leaves: Box<Leaves>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times,
     /// The work of the Playhead in each frame in which it ran (LOAD-SUMMARY).
@@ -471,8 +233,6 @@ pub(crate) struct Ticker {
     applied: u64,
     revision: u64,
     hand: Hand,
-    /// Every channel, 8 bytes each: the frame that goes out and who set each byte.
-    channels: Box<Channels>,
     /// When the commands were sent, until each output carried them.
     carried: Box<Carried>,
     /// Results waiting until all due outputs have been served. Room for every lane
@@ -483,7 +243,6 @@ pub(crate) struct Ticker {
     /// What this thread does, for a reader (ENGINE-RECORDS), and what the reader knows.
     records: Writer,
     told: Box<Told>,
-    sounded: Sounded,
     #[cfg(feature = "test-support")]
     timings: Option<timing::TimingWriter>,
 }
@@ -537,19 +296,19 @@ impl Ticker {
         let input = if matches!(command, EngineCommand::Attach { .. }) {
             self.served()
         } else {
-            self.state
+            self.live.state
         };
-        let count = usize::from(self.universes.count());
+        let count = usize::from(self.plans.universes.count());
         let held = self.held.get_mut(..count).unwrap_or_default();
         let holds = self.holds.get_mut(..count).unwrap_or_default();
-        let updated = update(input, held, holds, &mut self.grabs, command);
+        let updated = update(input, held, holds, &mut self.live.grabs, command);
         if let EngineCommand::Attach { output, .. } = command {
             // The other outputs keep their visible schedules until T9.
             if let Some(schedule) = updated.attached_output(output) {
-                self.state = self.state.with_output_schedule(output, schedule);
+                self.live.state = self.live.state.with_output_schedule(output, schedule);
             }
         } else {
-            self.state = updated;
+            self.live.state = updated;
         }
     }
 
@@ -564,7 +323,11 @@ impl Ticker {
         // A show can move a lane with a frame still in flight. Its status, counters
         // and lateness count, but only its own attachment counts presses and outages.
         let current = prefix.attachment == (slot, self.generation(slot));
-        let before = self.state.attached_output(output).map(Output::connection);
+        let before = self
+            .live
+            .state
+            .attached_output(output)
+            .map(Output::connection);
         self.update(EngineCommand::Sent {
             output,
             outcome,
@@ -574,7 +337,10 @@ impl Ticker {
         if current
             && !matches!(before, Some(Status::Reconnecting { .. }))
             && matches!(
-                self.state.attached_output(output).map(Output::connection),
+                self.live
+                    .state
+                    .attached_output(output)
+                    .map(Output::connection),
                 Some(Status::Reconnecting { .. })
             )
             && let Some(health) = self.health.get_mut(slot)
@@ -621,37 +387,37 @@ impl Ticker {
         let Self {
             told,
             records,
-            sounded,
-            state,
-            channels,
+            out,
+            took,
+            live: Live { state, .. },
             ..
         } = self;
         let mut write = |what| records.write(Record::new(now, cause, what));
-        let count = usize::from(self.universes.count());
-        let sources = channels.sources();
+        let count = usize::from(self.plans.universes.count());
+        let sources = out.channels.sources();
         let news = News {
             revision: number(self.revision),
             outputs: |output| state.attached_output(output),
-            sounds: &sounded.cue_stacks,
-            plays: sounded.plays.get(..count * ADDRESSES).unwrap_or_default(),
+            sounds: &out.sounds,
+            plays: out.plays.get(..count * ADDRESSES).unwrap_or_default(),
             sources: sources.get(..count * ADDRESSES).unwrap_or_default(),
         };
         told.news(&news, &mut write);
-        if let Some(took) = sounded.playhead {
+        if let Some(playhead) = took.playhead {
             write(What::Took {
                 part: Part::only(PartKind::Playhead),
-                ns: nanos(took),
+                ns: nanos(playhead),
             });
         }
-        for (place, ran) in (0..).zip(sounded.fx) {
-            if let Some((_, took)) = ran {
+        for ((place, ran), took) in (0..).zip(&out.fx).zip(took.fx) {
+            if ran.is_some() {
                 write(What::Took {
                     part: Part::fx(place),
                     ns: nanos(took),
                 });
             }
         }
-        for (slot, took) in sounded.took.iter().enumerate() {
+        for (slot, took) in took.plays.iter().enumerate() {
             let (Some(took), Some(play)) = (took, state.play_at(slot)) else {
                 continue;
             };
@@ -684,8 +450,8 @@ impl Ticker {
             *test = Levels::ZERO;
         }
         if let Some(health) = self.health.get_mut(output) {
-            let present =
-                OutputNumber::from_slot(output).is_some_and(|number| self.state.has_output(number));
+            let present = OutputNumber::from_slot(output)
+                .is_some_and(|number| self.live.state.has_output(number));
             let generation = health.generation.wrapping_add(u64::from(present));
             *health = OutputHealth::ZERO;
             health.generation = generation;
@@ -699,9 +465,10 @@ impl Ticker {
     /// first frame is dropped. A held lane starts at T6, not at visibility (T9).
     fn start_wait(&self, number: OutputNumber) {
         let slot = number.slot();
-        if let (Some(Some(lane)), Some(schedule)) =
-            (self.devices.get(slot), self.state.attached_output(number))
-        {
+        if let (Some(Some(lane)), Some(schedule)) = (
+            self.devices.get(slot),
+            self.live.state.attached_output(number),
+        ) {
             lane.attach(
                 Prefix {
                     attachment: (slot, self.generation(slot).wrapping_add(1)),
@@ -734,7 +501,7 @@ impl Ticker {
     }
 
     fn count_accepted(&mut self, frame: Accepted) {
-        let attached = self.state.has_output(frame.output);
+        let attached = self.live.state.has_output(frame.output);
         let (carried, health) = (&mut self.carried, &mut self.health);
         carried.accepted(frame, attached, |counted| match counted {
             Counted::Missing { output, count } => {
@@ -909,6 +676,7 @@ impl Ticker {
             #[cfg(feature = "test-support")]
             timings,
         } = start;
+        let took = Took::new(clock.clone());
         Ok(Self {
             shared,
             commands,
@@ -920,28 +688,17 @@ impl Ticker {
             devices: std::array::from_fn(|_| None),
             tests: Box::new([Levels::ZERO; MAX_OUTPUTS]),
             switching: Box::new(std::array::from_fn(|_| None)),
-            table: FieldPlan::default(),
-            plans: std::array::from_fn(|_| None),
-            frozen: [None; PLAYS],
             stops_on_launch: [None; PLAYS],
-            mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
-            played: Box::new([Levels::ZERO; ROWS]),
             framed: Duration::ZERO,
-            places: FxPlaces::FREE,
             fx: Box::new([Times::ZERO; Cue::FX]),
             fx_runs: [None; Cue::FX],
-            pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
-            unclaimed: Box::new([ChannelSet::NONE; ROWS]),
-            state: State::new(Priority::RealTime),
-            universes,
+            plans: Plans::new(universes),
+            live: Live::new(Priority::RealTime),
+            out: Frame::new(channels),
+            took,
             held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
             doctor: DoctorHolds::new(universes),
-            grabs: Box::new(Grabs::NONE),
-            boxes: std::iter::repeat_with(|| None).take(GRABS).collect(),
-            starts: starts(),
-            leaves: leaves(),
-            raw_leaves: leaves(),
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             playhead: Times::ZERO,
@@ -949,14 +706,12 @@ impl Ticker {
             applied: 0,
             revision: 0,
             hand,
-            channels,
             carried: Box::new(Carried::new()),
             staged: Box::new([None; (lane::BOXES + 1) * MAX_OUTPUTS]),
             clock,
             trace,
             records,
             told: told(),
-            sounded: Sounded::new(),
             #[cfg(feature = "test-support")]
             timings,
         })
@@ -966,7 +721,7 @@ impl Ticker {
     /// the snapshot. The logic is in `engine-core`. Nothing here may lock, allocate,
     /// block, log or call out. Its devices stay with the caller, including on unwind.
     pub(crate) fn run(&mut self, priority: Priority) {
-        self.state = State::new(priority);
+        self.live.state = State::new(priority);
         while !self.shared.life.get().over() {
             // Sleep, then spin the last millisecond before an output: a sleep can wake
             // late, a spin cannot. A beat with no output only sleeps.
@@ -1001,7 +756,7 @@ impl Ticker {
                 };
                 // in time order: what the grid reached before it was sent comes first
                 self.settle(sent.at);
-                let play = changed_by(&sent.command, &self.state);
+                let play = changed_by(&sent.command, &self.live.state);
                 let rerouted = match (sent.command, &sent.brings) {
                     (EngineCommand::Attach { output, .. }, Brings::Reroute(_, _)) => Some(output),
                     _ => None,
@@ -1084,7 +839,7 @@ impl Ticker {
                 let Ok(beat) = self.beats.pop() else {
                     break;
                 };
-                let off = self.state.clock().off(&beat);
+                let off = self.live.state.clock().off(&beat);
                 self.apply(EngineCommand::Beat(beat));
                 if let Some(off) = off {
                     let cause = number(self.carried.presses.total);
@@ -1115,7 +870,7 @@ impl Ticker {
                 let Ok(heard) = self.follows.pop() else {
                     break;
                 };
-                self.state.hear(heard.follow);
+                self.live.state.hear(heard.follow);
                 if let Some(report) = heard.report {
                     let cause = number(self.carried.presses.total);
                     let used = What::Report {
@@ -1130,8 +885,8 @@ impl Ticker {
                 self.playhead.count(work);
             }
             let loads = self.fx.iter_mut().zip(&mut self.fx_runs);
-            for ((times, counts), ran) in loads.zip(self.sounded.fx) {
-                if let Some((run, took)) = ran {
+            for (((times, counts), run), took) in loads.zip(self.out.fx).zip(self.took.fx) {
+                if let Some(run) = run {
                     if counts.replace(run) != Some(run) {
                         *times = Times::ZERO;
                     }
@@ -1168,8 +923,18 @@ impl Ticker {
             if let Some(asked) = asked {
                 let Self {
                     ref mut hand,
-                    ref state,
-                    ref universes,
+                    live:
+                        Live {
+                            ref state,
+                            ref frozen,
+                            ..
+                        },
+                    plans:
+                        Plans {
+                            ref universes,
+                            plays: ref plans,
+                            ..
+                        },
                     ref held,
                     ref holds,
                     ref health,
@@ -1180,10 +945,7 @@ impl Ticker {
                     ref link,
                     ref applied,
                     ref revision,
-                    ref channels,
-                    ref plans,
-                    ref sounded,
-                    ref frozen,
+                    ref out,
                     ref doctor,
                     ..
                 } = *self;
@@ -1204,15 +966,15 @@ impl Ticker {
                         universes: *universes,
                         held,
                         holds,
-                        frame: channels.values(),
-                        sources: channels.sources(),
-                        plays: &sounded.plays,
-                        intensities: &sounded.intensities,
+                        frame: out.channels.values(),
+                        sources: out.channels.sources(),
+                        plays: &out.plays,
+                        intensities: &out.intensities,
                         output_health: health.as_ref(),
                         latency: *latency,
                         playhead: *playhead,
                         fx,
-                        pictures: std::array::from_fn(|at| lanes.shown(at)),
+                        pictures: std::array::from_fn(|at| lanes.picture(at)),
                         link: *link,
                         frozen,
                         doctor: doctor.rows(),
@@ -1230,10 +992,10 @@ impl Ticker {
     /// How long the FX have from `now` to their next step on the beat: on the grid of the songs whose
     /// shows give light and run, else on the grid of the tempo.
     fn until_step(&self, now: Duration) -> Duration {
-        let state = &self.state;
+        let state = &self.live.state;
         let in_song = state.sounding_plays().filter_map(|play| {
             let playhead = state.playhead_of(&play)?;
-            let version = self.plans.get(play.play.slot())?.as_ref()?;
+            let version = self.plans.plays.get(play.play.slot())?.as_ref()?;
             let next =
                 (version.plan).until_beat(state.sample_since(&play), state.hands_of(&play))?;
             playhead.until(next)
@@ -1247,35 +1009,35 @@ impl Ticker {
         self.apply(EngineCommand::Settle { at });
         self.stop_launched();
         for slot in 0..PLAYS {
-            let Some(play) = self.state.play_at(slot) else {
+            let Some(play) = self.live.state.play_at(slot) else {
                 continue;
             };
             if let Some(fade) = play.state.fade()
-                && self.state.since(fade.since) >= fade.time
+                && self.live.state.since(fade.since) >= fade.time
             {
                 self.ended(play.play);
             } else if play.state.plays()
-                && let Some(Some(version)) = self.plans.get(slot)
+                && let Some(Some(version)) = self.plans.plays.get(slot)
                 && version.plan.ends()
                 && let Some(time) = version
                     .plan
-                    .ended(&play.active, self.state.sample_since(&play))
-                && let Some(stop) = play.state.stop(play.play, self.state.rules, time)
+                    .ended(&play.active, self.live.state.sample_since(&play))
+                && let Some(stop) = play.state.stop(play.play, self.live.state.rules, time)
             {
                 // a cue stack with the order One time stops as Stop stops it (A 52)
                 self.stop(stop);
             } else if play.state.plays()
-                && let Some(Some(version)) = self.plans.get(slot)
+                && let Some(Some(version)) = self.plans.plays.get(slot)
                 && let Some(starts) = version
                     .plan
-                    .cue_starts(play.active, self.state.sample_since(&play))
+                    .cue_starts(play.active, self.live.state.sample_since(&play))
                     .filter(|starts| *starts != play.active.starts)
             {
                 let active = ActiveCues {
                     starts,
                     ..play.active
                 };
-                self.state = self.state.with_active(play.play, active);
+                self.live.state = self.live.state.with_active(play.play, active);
             }
         }
     }
@@ -1285,12 +1047,12 @@ impl Ticker {
     fn show_plays(&self) {
         let shown = self.shared.launched.iter().zip(&self.shared.leaving);
         for (slot, (launched, leaving)) in shown.enumerate() {
-            if let Some(play) = self.state.play_at(slot)
+            if let Some(play) = self.live.state.play_at(slot)
                 && !play.state.waits()
             {
                 launched.store(play.play.generation, Ordering::Release);
             }
-            leaving.store(self.places.fading_out(slot), Ordering::Release);
+            leaving.store(self.live.places.fading_out(slot), Ordering::Release);
         }
     }
 
@@ -1312,6 +1074,7 @@ impl Ticker {
                 continue;
             };
             let state = self
+                .live
                 .state
                 .play_at(launch.slot())
                 .filter(|play| play.play == launch)
@@ -1333,7 +1096,7 @@ impl Ticker {
     /// ends the play, because the front gave the FX places of the play away at the press.
     fn stop(&mut self, stop: Stop) {
         let id = stop.play();
-        let Some(play) = (self.state.play_at(id.slot())).filter(|play| play.play == id) else {
+        let Some(play) = (self.live.state.play_at(id.slot())).filter(|play| play.play == id) else {
             return;
         };
         if stop.way() != StopWay::Release && !play.state.takes_stop() {
@@ -1341,7 +1104,7 @@ impl Ticker {
         }
         self.apply(EngineCommand::Stop(stop));
         // The stop ended it, or it has no sample to keep.
-        let stays = (self.state.play_at(id.slot()))
+        let stays = (self.live.state.play_at(id.slot()))
             .is_some_and(|now| !now.state.holds_sample() || self.freeze(&play));
         if !stays {
             return self.ended(id);
@@ -1361,6 +1124,7 @@ impl Ticker {
         let slot = play.slot();
         let shows = |now: Play| {
             self.plans
+                .plays
                 .get(slot)
                 .and_then(Option::as_ref)
                 .filter(|version| version.play == play)
@@ -1368,13 +1132,14 @@ impl Ticker {
                 .is_some_and(|shown| shown.stack == row.stack)
         };
         if self
+            .live
             .state
             .play_at(slot)
             .is_some_and(|now| now.play == play && now.state.plays() && shows(now))
-            && let Some(pressed) = self.pressed.get_mut(slot)
+            && let Some(pressed) = self.live.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.channels, &self.played[..]);
-            self.places.press(slot);
+            pressed.take(slot, &self.out.channels, &self.live.played[..]);
+            self.live.places.press(slot);
             self.apply(command);
         }
     }
@@ -1385,33 +1150,35 @@ impl Ticker {
     /// Go (A 55).
     fn move_cue(&mut self, version: &Version, moved: CueMove) {
         let slot = version.play.slot();
-        let (Some(play), Some(Some(old))) = (self.state.play_at(slot), self.plans.get(slot)) else {
+        let (Some(play), Some(Some(old))) =
+            (self.live.state.play_at(slot), self.plans.plays.get(slot))
+        else {
             return;
         };
         let moment = play.state.plays().then(|| {
-            let now = self.state.sample_since(&play);
-            let ago = self.state.since(self.framed);
+            let now = self.live.state.sample_since(&play);
+            let ago = self.live.state.since(self.framed);
             (now.before(TimeUnit::Seconds, ago), now)
         });
         let (active, fades) = (old.plan).active_after(moved, &version.plan, play.active, moment);
-        if fades && let Some(pressed) = self.pressed.get_mut(slot) {
-            pressed.take(slot, &self.channels, &self.played[..]);
-            self.places.press(slot);
+        if fades && let Some(pressed) = self.live.pressed.get_mut(slot) {
+            pressed.take(slot, &self.out.channels, &self.live.played[..]);
+            self.live.places.press(slot);
         }
-        self.state = self.state.with_active(version.play, active);
+        self.live.state = self.live.state.with_active(version.play, active);
     }
 
     /// Freeze the sample of `play` at the event, even when a higher priority level covers it. Whether
     /// it had one.
     fn freeze(&mut self, play: &Play) -> bool {
         let slot = play.play.slot();
-        let since = self.state.sample_since(play);
-        let (_, targets) = self.table.parts();
-        if let Some(Some(version)) = self.plans.get(slot)
-            && let Some(pressed) = self.pressed.get(slot)
+        let since = self.live.state.sample_since(play);
+        let (_, targets) = self.plans.table.parts();
+        if let Some(Some(version)) = self.plans.plays.get(slot)
+            && let Some(pressed) = self.live.pressed.get(slot)
             && version.plan.offer(
                 (since, play.at_once),
-                (play.active, pressed, &mut self.unclaimed[..]),
+                (play.active, pressed, &mut self.live.unclaimed[..]),
                 targets,
                 |_, _, _| {},
             )
@@ -1419,7 +1186,7 @@ impl Ticker {
             if let Some(kept) = self.shared.kept.get(slot) {
                 kept.store(version.sent, Ordering::Release);
             }
-            if let Some(frozen) = self.frozen.get_mut(slot) {
+            if let Some(frozen) = self.live.frozen.get_mut(slot) {
                 *frozen = Some(since);
             }
             true
@@ -1467,12 +1234,12 @@ impl Ticker {
             self.unboxed();
             if matches!(command, EngineCommand::ReleaseAll) {
                 self.tests.fill(Levels::ZERO);
-                self.leaves.clear();
+                self.live.leaves.clear();
             }
             // Rules can clear a natural hold before the sender has observed it.
             for slot in 0..PLAYS {
-                if !self.state.has_play(slot) {
-                    if let Some(Some(version)) = self.plans.get(slot)
+                if !self.live.state.has_play(slot) {
+                    if let Some(Some(version)) = self.plans.plays.get(slot)
                         && let Some(ended) = self.shared.ended.get(slot)
                     {
                         ended.store(version.play.generation, Ordering::Release);
@@ -1485,13 +1252,13 @@ impl Ticker {
         let device = match brings {
             Brings::Plan(version, moved) => {
                 let slot = version.play.slot();
-                if self.state.takes_plan(version.play) {
+                if self.live.state.takes_plan(version.play) {
                     if let Some(moved) = moved {
                         self.move_cue(&version, moved);
                     }
-                    if let Some(Some(old)) = self.plans.get(slot) {
+                    if let Some(Some(old)) = self.plans.plays.get(slot) {
                         let to = |item| old.plan.fx_after(item, moved, &version.plan);
-                        self.places.moved(slot, to);
+                        self.live.places.moved(slot, to);
                     }
                     self.replan(slot, Some(version));
                 } else {
@@ -1573,18 +1340,21 @@ impl Ticker {
                 None
             }
             Brings::Fields(table) => {
-                let old = std::mem::replace(&mut self.table, table);
+                let old = std::mem::replace(&mut self.plans.table, table);
                 // a Move: the fade of each play goes on at the new channels of its fixture
-                for pressed in self.pressed.iter_mut() {
-                    pressed.follow(self.table.targets().moved_from(old.targets()));
+                for pressed in self.live.pressed.iter_mut() {
+                    pressed.follow(self.plans.table.targets().moved_from(old.targets()));
                 }
                 // the fade of a release ends when its field does not show the same of its light
-                for field in self.table.targets().gone_from(old.targets()) {
-                    self.leaves.cancel(field, field);
+                for field in self.plans.table.targets().gone_from(old.targets()) {
+                    self.live.leaves.cancel(field, field);
                 }
-                self.channels
-                    .configure(old.configured(), self.table.configured());
-                self.channels.scaled(old.dimmed(), self.table.dimmed());
+                self.out
+                    .channels
+                    .configure(old.configured(), self.plans.table.configured());
+                self.out
+                    .channels
+                    .scaled(old.dimmed(), self.plans.table.dimmed());
                 self.highest();
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
@@ -1602,11 +1372,11 @@ impl Ticker {
                     if let (GrabChange::Leave { time }, Some(words), Some(by)) =
                         (set.change, &set.words, SourceTag::of_grab(set.entry))
                     {
-                        let targets = self.table.targets();
-                        self.leaves.release(
+                        let targets = self.plans.table.targets();
+                        self.live.leaves.release(
                             by,
-                            (self.state.now, time),
-                            (&self.channels, &self.mixed[..]),
+                            (self.live.state.now, time),
+                            (&self.out.channels, &self.live.mixed[..]),
                             |each| {
                                 words.offer(targets, |field, _| {
                                     targets.faded(field, |faded| each(faded, field));
@@ -1616,16 +1386,16 @@ impl Ticker {
                         continue;
                     }
                     if let (GrabChange::Cut, Some(words)) = (set.change, &set.words) {
-                        if !self.leaves.is_idle() {
-                            let targets = self.table.targets();
+                        if !self.live.leaves.is_idle() {
+                            let targets = self.plans.table.targets();
                             words.offer(targets, |field, _| {
-                                targets.faded(field, |faded| self.leaves.cancel(faded, field));
+                                targets.faded(field, |faded| self.live.leaves.cancel(faded, field));
                             });
                         }
                         continue;
                     }
-                    if let Some(place) = self.boxes.get_mut(set.entry.index()) {
-                        if self.grabs.get(set.entry).is_none() {
+                    if let Some(place) = self.live.boxes.get_mut(set.entry.index()) {
+                        if self.live.grabs.get(set.entry).is_none() {
                             *place = None;
                         } else if let Some(words) = &set.words {
                             *place = Some(Arc::clone(words));
@@ -1633,11 +1403,11 @@ impl Ticker {
                     }
                     // a new value on a field stops its fade out (A 65)
                     if let (GrabChange::Start { .. }, Some(words)) = (set.change, &set.words) {
-                        let targets = self.table.targets();
+                        let targets = self.plans.table.targets();
                         words.offer(targets, |field, _| {
                             targets.faded(field, |faded| {
-                                self.leaves.cancel(faded, field);
-                                self.raw_leaves.cancel(faded, field);
+                                self.live.leaves.cancel(faded, field);
+                                self.live.raw_leaves.cancel(faded, field);
                             });
                         });
                     }
@@ -1645,9 +1415,11 @@ impl Ticker {
                     if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
                         && !fade.is_zero()
                     {
-                        let targets = self.table.targets();
+                        let targets = self.plans.table.targets();
                         words.offer(targets, |field, _| {
-                            self.starts.take(set.entry, field, &self.mixed[..]);
+                            self.live
+                                .starts
+                                .take(set.entry, field, &self.live.mixed[..]);
                         });
                     }
                 }
@@ -1674,7 +1446,7 @@ impl Ticker {
     /// The held lane owns the grid from T6 to T9. Each edit reads this view,
     /// including queued edits that reach their cutoff after sends stop.
     fn served(&self) -> State {
-        let mut served = self.state;
+        let mut served = self.live.state;
         for (slot, switch) in self.switching.iter().enumerate() {
             if let (Some(number), Some(switch)) = (OutputNumber::from_slot(slot), switch) {
                 served = served.with_output_schedule(number, switch.schedule);
@@ -1688,7 +1460,7 @@ impl Ticker {
         if self.shared.life.get().sends() {
             self.served()
         } else {
-            self.state.without_output_schedules()
+            self.live.state.without_output_schedules()
         }
     }
 
@@ -1720,8 +1492,9 @@ impl Ticker {
                 let _ = self.retired.push(Retired::Device(old));
             }
             if let Some(number) = OutputNumber::from_slot(slot) {
-                self.state =
-                    self.state
+                self.live.state =
+                    self.live
+                        .state
                         .commit_output_schedule(number, switch.schedule, switch.reuse);
             }
             self.cutover(slot, switch.reuse, switch.handed, &switch.lateness);
@@ -1760,7 +1533,7 @@ impl Ticker {
             if !matches!(action, CutoverEffect::SendOld | CutoverEffect::ShowNew) {
                 return;
             }
-            let Some(output) = self.state.attached_output(number) else {
+            let Some(output) = self.live.state.attached_output(number) else {
                 return;
             };
             self.apply(EngineCommand::Handed { output: number, at });
@@ -1769,6 +1542,7 @@ impl Ticker {
                 return;
             };
             let next = self
+                .live
                 .state
                 .attached_output(number)
                 .map_or(at, Output::deadline);
@@ -1785,17 +1559,17 @@ impl Ticker {
                 applied,
             });
         }
-        let frame = self.channels.values();
+        let frame = self.out.channels.values();
         let prefix = lane::Prefix {
             presses: self.carried.presses.total,
             attachment: (slot, generation),
         };
         let test = (output.testing)
-            .then(|| self.tests.get(slot).filter(|_| !self.state.blackout))
+            .then(|| self.tests.get(slot).filter(|_| !self.live.state.blackout))
             .map(|test| test.unwrap_or(&Levels::ZERO));
         let handed = lane.hand(
             frame,
-            self.table.ends(),
+            self.plans.table.ends(),
             test,
             output.deadline(),
             next,
@@ -1888,10 +1662,10 @@ impl Ticker {
                 universe,
                 set,
                 fade,
-            } if !fade.is_zero() => self.raw_leaves.release(
+            } if !fade.is_zero() => self.live.raw_leaves.release(
                 SourceTag::RAW,
-                (self.state.now, fade),
-                (&self.channels, &self.held[..]),
+                (self.live.state.now, fade),
+                (&self.out.channels, &self.held[..]),
                 |each| {
                     for field in set.channels(universe).filter_map(field) {
                         each(field, field);
@@ -1900,23 +1674,23 @@ impl Ticker {
             ),
             RawChange::Hold { universe, set, .. } | RawChange::Leave { universe, set, .. } => {
                 for field in set.channels(universe).filter_map(field) {
-                    self.raw_leaves.cancel(field, field);
+                    self.live.raw_leaves.cancel(field, field);
                 }
             }
-            RawChange::Clear => self.raw_leaves.clear(),
+            RawChange::Clear => self.live.raw_leaves.clear(),
         }
     }
 
     /// `plan` in place of the plan of `slot`, which goes back.
     fn replan(&mut self, slot: usize, plan: Option<Version>) {
-        let Some(at) = self.plans.get_mut(slot) else {
+        let Some(at) = self.plans.plays.get_mut(slot) else {
             return;
         };
-        if let Some(frozen) = self.frozen.get_mut(slot) {
+        if let Some(frozen) = self.live.frozen.get_mut(slot) {
             *frozen = None;
         }
         if plan.as_ref().map(|new| new.play) != at.as_ref().map(|old| old.play) {
-            self.places.clear(slot);
+            self.live.places.clear(slot);
         }
         if let Some(old) = std::mem::replace(at, plan) {
             // The queue has room for every box a wake can retire (see `start`).
@@ -1931,16 +1705,18 @@ impl Ticker {
     /// The dimmers and the intensities of the lights that no dimmer carries take the
     /// highest offer among equals.
     fn highest(&mut self) {
-        let dimmers = self.table.dimmers().iter().copied();
-        self.channels
-            .highest(dimmers.chain(self.table.intensities()));
+        let dimmers = self.plans.table.dimmers().iter().copied();
+        self.out
+            .channels
+            .highest(dimmers.chain(self.plans.table.intensities()));
     }
 
     /// The boxes of the grab entries the table no longer has let go (`ReleaseAll`, or
     /// `Rules` that no longer keep them). The front still has each: nothing is freed.
     fn unboxed(&mut self) {
-        for (entry, place) in self.boxes.iter_mut().enumerate() {
-            if place.is_some() && GrabEntry::new(entry).is_none_or(|e| self.grabs.get(e).is_none())
+        for (entry, place) in self.live.boxes.iter_mut().enumerate() {
+            if place.is_some()
+                && GrabEntry::new(entry).is_none_or(|e| self.live.grabs.get(e).is_none())
             {
                 *place = None;
             }
@@ -1951,289 +1727,66 @@ impl Ticker {
     /// universes after the offers, and the intensity of each light that no dimmer carries,
     /// once for each light: the colour channels of a light come one after the other.
     fn before_masters(&self) {
-        let count = usize::from(self.universes.count());
-        let channels = &self.channels;
+        let count = usize::from(self.plans.universes.count());
+        let channels = &self.out.channels;
         let mut last = None;
         let lights = self
+            .plans
             .table
             .dimmed()
             .iter()
             .map(|dimmed| dimmed.light)
             .filter(|light| last.replace(*light) != Some(*light));
-        let given = |slot: &usize| self.state.take_level(*slot).is_some();
+        let given = |slot: &usize| self.live.state.take_level(*slot).is_some();
         let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
-        let stacks = self.sounded.take.iter().copied();
-        self.shared
-            .before_masters
-            .write_take(modifiers.chain(stacks), self.state.hands().values_gone());
+        let stacks = self.out.take.iter().copied();
+        self.shared.before_masters.write_take(
+            modifiers.chain(stacks),
+            self.live.state.hands().values_gone(),
+        );
         self.shared.before_masters.write(
             (
-                self.mixed.get(..count).unwrap_or_default(),
+                self.live.mixed.get(..count).unwrap_or_default(),
                 channels.direct(),
             ),
             lights.map(|light| (light, channels.intensity(light))),
         );
     }
 
-    /// The frame: each sounding play and grab offers its words on its fields through the
-    /// field table, one mixer decides each channel, raw holds and modifiers follow. A
-    /// playing play samples now, a kept one at its frozen moment. The programmer offers the
-    /// intensity of each light that no dimmer carries first, so it dims the colour of a play as a
-    /// dimmer does. Each script adds its picture to the words of its own play, and the Mixer compares
-    /// the plays with their pictures. After the plays, each movement FX moves the values that they
-    /// gave (M11), and this intensity scales the colour; the grabs offer their other values after
-    /// that. The values after the offers of the plays, with no picture of a script, stay for the next
-    /// Go or Back (A 55), and the values after all offers for the next grab with a Fade (A 64).
-    ///
-    /// While the Playhead of a song whose show gives light runs, it gives the time that the Playheads
-    /// took in the frame: the sample of the show of each such song at its own (SONG-PLAYHEAD-LOAD, A 173).
+    /// The frame ([`light`]), with the pictures of the scripts of its FX. Gives the time that the
+    /// Playheads took in it, while one runs.
     fn frame(&mut self) -> Option<Duration> {
         let Self {
-            state,
-            universes,
+            plans,
+            live,
+            out,
+            took,
+            lanes,
             held,
             holds,
             doctor,
-            grabs,
-            boxes,
-            starts,
-            leaves,
-            raw_leaves,
-            plans,
-            frozen,
-            mixed,
-            played,
             framed,
-            places,
-            lanes,
-            pressed,
-            unclaimed,
-            table,
-            channels,
-            clock,
-            sounded,
             ..
         } = self;
-        sounded.clear();
-        lanes.begin_frame(places);
-        let count = usize::from(universes.count());
-        state.loop_hands();
-        let song = song_of(state, plans);
-        let masters = song.map(|(play, version)| {
-            let group = |group: &Text| table.group_master(group);
-            (version.plan).master_levels(state.sample_since(&play), state.hands(), group)
-        });
-        state.set_take_levels(masters.unwrap_or_default());
-        let state = &*state;
-        let (patch, targets) = table.parts();
+        lanes.begin_frame(&live.places);
+        took.clear(live.state.playhead().runs());
+        let count = usize::from(plans.universes.count());
         let raw = doctor.over((
             held.get(..count).unwrap_or_default(),
             holds.get(..count).unwrap_or_default(),
         ));
-        let runs = |play: &Play| {
-            state
-                .playhead_of(play)
-                .is_some_and(|playhead| playhead.runs())
-        };
-        let Reading { beat, bpm, .. } = state.clock().reading();
-        let desk = FxFrame {
-            time: state.now,
-            beat,
-            count: 0.0,
-            bpm,
-            sound: state.now,
-        };
-        // the Playhead of the open song also runs with no show
-        let mut work = (state.playhead().runs()).then_some(Duration::ZERO);
-        engine_core::frame(state, grabs, raw, patch, channels, |offers| {
-            let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
-                for (entry, words) in boxes.iter().enumerate() {
-                    if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
-                        let fade_in = grabs
-                            .get(entry)
-                            .and_then(|grab| grab.fading(state.since(grab.begun)));
-                        words.offer(targets, |field, word| {
-                            if field.is_intensity() != intensities {
-                                return;
-                            }
-                            let fade = fade_in.and_then(|fade_in| {
-                                starts.word(entry, field).map(|from| Fade {
-                                    from: FadeStart::Output(from),
-                                    to_below: false,
-                                    fade_in,
-                                    fade_out: None,
-                                })
-                            });
-                            offers.grab(entry, field, word, fade);
-                        });
-                    }
-                }
-            };
-            let dimmerless = !targets.dimmed().is_empty();
-            if dimmerless {
-                grab_words(offers, true);
+        light(plans, live, raw, (&mut *lanes, &mut *took), out);
+        for ((drew, ran), time) in lanes.end_frame().into_iter().zip(&out.fx).zip(&mut took.fx) {
+            if let (Some(drew), Some(_)) = (drew, ran) {
+                *time += drew;
             }
-            // a fade of a channel value reads the intensity of a light that no dimmer carries, so
-            // with a channel value all plays offer these intensities first (PROGRAMMER-CHANNELS)
-            let first = (plans.iter().flatten()).any(|version| version.plan.intensities_first());
-            let passes: &[Option<bool>] = if dimmerless && first {
-                &[Some(true), Some(false)]
-            } else {
-                &[None]
-            };
-            // the FX of this frame, in the order of the plays
-            let mut running: [Option<Running<'_>>; Cue::FX] = [const { None }; Cue::FX];
-            for (pass, &intensities) in passes.iter().enumerate() {
-                for play in state.sounding_plays() {
-                    let slot = play.play.slot();
-                    let mut start = clock.now();
-                    let began = runs(&play).then(Instant::now);
-                    let side = state.side_of(&play);
-                    let open = state.plays_open(&play);
-                    let moment = Moment::of(state, &play, frozen.get(slot).copied().flatten());
-                    if began.is_some() {
-                        let found = clock.now();
-                        *sounded.playhead.get_or_insert_default() += found.saturating_sub(start);
-                        start = found;
-                    }
-                    if let (Some(moment), Some(Some(version)), Some(pressed)) =
-                        (moment, plans.get(slot), pressed.get(slot))
-                    {
-                        // the play itself, or each part of the show of a song
-                        for sounding in version
-                            .plan
-                            .sounding_with(moment.since, state.hands_of(&play))
-                        {
-                            let entry = entry_of((slot, side), sounding.part);
-                            offers.rank(entry, sounding.rank);
-                            if intensities != Some(true) {
-                                sounded.cue_stack(entry, sounding.plan.stack());
-                                if open {
-                                    sounded.part(&sounding);
-                                }
-                            }
-                            let sounding = moment.sounding(&play, sounding);
-                            let own = Own::of(&play, pressed, &sounding);
-                            let Sounding {
-                                since,
-                                at_once,
-                                fade_out,
-                                ..
-                            } = sounding;
-                            // a picture comes before the words of its play
-                            if pass == 0 {
-                                let fx = (&mut *places, &mut *lanes);
-                                run_fx(desk, ((slot, side), &sounding, &own), fx, &mut running);
-                            }
-                            join_layers(
-                                &mut running,
-                                entry,
-                                (targets, lanes),
-                                || clock.now(),
-                                |field, by| {
-                                    if intensities.is_none_or(|only| only == field.is_intensity()) {
-                                        offers.picture(entry, field, by);
-                                    }
-                                },
-                            );
-                            sounding.plan.offer(
-                                (since, at_once),
-                                (own.active, own.pressed, &mut unclaimed[..]),
-                                targets,
-                                |field, word, fade| {
-                                    if intensities.is_none_or(|only| only == field.is_intensity()) {
-                                        let fade = Fade { fade_out, ..fade };
-                                        offers.item(entry, field, word, fade, own.level);
-                                    }
-                                },
-                            );
-                            if intensities != Some(true) {
-                                sounding.plan.offer_channels(
-                                    (since, at_once),
-                                    (own.active, own.pressed, targets),
-                                    |at, value, fade| {
-                                        let fade = Fade { fade_out, ..fade };
-                                        offers.channel(entry, at, value, fade, own.level);
-                                    },
-                                );
-                            }
-                        }
-                        sounded.took(slot, clock.now().saturating_sub(start));
-                    }
-                    if let Some(began) = began {
-                        *work.get_or_insert(Duration::ZERO) += began.elapsed();
-                    }
-                }
-            }
-            places.end_frame();
-            // the values of the plays before the intensity scales the colour (A 55): the
-            // rows of the universes, then the rows of the intensities. A script runs on while its
-            // cue fades out after a Go, so its picture is not in them: the light goes from the word
-            // below it, and the picture adds its own part.
-            let after = offers.values_below_pictures();
-            for (row, value) in played.iter_mut().zip(after).take(count) {
-                *row = *value;
-            }
-            let lights = usize::from(MAX_UNIVERSES);
-            for (row, value) in played.iter_mut().zip(after).skip(lights) {
-                *row = *value;
-            }
-            let mut start = clock.now();
-            for fx in running.iter().flatten() {
-                (fx.fx).offer(
-                    fx.now,
-                    targets,
-                    (&mut *offers, fx.entry),
-                    (fx.level, fx.stays),
-                );
-                let done = clock.now();
-                if let Some(ran) = sounded.fx.get_mut(fx.now.place) {
-                    *ran = Some((fx.run(), fx.took + done.saturating_sub(start)));
-                }
-                start = done;
-            }
-            for (drew, ran) in lanes.end_frame().into_iter().zip(&mut sounded.fx) {
-                if let (Some(drew), Some((_, took))) = (drew, ran) {
-                    *took += drew;
-                }
-            }
-            let plays = sounded.plays.iter_mut().zip(offers.sources());
-            for (play, source) in plays.take(count * ADDRESSES) {
-                *play = *source;
-            }
-            for light in targets.dimmed().iter().map(|dimmed| dimmed.light) {
-                if let Some(play) = sounded.intensities.get_mut(usize::from(light)) {
-                    *play = offers.intensity_source(light);
-                }
-            }
-            offers.dim(targets.dimmed());
-            grab_words(offers, false);
-            // the fields that the programmer let go of fade out to the value below (A 65)
-            leaves.offer(offers, state.now, count);
-            for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {
-                *row = *value;
-            }
-            // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
-            raw_leaves.offer(offers, state.now, count);
-        });
-        // a play that is kept or in its Fade out starts no cue
-        let plays = || state.sounding_plays().filter(|play| play.state.plays());
-        let next = plays().filter_map(|play| {
-            let moment = Moment::of(state, &play, None)?;
-            let slot = play.play.slot();
-            let version = plans.get(slot)?.as_ref()?;
-            let next = (version.plan).fx_next(&play.active, moment.since, state.hands_of(&play));
-            Some(next.map(move |(place, sounding, fx)| {
-                let frame = frame_of(desk, &sounding);
-                let count = fx.count(moment.sounding(&play, sounding).moving);
-                let of = ScriptOf::new(fx_entry_of(slot, sounding.fx_of), fx.item);
-                (place, of, fx, FxFrame { count, ..frame })
-            }))
-        });
-        lanes.wait(next.flatten(), desk, |stack| {
-            plays().any(|play| play.stack() == Some(stack))
+        }
+        let state = &live.state;
+        lanes.wait(scripts_next(plans, live), desk_of(state), |stack| {
+            let mut plays = state.sounding_plays().filter(|play| play.state.plays());
+            plays.any(|play| play.stack() == Some(stack))
         });
         *framed = state.now;
-        work
+        took.songs
     }
 }

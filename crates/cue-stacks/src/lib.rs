@@ -19,6 +19,7 @@ mod compile;
 mod fx;
 mod holds;
 mod layers;
+pub mod light;
 mod line;
 mod over;
 mod pages;

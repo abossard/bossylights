@@ -7,6 +7,7 @@ use crate::fx_lane::LiveShow;
 use crate::grabs::{Change as GrabSet, Changes, CueStart, Grabs, HeldPart, InFlight, NewCue};
 use crate::lane::Lane;
 use crate::*;
+use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, CueMove, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
@@ -1508,14 +1509,6 @@ impl Base {
             }
         })
     }
-}
-
-/// The command number identifies the precise plan that supplied a frozen sample.
-#[derive(Clone)]
-pub(crate) struct Version {
-    pub(crate) play: PlayId,
-    pub(crate) sent: u64,
-    pub(crate) plan: Arc<Plan>,
 }
 
 /// The open song (SONG-SHOW): its audio hash, and its phases on each grid that its data gives.

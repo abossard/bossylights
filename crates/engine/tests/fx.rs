@@ -11,6 +11,7 @@
 )]
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
+use cue_stacks::light::FxFrame;
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{

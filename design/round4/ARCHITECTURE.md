@@ -132,10 +132,12 @@ fn choices(&[Ref], &Rig, &Values) -> Vec<Control>;                // each contro
 
 **The light of 1 frame**
 ```rust
-struct Live;                              // all that a frame reads and changes: plays, levels, live settings, fades, places of the FX, the output at the last press. 1 for the stage, 1 for each preview
-trait Pictures { fn ask(..); fn take(..) -> Option<Cells>; }      // the stage and a preview have threads of their own behind it
-trait Measure  { fn begins(part); fn ends(part); }                // tick.rs reads the clock here. A preview passes nothing
-fn light(&Plans, &mut Live, now: Moment, &mut Pictures, &mut Measure, out: &mut Channels);   // allocates nothing, copies nothing
+struct Plans;                             // what the show gives a frame: the field table and the plan of each play
+struct Live;                              // all that a frame reads and changes: the time, plays, levels, live settings, fades, places of the FX, the output at the last press. 1 for the stage, 1 for each preview
+struct Frame;                             // what a frame gives: the channels, and which play gave each one
+trait Scripts { fn ask(..); fn shown(place) -> &Cells; }          // the stage and a preview have threads of their own behind it
+trait Measure { fn begins(work); fn ends(work); }                 // tick.rs reads the clock here. A preview passes ()
+fn light(&Plans, &mut Live, raw, (&mut Scripts, &mut Measure), out: &mut Frame);   // allocates nothing, copies nothing. raw: the channels that somebody holds by hand
 ```
 
 **A change of the show**

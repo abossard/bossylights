@@ -8,6 +8,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Start the next session with `tuios start-agent "claude --model opus[1m] --effort high"`. Opus 5.6 has the window of 1 million tokens (code.claude.com, model-config), so 30 % is about 300,000 tokens.
 - **Verification (30 December 2026):** "also it's fine to fully verify everythign ones all work is done. and until then to only do small verifications." This is later than the text of the prompt on the full test, so it also wins over "after the foundations and after each layout". Until the end, run only the tests of the changed part. Run the full test, `compare` on both rigs, the 3 window sizes and `verify.js` when all the work is done. `scripts/pre-push` now runs only the short checks, so a push needs no `--no-verify`.
 - **The old harness (30 December 2026):** "it's fine to throw out the old harness and work directly and most efficiently as possible." It is out of the repository: no gate, no locks, no worker roles. `harness/out/` stays as the folder for scratch files. Work directly, and use agents only where they save time.
+- **The lead (30 December 2026):** "also as orchestartor, bein midnful of your context and what work you do directly." The lead writes the contracts, looks at the borders and judges the result. Agents do the long reading, the building and the tests. They write long results to files in `harness/out/b4`, and their answer has at most 20 lines. `python3 harness/out/b4/context.py SESSION.jsonl` gives the context that a session uses.
 - **The 22 repairs and MIDI (30 December 2026):** "make sure to incprepate the 22 repair from the other session and of course the midi stuff that is coming soon too". Both are part of the goal. The lists are below.
 
 ## State
@@ -22,6 +23,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Dark green instead of light green: the window of the WLED simulator does not draw the white LED (`~/Desktop/projects/wled-simulator/internal/gui/app.go`, lines 351 to 356). The owner said yes to the repair. It is done there with a test (`internal/state/visible.go`), and not committed, because that repository has other open changes of the owner.
   - Black parts for a moment: they are not in the bytes. The cause is probably the window of the simulator. Nobody has proven that.
 
+- **1 light calculation:** `light` in `crates/cue-stacks/src/light.rs` makes each frame of the stage. It has no clock, no thread and no file. The old and the new engine give the same frames, answers and LEDs on the garage rig and on the theatre rig (`npm run compare -- OLD NEW`, and `--rig theatre`). The 267 tests of `cue-stacks`, `rig`, `engine` and `output-orders` pass.
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -32,8 +35,6 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 | Slice | The operator or a client notices | Test at the border |
 |---|---|---|
-| Ask apart from take | Nothing. It makes the next slices possible | The tests of FX stay green |
-| `Live` and `light` in `cue-stacks` | Nothing. The output loop calls the new calculation | The tests of `engine`, and `compare` on the garage rig 1 time |
 | Preview of a cue | A client watches a cue, and gets its light. The output does not change | The light of the preview is the light at the output after the press |
 | Preview of an FX with a script | Each setting changes the picture at once | The FX does not start again. A script that does not answer stops no other preview |
 
@@ -95,8 +96,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. `Live` and `light` in `cue-stacks`, with ask apart from take. The draft is in `harness/out/b4`: `light.rs` goes to `crates/cue-stacks/src`, and `edit/` to `crates/engine/src`.
-2. Preview of a cue. Brief: `harness/out/b4/brief-preview.md`.
+1. Preview of a cue. Brief: `harness/out/b4/brief-preview.md`.
+2. Preview of an FX with a script. The same brief.
 3. Keep a screen. Brief: `harness/out/b4/brief-screens.md`.
 
 ## Decisions taken for now (D3)

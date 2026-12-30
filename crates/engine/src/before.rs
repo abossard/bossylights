@@ -7,6 +7,7 @@
 //! for a press, because the hand then takes the thing from the take.
 
 use crate::shared::Shared;
+use cue_stacks::light::TAKE;
 use engine_core::{
     ADDRESSES, CHANNELS, ChannelSet, Field, Held, HoldName, Levels, LightNumber, MAX_LIGHTS,
     MODIFIERS, Property,
@@ -19,10 +20,6 @@ const BYTES: usize = 8;
 
 /// Channels in one word of [`BeforeMasters::direct`].
 const BITS: usize = 64;
-
-/// The cue stacks and the values that a take has in one frame at most: each visits a light or more,
-/// and a play books its frame twice ([`cue_stacks::play_work`]).
-pub(crate) const TAKE: usize = cue_stacks::WORK_LIMIT / 2;
 
 /// The values that the Mixer decided before the modifiers, as the tick writes them.
 pub(crate) struct BeforeMasters {

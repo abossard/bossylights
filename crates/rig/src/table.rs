@@ -303,7 +303,7 @@ impl FieldPlan {
 
     /// Every patched channel, the followers and the fields in limits, and each light's
     /// fields: what a frame needs at once.
-    pub fn parts(&mut self) -> (PatchedChannels<'_>, Targets<'_>) {
+    pub fn parts(&self) -> (PatchedChannels<'_>, Targets<'_>) {
         (
             (&self.configured, &self.followers, &self.limited),
             self.targets(),
