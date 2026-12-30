@@ -143,20 +143,25 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 2 lines of work at the same time. Only 1 agent uses cargo.
 
-**Engine, in this order:**
-1. Things 3: a cue is a thing (`harness/out/b4/slice-cue.md` is its contract).
-2. Values 4: Go is never refused for an FX. It is before Things 4, because it removes 1 of the 2 readers of the active cue in the front. First the measurement "places".
-3. Things 4: "Go" for this cue, a time for the next. Things 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there.
-4. Things 7 and 8: fixtures, types and groups are things. Then Values 5 to 14.
-5. Values 1, 2 and 3 depend on nothing. They go in where the line has room. The layout Programmer can start after 2 and 3.
-6. The answers for the menu File: a new name for the show, the thing and the field that is wrong when a show does not open, and the name of the old file (`harness/out/b4/slice-files/CONTRACT.md`). `e2e/workflows/files.spec.ts` is red until then.
-7. Devices 1 (the correct adapter) depends on nothing and repairs a fault on the stage: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`). It goes in directly after Things 5. Devices 2 to 5 carry the layout I/O.
+**Engine, in this order.** The tests of 2 to 7 are written, but no compiler has seen them. Apply the diffs, read the CONTRACT.md beside them, then start the build.
+1. Things 3: a cue is a thing. In work. Contract: `harness/out/b4/slice-cue.md`.
+2. The 3 answers for the menu File: `harness/out/b4/slice-files/`. Small. It makes `files.spec.ts` green.
+3. Values 1, Strobe, Pulse and Random by name: `harness/out/b4/values/slice1/` (DECISIONS.md). First its step 0 on the code of before: it prints the checksums for the test.
+4. Values 2, what the selected fixtures can do: `harness/out/b4/values/slice2/`. The Programmer in the window waits for it.
+5. Values 4, Go is never refused for an FX: `harness/out/b4/values/slice4/`. First the measurement "places" (brief-values.md, part 5). It is before Things 4.
+6. Things 4, "Go" for this cue, a time for the next: `harness/out/b4/slice-go/` (run its `make.sh` after Things 3).
+7. Values 3, the light of values before he sets them: `harness/out/b4/values/slice3/`.
+8. Things 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there. Then Devices 1, the correct adapter: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`).
+9. Things 7 and 8, then Values 5 to 14, and Devices 2 to 5 for the layout I/O.
 
-Tests that wait for their build, not compiled: `harness/out/b4/slice-go/` (run its `make.sh` after Things 3), `harness/out/b4/values/slice1/` (Strobe: first its step 0), `harness/out/b4/values/slice4/` (places for FX).
+**Window:** the layout Programmer (`harness/out/b4/brief-programmer.md`, 17 slices). Its slice 2, the Rig, waits for nothing: tests first. Slices 1, 3, 4 and 5 wait for Values 2. Then 6 to 8 after Things 3, 9 after Things 4. The first round of `verify.js` on the layout Patch comes when `files.spec.ts` is green.
 
-**Window:** slices 7 and 8 (Patch is whole), 9 (menu File), then 10 (Programmer).
+**Holes that the brief of the Programmer found in the engine, and their slice:**
+- A colour on a dark fixture stays dark (ran). The mockup also sets the intensity. Values 5.
+- Record of a cue into a cue stack that runs makes the light jump back to the old cue (ran: 128 to 255). A deed Record that shows the new cue: with Things 4 or directly after it, tests first.
+- `Lights` must say which fixture gets no DMX: with Values 3. `choices` for a cue: Values 6.
 
-**Briefs:** `harness/out/b4/brief-fabric.md` (18 slices of the window, at `/desk.html` until it replaces the old one), `brief-things.md` (11 slices), `brief-values.md` (15 slices), `brief-devices.md` (13 slices). Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`.
+**Briefs:** `harness/out/b4/brief-fabric.md` (18 slices of the window, at `/desk.html` until it replaces the old one), `brief-things.md` (11), `brief-values.md` (15), `brief-devices.md` (13), `brief-programmer.md` (17). Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`.
 
 ## Decisions taken for now (D3)
 
@@ -195,4 +200,8 @@ Tests that wait for their build, not compiled: `harness/out/b4/slice-go/` (run i
 | Nothing uses a controller before he adds it, so an old show with no mapping needs Add 1 time. Tell the owner before the new version opens his shows | - |
 | The name of the show is the name of its file. New opens the selector, because a show always has a file | He wants a show with no file at first |
 | Another show stops all that plays, and the menu File says so before the press. A device that the new show does not use keeps its last light, as today | A lamp stays on after another show opens, and he does not know why |
+| Strobe is in the group Intensity on the screen, as in the mockup. brief-values.md says Beam: change its test | He looks for it in Beam |
+| Values of a cue: the widgets on the screen change the cue that is open for edit. R with no page records the next cue at once | He changes a cue and thinks that he changes the Programmer |
+| The selection of the new window does not go to the controller until Acts | He selects in the window and moves a fader of the controller |
+| A new cue stack is `Cue stack N`, 1 more than the highest number in a name. Its internal number never comes back | - |
 | Strobe: 0 % is Off. When a type has several ranges of 1 kind, the first one with an amount counts | - |
