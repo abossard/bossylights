@@ -36,6 +36,8 @@ impl Device for Fake {
             .entry(self.0.clone())
             .or_default()
             .push(stream.to_vec());
+        drop(frames);
+        common::changed();
         Outcome::Accepted
     }
 }
@@ -95,10 +97,12 @@ async fn change(client: &mut Socket, edits: Value) -> Vec<u64> {
     made.iter().map(|of| of["id"].as_u64().unwrap()).collect()
 }
 
-/// The records of the outputs of the show.
-async fn records(client: &mut Socket) -> Vec<Value> {
-    send(client, &json!("Things")).await;
-    let all = answer(client).await["Things"]["things"].take();
+/// The records of the outputs of the show, for a client of its own: a client that asked for them also
+/// gets each change.
+async fn records(address: SocketAddr) -> Vec<Value> {
+    let mut client = connect(address).await;
+    send(&mut client, &json!("Things")).await;
+    let all = answer(&mut client).await["Things"]["things"].take();
     let all = all.as_array().unwrap().iter();
     all.filter_map(|thing| thing["is"].get("Output").cloned())
         .collect()
@@ -142,7 +146,7 @@ async fn the_devices_follow_the_outputs_of_the_show_and_undo_gives_each_one_back
         json!([set(made[0], json!({"name": "Front truss"}))]),
     )
     .await;
-    let now = records(&mut client).await;
+    let now = records(address).await;
     assert_eq!(
         (&now[0]["name"], &now[0]["number"]),
         (&json!("Front truss"), &json!(1))
@@ -173,8 +177,9 @@ async fn the_devices_follow_the_outputs_of_the_show_and_undo_gives_each_one_back
     assert_eq!(command(&mut client, json!("Undo")).await, "Accepted");
     assert_eq!(command(&mut client, json!("Undo")).await, "Accepted");
     advance(address, 100).await;
-    assert_eq!((devices.last(A), devices.last(C)), (DARK, DARK));
-    assert_eq!(records(&mut client).await, Vec::<Value>::new());
+    // the last frame of a removed output comes after the answer
+    common::until(|| (devices.last(A), devices.last(C)) == (DARK, DARK));
+    assert_eq!(records(address).await, Vec::<Value>::new());
     assert_eq!(command(&mut client, json!("Redo")).await, "Accepted");
     advance(address, 100).await;
     assert_eq!((devices.last(A), devices.last(C)), (LIT, LIT));
@@ -248,7 +253,7 @@ async fn a_device_opens_for_1_output_and_goes_to_the_other_one_with_no_dark_fram
         [(json!(1), json!("Opening")), (json!(2), json!("InUse"))]
     );
     // the second output sends universe 1 too, and gets the device when the first one goes
-    let second = records(&mut client).await.len();
+    let second = records(address).await.len();
     assert_eq!(second, 2);
     let universes =
         json!({"SetOutput": {"output": 2, "kind": ddp(A), "universes": [1], "rate": null}});
@@ -265,7 +270,7 @@ async fn a_device_opens_for_1_output_and_goes_to_the_other_one_with_no_dark_fram
         "Accepted"
     );
     advance(address, 100).await;
-    assert_eq!(devices.last(A), DARK);
+    common::until(|| devices.last(A) == DARK);
 }
 
 #[tokio::test(flavor = "multi_thread")]
