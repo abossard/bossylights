@@ -187,9 +187,8 @@ impl Patch {
             });
             colours.chain(positions)
         });
-        let masters = [was, self].map(|patch| {
-            (patch.group_masters.iter()).map(|group| (group, group.clone(), ()))
-        });
+        let masters = [was, self]
+            .map(|patch| (patch.group_masters.iter()).map(|group| (group, group.clone(), ())));
         let [a, b] = fixtures;
         let mut fixtures = Did::compare(Part::Fixture, a, b);
         let has_new_type = self.fixtures.iter().any(|now| {
@@ -197,7 +196,10 @@ impl Patch {
             old.is_some_and(|old| old.mode != now.mode || old.wiring != now.wiring)
         });
         let moves = was.severe(self).any(|(_, removed)| !removed) && !has_new_type;
-        if let Some(did) = fixtures.as_mut().filter(|did| did.act == Act::Change && moves) {
+        if let Some(did) = fixtures
+            .as_mut()
+            .filter(|did| did.act == Act::Change && moves)
+        {
             did.act = Act::Move;
         }
         let [a, b] = groups;
@@ -214,7 +216,14 @@ impl Patch {
     pub fn gives_other_light(&self, after: &Self) -> bool {
         let fixtures = |patch: &Self| {
             let entries = patch.fixtures.iter();
-            let is = entries.map(|of| (of.number, of.taken.clone(), of.mode.clone(), of.options.clone()));
+            let is = entries.map(|of| {
+                (
+                    of.number,
+                    of.taken.clone(),
+                    of.mode.clone(),
+                    of.options.clone(),
+                )
+            });
             is.collect::<Vec<_>>()
         };
         fixtures(self) != fixtures(after)
@@ -238,9 +247,15 @@ impl Patch {
     }
 
     /// Each fixture that is in this version of a step, with the one of `after`.
-    fn pairs<'a>(&'a self, after: &'a Self) -> impl Iterator<Item = (&'a Entry, Option<&'a Entry>)> {
+    fn pairs<'a>(
+        &'a self,
+        after: &'a Self,
+    ) -> impl Iterator<Item = (&'a Entry, Option<&'a Entry>)> {
         self.fixtures.iter().map(|was| {
-            let now = after.fixtures.iter().find(|entry| entry.number == was.number);
+            let now = after
+                .fixtures
+                .iter()
+                .find(|entry| entry.number == was.number);
             (&**was, now.map(|now| &**now))
         })
     }
@@ -272,16 +287,26 @@ impl Patch {
             match after.palettes.iter().find(|now| now.name == was.name) {
                 Some(now) if (now.colour, now.parts) == is => {}
                 Some(_) => changed.push((Changed::ColourPalette(was.name.clone()), false)),
-                None if after.palettes.iter().any(|now| (now.colour, now.parts) == is) => {}
+                None if after
+                    .palettes
+                    .iter()
+                    .any(|now| (now.colour, now.parts) == is) => {}
                 None => changed.push((Changed::ColourPalette(was.name.clone()), true)),
             }
         }
         for was in &self.position_palettes {
             let is = (&was.heads, was.other);
-            match after.position_palettes.iter().find(|now| now.name == was.name) {
+            match after
+                .position_palettes
+                .iter()
+                .find(|now| now.name == was.name)
+            {
                 Some(now) if (&now.heads, now.other) == is => {}
                 Some(_) => changed.push((Changed::PositionPalette(was.name.clone()), false)),
-                None if after.position_palettes.iter().any(|now| (&now.heads, now.other) == is) => {}
+                None if after
+                    .position_palettes
+                    .iter()
+                    .any(|now| (&now.heads, now.other) == is) => {}
                 None => changed.push((Changed::PositionPalette(was.name.clone()), true)),
             }
         }
@@ -295,7 +320,10 @@ impl Patch {
             Member::Fixture { fixture } => *fixture == number,
             Member::Light { light } => lights.contains(light),
         };
-        let groups = self.groups.iter().filter(|group| group.members.iter().any(is_of));
+        let groups = self
+            .groups
+            .iter()
+            .filter(|group| group.members.iter().any(is_of));
         groups.map(|group| group.name.as_str()).collect()
     }
 
@@ -365,14 +393,21 @@ impl Group {
     /// The members of 4 versions, each with its cell.
     fn merge(how: How, of: [&Self; 4]) -> Self {
         let cells = of.map(|group| {
-            let members = group.members.iter().copied().zip(group.cells.iter().copied());
+            let members = group
+                .members
+                .iter()
+                .copied()
+                .zip(group.cells.iter().copied());
             members.collect::<Vec<(Member, GridCell)>>()
         });
         let id = |(member, _): &(Member, GridCell)| match member {
             Member::Fixture { fixture } => (0, *fixture),
             Member::Light { light } => (1, *light),
         };
-        let (members, cells) = how.list(cells.each_ref().map(|of| &**of), id, How::one).into_iter().unzip();
+        let (members, cells) = how
+            .list(cells.each_ref().map(|of| &**of), id, How::one)
+            .into_iter()
+            .unzip();
         let (columns, rows) = how.one(of.map(|group| (group.columns, group.rows)).each_ref());
         Self {
             name: of[3].name.clone(),

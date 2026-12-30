@@ -23,6 +23,7 @@
 //! | [`RoomEdit::Side`], [`RoomEdit::Height`] | own: the size of now with the 1 change | 1 other value |
 //! | another edit, or [`Venue::placed`] | stays the start size | stays |
 //! | a fixture or a group changes | calculated again | stays |
+//! | an edit of a truss | own: the size of now | stays |
 
 use crate::Patch;
 use crate::stage::{Body, Form};
@@ -31,7 +32,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use engine_core::room::{
     Apart, Place, PlaceAct, Room, RoomAxis, RoomEdit, RoomSize, Strip, StripAct, StripStart, Thing,
-    ThingKind, is_angle, is_coordinate,
+    ThingKind, Truss, TrussEdit, is_angle, is_coordinate,
 };
 use engine_core::{GridCell, MAX_LIGHTS, Member, Patched, Refusal};
 use serde::Serialize;
@@ -50,6 +51,13 @@ const LEAN: i32 = 300;
 const MARGIN: i32 = 1600;
 const HEIGHT: i32 = 4000;
 const METRE: i32 = 1000;
+/// The first truss is at this percent of the height of the room.
+const TRUSS_HEIGHT: i32 = 85;
+/// From one truss to a new one, from the last truss to the front side, and the least between 2
+/// trusses, in mm.
+const TRUSS_APART: i32 = 1500;
+const TRUSS_FRONT: i32 = 300;
+const TRUSS_NEAR: i32 = 100;
 /// The start form of a strip or a panel: its longer side, and the least of its shorter one, in mm.
 const PANEL: u32 = 1000;
 const PANEL_LEAST: u32 = 120;
@@ -60,6 +68,7 @@ const AXES: [RoomAxis; 3] = [RoomAxis::X, RoomAxis::Y, RoomAxis::Z];
 pub struct Venue {
     room: Room,
     things: Vec<Thing>,
+    trusses: Vec<Truss>,
     /// The fixtures with a place of their own, by number. The patch has each of them.
     places: BTreeMap<u16, Place>,
     /// The form of each strip that the operator gave one, by the number of its fixture.
@@ -124,6 +133,7 @@ impl Venue {
     pub fn restored(
         room: Room,
         things: Vec<Thing>,
+        trusses: Vec<Truss>,
         places: BTreeMap<u16, Place>,
         strips: BTreeMap<u16, Strip>,
         patch: &Patch,
@@ -134,6 +144,7 @@ impl Venue {
         Ok(Self {
             room,
             things,
+            trusses,
             places,
             strips,
         })
@@ -145,6 +156,10 @@ impl Venue {
 
     pub fn things(&self) -> &[Thing] {
         &self.things
+    }
+
+    pub fn trusses(&self) -> &[Truss] {
+        &self.trusses
     }
 
     pub fn places(&self) -> impl Iterator<Item = (u16, Place)> + '_ {
@@ -265,7 +280,8 @@ impl Venue {
         Ok(self.with(in_cells(&now, &cells, apart)?))
     }
 
-    /// The room after `edit`: 1 setting is other, and no fixture moves.
+    /// The room after `edit`: 1 setting is other. Only an edit of a truss moves fixtures: those that
+    /// hang on it.
     pub fn edited(&self, edit: RoomEdit, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
         match edit {
@@ -293,8 +309,60 @@ impl Venue {
                 let number = next.thing(thing)?.thing;
                 next.things.retain(|each| each.thing != number);
             }
+            RoomEdit::AddTruss => {
+                let size = self.size(&starts(patch, &rows(patch)));
+                next.room.size = Some(size);
+                next.trusses.push(self.new_truss(size)?);
+            }
+            RoomEdit::PutTruss { truss, to } => {
+                let size = self.size(&starts(patch, &rows(patch)));
+                next.room.size = Some(size);
+                let truss = next.truss(truss)?;
+                let was = *truss;
+                *truss = truss_in(size, was, to);
+                let Truss { height, z, .. } = *truss;
+                for place in next.places.values_mut().filter(|place| was.holds(place)) {
+                    place.at = [place.at[0], height, z];
+                }
+            }
+            RoomEdit::RemoveTruss { truss } => {
+                let truss = *next.truss(truss)?;
+                next.trusses.retain(|each| each.truss != truss.truss);
+                next.places.retain(|_, place| !truss.holds(place));
+            }
         }
         Ok(next)
+    }
+
+    /// A truss in front of the last one, and as high as it. It is at a free place, so no 2 trusses
+    /// are the same.
+    fn new_truss(&self, size: RoomSize) -> Result<Truss, Refusal> {
+        let truss = next_number(self.trusses.iter().map(|each| each.truss))
+            .ok_or(Refusal::NoSuchTruss)?;
+        let [_, _, back, front] = size.sides;
+        let (height, first) = match self.trusses.last() {
+            Some(last) => (
+                last.height,
+                (last.z + TRUSS_APART).min(front - TRUSS_FRONT).max(back),
+            ),
+            None => (
+                size.height * TRUSS_HEIGHT / 100,
+                i32::midpoint(back, front),
+            ),
+        };
+        let taken = |z: i32| (self.trusses.iter()).any(|each| (each.height, each.z) == (height, z));
+        let z = (back..=first)
+            .rev()
+            .step_by(TRUSS_NEAR as usize)
+            .find(|&z| !taken(z))
+            .unwrap_or(first);
+        Ok(Truss { truss, height, z })
+    }
+
+    fn truss(&mut self, number: u16) -> Result<&mut Truss, Refusal> {
+        (self.trusses.iter_mut())
+            .find(|each| each.truss == number)
+            .ok_or(Refusal::NoSuchTruss)
     }
 
     /// A wall or a booth in the middle of the room, with the number after the highest one.
@@ -305,12 +373,7 @@ impl Venue {
         if self.things.len() >= Room::THINGS {
             return Err(full);
         }
-        let numbers: BTreeSet<u16> = self.things.iter().map(|each| each.thing).collect();
-        let highest = numbers.last().copied().unwrap_or(0);
-        // A show file can have the highest number of all.
-        let thing = (highest.checked_add(1))
-            .or_else(|| (1..=u16::MAX).find(|number| !numbers.contains(number)))
-            .ok_or(full)?;
+        let thing = next_number(self.things.iter().map(|each| each.thing)).ok_or(full)?;
         let [left, right, back, front] = self.size(&starts(patch, &rows(patch))).sides;
         Ok(Thing {
             thing,
@@ -396,6 +459,7 @@ impl Venue {
     /// Takes all out that both versions of a step have.
     pub fn trim(was: &mut Self, after: &mut Self) {
         trim_list(&mut was.things, &mut after.things, |thing| thing.thing);
+        trim_list(&mut was.trusses, &mut after.trusses, |truss| truss.truss);
         trim_map(&mut was.places, &mut after.places);
         trim_map(&mut was.strips, &mut after.strips);
     }
@@ -404,7 +468,7 @@ impl Venue {
     pub fn bytes(&self) -> usize {
         let places = self.places.len() * size_of::<Place>();
         let strips = self.strips.len() * size_of::<Strip>();
-        size_of_val(&*self.things) + places + strips
+        size_of_val(&*self.things) + size_of_val(&*self.trusses) + places + strips
     }
 
     /// The room of 4 versions, as `how` says.
@@ -415,6 +479,11 @@ impl Venue {
             things: how.list(
                 of.map(|venue| &*venue.things),
                 |thing| thing.thing,
+                How::one,
+            ),
+            trusses: how.list(
+                of.map(|venue| &*venue.trusses),
+                |truss| truss.truss,
                 How::one,
             ),
             places: how.map(of.map(|venue| &venue.places), How::one),
@@ -452,6 +521,29 @@ impl Venue {
             places,
             shapes,
         }
+    }
+}
+
+/// The number after the highest one of `used`. A show file can have the highest number of all: then
+/// it is the first free one.
+fn next_number(used: impl Iterator<Item = u16>) -> Option<u16> {
+    let used: BTreeSet<u16> = used.collect();
+    let highest = used.last().copied().unwrap_or(0);
+    (highest.checked_add(1)).or_else(|| (1..=u16::MAX).find(|number| !used.contains(number)))
+}
+
+/// `truss` after `edit`, inside the room.
+fn truss_in(size: RoomSize, truss: Truss, edit: TrussEdit) -> Truss {
+    let [_, _, back, front] = size.sides;
+    match edit {
+        TrussEdit::Height(height) => Truss {
+            height: height.min(size.height).max(Truss::LEAST),
+            ..truss
+        },
+        TrussEdit::Z(z) => Truss {
+            z: z.min(front).max(back),
+            ..truss
+        },
     }
 }
 

@@ -789,7 +789,7 @@ fn a_cue_binds_its_values_to_the_lights_of_its_entries() {
             count: 1,
             values: CueValues::of(&red, 0, 0).unwrap(),
         };
-        let words = patched.bind_cue(&Cue::new(&[entry])).unwrap();
+        let words = patched.bind_cue(&Cue::new([entry])).unwrap();
         let mut out = [Levels::ZERO];
         words.offer(patched.prepare().targets(), |field, word| {
             common::offer(&mut out, field, word);

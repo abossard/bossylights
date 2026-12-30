@@ -745,8 +745,8 @@ impl Patch {
                 for entry in of() {
                     let base = base_of(&entry.name);
                     // a name with no number is the first one
-                    let number = (names.entry(base))
-                        .or_insert_with(|| self.next_name(base, &[]).max(2));
+                    let number =
+                        (names.entry(base)).or_insert_with(|| self.next_name(base, &[]).max(2));
                     news.push(New {
                         name: nth_name(base, Some(*number), 0)?,
                         kind: entry.kind(),
@@ -1697,9 +1697,11 @@ impl Patch {
                 (lights.iter().filter(of)).map(move |&(_, light)| (light, at))
             });
             let heads: Vec<(u16, Position)> = heads.collect();
-            palette.heads.extend(heads.into_iter().filter_map(|(light, at)| {
-                Some((LightNumber::new(light.checked_sub(1)?, self.lights)?, at))
-            }));
+            palette
+                .heads
+                .extend(heads.into_iter().filter_map(|(light, at)| {
+                    Some((LightNumber::new(light.checked_sub(1)?, self.lights)?, at))
+                }));
         }
         *self = patch;
     }
@@ -1735,7 +1737,9 @@ impl Patch {
     /// The number of each fixture that `next` has and this patch does not.
     pub fn added_in(&self, next: &Self) -> Vec<u16> {
         let numbers = next.fixtures.iter().map(|entry| entry.number);
-        numbers.filter(|number| self.entry(*number).is_err()).collect()
+        numbers
+            .filter(|number| self.entry(*number).is_err())
+            .collect()
     }
 
     /// This patch after [`Self::add`] added the fixtures `numbers`, and the reply, which says the
@@ -3586,7 +3590,10 @@ impl Patch {
             return Some(name.to_string());
         }
         let has = |group: &Group, entry: &Entry| group.members.iter().any(|m| entry.holds(*m));
-        if entries.iter().all(|e| self.groups.iter().any(|group| has(group, e))) {
+        if entries
+            .iter()
+            .all(|e| self.groups.iter().any(|group| has(group, e)))
+        {
             return None;
         }
         let others: BTreeSet<u16> = (self.fixtures.iter())
@@ -3596,7 +3603,11 @@ impl Patch {
             .collect();
         let of_others = |group: &&Group| !others.is_empty() && self.fixtures_of(group) == others;
         let renamed = self.groups.iter().find(of_others);
-        Some(renamed.map_or(name, |group| group.name.as_str()).to_string())
+        Some(
+            renamed
+                .map_or(name, |group| group.name.as_str())
+                .to_string(),
+        )
     }
 
     /// The number of each fixture with a member in `group`.

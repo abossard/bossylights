@@ -155,6 +155,18 @@ pub enum RoomEdit {
     Remove {
         thing: u16,
     },
+    /// A new truss in front of the last one, and as high as it.
+    AddTruss,
+    /// Another height or distance of the truss `truss`. The fixtures that hang on it go with it.
+    PutTruss {
+        truss: u16,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        to: TrussEdit,
+    },
+    /// The fixtures that hang on the truss have no place of their own any more.
+    RemoveTruss {
+        truss: u16,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -175,7 +187,41 @@ pub enum ThingEdit {
     Size([i32; 3]),
 }
 
-/// The room without its walls and booths.
+/// A truss from the left to the right side of the room. A fixture hangs on it when its mounting
+/// point has this height and this Z.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Truss {
+    /// Its number, from 1.
+    pub truss: u16,
+    pub height: i32,
+    pub z: i32,
+}
+
+impl Truss {
+    /// The least height of a truss, in mm.
+    pub const LEAST: i32 = 500;
+
+    pub fn fits(&self) -> bool {
+        self.truss > 0 && is_coordinate(self.height) && is_coordinate(self.z)
+    }
+
+    pub const fn holds(&self, place: &Place) -> bool {
+        let [_, y, z] = place.at;
+        y == self.height && z == self.z
+    }
+}
+
+/// The setting of a truss that changes. A value outside the room goes to the side of the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TrussEdit {
+    Height(i32),
+    Z(i32),
+}
+
+/// The room without its trusses, walls and booths.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Room {
     /// `None` while the room has its start size, which follows the patch.

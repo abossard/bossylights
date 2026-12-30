@@ -138,7 +138,7 @@ impl On<'_> {
         };
         self.cue(Property::Colour, |light| {
             self.paints(light, colour).then_some(CueValues {
-                colour: Some(own).filter(|_| palette.is_none()),
+                colour: palette.is_none().then_some(own),
                 colour_palette: palette,
                 ..CueValues::default()
             })
@@ -256,13 +256,17 @@ fn gobos(on: &[Ref], patch: &Patch) -> Vec<(Wheel, Option<String>, u8, String)> 
     let controls = Choices::of(on, patch).controls;
     let ranges = controls.into_iter().flat_map(|control| control.ranges);
     ranges
-        .filter_map(|range| match range.what {
-            What::Choice {
+        .filter_map(|range| {
+            if let What::Choice {
                 of: Of::Gobo(wheel),
                 is: Is::Gobo { picture, slot },
                 ..
-            } => Some((wheel, picture, slot, range.name)),
-            _ => None,
+            } = range.what
+            {
+                Some((wheel, picture, slot, range.name))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -428,12 +432,12 @@ impl Show {
             .map(|(_, stack)| stack.name.as_str().into())
             .collect();
         for edit in edits {
-            match edit {
-                Edit::Do(Deed::Add(add)) => {
-                    had.extend(self.add(add, patch, (&mut all, &mut names))?)
-                }
-                Edit::Do(Deed::Fill(fill)) => self.fill(fill, patch, (&mut all, &mut names))?,
-                _ => all.push(edit.clone()),
+            if let Edit::Do(Deed::Add(add)) = edit {
+                had.extend(self.add(add, patch, (&mut all, &mut names))?);
+            } else if let Edit::Do(Deed::Fill(fill)) = edit {
+                self.fill(fill, patch, (&mut all, &mut names))?;
+            } else {
+                all.push(edit.clone());
             }
         }
         Ok((all, had))

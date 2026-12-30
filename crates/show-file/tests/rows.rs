@@ -2,9 +2,7 @@
 //! a cue that refers to a later row.
 
 use cue_stacks::Show;
-use engine_core::{
-    ChannelNumbers, Color, Lights, PatchCommand, Pixels, Refusal, Text, Universes, Unopened,
-};
+use engine_core::{ChannelNumbers, Color, Lights, PatchCommand, Pixels, Text, Universes, Unopened};
 use rig::Patch;
 use show_file::{read, write};
 

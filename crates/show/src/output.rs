@@ -36,11 +36,13 @@ impl Default for Output {
 impl Show {
     /// Each output with its id.
     pub fn outputs(&self) -> impl Iterator<Item = (u32, &Output)> {
-        self.of_kind(crate::Kind::Output)
-            .filter_map(|(id, is)| match is {
-                Record::Output(output) => Some((id, output)),
-                _ => None,
-            })
+        self.of_kind(crate::Kind::Output).filter_map(|(id, is)| {
+            if let Record::Output(output) = is {
+                Some((id, output))
+            } else {
+                None
+            }
+        })
     }
 
     /// Adds an output of an old show file, with the name of a new one.

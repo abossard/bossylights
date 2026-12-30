@@ -3,8 +3,8 @@
 
 use cue_stacks::Show;
 use engine_core::{
-    BpmRange, ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues,
-    Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal,
+    ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues, Light,
+    Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal,
     ReportPeriod, Rgb, SavedCue, Setting, StoredLayout, Text, Universes, Unopened,
 };
 use fixture_library::{Fixture, parse};
@@ -326,9 +326,7 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
         .collect();
     assert_eq!(
         keys,
-        [
-            "version", "patch", "groups", "things", "rules", "modes"
-        ]
+        ["version", "patch", "groups", "things", "rules", "modes"]
     );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
@@ -1040,7 +1038,7 @@ fn saved(stack: u16, values: Light) -> SavedCue {
     SavedCue {
         stack,
         name: text("red"),
-        cue: Cue::new(&[entry]),
+        cue: Cue::new([entry]),
     }
 }
 
@@ -1208,6 +1206,10 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         serde_json::json!({"id": 1, "is": {"Input": {
             "name": "APC mini mk2", "port": null, "profile": "APC mini mk2", "own": null, "page": null,
         }}}),
+        serde_json::json!({"id": 1, "is": {"Output": {
+            "name": "DMX USB Pro", "number": 1, "device": {"DmxUsbPro": {"adapter": 1}}, "rate": "44",
+            "universes": [1],
+        }}}),
         page(1, 8, 8, None),
         page(2, 12, 8, Some("Strobes")),
         cell(
@@ -1239,7 +1241,7 @@ fn an_old_show_that_is_saved_again_has_its_cue_stacks_and_cues_as_things_and_eac
         .collect();
     assert_eq!(
         rows, wanted,
-        "1 line for each cue stack, each cue, the controller, each page and each place on it"
+        "1 line for each cue stack, each cue, the controller, the output, each page and each place on it"
     );
 
     // a field that is not in the file has the value of a new cue stack or a new cue
@@ -1723,8 +1725,7 @@ fn the_audio_input_and_the_report_period_are_saved_and_read_back() {
             (input, period)
         );
     }
-    let file =
-        show_file::write(&empty(), &first.with_vdj_report_period(period(1000))).unwrap();
+    let file = show_file::write(&empty(), &first.with_vdj_report_period(period(1000))).unwrap();
     for wrong in ["0", "1001", "10.5"] {
         let file = file.replace("period\": 1000", &format!("period\": {wrong}"));
         let read = show_file::read(&file, &empty()).map(|_| ());

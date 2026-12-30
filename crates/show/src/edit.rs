@@ -83,6 +83,10 @@ pub enum New {
 /// What an edit does beside its fields.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "it is made 1 time for each edit of a client"
+)]
 pub enum Deed {
     /// A copy of a cue, directly after it.
     Copy(#[cfg_attr(feature = "ts", ts(inline))] Named),
@@ -94,6 +98,10 @@ pub enum Deed {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "it is made 1 time for each edit of a client"
+)]
 pub enum Edit {
     /// A cue goes to the end of its cue stack.
     Put {
@@ -208,7 +216,10 @@ impl Show {
     ) -> Result<Ref, Refusal> {
         if kind == Kind::Cell && !fields.contains_key("cell") {
             let page = fields.get("page").and_then(Value::as_u64);
-            let page = page.and_then(|page| page.try_into().ok());
+            let page: Option<u32> = page.and_then(|page| page.try_into().ok());
+            if page.is_some_and(|page| self.page(page).is_none()) {
+                return Err(Refusal::OutsideGrid);
+            }
             let (page, cell) = self.free_place(page).ok_or(Refusal::CellTaken)?;
             let Fields(place) = Fields::one("page", page)?.and("cell", cell)?;
             fields.extend(place);

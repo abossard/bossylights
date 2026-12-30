@@ -166,19 +166,17 @@ impl Record {
 
     fn fields(&self) -> Result<Map<String, Value>, Refusal> {
         // the name of the kind is around the fields
-        match serde_json::to_value(self) {
-            Ok(Value::Object(record)) => {
-                record
-                    .into_iter()
-                    .next()
-                    .and_then(|(_, fields)| match fields {
-                        Value::Object(fields) => Some(fields),
-                        _ => None,
-                    })
+        let object = |json| {
+            if let Value::Object(object) = json {
+                Some(object)
+            } else {
+                None
             }
-            _ => None,
-        }
-        .ok_or(Refusal::InvalidField)
+        };
+        let record = serde_json::to_value(self).ok().and_then(object);
+        let (_, fields) =
+            (record.and_then(|record| record.into_iter().next())).ok_or(Refusal::InvalidField)?;
+        object(fields).ok_or(Refusal::InvalidField)
     }
 
     /// This record with the fields `to`, refused as [`Self::read`].

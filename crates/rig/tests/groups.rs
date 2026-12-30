@@ -171,20 +171,20 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["front: F3 F1 F2", "one: F3 F1"],
         ),
         (
-            with(&[back.clone()]),
+            with(std::slice::from_ref(&back)),
             add(Some("back"), &[4, 2]),
             Ok(&[]),
             &["back: L6 L5 F1 F2"],
         ),
         (
-            with(&[front.clone()]),
+            with(std::slice::from_ref(&front)),
             add(None, &[1, 2]),
             Ok(&[]),
             &["front: F3 F1 F2", "Group 2: F1 F2"],
         ),
         (with(&[]), add(Some("new"), &[1]), Ok(&[]), &["new: F1"]),
         (
-            with(&[back.clone()]),
+            with(std::slice::from_ref(&back)),
             take("back", &[4]),
             Ok(&[]),
             &["back: F1"],
@@ -197,7 +197,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         ),
         // a copy goes into the groups of its fixture with the same heads: it has the lights 13 to 21
         (
-            with(&[back.clone()]),
+            with(std::slice::from_ref(&back)),
             PatchCommand::CopyFixtures {
                 fixtures: Fixtures::new(&[4]),
                 at,
@@ -241,7 +241,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["twice: F1 F1"],
         ),
         (
-            with(&[front.clone()]),
+            with(std::slice::from_ref(&front)),
             set("x", &[f(1), f(5)]),
             Err(Refusal::NotPatched),
             &["front: F3 F1 F2"],
@@ -268,7 +268,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["back: L6 L5 F1"],
         ),
         (
-            with(&[front.clone()]),
+            with(std::slice::from_ref(&front)),
             remove("back"),
             Ok(&[]),
             &["front: F3 F1 F2"],
@@ -329,7 +329,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
         ),
         // set light takes a group: its lights in the fewest runs, lowest first, sent as one
         (
-            with(&[front.clone()]),
+            with(std::slice::from_ref(&front)),
             red("front"),
             Ok(&["colour 0+3"]),
             &["front: F3 F1 F2"],
@@ -358,7 +358,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
             &["back: L6 L5 F1"],
         ),
         (
-            with(&[front.clone()]),
+            with(std::slice::from_ref(&front)),
             PatchCommand::Release {
                 target: Target::Group {
                     group: text("front"),

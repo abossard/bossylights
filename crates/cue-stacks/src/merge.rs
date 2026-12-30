@@ -114,7 +114,9 @@ impl Show {
     ) -> Result<Self, Refusal> {
         let mut next = self.clone();
         for [was, after] in steps {
-            let things = next.things.without_step(How::Back, &was.things, &after.things);
+            let things = next
+                .things
+                .without_step(How::Back, &was.things, &after.things);
             next = Self {
                 things: Arc::new(things),
                 ..Self::merge_rest(How::Back, [was, after, &next, &next])
@@ -140,7 +142,10 @@ impl Show {
     pub fn uses_lost(&self, after: &Self) -> (usize, bool, usize) {
         let songs = self.song_shows.keys();
         let songs = songs.filter(|song| self.song_shows.get(*song) != after.song_shows.get(*song));
-        let mappings = self.mappings.iter().filter(|of| !after.mappings.contains(of));
+        let mappings = self
+            .mappings
+            .iter()
+            .filter(|of| !after.mappings.contains(of));
         (songs.count(), self.phases != after.phases, mappings.count())
     }
 
@@ -148,7 +153,9 @@ impl Show {
     pub fn did(&self, was: &Self) -> Did {
         let both = [was, self];
         let [a, b] = both.map(|show| {
-            show.takes.iter().map(|(number, take)| (*number, String::new(), take))
+            show.takes
+                .iter()
+                .map(|(number, take)| (*number, String::new(), take))
         });
         let takes = Did::compare(Part::Take, a, b);
         let [a, b] = both.map(|show| {
@@ -159,7 +166,9 @@ impl Show {
         });
         let mappings = Did::compare(Part::Mapping, a, b);
         let [a, b] = both.map(|show| {
-            show.screens().iter().map(|screen| (screen.id, screen.name.clone(), &screen.data))
+            show.screens()
+                .iter()
+                .map(|screen| (screen.id, screen.name.clone(), &screen.data))
         });
         let layouts = Did::compare(Part::Layout, a, b);
         let whole = |changed: bool, part| changed.then(|| Did::one(Act::Change, part, ""));

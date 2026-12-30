@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn a_saved_row_holds_a_cue_and_no_wave() {
-    let cue = Cue::new(&[CueEntry {
+    let cue = Cue::new([CueEntry {
         light: 1,
         count: 1,
         values: CueValues::default(),

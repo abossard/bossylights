@@ -331,9 +331,8 @@ impl Plans {
         let since = state.sample_since(play);
         let stop = (plan.ended(&play.active, since))
             .and_then(|time| play.state.stop(play.play, state.rules, time));
-        stop.map(Next::Stops).or_else(|| {
-            plan.active_now(&play.active, since).map(Next::Starts)
-        })
+        stop.map(Next::Stops)
+            .or_else(|| plan.active_now(&play.active, since).map(Next::Starts))
     }
 }
 
@@ -347,6 +346,10 @@ pub struct Version {
 }
 
 /// What a play does in a frame with no press ([`Plans::next_of`]).
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a frame takes 1 at a time, and the output thread allocates nothing"
+)]
 pub enum Next {
     /// Its Fade out is over.
     Ends,

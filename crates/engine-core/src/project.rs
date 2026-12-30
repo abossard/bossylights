@@ -394,7 +394,9 @@ impl Project {
                         mode,
                         at,
                         quantity,
-                        into: into.map(|into| into.given(Refusal::InvalidName)).transpose()?,
+                        into: into
+                            .map(|into| into.given(Refusal::InvalidName))
+                            .transpose()?,
                     }),
                     Command::PatchStrip {
                         name,
@@ -418,7 +420,9 @@ impl Project {
                         panel,
                         at,
                         quantity,
-                        into: into.map(|into| into.given(Refusal::InvalidName)).transpose()?,
+                        into: into
+                            .map(|into| into.given(Refusal::InvalidName))
+                            .transpose()?,
                     }),
                     Command::Move {
                         fixtures,

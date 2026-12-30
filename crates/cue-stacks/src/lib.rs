@@ -40,13 +40,13 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::room::{Apart, PlaceAct, RoomEdit, StripAct};
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, CellControl, ChaseOrder, ControlSet, Cue, CuePhase, Fixtures,
-    ButtonFunction, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member, MixRules,
-    NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb, SavedCue, StackColour,
-    StackTiming, StoredLayout, TempoSource, Text,
+    BeatOffset, Bpm, BpmRange, ButtonFunction, CellControl, ChaseOrder, ControlSet, Cue, CuePhase,
+    Fixtures, GridCell, HoldName, Level, LightRun, Mapping, MappingAction, MappingChange, Member,
+    MixRules, NameChange, OutputKind, PhaseLabel, Property, Real, Refusal, ReportPeriod, Rgb,
+    SavedCue, StackColour, StackTiming, StoredLayout, TempoSource, Text,
 };
-use rig::{Copied, Patch};
 use rig::room::Venue;
+use rig::{Copied, Patch};
 use show::{Cell, Edit, Fields, Id, New, Next, Ref, Stack};
 
 use compile::StackSource;
@@ -245,12 +245,13 @@ impl Show {
 
     /// `NoSuchGroup` when a control that `was` does not have needs a group, or the master of a group, that
     /// `patch` does not have.
-    fn check_groups(
-        things: &show::Show,
-        was: &show::Show,
-        patch: &Patch,
-    ) -> Result<(), Refusal> {
-        let has = |group: &Text| patch.groups().iter().any(|each| each.name == group.as_str());
+    fn check_groups(things: &show::Show, was: &show::Show, patch: &Patch) -> Result<(), Refusal> {
+        let has = |group: &Text| {
+            patch
+                .groups()
+                .iter()
+                .any(|each| each.name == group.as_str())
+        };
         for (id, cell) in things.cells() {
             if was.cell(id).is_some_and(|was| was.control == cell.control) {
                 continue;
@@ -263,9 +264,7 @@ impl Show {
                     CellControl::XyPad { group }
                     | CellControl::ColourPalettes { group }
                     | CellControl::Do(ButtonFunction::Group { group }),
-                )
-                    if !has(&group) =>
-                {
+                ) if !has(&group) => {
                     return Err(Refusal::NoSuchGroup);
                 }
                 _ => {}
@@ -321,7 +320,10 @@ impl Show {
             let Some(page) = mapping.action.page() else {
                 return true;
             };
-            let now = was.page_id(*page).ok().and_then(|id| things.page_number(id));
+            let now = was
+                .page_id(*page)
+                .ok()
+                .and_then(|id| things.page_number(id));
             *page = now.unwrap_or(*page);
             now.is_some()
         });
@@ -1065,10 +1067,19 @@ impl Show {
     /// `InvalidField` when `prune` gives no cue.
     fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        next.things = Arc::new(self.things.with_lights(&prune).ok_or(Refusal::InvalidField)?);
+        next.things = Arc::new(
+            self.things
+                .with_lights(&prune)
+                .ok_or(Refusal::InvalidField)?,
+        );
         for show in next.song_shows.values_mut() {
             let kept = (show.cues.iter())
-                .map(|each| prune(&each.cue).map(|cue| SongCue { cue, ..each.clone() }))
+                .map(|each| {
+                    prune(&each.cue).map(|cue| SongCue {
+                        cue,
+                        ..each.clone()
+                    })
+                })
                 .collect::<Option<_>>()
                 .ok_or(Refusal::InvalidField)?;
             Arc::make_mut(show).cues = kept;

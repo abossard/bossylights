@@ -33,13 +33,6 @@
 //!     {"id":7,"is":{"Cue":{"stack":1,"name":"Drop","fade_in":1.5,"hold":1,"refers":null,"light":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":0,"hold":1,"note":""}}}}
 //!   ],
 //!   "order": {"Cue":[7]},
-//!   "execute": [
-//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid","held":"AtOnce","playback":"Button","start":"Now"}
-//!   ],
-//!   "controls": [
-//!     {"page":1,"cell":[1,1],"control":{"GroupMaster":{"group":"front"}}}
-//!   ],
-//!   "pages": [[8,8],[12,8,"Strobes"]],
 //!   "default_fade_out": 2,
 //!   "tempo": 128,
 //!   "tempo_source": "Audio",
@@ -87,13 +80,11 @@
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8), and in `parts` the value of each control that is a part of the colour (ALL-FADERS). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | the cues of a file of before `things`, and never written: one row for each cue, those of one cue stack one after the other, Cue 1 first, each with the number and the name of the cue stack in `look` and `name`. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `CUES` rows |
-//! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks and the cues. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
+//! | `things` | each thing with its `id` and its record, by kind and id: the cue stacks, the cues, the controllers, the outputs, the pages, and the cells with what is on the pages. The number of a cue stack is its id. The `light` of a cue is as the `cue` of a row of `looks`, with its Fade in, its Hold, its note and its reference in the fields of the record. A field that is not there has the value of a new thing. At most `CUES` cues. Only when there is one |
 //! | `order` | the ids of the cues of all cue stacks in `Cue`, in their order. Only when there is one |
 //! | `next_ids` | the id of the next new thing of a kind, so that no new thing gets the id of a removed one. Only for a kind whose last thing was removed |
-//! | `execute` | the button of each cue stack, by cue stack: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
-//! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
+//! | `execute`, `controls`, `pages` | only in a file of before the pages were things, and never written: the button of each cue stack, the controls that are no cue stack, and the pages. They are read as `Page` and `Cell` of `things` when it has no page. The pages get the ids 1, 2, 3 .. in their order, and the cells first those of `execute`, then those of `controls` |
 //! | `priorities`, `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours` | only in a file of version 1: one setting of each cue stack that has another value than a new one, by cue stack |
-//! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells and no name. When a page has another size or a name: each page, Page 1 first, as `[columns, rows]` or `[columns, rows, name]`, for example `[[8,8],[12,8,"Strobes"]]`, with 4 to 12 columns and 4 to 12 rows (A 149, PAGE-NAMES). Only when Execute has more than Page 1, a page that is not 8 by 8 or a page with a name |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
@@ -143,13 +134,13 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, ChannelNumbers, Controls, Cue,
-    CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home,
-    Mapping, MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
-    PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed, SavedCue, SavedTiming,
-    SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority, StackSoloGroup,
-    StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text, UniverseSet, Unopened,
-    Wiring,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, ChannelNumbers, Controls, Cue, CuePhase,
+    ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, Home, Mapping,
+    MappingAction, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
+    PhaseLabel, Position, Press, Rate, ReadyLed, Real, Refusal, ReportPeriod, Rgb, RunningLed,
+    SavedCue, SavedTiming, SelectedGrid, SongScope, StackChaseOrder, StackFadeOut, StackPriority,
+    StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text,
+    UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
@@ -269,6 +260,7 @@ pub fn write_with_masters(
         size: venue.room().size,
         haze: venue.room().haze,
         things: venue.things().to_vec(),
+        trusses: venue.trusses().to_vec(),
     };
     parts.changed("room", &room)?;
     let places = venue.places();
@@ -739,6 +731,7 @@ fn read_with(text: &str, empty: &Patch, library: &[Fixture]) -> Result<Shown, Un
     let venue = Venue::restored(
         settings,
         room.things,
+        room.trusses,
         places
             .into_iter()
             .map(|row| (row.fixture, row.of))
@@ -1425,7 +1418,9 @@ impl MappingIn {
             profile,
             ..Input::default()
         };
-        let inputs = profiles.into_iter().map(|each| Arc::new(Record::Input(input(each))));
+        let inputs = profiles
+            .into_iter()
+            .map(|each| Arc::new(Record::Input(input(each))));
         (mappings, (last + 1..).zip(inputs).collect())
     }
 }
@@ -1555,6 +1550,8 @@ struct RoomRow {
     haze: u8,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     things: Vec<room::Thing>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trusses: Vec<room::Truss>,
 }
 
 /// The place of a fixture, or the form of its strip, as the file has it.
@@ -1572,9 +1569,13 @@ fn room_that_fits<'de, D: Deserializer<'de>>(d: D) -> Result<RoomRow, D::Error> 
         size: row.size,
         haze: row.haze,
     };
-    let fit = room.fits() && row.things.iter().all(room::Thing::fits);
+    let fit = room.fits()
+        && row.things.iter().all(room::Thing::fits)
+        && row.trusses.iter().all(room::Truss::fits);
     let twice = (row.things.iter().enumerate())
-        .any(|(at, thing)| (row.things.iter().take(at)).any(|each| each.thing == thing.thing));
+        .any(|(at, thing)| (row.things.iter().take(at)).any(|each| each.thing == thing.thing))
+        || (row.trusses.iter().enumerate())
+            .any(|(at, one)| (row.trusses.iter().take(at)).any(|each| each.truss == one.truss));
     if !fit || twice || row.things.len() > Room::THINGS {
         return Err(serde::de::Error::custom("a room that no command can make"));
     }

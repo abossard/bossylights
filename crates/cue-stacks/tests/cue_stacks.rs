@@ -38,7 +38,7 @@ fn patch() -> Patch {
 fn stacks(order: ChaseOrder, timing: StackTiming) -> Show {
     let percent = Real::of(u16::MAX, 100).unwrap();
     let cue = |colour: CueColour| {
-        Cue::new(&[CueEntry {
+        Cue::new([CueEntry {
             light: 1,
             count: 3,
             values: CueValues {
@@ -299,9 +299,9 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
         .unwrap()
         .put(cue_stack(9, &[first]), &patch)
         .unwrap()
-        .record_cue(9, Cue::new(&[second]), &patch)
+        .record_cue(9, Cue::new([second]), &patch)
         .unwrap()
-        .record_cue(9, Cue::new(&[red(1, 1, 400)]), &patch)
+        .record_cue(9, Cue::new([red(1, 1, 400)]), &patch)
         .unwrap();
     for stack in (3..9).rev() {
         show = show.put(refers(stack, stack + 1), &patch).unwrap();
@@ -343,7 +343,7 @@ fn a_cue_stack_that_does_not_show_gives_its_place_first() {
     };
     let light = |entry| {
         let mut words = vec![];
-        (patch.bind_cue(&Cue::new(&[entry])).unwrap())
+        (patch.bind_cue(&Cue::new([entry])).unwrap())
             .offer(targets, |field, word| words.push((field, word)));
         words
     };
@@ -457,9 +457,9 @@ fn go_and_back_offer_only_the_channels_that_the_press_controlled() {
     let mut show = Show::new()
         .put(cue_stack(1, &cues[0]), &patch)
         .unwrap()
-        .record_cue(1, Cue::new(&cues[1]), &patch)
+        .record_cue(1, Cue::new(cues[1]), &patch)
         .unwrap()
-        .record_cue(1, Cue::new(&cues[2]), &patch)
+        .record_cue(1, Cue::new(cues[2]), &patch)
         .unwrap();
     show = set_timing(&show, 1, StackTiming::Cue, &patch).unwrap();
     for cue in 1..=3 {

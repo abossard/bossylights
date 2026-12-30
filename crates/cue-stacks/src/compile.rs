@@ -16,8 +16,8 @@ use core::time::Duration;
 use engine_core::{
     ADDRESSES, ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
     CueChannels, CueEntry, CueFx, CueGroupEntry, CueOwn, CueWord, Fade, FadeStart, Field, FxFade,
-    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since, SongPlace,
-    Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
+    FxItem, FxNow, FxPlaces, Hands, HoldName, LEVELS, MODIFIERS, Pair, Progress, Refusal, Since,
+    SongPlace, Speed, StackTiming, Text, TimeUnit, next_cue, rows_after_back, rows_after_go,
 };
 use rig::{Patch, Targets, Words};
 use show::Next;
@@ -476,7 +476,8 @@ impl Stack {
         path.push(number);
         let ids = cues.iter().map(|(id, _)| *id).collect();
         let items = Self::items(
-            cues.iter().map(|(_, cue)| (&*cue.light, cue.own(), cue.next)),
+            cues.iter()
+                .map(|(_, cue)| (&*cue.light, cue.own(), cue.next)),
             (Some(number), speed),
             stacks,
             patch,
@@ -1077,8 +1078,7 @@ impl Cues {
         let before = (active.from).and_then(|from| self.rows(number, from).last());
         let fade_in = Progress {
             elapsed: pressed.stack.count(pressed.number, span, active),
-            time: (active.fade_in)
-                .unwrap_or_else(|| pressed.stack.fade_in(pressed.cue)),
+            time: (active.fade_in).unwrap_or_else(|| pressed.stack.fade_in(pressed.cue)),
         };
         Some(Now {
             row,
@@ -1886,7 +1886,11 @@ impl Plan {
         } else {
             top.start_of(top.round.iter().position(|turn| turn.cue == at)?)
         };
-        let from = if at_once { times.fade_in } else { Duration::ZERO };
+        let from = if at_once {
+            times.fade_in
+        } else {
+            Duration::ZERO
+        };
         let place = ChasePlace::new(
             (number, top.unit),
             [Since::default(), now],
@@ -2139,7 +2143,7 @@ impl Plan {
                 // the cue that it fades from is gone: it fades from the light of now
                 return (active.restart(active.row, now), true);
             }
-            active.from = Some(from).filter(|_| stay);
+            active.from = stay.then_some(from);
         }
         for run in cues.runs(self.number, &before, lit) {
             let after_now = |active: &ActiveCues| {

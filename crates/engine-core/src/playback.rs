@@ -1032,7 +1032,12 @@ impl Plays {
             let play = play.as_ref().filter(|play| play.state.sounds())?;
             let from = play.song.map(|song| ran(&song));
             let slot = play.play.slot();
-            let place = (play.song.is_none(), from.flatten(), play.priority, play.order);
+            let place = (
+                play.song.is_none(),
+                from.flatten(),
+                play.priority,
+                play.order,
+            );
             (from != Some(None)).then_some((place, slot))
         });
         slots.sort_unstable();

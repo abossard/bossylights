@@ -67,10 +67,10 @@ mod show;
 
 pub use api::Changed;
 pub use api::{
-    ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
-    CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
-    ButtonFunction, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
-    FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
+    ActionRuns, Button, ButtonDown, ButtonFunction, ButtonUp, CellControl, ChannelRuns, ChaseOrder,
+    Cue, CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues,
+    Draws, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin,
+    FxKind, FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
     MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
     RunningLed, SavedCue, SavedTiming, Speed, StackChaseOrder, StackColour, StackFadeOut,
@@ -105,17 +105,17 @@ pub use model_text::{Serial, Text};
 pub use output::{Counters, Ends, OFF_BEAT, Output, UniverseSet, gather};
 pub use patch::{
     Along, ChannelRun, ColourPalette, Corner, DimmerCurve, FixtureOption, FixtureOptions, Fixtures,
-    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members,
-    NameChange, NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
+    Grid, GridCell, GroupMaster, Grouped, Home, Homes, Layout, Limits, Member, Members, NameChange,
+    NewFixture, PaletteKind, Panel, PatchCommand, Patched, PixelOrder, Pixels, PositionPalette,
     Split, Target, Wire, Wiring,
 };
 pub use playback::{
-    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches,
-    PLAYS, Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay,
-    next_cue, rows_after_back, rows_after_go,
+    ActiveCues, ActiveRow, CHASES, CUE_STARTS, ChasePlace, CueRow, GoCue, LEVELS, Launches, PLAYS,
+    Play, PlayEvent, PlayId, PlayState, Plays, PriorityLevel, RowPress, Stop, StopWay, next_cue,
+    rows_after_back, rows_after_go,
 };
 pub use playhead::{Course, Follow, Followed, Heard, Playhead, Report, SongOnDeck, Transport};
-pub use project::{Wish, ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
+pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput, Wish};
 pub use show::{NamedStack, ShowFile, ThingKind, Unopened};
 
 use core::num::NonZeroU16;
@@ -1207,14 +1207,10 @@ pub enum Command {
     /// for a change that Lock protects.
     Undo,
     /// The operator accepts these changes that wait: the real rig follows them, or he wants them.
-    Accept {
-        changes: alloc::vec::Vec<Changed>,
-    },
+    Accept { changes: alloc::vec::Vec<Changed> },
     /// Take these changes that wait back, and keep all that came after them. A value that he set in a cue
     /// after the change stays. Refused when a place is not free any more.
-    Reject {
-        changes: alloc::vec::Vec<Changed>,
-    },
+    Reject { changes: alloc::vec::Vec<Changed> },
     /// Do the last change again that `Undo` took back. A new change ends it. Refused with
     /// `NothingToRedo` when there is none, else as `Undo`.
     Redo,
@@ -1807,9 +1803,9 @@ impl Command {
             | Self::SetReportPeriod { .. }
             | Self::AddGroupMaster { .. }
             | Self::RemoveGroupMaster { .. } => Kind::Edit,
-            Self::SetOutput { .. }
-            | Self::AddOutput { .. }
-            | Self::RemoveOutput { .. } => Kind::Output,
+            Self::SetOutput { .. } | Self::AddOutput { .. } | Self::RemoveOutput { .. } => {
+                Kind::Output
+            }
             Self::SetIntensity { .. }
             | Self::SetColour { .. }
             | Self::SetProperty { .. }

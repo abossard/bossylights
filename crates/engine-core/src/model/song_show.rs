@@ -162,10 +162,6 @@ pub enum TakeEdit {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "no heap in a client's command: the numbers travel in place"
-)]
 pub enum SongCueEdit {
     /// Each cue stack of `stacks` gets a cue at the bar that starts nearest to the Playhead, up to
     /// the end of the phase there. In no phase it lasts 4 bars, and in a song with no bars it starts

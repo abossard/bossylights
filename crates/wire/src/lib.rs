@@ -81,12 +81,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
+mod changes;
 mod controller;
 mod controls;
 mod doctor;
 mod engine_view;
 mod library;
-mod changes;
 mod load;
 mod output_device;
 pub use output_device::{OutputDevice, OutputDeviceKind, OutputDeviceState};
@@ -98,8 +98,10 @@ mod song;
 mod virtualdj;
 mod watch;
 
+pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
 pub use controller::{
-    Controller, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Picked, ProfileControl, ProfileKind, ProfileName,
+    Controller, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Picked,
+    ProfileControl, ProfileKind, ProfileName,
 };
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
@@ -116,8 +118,10 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
     ModeChannels, ModeSize, NamedChannel, Why, function,
 };
-pub use changes::{ChangeOf, ChangeUse, LostUse, WaitingChange};
-pub use load::{AudioHash, FxLoad, PictureLoad, DrawRate, LinkLoad, Load, OutputLoad, PreviewLoad, ScriptLoad, VisualizerDrew, VisualizerLoad, UndoLoad};
+pub use load::{
+    AudioHash, DrawRate, FxLoad, LinkLoad, Load, OutputLoad, PictureLoad, PreviewLoad, ScriptLoad,
+    UndoLoad, VisualizerDrew, VisualizerLoad,
+};
 pub use lowering::{speeds, travel, with_cells};
 pub use programmer::{
     Act, Attribute, ControlKind, ControlShown, HeldGroup, Linear, Programmer, Ring, Select,
@@ -138,10 +142,9 @@ use core::num::NonZeroU16;
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
-    ButtonFunction, NewFixture,
-    FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
-    InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
+    Button, ButtonFunction, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl,
+    ExecutePage, FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState,
+    Levels, Mapping, MappingAction, NewFixture, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
     ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
     StackSpeed, StackTimeUnit, State, StoredLayout, Text, Unopened,
@@ -426,9 +429,7 @@ pub enum Request {
     /// The MIDI profiles that the operator can select ([`Reply::Profiles`]).
     Profiles,
     /// The controls of the MIDI controller `input` of the show ([`Reply::ProfileControls`]).
-    ProfileControls {
-        input: u32,
-    },
+    ProfileControls { input: u32 },
     /// A press on a button with this function, as a control of a MIDI controller does it.
     Do {
         #[cfg_attr(feature = "ts", ts(inline))]

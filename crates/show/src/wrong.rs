@@ -16,9 +16,13 @@ pub fn wrong(things: &[Value]) -> Option<Unopened> {
         .collect();
     rows().find_map(|(id, kind, fields)| {
         let stack = match kind {
-            Kind::Stack | Kind::Fixture | Kind::Group | Kind::Input | Kind::Output | Kind::Page | Kind::Cell => {
-                None
-            }
+            Kind::Stack
+            | Kind::Fixture
+            | Kind::Group
+            | Kind::Input
+            | Kind::Output
+            | Kind::Page
+            | Kind::Cell => None,
             Kind::Cue => fields.get("stack").and_then(number).and_then(|id| {
                 let name = name(stacks.get(&id)?);
                 Some(NamedStack { id, name })

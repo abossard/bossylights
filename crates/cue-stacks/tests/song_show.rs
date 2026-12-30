@@ -76,7 +76,7 @@ fn seconds(count: u16) -> Real {
 }
 
 fn red(hold: Real) -> Cue {
-    Cue::new(&[CueEntry {
+    Cue::new([CueEntry {
         light: 1,
         count: 3,
         values: CueValues {
@@ -3346,7 +3346,10 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             data: song,
             after: Ok(&[
                 (1, in_the_drop.clone()),
-                (0, timed(61_000, Some(500), own.clone().with_fade_in(seconds(2)))),
+                (
+                    0,
+                    timed(61_000, Some(500), own.clone().with_fade_in(seconds(2))),
+                ),
             ]),
         },
         CueEditCase {
@@ -3354,14 +3357,22 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
             edit: add(&[(1, 1)]),
             playhead: Some(60_000),
             data: song,
-            after: Ok(&[(1, in_the_drop.clone()), (2, looped(60_000, 8_000)), (0, free.clone())]),
+            after: Ok(&[
+                (1, in_the_drop.clone()),
+                (2, looped(60_000, 8_000)),
+                (0, free.clone()),
+            ]),
         },
         CueEditCase {
             name: "in a song with no data, a beat lasts 1 s",
             edit: add(&[(1, 1)]),
             playhead: Some(3_000),
             data: None,
-            after: Ok(&[(2, looped(3_000, 16_000)), (1, in_the_drop.clone()), (0, free.clone())]),
+            after: Ok(&[
+                (2, looped(3_000, 16_000)),
+                (1, in_the_drop.clone()),
+                (0, free.clone()),
+            ]),
         },
         CueEditCase {
             name: "a cue plays a cue stack that the show has",
@@ -3571,7 +3582,11 @@ fn an_edit_of_a_cue_gives_it_its_place_in_the_phase_that_holds_it() {
     });
     for (name, early, moved) in [
         ("a cue", looped(8_000, 4_000), 10_000),
-        ("a cue with no length", timed(8_000, None, own.clone()), 8_000),
+        (
+            "a cue with no length",
+            timed(8_000, None, own.clone()),
+            8_000,
+        ),
         ("a pinned cue", pinned(looped(8_000, 4_000)), 8_000),
     ] {
         let change = |whole: &Show, change| whole.with_phase_change(&SONG, bars, change).unwrap();

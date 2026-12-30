@@ -1424,13 +1424,6 @@ pub(crate) struct Items<T, const MOST: usize> {
 }
 
 impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
-    pub(crate) fn new(items: &[T]) -> Option<Self> {
-        let mut storage = Self::default();
-        storage.items.get_mut(..items.len())?.copy_from_slice(items);
-        storage.len = u16::try_from(items.len()).ok()?;
-        Some(storage)
-    }
-
     pub(crate) fn as_slice(&self) -> &[T] {
         self.items.get(..usize::from(self.len)).unwrap_or_default()
     }
@@ -1444,10 +1437,6 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
 
     pub(crate) fn too_many(&self) -> bool {
         usize::from(self.len) > MOST
-    }
-
-    fn is_empty(&self) -> bool {
-        self.len == 0
     }
 }
 
@@ -2366,7 +2355,9 @@ impl MappingAction {
     /// number. Then Learn waits for nothing. Undo and Redo can do each of them.
     pub fn is_lost_by(self, command: &Command) -> bool {
         match self {
-            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) | Self::Nothing => false,
+            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) | Self::Nothing => {
+                false
+            }
             Self::Do(ButtonFunction::Group { group }) => {
                 matches!(
                     command,

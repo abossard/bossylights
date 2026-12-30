@@ -22,6 +22,17 @@ pub enum How {
     After,
 }
 
+/// The version at `place` of 4.
+const fn at<T>(of: &[T; 4], place: usize) -> &T {
+    let [first, second, third, last] = of;
+    match place {
+        0 => first,
+        1 => second,
+        2 => third,
+        _ => last,
+    }
+}
+
 impl How {
     /// The place of the version that a part gets. `same` says whether 2 versions of the part are equal.
     fn pick(self, same: impl Fn(usize, usize) -> bool) -> usize {
@@ -36,7 +47,7 @@ impl How {
 
     /// A part that changes as a whole.
     pub fn one<T: PartialEq + Clone>(self, of: [&T; 4]) -> T {
-        of[self.pick(|a, b| of[a] == of[b])].clone()
+        (*at(&of, self.pick(|a, b| at(&of, a) == at(&of, b)))).clone()
     }
 
     /// A thing that is not in each version. `each` merges it when it is.
@@ -58,7 +69,7 @@ impl How {
         if matches!(self, Self::Back | Self::Over) && is[0] != is[1] && is[1] == is[2] {
             return of[0].cloned();
         }
-        of[self.pick(|a, b| of[a] == of[b])].cloned()
+        at(&of, self.pick(|a, b| at(&of, a) == at(&of, b))).cloned()
     }
 
     /// Things by their ids.
@@ -110,8 +121,12 @@ impl How {
         let sets = of.map(|version| version.iter().collect::<BTreeSet<_>>());
         let in_all = |id: &&K| sets.iter().all(|set| set.contains(id));
         let common = of.map(|version| version.iter().filter(in_all).collect::<Vec<_>>());
-        let base = self.pick(|a, b| common[a] == common[b]);
-        let mut order: Vec<K> = of[base].iter().filter(|id| stays(id)).cloned().collect();
+        let base = self.pick(|a, b| at(&common, a) == at(&common, b));
+        let mut order: Vec<K> = at(&of, base)
+            .iter()
+            .filter(|id| stays(id))
+            .cloned()
+            .collect();
         let mut has: BTreeSet<K> = order.iter().cloned().collect();
         for version in of {
             let mut last = None;
@@ -216,7 +231,9 @@ impl Parts {
                 }),
             }
         }
-        let light = Light::new(entries).with_groups(groups).with_channels(channels);
+        let light = Light::new(entries)
+            .with_groups(groups)
+            .with_channels(channels);
         light.with_fx(fx).with_own(of.own())
     }
 }
@@ -255,9 +272,14 @@ pub fn light_with(
 ) -> Light {
     let (was, mut is) = (Parts::of(before), Parts::of(after));
     is.lights.retain(|light, _| !is_of(*light));
-    is.lights.extend(was.lights.into_iter().filter(|(light, _)| is_of(*light)));
+    is.lights
+        .extend(was.lights.into_iter().filter(|(light, _)| is_of(*light)));
     is.channels.retain(|(of, _), _| *of != fixture);
-    is.channels.extend(was.channels.into_iter().filter(|((of, _), _)| *of == fixture));
+    is.channels.extend(
+        was.channels
+            .into_iter()
+            .filter(|((of, _), _)| *of == fixture),
+    );
     is.light(after.groups().to_vec(), after.fx(), after)
 }
 
@@ -297,11 +319,16 @@ impl Show {
 
     /// The memory of these things.
     pub fn bytes(&self) -> usize {
-        let records = self.things.values().map(|is| match &**is {
-            Record::Cue(_) => size_of::<Record>() + size_of::<engine_core::Cue>(),
-            Record::Input(input) => size_of::<Record>() + input.own.as_ref().map_or(0, String::len),
-            _ => size_of::<Record>(),
-        });
+        let more = |is: &Record| {
+            if let Record::Cue(_) = is {
+                size_of::<engine_core::Cue>()
+            } else if let Record::Input(input) = is {
+                input.own.as_ref().map_or(0, String::len)
+            } else {
+                0
+            }
+        };
+        let records = (self.things.values()).map(|is| size_of::<Record>() + more(is));
         let lists = self.cues.values().map(|cues| size_of_val(&**cues));
         records.chain(lists).sum()
     }
@@ -312,10 +339,10 @@ impl Show {
     pub fn without_step(&self, how: How, was: &Self, after: &Self) -> Self {
         let of = [was, after, self, self];
         let mut things = how.map(of.map(|show| &show.things), Record::merge);
-        let numbers = things.iter().filter_map(|(id, is)| match &**is {
-            Record::Stack(_) => u16::try_from(id.id).ok(),
-            _ => None,
-        });
+        let stacks = things
+            .iter()
+            .filter(|(_, is)| matches!(***is, Record::Stack(_)));
+        let numbers = stacks.filter_map(|(id, _)| u16::try_from(id.id).ok());
         let mut cues: BTreeMap<u16, Vec<u32>> = numbers.map(|stack| (stack, Vec::new())).collect();
         // a cue goes with its cue stack
         things.retain(|_, is| !matches!(&**is, Record::Cue(cue) if !cues.contains_key(&cue.stack)));
@@ -346,9 +373,13 @@ impl Show {
     pub fn other_lights<'a>(&'a self, was: &'a Self) -> impl Iterator<Item = (u16, u32)> + 'a {
         let ids: BTreeSet<_> = self.things.keys().chain(was.things.keys()).collect();
         ids.into_iter().filter_map(move |of| {
-            let cues = [self, was].map(|show| match &**show.things.get(of)? {
-                Record::Cue(cue) => Some(cue),
-                _ => None,
+            let cues = [self, was].map(|show| {
+                let is = show.things.get(of)?;
+                if let Record::Cue(cue) = &**is {
+                    Some(cue)
+                } else {
+                    None
+                }
             });
             let light = cues.map(|cue| cue.map(|cue| (&cue.light, cue.refers)));
             let [a, b] = cues;

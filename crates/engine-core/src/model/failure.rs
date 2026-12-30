@@ -64,9 +64,7 @@ pub enum Refusal {
     /// Not one of the listed requests or commands, or not in their shape.
     NotACommand,
     /// This engine's universes are 1 to `universes`.
-    NoSuchUniverse {
-        universes: u16,
-    },
+    NoSuchUniverse { universes: u16 },
     /// Addresses are 1 to 512.
     NoSuchAddress,
     /// More commands are waiting than the engine takes in one frame. Send again.
@@ -74,32 +72,22 @@ pub enum Refusal {
     /// The tick thread failed. This engine can no longer apply a command.
     TickFailed,
     /// The output's device or socket could not be opened, and why.
-    CannotOpen {
-        why: OpenFailure,
-    },
+    CannotOpen { why: OpenFailure },
     /// The library has no fixture of that maker and model.
     NoSuchFixture,
     /// The output's device is being opened. Send again once it is open.
     Opening,
     /// This kind of output sends at most `most` frames a second (a USB DMX adapter 44).
-    TooFast {
-        most: Rate,
-    },
+    TooFast { most: Rate },
     /// This kind of output takes at most `most` universes.
-    TooManyUniverses {
-        most: u16,
-    },
+    TooManyUniverses { most: u16 },
     /// The fixture has no mode of that name.
     NoSuchMode,
     /// The fixture's `channels` run past the engine's last universe from there, or past the end
     /// of the universe: only a fixture with pixels goes on in the next one.
-    PastTheEnd {
-        channels: u16,
-    },
+    PastTheEnd { channels: u16 },
     /// The fixture would be on a channel of fixture `fixture`: no two fixtures share one.
-    Overlaps {
-        fixture: u16,
-    },
+    Overlaps { fixture: u16 },
     /// The fixture's lights do not fit in the lights the engine has left.
     NoLightsLeft,
     /// No fixture is patched with that number.
@@ -118,13 +106,9 @@ pub enum Refusal {
     /// No palette has that name.
     NoSuchPalette,
     /// The desk has at most `most` group masters ([`crate::GROUP_MASTERS`]).
-    TooManyGroupMasters {
-        most: u16,
-    },
+    TooManyGroupMasters { most: u16 },
     /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
-    TooManyLayouts {
-        most: u16,
-    },
+    TooManyLayouts { most: u16 },
     /// The desk stores no layout of that name that can have another name: a layout of the desk
     /// keeps its name.
     NoSuchLayout,
@@ -142,9 +126,7 @@ pub enum Refusal {
     /// Execute keeps its only page (CELL-REMOVE).
     LastPage,
     /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]).
-    GridSize {
-        most: u16,
-    },
+    GridSize { most: u16 },
     /// A member of the group would have no cell in its grid. Or a button of Execute is
     /// not on a page of Execute, fills no cell, or fills a cell past the columns or the rows
     /// of its page. Or a page of Execute is not there.
@@ -175,29 +157,20 @@ pub enum Refusal {
     /// The show does not have this thing.
     NotInShow,
     /// The MIDI controller `input` of the show has this port.
-    PortInUse {
-        input: u32,
-    },
+    PortInUse { input: u32 },
     /// The text is no MIDI profile: the first fault is in this line. Line 0: a number does not fit in
     /// its MIDI message.
-    InvalidProfile {
-        line: u32,
-    },
+    InvalidProfile { line: u32 },
     /// No cue stack is saved with that number.
     NoSuchStack,
     /// The cue stack `stack` is not saved, or it has no cue `cue`, counted from 1.
-    NoSuchCue {
-        stack: u16,
-        cue: u16,
-    },
+    NoSuchCue { stack: u16, cue: u16 },
     /// No output is set with that number.
     NoSuchOutput,
     /// The cue stack would refer to itself through its references: a loop (A 61).
     StackCycle,
     /// Cue stack `stack` uses it: a saved cue stack's target, or a play of the cue stack.
-    StackInUse {
-        stack: u16,
-    },
+    StackInUse { stack: u16 },
     /// Record: the programmer holds no value.
     EmptyProgrammer,
     /// `Undo`: no change is there to take back (UNDO).
@@ -211,28 +184,19 @@ pub enum Refusal {
     /// Light `light` (counted from 1) has a wheel for `property` but no slot that shows
     /// the value: a gobo that the wheel does not have. Or a fixture mixes colour beside a
     /// colour wheel that has no neutral slot to hold.
-    Unsupported {
-        light: u16,
-        property: Property,
-    },
+    Unsupported { light: u16, property: Property },
     /// Another change came first: the command was checked against the project, the
     /// patch or the show as they were before it. Nothing changed. Send it again.
     Stale,
     /// The group has no members: a saved cue stack's target names at least one light.
     EmptyGroup,
     /// The grabs keep `most` runs of lights. Release a grab first.
-    GrabFull {
-        most: u32,
-    },
+    GrabFull { most: u32 },
     /// At most `most` edits and saves of one connection wait for their replies. Send it
     /// again after a reply.
-    TooManyEdits {
-        most: u16,
-    },
+    TooManyEdits { most: u16 },
     /// At most `most` replies of one connection wait. Send it again after a reply.
-    TooManyWaiting {
-        most: u16,
-    },
+    TooManyWaiting { most: u16 },
     /// PERFORM is on: the Playhead follows VirtualDJ, so Play, Pause and Jump of the open song
     /// move nothing (SONG-PERFORM, A 175).
     Perform,
@@ -242,45 +206,28 @@ pub enum Refusal {
     NoRoomInPhase,
     /// A place in the room is at most `most` mm from its middle, on each axis
     /// ([`crate::room::Place::MOST`]).
-    OutsideTheRoom {
-        most: i32,
-    },
+    OutsideTheRoom { most: i32 },
     /// An angle of a place is at most `most` tenths of a degree to each side
     /// ([`crate::room::Place::TURN`]).
-    OverHalfTurn {
-        most: i32,
-    },
+    OverHalfTurn { most: i32 },
     /// The room is from `least` to `most` mm wide, deep and high
     /// ([`crate::room::Room::SIDE_LEAST`]).
-    RoomLength {
-        least: i32,
-        most: i32,
-    },
+    RoomLength { least: i32, most: i32 },
     /// A wall or a booth is from `least` to `most` mm wide, high and deep
     /// ([`crate::room::Thing::LEAST`]).
-    ThingLength {
-        least: i32,
-        most: i32,
-    },
+    ThingLength { least: i32, most: i32 },
     /// No fixture of the selection is a strip or a panel (STRIPS).
     NoPixels,
     /// This length of a strip or a panel is from `least` to `most` mm ([`crate::room::Strip::LEAST`]).
-    StripLength {
-        least: i32,
-        most: i32,
-    },
+    StripLength { least: i32, most: i32 },
     /// All rows of a strip or a panel together have from 1 to `most` segments.
-    StripSegments {
-        most: u16,
-    },
+    StripSegments { most: u16 },
     /// The haze of the picture is at most `most` percent ([`crate::room::Room::HAZE_MOST`]).
-    TooMuchHaze {
-        most: u8,
-    },
+    TooMuchHaze { most: u8 },
     /// The room has at most `most` walls and booths ([`crate::room::Room::THINGS`]).
-    TooManyThings {
-        most: u16,
-    },
+    TooManyThings { most: u16 },
+    /// The room has no truss of that number.
+    NoSuchTruss,
     /// The room has no wall or booth of that number.
     NoSuchThing,
     /// The act needs a group, and no button of a group made the selection.

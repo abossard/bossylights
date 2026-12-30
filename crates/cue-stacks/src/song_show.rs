@@ -1506,7 +1506,10 @@ impl Show {
         (filled.into_iter()).try_fold(self.clone(), |show, (label, stack)| {
             let of = SongScope::Each { label };
             let hit = false;
-            let cell = song.map_or(PhaseCell::Show { label, hit }, |_| PhaseCell::Song { of, hit });
+            let cell = song.map_or(PhaseCell::Show { label, hit }, |_| PhaseCell::Song {
+                of,
+                hit,
+            });
             let alone = false;
             show.with_phase_edit(song, PhaseEdit::Put { cell, stack, alone }, patch)
         })
@@ -1561,7 +1564,13 @@ impl Show {
             .zip(stored)
             .map(|(number, each)| {
                 let time = each.time_in(&phases);
-                (number, SongCue { time, ..each.clone() })
+                (
+                    number,
+                    SongCue {
+                        time,
+                        ..each.clone()
+                    },
+                )
             })
             .collect();
         cues.sort_by_key(|(_, cue)| cue.time);
@@ -1658,7 +1667,8 @@ impl Show {
                     if cue.cue.refers_to().is_some() {
                         cue.fade_in = seconds;
                     } else {
-                        cue.cue = core::mem::take(&mut cue.cue).with_fade_in(seconds.unwrap_or_default());
+                        cue.cue =
+                            core::mem::take(&mut cue.cue).with_fade_in(seconds.unwrap_or_default());
                     }
                 }
                 SongCueEdit::Pin { cue, on } => {

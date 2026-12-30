@@ -242,7 +242,9 @@ fn found(on: Ref, patch: &Patch) -> Result<Vec<(usize, Vec<usize>)>, Why> {
                     .ok_or(Why::NoPart),
             }
         }
-        (Kind::Stack | Kind::Cue | Kind::Input | Kind::Output | Kind::Page | Kind::Cell, _) => Err(Why::NotInShow),
+        (Kind::Stack | Kind::Cue | Kind::Input | Kind::Output | Kind::Page | Kind::Cell, _) => {
+            Err(Why::NotInShow)
+        }
     }
 }
 

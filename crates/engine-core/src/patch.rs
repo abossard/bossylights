@@ -538,6 +538,10 @@ impl Fixtures {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a client sends it once, and the names of a type travel in place"
+)]
 pub enum NewFixture {
     /// A fixture of the library.
     Type {
