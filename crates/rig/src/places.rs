@@ -3,10 +3,10 @@
 
 use crate::Patch;
 use crate::choices::Why;
-use crate::patch::{Entry, Grouped, Parts};
+use crate::patch::{Entry, Parts};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
-use engine_core::Member;
+use engine_core::{Grouped, Member};
 use show::{Kind, Ref};
 
 pub struct Places<'a> {
@@ -36,13 +36,15 @@ impl<'a> Places<'a> {
     }
 
     /// The members of a group in the order of its grid, or the parts of a fixture with 2 or more of them. All
-    /// has each fixture, and each group that has none.
+    /// has each fixture that gives light, and each group with no fixture.
     pub fn inside(&self, of: Ref) -> Vec<Ref> {
         match (of.kind, of.part) {
             (Kind::Group, None) if of.id == 0 => {
-                let empty = (1..).zip(&self.groups).filter(|(_, g)| g.members.is_empty());
-                (self.patch.all_entries().iter())
-                    .map(|entry| Ref::new(Kind::Fixture, entry.number.into()))
+                let empty = (1..)
+                    .zip(&self.groups)
+                    .filter(|(_, g)| g.members.is_empty());
+                let lit = self.patch.all_entries().iter().filter(|e| !e.makes_haze());
+                lit.map(|entry| Ref::new(Kind::Fixture, entry.number.into()))
                     .chain(empty.map(|(id, _)| Ref::new(Kind::Group, id)))
                     .collect()
             }
