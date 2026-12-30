@@ -8,7 +8,7 @@ import { Faults } from "./Doctor";
 
 const WIDTH = 300;
 const HEIGHT = 60;
-/** The values of the last 2 minutes, with a line at the usual value. */
+/** The values of the last 2 minutes, with a line at their middle value. */
 function Curve(props: { name: string; values: readonly (readonly [number, number])[]; usual: number | null; text: (value: number | null) => string }) {
   const most = () => Math.max(...props.values.map(([, value]) => value), props.usual ?? 0, Number.MIN_VALUE);
   const y = (value: number) => (HEIGHT - 2 - (value / most()) * (HEIGHT - 8)).toFixed(1);

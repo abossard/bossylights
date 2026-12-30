@@ -156,10 +156,12 @@ export function createEngineDesk(engine: Engine, desk: Fabric) {
   }, undefined, { equals: now.isPart });
   /** What the engine says of a part now: its finding, or its time. */
   const does = (one: EnginePart) => open().flatMap(({ findings }) => findings).find((finding) => samePart(finding.part, one))?.says ?? doesOf(one);
+  /** Usual and Highest of the curve are from the same values, so they agree. The usual value of the engine is from the time before them. */
+  const middleOf = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? null;
   const curve = createMemo(() => {
     const [first] = now.answer()?.readings ?? [];
     const one = curved();
-    return first && one ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, measure: first.measure, values: first.values, usual: first.usual, text: (value: number | null) => measureText(first.measure, value) } : undefined;
+    return first && one ? { name: `${nameOf(one)}: ${measureName(one.kind, first.measure)}`, measure: first.measure, values: first.values, usual: middleOf(first.values.map(([, value]) => value)), text: (value: number | null) => measureText(first.measure, value) } : undefined;
   });
 
   const valueOf = (kind: Part["kind"]) => now.parts().find((each) => each.kind === kind)?.value;

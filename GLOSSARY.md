@@ -557,7 +557,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Upright | The switch of Edit room for Grid and As group: the rows are one above the other, and row 1 is on top. Off, the rows lie flat. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
 | User fixtures | The first group of the Fixture library: the fixture types that you made with New type. They are in the show. | Own types |
-| Usual | In the view Engine, the middle value of the same part from before. It stays as it was while the part has a finding. | none |
+| Usual | In a finding of the view Engine, the middle value of the same part from before. It stays as it was while the part has a finding. Under a curve, the middle value of the last 2 minutes. | none |
 | UV | The fader in Colour for the ultraviolet LEDs. Palettes and FX do not change it. | none |
 | Value field | The field in the line of actions where you type a value for the selected fixtures. 50 gives 50 % to all of them. 20 to 80 gives 20 % to the first one, 80 % to the last one, and even steps between them. After a press on a gobo it takes the name or the number of a gobo. | none |
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
