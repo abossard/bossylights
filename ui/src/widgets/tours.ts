@@ -116,7 +116,7 @@ export const TOURS: readonly Way[] = [
     id: "fx", name: "I want to try FX", text: "See the scripts and shapes move, change them, and store your own FX.", gives: "An FX of your own",
     steps: [
       open("fxLibrary", "Open the layout FX."),
-      { say: "Press a script. The preview shows it.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
+      { say: "Press a script. It becomes the first layer of your FX.", at: [{ widget: "fxLibrary", role: "button", name: /^Digital rain/i }, { widget: "fxLibrary", role: "button" }], before: (desk) => fxOf(desk).fx(), done: ({ desk, before }) => fxOf(desk).fx() !== before },
       { say: "Press the + of a shape. It becomes a second layer on top.", at: [{ widget: "fxLibrary", role: "button", name: "Add Rainbow as a layer" }, { widget: "fxLibrary", role: "button", name: /^Add .* as a layer$/ }], done: ({ desk }) => layersOf(desk).length > 1 },
       { say: "Select how this layer mixes with the one below it, for example Mask.", at: [{ widget: "fxLayers", role: "combobox", name: /^Mix/ }], word: "Select", before: (desk) => layersOf(desk).map(({ join }) => join).join(), done: ({ desk, before }) => layersOf(desk).map(({ join }) => join).join() !== before },
       { say: "Press Store. Then you can type a name.", at: [{ widget: "fxLibrary", action: "Store" }], ...oneMore((desk) => fxOf(desk).stored().length) },

@@ -155,6 +155,11 @@ test("Tours: the ways I have a room, I have songs, I want to try FX and I have a
   await page.getByRole("option", { name: "Mask", exact: true }).click();
   await press(page, "5 of 5");
   await expect(tour(page)).toContainText("An FX of your own.");
+  // The field with the name is open, with its whole text selected.
+  await expect(widgetOf(page, "FX preview").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+  await page.keyboard.type("My rain");
+  await page.keyboard.press("Enter");
+  await expect(widgetOf(page, "FX library").getByRole("region", { name: "Stored", exact: true }).getByRole("button", { name: "My rain", exact: true })).toBeVisible();
 
   await tour(page).getByRole("button", { name: "All ways", exact: true }).click();
   await start(page).getByRole("button", { name: "I have an idea", exact: true }).click();

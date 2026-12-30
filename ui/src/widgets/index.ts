@@ -98,7 +98,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   phases: { name: "Phases", view: Phases, least: [2, 2.5], ...SONG },
   songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], ...SONG },
   fxLibrary: { name: "FX library", view: FxLibrary, least: [2, 3], ...FX, goals: ["search"] },
-  fxPreview: { name: "FX preview", view: FxPreview, least: [3, 2], ...FX },
+  fxPreview: { name: "FX preview", view: FxPreview, least: [3, 2], ...FX, goals: ["name"] },
   fxDrives: { name: "Drives", view: FxDrives, least: [3, 1], ...FX },
   fxLayers: { name: "Layers", view: FxLayers, least: [3, 1], ...FX },
   fxSettings: { name: "FX settings", view: FxSettings, least: [2, 3], ...FX },

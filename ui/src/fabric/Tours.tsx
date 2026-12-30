@@ -48,6 +48,7 @@ export function TourBar() {
           }>
             {(at) => (
               <>
+                <span class="t-dots" aria-hidden="true"><For each={at().way.steps}>{(_, index) => <i data-on={index() <= at().step ? "" : undefined} />}</For></span>
                 <span class="t-count">{at().step + 1} of {at().way.steps.length}</span>
                 <p class="t-say" role="status"><Show when={at().waits}><small>The tour waits for you. To go on: </small></Show>{tour.says()}</p>
                 <Show when={tour.isHidden()}><Button local label="Show me" onPress={tour.showWidget} /></Show>

@@ -7,6 +7,9 @@
 .t-bar .k-btn { flex: none; min-height: 1.875rem; padding: 0 var(--sp-3); background: none; border-color: var(--tour-ink); color: var(--tour-ink); }
 .t-bar .k-btn.is-filled { background: var(--tour-ink); color: #d8fffb; }
 .t-name { font: 800 var(--display-sm) / 1 var(--font-display); white-space: nowrap; }
+.t-dots { display: flex; flex: none; gap: 0.25rem; }
+.t-dots i { width: 0.625rem; height: 0.625rem; border: 2px solid var(--tour-ink); border-radius: 50%; }
+.t-dots i[data-on] { background: var(--tour-ink); }
 .t-count { font-size: var(--text-sm); font-weight: 650; white-space: nowrap; }
 .t-say { flex: 1; min-width: 0; font-size: 0.9375rem; font-weight: 650; line-height: 1.2; }
 .t-say small { font-size: var(--text-sm); font-weight: 500; }
