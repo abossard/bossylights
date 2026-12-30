@@ -34,13 +34,13 @@ export function Actions() {
     const now = picked();
     const name = now && nameOfPicked(now);
     const more = does === "add" ? (next ? textOf(next.at) : name) : does === "change type" ? (subject() === "Type" && offOf(row) === undefined ? chosen("Fixture") : undefined)
-      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Press again" : undefined;
+      : does === "copy" && subject() !== "Type" && Number(quantity()) > 1 ? `${quantity()} times` : asked() === does || asked() === row ? "Click again" : undefined;
     return more ? `${key} · ${more}` : key;
   };
   /** What the operator does next while an action waits. */
   const hint = () => {
     const row = waits();
-    return row ? (hintOf(row) ?? "Press a channel on the DMX map, or type its address") : hintOf(actions().find((each) => each.on === "own" && each.isOn?.(inside)));
+    return row ? (hintOf(row) ?? "Click a channel on the DMX map, or type its address") : hintOf(actions().find((each) => each.on === "own" && each.isOn?.(inside)));
   };
   const Action = (props: { row: ActionRow }) => {
     const { row } = props;

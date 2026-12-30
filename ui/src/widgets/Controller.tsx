@@ -61,7 +61,7 @@ export function Controller() {
   const KINDS = [["Pad", "Pads"], ["Key", "Buttons"], ["Fader", "Faders"], ["Knob", "Knobs"], ["Any", "Buttons and faders"]] as const;
   const groups = () => KINDS.map(([kind, name]) => ({ name, list: io.controls().filter((control) => control.kind === kind) })).filter(({ list }) => list.length > 0);
   const all = () => io.inputs().flatMap(({ controller, name }) => (controller === undefined ? [] : [{ controller, name }]));
-  const none = () => (io.controller() ? "Press a control on the controller. The desk shows it here." : io.foundControllers().length > 0 ? "No controller is in use. Add one in Inputs." : "No controller is in use. Plug one in, and the desk shows it in Inputs.");
+  const none = () => (io.controller() ? "Press a control on the controller. The desk shows it here." : io.foundControllers().length > 0 ? "No controller is in use. Add one in Inputs." : "No controller is in use. Plug one in, and it appears in Inputs.");
   return (
     <View name="Controller" reading={all().length === 1 ? all()[0]!.name : ""}
       tools={<Show when={all().length > 1}><Picker kind="list" label="Controller in the drawing" options={named(all().map(({ name }) => name))} picked={io.controller()?.name ?? ""} onPick={(name) => { const found = all().find((each) => each.name === name); if (found) io.chooseController(found.controller); }} /></Show>}>

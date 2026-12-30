@@ -100,7 +100,7 @@ export function Stage() {
   const reading = () => {
     const count = heads().length;
     if (live().blackout) return "Blackout";
-    if (count > 0) return count > 1 && stage.how() === "Fan" ? `Drag a line in the room, and ${count} heads look along it` : `Press a point in the room, and ${count > 1 ? `${count} heads look` : `${get({ kind: "Fixture", id: heads()[0]! })?.name} looks`} at it`;
+    if (count > 0) return count > 1 && stage.how() === "Fan" ? `Drag a line in the room to aim ${count} heads along it` : `Click a point in the room to aim ${count > 1 ? `${count} heads` : get({ kind: "Fixture", id: heads()[0]! })?.name} at it`;
     return placed().length > 0 ? HINTS[eye()] : "Drag a fixture from the list into the room";
   };
   /** The points of the last press, and the person who stands there, while the same heads are selected. */

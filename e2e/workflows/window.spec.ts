@@ -445,7 +445,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "the removed library");
   await remove.click();
   await expectStep("Patch", mapsAt(PATCH), "the removed map");
-  await expect(gridOf("Patch")).toContainText("This layout is empty. Press Add widget.");
+  await expect(gridOf("Patch")).toContainText("This layout is empty. Click Add widget.");
   await undo.click();
   await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "Undo of Remove");
   await remove.click();

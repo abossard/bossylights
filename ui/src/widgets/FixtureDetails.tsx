@@ -120,7 +120,7 @@ function OfPicked() {
       {(now) => (
         <>
           <h3>{nameOfPicked(now())}</h3>
-          <Show when={planned()}>{(now) => <p>Press Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
+          <Show when={planned()}>{(now) => <p>Click Add to patch at {textOf(now().at)}{now().more?.length ? ` to ${textOf(now().more!.at(-1)!)}` : ""}</p>}</Show>
           <div class="w-fields">
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First address" : "Address"} value={address()} refuse={addressFault} onText={(text) => choose(ADDRESS, channelIn(text))} />
             <Field kind="text" saves="enter or leave" label={Number(quantity()) > 1 ? "First number" : "Number"} value={String(number())} refuse={(text) => numberFault(text, all("Fixture"), Number(quantity()) || 1)} onText={(text) => setNumber(Number(text))} />
@@ -155,7 +155,7 @@ function Import() {
     { name: "Row", wide: "2.5rem", cell: ({ line }) => line },
     { name: "Fixture", cell: (row) => (
       <>
-        <b>{cellOf(row, "Name") || `${cellOf(row, "Maker")} ${cellOf(row, "Type")}`}</b>
+        <b>{cellOf(row, "Name") || `${cellOf(row, "Manufacturer")} ${cellOf(row, "Type")}`}</b>
         <Show when={row.why}><p class="w-why">Not imported. {row.why}</p></Show>
         <Show when={row.type}>{(name) => <Button label={type() ? `Use ${type()!.model}` : "Select a type in the library to use it"} off={offUse()} onPress={() => use(name(), type()!)} />}</Show>
       </>

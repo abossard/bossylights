@@ -95,10 +95,10 @@ export function Connections() {
     io.start();
   };
   const hint = (key: string) => {
-    if (io.wire() === "to a universe") return io.output()?.key === key ? "Press a universe" : "";
+    if (io.wire() === "to a universe") return io.output()?.key === key ? "Click a universe" : "";
     const gone = io.wire() === "to an output" ? io.replaced(key) : [];
     if (gone.length > 0) return `Replaces ${io.wordsOf(gone)}`;
-    if (io.wire() === "to an output") return "Press to connect";
+    if (io.wire() === "to an output") return "Click to connect";
     return io.outputs().find((each) => each.key === key)?.universes.length === 0 ? "No universe" : "";
   };
   return (
@@ -167,7 +167,7 @@ function Found() {
         <Show when={mine().length > 0}><Button label={`Add ${mine().length} selected`} onPress={() => add(mine())} /></Show>
         <Button label="Search again" {...offWith(io.isSearching() ? "Searching" : undefined)} onPress={() => void io.search()} />
       </header>
-      <For each={io.found()} fallback={<p class="w-none">No other device answers</p>}>
+      <For each={io.found()} fallback={<p class="w-none">No other devices found</p>}>
         {({ key, to: { type, address }, name, leds }) => (
           <div>
             <label>

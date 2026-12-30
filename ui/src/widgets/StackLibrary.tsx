@@ -81,7 +81,7 @@ export function StackLibrary() {
           <For each={parts()} fallback={<p>{`Nothing has "${text()}" in its name.`}</p>}>
             {(name) => (<>
               <h3 role="presentation">{name}<Show when={name === "Groups" && text().trim() === ""}><Button local label={selected("Fixture").length > 1 ? `New group of ${selected("Fixture").length}` : "New group"} onPress={groups.makeOfSelected} /></Show></h3>
-              <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. Press a free cell of the page to add one.</p></Show>}>
+              <For each={[...found[name]().keys()]} fallback={<Show when={name === "Cue stacks"}><p>This show has no cue stack. Click a free cell on the page to add one.</p></Show>}>
                 {(key) => <Row of={() => found[name]().get(key)} />}
               </For>
             </>)}

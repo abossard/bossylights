@@ -73,7 +73,7 @@ export function AddWidget() {
     return (
       // The drag keeps the mouse on this element, so a click comes here and not to the button. That of a key comes here too.
       <span class="f-item" onPointerDown={edit.bring(where, widget)} onClick={() => edit.add(where, widget)}>
-        <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "In this layout") : "Press or drag to add"} onPress={() => {}}
+        <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "In this layout") : "Click or drag to add"} onPress={() => {}}
           before={<span class="f-picture" inert aria-hidden="true"><span><Dynamic component={view} /></span></span>} />
       </span>
     );
@@ -89,7 +89,7 @@ export function AddWidget() {
   return (
     <section class="f-over f-add" aria-label="Add widget">
       <header>
-        <b role="status">{said() ?? "Press a widget to add it. Drag it to give it a place."}</b>
+        <b role="status">{said() ?? "Click a widget to add it, or drag it to where you want it."}</b>
         <Button local label="Close" onPress={edit.close} />
       </header>
       <Group where="layout" name="Widgets for this layout" />

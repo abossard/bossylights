@@ -31,7 +31,7 @@ const oneCue = (desk: Fabric) => { const [cue, ...more] = of(desk).picked(); ret
 /** The next press on a cell of the page records there. A second press ends it. */
 const wait = (desk: Fabric, way: Recording) => desk.setRecording(desk.recording() === way ? undefined : way);
 const offRecord = (desk: Fabric) => (of(desk).holds() ? undefined : EMPTY);
-const onCell = (way: Recording) => ({ on: "own" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Press a cell of the page" });
+const onCell = (way: Recording) => ({ on: "own" as const, off: offRecord, does: (desk: Fabric) => wait(desk, way), isOn: (desk: Fabric) => desk.recording() === way, hint: "Click a cell on the page" });
 const RECORD = [
   { name: "Record", key: "R", ...onCell("add") },
   { name: "Replace", key: "⇧R", ...onCell("replace"), does: (desk) => { const cue = oneCue(desk); if (cue) void of(desk).replace(cue); else wait(desk, "replace"); }, sub: (desk) => { const [cue, ...more] = of(desk).picked(); return cue && more.length === 0 ? `Cue ${cue.number}` : undefined; } },
@@ -43,7 +43,7 @@ export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow 
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
 /** In the layout FX he records the FX that plays on the stage. */
-export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Press On stage first") };
+export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Click On stage first") };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [

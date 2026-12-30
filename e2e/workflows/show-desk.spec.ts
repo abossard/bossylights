@@ -301,7 +301,7 @@ test("the layout Show: the operator plays, fades and stops cue stacks from the p
   // Remove in the Library asks 1 time for a cue stack that is on a page. Then it goes with all its buttons.
   await row("Cue stack 2").click();
   await actionOf(page, "Remove").click();
-  await expect(page.getByRole("status").filter({ hasText: "Cue stack 2 is on 2 buttons of the pages. Press Remove again" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Cue stack 2 is on 2 buttons of the pages. Click Remove again" })).toBeVisible();
   expect(await buttonsOf(2)).toHaveLength(2);
   await actionOf(page, "Remove").click();
   await expect(row("Cue stack 2")).toHaveCount(0);

@@ -50,7 +50,7 @@ export function ButtonSettings() {
   const others = (id: number) => placesOf(id).length - (cell()?.stack === id ? 1 : 0);
   return (
     <View name="Button settings" reading={cell() ? nameOf(cell()!) : (stack()?.name ?? "")}>
-      <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button of the page to change what a press on it does.</p>}>
+      <Show when={cell() ?? stack()} fallback={<p class="s-none">Right-click a button on the page to change what it does when you click it.</p>}>
         <div class="s-set">
           <div class="s-parts"><Picker kind="segments" label="Settings" options={named(parts())} picked={shown() ?? ""} onPick={setShown} /></div>
           <Show when={cell()}>

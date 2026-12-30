@@ -189,7 +189,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
 | Fixture controls | The text with 1 line for each fader and each row of buttons that the Programmer can show for a fixture. The operator can add lines. The view Engine shows each wrong line. | none |
 | Fixture details | The widget that shows what you selected: the name, the address, the type, the mode, the groups and the channels of the fixtures, or the modes of a type of the fixture library. With nothing selected it shows how much the rig has, and its groups. | none |
-| Fixture library | The widget that finds fixture types by their name or their maker. Command K goes to its search. You add a fixture with a drag to the DMX map, a double press, Add or Place. | Add Fixture |
+| Fixture library | The widget that finds fixture types by their name or their manufacturer. Command K goes to its search. You add a fixture with a drag to the DMX map, a double press, Add or Place. | Add Fixture |
 | Fixture options | The settings of one fixture: its name, mode, fixture type, exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. Blackout turns off a laser also when its fixture is excluded from Blackout. While they are open, they show the fixture that you select on the universe grid. | none |
 | Fixture selection | The view with one button for each group and each fixture. A press selects it for the programmer. The button shows the colour and the intensity at the output, and a mark while the programmer holds a value. | Fixture Manager |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
@@ -278,7 +278,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | LEDs in use | In I/O details of a network output: the LEDs of the device from the first one to the last one that a fixture uses, and how many the device has, for example 300 of 320. | none |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. In Edit room, how long an LED strip or a panel is, in m. | none |
-| Letters | The first letters of the makers, beside the fixture library. A press on one shows its first maker. | none |
+| Letters | The first letters of the manufacturers, beside the fixture library. A click on one shows its first manufacturer. | none |
 | Level | In Why and Running, where a value of the show of a song comes from: Show file, This song, This song, Whole song, This song, This phase only, Hit or Cues (the cues of the song). Why shows it as a line after the line Song, which has the title of the song, and Why shows no Playback. The level that the Crossfader gives a show is not this Level: it shows as Show with a number in %. | none |
 | Lift | An event of the analysis: a lift. The row Events of the Timeline shows it at its bar. | none |
 | Light 8 lights | In Doctor, the button that permits the light of Doctor 1 time. Its name says how many lights or strips. This light is not in the show and not in the programmer. A cue stack, Blackout, End step, PERFORM or a window that closes ends it. | none |
@@ -293,7 +293,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, Remove page, Remove group, Remove group master, and Remove palette. The name of a cue stack, a page, a group and a palette can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Made here | The first group of the Fixture library: the fixture types that you made with New type. They are in the show. | Own types |
-| Maker | In I/O details of a network output: who made the device, as the device says it. | none |
+| Manufacturer | The company that makes a fixture, a controller or a network device. The fixture library sorts the fixture types by manufacturer. In I/O details of a network output, it is the text that the device sends. | Manufacturer |
 | Map | The view of the DMX map that shows each fixture at its channels. | none |
 | Map controls | The action in I/O, key M, that opens the Controller and the Library beside each other. You drag a cue stack to a pad, a button or a fader. A second press collapses both. | none |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
@@ -585,3 +585,5 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 Words that the MagicQ words replace: Look, Scene, Chaser, Cue list, Effect, Playback (for the view).
 
 Words from the code, the tests or the old process: slice, slot, port, rank, frame view, offer, cutover, admission, rest value, tick, lane, light (for a head), step (for a cue), sequence (for a cue stack), pattern, wave, row (for a priority level), who wins, held by hand, Master (for Grand Master), Console, Rig viewer.
+
+For a thing on the screen, the UI says "click", or "select" for a choice. "Press" is for a key of the computer and for a key or a pad of a controller.

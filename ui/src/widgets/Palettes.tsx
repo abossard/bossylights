@@ -54,7 +54,7 @@ export function Palettes() {
                 <Button local kind="toggle" label={editing() === kind ? "Done" : "Edit"} says={`Edit the palettes of ${kind}`} state={editing() === kind ? "on" : "off"} {...(of(kind).length === 0 && editing() !== kind ? { off: { by: "" } } : {})} onPress={() => setEditing((now) => (now === kind ? undefined : kind))} />
                 <Press label="Store" says={`Store ${kind}`} title="A new palette with the values of the selected fixtures" off={off(kind)} onPress={() => unlessOff(kind, () => void palettes.store(kind))} />
               </header>
-              <div><For each={of(kind)} fallback={<><p class="c-none">None yet. Set the values, then press Store.</p><Show when={kind === "Colour"}><Press label={`Add ${BASIC_COLOURS.length} colours`} title={BASIC_COLOURS.map(({ name }) => name).join(", ")} onPress={() => void palettes.addBasicColours()} /></Show></>}>{(palette) => <One kind={kind} palette={palette} />}</For></div>
+              <div><For each={of(kind)} fallback={<><p class="c-none">None yet. Set the values, then click Store.</p><Show when={kind === "Colour"}><Press label={`Add ${BASIC_COLOURS.length} colours`} title={BASIC_COLOURS.map(({ name }) => name).join(", ")} onPress={() => void palettes.addBasicColours()} /></Show></>}>{(palette) => <One kind={kind} palette={palette} />}</For></div>
             </section>
           )}
         </For>

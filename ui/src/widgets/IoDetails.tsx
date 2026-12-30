@@ -94,7 +94,7 @@ function Output(props: { key: string; of: OutputNow }) {
   const facts = () => [
     ["State", now().state],
     ...(now().serial ? [["Serial number", now().serial ?? ""] as const] : []),
-    ...(now().maker ? [["Maker", now().maker ?? ""] as const] : []),
+    ...(now().maker ? [["Manufacturer", now().maker ?? ""] as const] : []),
     ["Universes", now().universes.join(", ") || "none"],
     ...(now().leds === undefined ? [] : [["LEDs in use", now().leds ?? ""] as const]),
     ["Frames in the last second", String(framesOf(now().number) ?? "Not known")],
@@ -106,7 +106,7 @@ function Output(props: { key: string; of: OutputNow }) {
       <Show when={now().id !== undefined} fallback={<h3>{now().name}</h3>}>
         <div data-goal="device name"><Field kind="text" saves="enter or leave" label="Name" value={now().name} refuse={(text) => (text.trim() === "" ? "Type a name" : undefined)} onText={(name) => io.nameOutput(now().key, name)} /></div>
       </Show>
-      <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It shows in the list while it is connected to the computer.</p>}>
+      <Show when={now().network} fallback={<p>A DMX USB Pro sends 1 universe. It is in the list while it is connected to the computer.</p>}>
         {(network) => (
           <>
             <Field kind="text" saves="enter or leave" label="IP address" value={network().address} refuse={addressRefused} onText={(address) => io.change(now().key, { address })} />

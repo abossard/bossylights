@@ -8,7 +8,7 @@ import type { FixtureType, NewFixtures, Things } from "./things";
 
 /** The titles that other programs use for each column. */
 const TITLES = {
-  Number: "number no unit id", Name: "name label", Address: "address start channel", Universe: "universe uni", Maker: "maker manufacturer brand", Type: "type fixture instrument",
+  Number: "number no unit id", Name: "name label", Address: "address start channel", Universe: "universe uni", Manufacturer: "maker manufacturer brand", Type: "type fixture instrument",
   Mode: "mode personality", Channels: "channels ch footprint", Groups: "groups group position",
 } as const;
 export type Field = keyof typeof TITLES;
@@ -67,7 +67,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   const isText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const at = placeIn(cell("Address"), cell("Universe"));
   if (at === undefined) return { why: cell("Address") === "" ? "There is no address in this row" : `${cell("Address")} is not an address. Type it as 3/100` };
-  const name = `${cell("Maker")} ${cell("Type")}`.trim();
+  const name = `${cell("Manufacturer")} ${cell("Type")}`.trim();
   const number = Number(cell("Number"));
   const made = (of: NewFixtures["of"], channels: number, model: string): Read =>
     ({ at, fixtures: { ...(Number.isInteger(number) && number > 0 && { number }), kind: "Fixture", name: cell("Name") || model, naming: cell("Name") === "" ? "Number" : "Keep", of, channels, quantity: 1, into: cell("Groups").split(",").map((group) => group.trim()).filter(Boolean) } });
@@ -77,7 +77,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
   }
   if (name === "") return { why: "There is no type in this row" };
   const other = uses.get(name);
-  const type = other ?? types.find(({ maker, model }) => (cell("Maker") === "" || isText(maker, cell("Maker"))) && [model, `${maker} ${model}`].some((each) => isText(each, cell("Type"))));
+  const type = other ?? types.find(({ maker, model }) => (cell("Manufacturer") === "" || isText(maker, cell("Manufacturer"))) && [model, `${maker} ${model}`].some((each) => isText(each, cell("Type"))));
   if (!type) return { why: `The library has no ${name}`, type: name };
   const [mode, channels] = [cell("Mode"), Number(cell("Channels"))];
   const found = type.modes.find((each) => isText(each.name, mode)) ?? type.modes.find((each) => each.channels === channels) ?? (other || (mode === "" && !channels) ? type.modes[type.mode] : undefined);
@@ -86,7 +86,7 @@ export function readRow(row: readonly string[], columns: Columns, types: readonl
 }
 
 /** The titles of the table that goes out. */
-export const TITLES_OUT = ["Number", "Name", "Address", "Maker", "Type", "Mode", "Channels", "Groups"] as const;
+export const TITLES_OUT = ["Number", "Name", "Address", "Manufacturer", "Type", "Mode", "Channels", "Groups"] as const;
 /** The row of each fixture below `TITLES_OUT`, in the order of the addresses. `readRow` reads it again. */
 export const rowsOut = (fixtures: readonly Things["Fixture"][], groups: readonly Things["Group"][]) =>
   [...fixtures].sort((a, b) => startOf(a) - startOf(b)).map((of) => ({

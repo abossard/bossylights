@@ -128,7 +128,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
         if (!isOut) {
           if (now.clientX >= left && now.clientX <= right && now.clientY >= top && now.clientY <= bottom) return;
           isOut = hasTaker() ? "carried" : "says";
-          if (isOut === "says") return say("To move a button, press Edit page, or drag it with the right mouse button");
+          if (isOut === "says") return say("To move a button, click Edit page, or drag it with the right mouse button");
           show.takeBack(props.of, was);
         }
         if (isOut === "carried") carry(now, { name: props.stack.name, stack: props.stack.id });
@@ -147,7 +147,7 @@ function StackCell(props: { of: Cell; stack: Stack }) {
     <div class="s-cell" role="option" aria-label={props.stack.name} aria-selected={show.cell()?.id === id()} aria-checked={runs() !== undefined && !isUnder()} tabindex={isFader() ? undefined : -1} title={props.stack.name} data-cell={keyOf(spot().cell)} data-kind={isFader() ? "fader" : "button"} data-on={runs() && !isUnder() ? "" : undefined} data-waits={runs()?.waits || isUnder() ? "" : undefined} data-tall={isFader() && spot().rows > spot().columns ? "" : undefined}
       style={placeOf(spot().cell, spot().columns, spot().rows)} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onPointerDown={down} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onFocus={() => { if (show.cell()?.id !== id()) show.choose({ cell: id() }); }} onKeyDown={key} onKeyUp={(event) => event.key === "Enter" && release()} onBlur={release}>
       <StackPicture stack={props.stack.id} moves={isOver()} />
-      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Press another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
+      <Show when={isFader()} fallback={<Show when={show.naming() !== id()}><span class="s-label" style={linesOf(props.stack.name)}><b>{props.stack.name}</b><small>{recording() ? recordSays(props.stack) : show.moving()?.id === id() ? "Click another cell" : show.isMoving(id()) ? "Moving" : says(props.stack, props.of)}</small></span></Show>}>
         <div class="s-fader" style={linesOf(props.stack.name)} inert={show.isEditing() || recording() !== undefined}><Fader across={spot().rows <= spot().columns} label={props.stack.name} most={100} value={show.levelOf(props.stack.id)} onChange={(percent) => void show.setLevel(props.stack.id, percent)} /></div>
       </Show>
       <Show when={show.naming() === id()}><Name label="Name of the cue stack" value={props.stack.name} onName={(name) => { show.setNaming(undefined); void show.rename(props.stack.id, name); }} onEnd={() => show.setNaming(undefined)} /></Show>
@@ -244,7 +244,7 @@ export function Page() {
   // The arrows go through the cells, and Enter records.
   createEffect(() => { if (desk.recording()) queueMicrotask(() => (grid?.querySelector<HTMLElement>('[aria-selected="true"]') ?? grid?.querySelector<HTMLElement>('[data-kind="free"]'))?.focus()); });
   return (
-    <View name={isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A press selects and does not play. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
+    <View name={isEditing() ? "Edit page" : "Page"} reading={isEditing() ? "A click selects a button and does not play it. Drag a button to move it." : ""} tools={<Button local label={isEditing() ? "Done" : "Edit page"} filled={isEditing()} onPress={() => show.setEditing(!isEditing())} />}>
       <div class="s-page">
         <div class="s-pages">
           <div class="s-tabs">

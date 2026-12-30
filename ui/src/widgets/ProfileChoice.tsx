@@ -30,7 +30,7 @@ export function ProfileChoice() {
     pick(nameIn(own, chosen.name), own);
   };
   let search!: HTMLDivElement;
-  const Search = () => { onMount(() => search.querySelector("input")?.focus()); return <div ref={(element) => { search = element; }}><Field kind="search" label="Search a maker or a model" value={text()} onText={setText} /></div>; };
+  const Search = () => { onMount(() => search.querySelector("input")?.focus()); return <div ref={(element) => { search = element; }}><Field kind="search" label="Search a manufacturer or a model" value={text()} onText={setText} /></div>; };
   return (
     <div class="w-profile" onKeyDown={(event) => { if (event.key === "Escape" && open()) { event.stopPropagation(); setOpen(false); } }}>
       <div class="w-groups"><span class="k-field-label">Profile</span><Button label={now()} says={`Profile: ${now()}`} state={open() ? "on" : "off"} kind="toggle" onPress={() => setOpen(!open())} /></div>

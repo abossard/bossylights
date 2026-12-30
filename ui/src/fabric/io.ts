@@ -149,8 +149,8 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; /*
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),
     /** The words for the line of actions. */
     what: () => {
-      if (wire() === "to a universe") return "Press a universe";
-      if (wire() === "to an output") return "Press an output";
+      if (wire() === "to a universe") return "Click a universe";
+      if (wire() === "to an output") return "Click an output";
       const at = chosen();
       if (at.is === "universes") { const text = wordsOf(at.list.ids); return text[0]!.toUpperCase() + text.slice(1); }
       if (at.is === "new") return "New network output";

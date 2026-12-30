@@ -83,7 +83,7 @@ function Fixtures(props: { ids: readonly number[] }) {
     <>
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
       <Show when={stage.headsOf(ids).length > 0}>
-        <h4>A press on the floor points at</h4>
+        <h4>A click on the floor points at</h4>
         <div class="w-stage-buttons">
           <Button kind="toggle" label="The floor" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
           <Button kind="toggle" label="A person" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />

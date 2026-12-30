@@ -110,7 +110,7 @@ export const TOURS: readonly Way[] = [
       { say: "Click the stage floor. The moving head aims at that point.", at: [FLOOR], before: (desk) => desk.part(createStage).aimed(), done: ({ desk, before }) => { const now = desk.part(createStage).aimed(); return now !== undefined && now !== before; } },
       { say: "Click Store next to Position. The desk stores a position palette.", at: [{ widget: "palettes", role: "button", name: "Store Position" }], ...oneMore((desk) => coloursOf(desk).of("Position").length) },
     ],
-    end: "You have a moving head on the stage, and a position palette that you can use in any cue.", next: ["fixtures", "idea", "songs"],
+    end: "Your moving head is on the stage, and you can use its position in any cue.", next: ["fixtures", "idea", "songs"],
   },
   {
     id: "fx", name: "Build your own FX", text: "Scripts and shapes in layers, the way that you like them.", gives: "A stored FX",
@@ -132,6 +132,6 @@ export const TOURS: readonly Way[] = [
       { say: "Click Fill the page. The desk creates buttons for your fixtures.", at: [{ widget: "page", role: "button", name: "Fill the page" }, { widget: "page", action: "Fill the page" }], keep: true, done: ({ desk }) => stacksOf(desk).length > 0 },
       { say: "Click a button to play it. Click it again to stop it.", at: [BUTTON], done: ({ desk }) => plays(desk) },
     ],
-    end: "Your fixtures are patched, and you have a page of buttons.", next: ["songs", "devices", "fx"],
+    end: "Your fixtures are patched, and they are ready to play.", next: ["songs", "devices", "fx"],
   },
 ];

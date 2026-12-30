@@ -56,7 +56,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   // Universe 2 with Command 1 more: the output then has both.
   await universe(page, 2).click();
   await actionOf(page, "Connect").click();
-  await expect(lineOf(page)).toContainText("Press an output");
+  await expect(lineOf(page)).toContainText("Click an output");
   await led.click();
   await expectUniverses(page, ENGINE, clock, [[1, 2]]);
 
@@ -91,7 +91,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await led.click();
   // By hand: 512 channels of universe 1, then the 80 pixels of LED Matrix line 1 with 4 channels each, are 832 channels, which are 208 RGBW LEDs.
   await expect(widgetOf(page, "I/O details").getByRole("row", { name: "LEDs in use 208", exact: true })).toHaveCount(1);
-  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "Maker Bossylights test", exact: true })).toHaveCount(1);
+  await expect(widgetOf(page, "I/O details").getByRole("row", { name: "Manufacturer Bossylights test", exact: true })).toHaveCount(1);
   await actionOf(page, "Disconnect").click();
   await expectUniverses(page, ENGINE, clock, [[]]);
   await page.keyboard.press("Meta+z");
@@ -341,7 +341,7 @@ test("I/O: a controller that no profile fits works with Generic MIDI, and the op
 
   // The profile of a known model has no control for this message: the mapping goes, and Undo brings it back.
   await profile.click();
-  await details.getByRole("searchbox", { name: "Search a maker or a model", exact: true }).fill("korg nanopad2");
+  await details.getByRole("searchbox", { name: "Search a manufacturer or a model", exact: true }).fill("korg nanopad2");
   await details.getByRole("option", { name: "KORG NanoPAD2", exact: true }).click();
   await expect(profile).toHaveText("NanoPAD2");
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);

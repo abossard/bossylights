@@ -218,7 +218,7 @@ export const sameSurface = (one: Surface | null | undefined, other: Surface | nu
 
 /** What Measure says: which point it waits for, or the distance between the 2 points in m. */
 export function measureText([from, to]: ReadonlyArray<readonly [number, number, number]>): string {
-  if (from === undefined) return "Measure: press the first point";
-  if (to === undefined) return "Measure: press the second point";
+  if (from === undefined) return "Measure: click the first point";
+  if (to === undefined) return "Measure: click the second point";
   return `Distance: ${Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]).toFixed(2)} m`;
 }

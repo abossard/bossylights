@@ -89,7 +89,7 @@ export function Widgets(props: { where: Where }) {
       <Show when={where === "layout" && recording() && !isOpen("page")}>
         <section class="f-widget f-over" data-widget="page" aria-label="Page" style={placeOf(below(layout()))}><div class="f-inside"><Dynamic component={tables.widgets.page?.view} /></div></section>
       </Show>
-      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This layout is empty. Press Add widget.</p></Show>
+      <Show when={where === "layout" && edit.editing() && layout().widgets.length === 0}><p class="f-empty">This layout is empty. Click Add widget.</p></Show>
       <Show when={edit.stopIn(where)}>{(stop) => <div class="f-stop" style={placeOf(stop().at)}><b>{stop().words}</b></div>}</Show>
     </div>
   );

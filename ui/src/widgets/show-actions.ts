@@ -19,7 +19,7 @@ function removeStack(desk: Fabric, { id, name }: Stack) {
   const count = placesOf(id).length;
   if (count > 0 && asked !== id) {
     asked = id;
-    return desk.say(`${name} is on ${count} ${count === 1 ? "button" : "buttons"} of the pages. Press Remove again`);
+    return desk.say(`${name} is on ${count} ${count === 1 ? "button" : "buttons"} of the pages. Click Remove again`);
   }
   asked = undefined;
   void remove(id);

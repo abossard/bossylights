@@ -573,7 +573,7 @@ test.describe(() => {
   //   The option "Pixel panel" is the first one, and it is not in a kind. The group "Letters" has a button for each first letter, which brings its first maker into view. The types that he added are also under "Recently used" while the search is empty;
   // - the radio group "Kind": All, Moving head, Wash, Bar, Strobe, Effect, Laser, Haze, Dimmer and Other, from the kinds of `Types`: Color Changer is Wash, Scanner is Moving head, both kinds of LED Bar are Bar, Smoke and Hazer are Haze, Flower and Fan are Effect. A word as "6ch" finds the types with a mode of 6 channels.
   //   With no result in a kind the list says `No type in Dimmer matches "rush mh6"`, and the button "1 result in All" selects All;
-  // - Fixture details of a type, before Add: its name as a heading, "Martin · Moving head", "Press Add to patch at 1/1", the field "Address" ("First address" with a quantity above 1), which selects the place, the modes and the channels of the mode,
+  // - Fixture details of a type, before Add: its name as a heading, "Martin · Moving head", "Click Add to patch at 1/1", the field "Address" ("First address" with a quantity above 1), which selects the place, the modes and the channels of the mode,
   //   and the list "Group for the new fixtures" when the show has a group: No group, and each group. A new fixture is then in this group, in the same step of Undo. "+ New group" with nothing selected makes an empty group;
   // - the actions Change type (Y), Copy (C), Close gaps (G) and Rename (W) between Place, Move and Remove. While a type is selected, only Add, Place and Change type work, and Change type shows the fixtures that it changes;
   // - Copy waits for a press on the map or for a typed address, as Move. The quantity counts for it, and is 1 again after it. The copies have the type, the mode and the options of their fixture, are in its groups, and are selected;
@@ -581,7 +581,7 @@ test.describe(() => {
   //   No question before it, and none for the field "First address": Undo takes them back;
   // - the button "Universe 1" beside each universe of the map selects its fixtures. While a type is selected, new fixtures start at its first free place. The arrows go through the fixtures and not to this button. The radio group "Size" has S, M and L: 512, 64 and 32 channels in a line.
   //   The heading of the map shows the address under the mouse;
-  // - Command A in the list selects each row that shows. Remove of all fixtures asks 1 time: "This removes all fixtures. Press Remove again".
+  // - Command A in the list selects each row that shows. Remove of all fixtures asks 1 time: "This removes all fixtures. Click Remove again".
   test("an operator patches a rig from an empty show: 4 moving heads, a dimmer pack and a bar from the library, with groups, names, modes and addresses. Then he changes types, copies, closes gaps and removes, and the light follows each time", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1, 2]);
@@ -665,7 +665,7 @@ test.describe(() => {
     await search.click();
     await key("Enter");
     await expect(details.getByRole("heading", { name: "Rush MH6 Wash", exact: true })).toBeVisible();
-    for (const text of ["Martin · Moving head", "Press Add to patch at 1/1", "2 Dimmer"]) await expect(details).toContainText(text);
+    for (const text of ["Martin · Moving head", "Click Add to patch at 1/1", "2 Dimmer"]) await expect(details).toContainText(text);
     await expect(fieldOf(page, "Address")).toHaveValue("1/1");
     await page.keyboard.type("4");
     await expect(fieldOf(page, "First address")).toHaveValue("1/1");
@@ -703,7 +703,7 @@ test.describe(() => {
     await typeOf("Proel", DIMMER).click();
     await fieldOf(page, "Address").fill("1/101");
     await key("Enter");
-    await expect(details).toContainText("Press Add to patch at 1/101");
+    await expect(details).toContainText("Click Add to patch at 1/101");
     await details.getByRole("combobox", { name: /^Group for the new fixtures/ }).click();
     await page.getByRole("option", { name: /^Front/ }).click();
     await actionOf(page, "Add").click();
@@ -869,7 +869,7 @@ test.describe(() => {
     for (const [number, address] of [[3, "3/1"], [1, "1/43"]] as const) {
       await universe(number).click();
       await expect(fieldOf(page, "Address")).toHaveValue(address);
-      await expect(details).toContainText(`Press Add to patch at ${address}`);
+      await expect(details).toContainText(`Click Add to patch at ${address}`);
     }
 
     // 11. Remove of all fixtures asks 1 time. 1 Undo brings them back with their groups, and their values stay away.
@@ -877,7 +877,7 @@ test.describe(() => {
     await press("Mover 1");
     await key("Meta+a");
     expect(await commandsFor(() => key("Backspace")), "the question of Remove").toEqual([]);
-    await expect(lineOf(page)).toContainText("This removes all fixtures. Press Remove again");
+    await expect(lineOf(page)).toContainText("This removes all fixtures. Click Remove again");
     await key("Backspace");
     await expect(rows).toHaveCount(0);
     await expectOutput({}, "no fixture");
@@ -977,7 +977,7 @@ test.describe(() => {
 
   // A pixel panel, and a patch from a table. More that the window must have:
   // - the button "File" at the top opens the dialog "File" with the button "Import a patch from a CSV file…". It opens the file selector of the browser (`<input type="file">`), and in the app the web view of macOS opens its own selector for it;
-  // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Maker, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels".
+  // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Manufacturer, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels".
   //   When the mode is not in the type, the first mode with this number of channels counts. Each correct row comes in, all in 1 step of Undo, and the line says "Imported 3 of 6 fixtures. See Details for the other 3";
   // - then Fixture details has the heading "Import a patch", the button "Close" and a row for each other fixture: "Not imported. " with the reason. A type that is not in the library can be another one:
   //   the button says "Select a type in the library to use it", and after a press on a type "Use Generic RGBW". When the desk does not find the columns, he selects them in the lists "Column for Name", "Column for Address" and "Column for Type",
@@ -1097,7 +1097,7 @@ test.describe(() => {
     // 1. A table with 6 rows, and 3 of them are correct. The pixel of the panel: its wire starts at the bottom left and each row starts at the left. The row 6 from the top is the fifth one from the bottom, so 4 × 32 + 10 = 138 pixels are before it.
     // With 4 channels for each pixel it starts 552 channels after 2/1: 3/41.
     await importTable("Club.csv", [
-      "Number,Name,Address,Maker,Type,Mode,Channels,Groups",
+      "Number,Name,Address,Manufacturer,Type,Mode,Channels,Groups",
       '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
       "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,",
@@ -1136,7 +1136,7 @@ test.describe(() => {
 
     // The table that goes out has the same rows as the one that came in, by address, and the group that the engine gave the panel.
     const table = [
-      "Number,Name,Address,Maker,Type,Mode,Channels,Groups",
+      "Number,Name,Address,Manufacturer,Type,Mode,Channels,Groups",
       '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
       "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,LED wall",
@@ -1160,7 +1160,7 @@ test.describe(() => {
     await expect(paper, "the screen does not show the paper").toHaveCount(0);
     await page.emulateMedia({ media: "print" });
     await expect(paper.getByRole("heading", { name: "new", exact: true })).toBeVisible();
-    await expect(paper.getByRole("row")).toHaveText([/^Number\s*Name\s*Address\s*Was\s*Maker/, /^1\s*Front 1\s*1\/101/, /^2\s*Front 2\s*1\/107/, /^3\s*LED wall\s*2\/1/]);
+    await expect(paper.getByRole("row")).toHaveText([/^Number\s*Name\s*Address\s*Was\s*Manufacturer/, /^1\s*Front 1\s*1\/101/, /^2\s*Front 2\s*1\/107/, /^3\s*LED wall\s*2\/1/]);
     await expect(page.getByRole("main"), "the desk is not on the paper").toBeHidden();
     await page.emulateMedia({ media: null });
 
@@ -1300,7 +1300,7 @@ test.describe(() => {
     // 5. With no address from the operator, Add puts each panel on an empty universe, where Fixture details said it.
     for (const [name, address] of [["Pixel panel 2", "1/1"], ["Pixel panel 3", "3/1"]]) {
       await panel.click();
-      await expect(details).toContainText(`Press Add to patch at ${address}`);
+      await expect(details).toContainText(`Click Add to patch at ${address}`);
       await actionOf(page, "Add").click();
       await expect(map.getByRole("option", { name: `${name}, ${address}, 256 channels`, exact: true })).toHaveAttribute("aria-selected", "true");
     }
