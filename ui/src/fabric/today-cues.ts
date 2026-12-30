@@ -4,6 +4,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { Engine, ShowEdits, ShowThings } from "../engine";
 import type { Command, HeldLight } from "../engine-api";
 import { commandError } from "../refusals";
+import { holdLetters } from "./ahead";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Of, type PercentColour, type Ref, type What } from "./things";
@@ -75,6 +76,8 @@ export function createCues(engine: Engine, desk: Fabric) {
     return say(reply) ? (typeof reply === "object" && "Made" in reply ? reply.Made.made : []) : undefined;
   };
   const set = (of: readonly Cue[], to: Record<string, unknown>) => change(of.map((cue) => ({ Set: { of: refOf(cue.id), to } })));
+  /** The name of a new cue opens only in the widget Cue stack, so only then are the letters for it. */
+  const holdName = () => (desk.isOpen("cues") ? holdLetters() : () => {});
   /** The new cue is selected, and its name is open. */
   const open = (cue: number) => batch(() => { setSelection({ ids: [cue], from: cue }); setPreviewed(undefined); setNaming(desk.isOpen("cues") ? cue : undefined); });
   /** Does what makes 1 cue, and waits for the cue. */
@@ -114,10 +117,11 @@ export function createCues(engine: Engine, desk: Fabric) {
   };
   /** The values of the programmer become the next cue of `into`, or the first cue of a new cue stack, on the cell `at`. The light on the stage stays: the cue stack goes to the new cue at once. */
   const recordInto = async (into: Stack | undefined, at?: GridCell) => {
+    const drop = holdName();
     const [step, name, page] = [engine.newStep(), await nameOfValues(), untrack(show.page)];
     const made = await added(() => engine.command(into ? { RecordAndGo: { stack: into.id, cue: null } } : "Record", step));
     const of = made === undefined ? undefined : untrack(records).get(made)?.stack;
-    if (made === undefined || of === undefined) return;
+    if (made === undefined || of === undefined) return drop();
     const cueName = { Set: { of: refOf(made), to: { name } } };
     if (into) await change([cueName], step);
     else {
@@ -220,12 +224,18 @@ export function createCues(engine: Engine, desk: Fabric) {
       }
     },
     /** A cue with the light and the times of this one, after it. */
-    copy: async (cue: Cue) => { const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? []; if (made) open(made.id); },
+    copy: async (cue: Cue) => {
+      const drop = holdName();
+      const [made] = (await change([{ Do: { Copy: refOf(cue.id) } }])) ?? [];
+      if (made) open(made.id);
+      else drop();
+    },
     /** A new cue stack with 1 cue that has no light yet. */
     addStack: async () => {
+      const drop = holdName();
       const made = await change([{ Put: { new: 1, is: { Stack: {} } } }, { Put: { new: 2, is: { Cue: { stack: { New: 1 }, next: "Go" } } } }]);
       const [of, cue] = [made?.find(({ kind }) => kind === "Stack"), made?.find(({ kind }) => kind === "Cue")];
-      if (!of || !cue) return;
+      if (!of || !cue) return drop();
       show.choose({ stack: of.id });
       open(cue.id);
     },
@@ -371,9 +381,10 @@ export function createPalettes(engine: Engine, desk: Fabric) {
     const names = now.flatMap(({ name }) => name ?? []);
     const own = [...names.filter((each) => /gobo/i.test(each)), ...names.filter((each) => !/gobo/i.test(each))].slice(0, 2).join(" ");
     const name = own && !list.Beam().some((each) => each.name === own) ? own : freeName(list.Beam(), own || "Beam");
+    const drop = own ? undefined : holdLetters();
     const reply = await engine.change([{ Put: { new: 1, is: { Palette: { name, values } } } }]);
     desk.say(commandError(reply));
-    if (typeof reply !== "object" || !("Made" in reply)) return;
+    if (typeof reply !== "object" || !("Made" in reply)) return drop?.();
     for (const { id } of reply.Made.made) await hold(id);
     if (!own) setNaming({ kind: "Beam", name });
   };
@@ -410,7 +421,9 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       const command: Command = kind === "Colour"
         ? { SetColourPalette: { name, red: wide(colour!.red), green: wide(colour!.green), blue: wide(colour!.blue) } }
         : { SetPositionPalette: { name, members: desk.selected("Fixture").map(({ id }) => memberOf(id)), ...(group && desk.fixturesOf(group.id).length === 0 ? { group: desk.get(group)?.name ?? "" } : {}), ...(at ? { look: { at, to } } : {}) } };
+      const drop = over === undefined ? holdLetters() : undefined;
       if ((await send(command)) && over === undefined) setNaming({ kind, name });
+      else drop?.();
     },
     rename: async (kind: PaletteKind, { id, name: from }: Palette, to: string) => { if (kind === "Beam" ? await change([{ Set: { of: { kind: "Palette", id: id! }, to: { name: to } } }]) : await send({ RenamePalette: { kind, from, to } })) setNaming(undefined); },
     remove: (kind: PaletteKind, { id, name }: Palette) => (kind === "Beam" ? change([{ Remove: { kind: "Palette", id: id! } }]) : send({ RemovePalette: { kind, name } })),

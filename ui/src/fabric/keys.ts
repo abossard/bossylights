@@ -1,5 +1,6 @@
 // The keyboard of the desk, and what a press with the mouse does to the frame: 1 listener for each, and 1 table.
 import { createSignal, onCleanup, type Accessor } from "solid-js";
+import { dropLetters, giveLetters, holdsKey } from "./ahead";
 import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
 import { OPEN_KEY, SETTINGS_KEY } from "./files";
@@ -48,6 +49,7 @@ const IN_DIGITS = /^(⌘[1-9BKO.,⌫]|[A-Z])$/;
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
  * While a dialog is open, the keys do nothing behind it: only Blackout, Command O, Command comma, Tab, the arrows and Escape work, and the browser gives Enter and a text to the dialog.
+ * After a press that makes a thing and opens its name, the letters wait for the name field (`ahead.ts`).
  * The frame is the focus of the browser. `next` hears each press, and `guarded` hears a fault. Only Tab and the arrows repeat while he holds them down.
  */
 export function createKeys(desk: {
@@ -212,6 +214,7 @@ export function createKeys(desk: {
   /** The slider that he used with the mouse. It hears the wheel until the next key. */
   let wheeled: HTMLElement | undefined;
   const down = desk.guarded((event: KeyboardEvent) => {
+    if (holdsKey(event)) { event.preventDefault(); event.stopPropagation(); return; }
     const key = nameOf(event);
     if (event.altKey && ARROWS[key] && !isDialogOpen() && !(event.target instanceof Element && isField(event.target))) {
       const own = ownWith(`⌥${ARROW_SIGNS[key]}`);
@@ -243,14 +246,19 @@ export function createKeys(desk: {
   });
   // The field that he leaves saves its text before the press selects another thing.
   listen("pointerdown", desk.guarded(({ target }) => {
+    // A press with the mouse says that he does another thing now.
+    dropLetters();
     const { activeElement } = document;
     if (activeElement && isField(activeElement) && target !== activeElement) activeElement.blur();
   }));
+  const focus = desk.guarded(({ target }: FocusEvent) => giveLetters(target));
   window.addEventListener("keydown", down, true);
   window.addEventListener("mousedown", mouse, true);
+  window.addEventListener("focusin", focus, true);
   onCleanup(() => {
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("mousedown", mouse, true);
+    window.removeEventListener("focusin", focus, true);
   });
   return { frame, slider, setSlider, giveNumber, toGoal, widgetWith };
 }

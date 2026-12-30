@@ -5,6 +5,7 @@ import type { Command, CueColour } from "../engine-api";
 import { fxFaultText } from "../picture";
 import { commandError } from "../refusals";
 import { cellsOf, changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Light, type Pattern, type ScriptFile } from "./fx";
+import { holdLetters } from "./ahead";
 import { createKept } from "./kept";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Ref } from "./things";
@@ -181,12 +182,14 @@ export function createFx(engine: Engine, desk: Fabric) {
     store: async () => {
       const { name, fx: now } = draft();
       const free = [...stored().values()].some((each) => each.name === name) ? freeName([...stored().values()], name) : name;
+      const drop = holdLetters();
       const reply = await engine.change([{ Put: { new: 1, is: { Fx: { name: free, fx: now } } } }]);
-      if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return;
+      if (!say(reply) || typeof reply !== "object" || !("Made" in reply)) return drop();
       const { id } = reply.Made.made[0]!;
       await until(() => !engine.ready() || stored().has(id));
       put({ name: free, of: id, fx: now });
       desk.openField("name");
+      drop();
       desk.say(`${free} is stored. It is in the Library now`);
     },
     replace: async () => {

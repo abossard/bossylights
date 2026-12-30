@@ -1,4 +1,5 @@
 // The actions of the page and of its cue stacks: 1 line for each widget that shows them. They work on the selected cues, else on the cue stack or the cell that the operator selected.
+import { holdLetters } from "../fabric/ahead";
 import type { ActionRow } from "../fabric/tables";
 import type { Fabric } from "../fabric/store";
 import { createCues } from "../fabric/today-cues";
@@ -41,7 +42,11 @@ async function addNew(desk: Fabric) {
   const cue = picked().at(-1) ?? cues().at(-1);
   if (holds()) return record();
   if (cue) return copy(cue);
-  show.setNaming(await show.addStack("", show.free()));
+  // The name opens on the new button, so only with the widget Page are the letters for it.
+  const drop = desk.isOpen("page") ? holdLetters() : undefined;
+  const id = await show.addStack("", show.free());
+  show.setNaming(id);
+  if (id === undefined) drop?.();
 }
 /** The name of the selected cue is open, else the one of the cue stack, on its button or in the widget Cue stack, else the one of the page. */
 function rename(desk: Fabric) {
