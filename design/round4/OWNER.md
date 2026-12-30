@@ -287,4 +287,6 @@ His words after that: "and can we have the cue stack have a parameter to set if 
 
 His words after that: "select the best combination of features and elemtes from the 5 versions."
 
-- The lead selects the best parts of the 5 versions, and they become 1 combined version. He gets this one first in the Claude artifact, and the 5 versions stay beside it for comparison.
+And then: "I don't need to see all five, but maybe the best combination of 2 or max 3"
+
+- The lead selects the best parts of the 5 versions, and they become 2 combined versions, or 3 at most. He sees only these in the Claude artifact, and he selects 1.
