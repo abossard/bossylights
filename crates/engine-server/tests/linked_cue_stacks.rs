@@ -26,6 +26,13 @@ async fn accepted(socket: &mut Socket, sent: Value) {
     );
 }
 
+/// Makes `edit` as 1 change of the show.
+async fn changes(socket: &mut Socket, edit: Value) {
+    send(socket, &json!({"Change": {"edits": [edit]}})).await;
+    let made = answer(socket).await;
+    assert!(made.get("Made").is_some(), "{edit}: {made}");
+}
+
 async fn start(socket: &mut Socket, stack: u16) -> Value {
     let started = command(socket, json!({"StartStack": {"stack": stack}})).await;
     let play = &started["Started"]["play"];
@@ -167,13 +174,18 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, BLUE).await;
     // Cue stack 1 gets the cue of cue stack 2 as its Cue 2. The edit makes it Cue 1.
-    accepted(&mut socket, json!({"ReferCue": {"stack":1, "to":2}})).await;
+    let of = |id| json!({"kind": "Cue", "id": id});
+    changes(
+        &mut socket,
+        json!({"Put": {"new": 1, "is": {"Cue": {"stack": 1, "refers": 2}}}}),
+    )
+    .await;
 
     wakes.set_time(zero);
     let old = start(&mut socket, 1).await;
-    accepted(
+    changes(
         &mut socket,
-        json!({"MoveCue": {"stack":1, "cue":2, "to":1}}),
+        json!({"Order": {"of": of(3), "before": of(1)}}),
     )
     .await;
     let next = start(&mut socket, 1).await;

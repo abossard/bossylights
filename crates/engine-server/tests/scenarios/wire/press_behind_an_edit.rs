@@ -1,7 +1,7 @@
 //! #530: a press behind a slow output edit on its own connection reaches the output while
 //! the edit waits, also when a `Watch` is between them.
 
-use crate::wire_common::{Socket, answer, command, connect, send, serve};
+use crate::wire_common::{Socket, answer, connect, send, serve};
 
 use engine::Engine;
 use engine_core::Universes;
@@ -76,8 +76,14 @@ async fn presses_behind_a_held_open(between: Option<Value>) {
     // served while the clock runs: the server's first picture needs a wake
     let address = serve(engine, sender, None).await;
     let mut desk = connect(address).await;
-    let stack = json!({"AddStack": {"page": 1, "cell": [1, 1], "name": ""}});
-    assert_eq!(command(&mut desk, stack).await, "Accepted", "cue stack 1");
+    let stack = json!({"Change": {"edits": [
+        {"Put": {"new": 1, "is": {"Stack": {}}}},
+        {"Put": {"new": 2, "is": {"Cue": {"stack": {"New": 1}}}}},
+        {"Put": {"new": 3, "is": {"Cell": {"page": 1, "cell": [1, 1], "stack": {"New": 1}}}}},
+    ]}});
+    send(&mut desk, &stack).await;
+    let made = answer(&mut desk).await;
+    assert!(made.get("Made").is_some(), "cue stack 1: {made}");
     block_in_place(|| wakes.hold()).unwrap();
     let (first_udp, first) = receiver(1, 1).await;
     send(&mut desk, &first).await;

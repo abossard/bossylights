@@ -9,7 +9,7 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    ChannelNumbers, Color, Command, GridCell, Pixels, PlayId, Refusal, StackTiming, Target, Text,
+    ChannelNumbers, Color, Command, GridCell, Pixels, Refusal, StackTiming, Target, Text,
     Universes, When,
 };
 use show::{Act, Edit, Fields, Named, Part, Ref};
@@ -114,8 +114,8 @@ fn a_removed_page_keeps_its_cue_stacks_and_what_plays() {
 /// stopped after the step stays.
 #[test]
 fn undo_gives_back_what_the_step_took_from_the_light() {
-    let remove_cue = |cue| Command::RemoveCue { stack: 1, cue };
-    let remove_stack = || Command::RemoveStack { stack: 1 };
+    let remove_cue = |id| Edit::Remove(Ref::cue(id).into());
+    let remove_stack = || Edit::Remove(Ref::stack(1).into());
     let go = || Command::Go { stack: 1 };
     // the light with cue 2 on, after the step, after Undo and after Redo
     for (step, taken) in [
@@ -126,9 +126,10 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
     ] {
         let (mut desk, mut sender) = desk();
         let at_first = sender.show().authored();
+        assert_eq!(light(&mut desk, &mut sender, &[start(1), go()]), GREEN);
+        mock::change(&mut sender, step.clone());
         let mut light = |commands: &[Command]| light(&mut desk, &mut sender, commands);
-        assert_eq!(light(&[start(1), go()]), GREEN);
-        assert_eq!(light(std::slice::from_ref(&step)), taken, "{step:?}");
+        assert_eq!(light(&[]), taken, "{step:?}");
         assert_eq!(light(&[Command::Undo]), GREEN, "Undo of {step:?}");
         assert_eq!(light(&[Command::Redo]), taken, "Redo of {step:?}");
         assert_eq!(light(&[Command::Undo]), GREEN, "2nd Undo of {step:?}");
@@ -136,47 +137,28 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
         assert_eq!(light(&[go()]), BLUE, "Go after Undo of {step:?}");
         assert_eq!(sender.show().authored(), at_first);
     }
-    type Commands = fn(PlayId) -> [Command; 2];
-    let after_the_step: [(Commands, _); 3] = [
-        (
-            |_| [Command::RemoveStack { stack: 1 }, Command::ReleaseAll],
-            DARK,
-        ),
-        (
-            |play| {
-                [
-                    Command::RemoveCue { stack: 1, cue: 2 },
-                    Command::Back { play },
-                ]
-            },
-            RED,
-        ),
-        (
-            |play| {
-                [
-                    Command::RemoveCue { stack: 1, cue: 2 },
-                    Command::StopPlay { play },
-                ]
-            },
-            DARK,
-        ),
-    ];
     // 2 steps: the cue goes, and then its cue stack
     let (mut desk, mut sender) = desk();
-    let steps = [start(1), go(), remove_cue(2), remove_stack()];
-    assert_eq!(light(&mut desk, &mut sender, &steps), DARK);
+    assert_eq!(light(&mut desk, &mut sender, &[start(1), go()]), GREEN);
+    for step in [remove_cue(2), remove_stack()] {
+        mock::change(&mut sender, step);
+    }
+    assert_eq!(light(&mut desk, &mut sender, &[]), DARK);
     let mut undo = || light(&mut desk, &mut sender, &[Command::Undo]);
     assert_eq!([undo(), undo()], [BLUE, GREEN]);
     drop((desk, sender));
-    for (then, stays) in after_the_step {
+    for (step, then, stays) in [
+        (remove_stack(), Command::ReleaseAll, DARK),
+        (remove_cue(2), Command::BackStack { stack: 1 }, RED),
+        (remove_cue(2), Command::StopStack { stack: 1 }, DARK),
+    ] {
         let (mut desk, mut sender) = self::desk();
-        let Ok(Begun::Started { play }) = sender.begin(start(1), &[]) else {
-            panic!("the cue stack starts no play");
-        };
-        assert_eq!(light(&mut desk, &mut sender, &[go()]), GREEN);
-        assert_eq!(light(&mut desk, &mut sender, &then(play)), stays);
+        assert_eq!(light(&mut desk, &mut sender, &[start(1), go()]), GREEN);
+        mock::change(&mut sender, step);
+        let after = light(&mut desk, &mut sender, std::slice::from_ref(&then));
+        assert_eq!(after, stays, "{then:?}");
         let undone = light(&mut desk, &mut sender, &[Command::Undo]);
-        assert_eq!(undone, stays, "Undo after {:?}", then(play));
+        assert_eq!(undone, stays, "Undo after {then:?}");
     }
 }
 

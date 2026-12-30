@@ -11,19 +11,19 @@
 )]
 #![expect(clippy::result_large_err, reason = "the fault of a `Draw`")]
 
-use ::show::{Edit, Fields, Ref};
+use ::show::{Edit, Fields, New, Ref};
 use cue_stacks::light::FxFrame;
 use cue_stacks::preview::{At, Of, ScriptShown, ScriptShows, Topic, TopicLight};
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
     ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
-    ControlValue, Controls, Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives,
-    FxItem, FxJoin, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell, Heard, Member, Members,
-    OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position,
-    Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck,
-    SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes, Value, Wheel,
-    When,
+    ControlValue, Controls, Course, Cue, CueColour, CueFx, Follow, Followed, FxFault, FxGives,
+    FxItem, FxJoin, FxKind, FxMove, FxScript, FxShape, FxSpeed, FxTurn, FxWhite, Gobo, GridCell,
+    Heard, Member, Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel,
+    Pixels, PlayId, Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting,
+    SongCueEdit, SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit,
+    Universes, Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use std::ops::{Range, RangeInclusive};
@@ -154,45 +154,64 @@ fn to_all(value: Value) -> Command {
     Command::SetProperty { target, value }
 }
 
-/// Gives the FX `at` of the cue `cue` of the cue stack `stack` this setting.
-fn set((stack, cue, at): (u16, u16, u16), change: FxChange) -> Command {
-    Command::SetFx {
-        stack,
-        cue,
-        at,
-        change,
+/// Changes the FX of the cue `cue` of the cue stack `stack`, both counted from 1.
+fn change_fx(sender: &mut Sender, (stack, cue): (u16, u16), change: impl FnOnce(&mut Vec<CueFx>)) {
+    let show = sender.show();
+    let mut cues = show.things().cues(stack);
+    let (id, is) = cues.nth(usize::from(cue) - 1).unwrap();
+    let mut fx = is.light.fx().to_vec();
+    change(&mut fx);
+    let light = Cue::clone(&is.light).with_fx(fx);
+    let to = Fields::one("light", light).unwrap();
+    let of = Ref::cue(id).into();
+    edit(sender, Edit::Set { of, to });
+}
+
+fn edit(sender: &mut Sender, edit: Edit) {
+    let prepared = sender.base().prepare_change(&[edit], Ok).unwrap();
+    sender.admit(prepared).unwrap();
+}
+
+/// Adds a cue after the last cue of the cue stack `stack`. It plays the cue stack `to`.
+fn refer(sender: &mut Sender, stack: u16, to: u16) {
+    let fields = Fields::one("stack", stack).unwrap();
+    let is = New::Cue(fields.and("refers", to).unwrap());
+    edit(sender, Edit::Put { new: 1, is });
+}
+
+/// Adds `fx` to the cue, as its highest layer.
+fn put_fx(sender: &mut Sender, cue: (u16, u16), fx: CueFx) {
+    change_fx(sender, cue, |all| all.push(fx));
+}
+
+/// An FX of the group `all` with the speed 100%.
+fn fx(kind: FxKind, size: u8) -> CueFx {
+    CueFx {
+        group: text("all"),
+        kind,
+        speed: FxSpeed::default(),
+        size: Percent::new(size).unwrap(),
     }
 }
 
-/// Adds a movement along `shape` with the speed 150% and the size 80% as the FX 1 of Cue 1.
-fn put(shape: FxShape) -> Vec<Command> {
-    put_at((1, 1, 1), shape)
-}
-
-/// As [`put`], as the FX `at` of the cue `cue` of the cue stack `stack`: the next one of the cue.
-fn put_at(place: (u16, u16, u16), shape: FxShape) -> Vec<Command> {
-    let changes = [
-        FxChange::Shape(shape),
-        FxChange::Width(real(90)),
-        FxChange::Height(real(50)),
-        FxChange::Turn(real(30)),
-        FxChange::Spread(Percent::new(70).unwrap()),
-        FxChange::Speed(FxSpeed::new(150).unwrap()),
-        FxChange::Size(Percent::new(80).unwrap()),
-    ];
-    add(place, changes)
-}
-
-/// Adds the FX `at` of the cue, which is the next one, and gives it `changes`.
-fn add(place: (u16, u16, u16), changes: impl IntoIterator<Item = FxChange>) -> Vec<Command> {
-    let (stack, cue, _) = place;
-    let add = Command::AddFx {
-        stack,
-        cue,
-        group: text("all"),
+/// A movement along `shape` with the speed 150% and the size 80%.
+fn movement(shape: FxShape) -> CueFx {
+    let path = FxMove {
+        shape,
+        width: real(90),
+        height: real(50),
+        turn: real(30),
+        spread: Percent::new(70).unwrap(),
     };
-    let changes = changes.into_iter().map(|change| set(place, change));
-    [add].into_iter().chain(changes).collect()
+    CueFx {
+        speed: FxSpeed::new(150).unwrap(),
+        ..fx(FxKind::Move(path), 80)
+    }
+}
+
+/// Adds the [`movement`] along `shape` to Cue 1.
+fn put(sender: &mut Sender, shape: FxShape) {
+    put_fx(sender, (1, 1), movement(shape));
 }
 
 fn send_all(sender: &mut Sender, commands: Vec<Command>) {
@@ -249,13 +268,13 @@ fn each_head_follows_the_path_of_each_shape_on_channels_of_16_and_of_8_bits() {
     let (mut engine, mut sender, wakes) = movers();
     let bpm = Bpm::new(120).unwrap();
     sender.send(Command::SetInternalTempo { bpm }).unwrap();
-    send_all(&mut sender, put(FxShape::Circle));
+    put(&mut sender, FxShape::Circle);
     let start = wakes.wake().unwrap();
     // each 0.11 cycles: a frame is never on a corner of a shape with jumps
     let step = 4 * BEAT * 11 / 150;
     let mut run = Duration::ZERO;
     for (shape, path) in SHAPES {
-        sender.send(set((1, 1, 1), FxChange::Shape(shape))).unwrap();
+        change_fx(&mut sender, (1, 1), |fx| fx[0] = movement(shape));
         for _ in 0..10 {
             run += step;
             let found = frame_at(&mut engine, &wakes, start + run);
@@ -288,8 +307,8 @@ fn a_movement_runs_while_its_cue_shows_when_the_cue_comes_by_itself() {
         sender.send(Command::RecordCue { stack: 1 }).unwrap();
     }
     sender.send(Command::ReleaseAll).unwrap();
-    send_all(&mut sender, put_at((1, 2, 1), FxShape::Circle));
-    send_all(&mut sender, put_at((1, 4, 1), FxShape::Line));
+    put_fx(&mut sender, (1, 2), movement(FxShape::Circle));
+    put_fx(&mut sender, (1, 4), movement(FxShape::Line));
     let waits = Edit::Set {
         of: Ref::cue(1).into(),
         to: Fields::one("next", "Go").unwrap(),
@@ -331,7 +350,7 @@ fn a_new_order_of_the_group_reaches_an_fx_that_plays() {
     let (mut engine, mut sender, wakes) = movers();
     let bpm = Bpm::new(120).unwrap();
     sender.send(Command::SetInternalTempo { bpm }).unwrap();
-    send_all(&mut sender, put(FxShape::Circle));
+    put(&mut sender, FxShape::Circle);
     let start = wakes.wake().unwrap();
     let step = 4 * BEAT * 11 / 150;
     let name = text("all");
@@ -451,7 +470,7 @@ fn stage_at(
 #[test]
 fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
     let (mut engine, mut sender, wakes) = movers();
-    send_all(&mut sender, put(FxShape::Circle));
+    put(&mut sender, FxShape::Circle);
     let previews = Previews::start(&scripts(0).1, engine.output_waits()).unwrap();
     let [slow, fast] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     // 250 ms after the press the head is at another place of the circle with each tempo
@@ -485,7 +504,7 @@ fn put_colours(sender: &mut Sender) {
         record_values(sender, (2, cue), of(rgb));
     }
     record_values(sender, (3, 1), of([255, 0, 255]));
-    sender.send(Command::ReferCue { stack: 3, to: 2 }).unwrap();
+    refer(sender, 3, 2);
     for stack in [2, 3] {
         let timing = StackTiming::Chase;
         sender.send(Command::SetTiming { stack, timing }).unwrap();
@@ -642,7 +661,7 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
     for by in [By::Phase, By::TakeFrom(2)] {
         let (mut engine, mut sender, wakes) = movers();
         let (name, path) = (FxShape::Eight, Shape::Eight);
-        send_all(&mut sender, put(name));
+        put(&mut sender, name);
         sender.send(Command::ReleaseAll).unwrap();
         play_drop(&mut sender, by, 1);
         let begun = wakes.wake().unwrap();
@@ -684,16 +703,27 @@ fn an_fx_in_a_song_follows_the_beat_of_the_song_through_jumps_the_end_and_a_corr
     }
 }
 
-/// Adds the script `file` as the FX 1 of the cue `cue` of the cue stack `stack`.
-fn put_script((stack, cue): (u16, u16), file: &str) -> Vec<Command> {
-    put_script_at((stack, cue, 1), file)
+/// The script `file` with the White Rgb, and what `change` changes of it.
+fn script_with(file: &str, size: u8, change: impl FnOnce(&mut FxScript)) -> CueFx {
+    let mut script = FxScript::first(text(file));
+    script.white = FxWhite::Rgb;
+    change(&mut script);
+    fx(FxKind::Script(script), size)
 }
 
-/// Adds the script `file`, with the White Rgb, as the FX `at` of the cue `cue` of the cue stack
-/// `stack`.
-fn put_script_at(place: (u16, u16, u16), file: &str) -> Vec<Command> {
-    let changes = [FxChange::Script(text(file)), FxChange::White(FxWhite::Rgb)];
-    add(place, changes)
+/// The script `file` with the White Rgb.
+fn script(file: &str) -> CueFx {
+    script_with(file, 100, |_| ())
+}
+
+/// Changes the script that is the FX 1 of the cue.
+fn change_script(sender: &mut Sender, cue: (u16, u16), change: impl FnOnce(&mut FxScript)) {
+    change_fx(sender, cue, |fx| {
+        let FxKind::Script(script) = &mut fx[0].kind else {
+            panic!("the FX 1 is a script");
+        };
+        change(script);
+    });
 }
 
 /// A script that shows in the first pixel its step, its beat and how many pictures it drew, and in the
@@ -734,7 +764,7 @@ fn draw_tells(engine: &mut Engine, gate: Option<Arc<Barrier>>) {
 /// Cue 1 has the script [`Tells`] in place of the movement of [`put`], for the strip too.
 fn put_tells(engine: &mut Engine, sender: &mut Sender, gate: Option<Arc<Barrier>>) {
     draw_tells(engine, gate);
-    send_all(sender, put_script((1, 1), "test.js"));
+    put_fx(sender, (1, 1), script("test.js"));
 }
 
 /// The step, the beat and the count of pictures that the script shows at the output in the last
@@ -782,10 +812,10 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
         for stack in 2..=LAST {
             let desk = (&mut engine, &mut sender, &wakes);
             put_chase(desk, stack.into(), stack..=stack);
-            send_all(&mut sender, put_script((stack.into(), 1), "test.js"));
+            put_fx(&mut sender, (stack.into(), 1), script("test.js"));
         }
         let of = LAST.into();
-        send_all(&mut sender, put_at((of, 1, 2), FxShape::Eight));
+        put_fx(&mut sender, (of, 1), movement(FxShape::Eight));
         play_drop(&mut sender, by, of);
         let outro = SongScope::One {
             label: PhaseLabel::Outro,
@@ -885,10 +915,9 @@ fn a_script_starts_with_its_cue_stack_in_the_song_and_again_after_a_jump_at_the_
 #[test]
 fn a_cue_of_a_song_shows_no_picture_of_the_script_of_another_cue() {
     let (engine, mut sender, wakes) = movers();
-    send_all(&mut sender, put_script((1, 1), "test.js"));
+    put_fx(&mut sender, (1, 1), script("test.js"));
     let cue_with = |turn| {
-        let turn = set((1, 1, 1), FxChange::ScriptTurn(turn));
-        sender.send(turn).unwrap();
+        change_script(&mut sender, (1, 1), |script| script.turn = turn);
         let show = sender.show();
         let Some(cue) = show.rows().next().map(|row| row.cue) else {
             panic!("Cue stack 1 has a cue");
@@ -1245,8 +1274,6 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         zoom,
         Command::RecordCue { stack: STACK },
     ];
-    let mut fx = put_at((STACK, 2, 1), FxShape::Circle);
-    fx.extend(put_script_at((STACK, 2, 2), "test.js"));
     let after = [
         fade_in(1),
         fade_in(2),
@@ -1275,7 +1302,13 @@ fn record_3_cues(engine: &mut Engine, sender: &mut Sender) {
         },
         Command::ReleaseAll,
     ];
-    send_all(sender, [before.to_vec(), fx, after.to_vec()].concat());
+    send_all(sender, before.to_vec());
+    put_layers(
+        sender,
+        (STACK, 2),
+        &[movement(FxShape::Circle), script("test.js")],
+    );
+    send_all(sender, after.to_vec());
 }
 
 /// The time that [`busk`] takes, in ms.
@@ -1919,8 +1952,8 @@ fn record_levels(sender: &mut Sender) {
             seconds: Real::of(u16::MAX, 1).unwrap(),
         },
     ];
-    let circle = put_at((CIRCLE, 1, 1), FxShape::Circle);
-    send_all(sender, [solo.to_vec(), rest.to_vec(), circle].concat());
+    send_all(sender, [solo.to_vec(), rest.to_vec()].concat());
+    put_fx(sender, (CIRCLE, 1), movement(FxShape::Circle));
 }
 
 /// RECORD-LIVE: the hand goes over a take in a second pass, and the new take gives each frame that the
@@ -3140,8 +3173,8 @@ fn start(sender: &mut Sender, stack: u16) -> PlayId {
 }
 
 /// The script of the cue `cue` of a chase whose cue has the mark `mark`.
-fn put_script_of(cue: (u16, u16), mark: u8) -> Vec<Command> {
-    put_script(cue, &format!("{mark}.js"))
+fn put_script_of(sender: &mut Sender, cue: (u16, u16), mark: u8) {
+    put_fx(sender, cue, script(&format!("{mark}.js")));
 }
 
 /// The cue of [`put_chase`] that the zoom shows in the next frame, and the one whose script shows: 0
@@ -3183,13 +3216,13 @@ fn each_cue_of_many_scripts_starts_with_its_picture_and_the_engine_loads_a_part_
     let (scripts, draws) = put_scripts(&mut engine, CUES);
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
-        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        put_script_of(&mut sender, (2, cue.into()), cue);
     }
     load(&mut engine, &wakes);
     assert_ne!(draws[0].try_iter().count(), 0, "the script of Cue 1 waits");
     for size in [50, 100] {
-        let size = FxChange::Size(Percent::new(size).unwrap());
-        sender.send(set((2, 1, 1), size)).unwrap();
+        let size = Percent::new(size).unwrap();
+        change_fx(&mut sender, (2, 1), |fx| fx[0].size = size);
         load(&mut engine, &wakes);
         assert_eq!(draws[0].try_iter().count(), 0, "pictures after {size:?}");
     }
@@ -3250,11 +3283,11 @@ fn a_cue_stack_of_40_scripts_takes_no_thread_from_the_next_cue_of_another_one() 
         let desk = (&mut engine, &mut sender, &wakes);
         put_chase(desk, stack, marks.clone());
         for (cue, mark) in (1..).zip(marks) {
-            send_all(&mut sender, put_script_of((stack, cue), mark));
+            put_script_of(&mut sender, (stack, cue), mark);
         }
     }
     for (stack, to) in [(4, 2), (5, 3)] {
-        sender.send(Command::ReferCue { stack, to }).unwrap();
+        refer(&mut sender, stack, to);
         let timing = StackTiming::Cue;
         sender.send(Command::SetTiming { stack, timing }).unwrap();
     }
@@ -3358,7 +3391,7 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
     let (mut engine, mut sender, wakes) = movers();
     let (scripts, draws) = put_scripts(&mut engine, 3);
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=3);
-    send_all(&mut sender, put_script_of((2, 1), 1));
+    put_script_of(&mut sender, (2, 1), 1);
     load(&mut engine, &wakes);
     let closed = scripts.gates[1].lock().unwrap();
     start(&mut sender, 2);
@@ -3374,7 +3407,7 @@ fn a_script_that_loads_slowly_holds_up_no_script_of_another_cue() {
         }
         if frames == 1 {
             for cue in [2, 3] {
-                send_all(&mut sender, put_script_of((2, cue.into()), cue));
+                put_script_of(&mut sender, (2, cue.into()), cue);
             }
         }
         if frames == 4 {
@@ -3419,7 +3452,7 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let (scripts, load, _draws) = scripts(2);
     let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=1);
-    send_all(&mut sender, put_script_of((2, 1), 1));
+    put_script_of(&mut sender, (2, 1), 1);
     let [still, moving, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
     let late = BEAT * 2 + step;
     let after = |id, times: &[Duration]| {
@@ -3458,21 +3491,23 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     assert_eq!(strip(&still.drawn()), [picture]);
 
     // a setting, then another file
-    let turn = set((2, 1, 1), FxChange::ScriptTurn(FxTurn::Half));
-    let file = set((2, 1, 1), FxChange::Script(text("2.js")));
-    for (steps, change, still_shows, moving_shows) in
-        [(2, turn, (1, 67), (1, 13)), (3, file, (2, 67), (2, 1))]
-    {
-        sender.send(change.clone()).unwrap();
+    type Change = fn(&mut FxScript);
+    let turn: Change = |script| script.turn = FxTurn::Half;
+    let file: Change = |script| script.file = text("2.js");
+    for (case, steps, change, still_shows, moving_shows) in [
+        ("another Turn", 2, turn, (1, 67), (1, 13)),
+        ("another file", 3, file, (2, 67), (2, 1)),
+    ] {
+        change_script(&mut sender, (2, 1), change);
         stage_at(
             (&mut engine, &sender, &wakes),
             &previews,
             press + step * steps,
         );
         let picture = pixels(moving_shows, 2, press, step * steps);
-        assert_eq!(strip(&moving.drawn()), [picture], "{change:?}");
+        assert_eq!(strip(&moving.drawn()), [picture], "{case}");
         let picture = pixels(still_shows, 2, press + step * steps, late);
-        assert_eq!(strip(&still.drawn()), [picture], "{change:?}");
+        assert_eq!(strip(&still.drawn()), [picture], "{case}");
     }
 
     // The script draws for 60 BPM while the tempo changes 2 times more. It starts again only after this
@@ -3504,7 +3539,7 @@ fn a_still_preview_starts_each_script_with_its_cue() {
     let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
-        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        put_script_of(&mut sender, (2, cue.into()), cue);
     }
     let still = Client::new(&previews, &mut sender);
     let light = Of::Stack { stack: 2 };
@@ -3530,7 +3565,7 @@ fn a_script_that_does_not_answer_stops_only_its_own_picture() {
     let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=2);
     for cue in [1, 2] {
-        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        put_script_of(&mut sender, (2, cue.into()), cue);
     }
     let [still, same, moving, other] = [(); 4].map(|()| Client::new(&previews, &mut sender));
     let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
@@ -3616,7 +3651,7 @@ fn a_ninth_script_waits_until_a_thread_is_free() {
         let previews = Previews::start(&load, engine.output_waits()).unwrap();
         put_chase((&mut engine, &mut sender, &wakes), 2, 1..=9);
         for cue in 1..=9 {
-            send_all(&mut sender, put_script_of((2, cue.into()), cue));
+            put_script_of(&mut sender, (2, cue.into()), cue);
         }
         let [client, other] = [(); 2].map(|()| Client::new(&previews, &mut sender));
         let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
@@ -3694,7 +3729,7 @@ fn scripts_that_move_take_turns_and_leave_a_thread_to_a_still_preview() {
     let previews = Previews::start(&load, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=10);
     for cue in 1..=10 {
-        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        put_script_of(&mut sender, (2, cue.into()), cue);
     }
     let [moving, still] = [(); 2].map(|()| Client::new(&previews, &mut sender));
     let mut stage = |at| stage_at((&mut engine, &sender, &wakes), &previews, at);
@@ -3736,7 +3771,7 @@ fn a_watched_script_takes_no_thread_from_the_stage() {
     let previews = Previews::start(&load_script, engine.output_waits()).unwrap();
     put_chase((&mut engine, &mut sender, &wakes), 2, 1..=CUES);
     for cue in 1..=CUES {
-        send_all(&mut sender, put_script_of((2, cue.into()), cue));
+        put_script_of(&mut sender, (2, cue.into()), cue);
     }
     load(&mut engine, &wakes);
     let loaded = || {
@@ -3794,39 +3829,30 @@ fn draw_still(engine: &mut Engine) {
     engine.draw_with(&load_still()).unwrap();
 }
 
-/// The settings of an FX.
-type Layer = Vec<FxChange>;
-
 /// The script [`Still`] with `cells`, which gives `gives` and joins with `join` at the size `size`.
-fn layer(cells: &str, gives: FxGives, join: FxJoin, size: u8) -> Layer {
-    vec![
-        FxChange::Script(text(cells)),
-        FxChange::White(FxWhite::Rgb),
-        FxChange::Gives(gives),
-        FxChange::Join(join),
-        FxChange::Size(Percent::new(size).unwrap()),
-    ]
+fn layer(cells: &str, gives: FxGives, join: FxJoin, size: u8) -> CueFx {
+    script_with(cells, size, |script| {
+        (script.gives, script.join) = (gives, join);
+    })
 }
 
 /// The same with this White.
-fn white(white: FxWhite, layer: Layer) -> Layer {
-    [layer, vec![FxChange::White(white)]].concat()
+fn white(white: FxWhite, mut layer: CueFx) -> CueFx {
+    if let FxKind::Script(script) = &mut layer.kind {
+        script.white = white;
+    }
+    layer
 }
 
 /// One colour at the size `size`.
-fn one_colour(rgb: [u8; 3], size: u8) -> Layer {
+fn one_colour(rgb: [u8; 3], size: u8) -> CueFx {
     let [red, green, blue] = rgb.map(|byte| Real::of(u16::from(byte) * 257, 100).unwrap());
-    vec![
-        FxChange::Colour(CueColour { red, green, blue }),
-        FxChange::Size(Percent::new(size).unwrap()),
-    ]
+    fx(FxKind::Colour(CueColour { red, green, blue }), size)
 }
 
 /// Adds `layers` to the cue `cue` of the cue stack `stack`, which has no FX: the first one is the lowest.
-fn put_layers(sender: &mut Sender, (stack, cue): (u16, u16), layers: &[Layer]) {
-    for (at, layer) in (1..).zip(layers) {
-        send_all(sender, add((stack, cue, at), layer.iter().copied()));
-    }
+fn put_layers(sender: &mut Sender, cue: (u16, u16), layers: &[CueFx]) {
+    change_fx(sender, cue, |fx| fx.extend(layers));
 }
 
 fn colour([red, green, blue]: [u8; 3]) -> Value {
@@ -3916,7 +3942,7 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
         Vec<Value>,
         Vec<Value>,
         u16,
-        Vec<Layer>,
+        Vec<CueFx>,
         [Light; 2],
     );
     let a = |size| layer(A, Colour, Normal, size);
@@ -4017,7 +4043,7 @@ fn the_layers_of_a_cue_join_from_the_lowest_to_the_highest() {
             "a movement joins nothing",
             vec![
                 a(100),
-                vec![FxChange::Size(Percent::new(60).unwrap())],
+                fx(FxKind::Move(FxMove::default()), 60),
                 layer(MASK, Colour, Mask, 100),
             ],
             [[1000, 200, 20, 0], [1000, 40, 200, 0]],
@@ -4295,20 +4321,13 @@ fn a_brightness_acts_on_a_light_with_a_colour_wheel_and_on_a_shared_dimmer() {
     let a = layer("200,100,40", FxGives::Colour, FxJoin::Normal, 100);
     let grey = layer("102,102,102", FxGives::Brightness, FxJoin::Normal, 100);
     // the dimmer of the spot and of the bar, then the red, green and blue of the 1st and the 4th head
-    let mut shown = |layers: &[Layer]| {
+    let mut shown = |layers: &[CueFx]| {
         put_layers(&mut sender, (1, 1), layers);
         load(&mut engine, &wakes);
         let frame = engine.latest();
         let dimmers = [307, 402].map(|at| frame.sent(1, at));
         let heads = [404, 416].map(|red| [0, 1, 2].map(|at| frame.sent(1, red + at)));
-        for _ in layers {
-            let remove = Command::RemoveFx {
-                stack: 1,
-                cue: 1,
-                at: 1,
-            };
-            sender.send(remove).unwrap();
-        }
+        change_fx(&mut sender, (1, 1), Vec::clear);
         (dimmers, heads)
     };
     let heads = [[200, 100, 40]; 2];
@@ -4434,7 +4453,7 @@ fn a_go_from_layers_fades_from_the_light_that_they_join() {
     }
 }
 
-/// MoveFx changes the order of the layers, and the light with it. Undo gives both back.
+/// Another order of the layers changes the light. Undo gives both back.
 #[test]
 fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
     let (mut engine, mut sender, wakes) = movers();
@@ -4445,43 +4464,34 @@ fn a_move_of_a_layer_changes_the_light_and_undo_gives_it_back() {
         layer(MASK, FxGives::Colour, FxJoin::Mask, 100),
     ];
     put_layers(&mut sender, (1, 1), &layers);
-    let of = |at, to| Command::MoveFx {
-        stack: 1,
-        cue: 1,
-        at,
-        to,
-    };
-    let remove = Command::RemoveFx {
-        stack: 1,
-        cue: 1,
-        at: 1,
-    };
     let all = [[400, 200, 20, 0], [1000, 40, 200, 0]];
     let below_the_colour = [[1000, 200, 100, 40], [1000, 100, 200, 0]];
     let with_no_mask = [[400, 200, 100, 40], [1000, 100, 200, 0]];
     load(&mut engine, &wakes);
     assert_lit(&mut engine, all, 0, "the 3 layers");
-    for (case, command, lights) in [
-        ("the mask 1 layer down", of(3, 2), all),
-        ("the mask below the colour", of(2, 1), with_no_mask),
+    // the lowest layer first: the colour is 0, the brightness 1 and the mask 2. Undo has no order
+    let cases: [(&str, &[usize], _); 7] = [
+        ("the mask 1 layer down", &[0, 2, 1], all),
+        ("the mask below the colour", &[2, 0, 1], with_no_mask),
         (
             "the brightness below the colour",
-            of(3, 1),
+            &[1, 2, 0],
             below_the_colour,
         ),
-        ("Undo", Command::Undo, with_no_mask),
-        ("Undo again", Command::Undo, all),
-        ("the mask down again", of(2, 1), with_no_mask),
-        ("no mask", remove, with_no_mask),
-    ] {
-        sender.send(command).unwrap();
+        ("Undo", &[], with_no_mask),
+        ("Undo again", &[], all),
+        ("the mask down again", &[2, 0, 1], with_no_mask),
+        ("no mask", &[0, 1], with_no_mask),
+    ];
+    for (case, order, lights) in cases {
+        if order.is_empty() {
+            sender.send(Command::Undo).unwrap();
+        } else {
+            let to = order.iter().map(|at| layers[*at]).collect();
+            change_fx(&mut sender, (1, 1), |fx| *fx = to);
+        }
         load(&mut engine, &wakes);
         assert_lit(&mut engine, lights, 0, case);
-    }
-    // 2 FX are left
-    for (at, to) in [(0, 1), (1, 0), (3, 1), (1, 3)] {
-        let stale = Err(Unsent::Refused(Refusal::Stale));
-        assert_eq!(sender.send(of(at, to)), stale, "from {at} to {to}");
     }
     wakes.run();
 }
@@ -4499,8 +4509,8 @@ fn a_move_keeps_the_step_of_each_script() {
     ] {
         let (mut engine, mut sender, wakes) = movers();
         draw_tells(&mut engine, None);
-        for (fx, file) in (1..).zip(files) {
-            send_all(&mut sender, put_script_at((1, 1, fx), file));
+        for file in files {
+            put_fx(&mut sender, (1, 1), script(file));
         }
         // the file of each FX, and how many pictures its script drew
         let mut drawn = || {
@@ -4520,12 +4530,15 @@ fn a_move_keeps_the_step_of_each_script() {
         };
         let before = drawn();
         assert_eq!(before.map(|(file, _)| file), files.map(text));
-        let (stack, cue) = (1, 1);
-        for (command, order) in [
-            (Command::MoveFx { stack, cue, at, to }, order),
-            (Command::Undo, [0, 1, 2]),
-        ] {
-            sender.send(command).unwrap();
+        for (undo, order) in [(false, order), (true, [0, 1, 2])] {
+            if undo {
+                sender.send(Command::Undo).unwrap();
+            } else {
+                change_fx(&mut sender, (1, 1), |fx| {
+                    let moved = fx.remove(at - 1);
+                    fx.insert(to - 1, moved);
+                });
+            }
             let after = drawn();
             for (now, was) in after.into_iter().zip(order.map(|at| before[at])) {
                 assert_eq!(now.0, was.0, "the FX {at} at the place {to}");
@@ -4549,7 +4562,7 @@ fn an_edit_of_a_take_keeps_the_step_of_its_script() {
     }));
     send_all(&mut sender, vec![white, Command::Record]);
     for stack in [1, 2] {
-        send_all(&mut sender, put_script((stack, 1), "test.js"));
+        put_fx(&mut sender, (stack, 1), script("test.js"));
     }
     let target = None;
     let fade = Real::default();
@@ -4689,26 +4702,16 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
         plays.push(play);
         for (at, light) in lights_of(stack) {
             let group = text(&format!("light {light}"));
-            let add = Command::AddFx {
-                stack,
-                cue: 1,
-                group,
-            };
             let colour = rgb(light);
-            let changes = if at == 8 {
+            let layer = if at == 8 {
                 one_colour(colour, 100)
             } else {
                 let cells = colour.map(|part| part.to_string()).join(",");
                 layer(&cells, FxGives::Colour, FxJoin::Normal, 100)
             };
-            let changes = changes
-                .into_iter()
-                .map(|change| set((stack, 1, at), change));
-            send_all(
-                &mut engine,
-                &mut sender,
-                [add].into_iter().chain(changes).collect(),
-            );
+            put_fx(&mut sender, (stack, 1), CueFx { group, ..layer });
+            engine.latest();
+            wakes.wake().unwrap();
         }
     }
     let mut assert_shows = |runs: &dyn Fn(u16) -> bool, case: &str| {

@@ -612,7 +612,7 @@ pub async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
 /// Sends each of `edits` from its own connection, in this order, and gives the connections back once
 /// each edit has the base that it is prepared on. The caller keeps the one thread of the blocking pool
 /// [`busy`], so no edit is admitted before it lets go: then the first one is, and it replaces the base
-/// of the others. An edit is a command or the request `Program`. `name` is unique in the tests of this process.
+/// of the others. An edit is a command, or the request `Program` or `Change`. `name` is unique in the tests of this process.
 pub async fn on_one_base<const N: usize>(
     address: SocketAddr,
     name: &str,
@@ -631,9 +631,10 @@ pub async fn on_one_base<const N: usize>(
     let mut sockets = Vec::new();
     for edit in edits {
         let mut socket = connect(address).await;
-        let request = match edit.get("Program") {
-            Some(_) => edit,
-            None => serde_json::json!({"Send": {"command": edit}}),
+        let request = if edit.get("Program").or(edit.get("Change")).is_some() {
+            edit
+        } else {
+            serde_json::json!({"Send": {"command": edit}})
         };
         send(&mut socket, &request).await;
         sockets.push(socket);
