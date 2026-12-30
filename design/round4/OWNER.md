@@ -195,3 +195,11 @@ Only the mockup (theorylab/src/round4). The real desk waits for his "go".
 - **All parameters of a HUE Matrix:** pattern, colours (with reset for each, and invert), background, offset X and Y, turn, mirror with its blend, beat effect with its choice of parts and direction, blend with the layers below, order (loop, ping pong, once, random), direction, speed in time or beats, fade in, hold and fade out of the steps, and the parameters of the script itself. What the real desk has today: Colours, Turn, Mirror, Blend, On the beat, Beat parts, Along, Layer, Gives (Colour or Brightness), White, Speed, Settings. The others are in the mockup for his review.
 - **On anything that has light, 1 fixture, several, or a group:** each light of the selection is a pixel of the picture: a panel, a strip, the heads of a bar, a line of PARs, moving heads of several types. A group can be a grid that he arranges (rows and columns), and this grid is the picture.
 - **On any combination of channels:** a choice of several, "Drives": Colour (RGB, RGBW exact, RGBW brighter, CMY, colour wheel as the nearest slot), White, Amber, UV, Lime, Dimmer, Strobe, and each other amount of the fixture (zoom, focus, iris). Several at the same time, for example Amber and UV from 1 script. QLC+ has RGB, RGBW, White, Amber, UV, Dimmer and Shutter, 1 at a time. The real desk has only Colour and Brightness (decision M25), so this is work in the engine: a fundamental for the architects.
+
+# The keys of today stay
+
+The owner, 30 December 2026, when he heard that Space changes from Blackout to Go in the new window: "Why are you chaning the keys? That's not ok"
+
+- **Each key of the app of today keeps its function in the new window.** Space is Blackout while he holds it, and the light comes back when he lets it go. In a text field, Space types a space. Shift 2 times opens the search. The keys of the Timeline and of Phases stay (Song).
+- This wins over the locked mockup and over `BEHAVIOR.md`, where Space is Go or Play. Go and Play need another key, and only the owner selects it. Until then they have none.
+- A new key is only for a function that has no key today, and it must not take a key of today.

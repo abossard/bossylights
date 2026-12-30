@@ -13,6 +13,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **What counts (30 December 2026):** "what you have to make sure is to implement the architecture changes and reach the mockup experience with the full bossylight app."
 - **The 22 repairs and MIDI (30 December 2026):** "make sure to incprepate the 22 repair from the other session and of course the midi stuff that is coming soon too". Both are part of the goal. The lists are below.
 
+- **The keys (30 December 2026):** "Why are you chaning the keys? That's not ok". Each key of the app of today keeps its function in the new window: Space is Blackout while he holds it. Details: the end of `OWNER.md`. Go and Play have no key until he selects one.
+
 ## State
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
@@ -162,6 +164,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 **Window:** the layout Programmer (`harness/out/b4/brief-programmer.md`, 17 slices). Its slice 2, the Rig, waits for nothing: tests first. Slices 1, 3, 4 and 5 wait for Values 2. Then 6 to 8 after Things 3, 9 after Things 4. The first round of `verify.js` on the layout Patch comes when `files.spec.ts` is green.
 
+**Next in the window, directly after the Rig: the keys of today.** Space is Blackout while it is held, not in a text field, and the light comes back also when the window loses the keyboard. Shift 2 times opens the search. Tests first, in `window.spec.ts`: the DMX values while Space is down and after it, with the frame on a button, in a text field, in Edit layout and in the menu File. `ui/src/PlaybackControls.tsx` (`BlackoutButton`) and `ui/src/SearchAll.tsx` have the behavior of today.
+
 **Holes that the brief of the Programmer found in the engine, and their slice:**
 - A colour on a dark fixture stays dark (ran). The mockup also sets the intensity. Values 5.
 - Record of a cue into a cue stack that runs makes the light jump back to the old cue (ran: 128 to 255). A deed Record that shows the new cue: with Things 4 or directly after it, tests first.
@@ -180,7 +184,7 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 | The Grand Master follows the mouse wheel only after he used it, as each fader of the kit | A scroll over the dock changes the light by mistake |
 | In a preview that runs, a new Hold, order or Time unit keeps the time since the press, so the preview can jump to another cue | He edits a chase, looks at its preview, and the jump disturbs him |
 | Blackout, the Grand Master and Release cannot be removed from the dock. In the mockup only Blackout stays | He wants to take the Grand Master out of the dock |
-| Command B is Blackout, and Space is Go or Play, as in the mockup. Today Space is Blackout. Tell the owner before the new window replaces the old one | His hand presses Space for Blackout in a show |
+| Command B also switches Blackout, beside Space as today, because it works in a text field too | He does not want a second key |
 | A press on an action that is off says why. The mockup says nothing at a press with the mouse | - |
 | "Show this page" and "the faders set this" come 1 time, in their final form (`Act`), and not first as requests of their own | The new window needs them before Things, slice 5 |
 | A running chase stays on its cue after a new order, timing, Time unit or Hold. Today it can jump | He expects that the chase starts its round again |
