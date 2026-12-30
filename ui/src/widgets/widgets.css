@@ -56,5 +56,33 @@
 /* where the held fixture would go. The reason lies over the map, so it is never cut */
 .w-ghost { position: absolute; z-index: 2; background: color-mix(in srgb, var(--ok) 60%, transparent); outline: var(--rule) solid var(--ok); color: var(--paper); pointer-events: none; }
 .w-ghost[data-refused] { background: color-mix(in srgb, var(--danger) 55%, transparent); outline-color: var(--danger); }
+/* where Add would put the selected type, and the channel that he pressed */
+.w-ghost[data-planned] { background: none; outline-style: dashed; outline-offset: calc(-1 * var(--rule)); }
+.w-mark { position: absolute; z-index: 2; outline: var(--rule) solid var(--paper); outline-offset: calc(-1 * var(--rule)); pointer-events: none; }
 .w-ghost > b { position: absolute; top: calc(100% + var(--sp-1)); left: 0; padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); font-size: var(--text-sm); white-space: nowrap; }
 .w-ghost[data-end] > b { left: auto; right: 0; }
+
+/* ---- the fixture library: the search, the types that it finds, and the modes of the selected one. The place of the modes keeps its height, so no type moves under the mouse */
+.w-library { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(4.5rem, 24cqh); }
+.w-library > .k-field { padding: var(--sp-2) var(--pad); }
+.w-library > .k-field > .k-field-label { position: absolute; clip-path: inset(50%); }
+.w-library .k-input { width: 100%; min-width: 0; padding: 0 var(--pad); background: var(--room); }
+.w-library .k-input::placeholder { color: var(--quiet); font-style: italic; font-weight: 500; }
+.w-library p { padding: var(--pad); color: var(--mute); font-size: var(--text-sm); }
+.w-types { overflow: hidden auto; border-top: 1px solid var(--line); scrollbar-color: var(--line) transparent; }
+.w-type { --tint: var(--form-other); display: grid; grid-template-columns: var(--gap) minmax(0, 1fr); column-gap: var(--pad); align-content: center; min-height: 2.625rem; padding: 3px var(--pad) 3px var(--sp-3); line-height: 1.2; cursor: grab; }
+.w-type:hover { background: var(--s1); }
+.w-type > i { grid-row: 1 / 3; background: var(--tint); }
+.w-type > :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-type > span { color: var(--mute); font-size: var(--text-xs); }
+.w-type[aria-selected="true"] { background: var(--paper); color: var(--ink); }
+.w-type[aria-selected="true"] > span { color: inherit; }
+.w-type:is([data-kind="Moving Head"], [data-kind="Scanner"]) { --tint: var(--form-mover); }
+.w-type[data-kind^="LED Bar"] { --tint: var(--form-bar); }
+.w-type:is([data-kind="Dimmer"], [data-kind="Strobe"], [data-kind="Color Changer"]) { --tint: var(--form-lamp); }
+.w-type:is([data-kind="Hazer"], [data-kind="Smoke"]) { --tint: var(--form-hazer); }
+.w-mode { overflow: hidden auto; border-top: 1px solid var(--line); scrollbar-color: var(--line) transparent; }
+.w-mode .k-pick-wrap { width: 100%; padding: var(--sp-2) var(--pad); }
+.w-mode .k-pick { gap: var(--sp-1); }
+.w-mode .k-pick[data-kind="cards"] .k-pick-opt { min-width: 0; min-height: var(--target); max-width: 100%; padding: 0 var(--pad); }
+.w-mode .k-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

@@ -174,6 +174,7 @@ type Reset = { layout: 1; of: string } | { dock: 1 };
 
 /** The name of each widget, by its word in the text of a stored screen. */
 const NAME_OF: Record<string, string> = {
+  library: "Fixture library",
   map: "DMX map",
   actions: "Actions",
   blackout: "Blackout",
@@ -187,7 +188,7 @@ const NAME_OF: Record<string, string> = {
 const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
 
 /** The layout Patch that comes with the desk, and the dock that comes with it. */
-const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "map", at: [4, 0, 16, 16] }] };
+const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "library", at: [0, 0, 4, 16] }, { widget: "map", at: [4, 0, 16, 16] }] };
 const OWN_DOCK: Kept = {
   dock: 1,
   columns: 48,
@@ -203,7 +204,10 @@ const OWN_DOCK: Kept = {
   ],
 };
 
-/** `kept` with a DMX map at each of `places`. */
+/** The layout Patch with its map at `map`. With another grid, `library` is the place of the fixture library in it. */
+const patchWith = (map: Area, { library = [0, 0, 4, 16], ...grid }: { library?: Area; columns?: number; rows?: number } = {}): Kept => ({ ...PATCH, ...grid, widgets: [{ widget: "library", at: library }, { widget: "map", at: map }] });
+
+/** `kept` with a DMX map at each of `places`, and with no other widget. */
 const mapsAt = (kept: Kept, ...places: Area[]): Kept => ({ ...kept, widgets: places.map((at) => ({ widget: "map", at })) });
 
 /** What the window says when a widget would be smaller than its minimum. The DMX map needs 3 x 2 cells of a grid of 12 x 8, so 6 x 4 cells of 24 x 16. */
@@ -362,9 +366,9 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     coarse.click();
     (next as HTMLElement).click();
   }, fine);
-  await expectStep("Patch", mapsAt({ ...PATCH, columns: 48, rows: 32 }, [8, 0, 32, 32]), "the grid 12 x 8 and at once 48 x 32");
+  await expectStep("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32] }), "the grid 12 x 8 and at once 48 x 32");
   await undo.click();
-  await expectStep("Patch", mapsAt({ ...PATCH, columns: 12, rows: 8 }, [2, 0, 8, 8]), "1 Undo: the grid 12 x 8");
+  await expectStep("Patch", patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8] }), "1 Undo: the grid 12 x 8");
   await undo.click();
   screens = {};
   await expectUnchanged("2 times Undo: the layout that comes with the desk");
@@ -376,9 +380,9 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     await page.keyboard.press("Enter");
   };
   await type("Columns of the grid", "30");
-  await expectStep("Patch", mapsAt({ ...PATCH, columns: 30 }, [5, 0, 20, 16]), "a grid with 30 columns");
+  await expectStep("Patch", patchWith([5, 0, 20, 16], { columns: 30, library: [0, 0, 5, 16] }), "a grid with 30 columns");
   await type("Rows of the grid", "20");
-  await expectStep("Patch", mapsAt({ ...PATCH, columns: 30, rows: 20 }, [5, 0, 20, 20]), "and with 20 rows");
+  await expectStep("Patch", patchWith([5, 0, 20, 20], { columns: 30, rows: 20, library: [0, 0, 5, 20] }), "and with 20 rows");
   await type("Columns of the grid", "3");
   await expect(bar).toContainText("4 to 96");
   await expectUnchanged("3 columns are too few");
@@ -387,10 +391,10 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expectStep("Patch", PATCH, "the grid 24 x 16 again");
 
   // 3. The corner. He makes the map wider, then again with Escape before the end.
-  const wide = mapsAt(PATCH, [4, 0, 20, 16]);
+  const wide = patchWith([4, 0, 20, 16]);
   await dragCorner("Patch", PATCH, [4, 0, 16, 16], [23, 15], expectTried(wide, "the wider map while he drags"));
   await expectStep("Patch", wide, "the wider map");
-  const small = mapsAt(PATCH, [4, 0, 6, 4]);
+  const small = patchWith([4, 0, 6, 4]);
   await dragCorner("Patch", PATCH, [4, 0, 20, 16], [9, 3], async () => {
     await expectTried(small, "the small map while he drags")();
     await page.keyboard.press("Escape");
@@ -413,13 +417,15 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await expect(gridOf("Patch").getByText(TOO_SMALL, { exact: true })).toHaveCount(0);
   await expectUnchanged("a size below the minimum");
 
-  // 4. He removes the map, and brings it back with Undo. Then he drags a new one from the list to its place: 12 x 8 cells, with the pointer in its middle.
+  // 4. He removes the fixture library. The map covers only a part of its side, so it stays as it is. Then he removes the map, and brings it back with Undo. Then he drags a new one from the list to its place: 12 x 8 cells, with the pointer in its middle.
   const remove = page.getByRole("button", { name: "Remove DMX map", exact: true });
+  await page.getByRole("button", { name: "Remove Fixture library", exact: true }).click();
+  await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "the removed library");
   await remove.click();
   await expectStep("Patch", mapsAt(PATCH), "the removed map");
   await expect(gridOf("Patch")).toContainText("This layout is empty. Press Add widget.");
   await undo.click();
-  await expectStep("Patch", small, "Undo of Remove");
+  await expectStep("Patch", mapsAt(PATCH, [4, 0, 6, 4]), "Undo of Remove");
   await remove.click();
   await expectStep("Patch", mapsAt(PATCH), "the map removed again");
   await pressIn(bar, "+ Add widget");
@@ -509,7 +515,8 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await pressIn(bar, "Done");
 
   // 10. Each widget at its minimum: nothing is cut.
-  await putKept("Patch", mapsAt(PATCH, [0, 0, 6, 4]));
+  const leastPatch = patchWith([0, 0, 6, 4], { library: [6, 0, 4, 6] });
+  await putKept("Patch", leastPatch);
   const least: Kept = {
     ...OWN_DOCK,
     widgets: [
@@ -523,18 +530,18 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     ],
   };
   await putKept("Dock", least);
-  screens = { Patch: mapsAt(PATCH, [0, 0, 6, 4]), Dock: least };
+  screens = { Patch: leastPatch, Dock: least };
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
     await expectUnchanged(`each widget at its minimum in a window with a width of ${size.width}`);
     await page.screenshot({ path: `harness/out/b4/desk/least-${size.width}.png` });
-    await expectWhole(page, ["DMX map", ...FULL_DOCK]);
+    await expectWhole(page, ["Fixture library", "DMX map", ...FULL_DOCK]);
   }
 });
 
 /**
  * The layout Patch of QLC+, made from an empty layout: a narrow widget at the left, a wide one in the middle and a narrow one at the right (OWNER.md, "Test of the idea").
- * The new window has 1 widget for a layout now, the DMX map, so each of the 3 is one. The minimum of the DMX map is 3 of 12 columns, so the narrow ones have 3 and not 2.
+ * Each of the 3 is a DMX map. The minimum of the DMX map is 3 of 12 columns, so the narrow ones have 3 and not 2.
  */
 const FROM_EMPTY: Array<{ name: string; grid: string; empty: Kept; left: Area; middle: Area; right: Area }> = [
   { name: "Small club", grid: "Coarse", empty: { layout: 1, columns: 12, rows: 8, widgets: [] }, left: [0, 0, 3, 8], middle: [3, 0, 6, 8], right: [9, 0, 3, 8] },
@@ -750,7 +757,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   // Reset of a layout of the desk and of the dock. The screens stay, because a pad can name them.
   await editButton.click();
   await dragCorner("Patch", PATCH, [4, 0, 16, 16], [13, 7]);
-  await expectStep("Patch", mapsAt(PATCH, [4, 0, 10, 8]), "a smaller map in Patch");
+  await expectStep("Patch", patchWith([4, 0, 10, 8]), "a smaller map in Patch");
   await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
   await expect(widgetOf(page, "Blackout"), "Blackout is in the dock").toHaveCount(1);
   await pressIn(bar, "Done");

@@ -87,10 +87,10 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
         // The engine refuses the id of an own layout that is gone.
         const id = typeof key === "number" ? key : row?.screen?.id ?? waiting().find((each) => each.key === key)?.id ?? null;
         const { why, made } = await putScreen(engine, { id, name: row?.name ?? "", data }, quiet);
-        mine.id = made?.id;
+        mine.id = made?.[0]?.id;
         return { why, made };
       });
-      if (answer.made) await screenShows(engine, answer.made.id, data);
+      if (mine.id !== undefined) await screenShows(engine, mine.id, data);
       return answer;
     } finally {
       setWaiting((before) => before.filter((each) => each !== mine));
@@ -112,10 +112,10 @@ export function createLayouts(engine: Engine, desk: { tables: Tables; screens: A
     make: async (name: string, layout: Layout) => {
       const { columns, rows, widgets } = layout;
       const data = write({ columns, rows, widgets });
-      const { made } = await inTurn(() => putScreen(engine, { id: null, name, data }));
-      if (!made) return false;
-      await screenShows(engine, made.id, data);
-      setChosen(made.id);
+      const { made: [screen] = [] } = await inTurn(() => putScreen(engine, { id: null, name, data }));
+      if (!screen) return false;
+      await screenShows(engine, screen.id, data);
+      setChosen(screen.id);
       return true;
     },
     rename: ({ id }: Things["Screen"], name: string) => inTurn(() => putScreen(engine, { id, name, data: screens().find((each) => each.id === id)?.data ?? "" })),

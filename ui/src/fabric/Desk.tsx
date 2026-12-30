@@ -5,6 +5,7 @@ import { engineGone, ENGINE_GONE } from "../kit/situations";
 import { AddWidget, Caught, EditBar } from "./EditLayout";
 import { LayoutList } from "./LayoutList";
 import { Said } from "./Said";
+import { SliderNumber } from "./SliderNumber";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
 import { Collapsed, Widgets } from "./Widgets";
@@ -43,6 +44,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
           </div>
           <Widgets where="dock" />
           <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
+          <SliderNumber />
           <Show when={edit.mode().is === "menu"}><Caught><LayoutList /></Caught></Show>
         </main>
       </FabricContext.Provider>

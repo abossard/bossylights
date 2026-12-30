@@ -1,0 +1,131 @@
+// The frame: the control that has the keyboard of the browser. Where it is, and where a key takes it.
+// This file knows only the page. A part is 1 stop of Tab: a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists.
+
+const LAYOUT_PART = ".f-layout > .f-widget";
+/** In the order of Tab. The parts of 1 row go from the left to the right. */
+const PARTS = [".f-edit", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
+const PART = PARTS.join();
+const THING = 'button, input, textarea, [role="slider"], [role="option"]';
+
+/** A text field. A slider is no such field. */
+export const isField = (element: Element): element is HTMLInputElement => element.matches('input:not([type="range"]), textarea');
+export const isOption = (element: Element) => element.matches('[role="option"]');
+const isSelected = (element: Element) => element.matches('[role="option"][aria-selected="true"]');
+export const isSlider = (element: Element) => element.matches('[role="slider"]');
+
+const thingsIn = (part: Element) => [...part.querySelectorAll<HTMLElement>(THING)].filter((thing) => thing.checkVisibility() && !thing.closest("[inert]"));
+/** The selected thing of a list, else its first one. */
+const optionIn = (things: readonly HTMLElement[]) => { const options = things.filter(isOption); return options.find(isSelected) ?? options[0]; };
+
+const parts = () => PARTS.flatMap((row) => {
+  const box = new Map([...document.querySelectorAll<HTMLElement>(row)].filter((part) => thingsIn(part).length > 0).map((part) => [part, part.getBoundingClientRect()]));
+  return [...box].sort(([, a], [, b]) => a.left - b.left || a.top - b.top).map(([part]) => part);
+});
+
+/** An arrow: on which axis, and to its end or to its start. */
+export interface Way {
+  axis: "across" | "down";
+  sign: 1 | -1;
+}
+/** The box of a thing as an arrow sees it: from `start` to `end` in its direction, and from `low` to `high` beside it. */
+interface Span {
+  start: number;
+  end: number;
+  low: number;
+  high: number;
+}
+function spanOf(thing: Element, { axis, sign }: Way): Span {
+  const { left, right, top, bottom } = thing.getBoundingClientRect();
+  const [from, to, low, high] = axis === "down" ? [top, bottom, left, right] : [left, right, top, bottom];
+  return sign > 0 ? { start: from, end: to, low, high } : { start: -to, end: -from, low, high };
+}
+/** 2 things are in 1 line when they share the half of the smaller one. */
+const isBeside = (a: Span, b: Span) => 2 * (Math.min(a.high, b.high) - Math.max(a.low, b.low)) > Math.min(a.high - a.low, b.high - b.low);
+const isAfter = (a: Span, b: Span) => a.start >= b.end - Math.min(a.end - a.start, b.end - b.start) / 2;
+const least = <T>(list: readonly T[], of: (each: T) => number): T | undefined => list.reduce<T | undefined>((best, each) => (best === undefined || of(each) < of(best) ? each : best), undefined);
+
+/** The nearest thing in the direction of the arrow. An arrow to the side stays in the line, and at its end it goes to the next line. */
+function nearest(from: Element, things: readonly HTMLElement[], way: Way): HTMLElement | undefined {
+  const here = spanOf(from, way);
+  const ahead = things.filter((thing) => thing !== from).map((thing) => ({ thing, span: spanOf(thing, way) })).filter(({ span }) => isAfter(span, here) && (way.axis === "down" || isBeside(span, here)));
+  const far = ({ start, low, high }: Span) => Math.max(0, start - here.end) + 2 * Math.max(0, low - here.high, here.low - high) + Math.abs(low + high - here.low - here.high) / 40;
+  const found = least(ahead, ({ span }) => far(span))?.thing;
+  if (found || way.axis === "down") return found;
+  const down: Way = { axis: "down", sign: way.sign };
+  const line = spanOf(from, down);
+  const beyond = things.filter((thing) => isAfter(spanOf(thing, down), line));
+  const next = least(beyond, (thing) => spanOf(thing, down).start);
+  return next && least(beyond.filter((thing) => isBeside(spanOf(thing, way), spanOf(next, way))), (thing) => spanOf(thing, way).start);
+}
+
+/** Whether an arrow to the side moves only the caret in the text of a field. */
+function staysInText({ value, selectionStart, selectionEnd }: HTMLInputElement, { axis, sign }: Way) {
+  if (axis === "down" || value === "") return false;
+  return selectionStart !== selectionEnd || selectionStart !== (sign > 0 ? value.length : 0);
+}
+
+export function createFrame() {
+  /** The thing of each part that had the frame last. */
+  const last = new WeakMap<Element, HTMLElement>();
+  /** The widget of the layout where he worked last, with the keys or with the mouse. */
+  let used: Element | undefined;
+  const partOf = (thing: Element) => thing.closest(PART) ?? undefined;
+  const usedPart = () => (used?.isConnected ? used : parts()[0]);
+  const use = (at: Element) => { used = at.closest(LAYOUT_PART) ?? used; };
+
+  /** The control with the frame. A control that got the keyboard with the mouse has none. */
+  const at = () => { const { activeElement } = document; return activeElement instanceof HTMLElement && activeElement.matches(":focus-visible") ? activeElement : undefined; };
+  /** Gives the frame to a thing. The text of a field is selected, so the next letter replaces it. */
+  const go = (thing: HTMLElement | undefined) => {
+    if (!thing) return;
+    thing.focus();
+    if (isField(thing)) thing.select();
+    const part = partOf(thing);
+    if (part) last.set(part, thing);
+    use(thing);
+  };
+  /** Where the frame starts in a part: at the selected thing, else at the one that had it last, else at the first one. */
+  const startOf = (part: Element) => {
+    const things = thingsIn(part);
+    const before = last.get(part);
+    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things[0];
+  };
+
+  return {
+    at, go, use,
+    /** Gives the frame to the widget where he worked last. */
+    back: () => { const part = usedPart(); if (part) go(startOf(part)); },
+    /** The list beside a search field: its selected thing, else its first one. */
+    optionBeside: (field: Element) => optionIn(thingsIn(partOf(field) ?? field)),
+    /** To the next field of this part, else to the next part. */
+    tab: (by: 1 | -1) => {
+      const from = at();
+      const list = parts();
+      const here = list.findIndex((part) => from && part.contains(from));
+      const fields = from && isField(from) && here >= 0 ? thingsIn(list[here]!).filter(isField) : [];
+      const field = fields[fields.findIndex((each) => each === from) + by];
+      if (field) return go(field);
+      const next = here >= 0 ? list[(here + by + list.length) % list.length] : usedPart();
+      if (next) go(startOf(next));
+    },
+    /** Goes to the nearest thing. In a list it goes through the list first. False: the field with the frame uses the arrow. */
+    arrow: (way: Way): boolean => {
+      const from = at();
+      const part = (from && partOf(from)) ?? usedPart();
+      if (!part) return false;
+      if (from && isField(from) && staysInText(from, way)) return false;
+      const start = from ?? startOf(part);
+      if (!start || (!from && !isSelected(start))) { go(start); return true; }
+      const things = thingsIn(part);
+      const list = start.closest('[role="listbox"]');
+      const inList = list ? nearest(start, things.filter((thing) => list.contains(thing)), way) : undefined;
+      if (inList || (list && way.axis === "across")) { go(inList); return true; }
+      const to = nearest(start, things, way);
+      // From outside, a list starts at its selected thing. It can be out of view.
+      const toList = to && isOption(to) ? to.closest('[role="listbox"]') : null;
+      go(toList ? optionIn(things.filter((thing) => toList.contains(thing))) : to);
+      return true;
+    },
+  };
+}
+export type Frame = ReturnType<typeof createFrame>;

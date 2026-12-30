@@ -93,8 +93,23 @@ export async function drag(page: Page, from: Spot, to: Spot, held: () => Promise
 }
 
 /**
+ * `control` has the frame: it takes the keys, and the line of the frame is around it. This is the control that Enter uses.
+ * The browser gives `:focus-visible` to a control that got the keyboard with a key, and the new window draws the line for it.
+ */
+export async function expectFrame(control: Locator, why: string) {
+  await expect(control, `the frame ${why}`).toBeFocused();
+  await expect(control, `the line of the frame ${why}`).toHaveCSS("outline", /^rgb\(244, 239, 230\) solid 3px$/);
+}
+
+/** No control has the frame, for example after a press with the mouse. */
+export const expectNoFrame = (page: Page, why: string) => expect(page.locator(":focus-visible"), `no frame ${why}`).toHaveCount(0);
+
+/** A control in `part`, for example in a widget, has the frame. */
+export const expectFrameIn = (part: Locator, why: string) => expect(part.locator(":focus-visible"), `the frame ${why}`).toHaveCount(1);
+
+/**
  * Nothing of the widgets `names` is cut, also when a widget is there 2 times: each one is in the window, no part of it is wider than the widget, each control is in the box of its widget, and each word of a control is in the box of the control.
- * A fixture in the DMX map can be below the edge of the widget, because the map scrolls, and its name can be cut, because its block is as wide as its channels.
+ * A fixture in the DMX map and a type in the fixture library can be below the edge of the widget, because these lists scroll, and the name can be cut.
  */
 export async function expectWhole(page: Page, names: string[]) {
   await fitted(page);
@@ -115,9 +130,9 @@ export async function expectWhole(page: Page, names: string[]) {
       for (const control of widget.querySelectorAll('button, input, select, textarea, a[href], [role="slider"], [role="option"]')) {
         if (!seen(control)) continue;
         const own = control.getBoundingClientRect();
-        const fixture = control.getAttribute("role") === "option";
-        if (beside(own, box) || (!fixture && above(own, box))) faults.push(`${nameOf(control)} is not in the box of the widget`);
-        if (fixture) continue;
+        const listed = control.getAttribute("role") === "option";
+        if (beside(own, box) || (!listed && above(own, box))) faults.push(`${nameOf(control)} is not in the box of the widget`);
+        if (listed) continue;
         const texts = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
         for (let text = texts.nextNode(); text; text = texts.nextNode()) {
           if (!text.textContent?.trim() || !seen(text.parentElement!)) continue;

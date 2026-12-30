@@ -5,6 +5,15 @@ import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
+declare module "solid-js" {
+  namespace JSX {
+    interface CustomEvents {
+      /** The operator typed a number for the slider. */
+      number: CustomEvent<number>;
+    }
+  }
+}
+
 export interface FaderProps extends Pressable {
   label: string;
   /** The top of the range: 100 for a level in percent, 255 for a raw DMX channel. The bottom is 0. */
@@ -188,6 +197,7 @@ export function Fader(given: FaderProps) {
         onLostPointerCapture={(e) => lift(e, "cancel")}
         onWheel={wheel}
         onKeyDown={key}
+        on:number={(e) => props.off === undefined && props.onChange(near(e.detail))}
         onBlur={() => (rest = 0)}
       >
         <i class="k-fader-fill" />

@@ -50,6 +50,8 @@ export interface Engine {
   sent: (output: number) => Promise<Reply | undefined>;
   /** The fixture types of the library that match a text. */
   search: (text: string) => Promise<Reply | undefined>;
+  /** All fixture types of the library, each with the mode for a new fixture. */
+  types: () => Promise<Reply | undefined>;
   /** The modes of one fixture type of the library, each with the name and the function of its channels. */
   fixtureType: (maker: string, model: string) => Promise<Reply | undefined>;
   /** Each channel of a patched fixture with its rules, in cells. */
@@ -338,6 +340,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     quit: () => answered("Stop"),
     sent: (output) => answered({ Sent: { output } }),
     search: (text) => answered({ Search: { text } }),
+    types: () => answered("Types"),
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
     nextPlace: (after, channels, quantity) => answered({ NextPlace: { after, channels, quantity } }),

@@ -145,3 +145,4 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
     },
   };
 }
+export type Edit = ReturnType<typeof createEdit>;

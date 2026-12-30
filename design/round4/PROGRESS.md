@@ -50,6 +50,10 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - For the window: the types come in the order of their bytes, so "beamZ" is after "Z". The library in the window must sort them as a person does.
   - `BEHAVIOR.md` says that a new fixture gets the last mode with a dimmer and a colour. That is a fault of the mockup and 1 of the 22 repairs: it is the first one.
 
+- **The new window, slices 3 and 6:** he puts a new fixture on the DMX map in 5 ways (a drag, Place and a press, a double press, Enter, a free place first). Used channels give the next free place. He patches, moves and removes fixtures with no mouse: the frame is on the control that Enter then uses. Tests: `patch.spec.ts`, 5 times in a row with `window.spec.ts`, and the light follows each time. 3 of 4 planted faults make them fail. The fourth one (an older answer of the engine moves the ghost) has only code as its proof, because the engine answers in order.
+  - Open there: the frame is lost when Undo or another client takes the fixture with the frame to another universe.
+  - No test yet: 2 maps with the keys, Escape in the number field of a slider, another type while Place waits.
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -86,8 +90,8 @@ The judge found 22 causes in the mockup. They are repaired in db59949f, 8dd5f34f
 | Stage details stops when the selection changes after a size field was used | Stage | |
 | Undo gives back the show, what plays, the levels, the selection and the layout as 1 whole thing | Changes | |
 | A change of a level is 1 step of Undo | Changes | |
-| The frame is on the control that the keys act on | Fabric | |
-| The arrows and Enter go through the things of each widget | Fabric | |
+| The frame is on the control that the keys act on | Fabric | `patch.spec.ts`, "with no mouse" |
+| The arrows and Enter go through the things of each widget | Fabric | `patch.spec.ts`, "with no mouse" |
 | A flash does not take the selection from the cue stack that runs | Acts | |
 | A cue stack at level 0 says that it takes the intensity from the others | Acts, Show | |
 | Connect starts from the output that is selected now | I/O | |
@@ -99,12 +103,12 @@ The judge found 22 causes in the mockup. They are repaired in db59949f, 8dd5f34f
 | New cue stack records the values of the Programmer, as the large button beside it does | Changes, Show | |
 | A fixture that gets no DMX is dark in the picture of the rig | Light | |
 | A colour that waits below another one has a mark on the page | Acts, Show | |
-| Enter in the Library adds 1 thing each time | Fabric | |
+| Enter in the Library adds 1 thing each time | Fabric | `patch.spec.ts`, "in 5 ways" |
 | A long name does not push the last column out of a narrow panel | Fabric | |
 | A change that changes nothing is no step of Undo | Changes | |
 | Position FX are off for a group that cannot move, with the reason | Values | |
 | The table of a cue stack does not move under the pointer while a chase runs | Show | |
-| No mark stays behind: wires of an output, the frame, Blackout | Fabric | |
+| No mark stays behind: wires of an output, the frame, Blackout | Fabric | The frame and Blackout: `patch.spec.ts`, `window.spec.ts`. Open: the wires (I/O) |
 
 ## MIDI controllers
 
@@ -123,7 +127,7 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 1. Things, slice 2: the settings of a cue stack are a record.
 2. Things, slice 3: a cue is a thing.
-3. The new window, slice 3 (the fixture library), then 6 (the keys) and 7 (details, names in place, the list), beside the work on the engine.
+3. The new window, slices 7 and 8: details, names in place, the list, and all that is left of the layout Patch, beside the work on the engine.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
 
@@ -133,6 +137,9 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 
 | Decision | What proves it wrong |
 |---|---|
+| An arrow never changes a slider, also not the Grand Master: he types a number. In the mockup, left and right change it | He expects that an arrow changes the level |
+| In the search, Command Backspace deletes text, as in each text field of macOS, and is not Release. Blackout works there | He presses it in the search and expects Release |
+| Quantity is 1 to 999 | He patches more of 1 type in 1 step |
 | In Edit layout, a widget that he makes too small stops at its minimum and says why, as a border does. The drop keeps the minimum | He expects the old size back |
 | The Grand Master follows the mouse wheel only after he used it, as each fader of the kit | A scroll over the dock changes the light by mistake |
 | In a preview that runs, a new Hold, order or Time unit keeps the time since the press, so the preview can jump to another cue | He edits a chase, looks at its preview, and the jump disturbs him |

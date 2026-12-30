@@ -1,33 +1,51 @@
-// What the operator holds, and where he puts it down. This file knows no fixture and no map: a target says what a place in it means.
+// What the operator holds, and where he puts it down. This file knows no fixture and no map: a place says what a spot in it means, and a target says where the spot is in the window.
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import type { ChannelNumbers } from "../engine-api";
 import { createDrag, listen, type Guard } from "./drag";
-import { WORD_OF, type Answer, type Edit, type Holdable, type Ref } from "./things";
+import { WORD_OF, type Answer, type Edit, type Holdable, type Items, type Kind, type Ref, type Things } from "./things";
 
-/** A place where things can go. `Spot` is a number or a text, so that 2 equal spots are the same. */
-export interface Target<Spot extends string | number> {
+/** What a place can ask: a thing of the show, and the engine for a free address. */
+export interface Ask {
+  get: <K extends Kind>(ref: Ref<K>) => Things[K] | undefined;
+  freePlace: (from: ChannelNumbers, channels: number) => Promise<{ at: ChannelNumbers | null; why?: string | undefined }>;
+}
+/** The spot where the things go when he puts them at another one. `why`: they cannot go there. */
+export interface Room<Spot> {
+  at: Spot;
+  why?: string | undefined;
+}
+/** A kind of place where things can go. A spot is a number or a text, so that 2 equal spots are the same. He gives one with the mouse on a target, or types it. */
+export interface Place<Spot extends string | number> {
   /** As in "A fixture goes on the DMX map". */
   name: string;
   takes: Holdable;
+  /** Where new things go when he gives no spot. */
+  first: Spot;
+  room: (items: Items, spot: Spot, ask: Ask) => Promise<Room<Spot>>;
+  /** What changes when the things go there. Nothing: they are there already. */
+  edits: (items: Items, at: Spot, ask: Ask) => Edit[];
+}
+/** A widget that shows a place. */
+export interface Target<Spot extends string | number> {
+  place: Place<Spot>;
   element: () => Element | undefined;
   /** The spot at a place of the window, or nothing when no thing can go there. */
   spotAt: (x: number, y: number, held: Held) => Spot | undefined;
-  /** What a drop there changes. Nothing: the thing is there already. */
-  edits: (things: readonly Ref[], spot: Spot) => Edit[];
 }
-/** What a target shows of the held things. `why`: the engine refused them there. */
-export interface Ghost<Spot> {
-  things: readonly Ref[];
-  spot: Spot;
-  why?: string | undefined;
+/** What a target shows of the things that he holds, or of the new ones that he can add. */
+export interface Ghost<Spot> extends Room<Spot> {
+  items: Items;
 }
+type AnyPlace = Place<string | number>;
 type AnyTarget = Target<string | number>;
-type Over = { target: AnyTarget; spot: string | number; why?: string | undefined };
+/** `room` is the last answer for this place. It can be the one for the spot before. */
+type Over = { place: AnyPlace; spot: string | number; room?: Room<string | number> | undefined };
 
-/** What he holds, and how: with the mouse down, or until he presses a place. `grabbed` is where he took it, as the widget of the thing said it to `hold`. */
+/** What he holds, and how: with the mouse down, or until he presses a spot. `grabbed` is where he took it, as the widget of the thing said it to `hold`. */
 export interface Held {
-  things: readonly Ref[];
+  items: Items;
   by: "drag" | "press";
-  grabbed?: number;
+  grabbed?: number | undefined;
 }
 /**
  * | state   | event                          | next                                                    |
@@ -35,16 +53,17 @@ export interface Held {
  * | each    | take                           | held                                                    |
  * | each    | end                            | empty                                                   |
  * | held    | over: a spot, or none          | held, there                                             |
+ * | held    | room: the answer for the spot  | held, and the ghost is there. An older answer: held     |
  * | held    | put on a spot                  | asked                                                   |
  * | held    | put beside each target         | a drag: empty. Else held                                |
  * | asked   | done                           | empty                                                   |
  * | asked   | refused                        | a drag: refused. Else held, with the reason at the spot |
  * | refused | the next press or key, as end  | empty. Until then the spot shows the reason             |
  *
- * `end` is Escape, another client that changes or removes the thing, and an engine that goes. An event that is not in the table changes nothing.
+ * `end` is Escape, another layout, another client that changes or removes the thing, and an engine that goes. An event that is not in the table changes nothing.
  */
 export type Hand = { is: "empty" } | (Held & { is: "held"; over?: Over | undefined }) | (Held & { is: "asked" | "refused"; over: Over });
-type HandEvent = { take: Held } | { over: Over | undefined } | "put" | "done" | { refused: string } | "end";
+type HandEvent = { take: Held } | { over: Over | undefined } | { room: Room<string | number>; of: Over } | "put" | "done" | { refused: Room<string | number> } | "end";
 
 const EMPTY: Hand = { is: "empty" };
 
@@ -60,41 +79,76 @@ export function handStep(hand: Hand, event: HandEvent): Hand {
         const { over } = hand;
         return over ? { ...hand, is: "asked", over } : hand.by === "drag" ? EMPTY : hand;
       }
-      if (typeof event !== "object" || !("over" in event)) return hand;
-      return hand.over?.target === event.over?.target && hand.over?.spot === event.over?.spot ? hand : { ...hand, over: event.over };
+      if (typeof event !== "object") return hand;
+      if ("room" in event) return hand.over === event.of ? { ...hand, over: { ...event.of, room: event.room } } : hand;
+      if (!("over" in event) || (hand.over?.place === event.over?.place && hand.over?.spot === event.over?.spot)) return hand;
+      return { ...hand, over: event.over && { ...event.over, room: hand.over?.place === event.over.place ? hand.over.room : undefined } };
     case "asked":
       if (event === "done") return EMPTY;
       if (typeof event !== "object" || !("refused" in event)) return hand;
-      return { ...hand, is: hand.by === "drag" ? "refused" : "held", over: { ...hand.over, why: event.refused } };
+      return { ...hand, is: hand.by === "drag" ? "refused" : "held", over: { ...hand.over, room: event.refused } };
   }
 }
 
-/** The hand of the window. `change` sends the edits and says why the engine refused them, `say` shows a text, `get` gives a thing of the show, `next` hears each press, and `guarded` and `failed` hear a fault. */
-export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; say: (text: string) => void; get: (ref: Ref) => object | undefined; next: () => void; guarded: Guard; failed: (error: unknown) => void }) {
+/**
+ * The hand of the window. `ask` answers a place, `change` sends the edits and says why the engine refused them, `say` shows a text, `next` hears each press, and `guarded` and `failed` hear a fault.
+ */
+export function createHand(desk: { ask: Ask; change: (edits: Edit[]) => Promise<Answer>; say: (text: string) => void; next: () => void; guarded: Guard; failed: (error: unknown) => void }) {
   const [hand, setHand] = createSignal<Hand>(EMPTY);
   const step = (event: HandEvent) => setHand((now) => handStep(now, event));
   const targets = new Set<AnyTarget>();
-  const takes = ({ things }: Held) => [...targets].filter((target) => target.takes === things[0]?.kind);
+  const takes = ({ items }: Held) => { const kind = "new" in items ? items.new.kind : items.refs[0]?.kind; return [...targets].filter(({ place }) => place.takes === kind); };
+  /** The spot that he pressed with nothing in his hand: the next new things go there. */
+  const [chosen, choose] = createSignal<{ place: AnyPlace; spot: string | number }>();
+  const chosenIn = <Spot extends string | number>(place: Place<Spot>) => { const now = chosen(); return now?.place === (place as unknown as AnyPlace) ? (now.spot as Spot) : undefined; };
 
   /** The target at a place of the window for what he holds, with the spot in it. */
-  const at = ({ clientX: x, clientY: y }: MouseEvent, held: Held): { target: AnyTarget; over: Over | undefined } | undefined => {
+  const at = ({ clientX: x, clientY: y }: MouseEvent, held: Held): { over: Over | undefined } | undefined => {
     const element = document.elementFromPoint(x, y);
     const target = takes(held).find((each) => each.element()?.contains(element));
     const spot = target?.spotAt(x, y, held);
-    return target && { target, over: spot === undefined ? undefined : { target, spot } };
+    return target && { over: spot === undefined ? undefined : { place: target.place, spot } };
   };
 
+  let last: Promise<unknown> = Promise.resolve();
+  /**
+   * Puts things down. Each way to add or to move something ends here. It waits for the one before it, so 2 quick presses never get the same free place.
+   * `what` runs when its turn comes. With no spot, the things go to the chosen one, or else to the first one of the place.
+   */
+  const land = <Spot extends string | number>(place: Place<Spot>, what: () => { items: Items; spot?: Spot } | undefined): Promise<Room<Spot> | undefined> => {
+    const landed = last.then(async () => {
+      const now = what();
+      if (!now) return undefined;
+      const room = await place.room(now.items, now.spot ?? chosenIn(place) ?? place.first, desk.ask);
+      if (room.why !== undefined) {
+        desk.say(room.why);
+        return room;
+      }
+      const { why } = await desk.change(place.edits(now.items, room.at, desk.ask));
+      return { at: room.at, why };
+    });
+    last = landed.catch(() => {});
+    return landed;
+  };
   const put = async (held: Held) => {
     const asked = step("put");
     const [target] = takes(held);
-    if (asked.is === "empty" && target) desk.say(`A ${WORD_OF[target.takes]} goes on the ${target.name}`);
+    if (asked.is === "empty" && target) desk.say(`A ${WORD_OF[target.place.takes]} goes on the ${target.place.name}`);
     if (asked.is !== "asked") return;
-    const { why } = await desk.change(asked.over.target.edits(asked.things, asked.over.spot));
+    const room = await land(asked.over.place, () => ({ items: asked.items, spot: asked.over.spot }));
     // He can have taken another thing before the answer.
-    if (hand() === asked) step(why === undefined ? "done" : { refused: why });
+    if (room && hand() === asked) step(room.why === undefined ? "done" : { refused: room });
   };
 
-  const over = (event: PointerEvent, held: Held) => step({ over: at(event, held)?.over });
+  /** He points at a spot, or beside each one. Only a new spot asks where its room is. */
+  const point = (over: Over | undefined) => {
+    const before = hand();
+    const now = step({ over });
+    if (now === before || now.is !== "held" || !now.over) return;
+    const { items, over: of } = now;
+    of.place.room(items, of.spot, desk.ask).then((room) => step({ room, of }), desk.failed);
+  };
+  const over = (event: PointerEvent, held: Held) => point(at(event, held)?.over);
   const drag = createDrag(desk.guarded);
   const end = () => {
     drag.cancel();
@@ -110,28 +164,39 @@ export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; s
     over(event, now);
     put(now).catch(desk.failed);
   }));
-  const waits = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press"; });
+  const waits = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press" ? now.items : undefined; });
   createEffect(() => {
     if (waits()) listen("pointermove", desk.guarded((event) => { const now = hand(); if (now.is === "held") over(event, now); }));
   });
 
   // Another client changed or removed what he holds: it is no longer where he took it.
-  const things = createMemo(() => { const now = hand(); return now.is === "empty" ? undefined : now.things; });
+  const refs = createMemo(() => { const now = hand(); return now.is !== "empty" && "refs" in now.items ? now.items.refs : undefined; });
   createEffect(() => {
-    const held = things();
-    if (held) createEffect(on(() => JSON.stringify(held.map(desk.get)), end, { defer: true }));
+    const held = refs();
+    if (held) createEffect(on(() => JSON.stringify(held.map(desk.ask.get)), end, { defer: true }));
   });
 
   return {
-    end,
+    end, land, chosenIn,
+    choose: <Spot extends string | number>(place: Place<Spot>, spot: Spot | undefined) => { choose(spot === undefined ? undefined : { place: place as unknown as AnyPlace, spot }); },
+    isEmpty: createMemo(() => hand().is === "empty"),
+    isHeld: () => hand().is === "held",
     /** The ghost of a refused drop goes with the next press. */
     next: () => { if (hand().is === "refused") step("end"); },
-    /** He holds the things until he presses a place for them. */
+    /** What he holds until he presses a spot for it. */
     waits,
-    wait: (held: readonly Ref[]) => step({ take: { things: held, by: "press" } }),
-    /** The mouse goes down on a thing: he drags `things`, or it was a press. */
-    down: (event: PointerEvent, things: readonly Ref[], grabbed: number, press: () => void) => {
-      const held: Held = { things, by: "drag", grabbed };
+    wait: (items: Items) => step({ take: { items, by: "press" } }),
+    /** He typed a spot for what he holds. False: it did not go there, and he still holds it. */
+    type: async <Spot extends string | number>(place: Place<Spot>, spot: Spot) => {
+      const now = hand();
+      if (now.is !== "held") return false;
+      point({ place: place as unknown as AnyPlace, spot });
+      await put(now);
+      return hand().is === "empty";
+    },
+    /** The mouse goes down on a thing: he drags `items`, or it was a press. */
+    down: (event: PointerEvent, items: Items, press: () => void, grabbed?: number) => {
+      const held: Held = { items, by: "drag", grabbed };
       drag.start(event, {
         onPress: press,
         onMove: (now) => {
@@ -147,10 +212,11 @@ export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; s
       const any = target as unknown as AnyTarget;
       targets.add(any);
       onCleanup(() => targets.delete(any));
-      return createMemo(() => {
+      return createMemo<Ghost<Spot> | undefined>(() => {
         const now = hand();
-        return now.is !== "empty" && now.over?.target === any ? { things: now.things, spot: now.over.spot as Spot, why: now.over.why } : undefined;
-      });
+        return now.is !== "empty" && now.over?.room && now.over.place === any.place ? { items: now.items, ...(now.over.room as Room<Spot>) } : undefined;
+      }, undefined, { equals: (was, now) => was?.items === now?.items && was?.at === now?.at && was?.why === now?.why });
     },
   };
 }
+export type DeskHand = ReturnType<typeof createHand>;

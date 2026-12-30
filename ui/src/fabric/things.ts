@@ -1,5 +1,5 @@
 // What a widget knows of the show and of the desk. Only data: `today.ts` makes it from the messages of the engine.
-import type { ChannelNumbers, ChannelRun, Form } from "../engine-api";
+import type { ChannelNumbers, ChannelRun, Form, ModeSize } from "../engine-api";
 
 /** The things of the show. Each one has an id, which stays while the thing is there. */
 export interface Things {
@@ -16,12 +16,40 @@ export type Ref<K extends Kind = Kind> = { kind: K; id: number };
 export const WORD_OF = { Fixture: "fixture" } as const satisfies Partial<Record<Kind, string>>;
 export type Holdable = keyof typeof WORD_OF;
 
+/** A fixture type of the library. `kind` is the name of its kind, for example "Moving Head". `mode` is the place in `modes` of the mode that the engine proposes for a new fixture. */
+export interface FixtureType {
+  maker: string;
+  model: string;
+  kind: string;
+  modes: readonly ModeSize[];
+  mode: number;
+}
+/** Fixtures that are not in the show yet: how many, of which type and in which mode. `channels` is the size of 1 of them. */
+export interface NewFixtures {
+  kind: "Fixture";
+  maker: string;
+  model: string;
+  mode: string;
+  channels: number;
+  quantity: number;
+}
+/** What the operator can hold and put down: things of the show, or new ones. */
+export type Items = { refs: readonly Ref<Holdable>[] } | { new: NewFixtures };
+
 /** A change of the show. */
 export type Edit = { Remove: Ref } | { Do: Deed };
-/** A change that only the engine can calculate, from what the hand did. The first fixture, by its address, goes to `at`, and the others keep their distance to it. */
-export type Deed = { Move: { fixtures: readonly Ref[]; at: ChannelNumbers } };
-/** `why`: the engine refused it, in words. `made`: the new screen. */
-export type Answer = { why?: string | undefined; made?: Ref<"Screen"> | undefined };
+/** What each deed says. */
+export interface Deeds {
+  Move: { fixtures: readonly Ref[]; at: ChannelNumbers };
+  Patch: { fixtures: NewFixtures; at: ChannelNumbers };
+}
+/**
+ * A change that only the engine can calculate, from what the hand did.
+ * Move: the first fixture, by its address, goes to `at`, and the others keep their distance to it. Patch: the first new fixture goes to `at`, and each other one to the next free place.
+ */
+export type Deed = { Move: Deeds["Move"] } | { Patch: Deeds["Patch"] };
+/** `why`: the engine refused it, in words. `made`: the new things. */
+export type Answer = { why?: string | undefined; made?: readonly Ref[] | undefined };
 
 /** What the operator does now. It is no change of the show, but for Undo. */
 export type Act = "Blackout" | "Grand Master" | "Release" | "Undo";

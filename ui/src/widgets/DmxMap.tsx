@@ -1,20 +1,15 @@
-import { createMemo, For, Index, Show } from "solid-js";
+import { createEffect, createMemo, For, Index, on, Show } from "solid-js";
 import type { ChannelRun } from "../engine-api";
+import { ADDRESS, lowest, startOf, textOf, UNIVERSE, universeOf } from "../fabric/address";
 import { useFabric } from "../fabric/store";
-import type { Ref, Things } from "../fabric/things";
+import type { Items, Things } from "../fabric/things";
 import { View } from "../fabric/View";
 
 type Fixture = Things["Fixture"];
 
 // A channel is a number over all universes, counted from 0.
-const UNIVERSE = 512;
 const LINE = 64;
 const LINES = UNIVERSE / LINE;
-
-const addressOf = (channel: number) => ({ universe: Math.floor(channel / UNIVERSE) + 1, address: (channel % UNIVERSE) + 1 });
-const textOf = (channel: number) => Object.values(addressOf(channel)).join("/");
-/** The first channel of a fixture. */
-const startOf = ({ runs }: Fixture) => runs[0]?.start ?? 0;
 
 /** A part of a fixture in 1 line of a universe. `first`: it has the first channel of the fixture. */
 interface Piece {
@@ -55,30 +50,45 @@ function channelAt(x: number, y: number): number | undefined {
   return (Number(area.dataset.universe) - 1) * UNIVERSE + cell((y - top) / height, LINES) * LINE + cell((x - left) / width, LINE);
 }
 
-/** Each universe with its fixtures at their channels. A drag moves the selected fixtures, and a press beside each one selects nothing. */
+/** What a ghost has the form of: a fixture that he holds, or a new one, with its first channel. */
+interface Shape {
+  name: string;
+  runs: readonly ChannelRun[];
+  from: number;
+}
+
+/** Each universe with its fixtures at their channels. A drag moves the selected fixtures. A press beside each one selects nothing, and new fixtures go to this channel. */
 export function DmxMap() {
-  const { all, get, hold, live, select, selected, target } = useFabric();
+  const { all, choose, chosen: chosenSpot, get, hold, live, planned, reach, selected, target } = useFabric();
   let list: HTMLDivElement | undefined;
-  /** The lowest channel of the held fixtures. */
-  const lowest = (things: readonly Ref[]) => Math.min(...things.map(({ id }) => startOf(get({ kind: "Fixture", id })!)));
   const ghost = target<number>({
-    name: "DMX map",
-    takes: "Fixture",
+    place: ADDRESS,
     element: () => list,
-    spotAt: (x, y, { things, grabbed }) => {
+    spotAt: (x, y, { items, grabbed }) => {
       const channel = channelAt(x, y);
-      if (channel === undefined || grabbed === undefined) return channel;
-      return Math.max(0, channel - grabbed + lowest(things));
+      if (channel === undefined || grabbed === undefined || "new" in items) return channel;
+      return Math.max(0, channel - grabbed + lowest(items.refs, get));
     },
-    edits: (fixtures, spot) => (spot === lowest(fixtures) ? [] : [{ Do: { Move: { fixtures, at: addressOf(spot) } } }]),
   });
+  /** What he holds, else where Add would put the selected type. */
+  const shown = createMemo(() => ghost() ?? planned());
+  const items = createMemo(() => shown()?.items);
+  const shapesOf = (of: Items): Shape[] => {
+    if ("new" in of) return [{ name: of.new.model, runs: [{ start: 0, count: of.new.channels }], from: 0 }];
+    const from = lowest(of.refs, get);
+    return of.refs.flatMap((ref) => { const fixture = get(ref); return fixture ? [{ name: fixture.name, runs: fixture.runs, from }] : []; });
+  };
+  // A move of the mouse changes only the place of each ghost.
+  const shapes = createMemo(() => { const of = items(); return of ? shapesOf(of) : []; });
+  /** The fixtures that he moves now. */
+  const moved = createMemo(() => { const now = ghost(); return now && now.why === undefined && "refs" in now.items ? now.items : undefined; });
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
   /** The fixtures of each universe. */
   const places = createMemo(() => {
     const found = new Map<number, Set<Fixture>>();
     for (const fixture of all("Fixture")) {
       for (const { start, count } of fixture.runs) {
-        for (let { universe } = addressOf(start); (universe - 1) * UNIVERSE < start + count; universe++) found.set(universe, (found.get(universe) ?? new Set()).add(fixture));
+        for (let universe = universeOf(start); (universe - 1) * UNIVERSE < start + count; universe++) found.set(universe, (found.get(universe) ?? new Set()).add(fixture));
       }
     }
     return found;
@@ -86,8 +96,15 @@ export function DmxMap() {
   const reading = () => {
     const now = ghost();
     const count = all("Fixture").length;
-    return now ? textOf(now.spot) : `${count} ${count === 1 ? "fixture" : "fixtures"}`;
+    return now ? textOf(now.at) : `${count} ${count === 1 ? "fixture" : "fixtures"}`;
   };
+
+  // After Add and Move the fixtures can be out of view.
+  createEffect(on(() => selected("Fixture").map(({ id }) => { const fixture = get({ kind: "Fixture", id }); return fixture && `${id} ${startOf(fixture)}`; }).join(), () => {
+    const view = list!.parentElement!.getBoundingClientRect();
+    const blocks = [...list!.querySelectorAll('[aria-selected="true"]')];
+    if (!blocks.some((block) => { const { top, bottom } = block.getBoundingClientRect(); return bottom > view.top && top < view.bottom; })) blocks[0]?.scrollIntoView({ block: "nearest" });
+  }));
 
   const down = (event: PointerEvent) => {
     const id = event.target instanceof Element && event.target.closest<HTMLElement>("[data-fixture]")?.dataset.fixture;
@@ -95,7 +112,7 @@ export function DmxMap() {
     if (id && grabbed !== undefined) {
       const row = [...all("Fixture")].sort((a, b) => startOf(a) - startOf(b)).map((fixture) => ({ kind: "Fixture" as const, id: fixture.id }));
       hold({ kind: "Fixture", id: Number(id) }, event, { row, grabbed });
-    } else if (event.button === 0) select("Fixture", []);
+    } else if (event.button === 0) choose(ADDRESS, grabbed);
   };
 
   const Block = (props: { fixture: Fixture; universe: number }) => {
@@ -112,11 +129,13 @@ export function DmxMap() {
             role={piece().first ? "option" : "presentation"}
             aria-label={piece().first ? label() : undefined}
             aria-selected={piece().first ? chosen().has(fixture.id) : undefined}
+            tabindex={piece().first ? -1 : undefined}
+            onFocus={() => reach({ kind: "Fixture", id: fixture.id })}
             title={label()}
             data-fixture={fixture.id}
             data-form={fixture.form}
             data-selected={chosen().has(fixture.id) ? "" : undefined}
-            data-held={chosen().has(fixture.id) && ghost() && ghost()?.why === undefined ? "" : undefined}
+            data-held={moved()?.refs.some(({ id }) => id === fixture.id) ? "" : undefined}
             style={placeOf(piece())}
           >
             <Show when={at === named()}><span>{fixture.name}</span></Show>
@@ -126,15 +145,14 @@ export function DmxMap() {
     );
   };
 
-  const Ghost = (props: { fixture: Fixture; universe: number }) => {
-    const pieces = createMemo(() => {
-      const now = ghost();
-      return now ? piecesOf(props.fixture.runs, props.universe, now.spot - lowest(now.things)) : [];
-    });
+  const Ghost = (props: { shape: Shape; universe: number }) => {
+    const { shape, universe } = props;
+    const pieces = createMemo(() => { const now = shown(); return now ? piecesOf(shape.runs, universe, now.at - shape.from) : []; });
+    const isHeld = (piece: Piece) => piece.first && ghost() !== undefined;
     return (
       <Index each={pieces()}>
         {(piece) => (
-          <div class="w-ghost" role={piece().first ? "note" : "presentation"} aria-label={piece().first ? props.fixture.name : undefined} data-refused={ghost()?.why === undefined ? undefined : ""} data-end={piece().column > LINE / 2 ? "" : undefined} style={placeOf(piece())}>
+          <div class="w-ghost" role={isHeld(piece()) ? "note" : "presentation"} aria-label={isHeld(piece()) ? shape.name : undefined} data-planned={ghost() ? undefined : ""} data-refused={ghost()?.why === undefined ? undefined : ""} data-end={piece().column > LINE / 2 ? "" : undefined} style={placeOf(piece())}>
             <Show when={piece().first && ghost()?.why}>{(why) => <b>{why()}</b>}</Show>
           </div>
         )}
@@ -147,7 +165,8 @@ export function DmxMap() {
     const fixtures = createMemo(() => [...(places().get(number) ?? [])], [], { equals: (was, now) => was.length === now.length && was.every((fixture, at) => fixture === now[at]) });
     const used = createMemo(() => fixtures().flatMap(({ runs }) => piecesOf(runs, number)).reduce((sum, { channels }) => sum + channels, 0));
     const outputs = () => all("Output").filter(({ universes }) => universes.includes(number));
-    const held = createMemo(() => ghost()?.things.map(({ id }) => get({ kind: "Fixture", id })).filter((fixture) => fixture !== undefined));
+    /** The channel that he pressed, while no ghost shows where a new fixture goes. */
+    const mark = createMemo(() => { const channel = chosenSpot(ADDRESS); return channel === undefined || shown() ? [] : piecesOf([{ start: channel, count: 1 }], number); });
     return (
       <div class="w-universe">
         <header>
@@ -160,7 +179,8 @@ export function DmxMap() {
         </div>
         <div class="w-channels" role="group" aria-label={`Universe ${number}`} data-universe={number}>
           <For each={fixtures()}>{(fixture) => <Block fixture={fixture} universe={number} />}</For>
-          <For each={held()}>{(fixture) => <Ghost fixture={fixture} universe={number} />}</For>
+          <For each={mark()}>{(piece) => <i class="w-mark" style={placeOf(piece)} />}</For>
+          <For each={shapes()}>{(shape) => <Ghost shape={shape} universe={number} />}</For>
         </div>
       </div>
     );

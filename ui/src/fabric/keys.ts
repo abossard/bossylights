@@ -1,31 +1,158 @@
-// The keys of the desk: 1 listener for all of them.
-import { onCleanup } from "solid-js";
+// The keyboard of the desk, and what a press with the mouse does to the frame: 1 listener for each, and 1 table.
+import { createSignal, onCleanup, type Accessor } from "solid-js";
 import type { Guard } from "./drag";
+import type { Edit } from "./edit";
+import { createFrame, isField, isOption, isSlider, type Way } from "./frame";
+import type { DeskHand } from "./hand";
+import type { Layouts } from "./layouts";
+import type { ActionRow, Subject, Tables } from "./tables";
 import type { Act } from "./things";
 
 /** The key of each act, as the desk shows it. It works in each layout, also when no widget for it is there. */
 export const KEYS = { Blackout: "⌘B", Release: "⌘⌫", Undo: "⌘Z" } as const satisfies Partial<Record<Act, string>>;
-export const ACT_OF: ReadonlyMap<string, Act> = new Map(Object.entries(KEYS).map(([act, key]) => [key, act as Act]));
+const ACT_OF: ReadonlyMap<string, Act> = new Map(Object.entries(KEYS).map(([act, key]) => [key, act as Act]));
+const ENTER = "⏎";
 
-const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc" };
+/** The box of the number field on the line of actions. */
+const DIGITS = "[data-digits]";
+const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER };
 /** The name of a pressed key, for example "⌘B" or "M". */
 const nameOf = ({ key, metaKey }: KeyboardEvent): string => `${metaKey ? "⌘" : ""}${SIGNS[key] ?? key.toUpperCase()}`;
+const ARROWS: Record<string, Way> = { ARROWLEFT: { axis: "across", sign: -1 }, ARROWRIGHT: { axis: "across", sign: 1 }, ARROWUP: { axis: "down", sign: -1 }, ARROWDOWN: { axis: "down", sign: 1 } };
 
-/** The text field that takes the letters. A slider is no such field. */
-const fieldOf = ({ target }: KeyboardEvent) => (target instanceof HTMLElement && target.matches('input:not([type="range"]), textarea') ? target : undefined);
+/** The keys that also work while he types a text. The number field takes no letters, so they are commands there, and Release works. */
+const IN_TEXT = /^⌘[1-9BK]$/;
+const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
 
-/** `next` hears each press, `press` says whether the desk used the key, and `guarded` hears a fault. A key that he holds down is 1 press. */
-export function createKeys(desk: { next: () => void; press: (key: string) => boolean; guarded: Guard }) {
+/**
+ * | Key                | What it does                                                                                                   |
+ * |--------------------|----------------------------------------------------------------------------------------------------------------|
+ * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
+ * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
+ * | a digit            | goes into the number field on the line of actions. On a slider, it goes into a field over it                   |
+ * | Enter              | in a search and on a type: goes to the number field. There it adds. Else the browser presses what has the frame |
+ * | Escape             | ends what waits: Edit layout, a list, or what he holds. A field gives its old text back and loses the frame    |
+ * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
+ * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
+ *
+ * The frame is the focus of the browser. `next` hears each press, and `guarded` hears a fault. Only Tab and the arrows repeat while he holds them down.
+ */
+export function createKeys(desk: {
+  tables: Tables; layouts: Layouts; edit: Edit; hand: DeskHand;
+  actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; run: (row: ActionRow) => void; act: (act: Act) => void;
+  next: () => void; guarded: Guard;
+}) {
+  const { edit, hand, run } = desk;
+  const frame = createFrame();
+  const numberField = () => document.querySelector<HTMLInputElement>(`${DIGITS} input`) ?? undefined;
+
+  /** The slider that gets the number that he types. */
+  const [slider, setSlider] = createSignal<HTMLElement>();
+  /** Ends the field over the slider. With `number`, the slider gets it. */
+  const giveNumber = (number?: number) => {
+    const to = slider();
+    setSlider(undefined);
+    if (number !== undefined) to?.dispatchEvent(new CustomEvent("number", { detail: number }));
+    frame.go(to);
+  };
+
+  // Each function below says whether it used the key.
+  const enter = (at: HTMLElement | undefined): boolean => {
+    const add = desk.actions().find(({ key }) => key === ENTER);
+    if (!at || !add) return false;
+    const number = numberField();
+    if (at === number) {
+      // The field gives a typed address to the hand.
+      if (hand.waits()) return false;
+      run(add);
+      frame.go(at);
+      return true;
+    }
+    if (!isOption(at) && !at.matches('[type="search"]')) return false;
+    const option = isOption(at) ? at : frame.optionBeside(at);
+    frame.go(option);
+    if (!option || desk.subject() !== add.on) return true;
+    if (number) frame.go(number);
+    else run(add);
+    return true;
+  };
+  const escape = (field: HTMLInputElement | undefined): boolean => {
+    if (slider()) { giveNumber(); return true; }
+    if (!field) {
+      if (!edit.press("Esc")) hand.end();
+      return true;
+    }
+    if (hand.waits() && field === numberField()) {
+      hand.end();
+      frame.back();
+      return true;
+    }
+    // The field hears the key before that and puts its old text back.
+    window.addEventListener("keydown", () => field.blur(), { once: true });
+    return false;
+  };
+  const digit = (): boolean => {
+    const at = frame.at();
+    if (at && isSlider(at)) setSlider(at);
+    else frame.go(numberField());
+    // The browser puts the digit into the field that has the frame now.
+    return false;
+  };
+  const toSearch = (): boolean => {
+    const { widgets } = desk.layouts.now().layout;
+    const found = widgets.find(({ widget }) => desk.tables.widgets[widget]?.search);
+    if (!found) return false;
+    if (found.closed) edit.expand(found.key);
+    frame.go(document.querySelector<HTMLElement>(`[data-widget="${found.widget}"] [type="search"]`) ?? undefined);
+    return true;
+  };
+  const command = (key: string): boolean => {
+    if (edit.press(key)) return true;
+    // The widgets do nothing in Edit layout. Only Blackout works there.
+    if (edit.editing() && key !== KEYS.Blackout) return false;
+    if (key === "⌘K") return toSearch();
+    const [act, row] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
+    if (act) desk.act(act);
+    else if (row) run(row);
+    return act !== undefined || row !== undefined;
+  };
+
+  const press = (key: string, shift: boolean, field: HTMLInputElement | undefined): boolean => {
+    const way = ARROWS[key];
+    if (way) return !(field && shift) && frame.arrow(way);
+    if (key === "TAB") { frame.tab(shift ? -1 : 1); return true; }
+    if (key === ENTER) return enter(frame.at());
+    if (key === "Esc") return escape(field);
+    if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    return /^\d$/.test(key) ? digit() : command(key);
+  };
+  /** The slider that he used with the mouse. It hears the wheel until the next key. */
+  let wheeled: HTMLElement | undefined;
   const down = desk.guarded((event: KeyboardEvent) => {
-    if (event.repeat || event.ctrlKey || event.altKey) return;
+    const key = nameOf(event);
+    if (event.ctrlKey || event.altKey || (event.repeat && key !== "TAB" && !ARROWS[key])) return;
     desk.next();
-    const name = nameOf(event);
-    const field = fieldOf(event);
-    // A letter in a field is no command. Blackout always works, and Escape leaves the field.
-    if (field && name === "Esc") return field.blur();
-    if (field && name !== KEYS.Blackout) return;
-    if (desk.press(name)) event.preventDefault();
+    wheeled?.blur();
+    wheeled = undefined;
+    if (!press(key, event.shiftKey, event.target instanceof Element && isField(event.target) ? event.target : undefined)) return;
+    event.preventDefault();
+    event.stopPropagation();
   });
-  window.addEventListener("keydown", down);
-  onCleanup(() => window.removeEventListener("keydown", down));
+  /** A press with the mouse leaves no frame, so the next Enter does not press the same button again. A field keeps the keyboard. */
+  const mouse = desk.guarded((event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    frame.use(event.target);
+    const thing = event.target.closest<HTMLElement>('button, [role="option"], [role="slider"]');
+    if (!thing) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (isSlider(thing)) wheeled = thing;
+    else event.preventDefault();
+  });
+  window.addEventListener("keydown", down, true);
+  window.addEventListener("mousedown", mouse, true);
+  onCleanup(() => {
+    window.removeEventListener("keydown", down, true);
+    window.removeEventListener("mousedown", mouse, true);
+  });
+  return { frame, slider, setSlider, giveNumber };
 }

@@ -174,6 +174,23 @@ body { overflow: hidden; background: var(--room); }
 .f-what { flex: none; display: grid; gap: 2px; width: clamp(6rem, 16cqw, 18.75rem); margin-right: var(--gap); }
 .f-what > b { overflow: hidden; font: 800 var(--display-md) / 1.05 var(--font-display); text-overflow: ellipsis; white-space: nowrap; }
 .f-what > .f-said { display: -webkit-box; min-height: 1.75rem; overflow: hidden; color: var(--mute); font-size: var(--text-xs); font-weight: 650; line-height: 1.15; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* the number field with its 2 buttons, or the field for an address with its name in it */
+.f-digits { flex: 0 1 9rem; min-width: 5rem; height: var(--press); display: flex; align-items: center; background: var(--room); }
+.f-digits > div:not([hidden]) { flex: 1; min-width: 0; height: 100%; display: flex; }
+.f-digits .k-btn { flex: 1; min-width: 0; min-height: 0; padding: 0; background: var(--s2); border-color: transparent; }
+.f-digits .k-btn .k-label { font: 800 var(--display-md) / 1 var(--font-display); }
+.f-digits > span { width: 0; color: var(--mute); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; text-indent: var(--pad); pointer-events: none; }
+:is(.f-digits, .f-slider-number) .k-field { flex: 1.4; min-width: 0; height: 100%; }
+:is(.f-digits, .f-slider-number) .k-input { width: 100%; min-width: 0; height: 100%; padding: 0 var(--sp-1); background: none; font: 800 var(--display-md) / 1 var(--font-display); text-align: center; }
+:is(.f-digits, .f-slider-number) .k-field-label { position: absolute; clip-path: inset(50%); }
+.f-digits .k-input::placeholder { color: var(--quiet); font: italic 500 var(--text-md) / 1 var(--font-ui); }
+.f-digits > span + .k-field > .k-input { padding-left: 3.5rem; }
+.f-digits .k-sub { display: none; }
+@container widget (width < 48rem) { .f-digits > span { display: none; } .f-digits > span + .k-field > .k-input { padding-left: 0; } }
+/* the field over a slider stays in the window, and its reason stands over it */
+.f-slider-number { left: min(100% * var(--left), 100% - 14rem); top: calc(100% * var(--top)); width: 13rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); overflow: visible; }
+.f-slider-number .k-input { background: var(--room); }
+.f-slider-number .k-reason { position: absolute; right: 0; bottom: calc(100% + var(--sp-1)); padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); }
 .f-action { flex: 0 1 7rem; min-width: 0; height: var(--press); }
 .f-action[data-last] { flex-basis: 10rem; margin-left: auto; }
 .f-action .k-btn { padding: 0 var(--pad); }
