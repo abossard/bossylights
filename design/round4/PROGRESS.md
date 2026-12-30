@@ -18,7 +18,7 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 ## Proven
 
 - **Steady LED panel:** the desk sends the correct bytes for the panel of the film, 300 whole frames in a row for each case, and in each frame the same bytes. Test: `a_panel_with_values_that_nobody_changes_sends_the_same_whole_frame_each_time` in `crates/engine-server/tests/scenarios/wire/pixels.rs`. With 1 wrong expected byte it fails.
-  - Dark green instead of light green: the window of the WLED simulator does not draw the white LED (`~/Desktop/projects/wled-simulator/internal/gui/app.go`, lines 351 to 356). It is another repository, so the owner decides.
+  - Dark green instead of light green: the window of the WLED simulator does not draw the white LED (`~/Desktop/projects/wled-simulator/internal/gui/app.go`, lines 351 to 356). The owner said yes to the repair. It is done there with a test (`internal/state/visible.go`), and not committed, because that repository has other open changes of the owner.
   - Black parts for a moment: they are not in the bytes. The cause is probably the window of the simulator. Nobody has proven that.
 
 ## Light: contract
