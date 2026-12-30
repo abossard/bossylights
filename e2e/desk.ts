@@ -198,10 +198,10 @@ function wordOf(colour: readonly number[]): string {
 }
 
 /**
- * The colour of each fixture of `names` in the Rig, as the operator sees it: the brightest point of a small square in the middle of its option, from one screenshot of the window.
+ * The red, green and blue of each fixture of `names` in the Rig, as the operator sees it: the brightest point of a small square in the middle of its option, from one screenshot of the window.
  * The square has at most 6 x 6 pixels, and at most half of the option. `across` moves it: 0.25 is the middle of the left half.
  */
-export async function lightIn(rig: Locator, names: string[], across = 0.5): Promise<Record<string, string>> {
+export async function coloursIn(rig: Locator, names: string[], across = 0.5): Promise<Record<string, readonly number[]>> {
   await settled(rig.page());
   await fitted(rig.page());
   const squares = await Promise.all(names.map(async (name) => {
@@ -211,12 +211,15 @@ export async function lightIn(rig: Locator, names: string[], across = 0.5): Prom
     return Array.from({ length: wide * high }, (_, at): [number, number] => [left + (at % wide), top + Math.floor(at / wide)]);
   }));
   const pixels = await pixelsAt(rig.page(), squares.flat());
-  const sum = (colour: readonly number[]) => colour.reduce((all, part) => all + part, 0);
   return Object.fromEntries(names.map((name, at) => {
     const from = squares.slice(0, at).reduce((count, square) => count + square.length, 0);
-    return [name, wordOf(pixels.slice(from, from + squares[at]!.length).reduce((best, each) => (sum(each) > sum(best) ? each : best)))];
+    return [name, pixels.slice(from, from + squares[at]!.length).reduce((best, each) => (Math.max(...each) > Math.max(...best) ? each : best))];
   }));
 }
+
+/** The word for the colour of each fixture of `names` in the Rig (`coloursIn`). */
+export const lightIn = async (rig: Locator, names: string[], across?: number): Promise<Record<string, string>> =>
+  Object.fromEntries(Object.entries(await coloursIn(rig, names, across)).map(([name, colour]) => [name, wordOf(colour)]));
 
 /** The middle of all red light in the picture of the Rig, from the left (0) to the right (1): the lamp, its beam and its spot. */
 export async function middleOfRed(rig: Locator): Promise<number> {
