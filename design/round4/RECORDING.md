@@ -2,7 +2,7 @@
 
 The owner, 31 December 2026: "one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be possible to manually adapt it."
 
-**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Nothing of it ran yet.
+**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Rules 1, 2 and 4 are in the engine and have tests. The other rules did not run yet. **Corrected** marks a line that changed when the code was written.
 
 ## The job
 
@@ -47,6 +47,8 @@ PERFORM and Record live stay on after Release all, after Stop all, and when he o
 | Case | What happens |
 |---|---|
 | The master song changes in the second set | The recording of A ends at once. B starts with what is on at this place in its take **D3** |
+| Another song is open beside the master song | It gives no light, also when nothing else gives light. Before the first master song, the open song keeps its light, as today. **Corrected, D3** |
+| 2 decks on 1 side of the crossfader play | Only the song of the master deck gives light on this side. **Corrected, D3** |
 | The new master song has no recording | The recorded light goes off, and he busks. Look at this first on a stage **D3** |
 | A song is the master for less than 4 beats, and he presses nothing | The desk does not store this part |
 | Pause, or a hand on the jog wheel | His presses work, and the desk does not store them |
