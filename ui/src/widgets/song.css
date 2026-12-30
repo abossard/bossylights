@@ -165,9 +165,10 @@
 .w-col-bar { width: 4rem; }
 .w-col-fade { width: 4.5rem; }
 .w-col-length { width: 5.5rem; }
-/* a narrow table shows the name and not the picture, and a long name has 2 lines */
+/* a very narrow table shows the name and not the picture */
+@container widget (width < 23rem) { .w-song-cues td .s-picture { display: none; } }
+/* a narrow table has small columns, and a long name has 2 lines */
 @container widget (width < 27rem) {
-  .w-song-cues td .s-picture { display: none; }
   .w-col-bar, .w-col-fade { width: 3.75rem; }
   .w-col-length { width: 4rem; }
   .w-song-cues th { white-space: normal; }
