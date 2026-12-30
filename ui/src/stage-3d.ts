@@ -476,6 +476,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const faces = createFaces(scene, { value: view });
   /** The strips and panels that stand in the room. */
   let strips: readonly Part[] = [];
+  let bodies: readonly Part[] = [];
   const ray = new THREE.Raycaster();
   /** Puts the camera where `look` says. */
   const aim = (look: Look) => {
@@ -512,6 +513,20 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     }
     return met;
   };
+  /** The fixture whose box around all its solids `ray` meets first. A moving head has a gap between its base and its head, which is a part of it. */
+  const aroundOf = () => {
+    const boxes = new Map<number, { part: Part; box: THREE.Box3 }>();
+    for (const part of bodies) {
+      const of = boxes.get(part.fixture) ?? { part, box: new THREE.Box3() };
+      of.box.union(UNIT.clone().applyMatrix4(matrixOf(part)));
+      boxes.set(part.fixture, of);
+    }
+    const hits = [...boxes.values()].flatMap(({ part, box }) => {
+      const point = ray.ray.intersectBox(box, new THREE.Vector3());
+      return point ? [{ part, point, distance: point.distanceTo(ray.ray.origin) }] : [];
+    });
+    return hits.sort((one, other) => one.distance - other.distance)[0];
+  };
   /** Puts the trusses, the walls and the booths in the room, and says to the beams where they stop. */
   const furnish = (room: Rig["room"]) => {
     const { size, things: all } = room;
@@ -547,6 +562,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       spots.put(parts.beams);
       faces.put(parts.faces);
       strips = parts.faces;
+      bodies = parts.solids;
       renderer.render(scene, camera);
       return parts.moves;
     },
@@ -554,12 +570,13 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const parts = sceneOf(stands, lights, 0);
       solids.put(parts.solids);
       strips = parts.faces;
+      bodies = parts.solids;
       furnish(room);
     },
     hitAt(look, [x, y]) {
       aim(look);
       ray.setFromCamera(new THREE.Vector2(2 * x - 1, 1 - 2 * y), camera);
-      const [body, thing] = [besideOf(look, solids.hit(ray)), things.hit(ray)];
+      const [body, thing] = [besideOf(look, solids.hit(ray)) ?? aroundOf(), things.hit(ray)];
       if (body && !(thing && thing.distance < body.distance)) return { on: { fixture: body.part.fixture }, point: body.point.toArray() };
       if (thing) return { on: { thing: thing.part.thing }, point: thing.point.toArray() };
       const truss = trusses.hit(ray);
