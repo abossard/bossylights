@@ -552,14 +552,15 @@ async fn store(
             names().into_iter().for_each(|change| pass.rename(change));
             if !api.running() {
                 // The front admits nothing more, so the pass goes straight to the last save.
-                api.patch.send_modify(|kept| {
+                api.change_kept(|kept| {
                     let take = kept.show().take_for(&song, last);
                     while let Err(reason) = kept.record(song, take, &pass, refused.is_none()) {
                         if refused.replace(reason).is_some() {
-                            return;
+                            return false;
                         }
                     }
                     takes.last = Some((song, take));
+                    true
                 });
                 return refused;
             }

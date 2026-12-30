@@ -28,7 +28,7 @@ function Menu(props: { onImport: () => void }) {
       <Show when={copies().length > 0 || file.copyFailed()}>
         <div role="group" aria-label="Copies" class="f-copies">
           <h3>Copies</h3>
-          <p>{file.copyFailed() ? "Could not write a copy of the show. The show file is saved." : `A copy opens as a new show. ${file.name()} stays as it is.`}</p>
+          <p>{file.copyFailed() ? "Could not write a copy of the show. The show file is not affected." : `A copy opens as a new show. ${file.name()} stays as it is.`}</p>
           <Rows each={copies()} />
         </div>
       </Show>
@@ -71,7 +71,7 @@ export function ShowName() {
   return (
     <div class="f-show" role="group" aria-label="Show">
       <Show when={file.name()} fallback={file.trouble() && "No show file"}><InPlace press clears label="Name of the show" value={file.name()} onText={file.rename} onRefused={say} /></Show>
-      <span role="status" aria-label="Show file" data-saved={file.isSaved()}>{{ true: "saved", false: "changes are unsaved", undefined: "" }[`${file.isSaved()}`]}</span>
+      <span role="status" aria-label="Show file" data-unsaved={file.trouble() !== undefined}>{file.saved()}</span>
     </div>
   );
 }

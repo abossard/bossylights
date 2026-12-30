@@ -186,6 +186,7 @@ const unopened = [
 ];
 const saves = [
   ["Kept", undefined],
+  ["Saving", undefined],
   ["None", "No show file chosen. Changes are unsaved."],
   ["NotSaved", "Changes are unsaved."],
   ...unopened.map(([why, message]) => [{ LeftAlone: { why } }, `${message} Changes are unsaved.`]),

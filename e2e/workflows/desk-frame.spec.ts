@@ -4,7 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { resolve } from "node:path";
-import { query, send, sent } from "../api";
+import { pictureWhere, query, send, sent } from "../api";
 import { refuseInOrder } from "../commands";
 import type { Command, StoredLayout } from "../../ui/src/engine-api.ts";
 import { againOf, APP_WINDOW, ATTRIBUTES, BAR_WINDOWS, barOf, cellOf, checkLayout, DRAWING, type Edge, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, type Layout, LAYOUTS, programmerOf, putInRegion, putTapTempo, selectFixture, showAttribute, showLayout, showMasters, SMALL_WINDOW, tempoOf, toggle, toolsOf, useLayout } from "../layout";
@@ -917,7 +917,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
 
     // The show file keeps the 16 layouts in their order.
     await afterFile(show, () => ownIn(show).map((entry) => entry.name), { message: "The show file keeps the 16 layouts" }).toEqual(OWN_NAMES);
-    await afterEngine(async () => (await query(ENGINE)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    await pictureWhere(ENGINE, ({ show }) => show === "Kept");
     const saved = testInfo.outputPath("own-layouts.bossylights");
     copyFileSync(show, saved);
 
@@ -3009,7 +3009,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectKept("the free place after Remove layout");
 
     // The show file keeps the layouts of the operator in their order, and the stored changes of the layouts of the desk. A new engine opens a copy of it, and the page has no browser storage.
-    await afterEngine(async () => (await query(engine)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    await pictureWhere(engine, ({ show }) => show === "Kept");
     await showLayout(page, "Outputs");
     // The cover of Arrange lies over the view, so the exact green of the Show file shows with Arrange off.
     await arrange(false);

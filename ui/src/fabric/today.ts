@@ -6,6 +6,7 @@ import type { ChannelNumbers, Command, Form, Grouped, Member, Panel, Patched, Re
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { saveError, showTrouble, holdsValue, masterLevel, masterPercent, outputName, universesOf, type Picture } from "../picture";
 import { commandError, refusalWords, WORDS } from "../refusals";
+import { createSaving } from "../saving";
 import { addressOf } from "./channels";
 import { changed } from "./panel";
 import { ALL, baseOf } from "./things";
@@ -287,17 +288,19 @@ export function createShowFile(engine: Engine) {
   /** Undefined: the engine is gone, or it did not say it. */
   const state = () => (engine.ready() ? picture()?.show : undefined);
   const trouble = createMemo(() => { const now = state(); return now && showTrouble(now); });
+  const saving = createSaving(state);
   const copies = createMemo(() => picture()?.copies);
   const ask = async (request: SaveRequest) => { const reply = await engine.save(request); return refusalWords(reply) ?? saveError(reply); };
   return {
     name, trouble,
-    isSaved: createMemo(() => state() && trouble() === undefined),
+    /** What the top line says of the file. Empty: the engine is gone, or it did not say it. */
+    saved: createMemo(() => (state() === undefined ? "" : trouble() ? "changes are unsaved" : saving() ? "saving…" : "saved")),
     canRetry: createMemo(() => state() === "NotSaved"),
     /** The path of each show that was open before, the newest first. */
     recent: createMemo(() => picture()?.recent_files ?? []),
     /** The time of each copy, the newest first. */
     copies: createMemo(() => copies()?.times ?? []),
-    copyFailed: createMemo(() => state() === "Kept" && copies()?.failed === true),
+    copyFailed: createMemo(() => state() !== undefined && trouble() === undefined && copies()?.failed === true),
     /** The name of the file from before the first save, when the show came from an older desk. */
     oldFile: createMemo(() => picture()?.old_file ?? undefined),
     /** The names of the cue stacks that play. */

@@ -2066,6 +2066,35 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// A power cut or a crash can come as soon as the desk says "saved". No earlier change is lost then.
+#[tokio::test]
+async fn an_engine_that_ends_by_force_when_the_show_is_saved_loses_no_change() {
+    let file = show_file("killed");
+    let mut names = Vec::new();
+    let mut states = Vec::new();
+    for round in 0..4 {
+        let (mut running, listen) = engine(&file, false);
+        let mut socket = connect(&listen).await;
+        let opened = assert_show(&mut socket, &json!("Kept")).await;
+        let patch = opened["patch"].as_array().unwrap();
+        let found: Vec<_> = patch.iter().map(|fixture| &fixture["name"]).collect();
+        assert_eq!(found, names.iter().collect::<Vec<_>>(), "start {round}");
+        for change in 0..3 {
+            let name = format!("Strip {round}.{change}");
+            let reply = command(&mut socket, strip(&name, 1 + 20 * names.len() as u16)).await;
+            assert!(reply.get("Patched").is_some(), "{reply}");
+            names.push(json!(name));
+        }
+        let picture = answer_to(&mut socket, &json!("Query")).await;
+        states.push(picture["Picture"]["show"].clone());
+        until_picture(&mut socket, "show", &json!("Kept")).await;
+        running.engine.kill().unwrap();
+        running.engine.wait().unwrap();
+    }
+    assert!(states.contains(&json!("Saving")), "{states:?}");
+    let _ = std::fs::remove_file(&file);
+}
+
 #[tokio::test]
 async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_save() {
     let file = show_file("not_saved");

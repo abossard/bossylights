@@ -26,6 +26,7 @@ import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
 import { Timeline } from "./Timeline";
 import { createTransport } from "./transport";
+import { createSaving } from "./saving";
 import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
@@ -570,9 +571,10 @@ function DeskWindow(props: { engine: ReturnType<typeof connectEngine>; address: 
     const picture = engine.picture();
     return picture ? outputFaults(picture) : "";
   });
+  const saving = createSaving(() => engine.picture()?.show);
   const line = createMemo(() => {
     const picture = engine.picture();
-    return picture ? showLine(picture, !lost()) : "";
+    return picture ? showLine(picture, !lost(), saving()) : "";
   });
   /** The changes are unsaved, or the desk has no show file. */
   const unsaved = () => {

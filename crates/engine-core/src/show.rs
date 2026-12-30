@@ -1,11 +1,12 @@
 //! The show file as the picture shows it: whether the engine keeps its patch and groups
-//! in one, and why not. A state machine: [`ShowFile::saved`] holds every transition.
+//! in one, and why not. A state machine: [`ShowFile::changed`] and [`ShowFile::saved`] hold every transition.
 //!
-//! | State | A change of the patch | Then, saved whole | Then, not |
+//! | State | A change of the show | Then, saved whole | Then, not |
 //! |---|---|---|---|
 //! | `None` (no `--show`) | not saved | | |
-//! | `Kept` | saved | `Kept` | `NotSaved` |
-//! | `NotSaved` | saved | `Kept` | `NotSaved` |
+//! | `Kept` | `Saving` | | |
+//! | `Saving` | `Saving` | `Kept`, or `Saving` when a newer change waits | `NotSaved` |
+//! | `NotSaved` | `NotSaved` | as `Saving` | `NotSaved` |
 //! | `LeftAlone` | not saved: the file is never written | | |
 
 use crate::{Refusal, Text};
@@ -18,8 +19,10 @@ use serde::{Deserialize, Serialize};
 pub enum ShowFile {
     /// The engine was started without one: nothing is kept.
     None,
-    /// The file holds the patch and the groups, or gets them with the save under way.
+    /// The file on the disk has every change of the show.
     Kept,
+    /// A save of the last changes waits or runs: the file does not have them yet.
+    Saving,
     /// The last save failed: the file holds an older patch, or the new one not yet safe
     /// from a power cut. The next change saves again.
     NotSaved,
@@ -83,11 +86,20 @@ pub struct NamedStack {
 }
 
 impl ShowFile {
+    /// The state after a change of the show. After a save that failed it stays `NotSaved` until a
+    /// save works.
+    pub const fn changed(self) -> Self {
+        match self {
+            Self::Kept => Self::Saving,
+            Self::None | Self::Saving | Self::NotSaved | Self::LeftAlone { .. } => self,
+        }
+    }
+
     /// The state after a save: `whole` when the file was written whole.
     pub const fn saved(self, whole: bool) -> Self {
         match self {
-            Self::Kept | Self::NotSaved if whole => Self::Kept,
-            Self::Kept | Self::NotSaved => Self::NotSaved,
+            Self::Kept | Self::Saving | Self::NotSaved if whole => Self::Kept,
+            Self::Kept | Self::Saving | Self::NotSaved => Self::NotSaved,
             Self::None | Self::LeftAlone { .. } => self,
         }
     }
@@ -95,7 +107,7 @@ impl ShowFile {
     /// Whether a change of the patch is saved.
     pub const fn saves(self) -> bool {
         match self {
-            Self::Kept | Self::NotSaved => true,
+            Self::Kept | Self::Saving | Self::NotSaved => true,
             Self::None | Self::LeftAlone { .. } => false,
         }
     }

@@ -4,6 +4,7 @@ import type { Engine, EngineLoad, LogSetting } from "../engine";
 import { samePart, timeText, type EngineAnswer, type Part } from "../incidents";
 import { collectorSays } from "../picture";
 import { commandError } from "../refusals";
+import { createSaving } from "../saving";
 import type { MapPart } from "./engine-map";
 
 export type Press = EngineAnswer["presses"][number];
@@ -52,7 +53,7 @@ export function readLoad(load: EngineLoad, outputNamed: (output: number) => stri
   return { work, readings };
 }
 
-const STORED = { None: "The show has no file", Kept: "All changes stored", NotSaved: "Changes are not stored" } as const;
+const STORED = { None: "The show has no file", Kept: "All changes stored", Saving: "Storing the last changes", NotSaved: "Changes are not stored" } as const;
 /** An engine that starts again counts its time from 0. */
 const isNewEngine = (was: EngineAnswer | undefined, now: EngineAnswer) => was !== undefined && now.at < was.at;
 /** The window keeps so many presses for the session log. */
@@ -99,6 +100,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
   /** The time of this computer when the engine time was 0. It changes only when the engine starts again. */
   const started = createMemo<number>((was) => { const now = Date.now() - (answer()?.at ?? 0); return Math.abs(now - was) > 1000 ? now : was; }, 0);
   const shown = createMemo(() => picture()?.show);
+  const saving = createSaving(shown);
   const log = createMemo(() => picture()?.session_log);
   return {
     answer, load, nameOf, ready,
@@ -109,7 +111,7 @@ export function createEngineNow(engine: Engine, part: Accessor<Part | undefined>
     /** The time of the day at `ms` of the engine time. */
     clock: (ms: number) => new Date(started() + ms).toTimeString().slice(0, 8),
     isStored: () => shown() !== "NotSaved",
-    stored: () => { const now = shown(); return typeof now === "string" ? STORED[now] : now ? "The desk did not open the show file" : ""; },
+    stored: () => { const now = shown(); return typeof now === "string" ? STORED[now === "Kept" && saving() ? "Saving" : now] : now ? "The desk did not open the show file" : ""; },
     retrySave: async () => commandError(await engine.save("RetrySave")),
     patched: createMemo(() => (picture()?.patch ?? []).map(({ name, universe, address, channels }) => ({ name, first: universe, last: universe + Math.floor((address + channels - 2) / 512) })), [], { equals: (was: Patched[], now) => JSON.stringify(was) === JSON.stringify(now) }),
     /** The parts of the show with their numbers. */

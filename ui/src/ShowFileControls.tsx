@@ -42,7 +42,7 @@ function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefi
   const [path, setPath] = createSignal<string>(); // defined while the browser file form is open
   const [refusal, setRefusal] = createSignal<{ reason?: string; of?: SaveRequest }>({});
   /** The reason of the last refusal. An autosave after a failed Retry save can recover without another press here. */
-  const reason = () => (refusal().of === "RetrySave" && props.show === "Kept" ? undefined : refusal().reason);
+  const reason = () => (refusal().of === "RetrySave" && trouble() === undefined ? undefined : refusal().reason);
   /** What the desk does now. The status line says it one time for all controls, so no control changes its size. */
   const busy = () => ({ ready: undefined, picking: "Choosing a file…", saving: "Saving…", opening: "Opening…" })[activity()];
   const off = () => offWith(busy() === undefined ? undefined : { by: STATUS });
@@ -113,7 +113,7 @@ function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefi
   return (
     <View
       name="Show file"
-      refused={reason() ?? (props.copies?.failed && props.show === "Kept" ? "Could not write a copy of the show. The show file is saved." : undefined)}
+      refused={reason() ?? (props.copies?.failed && trouble() === undefined ? "Could not write a copy of the show. The show file is not affected." : undefined)}
     >
       <Row>
         <Show when={path() === undefined}>

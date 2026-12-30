@@ -278,7 +278,7 @@ test("New, Open, a recent show and Save as: the operator changes between shows, 
   await expect(recent).toHaveText(["Friday", "garage"]);
 });
 
-// The group "Copies" has the last 10 saved states of the show, the newest first. Above its buttons: "A copy opens as a new show. garage stays as it is." When the desk could not write the last copy, the group says "Could not write a copy of the show. The show file is saved."
+// The group "Copies" has the last 10 saved states of the show, the newest first. Above its buttons: "A copy opens as a new show. garage stays as it is." When the desk could not write the last copy, the group says "Could not write a copy of the show. The show file is not affected."
 test("the copies: the operator removes a fixture by mistake, opens the copy from before it as a new show, and the show of now stays as it is", async ({ page, desk, engine: ENGINE, network, show: garage }) => {
   const device = await network.plug("Garage");
   const folder = dirname(garage);
@@ -334,7 +334,7 @@ test("the copies: the operator removes a fixture by mistake, opens the copy from
   await expect(recent).toHaveText(["Recovered"]);
 
   // 4. The desk cannot write a copy: it says so, and the show file has the change.
-  const failed = "Could not write a copy of the show. The show file is saved.";
+  const failed = "Could not write a copy of the show. The show file is not affected.";
   await expect(menu).not.toContainText(failed);
   execFileSync("chmod", ["+a", "everyone deny add_file", history]);
   try {
@@ -415,6 +415,29 @@ test("a show that cannot open, and a show that cannot be saved: the menu says wh
     await expect(menu).toBeVisible();
     await expectSame(name);
   }
+});
+
+// The top line says "saving…" as soon as the show has a change that is not in the show file. It says "saved" 1 second after the last save, so it does not change back and forth during a run of changes. The clock of the page stands still here, so only the test ends this second.
+test("the top line says saving, and says saved only when a forced end of the engine loses no change", async ({ page, desk, clock: _, engine: ENGINE }) => {
+  await openDesk(page, ENGINE);
+  const { state } = showOf(page);
+  const expectSaved = () => expect.poll(async () => { await page.clock.runFor(1000); return state.textContent(); }).toBe("saved");
+  await expectSaved();
+  await state.evaluate((line) => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => seen.push(line.textContent!)).observe(line, { childList: true, characterData: true, subtree: true });
+  });
+  for (const name of ["Mover 1", "Mover 2", "Mover 3", "Mover left"]) {
+    expect(await send(ENGINE, { Rename: { fixtures: [1], name } })).toBe("Accepted");
+    await expect(state).toHaveText("saving…");
+    await expect.poll(async () => (await query(ENGINE)).show, `${name} is in the show file`).toBe("Kept");
+  }
+  await expectSaved();
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), "1 change of the line each way").toEqual(["saving…", "saved"]);
+
+  await desk.startAgain(); // It ends the engine by force.
+  expect((await patchOf(ENGINE))[0]).toContain("Mover left");
 });
 
 // 1 press on the name in the top line opens the field "Name of the show" with the name selected. Enter gives the new name, and Escape the old one. The name of the show is the name of its file, so the engine gives the file the new name, in the same folder: harness/out/b4/slice-files/CONTRACT.md.

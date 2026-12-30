@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { framePeriod, query, request, send, sent } from "../api";
+import { framePeriod, pictureWhere, query, request, send, sent } from "../api";
 import { latePictures, refuseInOrder } from "../commands";
 import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
@@ -878,7 +878,7 @@ test("A show of an older desk opens with the fixture data of the library of toda
   );
   const { room } = await query(engine);
   await plays([204, 60, 9], [0, 60, 9]);
-  await afterFile(old, () => contents(old)).toContain('"places"');
+  await pictureWhere(engine, ({ show }) => show === "Kept");
   const saved = contents(old);
   const second = info.outputPath("Second.bossylights");
   writeFileSync(second, saved);
@@ -1053,13 +1053,19 @@ for (const { file, ...type } of [
     });
   });
 
-test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
+test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES", "@VDJ-DECKS", "@UNDO", "@DARK-QUIT"] }, async ({ page, engine, desk, clock, clockMode, network, program, show }, info) => {
   const original = (await network.plug("Garage")).address;
   const root = info.outputPath("copies");
   const history = join(root, show);
   const locator = info.outputPath("show-location");
   const copies = showFile(page).getByRole("group", { name: "Copies", exact: true }).getByRole("button");
   const line = page.getByTestId("show-name");
+  /** The window says "saving…" until 1 second after the last save, on the clock of the page. */
+  const expectSaved = (name: string) =>
+    expect.poll(async () => {
+      if (clockMode === "virtual") await page.clock.runFor(1000);
+      return line.textContent();
+    }).toBe(`${name}, saved`);
   const alert = showFile(page).getByRole("alert");
   const songs = page.getByRole("region", { name: "Song list", exact: true }).getByRole("listitem");
 
@@ -1116,20 +1122,20 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await keeps();
 
   // The desk cannot write a copy: it saves the show, says so, and the copies from before stay. The next save makes a copy again.
-  const noCopy = showFile(page).getByText("Could not write a copy of the show. The show file is saved.", { exact: true });
+  const noCopy = showFile(page).getByText("Could not write a copy of the show. The show file is not affected.", { exact: true });
   await withoutNewFiles(history, async () => {
     await takes([9], saved);
     expect(await send(engine, { SetAudioInput: { input: null } })).toBe("Accepted");
     await saved();
     await useLayout(page, "Outputs");
     await expect(noCopy).toBeInViewport({ ratio: 1 });
-    await expect(line).toHaveText("garage, saved");
+    await expectSaved("garage");
     await keeps();
     // Then the save of the show file fails too: the desk does not say that the show file is saved.
     mkdirSync(`${show}.saving`);
     await takes([10], () => expect(line).toHaveText("garage, changes are unsaved"));
     await useLayout(page, "Outputs");
-    await expect(showFile(page)).not.toContainText("The show file is saved.");
+    await expect(showFile(page)).not.toContainText("The show file is not affected.");
     await keeps();
     rmdirSync(`${show}.saving`);
   });
@@ -1302,16 +1308,16 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   // show file only: the show file from before stays.
   await desk.restart("force", withoutLog(program, info.outputPath("engine-without-log")));
   await page.reload();
-  await expect(line).toHaveText("Third, saved");
+  await expectSaved("Third");
   const previous = contents(third);
   const fourth = info.outputPath("Fourth.bossylights");
   writeFileSync(join(root, fourth), "");
   await choose(page, "New", fourth);
-  await expect(line).toHaveText("Fourth, saved");
+  await expectSaved("Fourth");
   await useLayout(page, "Outputs");
   await expect(noCopy).toBeVisible();
   await addOutput(page, original);
   await afterFile(fourth, () => contents(fourth)).toContain(original);
-  await expect(line).toHaveText("Fourth, saved");
+  await expectSaved("Fourth");
   expect(contents(third), "the show file from before stays").toBe(previous);
 });

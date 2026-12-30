@@ -273,7 +273,7 @@ for (const [how, reason] of systemEnds) {
       const blocked = `${device.show}.saving`;
       await mkdir(blocked);
       expect(await send(ADDRESS, { PatchStrip: { name: "Last strip", pixels: 1, color: "Rgb", at: { universe: 5, address: 321 } } })).toHaveProperty("Patched");
-      await until("the change is unsaved", () => query(ADDRESS), ({ show }) => show !== "Kept", { engine: true });
+      await until("the change is unsaved", () => query(ADDRESS), ({ show }) => show === "NotSaved", { engine: true });
       await rmdir(blocked);
       expect(await readFile(device.show, "utf8")).not.toContain("Last strip");
       expect(await lights(lit)).toEqual(lit);

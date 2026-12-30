@@ -673,7 +673,7 @@ function isUnopened(why: unknown): boolean {
 }
 
 const isShowFile = (show: unknown): boolean =>
-  show === "Kept" || show === "None" || show === "NotSaved" ||
+  show === "Kept" || show === "Saving" || show === "None" || show === "NotSaved" ||
   (singleTag(show) && singleTag(show.LeftAlone) && isUnopened(show.LeftAlone.why));
 
 /** A byte: a whole number from 0 to 255. */
@@ -1123,11 +1123,12 @@ function unopenedReason(why: Unopened, by: "engine" | "desk"): string {
   return `The show file exceeds the size limit of ${why.TooBig.most.toLocaleString("en-US")} bytes.`;
 }
 
-/** A healthy file needs no trouble notice. Kept includes an automatic write still in progress. */
+/** A healthy file needs no trouble notice. */
 export function showTrouble(show: ShowFile): string | undefined {
   if (typeof show === "object") return `${unopenedReason(show.LeftAlone.why, "engine")} Changes are unsaved.`;
   switch (show) {
-    case "Kept": return undefined;
+    case "Kept":
+    case "Saving": return undefined;
     case "None": return "No show file chosen. Changes are unsaved.";
     case "NotSaved": return "Changes are unsaved.";
   }
@@ -1138,11 +1139,11 @@ const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeSt
 /** The date and the time of a copy of the show, on the clock of this computer. */
 export const copyTime = (time: number): string => COPY_TIME.format(time);
 
-/** The line at the bottom of the desk: the name of the show file and its state, for example "Saturday, saved". `known` is false with no engine: then only the name. Empty until the engine tells the name of a new show. */
-export function showLine({ show, show_name }: Picture, known: boolean): string {
+/** The line at the bottom of the desk: the name of the show file and its state, for example "Saturday, saved". `known` is false with no engine: then only the name. `saving`: the desk shows that a save waits or runs. Empty until the engine tells the name of a new show. */
+export function showLine({ show, show_name }: Picture, known: boolean, saving: boolean): string {
   const name = show_name ?? (show === "None" || typeof show === "object" ? "No show file" : "");
   if (name === "" || show === undefined || !known) return name;
-  return `${name}, ${showTrouble(show) ? "changes are unsaved" : "saved"}`;
+  return `${name}, ${showTrouble(show) ? "changes are unsaved" : saving ? "saving…" : "saved"}`;
 }
 
 const SAVE_FAILURE = {

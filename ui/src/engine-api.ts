@@ -3456,7 +3456,7 @@ export type ColourPalette = { name: string, colour: Rgb, light?: Rgb, };
 
 export type PositionPalette = { name: string, };
 
-export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
+export type ShowFile = "None" | "Kept" | "Saving" | "NotSaved" | { "LeftAlone": { why: Unopened, } };
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "Thing": { kind: "Stack" | "Cue" | "Fixture" | "Group", id: number, 
 /**

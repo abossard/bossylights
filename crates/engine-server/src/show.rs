@@ -401,7 +401,8 @@ impl Kept {
     }
 
     pub(crate) fn same(&self, other: &Self) -> bool {
-        self.same_front(other) && self.songs == other.songs
+        self.same_front(other)
+            && (Arc::ptr_eq(&self.songs, &other.songs) || self.songs == other.songs)
     }
 
     /// Whether the work of the operator is the same. The level of a group master and the
@@ -654,6 +655,7 @@ pub(crate) fn keep_at(
     let mut disk = Disk {
         path,
         location,
+        newest: patches.clone(),
         saved,
         copied,
         copying: None,
@@ -749,6 +751,8 @@ struct Copying {
 struct Disk {
     path: Option<PathBuf>,
     location: Location,
+    /// The show after the last change.
+    newest: watch::Receiver<Kept>,
     saved: Kept,
     /// The last saved state that has a copy. `None` after a copy that failed.
     copied: Option<Kept>,
@@ -768,9 +772,29 @@ impl Disk {
     /// Writes the show file when it does not have `now`.
     async fn flush(&mut self, now: Kept) -> Result<(), SaveFailure> {
         if now.same(&self.saved) {
+            self.tell_state(|state| match state {
+                ShowFile::Saving => state.saved(true),
+                _ => state,
+            });
             return Ok(());
         }
         self.write(now).await
+    }
+
+    /// Tells the clients the state `after` of the file, or `Saving` when the show is newer than the
+    /// file. A change of the show takes these 2 locks in the same order ([`Api::change_kept`]), so
+    /// it cannot come between the comparison and the state.
+    fn tell_state(&self, after: impl FnOnce(ShowFile) -> ShowFile) {
+        let newest = self.newest.borrow();
+        let is_newest = newest.same(&self.saved);
+        self.state.send_if_modified(|state| {
+            let before = *state;
+            *state = after(before);
+            if !is_newest {
+                *state = state.changed();
+            }
+            *state != before
+        });
     }
 
     async fn write(&mut self, now: Kept) -> Result<(), SaveFailure> {
@@ -789,10 +813,15 @@ impl Disk {
         })
         .await
         .unwrap_or(Err(SaveFailure::CannotWrite));
-        self.state
-            .send_modify(|status| *status = status.saved(result.is_ok()));
-        let (saved, old_file) = result?;
+        let (saved, old_file) = match result {
+            Ok(written) => written,
+            Err(why) => {
+                self.tell_state(|state| state.saved(false));
+                return Err(why);
+            }
+        };
         self.saved = saved;
+        self.tell_state(|state| state.saved(true));
         self.location.old_format = false;
         if old_file.is_some() {
             self.location.old_file = old_file;
@@ -939,7 +968,7 @@ impl Disk {
         self.location.old_file = None;
         self.location.copies = self.location.copies.of_show(&path);
         self.path = Some(path);
-        self.state.send_replace(ShowFile::Kept);
+        self.tell_state(|_| ShowFile::Kept);
         if let Some(copies) = left {
             // This show is no longer open, so no client shows the list.
             let _ = tokio::task::spawn_blocking(move || copies.keep()).await;

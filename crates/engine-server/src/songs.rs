@@ -192,7 +192,7 @@ fn with_grids(list: &[Song], grids: &[([u8; 32], BeatGrid)]) -> Option<Arc<[Song
 fn change_list<T>(api: &Api, change: impl FnOnce(&Songs) -> T) -> T {
     let done = change(&api.songs);
     let songs = api.songs.all();
-    api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
+    api.change_kept(|kept| kept.follow_songs(&songs));
     done
 }
 

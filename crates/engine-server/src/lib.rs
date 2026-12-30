@@ -431,7 +431,7 @@ where
         sources.clone(),
     );
     let deck_songs = found.deck_songs.clone();
-    let (kept, shown) = watch::channel(opened);
+    let (file_state, _) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
     let (newest_asks, newest_asked) = mpsc::unbounded_channel();
     let show_id = 0;
@@ -442,7 +442,7 @@ where
         location,
         saved,
         patch.subscribe(),
-        kept,
+        file_state.clone(),
         keeper_stop.clone(),
     );
     let first = Moment::of(&sender, show_id);
@@ -479,7 +479,7 @@ where
         moments,
         patch,
         saves,
-        show: shown,
+        show: file_state,
         sender: Mutex::new(Publisher {
             show_id,
             sender,
@@ -676,8 +676,9 @@ struct Api {
     /// The front's patch and cue stacks after the last command, for the show file.
     patch: watch::Sender<show::Kept>,
     saves: show::Saves,
-    /// Disk state is live even between lighting frames. The keeper owns it.
-    show: watch::Receiver<ShowFile>,
+    /// Disk state is live even between lighting frames. A change of the show sets it
+    /// ([`Api::change_kept`]), and the keeper sets it after each save.
+    show: watch::Sender<ShowFile>,
     /// The tick's own failure flag, read before admission and before answering a client.
     tick: TickStatus,
     /// The last bytes that each open device took: the debug mode of its output.
@@ -1929,7 +1930,7 @@ async fn serve_socket(mut socket: WebSocket, arrival: Arrival, api: Arc<Api>) {
     };
     let mut choices = api.choices.open(hand, api.pictures.clone());
     let mut pictures = api.pictures.clone();
-    let mut shown = api.show.clone();
+    let mut shown = api.show.subscribe();
     let mut named = api.saves.files.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
@@ -2983,7 +2984,7 @@ fn same_record_live(last: &Picture, now: &Picture) -> bool {
 fn lost_at_quit(show: ShowFile) -> bool {
     match show {
         ShowFile::None | ShowFile::NotSaved | ShowFile::LeftAlone { .. } => true,
-        ShowFile::Kept => false,
+        ShowFile::Kept | ShowFile::Saving => false,
     }
 }
 
@@ -4056,6 +4057,21 @@ impl Api {
         .await
     }
 
+    /// Changes what the show file keeps with `change`, which gives whether it did. The state of the
+    /// file changes first, so no client sees the change while the file still counts as saved.
+    fn change_kept(&self, change: impl FnOnce(&mut show::Kept) -> bool) {
+        self.patch.send_if_modified(|kept| {
+            let changed = change(kept);
+            if changed {
+                self.show.send_if_modified(|state| {
+                    let before = std::mem::replace(state, state.changed());
+                    *state != before
+                });
+            }
+            changed
+        });
+    }
+
     /// Changes the front with `change` under a turn, and tells the reader the front as
     /// `change` left it, as [`Api::changing`] says. Runs no engine frame.
     fn publish<T>(
@@ -4074,7 +4090,7 @@ impl Api {
         let changed = change(sender);
         self.tell_no_room(sender);
         let mut edited = false;
-        self.patch.send_if_modified(|kept| {
+        self.change_kept(|kept| {
             edited = kept.edited_by(sender);
             kept.follow(sender)
         });

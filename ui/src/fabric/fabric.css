@@ -95,7 +95,8 @@ body { overflow: hidden; background: var(--room); }
 .f-show > .k-in-place:has(input) { position: relative; width: 13.75rem; }
 .f-show .k-input { height: 1.5rem; background: var(--room); }
 .f-show .k-reason { position: absolute; z-index: 8; top: 100%; left: 0; padding: var(--sp-1) var(--sp-2); background: var(--room); border: var(--rule) solid var(--danger); color: var(--paper); }
-.f-show > [data-saved="false"] { color: var(--danger); }
+.f-show > [role="status"] { min-width: 3.25rem; } /* the room for "saving…", so the next button stays in its place */
+.f-show > [data-unsaved="true"] { color: var(--danger); }
 
 /* the bar of Edit layout takes the place of the line at the top */
 .f-top[data-editing] { height: calc(var(--press) - 2px); overflow: visible; }

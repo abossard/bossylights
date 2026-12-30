@@ -48,7 +48,7 @@ export function createFiles(desk: { file: ShowFile; failed: (error: unknown) => 
   const [isOpen, setOpen] = createSignal(false);
   /** What the menu says about the last press, until the next one. */
   const [note, setNote] = createSignal<Note>();
-  createEffect(on(file.isSaved, (saved) => saved && setNote(undefined), { defer: true }));
+  createEffect(on(file.trouble, (trouble) => trouble === undefined && setNote(undefined), { defer: true }));
   /** What a row waits for. A press on another one then says it. */
   let waits: string | undefined;
 
