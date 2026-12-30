@@ -21,6 +21,8 @@ export interface WidgetRow {
   line?: Line;
   /** What its actions work on, when the line cannot find it: a name for the line. */
   what?: (desk: Fabric) => string;
+  /** In a layout that also has a widget of this line, a press in it leaves the line of actions as it is. */
+  joins?: Line;
   /** It leads its layout, as the Timeline does: the line starts with its actions, and Space and each key that no other action uses are for them. While `isBusy`, a press in a widget of `spares` leaves the line as it is. */
   leads?: { isBusy: (desk: Fabric) => boolean; spares: readonly string[] };
   /** Its place is in the dock, and not in a layout. */

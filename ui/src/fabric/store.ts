@@ -444,7 +444,9 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   /** He works in this widget of the layout: the line shows its actions. A widget with no actions leaves the line as it is. */
   const use = (key: number, widget: string) => {
     const leads = lead()?.leads;
-    if (tables.widgets[widget]?.line && !(leads?.spares.includes(widget) && leads.isBusy(names))) setUsed(key);
+    const { line, joins } = tables.widgets[widget] ?? {};
+    const isJoined = joins !== undefined && opened(layouts.now().layout).some((placed) => tables.widgets[placed.widget]?.line === joins);
+    if (line && !isJoined && !(leads?.spares.includes(widget) && leads.isBusy(names))) setUsed(key);
   };
   const line = createMemo(() => {
     const [now, leader] = [mainPlaced(), lead()];
