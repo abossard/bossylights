@@ -1,0 +1,184 @@
+import { query, send } from "../api";
+import { type Lit, litAt } from "../delta";
+import { actionOf, drag, expectWhole, middleOf, openDesk, widgetOf, WINDOWS } from "../desk";
+import { expect, test } from "../engine";
+import { afterEngine } from "../settled";
+
+const OUTPUT = 12;
+/** Fixtures of the garage rig. */
+const [MOVER, STROBE] = [1, 5];
+// By hand from the show file of the garage rig: the Mover is at 1/1, its dimmers are the channels 6 and 14, and its Color macro, the channel 21, rests at 5. The dimmer of the UV wash is at 1/27.
+const REST: Lit = { "1/21": 5 };
+const mover = (level: number): Lit => ({ ...REST, "1/6": level, "1/14": level });
+/** 50% is the level round(50 × 255 / 100) = 128, and 20% is 51. */
+const [FULL, HALF, FIFTH] = [mover(255), mover(128), mover(51)];
+const UV: Lit = { ...REST, "1/27": 255 };
+
+// The widgets Cue stack, Programmer values and Palettes of the layout Programmer:
+// - region "Cue stack": the list box "Cue stacks" with the open one, and the table "Cues" with a row for each cue. The selected rows have `aria-selected`, and the cue that shows has `aria-current`;
+// - region "Programmer values": the list "Values" with an item for each fixture or group, and its button "Release NAME";
+// - region "Palettes": the regions "Colour" and "Position", each with "Store KIND" and a button for each palette.
+test("the layout Programmer: the operator records 3 cues with names and fades, plays them, corrects 1 cue, and changes their order, with no change of the layout", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  await openDesk(page, ENGINE, "Programmer");
+  const [stack, rig, selection, channels, values] = ["Cue stack", "Rig", "Selection", "Channels", "Programmer values"].map((name) => widgetOf(page, name)) as [ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>, ReturnType<typeof widgetOf>];
+  const row = (cue: number) => stack.getByRole("table", { name: "Cues", exact: true }).getByRole("row").nth(cue);
+  const names = () => stack.getByRole("table", { name: "Cues", exact: true }).getByRole("row").evaluateAll((rows) => rows.slice(1).map((each) => each.querySelector("[title]")!.getAttribute("title")));
+  const field = (label: string) => stack.getByRole("textbox", { name: label, exact: true });
+  const card = (name: string) => selection.getByRole("option", { name, exact: true });
+  /** He sets the intensity of 1 fixture in Channels. */
+  const setIntensity = async (fixture: string, percent: number) => {
+    await card(fixture).click();
+    await channels.getByRole("slider", { name: "Intensity", exact: true }).focus();
+    await page.keyboard.type(String(percent));
+    await page.keyboard.press("Enter");
+  };
+  const name = async (cue: number, text: string) => {
+    await expect(field(`Name of cue ${cue}`), "the name of the new cue is open").toBeFocused();
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+    await expect(row(cue)).toContainText(text);
+  };
+
+  await expect(stack.getByRole("button", { name: "New cue stack" })).toBeVisible();
+  await setIntensity("Mover", 100);
+  await expectOutput(FULL, "the Mover at 100%");
+  await expect(values.getByRole("listitem", { name: "Mover", exact: true })).toContainText("Intensity 100");
+  await page.keyboard.press("r");
+  await name(1, "Intro");
+  await expectOutput(FULL, "Record changes no light");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+
+  await setIntensity("Mover", 50);
+  await stack.getByRole("button", { name: "Record as cue 2", exact: true }).click();
+  await name(2, "Verse");
+  await expect(row(2)).toHaveAttribute("aria-current", "true");
+  await expectOutput(HALF, "the light of cue 2 is the light of the values");
+  await setIntensity("Mover", 20);
+  await actionOf(page, "Record").click();
+  await name(3, "End");
+  await expect(row(3)).toHaveAttribute("aria-current", "true");
+  await expectOutput(FIFTH, "cue 3 shows");
+
+  // The fade of a cue, and Undo.
+  await stack.getByRole("button", { name: "0", exact: true }).nth(1).click();
+  await field("Fade in of cue 2").fill("2");
+  await page.keyboard.press("Enter");
+  await expect(row(2).getByRole("button", { name: "2", exact: true })).toBeVisible();
+  expect((await query(ENGINE)).cues.map(({ cue }) => ("fade_in" in cue ? cue.fade_in : undefined)), "the fades in the show").toEqual([0, 2, 0]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(row(2).getByRole("button", { name: "0", exact: true })).toBeVisible();
+
+  // Go goes through the cues. Stop ends the light.
+  await row(1).locator("td").first().click();
+  await page.keyboard.press("Space");
+  await expectOutput(FULL, "Go after the last cue: cue 1");
+  await page.keyboard.press("Space");
+  await expectOutput(HALF, "Go: cue 2");
+  await page.keyboard.press("z");
+  await expectOutput(FULL, "Back: cue 1");
+
+  // The preview of a cue is in the Rig, and the stage keeps its light. Escape shows the stage again.
+  await row(3).locator("td").first().click();
+  await expect(rig).toContainText("Preview of Cue stack 1, cue 3");
+  await expectOutput(FULL, "a preview changes no light");
+  await page.keyboard.press("Escape");
+  await expect(rig).not.toContainText("Preview");
+
+  // Replace: cue 3 gets the UV wash, and it keeps its name and its place.
+  await setIntensity("UV wash", 100);
+  await row(3).locator("td").first().click();
+  await page.keyboard.press("Shift+R");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await expect.poll(names).toEqual(["Intro", "Verse", "End"]);
+  await expectOutput(FULL, "the cue that shows keeps its light");
+  await actionOf(page, "Back").click();
+  await expectOutput(UV, "cue 3 has the new values only");
+
+  // Update: a value goes into the cue that gave it.
+  await setIntensity("UV wash", 50);
+  await page.keyboard.press("ControlOrMeta+u");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await expectOutput({ ...REST, "1/27": 128 }, "Update keeps the light");
+
+  // A drag, the keys, New cue and Remove change the cues, and the light stays.
+  const [from, to] = [await middleOf(row(3).locator("td").first()), await middleOf(row(1).locator("td").first())];
+  await drag(page, from, { x: to.x, y: to.y - 10 });
+  await expect.poll(names).toEqual(["End", "Intro", "Verse"]);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
+  await page.keyboard.press("n");
+  await name(3, "End 2");
+  await expect.poll(names).toEqual(["Intro", "End", "End 2", "Verse"]);
+  await actionOf(page, "Remove cue").click();
+  await expect.poll(names).toEqual(["Intro", "End", "Verse"]);
+  await expectOutput({ ...REST, "1/27": 128 }, "the cue that shows stays");
+  await actionOf(page, "Stop").click();
+  await expectOutput(REST, "Stop");
+
+  // Rename with no selected cue is for the cue stack.
+  await card("Mover").click();
+  await stack.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Cue stack 1", exact: true }).last().click();
+  await actionOf(page, "Rename").click();
+  await expect(field("Name of the cue stack")).toBeFocused();
+  await page.keyboard.type("Opening");
+  await page.keyboard.press("Enter");
+  await expect(stack.getByRole("combobox")).toContainText("Opening");
+
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Cue stack", "Programmer values"]);
+  }
+});
+
+test("the layout Programmer: the operator stores a colour, gives it to another fixture, changes its name, and releases the values of 1 fixture", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  const lit = async () => (await litAt(ENGINE, OUTPUT, [1])).lit;
+  const set = async (fixture: number, colour?: { red: number; green: number; blue: number }) => {
+    expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+    if (colour) expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture } }, ...colour } })).toHaveProperty("Grabbed");
+  };
+  // The Mover is at 1/1 with its red on channel 16, and the Strobe is at 1/81 with its red, green and blue on its first channels.
+  await set(MOVER, { red: 65535, green: 0, blue: 0 });
+  await openDesk(page, ENGINE, "Programmer");
+  const [palettes, selection, values] = [widgetOf(page, "Palettes"), widgetOf(page, "Selection"), widgetOf(page, "Programmer values")];
+  const colours = palettes.getByRole("region", { name: "Colour", exact: true });
+  const card = (name: string) => selection.getByRole("option", { name, exact: true });
+  const store = colours.getByRole("button", { name: "Store Colour", exact: true });
+  await expect(store, "no fixture is selected").toHaveAttribute("aria-disabled", "true");
+
+  await card("Mover").click();
+  await store.click();
+  const name = colours.getByRole("textbox", { name: "Name of Colour 1", exact: true });
+  await expect(name, "the name of the new palette is open").toBeFocused();
+  await page.keyboard.type("Red");
+  await page.keyboard.press("Enter");
+  const red = colours.getByRole("button", { name: "Red", exact: true });
+  await expect(red).toBeVisible();
+
+  await set(STROBE);
+  await card("Strobe").click();
+  await red.click();
+  await expect.poll(async () => { const now = await lit(); return [now["1/81"], now["1/82"], now["1/83"]]; }, "the Strobe is red").toEqual([255, undefined, undefined]);
+
+  // Edit: the palette gets the colour of the Strobe, and × removes the palette.
+  await colours.getByRole("button", { name: "Edit the palettes of Colour", exact: true }).click();
+  expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: STROBE } }, red: 0, green: 0, blue: 65535 } })).toHaveProperty("Grabbed");
+  await expect(values.getByRole("listitem")).toHaveCount(2);
+  await colours.getByRole("button", { name: "Replace Red", exact: true }).click();
+  await expect.poll(async () => (await query(ENGINE)).palettes.map((palette) => ("name" in palette ? [palette.name, palette.colour] : palette))).toEqual([["Red", { red: 0, green: 0, blue: 65535 }]]);
+
+  await values.getByRole("button", { name: "Release Strobe", exact: true }).click();
+  await expect(values.getByRole("listitem")).toHaveCount(1);
+  await expect.poll(async () => { const now = await lit(); return [now["1/16"], now["1/83"]]; }, "only the Mover keeps its values").toEqual([255, undefined]);
+  await colours.getByRole("button", { name: "Remove Red", exact: true }).click();
+  await expect(colours).toContainText("None yet");
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Palettes", "Programmer values"]);
+  }
+});

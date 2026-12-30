@@ -155,7 +155,7 @@ export function createKeys(desk: {
     frame.go(document.querySelector<HTMLElement>(`[data-key="${OPEN_KEY}"] button`) ?? undefined);
     return true;
   };
-  const command = (key: string): boolean => {
+  const command = (key: string, shift: boolean): boolean => {
     if (edit.press(key)) return true;
     // The widgets do nothing in Edit layout. Only Blackout works there.
     if (edit.editing() && key !== KEYS.Blackout) return false;
@@ -163,7 +163,8 @@ export function createKeys(desk: {
     if (key === "⌘K") return toGoal("search");
     if (key === "⌘A") { desk.selectAll(); return true; }
     const inLead = desk.leading().find((each) => each.key === key);
-    const [act, inLine] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
+    // With Shift, the action with Shift in its key comes first.
+    const [act, inLine] = [ACT_OF.get(key), (shift ? ownWith(`⇧${key}`) : undefined) ?? desk.actions().find((each) => each.key === key)];
     const row = key === KEYS.Go ? inLead ?? inLine : inLine ?? (act ? undefined : inLead);
     // An action Go on the line knows the selected cue stack, so it comes first.
     if (row) run(row);
@@ -183,12 +184,17 @@ export function createKeys(desk: {
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
     if (key === ENTER) return enter(frame.at());
     if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
-    return /^\d$/.test(key) ? digit() : command(key);
+    return /^\d$/.test(key) ? digit() : command(key, shift);
   };
   /** The slider that he used with the mouse. It hears the wheel until the next key. */
   let wheeled: HTMLElement | undefined;
   const down = desk.guarded((event: KeyboardEvent) => {
     const key = nameOf(event);
+    if (event.altKey && ARROWS[key] && !isDialogOpen() && !(event.target instanceof Element && isField(event.target))) {
+      const own = ownWith(`⌥${ARROW_SIGNS[key]}`);
+      if (own) { desk.next(); run(own); event.preventDefault(); event.stopPropagation(); }
+      return;
+    }
     if (event.ctrlKey || event.altKey || (event.repeat && key !== "TAB" && !ARROWS[key])) return;
     desk.next();
     wheeled?.blur();

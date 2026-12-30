@@ -4,6 +4,7 @@ import { Quantity } from "../fabric/Quantity";
 import { SHOW_ACTIONS } from "./show-actions";
 import type { ActionRow, Change, FieldRow } from "../fabric/tables";
 import { ENGINE_ACTIONS } from "./engine-actions";
+import { CUE_ACTIONS, RECORD_ACTIONS } from "./cues-actions";
 import { FX_ACTIONS } from "./fx-actions";
 import { IO_ACTIONS } from "./io-actions";
 import { PROGRAMMER_ACTIONS } from "./programmer-actions";
@@ -31,5 +32,7 @@ export const ACTIONS: readonly (ActionRow | FieldRow)[] = [
   ...SONG_ACTIONS,
   ...FX_ACTIONS,
   ...ENGINE_ACTIONS,
+  ...CUE_ACTIONS,
+  ...RECORD_ACTIONS,
   ...PROGRAMMER_ACTIONS,
 ];

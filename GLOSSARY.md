@@ -110,6 +110,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. A song can also have cues. Such a cue has its time in the song, its length, and its own values or a cue stack or an FX that it plays, and it can belong to a phase. A cue of a phase moves when its phase moves. On the Timeline, a drag moves such a cue or one of its ends to a bar, with Shift to the exact place, and the keys [ and ] move it by 1 bar. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
+| Cue stack, the widget | The widget Cue stack of the layout Programmer shows 1 cue stack as a table: the number, the light, the name, the Fade in and what comes next for each cue. A press on a cue shows its light in the Rig, and the stage keeps its light. A drag changes the order. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Cues of the song | The widget with the cues of the open song and with what you recorded, as a table: the bar, the name and the length. Its list Take has the recordings of the song. | none |
 | Data old | In the view Engine, the time between the newest data in the view and now, for example "Data 0.1 s old". | none |
@@ -274,6 +275,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Missed | In the Load line of an FX with a Script: how many frames the script did not draw, because the computer was too slow. A script draws 60 frames in a second. The count starts again when the script starts again. | none |
 | Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. In the new window you select it in Fixture details, and also in the list of the fixtures. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. For the selected fixtures on the DMX map: press Move, then the channel where the first one goes. | none |
+| Move up, Move down | The actions of the widget Cue stack that put the selected cue 1 place earlier or later. The keys are Option and an arrow. | none |
 | Movement FX | An FX that moves the pan and the tilt of each head of its group around the position below it, on a Shape. Each head stays in its travel and in the limits of its fixture. A position of a higher priority level and a position of the programmer do not move. | EFX |
 | Name | The text that shows for a cue stack or a fixture in each view, and for a page on its tab. You type the name of a cue stack in the field Name in the Cue stack options, and the name of a page in the field Name in the Page options. With an empty name the tab shows the number of the page, for example "Page 2". You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
 | Name of the show | The field at the top that opens when you press the name of the show. Enter gives the show file the new name. Its copies stay. | none |
@@ -282,6 +284,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Needs of the show | In the view Engine, the list of the outputs and the inputs that the show uses, each with Needed or Optional, and "not connected" while it is gone. | none |
 | New | The command in the menu File that starts an empty show in a new file. The desk keeps the previous file. | New |
 | New address | The field on the line of actions in the place of Quantity while Move or Place waits. You type the universe and the address there, for example 1/100, in place of a press on the DMX map. | none |
+| New cue | The action of the widget Cue stack that copies the selected cue. The copy comes after it, and its name is open. | none |
 | New cue stack | The line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. Each window shows it, also after Record on the controller. The line goes when the programmer holds a value again. | none |
 | New group | The button in Fixture details that makes a group of the selected fixtures, and opens its name. With nothing selected, the group has no fixture. In the widget Selection it makes a group and opens its name: with the fixtures that wait after Store group, or with no fixtures. | none |
 | New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
@@ -330,6 +333,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
 | Page options | The tool of Execute that changes the name and the size of the page that shows, and removes it. Its settings show in the region at the right edge. "Columns" and "Rows" of the page change its columns and its rows, 1 for each press: 4 to 12 columns and 4 to 12 rows, 8 by 8 at first. Only a page of 8 by 8 mirrors the MIDI controller one to one. | none |
 | Palette | A named colour or position that many cues use. A colour also keeps the other LEDs of the colour, such as white and amber. | Palette |
+| Palettes | The widget with the colour palettes and the position palettes. A press on a palette sets the selected fixtures. Store makes a new palette with the values of the selected fixtures. While Edit is on, Replace gives a palette new values, and × removes it. | none |
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
@@ -357,6 +361,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Prism, Prism 2 | The buttons in Beam that put a prism into the beam. Off takes it out. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
+| Programmer values | The widget that shows what the programmer has a value for: 1 row for all fixtures with the same values. Release takes the values of the row out of the programmer. | none |
 | Quantity | The number of fixtures that one press on Add fixture or Add pixel panel adds, one after the other. In the new window, it is the number of fixtures that Add, Place and a drag from the fixture library add. The field is beside Address in the old one. More than one get the names Dimmer 1, Dimmer 2 and so on. | Quantity |
 | Quit Bossylights | The button in Show file, and the command in the menu of the app. The desk asks one time. Then each output goes dark: its last frame is the rig at rest in Blackout. The engine and the app end. After it there is no Play again. When changes are unsaved, the desk says that they are lost. The actions of Record live up to the quit are in the take. Quit in the menu of the Dock icon, a log out, a restart and a shutdown are not this command: they ask nothing, each output goes dark, also when only the engine runs, the engine and the app end, and the next start has Play again. After each of these ends, a browser says "Bossylights quit: all outputs are dark" and shows no DMX value and no light. | none |
 | Ready LED | The setting of a mapping for its LED while its function is off: Off, Dim or Bright. | none |
@@ -391,6 +396,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rename group | The field at the grid of a group in the Programmer: type the new name, then press Enter. Each cue, group master and cell of the group shows the new name, and the output stays the same. In the new window, the action Rename opens the name on the card of the group. A double press on the name does the same. | none |
 | Rename palette | The field in the Used by list of a palette: type the new name, then press Enter. Each cue keeps the palette, and the output stays the same. | none |
 | Replace | The name of a store button in the programmer while the name that you typed is in use, for example "Replace Red, in 6 cues". A press stores the new values under the same name. | none |
+| Replace, for a cue | The action, Shift and key R, that gives the selected cue the values of the programmer in place of its own. The cue keeps its name and its times. | none |
 | Report period | The time in ms between two reports of the decks that the desk asks VirtualDJ for. You type it in Decks, from 1 to 1000. Its first value is 10 ms. A shorter time gives a position that is more exact, and more work. The Show file keeps it. | none |
 | Reset | The button of a row in the widget Phases. This song then uses the cue stacks of all songs in this phase again. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. In the new window the button is in the list Layouts. | none |
@@ -492,6 +498,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Visualizer | The view that shows your rig live: in 2D in rows by group, and in 3D with each fixture at its Place in the room. Each patched fixture is there with its light at the output. | 3D view |
 | Vocal in | An event of the analysis: the vocal starts. The row Events of the Timeline shows it at its bar. | none |
 | Vocal out | An event of the analysis: the vocal ends. The row Events of the Timeline shows it at its bar. | none |
+| Wait time | The time from the end of the Fade in of a cue to the start of the next cue. In the widget Cue stack, each cue waits for Go, or the next one starts after the Wait time. | none |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds, at the place of the deck when a deck has the song. | none |
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
 | Wall | A flat box in the room of the Visualizer. The light in the picture stops at it. | none |

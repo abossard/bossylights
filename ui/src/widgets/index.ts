@@ -8,12 +8,16 @@ import { Blackout } from "./Blackout";
 import { Channels } from "./Channels";
 import { Connections } from "./Connections";
 import { Controller } from "./Controller";
+import { CueStack } from "./CueStack";
+import { nameOfCues } from "./cues-actions";
 import { DmxMap } from "./DmxMap";
 import { FixtureDetails } from "./FixtureDetails";
 import { FixtureLibrary } from "./FixtureLibrary";
 import { GrandMaster } from "./GrandMaster";
 import { Inputs } from "./Inputs";
 import { IoDetails } from "./IoDetails";
+import { Palettes } from "./Palettes";
+import { ProgrammerValues } from "./ProgrammerValues";
 import { Release } from "./Release";
 import { Rig } from "./Rig";
 import { Doctor } from "./Doctor";
@@ -70,6 +74,9 @@ export const WIDGETS: Record<string, WidgetRow> = {
   rig: { name: "Rig", view: Rig, least: [2, 1.5] },
   channels: { name: "Channels", view: Channels, least: [4, 2.5], line: "values", what: selectedNames },
   selection: { name: "Selection", view: Selection, least: [3, 1], line: "values", goals: ["search"], what: selectedNames },
+  hand: { name: "Programmer values", view: ProgrammerValues, least: [2, 1], line: "values", what: selectedNames },
+  cues: { name: "Cue stack", view: CueStack, least: [3, 1.5], line: "cues", what: nameOfCues },
+  palettes: { name: "Palettes", view: Palettes, least: [2, 1.5], line: "values", what: selectedNames },
   inputs: { name: "Inputs", view: Inputs, least: [2, 1], ...IO },
   connections: { name: "Connections", view: Connections, least: [4, 2], ...IO },
   ioDetails: { name: "I/O details", view: IoDetails, least: [2.5, 3], ...IO },

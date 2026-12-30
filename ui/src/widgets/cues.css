@@ -1,0 +1,74 @@
+/* The widgets Cue stack, Programmer values and Palettes. A widget adapts to its own size. */
+.c-none { margin: 0; padding: var(--pad); color: var(--mute); line-height: 1.4; }
+
+/* ---- the cue stack */
+.c-stack-name { min-width: 0; overflow: hidden; color: var(--mute); font-size: var(--text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.c-stack-name:has(input) { overflow: visible; }
+.f-widget[data-widget="cues"] .f-tools > .k-list { flex: 0 1 11rem; min-width: 0; }
+.f-widget[data-widget="cues"] .f-tools .k-list-button { width: 100%; min-width: 0; height: var(--tool); }
+.f-widget[data-widget="cues"] .f-tools:has(.c-stack-name input) > .k-list { display: none; }
+/* the light in the Rig is of a cue, and not of the output */
+.c-previewed { overflow: hidden; color: var(--paper); font-size: var(--text-md); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.c-first { padding: var(--pad); }
+.c-first > .k-btn { width: 100%; min-height: 5rem; border: var(--rule) dashed var(--edge); }
+.c-first .k-label { font: 800 var(--display-md) / 1.1 var(--font-display); }
+.c-cues col:nth-child(1) { width: 2.5rem; }
+.c-cues col:nth-child(3) { width: 4.5rem; }
+.c-cues col:nth-child(4) { width: 8.75rem; }
+.c-cues tr[aria-current] { background: var(--layer-show); color: var(--ink); }
+.c-cues tr[data-spot="before"] { box-shadow: inset 0 3px 0 0 var(--paper); }
+.c-cues tr[data-spot="after"] { box-shadow: inset 0 -3px 0 0 var(--paper); }
+.c-cues tr[aria-selected="true"][data-spot="before"] { box-shadow: inset 0 3px 0 0 var(--layer-show); }
+.c-name { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.c-name > .k-in-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.c-name:has(input) > .k-in-place { overflow: visible; }
+.c-name .k-in-place .k-input { width: 100%; min-width: 0; }
+.c-picture { flex: 0 1 2.75rem; min-width: 0; height: 1.75rem; overflow: hidden; background: var(--ink); }
+.c-picture > .f-rig { width: 100%; height: 100%; }
+.c-next { display: flex; align-items: center; gap: var(--sp-1); }
+.c-cues :is(.c-next > button, .k-in-place > button) { min-width: 2rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-cues .c-next > button { cursor: pointer; }
+.c-cues .k-in-place > button { cursor: text; }
+.c-cues .c-next > button[aria-pressed="true"] { border: var(--rule) solid currentcolor; }
+.c-cues .k-in-place .k-input { max-width: 100%; min-width: 0; }
+.c-record { padding: var(--pad); }
+.c-record > .k-btn { width: 100%; }
+@container widget (width < 24rem) {
+  .c-stack-name:not(:has(input)) { display: none; }
+  .c-cues col:nth-child(1) { width: 2.25rem; }
+  .c-cues col:nth-child(3) { width: 4rem; }
+  .c-cues col:nth-child(4) { width: 7.75rem; }
+  .c-cues :is(th, td) { padding-right: 2px; padding-left: 0.25rem; }
+  .c-cues th { font-size: var(--text-xs); }
+}
+
+/* ---- the values of the programmer */
+.c-values { margin: 0; padding: var(--sp-1); list-style: none; }
+.c-values > li { display: flex; align-items: center; gap: var(--sp-1); }
+.c-held { flex: 1; min-width: 0; min-height: 2.125rem; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.c-held:hover { background: var(--s2); }
+.c-held > i { flex: none; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--edge); }
+.c-held > b { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-held > small { flex: 1; min-width: 3rem; overflow: hidden; color: var(--mute); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.c-values .k-btn, .c-palettes header .k-btn { flex: none; width: auto; height: var(--tool); min-height: 0; padding: 0 var(--pad); }
+
+/* ---- the palettes */
+.c-palettes { padding: var(--sp-1) var(--pad) var(--pad); }
+.c-palettes header { display: flex; align-items: center; gap: var(--sp-1); min-height: 2.5rem; }
+.c-palettes h4 { flex: 1; margin: 0; color: var(--mute); font-size: var(--text-sm); }
+.c-palettes header > .f-press { width: auto; height: auto; }
+.c-palettes section > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.3125rem; }
+.c-palettes section > div > p { grid-column: 1 / -1; padding: 0; }
+.c-palette { position: relative; min-width: 0; display: flex; height: 2.375rem; }
+.c-palette:not([data-editing]) > button, .c-palette[data-editing] { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--pad); padding: 0 var(--sp-1) 0 0; background: var(--ink); border: var(--rule) solid var(--line); color: var(--paper); font: 700 var(--text-sm) var(--font-ui); text-align: left; }
+.c-palette > button { cursor: pointer; }
+.c-palette > button:hover { border-color: var(--edge); }
+.c-palette > button[aria-disabled] { color: var(--mute); border-style: dashed; cursor: default; }
+.c-palette i { flex: none; align-self: stretch; width: 0.9375rem; }
+.c-palette b, .c-palette > .k-in-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-palette :is(b, .k-in-place):first-child { padding-left: var(--sp-2); }
+.c-palette > .k-in-place:has(input) { overflow: visible; }
+.c-palette .k-input { width: 100%; min-width: 0; height: 1.625rem; }
+.c-palette .k-field-label { position: absolute; clip-path: inset(50%); }
+.c-palettes section > div:has([data-editing] > button) { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.c-palette[data-editing] > button { height: 1.625rem; padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-xs) var(--font-ui); }

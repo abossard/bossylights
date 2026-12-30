@@ -1,12 +1,17 @@
 import { createMemo, For, Show } from "solid-js";
+import { useLightOf } from "../fabric/light-of";
 import { RigPicture } from "../fabric/RigPicture";
 import { useFabric } from "../fabric/store";
+import { createCues } from "../fabric/today-cues";
 import { View } from "../fabric/View";
 
-/** The rig with the light that the outputs send. A press on a fixture selects it, and a press beside all of them selects nothing. */
+/** The rig with the light that the outputs send, or with the light of the cue that he selected in the widget Cue stack and that does not show. A press on a fixture selects it, and a press beside all of them selects nothing. */
 export function Rig() {
-  const { all, hold, light, live, offer, reach, select, selected } = useFabric();
+  const { all, hold, light, live, isOpen, offer, part, reach, select, selected } = useFabric();
   const { bodies, lights, drew } = light();
+  const { preview, stack } = part(createCues);
+  const previewed = createMemo(() => { const [cue, of] = [preview(), stack()]; return cue && of && isOpen("cues") ? { name: `Preview of ${of.name}, cue ${cue.number}`, light: { Cue: { stack: of.id, cue: cue.number } } } : undefined; });
+  const cueLights = useLightOf(() => previewed()?.light);
   let list: HTMLDivElement | undefined;
   const refOf = (id: number) => ({ kind: "Fixture" as const, id });
   const row = () => all("Fixture").map(({ id }) => refOf(id));
@@ -18,8 +23,8 @@ export function Rig() {
     else if (event.button === 0 && !event.shiftKey && !event.metaKey) select("Fixture", []);
   };
   return (
-    <View name="Rig" reading={live().blackout ? "Blackout" : ""}>
-      <RigPicture label="Picture of the rig" bodies={bodies()} lights={lights()} drew={drew}>
+    <View name="Rig" reading={live().blackout ? "Blackout" : ""} tools={<Show when={previewed()}>{(now) => <span class="c-previewed">{now().name}</span>}</Show>}>
+      <RigPicture label="Picture of the rig" bodies={bodies()} lights={previewed() ? cueLights() : lights()} drew={drew}>
         {(placeOf) => (
           <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
             <For each={all("Fixture")}>

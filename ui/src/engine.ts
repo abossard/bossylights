@@ -22,6 +22,9 @@ export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown }
 
 /** What a window watches, and the message for 1 of its topics (`Watch`). `Choices` is a local type until the engine has it (harness/out/b4/values/slice2/CONTRACT.md). */
 export type Topics = (Extract<Request, { Watch: unknown }>["Watch"]["topics"][number] | { id: number; choices: { kind: "Fixture" | "Group"; id: number }[] })[];
+/** The cue stacks and the cues, as the engine tells them, and the edits of them. */
+export type ShowThings = Extract<Reply, { Things: unknown }>["Things"];
+export type ShowEdits = Extract<Request, { Change: unknown }>["Change"]["edits"];
 export type TopicAnswer = Extract<Reply, { Light: unknown }> | { Choices: Choices };
 
 /** What the hand did with a control of the programmer. The engine finds the selected fixtures and the other parts of the value (INTENT-ONLY). */
@@ -86,6 +89,10 @@ export interface Engine {
   /** Hears each answer to a topic until the owner of the call goes. */
   onTopic: (hear: (answer: TopicAnswer) => void) => void;
   /** This connection draws the Visualizer in its own window until it ends. The engine refuses it while another one does. */
+  /** Hears the things of the show with their ids: all of them first, and then each change. */
+  onThings: (hear: (things: ShowThings) => void) => void;
+  /** Changes cue stacks and cues by their ids: all edits or none. Changes with one `step` are one change for Undo. */
+  change: (edits: ShowEdits, step?: number) => Promise<Reply | undefined>;
   holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second in 2D or in 3D, for the load. With the rate `null` it does not show in this way. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
@@ -174,6 +181,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   };
   const presses = watchPresses();
   const topicEars = new Set<(answer: TopicAnswer) => void>();
+  const thingEars = new Set<(things: ShowThings) => void>();
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -263,6 +271,9 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
             } else if (typeof reply === "object" && ("Light" in reply || "Choices" in reply)) {
               // It answers no request.
               batch(() => topicEars.forEach((hear) => hear(reply as TopicAnswer)));
+            } else if (typeof reply === "object" && "Things" in reply) {
+              // The first one answers the request, and the later ones answer none. Both go the same way.
+              thingEars.forEach((hear) => hear(reply.Things));
             } else {
               pending.shift()?.(reply);
             }
@@ -382,6 +393,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       topicEars.add(hear);
       onCleanup(() => topicEars.delete(hear));
     },
+    onThings: (hear) => {
+      thingEars.add(hear);
+      onCleanup(() => thingEars.delete(hear));
+      createEffect(() => { if (ready()) request("Things"); });
+    },
+    change: (edits, step) => answered({ Change: { edits, show_id, step } }),
     holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
