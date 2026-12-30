@@ -34,14 +34,16 @@ const SEA = "Sea";
  * and 255 at 1/17 of the Wash. The colour wheel of the Spot goes to Green, 54 at 1/8 (A 20). The Strobe keeps its own colour, 255 at 1/81 and 1/82.
  * The Strobe has the palette Sea of Cue stack 2 over Cue stack 1: Green 100% and Blue 100%, 255 at 1/82 and 1/83. Then Sea gets the new colour Blue 100%, 255 at 1/83 only.
  */
+/** A palette also opens the dimmers of a dark fixture: 6 and 14 of the Mover, 36 of the Ball and 105 of the second Ball. */
+const [MOVER_OPEN, BALL_OPEN, SECOND_OPEN]: readonly Lit[] = [{ "1/6": 255, "1/14": 255 }, { "1/36": 255 }, { "1/105": 255 }];
 const coloursOf = ({ rest, head, colour, bare }: Rig) => {
   const STROBE: Lit = { ...rest, ...bare.mix(255, 153, 0) };
-  const BALL: Lit = { ...STROBE, ...colour.mix(255, 153, 0) };
-  const MOVER: Lit = { ...BALL, ...head.paint.orange };
+  const BALL: Lit = { ...STROBE, ...colour.mix(255, 153, 0), ...BALL_OPEN };
+  const MOVER: Lit = { ...BALL, ...head.paint.orange, ...MOVER_OPEN };
   const own = bare.mix(255, 255, 0);
   const OWN: Lit = { ...MOVER, ...own };
-  const BLUE: Lit = { ...rest, ...own, ...colour.mix(0, 0, 255), ...head.paint.blue };
-  const greenWith = (strobe: Lit): Lit => ({ ...rest, ...strobe, ...colour.mix(0, 255, 0), ...head.paint.green });
+  const BLUE: Lit = { ...rest, ...own, ...colour.mix(0, 0, 255), ...head.paint.blue, ...MOVER_OPEN, ...BALL_OPEN };
+  const greenWith = (strobe: Lit): Lit => ({ ...rest, ...strobe, ...colour.mix(0, 255, 0), ...head.paint.green, ...MOVER_OPEN, ...BALL_OPEN });
   return { REST: rest, STROBE, BALL, MOVER, OWN, BLUE, GREEN: greenWith(own), GREEN_AND_SEA: greenWith(bare.mix(0, 255, 255)), GREEN_AND_NEW_SEA: greenWith(bare.mix(0, 0, 255)) };
 };
 
@@ -412,7 +414,7 @@ const positionsOf = ({ rest, head, colour }: Rig) => {
   const MOVER_AT: Lit = { ...SECOND_OWN, ...head.aim.drums };
   const STORED: Lit = { ...MOVER_AT, ...colour.aim.drums };
   const MOVED: Lit = { ...SECOND_OWN, ...head.aim.moved, ...colour.aim.moved };
-  return { REST, SECOND_OWN, MOVER_AT, STORED, MOVED, STORED_AND_RED: { ...STORED, ...second.mix(255, 0, 0) } as Lit };
+  return { REST, SECOND_OWN, MOVER_AT, STORED, MOVED, STORED_AND_RED: { ...STORED, ...second.mix(255, 0, 0), ...SECOND_OPEN } as Lit };
 };
 
 /** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
@@ -744,9 +746,9 @@ const NAMED = { orange: PALETTE, blue: "Blue", green: "Green" };
 const leds = (colour: 0 | 1 | 2, value: number): Lit => Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number] => [`1/${38 + colour + 4 * led}`, value]));
 
 /** The channels that a palette sets on the fixtures of Front: the colour wheel of the Mover at 1/8 (A 20), its Wash at 1/16 to 1/18, and the 10 LEDs of the Ball. */
-const FRONT_ORANGE: Lit = { "1/8": 36, "1/16": 255, "1/17": 153, ...leds(0, 255), ...leds(1, 153) };
-const FRONT_BLUE: Lit = { "1/8": 72, "1/18": 255, ...leds(2, 255) };
-const FRONT_GREEN: Lit = { "1/8": 54, "1/17": 255, ...leds(1, 255) };
+const FRONT_ORANGE: Lit = { ...MOVER_OPEN, ...BALL_OPEN, "1/8": 36, "1/16": 255, "1/17": 153, ...leds(0, 255), ...leds(1, 153) };
+const FRONT_BLUE: Lit = { ...MOVER_OPEN, ...BALL_OPEN, "1/8": 72, "1/18": 255, ...leds(2, 255) };
+const FRONT_GREEN: Lit = { ...MOVER_OPEN, ...BALL_OPEN, "1/8": 54, "1/17": 255, ...leds(1, 255) };
 /** The channels that a palette sets on the Strobe of Side: red at 1/81, green at 1/82 and blue at 1/83. It has no dimmer channel (A 19). */
 const SIDE_ORANGE: Lit = { "1/81": 255, "1/82": 153 };
 const SIDE_BLUE: Lit = { "1/83": 255 };
