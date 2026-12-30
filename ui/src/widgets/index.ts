@@ -4,6 +4,7 @@ import { Layouts } from "../fabric/LayoutButtons";
 import type { WidgetRow } from "../fabric/tables";
 import { Blackout } from "./Blackout";
 import { DmxMap } from "./DmxMap";
+import { FixtureDetails } from "./FixtureDetails";
 import { FixtureLibrary } from "./FixtureLibrary";
 import { GrandMaster } from "./GrandMaster";
 import { Release } from "./Release";
@@ -12,8 +13,9 @@ import { Undo } from "./Undo";
 import "./widgets.css";
 
 export const WIDGETS: Record<string, WidgetRow> = {
-  library: { name: "Fixture library", view: FixtureLibrary, least: [2, 3], line: "patch", search: true },
+  library: { name: "Fixture library", view: FixtureLibrary, least: [2, 3], line: "patch", goals: ["search"] },
   map: { name: "DMX map", view: DmxMap, least: [3, 2], line: "patch" },
+  details: { name: "Fixture details", view: FixtureDetails, least: [2, 3], line: "patch", goals: ["name", "address"] },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
   layouts: { name: "Layouts", view: Layouts, least: [9, 1], dock: true },

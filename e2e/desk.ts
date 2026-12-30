@@ -110,6 +110,7 @@ export const expectFrameIn = (part: Locator, why: string) => expect(part.locator
 /**
  * Nothing of the widgets `names` is cut, also when a widget is there 2 times: each one is in the window, no part of it is wider than the widget, each control is in the box of its widget, and each word of a control is in the box of the control.
  * A fixture in the DMX map and a type in the fixture library can be below the edge of the widget, because these lists scroll, and the name can be cut.
+ * The other controls of these lists, for example a maker, and the controls of Fixture details can be below the edge too, but their words are not cut.
  */
 export async function expectWhole(page: Page, names: string[]) {
   await fitted(page);
@@ -123,6 +124,12 @@ export async function expectWhole(page: Page, names: string[]) {
       const nameOf = (element: Element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.tagName;
       const seen = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
       const box = widget.getBoundingClientRect();
+      /** Its part of the widget scrolls down, so he can bring it into view. */
+      const scrolls = (control: Element) => {
+        if (widget.getAttribute("aria-label") !== "Fixture details" && !control.closest('[role="listbox"], table')) return false;
+        for (let around = control.parentElement!; around !== widget; around = around.parentElement!) if (/auto|scroll/.test(getComputedStyle(around).overflowY) && around.scrollHeight > around.clientHeight) return true;
+        return false;
+      };
       const faults: string[] = [];
       const desk = new DOMRect(0, 0, innerWidth, innerHeight);
       if (beside(box, desk) || above(box, desk)) faults.push("the widget is not in the window");
@@ -131,7 +138,7 @@ export async function expectWhole(page: Page, names: string[]) {
         if (!seen(control)) continue;
         const own = control.getBoundingClientRect();
         const listed = control.getAttribute("role") === "option";
-        if (beside(own, box) || (!listed && above(own, box))) faults.push(`${nameOf(control)} is not in the box of the widget`);
+        if (beside(own, box) || (!listed && !scrolls(control) && above(own, box))) faults.push(`${nameOf(control)} is not in the box of the widget`);
         if (listed) continue;
         const texts = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
         for (let text = texts.nextNode(); text; text = texts.nextNode()) {

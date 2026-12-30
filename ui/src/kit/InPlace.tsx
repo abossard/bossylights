@@ -1,0 +1,40 @@
+import { createEffect, createSignal, on, Show } from "solid-js";
+import { Field, type TextProps } from "./Field.tsx";
+
+export interface InPlaceProps extends Pick<TextProps, "label" | "value" | "refuse" | "onText" | "onRefused" | "onDone"> {
+  /** It is a button: 1 press opens it. Else a double press opens it, and Tab in the row of a table. */
+  press?: boolean;
+  /** Opens it with no press, for the name of a new thing. */
+  open?: boolean;
+}
+
+/** A text that turns into a field in its place. Enter and leaving save the text and close the field, and Escape closes it. A text that does not fit keeps the field open with the reason under it. */
+export function InPlace(props: InPlaceProps) {
+  const [isOpen, setOpen] = createSignal(props.open === true);
+  let box: HTMLSpanElement | undefined;
+  const open = () => setOpen(true);
+  createEffect(() => props.open && open());
+  createEffect(on(isOpen, () => {
+    const field = box!.querySelector("input");
+    field?.focus();
+    field?.select();
+  }));
+  const done = () => {
+    const hadKeys = box!.contains(document.activeElement);
+    setOpen(false);
+    // The thing around it, for example its row, takes the keys again.
+    if (hadKeys) box!.closest<HTMLElement>("[tabindex]")?.focus();
+    props.onDone?.();
+  };
+  return (
+    <span class="k-in-place" ref={(element) => { box = element; }}>
+      <Show when={isOpen()} fallback={
+        <Show when={props.press} fallback={<span tabindex={-1} title={props.value} onFocus={open} onDblClick={open}>{props.value}</span>}>
+          <button type="button" title={props.value} onClick={open}>{props.value}</button>
+        </Show>
+      }>
+        <Field kind="text" saves="enter or leave" label={props.label} value={props.value} refuse={props.refuse} onText={props.onText} onRefused={props.onRefused} onDone={done} />
+      </Show>
+    </span>
+  );
+}

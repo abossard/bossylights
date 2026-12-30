@@ -38,7 +38,12 @@ export interface TextProps extends Shared {
   reads?: (text: string) => string;
   /** An empty text is a text that fits: it clears the value and is sent. Else an empty text puts the old value back. */
   clears?: boolean;
-  onText: (text: string) => void;
+  /** Takes the text. When only the engine knows whether it fits, the answer is why it does not: then the field refuses it as with `refuse`. */
+  onText: ((text: string) => void) | ((text: string) => Promise<string | undefined>);
+  /** Hears why the text that he left does not fit. Left out: the reason stands under the field. */
+  onRefused?: (why: string) => void;
+  /** He is done with the field: the text is taken, or he left it or pressed Escape. */
+  onDone?: () => void;
 }
 
 export interface StepsProps extends Shared {
@@ -104,9 +109,33 @@ function Text(props: TextProps) {
   };
   const on = (input: HTMLInputElement, event: FieldEvent) => {
     const [next, effect] = fieldStep(state(), event);
-    setState(next);
+    const left = event.is === "leave" && next.is === "refused" && props.onRefused !== undefined;
+    setState(left ? CLEAN : next);
     if (effect.is === "putBack") input.value = props.value;
-    if (effect.is === "send") props.onText(effect.text);
+    if (left) props.onRefused?.(next.reason);
+    const waits = effect.is === "send" && send(input, effect.text);
+    if (event.is === "leave" || event.is === "escape" || (event.is === "enter" && next.is === "clean" && !waits)) props.onDone?.();
+  };
+  /** The text that waits for an answer. */
+  let asked: string | undefined;
+  /** Gives the text out. True: the answer comes later. */
+  const send = (input: HTMLInputElement, text: string) => {
+    if (text === asked) return true;
+    const answer = props.onText(text);
+    if (!(answer instanceof Promise)) return false;
+    asked = text;
+    void answer.then((why) => {
+      asked = undefined;
+      const isIn = document.activeElement === input;
+      // He typed on, so the answer is about an old text.
+      if (isIn && input.value.trim() !== text) return;
+      if (why === undefined) return isIn && props.onDone?.();
+      if (isIn) return setState({ is: "refused", reason: why });
+      input.value = props.value;
+      if (props.onRefused) props.onRefused(why);
+      else setState({ is: "refused", reason: why });
+    });
+    return true;
   };
   /** The text as the value reads: a number is in the range of the field. */
   const fitted = (text: string) => {
@@ -119,7 +148,12 @@ function Text(props: TextProps) {
   const key = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
     // Off, Enter must not submit a form around it either: aria-disabled does not stop that, as disabled did.
     if (off() && e.key === "Enter") e.preventDefault();
-    if (off() || props.kind === "search") return;
+    if (off()) return;
+    // The browser empties the search too, but it says so only while the field has the keyboard.
+    if (props.kind === "search") {
+      if (e.key === "Escape") void props.onText("");
+      return;
+    }
     if (e.key === "Enter") on(e.currentTarget, { is: "enter", text: judged(e.currentTarget) });
     if (e.key === "Escape") on(e.currentTarget, { is: "escape" });
   };
@@ -129,7 +163,8 @@ function Text(props: TextProps) {
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
     if (gone || off() || props.kind === "search") return;
-    on(e.currentTarget, { is: "leave", text: judged(e.currentTarget), saves: props.saves === "enter or leave" || props.saves === "each letter" });
+    const why = refused();
+    on(e.currentTarget, { is: "leave", text: why === undefined ? judged(e.currentTarget) : { is: "refused", reason: why }, saves: props.saves === "enter or leave" || props.saves === "each letter" });
   };
   /**
    * The input shows each new value. The same value in a new picture of the engine is not a new one, so a text that is not saved stays.
@@ -163,7 +198,7 @@ function Text(props: TextProps) {
             e.currentTarget.value = props.value;
             return;
           }
-          if (props.kind === "search") props.onText(e.currentTarget.value);
+          if (props.kind === "search") void props.onText(e.currentTarget.value);
           on(e.currentTarget, props.saves === "each letter" ? { is: "letter", text: judged(e.currentTarget) } : { is: "typed" });
         }}
         onKeyDown={key}

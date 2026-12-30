@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { Button, Field } from "../kit/index";
 import { MOST } from "./adding";
-import { ADDRESS, channelIn } from "./address";
+import { ADDRESS, addressFault, channelIn } from "./address";
 import { useInside } from "./store";
 
 /** How many new fixtures Add and Place give. While he holds something until he presses a spot, he can type the address here in place of the press. */
@@ -10,7 +10,7 @@ export function Quantity() {
   let box: HTMLDivElement | undefined;
   const type = async (text: string) => {
     const channel = channelIn(text);
-    if (channel === undefined) say("Type an address, for example 1/100");
+    if (channel === undefined) say(addressFault(text));
     else if (await hand.type(ADDRESS, channel)) return frame.back();
     box!.querySelector("input")?.select();
   };

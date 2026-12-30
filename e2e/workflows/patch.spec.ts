@@ -4,7 +4,7 @@ import { nameOf, recordCommands, sentBy } from "../commands";
 import { type Lit, litAt } from "../delta";
 import { actionOf, drag, expectFrame, expectFrameIn, expectNoFrame, expectWhole, lineOf, middleOf, openDesk, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
-import { afterEngine, afterTransitions, settled } from "../settled";
+import { afterEngine, afterTransitions, fitted, settled } from "../settled";
 
 const OUTPUT = 12;
 /** The UV wash of the garage rig. */
@@ -19,8 +19,8 @@ const outputWith = (address?: number): Lit => ({ "1/21": 5, ...(address === unde
 /** The colour `--danger` of a ghost that cannot go there. */
 const RED = "rgb(255, 74, 61)";
 
-/** The widgets that the operator sees: the fixture library and the DMX map in the layout Patch, and the dock. */
-const WIDGETS = ["Fixture library", "DMX map", "Actions", "Blackout", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
+/** The widgets that the operator sees: the fixture library, the DMX map and Fixture details in the layout Patch, and the dock. */
+const WIDGETS = ["Fixture library", "DMX map", "Fixture details", "Actions", "Blackout", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
 
 /** The block of the fixture `name` with `channels` channels at `address` of universe 1 in the DMX map. */
 const blockOf = (page: Page, name: string, address: number, channels: number) =>
@@ -41,6 +41,12 @@ async function expectCovers(page: Page, part: Locator, address: number, why: str
 /** The fixture type of the tests: a dimmer pack with 6 dimmers. Its mode with 6 channels is the first one, and its mode with 1 channel is the second one. Each channel is a dimmer that rests at 0. */
 const DIMMER = "Analogue Dimmer 6Ch";
 
+/** The widget Fixture details, at the right of the DMX map. */
+const detailsOf = (page: Page) => widgetOf(page, "Fixture details");
+
+/** The option `option` of the choice `label` in `part`: a radio button in a radio group. */
+const choiceOf = (part: Locator, label: string, option: string) => part.getByRole("radiogroup", { name: label, exact: true }).getByRole("radio", { name: option, exact: true });
+
 /** The controls of the fixture library, and those that the line of actions has for a new fixture. */
 function libraryOf(page: Page) {
   const library = widgetOf(page, "Fixture library");
@@ -50,6 +56,8 @@ function libraryOf(page: Page) {
     types: library.getByRole("option"),
     typeOf: (maker: string, model: string) => library.getByRole("option", { name: `${maker} ${model}`, exact: true }),
     quantity: lineOf(page).getByRole("textbox", { name: "Quantity", exact: true }),
+    /** The choice of the mode, in Fixture details: "6Ch Mode (6)". */
+    modeOf: (name: string) => choiceOf(detailsOf(page), "Mode", name),
   };
 }
 
@@ -64,6 +72,57 @@ const edgeOf = (part: Locator) =>
     const { borderTopColor, outlineColor } = getComputedStyle(element);
     return [borderTopColor, outlineColor];
   });
+
+/** The columns of the list. In a small window it hides Output first, and then Ch. */
+const COLUMNS = ["No.", "Name", "Address", "Type", "Mode", "Ch", "Groups", "Output"];
+
+/** A field of Fixture details, for example "Address". */
+const fieldOf = (page: Page, name: string) => detailsOf(page).getByRole("textbox", { name, exact: true });
+
+/** The groups in Fixture details: a button for each group of the show, which is pressed when all selected fixtures are in the group. */
+const groupIn = (page: Page, name: string) => detailsOf(page).getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name, exact: true });
+
+/** The DMX map as a list. */
+function listOf(page: Page) {
+  const map = widgetOf(page, "DMX map");
+  const table = map.getByRole("table", { name: "Fixtures", exact: true });
+  const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
+  const rowOf = (name: string) => table.getByRole("row").filter({ has: page.getByRole("cell", { name, exact: true }) });
+  return {
+    map,
+    table,
+    filter: map.getByRole("searchbox", { name: "Filter the rig", exact: true }),
+    /** The rows of the fixtures, without the row of the titles. */
+    rows,
+    /** The row of the fixture `name`. */
+    rowOf,
+    show: (view: "Map" | "List") => choiceOf(map, "View", view).click(),
+    /** Presses the type of the fixture `name`: a text that no double press opens. */
+    press: (name: string, modifiers: Array<"Meta" | "Shift"> = []) => rowOf(name).getByRole("cell").nth(COLUMNS.indexOf("Type")).click({ modifiers }),
+    /** Opens the text of the fixture `name` in the column `column` with a double press, and gives its field. */
+    open: async (name: string, column: "Name" | "Address") => {
+      const cell = rowOf(name).getByRole("cell").nth(COLUMNS.indexOf(column));
+      const { x, y, height } = (await cell.boundingBox())!;
+      // The text is at the left of its cell, after the colour of the type.
+      await page.mouse.dblclick(x + height, y + height / 2);
+      return table.getByRole("textbox", { name: column, exact: true });
+    },
+    /** The list has exactly the fixtures `names`, in this order. */
+    expectNames: async (names: string[], why: string) => {
+      await expect(rows, why).toHaveCount(names.length);
+      await expect(rows, why).toContainText(names);
+    },
+    /** The title of a column, and the button that sorts the list by it. */
+    titleOf: (name: string) => table.getByRole("columnheader", { name, exact: true }),
+  };
+}
+
+/** Each of `parts` is in the box of `widget`, from its left to its right edge. */
+async function expectBeside(parts: Locator, widget: Locator, why: string) {
+  const { x, width } = (await widget.boundingBox())!;
+  const outside = await parts.evaluateAll((all, [left, right]) => all.filter((part) => part.getBoundingClientRect().left < left! - 0.5 || part.getBoundingClientRect().right > right! + 0.5).map((part) => part.textContent), [x, x + width]);
+  expect(outside, why).toEqual([]);
+}
 
 // The DMX map of the new window, in the layout that shows at the start. Each widget is a region with its name:
 // - region "DMX map" with the group "Universe 1" for the area of its 512 channels, 64 in a line. A fixture in it is an option with the name "UV wash, 1/27, 4 channels" and `aria-selected`;
@@ -245,10 +304,10 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
 });
 
 // The fixture library, at the left of the DMX map in the layout Patch: `library` in the text of the screen, at [0, 0, 4, 16] of 24 x 16, least 2 x 3 cells of 12 x 8. What the window must have:
-// - region "Fixture library" with the search box "Search the library", which searches with each letter. Below it is the list box "Fixture types": an option for each result, in the order of the engine and at most 50,
+// - region "Fixture library" with the search box "Search the library", which searches with each letter. Below it is the list box "Fixture types": an option for each type whose maker, name or kind has each word,
 //   with the maker and the name as its name, "Proel Analogue Dimmer 6Ch". The selected type has `aria-selected`;
-// - the radio group "Mode" in the library, while a type is selected: a radio button for each mode with its channels, "6Ch Mode (6)" and "1Ch Group Mode (1)". The mode that the engine proposes is on at first: here the first one.
-//   The choice stays until he selects another type. (In the mockup it is in Fixture details, which comes later.);
+// - the radio group "Mode" in Fixture details, while a type is selected: a radio button for each mode with its channels, "6Ch Mode (6)" and "1Ch Group Mode (1)". The mode that the engine proposes is on at first: here the first one.
+//   The choice stays until he selects another type;
 // - before Move, the region "Actions" has the text field "Quantity" and the buttons "Add" (key Enter, from Quantity) and "Place" (key P, `aria-pressed` while it waits for a press on the map).
 //   With no selected type both are off: "Add: Select a type in the library". After Add the quantity is 1 again;
 // - a drag of a type and Place show the ghost: the note "Analogue Dimmer 6Ch". It stands at the first free place from the pointer on (`NextPlace` with the quantity 0), and the drop goes there;
@@ -257,18 +316,18 @@ test("move the UV wash on the DMX map with a drag, or with Move and a press: the
 // - the new fixtures are selected. 1 gesture is 1 step of Undo;
 // - with no place for the type, the line of actions says NO_PLACE, and the page sends no command. Place waits on.
 test.describe(() => {
-  // An empty show, and all fixture files: no search in the few files of the other tests has more than 50 results.
+  // An empty show, and all fixture files: no search in the few files of the other tests has a long list of results.
   test.use({ show: async ({}, use, testInfo) => use(testInfo.outputPath("new.bossylights")), library: async ({}, use) => use("fixtures/qlcplus") });
 
   const NO_PLACE = "There is no free place";
-  /** The most results of a search (`MATCHES` in crates/wire/src/lib.rs). */
-  const MOST_TYPES = 50;
+  /** A maker with many types: the files in fixtures/qlcplus/Stairville. No other type has this word. The search of the engine gives at most 50 types, and the list shows all of them. */
+  const MANY = { maker: "stairville", types: 103 };
 
   test("a new fixture from the library in 5 ways, each at its address: a drag, Place and a press, a double press, Enter, and a free place first. Used channels give the next free place, 3 times Enter adds 3, 1 Undo takes back 4, and a full rig says so", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
     const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
-    const { search, types, typeOf, quantity, library } = libraryOf(page);
+    const { search, types, typeOf, quantity, modeOf } = libraryOf(page);
     const type = typeOf("Proel", DIMMER);
     const press = (widget: string, name: string) => widgetOf(page, widget).getByRole("button", { name, exact: true }).click();
     const pressSpot = pressSpotOf(page);
@@ -308,10 +367,10 @@ test.describe(() => {
       await expect(lineOf(page)).toContainText(`${name}: Select a type in the library`);
     }
 
-    // 1. The search. More than 50 types have a word that starts with "led", and the list shows 50 of them. Another text shows its own results.
+    // 1. The search. The list shows all types of a maker. Another text shows its own results.
     await search.click();
-    await page.keyboard.type("led");
-    await expect(types).toHaveCount(MOST_TYPES);
+    await page.keyboard.type(MANY.maker);
+    await expect(types).toHaveCount(MANY.types);
     for (const size of WINDOWS) {
       await page.setViewportSize(size);
       await expectWhole(page, WIDGETS);
@@ -324,7 +383,6 @@ test.describe(() => {
     await expect(type).toHaveAttribute("aria-selected", "true");
     await expect(lineOf(page)).toContainText(DIMMER);
     for (const name of ["Add", "Place"]) await expect(actionOf(page, name)).not.toHaveAttribute("aria-disabled", "true");
-    const modeOf = (name: string) => library.getByRole("radiogroup", { name: "Mode", exact: true }).getByRole("radio", { name, exact: true });
     await expect(modeOf("6Ch Mode (6)")).toBeChecked();
     await modeOf("1Ch Group Mode (1)").click();
     await expect(modeOf("1Ch Group Mode (1)")).toBeChecked();
@@ -458,9 +516,479 @@ test.describe(() => {
     }
     await expect(actionOf(page, "Place")).toHaveAttribute("aria-pressed", "false");
   });
+
+  /** Sets the output for `universes`, and gives the check of its channels: `lit`, and no other channel that is not 0. */
+  const plugIn = async (engine: string, address: string, universes: number[]) => {
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes, rate: null } })).toBe("Accepted");
+    return (lit: Lit, why: string) => afterEngine(() => litAt(engine, OUTPUT, universes), why).toEqual({ first: 1, full: true, lit });
+  };
+  /** The channels `first` to `last` of a universe at 255. */
+  const fullFrom = (universe: number, first: number, last: number): Lit => Object.fromEntries(Array.from({ length: last - first + 1 }, (_, at) => [`${universe}/${first + at}`, 255]));
+
+  // The whole of Patch for a rig of an operator. More that the window must have:
+  // - the list box "Fixture types" starts with all makers: a button "Proel 7" with `aria-expanded` for each one, in the order of a person (beamZ is after Ayrton). A press shows its types. With a text, all makers with a result are open.
+  //   The option "Pixel panel" is the first one, and it is not in a kind. The group "Letters" has a button for each first letter, which brings its first maker into view. The types that he added are also under "Recently used" while the search is empty;
+  // - the radio group "Kind": All, Moving head, Wash, Bar, Strobe, Effect, Laser, Haze, Dimmer and Other, from the kinds of `Types`: Color Changer is Wash, Scanner is Moving head, both kinds of LED Bar are Bar, Smoke and Hazer are Haze, Flower and Fan are Effect. A word as "6ch" finds the types with a mode of 6 channels.
+  //   With no result in a kind the list says `No type in Dimmer matches "rush mh6"`, and the button "1 result in All" selects All;
+  // - Fixture details of a type, before Add: its name as a heading, "Martin · Moving head", "Press Add to patch at 1/1", the field "Address" ("First address" with a quantity above 1), which selects the place, the modes and the channels of the mode,
+  //   and the list "Group for the new fixtures" when the show has a group: No group, and each group. A new fixture is then in this group, in the same step of Undo. "+ New group" with nothing selected makes an empty group;
+  // - the actions Change type (Y), Copy (C), Close gaps (G) and Rename (W) between Place, Move and Remove. While a type is selected, only Add, Place and Change type work, and Change type shows the fixtures that it changes;
+  // - Copy waits for a press on the map or for a typed address, as Move. The quantity counts for it, and is 1 again after it. The copies have the type, the mode and the options of their fixture, are in its groups, and are selected;
+  // - Close gaps works inside each universe, and the line says "2 fixtures have a new address" or "There are no gaps". When the selected fixtures are in 2 universes, Fixture details has the button "Also close the gaps between universes".
+  //   No question before it, and none for the field "First address": Undo takes them back;
+  // - the button "Universe 1" beside each universe of the map selects its fixtures. While a type is selected, new fixtures start at its first free place. The arrows go through the fixtures and not to this button. The radio group "Size" has S, M and L: 512, 64 and 32 channels in a line.
+  //   The heading of the map shows the address under the mouse;
+  // - Command A in the list selects each row that shows. Remove of all fixtures asks 1 time: "This removes all fixtures. Press Remove again".
+  test("an operator patches a rig from an empty show: 4 moving heads, a dimmer pack and a bar from the library, with groups, names, modes and addresses. Then he changes types, copies, closes gaps and removes, and the light follows each time", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    const expectOutput = await plugIn(ENGINE, device.address, [1, 2]);
+    const fullAt = async (fixture: number) => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    /** The show has exactly these fixtures. */
+    const expectRig = (rig: Record<string, string>, why: string) =>
+      afterEngine(async () => Object.fromEntries((await query(ENGINE)).patch.map(({ name, universe, address, channels }) => [name, `${universe}/${address}, ${channels}`])), why).toEqual(rig);
+    const expectGroups = (groups: Record<string, number[]>, why: string) =>
+      afterEngine(async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member))])), why).toEqual(groups);
+    const { library, search, types, typeOf, quantity, modeOf } = libraryOf(page);
+    const { map, rows, rowOf, filter, show, press, expectNames } = listOf(page);
+    const details = detailsOf(page);
+    const groupName = details.getByRole("textbox", { name: "Name of the group", exact: true });
+    const newAddress = lineOf(page).getByRole("textbox", { name: "New address", exact: true });
+    const key = (name: string) => page.keyboard.press(name);
+    const pressUndo = () => widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
+    const commandsFor = async (act: () => Promise<void>) =>
+      (await sentBy(page, async () => {
+        await act();
+        await settled(page);
+      })).map(nameOf);
+    /** He writes the name of the selected fixtures in Fixture details. */
+    const rename = async (field: "Name" | "Names", name: string) => {
+      await fieldOf(page, field).fill(name);
+      await key("Enter");
+    };
+
+    await openDesk(page, ENGINE);
+    await recordCommands(page);
+    for (const text of ["0 fixtures", "0 channels", "0 universes in use", "No groups yet"]) await expect(details).toContainText(text);
+    for (const [name, why] of [["Change type", "Select a type in the library"], ["Copy", "Select a fixture"], ["Close gaps", "Select a fixture"], ["Rename", "Select a fixture"]] as const) {
+      await expect(actionOf(page, name)).toHaveAttribute("aria-disabled", "true");
+      const { x, y } = await middleOf(actionOf(page, name));
+      await page.mouse.click(x, y);
+      await expect(lineOf(page)).toContainText(`${name}: ${why}`);
+    }
+
+    // 1. The library with no text: the makers, counted by hand in fixtures/qlcplus.
+    const makers = library.getByRole("button", { expanded: false });
+    await expect(makers).toHaveCount(147);
+    await expect(makers).toContainText(["Abstract", "Acme", "ADB", "AFX", "Ayra", "Ayrton", "beamZ", "Betopper", "Cameo", "Proel"]);
+    await expect(types).toHaveCount(1);
+    const proel = library.getByRole("button", { name: "Proel 7", exact: true });
+    await library.getByRole("group", { name: "Letters", exact: true }).getByRole("button", { name: "P", exact: true }).click();
+    await expect(library.getByRole("button", { name: "Philips 1", exact: true })).toBeInViewport({ ratio: 0.9 });
+    await proel.click();
+    await expect(library.getByRole("button", { name: "Proel 7", expanded: true, exact: true })).toBeVisible();
+    await expect(types).toHaveCount(8);
+    // Of the 7 types of Proel, 1 is a dimmer. Of all dimmers, 2 have a mode with 6 channels.
+    await choiceOf(library, "Kind", "Dimmer").click();
+    await expect(library.getByRole("button", { name: "Proel 1", expanded: true, exact: true })).toBeVisible();
+    await expect(types).toHaveCount(1);
+    await search.fill("6ch");
+    await expect(types).toHaveCount(2);
+    for (const type of [typeOf("Botex", "DPX 620 III"), typeOf("Proel", DIMMER)]) await expect(type).toBeVisible();
+    await search.fill("rush mh6");
+    await expect(library).toContainText('No type in Dimmer matches "rush mh6"');
+    await library.getByRole("button", { name: "1 result in All", exact: true }).click();
+    await expect(choiceOf(library, "Kind", "All")).toBeChecked();
+    await expect(typeOf("Martin", "Rush MH6 Wash")).toBeVisible();
+
+    // 2. 4 moving heads with 14 channels: Enter, the quantity, Enter. The Strobe is their first channel, and it rests at 8, the lowest value of its first range "Open". The Dimmer is the second channel, and Dimmer fine the third one.
+    const strobes = (...addresses: number[]): Lit => Object.fromEntries(addresses.map((address) => [`1/${address}`, 8]));
+    await search.click();
+    await key("Enter");
+    await expect(details.getByRole("heading", { name: "Rush MH6 Wash", exact: true })).toBeVisible();
+    for (const text of ["Martin · Moving head", "Press Add to patch at 1/1", "2 Dimmer"]) await expect(details).toContainText(text);
+    await expect(fieldOf(page, "Address")).toHaveValue("1/1");
+    await page.keyboard.type("4");
+    await expect(fieldOf(page, "First address")).toHaveValue("1/1");
+    await key("Enter");
+    await expect(details).toContainText("4 selected");
+    await expect(quantity).toHaveValue("1");
+    await expectOutput(strobes(1, 15, 29, 43), "4 new moving heads");
+    await rename("Names", "Mover");
+    await expectRig({ "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" }, "the names of 4 fixtures");
+    await fullAt(1);
+    const mover = { "1/2": 255, "1/3": 255 };
+    await expectOutput({ ...strobes(1, 15, 29, 43), ...mover }, "Mover 1 at full");
+    await groupIn(page, "+ New group").click();
+    await expect(groupName).toBeFocused();
+    await page.keyboard.type("Movers");
+    await key("Enter");
+    await expectGroups({ Movers: [1, 2, 3, 4] }, "a group of the 4 moving heads");
+
+    // An empty group, for fixtures that come later.
+    await key("Escape");
+    await details.getByRole("button", { name: "+ New group", exact: true }).click();
+    await expect(groupName).toBeFocused();
+    await page.keyboard.type("Front");
+    await key("Enter");
+    await expectGroups({ Movers: [1, 2, 3, 4], Front: [] }, "a group with no fixture");
+    await expect(details.getByRole("button", { name: "Select 4", exact: true })).toBeVisible();
+    await expect(details.getByRole("button", { name: "no fixtures", exact: true })).toHaveAttribute("aria-disabled", "true");
+
+    // 3. A dimmer pack at an address that he types before Add, in the empty group. 1 Undo takes it out of the show and of the group.
+    await search.fill("");
+    await expect(library).toContainText("Recently used");
+    await search.fill("proel analogue");
+    await typeOf("Proel", DIMMER).click();
+    await fieldOf(page, "Address").fill("1/101");
+    await key("Enter");
+    await expect(details).toContainText("Press Add to patch at 1/101");
+    await details.getByRole("combobox", { name: /^Group for the new fixtures/ }).click();
+    await page.getByRole("option", { name: /^Front/ }).click();
+    await actionOf(page, "Add").click();
+    await expect(blockOf(page, DIMMER, 101, 6)).toHaveAttribute("aria-selected", "true");
+    await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "the dimmer pack in its group");
+    await pressUndo();
+    await expect(blockOf(page, DIMMER, 101, 6)).toHaveCount(0);
+    await expectGroups({ Movers: [1, 2, 3, 4], Front: [] }, "1 Undo of Add");
+    await typeOf("Proel", DIMMER).click();
+    await fieldOf(page, "Address").fill("1/101");
+    await key("Enter");
+    await details.getByRole("combobox", { name: /^Group for the new fixtures/ }).click();
+    await page.getByRole("option", { name: /^Front/ }).click();
+    await actionOf(page, "Add").click();
+    await rename("Name", "Dimmers 1");
+    await fullAt(5);
+    await expectOutput({ ...strobes(1, 15, 29, 43), ...mover, ...fullFrom(1, 101, 106) }, "the dimmer pack at full");
+
+    // 4. The bar. Its file has the modes with 3, 6, 8, 12 and 16 channels. The first one with a dimmer and a colour has 6 channels: red, green, blue and the dimmer.
+    await search.fill("dotz bar 1.4");
+    const bar = typeOf("American DJ", "Dotz Bar 1.4");
+    await bar.click();
+    for (const mode of [3, 6, 8, 12, 16]) await expect(modeOf(`${mode} Channel (${mode})`), "the mode for a new fixture").toBeChecked({ checked: mode === 6 });
+    await drag(page, await middleOf(bar), await spotOf(page, 1, 121));
+    await expect(blockOf(page, "Dotz Bar 1.4", 121, 6)).toHaveAttribute("aria-selected", "true");
+    await rename("Name", "Front bar");
+    await fullAt(6);
+    expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 6 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+    const others: Lit = { ...strobes(1, 15, 29, 43), ...mover, ...fullFrom(1, 101, 106) };
+    await expectOutput({ ...others, "1/121": 255, "1/124": 255 }, "the bar in red");
+
+    // 5. Another mode, in the list. With 8 channels the Color macros are the fourth one and rest at 7, the middle of "No function" from 0 to 15. The dimmer is the sixth one.
+    await show("List");
+    await rowOf("Front bar").getByRole("combobox", { name: /^Mode of Front bar/ }).click();
+    await page.getByRole("option", { name: "8 Channel", exact: true }).click();
+    await expect(rowOf("Front bar").getByRole("cell")).toHaveText(["6", "Front bar", "1/121", "Dotz Bar 1.4", /8 Channel$/, "8", "", `DDP to ${device.address}`]);
+    await expectOutput({ ...others, "1/124": 7 }, "the new mode releases the bar");
+    await fullAt(6);
+    await expectOutput({ ...others, "1/124": 7, "1/126": 255 }, "the bar at full with 8 channels");
+
+    // 6. Another type. The fixture stays selected while he selects a type, and the line works only on the type. The first mode of this type with a dimmer and a colour has the dimmer as its fifth channel.
+    await press("Front bar");
+    await search.fill("generic rgbw");
+    await typeOf("Generic", "Generic RGBW").click();
+    await expect(modeOf("RGBW Dimmer (5)")).toBeChecked();
+    await expect(actionOf(page, "Change type")).toContainText("Front bar");
+    const remove = await middleOf(actionOf(page, "Remove"));
+    expect(await commandsFor(() => page.mouse.click(remove.x, remove.y)), "Remove while a type is selected").toEqual([]);
+    await expect(lineOf(page)).toContainText("Remove: Select fixtures in the DMX map first");
+    await actionOf(page, "Change type").click();
+    await expect(rowOf("Front bar").getByRole("cell").nth(COLUMNS.indexOf("Type"))).toHaveText("Generic RGBW");
+    await expectOutput(others, "the new type releases the bar");
+    await fullAt(6);
+    await expectOutput({ ...others, "1/125": 255 }, "the bar at full with another type");
+
+    // 7. 2 copies of the dimmer pack in universe 2. They are in its group, and 1 Undo takes both away.
+    const movers = { "Mover 1": "1/1, 14", "Mover 2": "1/15, 14", "Mover 3": "1/29, 14", "Mover 4": "1/43, 14" };
+    const copies = { "Dimmers 1": "1/101, 6", "Dimmers 2": "2/1, 6", "Dimmers 3": "2/7, 6" };
+    const copy = async () => {
+      await press("Dimmers 1");
+      await quantity.fill("2");
+      await actionOf(page, "Copy").click();
+      await expect(actionOf(page, "Copy")).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.type("2/1");
+      await expect(newAddress).toHaveValue("2/1");
+      await key("Enter");
+      await expect(rows).toHaveCount(8);
+      await expect(quantity).toHaveValue("1");
+    };
+    await copy();
+    await pressUndo();
+    await expectRig({ ...movers, "Dimmers 1": "1/101, 6", "Front bar": "1/121, 5" }, "1 Undo of 2 copies");
+    await expectGroups({ Movers: [1, 2, 3, 4], Front: [5] }, "1 Undo of 2 copies");
+    await copy();
+    for (const name of ["Dimmers 2", "Dimmers 3"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
+    await expectRig({ ...movers, ...copies, "Front bar": "1/121, 5" }, "2 copies");
+    await expectGroups({ Movers: [1, 2, 3, 4], Front: [5, 7, 8] }, "the copies are in the group");
+    await fullAt(7);
+    await expectOutput({ ...others, "1/125": 255, ...fullFrom(2, 1, 6) }, "the first copy at full");
+
+    // 8. Mover 2 goes, and Close gaps moves the 2 after it. Command A selects only the rows of the filter.
+    await press("Mover 2");
+    await key("Backspace");
+    await expect(rowOf("Mover 2")).toHaveCount(0);
+    await filter.fill("mover");
+    await expectNames(["Mover 1", "Mover 3", "Mover 4"], "the filter");
+    await press("Mover 3");
+    const { x, y } = await middleOf(actionOf(page, "Close gaps"));
+    await page.mouse.click(x, y);
+    await expect(lineOf(page)).toContainText("Close gaps: Select 2 or more fixtures");
+    await key("Meta+a");
+    await expect(details).toContainText("3 selected");
+    await actionOf(page, "Close gaps").click();
+    await expect(lineOf(page)).toContainText("2 fixtures have a new address");
+    const three = { "Mover 1": "1/1, 14", "Mover 3": "1/15, 14", "Mover 4": "1/29, 14" };
+    await expectRig({ ...three, ...copies, "Front bar": "1/121, 5" }, "Close gaps");
+    const inLine: Lit = { ...strobes(1, 15, 29), ...mover, "1/125": 255 };
+    await expectOutput({ ...inLine, ...fullFrom(1, 101, 106), ...fullFrom(2, 1, 6) }, "Close gaps");
+    await key("g");
+    await expect(lineOf(page)).toContainText("There are no gaps");
+
+    // 9. The dimmer packs are in 2 universes, and each universe has no gap. Over the universes they go in 1 line, with 1 press. Then a typed address for all 3. Each one is 1 step of Undo.
+    await filter.fill("dimmers");
+    await press("Dimmers 1");
+    await key("Meta+a");
+    await expect(details).toContainText("3 selected");
+    await details.getByRole("button", { name: "Also close the gaps between universes", exact: true }).click();
+    const closed = { ...three, "Dimmers 1": "1/101, 6", "Dimmers 2": "1/107, 6", "Dimmers 3": "1/113, 6", "Front bar": "1/121, 5" };
+    await expectRig(closed, "Close gaps over the universes");
+    await expectOutput({ ...inLine, ...fullFrom(1, 101, 112) }, "Close gaps over the universes");
+    await expect(details.getByRole("button", { name: "Also close the gaps between universes", exact: true })).toHaveCount(0);
+    await fieldOf(page, "First address").fill("1/301");
+    await key("Enter");
+    const rig = { ...three, "Dimmers 1": "1/301, 6", "Dimmers 2": "1/307, 6", "Dimmers 3": "1/313, 6", "Front bar": "1/121, 5" };
+    await expectRig(rig, "a typed address for 3 fixtures");
+    await expectOutput({ ...inLine, ...fullFrom(1, 301, 312) }, "a typed address for 3 fixtures");
+    await pressUndo();
+    await expectRig(closed, "1 Undo of the address");
+    await fieldOf(page, "First address").fill("1/301");
+    await key("Enter");
+    await expectRig(rig, "the address again");
+
+    // 10. The map. A press on the number of a universe, the address under the mouse, and the 3 sizes.
+    await filter.fill("");
+    await show("Map");
+    const universe = (number: number) => map.getByRole("button", { name: `Universe ${number}`, exact: true });
+    await universe(1).click();
+    await expect(details).toContainText("7 selected");
+    const place = await spotOf(page, 1, 75);
+    await page.mouse.move(place.x, place.y);
+    await expect(map).toContainText("1/75");
+    for (const [size, channels] of [["L", 32], ["S", 512], ["M", 64]] as const) {
+      await choiceOf(map, "Size", size).click();
+      await expect(choiceOf(map, "Size", size)).toBeChecked();
+      await fitted(page);
+      const [pack, area] = [(await blockOf(page, "Dimmers 1", 301, 6).boundingBox())!, (await map.getByRole("group", { name: "Universe 1", exact: true }).boundingBox())!];
+      expect(pack.width / area.width, `6 channels in the size ${size}`).toBeCloseTo(6 / channels, 2);
+    }
+    // With a type, the number of a universe is the place for the new fixtures. The first free place for 6 channels in universe 1 is after the moving heads.
+    await search.fill("proel analogue");
+    await typeOf("Proel", DIMMER).click();
+    for (const [number, address] of [[3, "3/1"], [1, "1/43"]] as const) {
+      await universe(number).click();
+      await expect(fieldOf(page, "Address")).toHaveValue(address);
+      await expect(details).toContainText(`Press Add to patch at ${address}`);
+    }
+
+    // 11. Remove of all fixtures asks 1 time. 1 Undo brings them back with their groups, and their values stay away.
+    await show("List");
+    await press("Mover 1");
+    await key("Meta+a");
+    expect(await commandsFor(() => key("Backspace")), "the question of Remove").toEqual([]);
+    await expect(lineOf(page)).toContainText("This removes all fixtures. Press Remove again");
+    await key("Backspace");
+    await expect(rows).toHaveCount(0);
+    await expectOutput({}, "no fixture");
+    await pressUndo();
+    await expectRig(rig, "Undo of Remove");
+    await expectGroups({ Movers: [1, 3, 4], Front: [5, 7, 8] }, "Undo of Remove");
+    await expectOutput(strobes(1, 15, 29), "Undo of Remove");
+  });
+
+  // A pixel panel, and a patch from a table. More that the window must have:
+  // - the button "File" at the top opens the dialog "File" with the button "Import a patch from a CSV file…". It opens the file selector of the browser (`<input type="file">`), and in the app the web view of macOS opens its own selector for it;
+  // - the table can have a comma, a semicolon or a tab between its cells, and its first row has the titles: Number, Name, Address, Maker, Type, Mode, Channels and Groups. The mode of a pixel panel is "32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels".
+  //   When the mode is not in the type, the first mode with this number of channels counts. Each correct row comes in, all in 1 step of Undo, and the line says "Imported 3 of 6 fixtures. See Details for the other 3";
+  // - then Fixture details has the heading "Import a patch", the button "Close" and a row for each other fixture: "Not imported. " with the reason. A type that is not in the library can be another one:
+  //   the button says "Select a type in the library to use it", and after a press on a type "Use Generic RGBW". When the desk does not find the columns, he selects them in the lists "Column for Name", "Column for Address" and "Column for Type",
+  //   and the button says "Import 1 row";
+  // - the search finds the option "Pixel panel" with the words pixel, panel, LED, strip, matrix, wall and more, and with a size as "40x10", which also fills the fields. Fixture details then has the fields "Columns" and "Rows",
+  //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Zigzag) and
+  //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with RGBW, Full pixels, Top left, Snake and Rows. A panel of the show has the same;
+  // - Add takes what is in the fields at the first press, also with no Enter before it. A wrong size stays in its field with the reason, and Add does nothing.
+  test("a patch from a table, and a pixel panel: wrong rows of the table say why, Add takes the size of the panel at the first press, a size above the limit says why, and 1 pixel follows each change of the wire, of the split and of the colour order", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    const expectOutput = await plugIn(ENGINE, device.address, [1, 2, 3, 4]);
+    const fullAt = async (fixture: number) => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    const expectRig = (rig: Record<string, string>, why: string) =>
+      afterEngine(async () => Object.fromEntries((await query(ENGINE)).patch.map(({ name, universe, address, mode }) => [name, `${universe}/${address}, ${mode}`])), why).toEqual(rig);
+    /** The pixel in column 11 of row 6 of the panel `fixture`, in red. The pixels are lights, row by row from the top left: with 32 columns it is the light 5 × 32 + 11 = 171 of the panel. */
+    const redPixel = async (fixture: number) => {
+      const light = (await query(ENGINE)).patch.find((each) => each.fixture === fixture)!.first + 170;
+      expect(await send(ENGINE, { SetColour: { target: { Light: { light } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+      expect(await send(ENGINE, { SetIntensity: { target: { Light: { light } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    };
+    const { search, types, typeOf, library } = libraryOf(page);
+    const { map, show } = listOf(page);
+    const details = detailsOf(page);
+    const key = (name: string) => page.keyboard.press(name);
+    const pressUndo = () => widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
+    const commandsFor = async (act: () => Promise<void>) =>
+      (await sentBy(page, async () => {
+        await act();
+        await settled(page);
+      })).map(nameOf);
+    const importTable = async (name: string, lines: string[]) => {
+      await page.getByRole("button", { name: "File", exact: true }).click();
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("dialog", { name: "File", exact: true }).getByRole("button", { name: "Import a patch from a CSV file…", exact: true }).click();
+      await (await chooser).setFiles({ name, mimeType: "text/csv", buffer: Buffer.from(lines.join("\r\n")) });
+    };
+
+    await openDesk(page, ENGINE);
+    await recordCommands(page);
+
+    // 1. A table with 6 rows, and 3 of them are correct. The pixel of the panel: its wire starts at the bottom left and each row starts at the left. The row 6 from the top is the fifth one from the bottom, so 4 × 32 + 10 = 138 pixels are before it.
+    // With 4 channels for each pixel it starts 552 channels after 2/1: 3/41.
+    await importTable("Club.csv", [
+      "Number,Name,Address,Maker,Type,Mode,Channels,Groups",
+      '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
+      "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
+      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Zigzag / Rows / Full pixels,1280,",
+      "4,Broken,1/700,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
+      "5,Old PAR,1/200,NoName,Par 64,5ch,5,",
+      "6,On top,1/103,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,",
+    ]);
+    await expect(lineOf(page)).toContainText("Imported 3 of 6 fixtures. See Details for the other 3");
+    const imported = { "Front 1": "1/101, 6Ch Mode", "Front 2": "1/107, 1Ch Group Mode", "LED wall": "2/1, 32 columns, 10 rows" };
+    await expectRig(imported, "the correct rows");
+    // The engine gives each panel a group with its name.
+    const groups = async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member))]));
+    await afterEngine(groups, "the groups of the table").toEqual({ Front: [1, 2], "All dimmers": [1], "LED wall": [3] });
+    for (const fixture of [1, 2]) await fullAt(fixture);
+    await redPixel(3);
+    await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255 }, "the imported fixtures");
+    await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toBeVisible();
+    const lineIn = (name: string) => details.getByRole("row").filter({ hasText: name });
+    await expect(lineIn("Broken")).toContainText("Not imported. 1/700 is not an address. Type it as 3/100");
+    await expect(lineIn("Old PAR")).toContainText("Not imported. The library has no NoName Par 64");
+    await expect(lineIn("On top")).toContainText("Not imported. Front 1 uses these channels");
+
+    // Another type for the one that the library does not have. The first mode of it with 5 channels has the dimmer as its fifth channel: 1/204.
+    await expect(lineIn("Old PAR").getByRole("button", { name: "Select a type in the library to use it", exact: true })).toHaveAttribute("aria-disabled", "true");
+    await search.fill("generic rgbw");
+    await typeOf("Generic", "Generic RGBW").click();
+    await lineIn("Old PAR").getByRole("button", { name: "Use Generic RGBW", exact: true }).click();
+    await expectRig({ ...imported, "Old PAR": "1/200, RGBW Dimmer" }, "another type for a row");
+    await fullAt(4);
+    await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255, "1/204": 255 }, "another type for a row");
+    await details.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(details.getByRole("heading", { name: "Import a patch", exact: true })).toHaveCount(0);
+    await pressUndo();
+    await expectRig(imported, "Undo of the other type");
+    await pressUndo();
+    await expectRig({}, "1 Undo of the import");
+    await afterEngine(groups, "1 Undo of the import").toEqual({});
+
+    // Titles that the desk does not know: he selects the columns.
+    await importTable("Lampen.csv", ["Lampe;Kanal;Modell", "Links;1/1;Analogue Dimmer 6Ch"]);
+    await expect(lineOf(page)).toContainText("Select the columns of the table in Details");
+    for (const [field, title] of [["Name", "Lampe"], ["Address", "Kanal"], ["Type", "Modell"]] as const) {
+      await details.getByRole("combobox", { name: new RegExp(`^Column for ${field}`) }).click();
+      await page.getByRole("option", { name: new RegExp(`^${title}`) }).click();
+    }
+    await details.getByRole("button", { name: "Import 1 row", exact: true }).click();
+    await expectRig({ Links: "1/1, 6Ch Mode" }, "a table with other titles");
+    await pressUndo();
+    await expectRig({}, "Undo of the second table");
+
+    // 2. The size in the search fills the fields. A size above the limit: Add does nothing, and the reason is at the field.
+    await show("Map");
+    await search.fill("40x10");
+    await expect(types).toHaveCount(1);
+    const panel = library.getByRole("option", { name: "Pixel panel", exact: true });
+    await panel.click();
+    await expect(details.getByRole("heading", { name: "Pixel panel", exact: true })).toBeVisible();
+    await expect(fieldOf(page, "Columns")).toHaveValue("40");
+    await expect(fieldOf(page, "Rows")).toHaveValue("10");
+    for (const [label, option] of [["Colour order", "RGBW"], ["Split across universes", "Full pixels"], ["Start corner", "Top left"], ["Wire", "Snake"], ["Direction", "Rows"]] as const) await expect(choiceOf(details, label, option), label).toBeChecked();
+    await fieldOf(page, "Address").fill("2/1");
+    await key("Enter");
+    // 1024 × 10 is 10240 pixels.
+    for (const [columns, why] of [["2000", "1 to 1024"], ["1024", "At most 8192 pixels"]] as const) {
+      await fieldOf(page, "Columns").fill(columns);
+      const add = await middleOf(actionOf(page, "Add"));
+      expect(await commandsFor(() => page.mouse.click(add.x, add.y)), `Add with ${columns} columns`).toEqual([]);
+      await expect(details).toContainText(why);
+      await expect(fieldOf(page, "Columns")).toHaveValue(columns);
+      await expect(fieldOf(page, "Columns")).toHaveAttribute("aria-invalid", "true");
+    }
+    await expectRig({}, "a size above the limit");
+
+    // Add at the first press, with the keyboard still in the field: 32 × 10 pixels with 4 channels are 1280 channels, so universe 2 and 3, and 4/1 to 4/256.
+    await fieldOf(page, "Columns").fill("32");
+    await actionOf(page, "Add").click();
+    const block = map.getByRole("option", { name: "Pixel panel, 2/1, 1280 channels", exact: true });
+    await expect(block).toHaveAttribute("aria-selected", "true");
+    await expectRig({ "Pixel panel": "2/1, 32 columns, 10 rows" }, "Add at the first press");
+    for (const text of ["Universe 2 128 pixels, 1 to 512", "Universe 3 128 pixels, 1 to 512", "Universe 4 64 pixels, 1 to 256"]) await expect(details).toContainText(text);
+    await fieldOf(page, "Name").fill("LED wall");
+    await key("Enter");
+    await expectRig({ "LED wall": "2/1, 32 columns, 10 rows" }, "the name of the panel");
+
+    // 3. The pixel in column 11 of row 6 follows each change. `before` is the number of pixels before it on the wire. With 4 channels for a pixel, 128 of them are in a universe.
+    // Snake: the sixth row goes back, so before = 5 × 32 + 21 = 181, and 181 × 4 = 724 channels after 2/1 is 3/213.
+    const wire = details.getByRole("img", { name: "The path of the wire, with 1 colour for each universe", exact: true });
+    await expect(wire).toBeVisible();
+    await settled(page);
+    const snake = await wire.screenshot();
+    await redPixel(1);
+    await expectOutput({ "3/213": 255 }, "the pixel on the wire as a snake");
+    const changes: Array<[label: string, option: string, at: string, why: string]> = [
+      ["Wire", "Zigzag", "3/169", "each row starts at the left: before = 170"],
+      ["Start corner", "Top right", "3/213", "each row starts at the right: before = 160 + 21"],
+      ["Start corner", "Bottom right", "3/85", "from the bottom it is in the fifth row: before = 128 + 21 = 149"],
+      ["Start corner", "Bottom left", "3/41", "before = 128 + 10 = 138"],
+      ["Start corner", "Top left", "3/169", "as before"],
+      ["Direction", "Columns", "2/421", "10 columns with 10 pixels are before its column: before = 100 + 5 = 105"],
+      ["Direction", "Rows", "3/169", "as before"],
+      ["Colour order", "GRBW", "3/170", "red is the second channel of a pixel"],
+      ["Colour order", "RGB", "3/1", "170 full pixels with 3 channels are in universe 2, and 2/511 and 2/512 are free"],
+      ["Split across universes", "Fill each universe", "2/511", "170 × 3 = 510 channels are before it, and it uses 2/511, 2/512 and 3/1"],
+      ["Split across universes", "Full rows", "3/31", "5 rows with 96 channels are in universe 2, and the sixth row starts at 3/1"],
+      ["Colour order", "BGR", "3/33", "red is the third channel of a pixel"],
+    ];
+    for (const [label, option, at, why] of changes) {
+      await choiceOf(details, label, option).click();
+      await expect(choiceOf(details, label, option)).toBeChecked();
+      await expectOutput({ [at]: 255 }, `${label} ${option}: ${why}`);
+      await settled(page);
+      if (option === "Zigzag") expect((await wire.screenshot()).equals(snake), "the picture of the wire is another one").toBe(false);
+      if (option === "Fill each universe") await expect(details).toContainText("The last pixel continues in the next universe");
+      if (option === "Full rows") for (const text of ["Universe 2 160 pixels, 1 to 480", "Universe 3 160 pixels, 1 to 480"]) await expect(details).toContainText(text);
+    }
+    await pressUndo();
+    await expect(choiceOf(details, "Colour order", "RGB")).toBeChecked();
+    await expectOutput({ "3/31": 255 }, "Undo of the colour order");
+
+    // Another size of a panel of the show releases its values: 16 × 10 pixels with 3 channels.
+    await fieldOf(page, "Columns").fill("16");
+    await key("Enter");
+    await expect(map.getByRole("option", { name: "LED wall, 2/1, 480 channels", exact: true })).toHaveCount(1);
+    await expectOutput({}, "another size");
+
+    // 4. A second panel with a drag from the library, with the size from the search: 8 × 8 pixels with 4 channels.
+    await search.fill("8x8");
+    await drag(page, await middleOf(panel), await spotOf(page, 4, 1));
+    await expect(map.getByRole("option", { name: "Pixel panel, 4/1, 256 channels", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expectRig({ "LED wall": "2/1, 16 columns, 10 rows", "Pixel panel": "4/1, 8 columns, 8 rows" }, "a panel with a drag");
+    // Red is the first of the 4 channels of each pixel.
+    expect(await send(ENGINE, { SetColour: { target: { Fixture: { fixture: 2 } }, red: FULL, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+    await fullAt(2);
+    await expectOutput(Object.fromEntries(Array.from({ length: 64 }, (_, pixel) => [`4/${pixel * 4 + 1}`, 255])), "the second panel in red");
+  });
 });
 
-// The keys of the new window. Each widget is 1 stop for Tab, from the left to the right, and the dock is the last one. After the dock comes the first widget again, and Shift and Tab goes the other way.
+// The keys of the new window. Each widget is 1 stop for Tab, but Tab goes through its text fields first, as in Fixture details. The widgets come from the left to the right, and the dock is the last one. After the dock comes the first widget again, and Shift and Tab goes the other way.
 // In a widget the frame starts at the selected thing, else at the one that had it last, else at the first one. The test sees the frame as the keyboard focus with the line of `:focus-visible` (`expectFrame`).
 // | The operator presses | The frame is then on, and Enter uses it |
 // |---|---|
@@ -468,7 +996,7 @@ test.describe(() => {
 // | an arrow down in the search | the first result, which is then selected. The arrows go through the results |
 // | Enter in the search or on a type | the text field "Quantity", with its text selected |
 // | Enter in Quantity | Quantity: the new fixture is there, and the next Enter adds 1 more |
-// | a digit, not in a field | Quantity, with this digit. On a slider: the text field "Type a number" over it, and Enter gives the number to the slider, which has the frame again |
+// | a digit, not in a field | Quantity, with this digit, while a type is selected. While fixtures are selected: the address in Fixture details. On a slider: the text field "Type a number" over it, and Enter gives the number to the slider, which has the frame again |
 // | Tab or Shift and Tab to the DMX map | the selected fixture. An arrow goes to the nearest fixture in this direction, and also selects it. With none there, left and right go to the next line. At the first fixture an arrow left changes nothing |
 // | M | the fixture, as before. The text field "New address" is in the place of Quantity while Move or Place waits |
 // | a digit while Move waits | "New address", with this digit. Enter moves the fixtures, and then the frame is on the fixture again. An address that the engine refuses stays in the field with its text selected, the line says why, and Move waits on |
@@ -537,6 +1065,8 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
 
   // 3. Move with a typed address. The Strobe uses 1/83, so this address stays in the field, and the next digit replaces it.
   await key("Shift+Tab");
+  await expectFrameIn(detailsOf(page), "after Shift and Tab from Quantity");
+  await key("Shift+Tab");
   await expectAtFixture(dimmerAt(88), "after Shift and Tab");
   await key("m");
   await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "true");
@@ -578,7 +1108,9 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   for (const [number, address] of [[1, 88], [2, 94]] as const) await expect(blockOf(page, `${DIMMER} ${number}`, address, 6)).toHaveAttribute("aria-selected", "true");
   await expect(quantity).toHaveValue("1");
   await key("Shift+Tab");
-  await expectFrameIn(map, "after Shift and Tab with 2 selected fixtures");
+  await expectFrameIn(detailsOf(page), "after Shift and Tab with 2 selected fixtures");
+  await key("Shift+Tab");
+  await expectFrameIn(map, "after Shift and Tab from the details of 2 fixtures");
   expect(await commandsFor(() => key("Backspace"))).toEqual(["Unpatch"]);
   await expect(map.getByRole("option", { name: DIMMER })).toHaveCount(0);
 
@@ -619,14 +1151,18 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
     await expect(lineOf(page)).toContainText(name);
   }
 
-  // 8. Tab: the DMX map, the dock, the fixture library, and back. In the dock he goes to Blackout and to the Grand Master. 50 % of 255 is 128, as the level is round(50 × 255 / 100) = 128.
+  // 8. Tab: the DMX map, Fixture details, the dock, the fixture library, and back. In the dock he goes to Blackout and to the Grand Master. 50 % of 255 is 128, as the level is round(50 × 255 / 100) = 128.
   /** Presses `arrow` until `control` has the frame. Each press goes to the next control of the line, so it ends after the controls of the dock. */
   const arrowTo = async (arrow: string, control: Locator, why: string) => {
     for (let left = await dock.getByRole("button").count() + 1; left > 0 && !(await control.evaluate((element) => element === document.activeElement)); left--) await key(arrow);
     await expectFrame(control, why);
   };
   await key("Tab");
-  await expectFrameIn(dock, "after Tab from the DMX map");
+  await expectFrame(fieldOf(page, "Name"), "after Tab from the DMX map");
+  await key("Tab");
+  await expectFrame(fieldOf(page, "Address"), "after Tab in Fixture details");
+  await key("Tab");
+  await expectFrameIn(dock, "after Tab from the last field of Fixture details");
   await key("ArrowDown");
   await arrowTo("ArrowLeft", blackout, "at the left end of the dock");
   for (const [on, lit] of [["true", outputWith()], ["false", outputWith(27)]] as const) {
@@ -682,4 +1218,250 @@ test("patch, move and remove a fixture with no mouse: each key goes to the contr
   await key("Meta+k");
   await expectFrame(search, "after Command K with a collapsed library");
   await expectOutput(outputWith(27), "at the end");
+});
+
+// Fixture details, at the right of the DMX map in the layout Patch: `details` in the text of the screen, at [20, 0, 4, 16] of 24 x 16, least 2 x 3 cells of 12 x 8. What the window must have:
+// - region "Fixture details". With nothing selected it has the size of the rig, "9 fixtures", "1365 channels" and "5 universes in use", and the table "Groups": a row for each group with a button for its name, which opens it with 1 press,
+//   the button "Select 2", or "no fixtures" (off), and the button "Remove Front". Without a group: "No groups yet". Under it is the button "+ New group";
+// - with 1 selected fixture: its name as a heading, the text fields "Name" and "Address", the maker with the type, "Cameo Thunderwash 600 UV", the radio group "Mode" of the test above, the group "Groups" and the channels of the mode with their names from the fixture file, "1 Dimmer".
+//   With more than 1: "2 selected", and the fields "Names" and "First address". The mode is there when all of them have 1 type;
+// - Enter gives the text of a field to the engine. On a wrong text he stays in the field, the text stays, the field has `aria-invalid`, and the reason is in the widget. When he leaves the field with a wrong text, the old text comes back,
+//   and the line of actions says the reason. The words for a text that is no address are those of the field New address;
+// - the group "Groups" has a button for each group, with `aria-pressed` true, false or mixed: "Front", and "Front 1 of 2" when only some of the fixtures are in it. A press puts all in, and a press on a pressed one takes all out.
+//   "+ New group" makes a group of the selected fixtures and opens its name: the text field "Name of the group";
+// - the key W and the action "Rename" on the line go to the field "Name", also Enter on a fixture in the DMX map. A digit goes to the field "Address" while fixtures are selected and nothing waits;
+// - region "DMX map" has the radio group "View" with "Map" and "List", and the search box "Filter the rig". The filter finds a part of a name, a type, a group and an address. The heading then says "6 of 9 fixtures", and Escape empties the filter;
+// - the list is the table "Fixtures" with the columns COLUMNS. A press on a title sorts the rows, and a second one turns the order: the title has `aria-sort`. A row has `aria-selected`: Shift, Command and Command A work as on the map.
+//   A double press on a name or on an address opens it: the text field "Name" or "Address" in its cell. Tab goes to the next field of the row, with what he typed stored, and Escape gives the old text back.
+//   The mode is the list "Mode of UV wash" of the kit (`Picker`) when the type has more than 1, and Output is the name of the output, or "no output". No column is out of the widget, also with a long name.
+test.describe(() => {
+  // The garage rig with all fixture files: the few files of the other tests do not have its types, so no fixture could get another mode.
+  test.use({ library: async ({}, use) => use("fixtures/qlcplus") });
+
+  test("Fixture details and the list: a new name, a typed address, another mode and a group of 2 fixtures, each at its place on the screen. The DMX values follow, a wrong address says why, and a long name moves no column out of the widget", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+    const fullAt = async (fixture: number) => expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+    const commandsFor = async (act: () => Promise<void>) =>
+      (await sentBy(page, async () => {
+        await act();
+        await settled(page);
+      })).map(nameOf);
+    const details = detailsOf(page);
+    const { map, table, filter, rows, rowOf, show, press, open, titleOf, expectNames } = listOf(page);
+    const { modeOf } = libraryOf(page);
+    const pressSpot = pressSpotOf(page);
+    const key = (name: string) => page.keyboard.press(name);
+    const pressUndo = () => widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
+    /** The fixtures of each group in the engine, by the names of the groups. */
+    const expectGroups = (groups: Record<string, number[]>, why: string) =>
+      afterEngine(async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member)).sort()])), why).toEqual(groups);
+
+    const [MOVER, STROBE] = [1, 5];
+    await fullAt(UV_WASH);
+    await openDesk(page, ENGINE);
+    await recordCommands(page);
+    await expectOutput(outputWith(27), "at the start");
+
+    // 1. Nothing is selected: the size of the rig, by hand from the show file. 23 + 2 + 4 + 49 + 7 channels in universe 1, and 4 strips with 80 pixels of 4 channels, each in a universe of its own.
+    for (const text of ["9 fixtures", "1365 channels", "5 universes in use", "No groups yet"]) await expect(details).toContainText(text);
+
+    // 2. The UV wash: what it is, and a new name. No value changes.
+    await pressSpot(27);
+    await expect(details.getByRole("heading", { name: "UV wash", exact: true })).toBeVisible();
+    await expect(fieldOf(page, "Name")).toHaveValue("UV wash");
+    await expect(fieldOf(page, "Address")).toHaveValue("1/27");
+    for (const text of ["Cameo Thunderwash 600 UV", "1 Dimmer", "2 Strobe"]) await expect(details).toContainText(text);
+    for (const [mode, on] of [["1 Channel 1 (1)", false], ["1 Channel 2 (1)", false], ["2 Channel (2)", false], ["4 Channel (4)", true]] as const) await expect(modeOf(mode), mode).toBeChecked({ checked: on });
+    await fieldOf(page, "Name").fill("Back wash");
+    await key("Enter");
+    await expect(blockOf(page, "Back wash", 27, 4)).toHaveAttribute("aria-selected", "true");
+    await expect(lineOf(page)).toContainText("Back wash");
+    await expect(details.getByRole("heading", { name: "Back wash", exact: true })).toBeVisible();
+    await expectOutput(outputWith(27), "a new name");
+    await pressUndo();
+    await expect(fieldOf(page, "Name")).toHaveValue("UV wash");
+    await key("w");
+    await expect(fieldOf(page, "Name")).toBeFocused();
+    await page.keyboard.type("Back wash");
+    await key("Enter");
+    await expect(blockOf(page, "Back wash", 27, 4)).toHaveCount(1);
+
+    // 3. The address. The first digit goes to its field, because the fixture is selected and no field has the keyboard.
+    await pressSpot(27);
+    await page.keyboard.type("1/300");
+    await expect(fieldOf(page, "Address")).toHaveValue("1/300");
+    await expectOutput(outputWith(27), "before Enter");
+    await key("Enter");
+    await expect(blockOf(page, "Back wash", 300, 4)).toHaveAttribute("aria-selected", "true");
+    await expectOutput(outputWith(300), "a typed address");
+
+    // Used channels, and a text that is no address: he stays in the field with the reason, and no value changes. When he leaves it, the address of now comes back.
+    const NO_ADDRESS = "Type an address, for example 1/100";
+    for (const [text, why] of [["1/83", "Strobe uses these channels"], ["3/600", NO_ADDRESS]] as const) {
+      await fieldOf(page, "Address").fill(text);
+      await key("Enter");
+      await expect(details, text).toContainText(why);
+      await expect(fieldOf(page, "Address"), text).toHaveAttribute("aria-invalid", "true");
+      await expect(fieldOf(page, "Address"), text).toBeFocused();
+      await expect(fieldOf(page, "Address"), text).toHaveValue(text);
+      await expectOutput(outputWith(300), text);
+    }
+    await fieldOf(page, "Name").click();
+    await expect(fieldOf(page, "Address")).toHaveValue("1/300");
+    await expect(details).not.toContainText(NO_ADDRESS);
+    await expect(lineOf(page)).toContainText(NO_ADDRESS);
+
+    // 4. Another mode of the Mover. In the mode with 16 channels its dimmers are the channels 3 and 11, and it has no Color macro. A new mode releases its values.
+    await fullAt(MOVER);
+    await expectOutput({ "1/6": 255, "1/14": 255, "1/21": 5, "1/300": 255 }, "the Mover at full with 23 channels");
+    await pressSpot(1);
+    await expect(modeOf("23 Channel (23)")).toBeChecked();
+    await modeOf("16 Channel (16)").click();
+    await expect(blockOf(page, "Mover", 1, 16)).toHaveAttribute("aria-selected", "true");
+    await expect(modeOf("16 Channel (16)")).toBeChecked();
+    await expect(details).toContainText("11 Wash: Dimmer");
+    await expectOutput({ "1/300": 255 }, "the new mode releases the Mover");
+    await fullAt(MOVER);
+    await expectOutput({ "1/3": 255, "1/11": 255, "1/300": 255 }, "the Mover at full with 16 channels");
+
+    // 5. The list. The Mover stays selected.
+    await show("List");
+    await expect(map.getByRole("option")).toHaveCount(0);
+    await expect(table.getByRole("columnheader")).toHaveText(COLUMNS);
+    await expect(rows).toHaveCount(9);
+    await expect(rowOf("Mover")).toHaveAttribute("aria-selected", "true");
+    const output = `DDP to ${device.address}`;
+    await expect(rowOf("Back wash").getByRole("cell")).toHaveText(["3", "Back wash", "1/300", "Thunderwash 600 UV", /4 Channel$/, "4", "", output]);
+    await expect(rowOf("Haze").getByRole("cell")).toHaveText(["2", "Haze", "1/25", "Hz-200 DMX", "Default", "2", "", output]);
+    await expect(rowOf("LED Matrix line 4").getByRole("cell")).toHaveText(["9", "LED Matrix line 4", "5/1", "RGBW strip", "80 pixels", "320", "", "no output"]);
+
+    // By address at first, then by name, and by name from the end. The Back wash is now after the Strobe.
+    const matrix = [1, 2, 3, 4].map((line) => `LED Matrix line ${line}`);
+    await expect(titleOf("Address")).toHaveAttribute("aria-sort", "ascending");
+    await expectNames(["Mover", "Haze", "Ball", "Strobe", "Back wash", ...matrix], "by address");
+    const byName = ["Back wash", "Ball", "Haze", ...matrix, "Mover", "Strobe"];
+    for (const [order, expected] of [["ascending", byName], ["descending", [...byName].reverse()]] as const) {
+      await titleOf("Name").getByRole("button").click();
+      await expect(titleOf("Name")).toHaveAttribute("aria-sort", order);
+      await expectNames(expected, `by name, ${order}`);
+    }
+    await expect(titleOf("Address")).not.toHaveAttribute("aria-sort", /ascending|descending/);
+    await press("Strobe");
+    await press("LED Matrix line 4", ["Shift"]);
+    for (const name of ["Strobe", "Mover", "LED Matrix line 4"]) await expect(rowOf(name), "a press and a press with Shift").toHaveAttribute("aria-selected", "true");
+    await expect(details).toContainText("3 selected");
+
+    // The filter: "led" is in the type of the Ball and of the Strobe, and in the name of each strip.
+    for (const [text, reading, found] of [["led", "6 of 9 fixtures", ["Strobe", ...[...matrix].reverse(), "Ball"]], ["3/1", "1 of 9 fixtures", ["LED Matrix line 2"]]] as const) {
+      await filter.fill(text);
+      await expect(map).toContainText(reading);
+      await expectNames([...found], text);
+    }
+    await key("Escape");
+    await expect(filter).toHaveValue("");
+    await expect(rows).toHaveCount(9);
+
+    // 6. The name and the address in the list. Tab stores the name and opens the address. A wrong address keeps the field, and Escape gives the old one back.
+    const nameField = await open("Back wash", "Name");
+    await expect(nameField).toBeFocused();
+    await expect(nameField).toHaveValue("Back wash");
+    await page.keyboard.type("Rear wash");
+    await key("Tab");
+    const addressField = table.getByRole("textbox", { name: "Address", exact: true });
+    await expect(addressField).toBeFocused();
+    await expect(addressField).toHaveValue("1/300");
+    await page.keyboard.type("1/250");
+    await key("Enter");
+    await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText("1/250");
+    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "an address in the list");
+    await open("Rear wash", "Address");
+    await page.keyboard.type("1/83");
+    await key("Enter");
+    await expect(table).toContainText("Strobe uses these channels");
+    await expect(addressField).toBeFocused();
+    await key("Escape");
+    await expect(addressField).toHaveCount(0);
+    await expect(rowOf("Rear wash").getByRole("cell").nth(COLUMNS.indexOf("Address"))).toHaveText("1/250");
+    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "a wrong address in the list");
+
+    // 7. A group of 2 fixtures. The filter finds the group. Then the Mover joins it, and the press after it takes both selected fixtures out.
+    await press("Rear wash");
+    await press("Strobe", ["Meta"]);
+    await expect(table.getByRole("row", { selected: true })).toHaveCount(2);
+    await expect(details).toContainText("2 selected");
+    await groupIn(page, "+ New group").click();
+    const groupName = details.getByRole("textbox", { name: "Name of the group", exact: true });
+    await expect(groupName).toBeFocused();
+    await page.keyboard.type("Front");
+    await key("Enter");
+    await expect(groupIn(page, "Front")).toHaveAttribute("aria-pressed", "true");
+    await expectGroups({ Front: [UV_WASH, STROBE] }, "the new group");
+    await expect(rowOf("Strobe").getByRole("cell").nth(COLUMNS.indexOf("Groups"))).toHaveText("Front");
+    await filter.fill("front");
+    await expectNames(["Strobe", "Rear wash"], "the filter with the name of a group");
+    await filter.fill("");
+    await press("Mover");
+    await expect(groupIn(page, "Front")).toHaveAttribute("aria-pressed", "false");
+    await press("Strobe", ["Meta"]);
+    await expect(groupIn(page, "Front 1 of 2")).toHaveAttribute("aria-pressed", "mixed");
+    await groupIn(page, "Front 1 of 2").click();
+    await expect(groupIn(page, "Front")).toHaveAttribute("aria-pressed", "true");
+    await expectGroups({ Front: [MOVER, UV_WASH, STROBE] }, "the Mover joins the group");
+    await groupIn(page, "Front").click();
+    await expectGroups({ Front: [UV_WASH] }, "the Mover and the Strobe are out of the group");
+
+    // 8. A long name of a fixture and of a group, in the 3 window sizes: each column and each button is in its widget.
+    const LONG = "Rear wash at the left end of the truss over the drum riser";
+    await press("Rear wash");
+    await fieldOf(page, "Name").fill(LONG);
+    await key("Enter");
+    await expect(rowOf(LONG)).toHaveCount(1);
+    // Escape in the field ends it, and Escape with no field and nothing that waits selects nothing.
+    await key("Escape");
+    await key("Escape");
+    const groups = details.getByRole("table", { name: "Groups", exact: true });
+    await groups.getByRole("button", { name: "Front", exact: true }).click();
+    await expect(groupName).toHaveValue("Front");
+    await page.keyboard.type(LONG);
+    await key("Enter");
+    await expectGroups({ [LONG]: [UV_WASH] }, "a long name of a group");
+    for (const size of WINDOWS) {
+      await page.setViewportSize(size);
+      await fitted(page);
+      const titles = await table.getByRole("columnheader").allInnerTexts();
+      const hidden = COLUMNS.filter((column) => !titles.some((title) => title.trim() === column));
+      expect(["", "Output", "Ch,Output"], `the hidden columns at ${size.width}`).toContain(hidden.join());
+      await expectBeside(table.getByRole("columnheader"), map, `the columns at ${size.width}`);
+      await expectBeside(rowOf(LONG).getByRole("cell"), map, `the row with the long name at ${size.width}`);
+      await expectBeside(groups.getByRole("button"), details, `the groups at ${size.width}`);
+      await expect(groups.getByRole("button", { name: `Remove ${LONG}`, exact: true })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `harness/out/b4/desk/details-${size.width}.png` });
+    }
+    await page.setViewportSize(WINDOWS[0]!);
+    await groups.getByRole("button", { name: "Select 1", exact: true }).click();
+    await expect(table.getByRole("row", { selected: true })).toHaveCount(1);
+    await expect(rowOf(LONG)).toHaveAttribute("aria-selected", "true");
+    await key("Escape");
+    await groups.getByRole("button", { name: `Remove ${LONG}`, exact: true }).click();
+    await expect(details).toContainText("No groups yet");
+    await expectGroups({}, "Remove of the group");
+    await pressUndo();
+    await expectGroups({ [LONG]: [UV_WASH] }, "Undo of Remove");
+
+    // 9. The map again: the selected fixture is there. Enter on it opens its name.
+    await press(LONG);
+    await show("Map");
+    await expect(table).toHaveCount(0);
+    const block = blockOf(page, LONG, 250, 4);
+    await expect(block).toHaveAttribute("aria-selected", "true");
+    await key("Meta+k");
+    await key("Tab");
+    await expectFrame(block, "after Tab from the library");
+    expect(await commandsFor(() => key("Enter")), "Enter on a fixture changes nothing").toEqual([]);
+    await expect(fieldOf(page, "Name")).toBeFocused();
+    await expect(fieldOf(page, "Name")).toHaveValue(LONG);
+    await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "at the end");
+  });
 });

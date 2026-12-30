@@ -54,6 +54,10 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Open there: the frame is lost when Undo or another client takes the fixture with the frame to another universe.
   - No test yet: 2 maps with the keys, Escape in the number field of a slider, another type while Place waits.
 
+- **The new window, slice 7:** Fixture details at the right of the DMX map: name, address, mode, groups and channels of the selected fixtures, or the size of the rig. The map has a list with a filter, and a double press changes a name or an address in its place. A wrong address stays in its field with the reason, and no DMX value changes. Test: "Fixture details and the list" in `e2e/workflows/patch.spec.ts`, 3 times in a row. 3 planted faults make it fail. Pictures beside the mockup at 3 sizes: `harness/out/b4/s7`.
+  - Red until slice 8: "a new fixture from the library in 5 ways" (it expects all types in the library), "an operator patches a rig from an empty show", "a patch from a table, and a pixel panel".
+  - Open there: an edit that changes nothing waits without end (repaired in slice 8). Shift and an arrow in the list. "+ New group" and its name are 2 steps of Undo.
+
 - **The settings of a cue stack are a record** (Things, slice 2): a client reads them with `Things` and sets them with `Change`, and each old command goes the same way. The light of a cue stack that runs follows with no new press, 1 change is 1 step of Undo, and a refused change changes nothing. A chase that runs stays on its cue after a new order, timing or Time unit. Tests: the 3 with "cue_stack" or "chase" and `Change` in `who_wins_on_the_wire.rs`. The first save of an old show keeps the old file as `<name> (old format).bossylights`: `the_first_save_of_an_old_show_keeps_the_old_file_beside_the_new_one` and `an_old_show_that_cannot_be_kept_is_not_saved_until_the_next_save` in `crates/engine-server/tests/show.rs`. `compare` with the engine before round 4: 0 frames, answers or LEDs differ, on both rigs.
   - **Gate 1, case 1: 1 file** (`crates/show/src/stack.rs`). The goal was 3.
   - For slice 3, no test yet: 2 chases that change in 1 `Change` (the second one must not jump), and a cue stack of a phase with a new Fade out.
@@ -128,15 +132,23 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 | The drawing comes from the profile: APC mini mk2 and Launchpad Mini MK3 | I/O | |
 | A button shows the colour of its cue stack, also when the profile knows no LED for it | Acts, I/O | |
 
-## Next 3 slices
+## Next slices
 
-1. Things, slice 3: a cue is a thing. Then slice 4: "Go" for this cue, a time for the next.
-2. Things, slice 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there.
-3. The new window, slices 7 and 8: details, names in place, the list, and all that is left of the layout Patch, beside the work on the engine.
+2 lines of work at the same time. Only 1 agent uses cargo.
 
-The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
+**Engine, in this order:**
+1. Things 3: a cue is a thing (`harness/out/b4/slice-cue.md` is its contract).
+2. Values 4: Go is never refused for an FX. It is before Things 4, because it removes 1 of the 2 readers of the active cue in the front. First the measurement "places".
+3. Things 4: "Go" for this cue, a time for the next. Things 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there.
+4. Things 7 and 8: fixtures, types and groups are things. Then Values 5 to 14.
+5. Values 1, 2 and 3 depend on nothing. They go in where the line has room. The layout Programmer can start after 2 and 3.
+6. Devices 1 (the correct adapter) depends on nothing and repairs a fault on the stage: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`). It goes in directly after Things 5. Devices 2 to 5 carry the layout I/O.
 
-After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The changes to the architecture are in `ARCHITECTURE.md`, part 4, piece 3.
+Tests that wait for their build, not compiled: `harness/out/b4/slice-go/` (run its `make.sh` after Things 3), `harness/out/b4/values/slice1/` (Strobe: first its step 0), `harness/out/b4/values/slice4/` (places for FX).
+
+**Window:** slices 7 and 8 (Patch is whole), 9 (menu File), then 10 (Programmer).
+
+**Briefs:** `harness/out/b4/brief-fabric.md` (18 slices of the window, at `/desk.html` until it replaces the old one), `brief-things.md` (11 slices), `brief-values.md` (15 slices), `brief-devices.md` (13 slices). Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`.
 
 ## Decisions taken for now (D3)
 
@@ -162,3 +174,15 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 | Until Acts is done, a pad for the layout Programmer changes the faders only while a window is open | He uses the controller with no window |
 | An RGBW panel on an output that says RGB sends 4 bytes for each pixel, and the desk says nothing. The part I/O gets a warning for it | The owner wants the desk to change the bytes |
 | All open decisions in part 8 of `ARCHITECTURE.md` have the recommended option | The owner says another one |
+| An address for many fixtures, and Close gaps over the universes, act at the first press. The mockup asks 1 time. OWNER.md: "No action asks", and Undo takes it back. Only Remove of all fixtures asks 1 time | He moves many fixtures by mistake in a show |
+| A patch comes in from the menu File, which has only this entry until slice 9 | - |
+| An FX does not go on over a newer steady look: the newer cue stack covers the channels that it sets, as today | The owner says that a colour FX must go on over a new colour |
+| Release of 1 fixture out of a value of its group: this fixture is free of the Programmer, as today | He expects the value of the group again, as in the mockup |
+| When all places for FX are full, the newest FX waits, and the desk says so | He wants that the newest one plays and the oldest one stops |
+| All FX of a cue get their places together, or none. So a running cue that gets 1 FX too many shows its values with no FX until places are free | He adds an FX in a show, and the others of this cue stop |
+| A new time or "Go" for the cue that shows counts from the edit, also at Undo. A new Speed, order or Time unit keeps the part that is done | He expects that the time that is over counts |
+| With 1 cue that waits for Go, the cue stack goes through its cues in their order, and after the last one comes the first one | He wants PingPong, Random or One time with a Go in it |
+| The show file has the serial number of a DMX USB adapter. Without it the light goes to the wrong one | He opens the show on a rig with another adapter and expects that it works at once |
+| Art-Net is not in Devices. It can come after the layout I/O works | The owner needs it for a rig |
+| Nothing uses a controller before he adds it, so an old show with no mapping needs Add 1 time. Tell the owner before the new version opens his shows | - |
+| Strobe: 0 % is Off. When a type has several ranges of 1 kind, the first one with an amount counts | - |

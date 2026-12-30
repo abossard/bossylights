@@ -65,6 +65,8 @@ export interface ToggleProps extends Shared {
   kind: "toggle";
   state: ToggleState;
   mark?: ToggleMark;
+  /** It is off, but it is on for some of the things that it stands for. */
+  some?: boolean;
   /** On is shown by the mark alone: no fill. */
   quiet?: boolean;
   /** It is on and waits for its beat, as a blinking light of a controller: not filled, and its edge shows while this is true. Left out: it does not wait. */
@@ -145,7 +147,7 @@ export function Button(given: ButtonProps) {
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}
-      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" : undefined}
+      aria-pressed={toggle() && mark() !== "knob" && mark() !== "chevron" ? state() === "on" || (toggle()?.some ? "mixed" : false) : undefined}
       aria-label={heard()}
       {...offSays(props.off, reason)}
       onPointerDown={down}

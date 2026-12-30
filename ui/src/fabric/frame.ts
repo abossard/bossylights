@@ -1,16 +1,19 @@
 // The frame: the control that has the keyboard of the browser. Where it is, and where a key takes it.
-// This file knows only the page. A part is 1 stop of Tab: a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists.
+// This file knows only the page. A part is 1 stop of Tab: a widget of the layout, the dock, or a bar over them. Its things are its controls, and the options of its lists and tables.
 
 const LAYOUT_PART = ".f-layout > .f-widget";
 /** In the order of Tab. The parts of 1 row go from the left to the right. */
 const PARTS = [".f-edit", `.f-collapsed, ${LAYOUT_PART}`, ".f-dock", ".f-over"] as const;
 const PART = PARTS.join();
-const THING = 'button, input, textarea, [role="slider"], [role="option"]';
+/** A thing in a list or in a table that he can select. */
+export const OPTION = '[role="option"], tr[aria-selected]';
+const LIST = '[role="listbox"], table';
+const THING = `button, input, textarea, [role="slider"], ${OPTION}`;
 
 /** A text field. A slider is no such field. */
 export const isField = (element: Element): element is HTMLInputElement => element.matches('input:not([type="range"]), textarea');
-export const isOption = (element: Element) => element.matches('[role="option"]');
-const isSelected = (element: Element) => element.matches('[role="option"][aria-selected="true"]');
+export const isOption = (element: Element) => element.matches(OPTION);
+const isSelected = (element: Element) => isOption(element) && element.matches('[aria-selected="true"]');
 export const isSlider = (element: Element) => element.matches('[role="slider"]');
 
 const thingsIn = (part: Element) => [...part.querySelectorAll<HTMLElement>(THING)].filter((thing) => thing.checkVisibility() && !thing.closest("[inert]"));
@@ -84,25 +87,28 @@ export function createFrame() {
     if (part) last.set(part, thing);
     use(thing);
   };
-  /** Where the frame starts in a part: at the selected thing, else at the one that had it last, else at the first one. */
+  /** Where the frame starts in a part: at the selected thing, else at the one that had it last, else at the first one under the heading. */
   const startOf = (part: Element) => {
     const things = thingsIn(part);
     const before = last.get(part);
-    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things[0];
+    return things.find(isSelected) ?? things.find((thing) => thing === before) ?? things.find((thing) => thing.closest(".f-body")) ?? things[0];
   };
 
   return {
     at, go, use,
+    /** The part where he worked last has this element. */
+    isUsed: (element: Element | undefined) => element !== undefined && usedPart()?.contains(element) === true,
     /** Gives the frame to the widget where he worked last. */
     back: () => { const part = usedPart(); if (part) go(startOf(part)); },
     /** The list beside a search field: its selected thing, else its first one. */
     optionBeside: (field: Element) => optionIn(thingsIn(partOf(field) ?? field)),
-    /** To the next field of this part, else to the next part. */
+    /** To the next field of this part, else to the next part. In the row of a table, to the next text that a field takes the place of. */
     tab: (by: 1 | -1) => {
       const from = at();
       const list = parts();
       const here = list.findIndex((part) => from && part.contains(from));
-      const fields = from && isField(from) && here >= 0 ? thingsIn(list[here]!).filter(isField) : [];
+      const row = from?.closest("tr");
+      const fields = !from || !isField(from) || here < 0 ? [] : row ? [...row.querySelectorAll<HTMLElement>(".k-in-place :is(input, [tabindex])")] : thingsIn(list[here]!).filter(isField);
       const field = fields[fields.findIndex((each) => each === from) + by];
       if (field) return go(field);
       const next = here >= 0 ? list[(here + by + list.length) % list.length] : usedPart();
@@ -117,12 +123,12 @@ export function createFrame() {
       const start = from ?? startOf(part);
       if (!start || (!from && !isSelected(start))) { go(start); return true; }
       const things = thingsIn(part);
-      const list = start.closest('[role="listbox"]');
-      const inList = list ? nearest(start, things.filter((thing) => list.contains(thing)), way) : undefined;
+      const list = start.closest(LIST);
+      const inList = list ? nearest(start, things.filter((thing) => list.contains(thing) && isOption(thing) === isOption(start)), way) : undefined;
       if (inList || (list && way.axis === "across")) { go(inList); return true; }
       const to = nearest(start, things, way);
       // From outside, a list starts at its selected thing. It can be out of view.
-      const toList = to && isOption(to) ? to.closest('[role="listbox"]') : null;
+      const toList = to && isOption(to) && !list?.contains(to) ? to.closest(LIST) : null;
       go(toList ? optionIn(things.filter((thing) => toList.contains(thing))) : to);
       return true;
     },

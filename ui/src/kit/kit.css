@@ -219,6 +219,8 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-btn.is-filled, .k-btn.is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
 .k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own, var(--paper)); border-color: var(--own-edge, var(--paper)); color: var(--own-text, var(--ink)); }
 .k-btn.is-over, .k-btn.is-over:hover:not(:disabled, [aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+/* on for some of what it stands for */
+.k-btn[aria-pressed="mixed"] { border-color: var(--paper); border-style: dashed; background: linear-gradient(to right, var(--s2) 50%, transparent 0); }
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
 /* on and waits for its beat: the edge comes and goes at once, also under the finger that pressed it */
 .k-btn[data-blink]:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); transition: none; }
@@ -501,3 +503,12 @@ div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }
 /* Focus: one ring, 3 px paper, 2 px off the control (DESIGN.md). It wins over every other mark:
    the marks of a state (kept, picked, lifted) are drawn inside the control, Learn on its stage. */
 :focus-visible { outline: 3px solid var(--paper) !important; outline-offset: 2px !important; }
+
+/* ---- InPlace: a text that turns into a field */
+.k-in-place { display: block; min-width: 0; }
+.k-in-place > :is(span, button) { display: block; width: 100%; padding: 0; overflow: hidden; background: none; border: 0; color: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.k-in-place > button { cursor: pointer; }
+.k-in-place > button:hover { text-decoration: underline; }
+.k-in-place .k-field { width: 100%; }
+.k-in-place .k-field-label { position: absolute; clip-path: inset(50%); }
+.k-in-place .k-input { width: 100%; min-width: 0; padding: 0 var(--sp-1); }

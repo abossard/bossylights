@@ -7,5 +7,6 @@ export const ACTIONS: readonly (ActionRow | FieldRow)[] = [
   { line: "patch", name: "Add", key: "⏎", on: "Type", does: "add" },
   { line: "patch", name: "Place", key: "P", on: "Type", does: "hold" },
   { line: "patch", name: "Move", key: "M", on: "Fixture", does: "hold" },
+  { line: "patch", name: "Rename", key: "W", on: "Fixture", does: { goal: "name" } },
   { line: "patch", name: "Remove", key: "⌫", on: "Fixture", does: { edits: (refs) => refs.map((of) => ({ Remove: of })) }, last: true },
 ];

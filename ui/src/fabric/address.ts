@@ -22,8 +22,17 @@ export const startOf = ({ runs }: Things["Fixture"]) => runs[0]?.start ?? 0;
 /** The first channel of some fixtures. */
 export const lowest = (fixtures: readonly Ref[], get: Ask["get"]) => Math.min(...fixtures.map(({ id }) => { const fixture = get({ kind: "Fixture", id }); return fixture ? startOf(fixture) : Infinity; }));
 
+/** Why a text is no address. */
+export const addressFault = (text: string) => (channelIn(text) === undefined ? "Type an address, for example 1/100" : undefined);
+
 const patch = (fixtures: NewFixtures, at: number): Edit => ({ Do: { Patch: { fixtures, at: addressOf(at) } } });
 const move = (fixtures: readonly Ref[], at: number): Edit => ({ Do: { Move: { fixtures, at: addressOf(at) } } });
+
+/** He types the address of fixtures: the first one goes there, and the others follow with no gap. */
+export const typedMove = (fixtures: readonly Ref[], text: string): Edit[] => {
+  const channel = channelIn(text);
+  return channel === undefined ? [] : [{ Do: { Move: { fixtures, at: addressOf(channel), inLine: fixtures.length > 1 } } }];
+};
 
 export const ADDRESS: Place<number> = {
   name: "DMX map",

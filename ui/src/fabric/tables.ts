@@ -3,6 +3,9 @@ import type { JSX } from "solid-js";
 import type { Layout } from "./grid";
 import type { Edit, Holdable, Ref } from "./things";
 
+/** A field that a key goes to: the search, or the name or the address of the selected things. The widget marks the box of the field with `data-goal`. */
+export type Goal = "search" | "name" | "address";
+
 /** What joins a widget with its actions. */
 export type Line = "patch";
 
@@ -18,8 +21,8 @@ export interface WidgetRow {
   dock?: true;
   /** The operator cannot remove it from the dock. */
   stays?: true;
-  /** Command K goes to its search field. */
-  search?: true;
+  /** The fields that it has for the keys. */
+  goals?: readonly Goal[];
 }
 
 /** What an action works on: the selected things of the show of this kind, or the selected type of the library. */
@@ -34,8 +37,8 @@ export type ActionRow = {
   /** It takes much away: it is alone at the right end, with a red edge. */
   last?: true;
 } & (
-  // What it does: it changes the show, it adds new things, or the operator holds the things until he presses a place. It is off while nothing of `on` is selected.
-  | { on: Holdable; does: { edits: (refs: readonly Ref[]) => Edit[] } | "hold" }
+  // What it does: it changes the show, it goes to a field, it adds new things, or the operator holds the things until he presses a place. It is off while nothing of `on` is selected.
+  | { on: Holdable; does: { edits: (refs: readonly Ref[]) => Edit[] } | { goal: Goal } | "hold" }
   | { on: "Type"; does: "add" | "hold" }
 );
 /** A field on the line of actions, between the actions. */

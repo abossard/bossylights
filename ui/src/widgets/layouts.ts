@@ -3,7 +3,7 @@ import type { Layout } from "../fabric/grid";
 import type { DeskLayout } from "../fabric/tables";
 
 export const LAYOUTS: readonly [DeskLayout, ...DeskLayout[]] = [
-  { of: "Patch", columns: 24, rows: 16, widgets: [{ key: 2, widget: "library", at: [0, 0, 4, 16] }, { key: 1, widget: "map", at: [4, 0, 16, 16] }] },
+  { of: "Patch", columns: 24, rows: 16, widgets: [{ key: 2, widget: "library", at: [0, 0, 4, 16] }, { key: 1, widget: "map", at: [4, 0, 16, 16] }, { key: 3, widget: "details", at: [20, 0, 4, 16] }] },
 ];
 
 export const DOCK: Layout = {

@@ -1,11 +1,12 @@
 // The messages of today: the things and the state of the desk from the picture, and the commands for what the operator does. No other file of the fabric knows a message.
 import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine } from "../engine";
-import type { ChannelNumbers, Command, Form, Reply } from "../engine-api";
+import { createStore } from "solid-js/store";
+import type { ChannelNumbers, Command, Form, Grouped, Member, Patched, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
 import { commandError, WORDS } from "../refusals";
-import type { Act, Answer, Deed, Deeds, Edit, FixtureType, Kind, Live, Ref, Things } from "./things";
+import type { Act, Answer, Deed, Deeds, Edit, FixtureType, Kind, Live, Mode, Ref, Things, TypeName } from "./things";
 
 /** The commands of each act. `level` is in percent. */
 const ACTS: Record<Act, (level: number) => Command[]> = {
@@ -23,36 +24,76 @@ const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
 };
 
 const idsOf = (refs: readonly Ref[]) => refs.map(({ id }) => id);
+/** The fixture of a member of a group. A member can be 1 head of a fixture. */
+const fixtureOf = (member: Member, patch: readonly Patched[]) =>
+  "Fixture" in member ? member.Fixture.fixture : patch.find(({ first, lights }) => member.Light.light >= first && member.Light.light < first + lights)?.fixture;
+const fixturesOf = ({ members }: Grouped, patch: readonly Patched[]) => [...new Set(members.flatMap((member) => fixtureOf(member, patch) ?? []))];
+const memberOf = (fixture: number): Member => ({ Fixture: { fixture } });
+
+/** What a command needs of the show of now. Today the name of a group is its identity in the engine: `nameOf` gives it. */
+interface Now {
+  picture: Picture;
+  nameOf: (group: Ref<"Group">) => string;
+}
+/** The members of a group with `fixtures` in it, or without them. */
+function membersOf({ picture: { patch, groups } }: Now, name: string, fixtures: readonly number[], isIn: boolean): Member[] {
+  const group = groups.find((each) => each.name === name);
+  if (!group) return [];
+  if (!isIn) return group.members.filter((member) => !fixtures.includes(fixtureOf(member, patch) ?? 0));
+  const there = fixturesOf(group, patch);
+  return [...group.members, ...fixtures.filter((id) => !there.includes(id)).map(memberOf)];
+}
+const joined = (now: Now, { fixtures, group }: Deeds["Join"], isIn: boolean): Command => { const name = now.nameOf(group); return { SetGroup: { name, members: membersOf(now, name, idsOf(fixtures), isIn) } }; };
+
 /** The command of each deed. */
-const DEEDS: { [K in keyof Deeds]: (deed: Deeds[K]) => Command } = {
-  Move: ({ fixtures, at }) => ({ Move: { fixtures: idsOf(fixtures), at } }),
+const DEEDS: { [K in keyof Deeds]: (deed: Deeds[K], now: Now) => Command } = {
+  Move: ({ fixtures, at, inLine = false }) => ({ Move: { fixtures: idsOf(fixtures), at, in_line: inLine } }),
   Patch: ({ fixtures: { maker, model, mode, quantity }, at }) => ({ PatchMany: { name: model, maker, model, mode, at, quantity } }),
+  Rename: ({ fixtures, name }) => ({ Rename: { fixtures: idsOf(fixtures), name } }),
+  ChangeType: ({ fixtures, type: { maker, model }, mode }) => ({ ChangeType: { fixtures: idsOf(fixtures), maker, model, mode } }),
+  Join: (deed, now) => joined(now, deed, true),
+  Leave: (deed, now) => joined(now, deed, false),
 };
-const commandOf = (deed: Deed): Command => ("Move" in deed ? DEEDS.Move(deed.Move) : DEEDS.Patch(deed.Patch));
-/** The commands of some edits. The engine takes all fixtures that go in 1 command: it removes each of them or none. */
-const commandsOf = (edits: readonly Edit[]): Command[] => {
-  const deeds = edits.flatMap((edit) => ("Do" in edit ? [commandOf(edit.Do)] : []));
-  const removed = edits.flatMap((edit) => ("Remove" in edit ? [edit.Remove] : []));
-  return [...deeds, ...(removed.length > 0 ? [{ Unpatch: { fixtures: idsOf(removed) } }] : [])];
+const commandOf = (deed: Deed, now: Now): Command => {
+  const [[name, of]] = Object.entries(deed) as [[keyof Deeds, never]];
+  return DEEDS[name](of, now);
 };
 
+/** The commands of some edits. The engine takes all fixtures that go in 1 command: it removes each of them or none. */
+function commandsOf(edits: readonly Edit[], now: Now): Command[] {
+  const removed: number[] = [];
+  const commands = edits.flatMap((edit): Command[] => {
+    if ("Do" in edit) return [commandOf(edit.Do, now)];
+    if ("Put" in edit) return [{ SetGroup: { name: edit.Put.is.name, members: edit.Put.is.fixtures.map(memberOf) } }];
+    if ("Set" in edit) return [{ RenameGroup: { from: now.nameOf(edit.Set.of), to: edit.Set.to.name } }];
+    const { kind, id } = edit.Remove;
+    if (kind === "Group") return [{ RemoveGroup: { name: now.nameOf({ kind, id }) } }];
+    removed.push(id);
+    return [];
+  });
+  return removed.length > 0 ? [...commands, { Unpatch: { fixtures: removed } }] : commands;
+}
+
 /** Sends the edits of 1 gesture: they are 1 change for Undo. The answer comes when the picture has the change. */
-export async function change(engine: Engine, edits: readonly Edit[]): Promise<Answer> {
-  const commands = commandsOf(edits);
-  if (commands.length === 0) return {};
-  const patch = () => engine.picture()?.patch;
-  const before = untrack(patch);
+export async function change(engine: Engine, edits: readonly Edit[], nameOf: Now["nameOf"]): Promise<string | undefined> {
+  const now = untrack(engine.picture);
+  const commands = now ? commandsOf(edits, { picture: now, nameOf }) : [];
+  if (commands.length === 0) return undefined;
   const step = engine.newStep();
   const replies = await Promise.all(commands.map((command) => engine.command(command, step)));
   const why = replies.map((reply) => commandError(reply, "patch", { picture: engine.picture() })).find((error) => error !== undefined);
-  if (why !== undefined) return { why };
-  const first = replies.map((reply) => (typeof reply === "object" && "Patched" in reply ? reply.Patched.fixture : undefined)).find((fixture) => fixture !== undefined);
-  // Another client can change the patch at the same time. A picture after the reply always has this change.
-  const replied = untrack(patch);
-  const isIn = (list: ReturnType<typeof patch>, id: number) => list?.some(({ fixture }) => fixture === id) === true;
-  await until(() => !engine.ready() || (first === undefined ? patch() !== before : patch() !== replied || isIn(patch(), first)));
-  if (first === undefined) return {};
-  return { made: (untrack(patch) ?? []).filter(({ fixture }) => !isIn(before, fixture)).map(({ fixture }) => ({ kind: "Fixture", id: fixture })) };
+  if (why !== undefined) return why;
+  const fixtures = replies.flatMap((reply) => (typeof reply === "object" && "Patched" in reply ? [reply.Patched.fixture] : []));
+  const names = edits.flatMap((edit) => ("Put" in edit ? [edit.Put.is.name] : []));
+  const hasNew = ({ patch, groups }: Picture) => fixtures.every((id) => patch.some(({ fixture }) => fixture === id)) && names.every((name) => groups.some((group) => group.name === name));
+  // Another client can change the show at the same time. New things have an id or a name, and other lists after the reply always have this change.
+  const makes = fixtures.length + names.length > 0;
+  const replied = makes ? untrack(engine.picture) : now;
+  await until(() => {
+    const picture = engine.picture();
+    return !engine.ready() || !picture || picture.patch !== replied?.patch || picture.groups !== replied.groups || (makes && hasNew(picture));
+  });
+  return undefined;
 }
 
 /** The first free place for a fixture with this number of channels, from the address `from` on. `at` is null when there is none. */
@@ -74,6 +115,23 @@ export function createSearch(engine: Engine): (text: string) => Promise<readonly
       if (typeof all === "object" && "Types" in all) types = new Map(all.Types.types.map((type) => [nameOf(type), type]));
     }
     return found.flatMap((each) => types.get(nameOf(each)) ?? []);
+  };
+}
+
+/** Gives the function that says the modes of a type, with their channels: nothing until the engine told them. It asks 1 time for each type. A type that the library does not have has no modes. */
+export function createModes(engine: Engine): (type: TypeName) => readonly Mode[] | undefined {
+  const [known, setKnown] = createStore<Record<string, readonly Mode[]>>({});
+  const asked = new Set<string>();
+  return ({ maker, model }) => {
+    const key = JSON.stringify([maker, model]);
+    if (engine.ready() && !asked.has(key)) {
+      asked.add(key);
+      void engine.fixtureType(maker, model).then((reply) => {
+        if (reply === undefined) asked.delete(key);
+        else setKnown(key, typeof reply === "object" && "Fixture" in reply ? reply.Fixture.modes.map(({ name, channels }) => ({ name, channels: channels.map((channel) => ({ name: channel.name, does: channel.function })) })) : []);
+      });
+    }
+    return known[key];
   };
 }
 
@@ -149,11 +207,24 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   };
 }
 
-/** The things of the show. The lists of the fixtures and the screens are made again only when the picture has other ones. */
+/** Gives each group a number that stays, because the engine has only its name. A group with a new name at the place of an old one is this group: he renamed it, or Undo did. */
+function createNumbers() {
+  let before: readonly { name: string; id: number }[] = [];
+  let last = 0;
+  return (names: readonly string[]) => {
+    const renamed = (at: number) => (names.length === before.length && before[at] && !names.includes(before[at].name) ? before[at].id : undefined);
+    before = names.map((name, at) => ({ name, id: before.find((group) => group.name === name)?.id ?? renamed(at) ?? ++last }));
+    return before;
+  };
+}
+
+/** The things of the show. The lists are made again only when the picture has other ones. */
 export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][]> } {
   const { picture } = engine;
   const patch = createMemo(() => picture()?.patch);
+  const groups = createMemo(() => picture()?.groups);
   const screens = createMemo(() => picture()?.screens);
+  const numbers = createNumbers();
   const [forms, setForms] = createSignal<ReadonlyMap<number, Form>>(new Map());
   createEffect(() => {
     if (!engine.ready() || !patch()) return;
@@ -162,7 +233,11 @@ export function createThings(engine: Engine): { [K in Kind]: Accessor<Things[K][
     });
   });
   return {
-    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, universe, address, channels, runs }) => ({ id: fixture, name, at: { universe, address }, channels, runs, form: forms().get(fixture) }))),
+    Fixture: createMemo(() => (patch() ?? []).map(({ fixture, name, maker, model, mode, universe, address, channels, runs }) => ({ id: fixture, name, type: { maker, model }, mode, at: { universe, address }, channels, runs, form: forms().get(fixture) }))),
+    Group: createMemo(() => {
+      const list = groups() ?? [];
+      return numbers(list.map(({ name }) => name)).map(({ name, id }, at) => ({ id, name, fixtures: fixturesOf(list[at]!, patch() ?? []) }));
+    }),
     Output: createMemo(() => (picture()?.project.outputs ?? []).flatMap((output, at) => (output ? [{ id: at + 1, name: outputName(output), universes: [...universesOf(output)], works: engine.ready() && picture()?.state.outputs[at]?.status === "Running" }] : []))),
     Screen: createMemo(() => (screens() ?? []).map((screen) => ({ ...screen }))),
   };

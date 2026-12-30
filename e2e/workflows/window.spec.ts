@@ -176,6 +176,7 @@ type Reset = { layout: 1; of: string } | { dock: 1 };
 const NAME_OF: Record<string, string> = {
   library: "Fixture library",
   map: "DMX map",
+  details: "Fixture details",
   actions: "Actions",
   blackout: "Blackout",
   layouts: "Layouts",
@@ -188,7 +189,7 @@ const NAME_OF: Record<string, string> = {
 const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
 
 /** The layout Patch that comes with the desk, and the dock that comes with it. */
-const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "library", at: [0, 0, 4, 16] }, { widget: "map", at: [4, 0, 16, 16] }] };
+const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "library", at: [0, 0, 4, 16] }, { widget: "map", at: [4, 0, 16, 16] }, { widget: "details", at: [20, 0, 4, 16] }] };
 const OWN_DOCK: Kept = {
   dock: 1,
   columns: 48,
@@ -204,8 +205,9 @@ const OWN_DOCK: Kept = {
   ],
 };
 
-/** The layout Patch with its map at `map`. With another grid, `library` is the place of the fixture library in it. */
-const patchWith = (map: Area, { library = [0, 0, 4, 16], ...grid }: { library?: Area; columns?: number; rows?: number } = {}): Kept => ({ ...PATCH, ...grid, widgets: [{ widget: "library", at: library }, { widget: "map", at: map }] });
+/** The layout Patch with its map at `map`. With another grid, `library` and `details` are the places of the 2 other widgets in it. With `null` the operator removed Fixture details. */
+const patchWith = (map: Area, { library = [0, 0, 4, 16], details = [20, 0, 4, 16], ...grid }: { library?: Area; details?: Area | null; columns?: number; rows?: number } = {}): Kept =>
+  ({ ...PATCH, ...grid, widgets: [{ widget: "library", at: library }, { widget: "map", at: map }, ...(details ? [{ widget: "details", at: details }] : [])] });
 
 /** `kept` with a DMX map at each of `places`, and with no other widget. */
 const mapsAt = (kept: Kept, ...places: Area[]): Kept => ({ ...kept, widgets: places.map((at) => ({ widget: "map", at })) });
@@ -366,9 +368,9 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     coarse.click();
     (next as HTMLElement).click();
   }, fine);
-  await expectStep("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32] }), "the grid 12 x 8 and at once 48 x 32");
+  await expectStep("Patch", patchWith([8, 0, 32, 32], { columns: 48, rows: 32, library: [0, 0, 8, 32], details: [40, 0, 8, 32] }), "the grid 12 x 8 and at once 48 x 32");
   await undo.click();
-  await expectStep("Patch", patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8] }), "1 Undo: the grid 12 x 8");
+  await expectStep("Patch", patchWith([2, 0, 8, 8], { columns: 12, rows: 8, library: [0, 0, 2, 8], details: [10, 0, 2, 8] }), "1 Undo: the grid 12 x 8");
   await undo.click();
   screens = {};
   await expectUnchanged("2 times Undo: the layout that comes with the desk");
@@ -380,9 +382,9 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     await page.keyboard.press("Enter");
   };
   await type("Columns of the grid", "30");
-  await expectStep("Patch", patchWith([5, 0, 20, 16], { columns: 30, library: [0, 0, 5, 16] }), "a grid with 30 columns");
+  await expectStep("Patch", patchWith([5, 0, 20, 16], { columns: 30, library: [0, 0, 5, 16], details: [25, 0, 5, 16] }), "a grid with 30 columns");
   await type("Rows of the grid", "20");
-  await expectStep("Patch", patchWith([5, 0, 20, 20], { columns: 30, rows: 20, library: [0, 0, 5, 20] }), "and with 20 rows");
+  await expectStep("Patch", patchWith([5, 0, 20, 20], { columns: 30, rows: 20, library: [0, 0, 5, 20], details: [25, 0, 5, 20] }), "and with 20 rows");
   await type("Columns of the grid", "3");
   await expect(bar).toContainText("4 to 96");
   await expectUnchanged("3 columns are too few");
@@ -390,11 +392,17 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await type("Rows of the grid", "16");
   await expectStep("Patch", PATCH, "the grid 24 x 16 again");
 
-  // 3. The corner. He makes the map wider, then again with Escape before the end.
-  const wide = patchWith([4, 0, 20, 16]);
+  // 3. He removes Fixture details: the map covers its whole left side, so it takes the cells. He makes the map narrower, and the cells at the right are free.
+  const wide = patchWith([4, 0, 20, 16], { details: null });
+  await page.getByRole("button", { name: "Remove Fixture details", exact: true }).click();
+  await expectStep("Patch", wide, "the removed details");
+  await dragCorner("Patch", PATCH, [4, 0, 20, 16], [19, 15]);
+  await expectStep("Patch", patchWith([4, 0, 16, 16], { details: null }), "the map with free cells at the right");
+
+  // The corner. He makes the map wider, then again with Escape before the end.
   await dragCorner("Patch", PATCH, [4, 0, 16, 16], [23, 15], expectTried(wide, "the wider map while he drags"));
   await expectStep("Patch", wide, "the wider map");
-  const small = patchWith([4, 0, 6, 4]);
+  const small = patchWith([4, 0, 6, 4], { details: null });
   await dragCorner("Patch", PATCH, [4, 0, 20, 16], [9, 3], async () => {
     await expectTried(small, "the small map while he drags")();
     await page.keyboard.press("Escape");
@@ -515,7 +523,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
   await pressIn(bar, "Done");
 
   // 10. Each widget at its minimum: nothing is cut.
-  const leastPatch = patchWith([0, 0, 6, 4], { library: [6, 0, 4, 6] });
+  const leastPatch = patchWith([0, 0, 6, 4], { library: [6, 0, 4, 6], details: [10, 0, 4, 6] });
   await putKept("Patch", leastPatch);
   const least: Kept = {
     ...OWN_DOCK,
@@ -535,7 +543,7 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     await page.setViewportSize(size);
     await expectUnchanged(`each widget at its minimum in a window with a width of ${size.width}`);
     await page.screenshot({ path: `harness/out/b4/desk/least-${size.width}.png` });
-    await expectWhole(page, ["Fixture library", "DMX map", ...FULL_DOCK]);
+    await expectWhole(page, ["Fixture library", "DMX map", "Fixture details", ...FULL_DOCK]);
   }
 });
 

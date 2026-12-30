@@ -1,11 +1,11 @@
 // The keyboard of the desk, and what a press with the mouse does to the frame: 1 listener for each, and 1 table.
 import { createSignal, onCleanup, type Accessor } from "solid-js";
-import type { Guard } from "./drag";
+import { listen, type Guard } from "./drag";
 import type { Edit } from "./edit";
-import { createFrame, isField, isOption, isSlider, type Way } from "./frame";
+import { createFrame, isField, isOption, isSlider, OPTION, type Way } from "./frame";
 import type { DeskHand } from "./hand";
 import type { Layouts } from "./layouts";
-import type { ActionRow, Subject, Tables } from "./tables";
+import type { ActionRow, Goal, Subject, Tables } from "./tables";
 import type { Act } from "./things";
 
 /** The key of each act, as the desk shows it. It works in each layout, also when no widget for it is there. */
@@ -29,9 +29,10 @@ const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
  * |--------------------|----------------------------------------------------------------------------------------------------------------|
  * | Tab, Shift and Tab | the frame goes to the next field of the part, else to the next part                                            |
  * | an arrow           | the frame goes to the nearest thing, and a thing of a list is then selected. In a text it moves the caret first |
- * | a digit            | goes into the number field on the line of actions. On a slider, it goes into a field over it                   |
- * | Enter              | in a search and on a type: goes to the number field. There it adds. Else the browser presses what has the frame |
- * | Escape             | ends what waits: Edit layout, a list, or what he holds. A field gives its old text back and loses the frame    |
+ * | a digit            | goes into the address of the selected fixtures, else into the number field on the line of actions. On a slider, it goes into a field over it |
+ * | Enter              | in a search and on a type: goes to the number field. There it adds. On a thing of the show: goes to its name. Else the browser presses what has the frame |
+ * | Escape             | ends what waits: Edit layout, a list, or what he holds. With none, nothing is selected. A field gives its old text back and loses the frame |
+ * | Command A          | selects each thing of the list where he works                                                                  |
  * | Command K          | goes to the search, and opens it when it is collapsed                                                          |
  * | each other key     | an act (`KEYS`), an action of the line, or what Edit layout and the layouts use                                |
  *
@@ -39,7 +40,8 @@ const IN_DIGITS = /^(⌘[1-9BK⌫]|[A-Z])$/;
  */
 export function createKeys(desk: {
   tables: Tables; layouts: Layouts; edit: Edit; hand: DeskHand;
-  actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; run: (row: ActionRow) => void; act: (act: Act) => void;
+  actions: Accessor<readonly ActionRow[]>; subject: Accessor<Subject>; offOf: (row: ActionRow) => string | undefined; run: (row: ActionRow) => void; act: (act: Act) => void;
+  selectNone: () => void; selectAll: () => void;
   next: () => void; guarded: Guard;
 }) {
   const { edit, hand, run } = desk;
@@ -56,10 +58,17 @@ export function createKeys(desk: {
     frame.go(to);
   };
 
+  /** The widget of the layout with a field. */
+  const widgetWith = (goal: Goal) => desk.layouts.now().layout.widgets.find(({ widget }) => desk.tables.widgets[widget]?.goals?.includes(goal));
+  const goesTo = (goal: Goal) => desk.actions().find(({ does }) => typeof does === "object" && "goal" in does && does.goal === goal);
+
   // Each function below says whether it used the key.
   const enter = (at: HTMLElement | undefined): boolean => {
+    if (!at) return false;
+    const naming = goesTo("name");
+    if (isOption(at) && naming?.on === desk.subject() && !hand.waits()) { run(naming); return true; }
     const add = desk.actions().find(({ key }) => key === ENTER);
-    if (!at || !add) return false;
+    if (!add) return false;
     const number = numberField();
     if (at === number) {
       // The field gives a typed address to the hand.
@@ -79,7 +88,9 @@ export function createKeys(desk: {
   const escape = (field: HTMLInputElement | undefined): boolean => {
     if (slider()) { giveNumber(); return true; }
     if (!field) {
-      if (!edit.press("Esc")) hand.end();
+      if (edit.press("Esc")) return true;
+      if (hand.isEmpty()) desk.selectNone();
+      else hand.end();
       return true;
     }
     if (hand.waits() && field === numberField()) {
@@ -93,24 +104,26 @@ export function createKeys(desk: {
   };
   const digit = (): boolean => {
     const at = frame.at();
+    const naming = goesTo("name");
     if (at && isSlider(at)) setSlider(at);
-    else frame.go(numberField());
+    else if (hand.waits() || !naming || desk.offOf(naming) !== undefined || !toGoal("address")) frame.go(numberField());
     // The browser puts the digit into the field that has the frame now.
     return false;
   };
-  const toSearch = (): boolean => {
-    const { widgets } = desk.layouts.now().layout;
-    const found = widgets.find(({ widget }) => desk.tables.widgets[widget]?.search);
+  /** Goes to a field, and opens its widget when it is collapsed. */
+  const toGoal = (goal: Goal): boolean => {
+    const found = widgetWith(goal);
     if (!found) return false;
     if (found.closed) edit.expand(found.key);
-    frame.go(document.querySelector<HTMLElement>(`[data-widget="${found.widget}"] [type="search"]`) ?? undefined);
+    frame.go(document.querySelector<HTMLElement>(`[data-widget="${found.widget}"] [data-goal="${goal}"] input`) ?? undefined);
     return true;
   };
   const command = (key: string): boolean => {
     if (edit.press(key)) return true;
     // The widgets do nothing in Edit layout. Only Blackout works there.
     if (edit.editing() && key !== KEYS.Blackout) return false;
-    if (key === "⌘K") return toSearch();
+    if (key === "⌘K") return toGoal("search");
+    if (key === "⌘A") { desk.selectAll(); return true; }
     const [act, row] = [ACT_OF.get(key), desk.actions().find((each) => each.key === key)];
     if (act) desk.act(act);
     else if (row) run(row);
@@ -134,6 +147,8 @@ export function createKeys(desk: {
     desk.next();
     wheeled?.blur();
     wheeled = undefined;
+    // A list that is open uses the keys itself.
+    if (!key.startsWith("⌘") && event.target instanceof Element && event.target.matches('[role="combobox"][aria-expanded="true"]')) return;
     if (!press(key, event.shiftKey, event.target instanceof Element && isField(event.target) ? event.target : undefined)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -142,17 +157,23 @@ export function createKeys(desk: {
   const mouse = desk.guarded((event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
     frame.use(event.target);
-    const thing = event.target.closest<HTMLElement>('button, [role="option"], [role="slider"]');
-    if (!thing) return;
+    const thing = event.target.closest<HTMLElement>(`button, [role="slider"], ${OPTION}`);
+    // A list of choices closes when it loses the keyboard, so a press gives it the keyboard as a field.
+    if (!thing || isField(event.target) || thing.matches('[role="combobox"]')) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (isSlider(thing)) wheeled = thing;
     else event.preventDefault();
   });
+  // The field that he leaves saves its text before the press selects another thing.
+  listen("pointerdown", desk.guarded(({ target }) => {
+    const { activeElement } = document;
+    if (activeElement && isField(activeElement) && target !== activeElement) activeElement.blur();
+  }));
   window.addEventListener("keydown", down, true);
   window.addEventListener("mousedown", mouse, true);
   onCleanup(() => {
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("mousedown", mouse, true);
   });
-  return { frame, slider, setSlider, giveNumber };
+  return { frame, slider, setSlider, giveNumber, toGoal, widgetWith };
 }
