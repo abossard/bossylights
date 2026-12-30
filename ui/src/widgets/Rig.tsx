@@ -9,6 +9,7 @@ import { apart } from "../fabric/apart";
 import { createStage } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button } from "../kit/index";
+import { BeamOnWall } from "./BeamOnWall";
 
 /** The rig with the light that the outputs send. In a layout with no widget Preview, it shows the light of the cue that he selected in the widget Cue stack and that does not show. A press on a fixture selects it, and a press beside all of them selects nothing. */
 export function Rig() {
@@ -64,6 +65,7 @@ export function Rig() {
   };
   return (
     <View name="Rig" reading={live().blackout ? "Blackout" : arranges() ? "Drag a fixture to its place on the stage" : ""} tools={<><Show when={previewed()}>{(now) => <span class="c-previewed">{now().name}</span>}</Show><Button local label="Arrange fixtures" filled={arranges()} onPress={() => setArranges(!arranges())} /></>}>
+      <div class="w-rig">
       <RigPicture label="Picture of the rig" bodies={bodies()} lights={previewed() ? cueLights() : lights()} drew={drew} stands={arranges() ? stage.standsNow() : stage.stands()}>
         {(placeOf, toStand) => { standAt = toStand; const names = namesOf(placeOf); return (
           <div class="w-fixtures" role="listbox" aria-label="Fixtures" aria-multiselectable="true" ref={(element) => { list = element; }} onPointerDown={down}>
@@ -81,6 +83,8 @@ export function Rig() {
           </div>
         ); }}
       </RigPicture>
+      <BeamOnWall />
+      </div>
     </View>
   );
 }
