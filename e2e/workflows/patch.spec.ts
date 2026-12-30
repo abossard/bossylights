@@ -1531,3 +1531,109 @@ test.describe(() => {
     await expectOutput({ "1/3": 255, "1/11": 255, "1/250": 255 }, "at the end");
   });
 });
+
+// What the desk says after a change of the patch. More that the window must have:
+// - Command Shift Z is not Undo;
+// - Remove says how many cue stacks had a value for the fixtures. A new mode says how many fixtures have a new address;
+// - an address can have a slash or a point, and zeros at the start: 1/7, 1.007 and 01/007 are the same. In the address of a fixture of the show, a channel alone is in the universe of this fixture;
+// - a name and a mode in the list go to all selected fixtures when the row is one of them;
+// - the import shows Fixture details when he must do something there. A fixture whose group the engine refused is in the show, and its own row gives the reason. Fixtures of 1 type with no name get numbers.
+test.describe(() => {
+  test.use({ show: async ({}, use, testInfo) => use(testInfo.outputPath("new.bossylights")), library: async ({}, use) => use("fixtures/qlcplus") });
+
+  test("the desk says what else changed: an import into other layouts, addresses in other forms, a new mode and a new name for the selected rows, and a removed fixture that a cue uses", async ({ page, engine: ENGINE }) => {
+    const details = detailsOf(page);
+    const { open, press, rowOf, show } = listOf(page);
+    const key = (name: string) => page.keyboard.press(name);
+    const line = lineOf(page);
+    const expectRig = (rig: string[], why: string) =>
+      afterEngine(async () => (await query(ENGINE)).patch.map(({ name, universe, address, channels }) => `${name}, ${universe}/${address}, ${channels}`), why).toEqual(rig);
+    const importTable = async (lines: string[]) => {
+      await page.getByRole("button", { name: "File", exact: true }).click();
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("dialog", { name: "File", exact: true }).getByRole("button", { name: "Import a patch from a CSV file…", exact: true }).click();
+      await (await chooser).setFiles({ name: "Club.csv", mimeType: "text/csv", buffer: Buffer.from(lines.join("\n")) });
+    };
+    const importing = details.getByRole("heading", { name: "Import a patch", exact: true });
+
+    await test.step("the import opens Fixture details", async () => {
+      await openDesk(page, ENGINE);
+      await details.getByRole("button", { name: "Collapse Fixture details", exact: true }).click();
+      await expect(details).toHaveCount(0);
+      await importTable(["Lampe,Kanal,Modell", "A,1/1,Analogue Dimmer 6Ch"]);
+      await expect(importing).toBeVisible();
+      await details.getByRole("button", { name: "Close", exact: true }).click();
+      await showLayout(page, "Stage");
+      await importTable(["Name,Address,Type", "A,1/600,Analogue Dimmer 6Ch"]);
+      await expect(importing, "in a layout without Fixture details").toBeVisible();
+      await expect(details).toContainText("1/600 is not an address");
+      await details.getByRole("button", { name: "Close", exact: true }).click();
+    });
+
+    await test.step("addresses in other forms, and a group that the engine refuses", async () => {
+      await importTable(["Name,Address,Type,Mode,Groups", "P 1,1.001,Analogue Dimmer 6Ch,1Ch Group Mode,", `P 2,01/002,Analogue Dimmer 6Ch,1Ch Group Mode,${"x".repeat(140)}`, "P 3,003,Analogue Dimmer 6Ch,1Ch Group Mode,", "P 4,1/20,Analogue Dimmer 6Ch,1Ch Group Mode,"]);
+      await expect(line).toContainText("Imported 4 of 4 fixtures. P 2 is not in its group: ");
+      await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1"], "the import");
+      await expect(importing).toHaveCount(0);
+      await importTable(["Address,Type,Mode", "2/1,Analogue Dimmer 6Ch,1Ch Group Mode", "2/2,Analogue Dimmer 6Ch,1Ch Group Mode"]);
+      await expect(line).toContainText("Imported 2 of 2 fixtures");
+      await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1", "Analogue Dimmer 6Ch 1, 2/1, 1", "Analogue Dimmer 6Ch 2, 2/2, 1"], "fixtures with no name");
+      await key("Backspace");
+      await expect(rowOf("P 1")).toHaveCount(0);
+      await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 1/20, 1"], "the fixtures with no name are removed");
+    });
+
+    await test.step("a typed address", async () => {
+      await show("List");
+      await press("P 4");
+      for (const [typed, at] of [["100", "1/100"], ["2.030", "2/30"], ["31", "2/31"]] as const) {
+        await fieldOf(page, "Address").fill(typed);
+        await key("Enter");
+        await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", `P 4, ${at}, 1`], typed);
+      }
+      const address = await open("P 4", "Address");
+      await address.fill("020");
+      await key("Enter");
+      await expectRig(["P 1, 1/1, 1", "P 2, 1/2, 1", "P 3, 1/3, 1", "P 4, 2/20, 1"], "in the list");
+    });
+
+    await test.step("a new name and a new mode for all selected rows", async () => {
+      await press("P 1");
+      await press("P 4", ["Shift"]);
+      await expect(line).toContainText("4 fixtures");
+      const name = await open("P 2", "Name");
+      await expect(line).toContainText("4 fixtures");
+      await name.fill("Wash");
+      await key("Enter");
+      await expectRig(["Wash 1, 1/1, 1", "Wash 2, 1/2, 1", "Wash 3, 1/3, 1", "Wash 4, 2/20, 1"], "a new name");
+      const before = (await query(ENGINE)).patch;
+      await rowOf("Wash 2").getByRole("combobox", { name: /^Mode of Wash 2/ }).click();
+      await page.getByRole("option", { name: "6Ch Mode", exact: true }).click();
+      await afterEngine(async () => (await query(ENGINE)).patch.map(({ channels }) => channels), "the mode of all 4").toEqual([6, 6, 6, 6]);
+      const moved = (await query(ENGINE)).patch.filter(({ universe, address }, at) => universe !== before[at]!.universe || address !== before[at]!.address).length;
+      expect(moved, "some fixtures moved").toBeGreaterThan(0);
+      await expect(line).toContainText(moved === 1 ? "1 fixture has a new address" : `${moved} fixtures have a new address`);
+      await press("Wash 4");
+      await expect(line).not.toContainText("new address");
+    });
+
+    await test.step("Remove says which cue stacks used the fixture, and Command Shift Z is not Undo", async () => {
+      expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: 4 } }, intensity: FULL } })).toHaveProperty("Grabbed");
+      expect(await send(ENGINE, "Record")).not.toHaveProperty("Refused");
+      const count = async () => (await query(ENGINE)).patch.length;
+      await press("Wash 4");
+      await key("Backspace");
+      await afterEngine(count, "Remove").toBe(3);
+      await expect(line).toContainText("Wash 4 is removed. 1 cue stack used it");
+      await press("Wash 1");
+      await key("Backspace");
+      await afterEngine(count, "Remove of a fixture that no cue uses").toBe(2);
+      await expect(line).not.toContainText("is removed");
+      await key("Meta+z");
+      await afterEngine(count, "Command Z").toBe(3);
+      await key("Meta+Shift+z");
+      await settled(page);
+      expect(await count(), "Command Shift Z").toBe(3);
+    });
+  });
+});
