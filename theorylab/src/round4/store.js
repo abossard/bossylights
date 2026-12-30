@@ -21,7 +21,7 @@ const STANDARD = [["Red", 0, 1], ["Orange", 0.06, 1], ["Amber", 0.1, 0.9], ["War
 class Accepted { constructor(x) { Object.assign(this, x); } }
 const whole = ({ base, ...x }) => ({ ...copy(x), base });
 const empty = () => ({ base: new Accepted({ fixtures: [], groups: [], palettes: [], stacks: [], outputs: [], pages: [], learn: {}, songs: { all: {}, by: {} } }),
-  name: "New show", next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, learn: {},
+  name: "New show", guide: { seen: false, done: [] }, next: 1, fixtures: [], types: [], groups: [], stacks: [], fx: [], palettes: copy(STANDARD), tempo: { source: "Tap", bpm: 120 }, learn: {},
   outputs: [{ id: "usb", kind: "DMX USB Pro", name: "DMX USB Pro", address: "EN507978", unis: [] }],
   pages: [{ name: "Page 1", cells: {} }], room: copy(ROOM), songs: { all: {}, by: {} },
 });
@@ -37,8 +37,12 @@ export const [s, set] = createStore({
   play: {}, played: false, waiting: {}, masters: {}, loose: null, picked: null, picks: [], forWhom: "all", paged: false, blackout: false, master: 100, say: "", asked: null, undo: 0, redo: 0,
 });
 
-/** What else must happen when the desk does something. This file imports none of the files that do it. "rest": all stops. "new": another show is open. "letGo": a press on a cue stack does not count. */
+/** What else must happen when the desk does something. This file imports none of the files that do it. "rest": all stops. "new": another show is open, "new" or "garage". "letGo": a press on a cue stack does not count. */
 const heard = {}; export const hear = (what, run) => { (heard[what] ??= []).push(run); }; const tell = (what, ...x) => { for (const run of heard[what] ?? []) run(...x); };
+/** The starter guide of this show: `seen` after Skip or after the first thing in the show, and the ways that he finished. It is no step of Undo. */
+export const guide = (part) => { frozen = null; setShow("guide", part); };
+/** Is there nothing in this show yet? */
+export const isFresh = () => !["fixtures", "groups", "stacks", "fx", "types"].some((k) => show[k].length) && !Object.keys(show.learn).length && !show.outputs.some((o) => o.unis.length);
 /** The session log: what he and the desk did, the newest first. */
 const note = (text) => set("story", (l) => [{ at: Date.now(), text }, ...l].slice(0, 300));
 
@@ -108,7 +112,7 @@ export const undo = () => travel(past, next, "Undo");
 export const redo = () => travel(next, past, "Redo");
 export function open(kind) {
   const what = kind === "garage" ? "Open Garage" : "New show";
-  batch(() => { change(what, (d) => { Object.assign(d, { ...empty(), next: d.next }); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", ...showIo("none"), cell: null, menu: null, page: 0, find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); tell("new"); });
+  batch(() => { change(what, (d) => { Object.assign(d, { ...empty(), next: d.next }); }); fillHand({}); set({ sel: [], grp: [], into: null, near: NETWORK.map((x) => x.address), waiting: {}, masters: {}, loose: null, picked: null, forWhom: "all", paged: false, searching: false, log: [], control: null, quiet: false, leds: false, edit: null, px: [], held: null, sheet: null, focus: "none", ...showIo("none"), cell: null, menu: null, page: 0, find: [], high: false, no: null, type: null, text: "", kind: "All", filter: "", qty: 1, }); if (kind === "garage") look("page"); set("play", reconcile({})); tell("new", kind); });
   if (kind === "garage") garage(what);
   set("say", "Press Undo to go back to the previous show");
 }

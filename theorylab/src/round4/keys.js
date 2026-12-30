@@ -4,7 +4,7 @@
 import { s, set } from "./store.js";
 import { bring } from "./parts.jsx";
 
-const ZONES = ".b-menu, .t-bar, .b-strip, .b-bench > .b-widget, .b-dock, footer > .b-over", THINGS = 'button, select, input, textarea, summary, [role="slider"], [role="application"], [data-press], [data-item]';
+const ZONES = ".b-menu, .t-bar, .t-start, .b-strip, .b-bench > .b-widget, .b-dock, footer > .b-over", THINGS = 'button, select, input, textarea, summary, [role="slider"], [role="application"], [data-press], [data-item]';
 const DIR = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, -1], ArrowDown: [1, 1] }, FIELD = "input:not([type=range], [type=checkbox], [type=color]), textarea";
 const box = (e) => e.getBoundingClientRect(), active = () => (document.activeElement === document.body ? null : document.activeElement);
 const things = (zone) => [...zone.querySelectorAll(THINGS)].filter((e) => !e.disabled && e.type !== "file" && e.getClientRects().length && !e.closest('[aria-hidden="true"], [inert]') && (e.tabIndex >= 0 || e.dataset.item !== undefined));
@@ -30,9 +30,9 @@ let inside = null; const PAD = '[role="application"]';
 export const crosses = (e) => { const el = active(), dir = DIR[e.key]; if (el !== inside) inside = null; return !!dir && !e.metaKey && !e.altKey && !!el && (el.matches(PAD) ? !inside : el.matches('input[type="range"], [role="slider"]') && (box(el).height > box(el).width) !== !!dir[0]); };
 /** An arrow: to the next thing of the widget that he works in. True when it did something. */
 export function arrow(e, own) {
-  const page = s.record && document.querySelector(".b-page")?.closest(ZONES), el = active(), zone = page || el?.closest(ZONES) || document.querySelector(`.b-bench > [data-widget="${s.used}"]`), dir = DIR[e.key]; if (!zone || !dir) return own();
+  const page = s.record && document.querySelector(".b-page")?.closest(ZONES), el = active(), start = document.querySelector(".t-start"), zone = page || el?.closest(ZONES) || start || document.querySelector(`.b-bench > [data-widget="${s.used}"]`), dir = DIR[e.key]; if (!zone || !dir) return own();
   const from = el && zone.contains(el) && el.matches(THINGS) ? el : null;
-  if (!from) { if (own()) return true; const now = at(zone), all = things(zone); if (now?.dataset.item !== "now") { frame(now, e); return true; } return go(now, all, dir, e); }
+  if (!from) { if (!start && own()) return true; const now = at(zone), all = things(zone); if (now?.dataset.item !== "now") { frame(now, e); return true; } return go(now, all, dir, e); }
   if (from.closest("[data-own]") && own()) return true;
   if (from.matches(`${PAD}, input[type="range"], [role="slider"]`) && !crosses(e)) return false;
   if (from.matches(FIELD)) { const { value, selectionStart: a, selectionEnd: b } = from; if (!dir[0] && value && (a !== b || a !== (dir[1] > 0 ? value.length : 0))) return false; if (from.matches(".b-search") && dir[0] && dir[1] > 0) { frame(at(zone) === from ? nearest(from, things(zone), dir) : at(zone), e); return true; } }

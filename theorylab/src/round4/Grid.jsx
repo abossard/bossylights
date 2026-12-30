@@ -58,7 +58,8 @@ export function Grid(p) {
     <Show when={why()}>{(x) => <div class="b-why" style={area(x().at)}><b>{x().why}</b></div>}</Show>
   </div>);
 }
-export const Bench = () => <main class="b-main"><Strip side="left" /><Grid /><Strip side="right" /></main>;
+/** `off`: the start view is over it. */
+export const Bench = (p) => <main class="b-main" inert={p.off}><Strip side="left" /><Grid /><Strip side="right" /></main>;
 
 const GRIDS = { Coarse: [12, 8], Normal: [24, 16], Fine: [48, 32] };
 /** Takes the place of the menu while Edit layout is on. */

@@ -16,7 +16,7 @@ import { Carried } from "./Things.jsx";
 import { Notes } from "./Notes.jsx";
 import { Design } from "./Design.jsx";
 import { Architecture } from "./Architecture.jsx";
-import { Marks, Start, startTours, TourBar } from "./Tour.jsx";
+import { Marks, skip, Start, startOpen, startTours, TourBar } from "./Tour.jsx";
 
 function Menu() {
   let file; const none = () => !show.fixtures.length, count = () => grouped(pending()).length, done = (run) => () => { set("menu", null); run(); };
@@ -62,6 +62,7 @@ export function Desk() {
     // Space is always Go, also while a button has the frame.
     else if (k === " " && !cmd) { if (keeper()) keeper().space(); else if (!run(" ")) { const go = actionsWith(" "); if (go) press(go); } }
     else if (cmd) done = false;
+    else if (k === "Escape" && startOpen() && !s.menu) skip();
     else if (k === "Escape") { if (!(s.held || s.wire || s.lift !== null || s.record || s.store || s.asked || s.menu)) select([]); document.activeElement.blur(); set({ trial: null, held: null, wire: false, lift: null, record: null, name: null, store: null, asked: null, menu: null }); } else if (k === "T") tap(); else if (run(name) || (k === "Delete" && run("Backspace"))); else if (/^Page(Up|Down)$/.test(k) && show.pages[s.page + (k === "PageUp" ? -1 : 1)]) choose(null, s.page + (k === "PageUp" ? -1 : 1));
     else done = false;
     if (done) e.preventDefault();
@@ -75,7 +76,7 @@ export function Desk() {
   createEffect(() => { const list = s.reveal; if (list) requestAnimationFrame(() => { for (const q of list) document.querySelector(q)?.scrollIntoView({ block: "nearest" }); }); });
   return (
     <div class="bench" data-black={s.blackout ? "" : undefined} data-record={s.record ? "" : undefined} data-held={s.held || s.wire || s.lift !== null ? "" : undefined}>
-      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><TourBar /><Bench /><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show><Show when={s.menu === "doctor"}><div class="b-over b-doctor-over" style={{ "--at": `${s.menuAt}%` }}><Doctor /></div></Show></footer><Show when={s.typing}><TypeIn /></Show><Carried /><Start /><Marks />
+      <Show when={s.editing} fallback={<Menu />}><EditBar /></Show><TourBar /><div class="t-room"><Bench off={startOpen()} /><Start /></div><footer><Grid dock /><Show when={s.menu === "layouts"}><LayoutMenu /></Show><Show when={s.menu === "doctor"}><div class="b-over b-doctor-over" style={{ "--at": `${s.menuAt}%` }}><Doctor /></div></Show></footer><Show when={s.typing}><TypeIn /></Show><Carried /><Marks />
     </div>
   );
 }
