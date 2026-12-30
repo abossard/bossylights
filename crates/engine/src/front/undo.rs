@@ -1,12 +1,13 @@
 //! Undo and Redo of all changes since the show opened. A step has only the things that it changed, as they
 //! were before it and after it. Undo takes this difference out of the show of now, and all that another
 //! client changed stays. A change is a step
-//! when the patch, the show or an output are other after it, so no list says which command is one. The
+//! when the patch or the show are other after it, so no list says which command is one. The
 //! old window keeps a layout before each change of it with `KeepLayout`, and these steps are in the same
 //! list.
 
 use super::*;
 use ::show::{Act, Did, How, Part as Of};
+use super::values::{self, Values};
 use cue_stacks::Screens;
 
 /// Which list a step comes from.
@@ -31,10 +32,10 @@ pub(super) struct Step {
 
 enum Is {
     Show(Box<Versions>),
+    /// Only values of the Programmer.
+    Values(Values),
     /// The layout as the desk showed it.
     Layout(StoredLayout),
-    /// The command that takes the step back: [`Project::output_back`].
-    Output(Box<Command>),
 }
 
 /// What the step changed, before it and after it. Redo has the 2 the other way round.
@@ -67,16 +68,6 @@ pub(super) struct Played {
 /// A cue stack that Undo starts again: its number, its level, its cues and its plan.
 type Again = (u16, u8, [u16; LEVELS], Arc<Plan>);
 
-impl Step {
-    /// The command that Undo of the step sends, when it is a change of an output.
-    pub(super) fn output_command(&self) -> Option<&Command> {
-        match &self.is {
-            Is::Output(command) => Some(command),
-            Is::Show(_) | Is::Layout(_) => None,
-        }
-    }
-}
-
 impl Versions {
     fn is_nothing(&self) -> bool {
         let [before, after] = &self.show;
@@ -92,7 +83,11 @@ impl Versions {
     fn bytes(&self) -> usize {
         let patch = self.patch.iter().flatten().map(Patch::bytes);
         let held = size_of_val(&*self.held) + size_of_val(&*self.plays);
-        size_of::<Step>() + patch.chain(self.show.iter().map(Show::bytes)).sum::<usize>() + held
+        size_of::<Step>()
+            + patch
+                .chain(self.show.iter().map(Show::bytes))
+                .sum::<usize>()
+            + held
     }
 
     /// This step and the later change `next` of the same gesture as 1 step. Other clients can have
@@ -138,7 +133,9 @@ impl Steps {
     /// How many steps there are, and their memory.
     pub(super) fn load(&self) -> (usize, usize) {
         let steps = self.undo.iter().chain(&self.redo);
-        steps.fold((0, 0), |(count, bytes), step| (count + 1, bytes + step.bytes))
+        steps.fold((0, 0), |(count, bytes), step| {
+            (count + 1, bytes + step.bytes)
+        })
     }
 
     fn list(&mut self, way: Way) -> &mut Vec<Arc<Step>> {
@@ -169,6 +166,44 @@ impl Steps {
             Way::Redo => Way::Undo,
         };
         self.list(other).extend(back.map(Arc::new));
+    }
+
+    /// Keeps `values` as a step, or as a part of the last step of its client.
+    pub(super) fn keep_values(
+        &mut self,
+        who: Hand,
+        gesture: Option<u32>,
+        values: Values,
+        did: Did,
+    ) {
+        let open = self.undo.iter().rposition(|step| step.who == who);
+        let last = open.and_then(|at| Some((at, self.undo.get(at)?)));
+        if let Some((at, last)) = last
+            && last.gesture == gesture
+            && let Is::Values(first) = &last.is
+            && (gesture.is_some() || values::same_place(first, &values))
+        {
+            let whole = values::joined(first, values);
+            let step = Step {
+                did,
+                bytes: size_of::<Step>() + values::bytes(&whole),
+                is: Is::Values(whole),
+                ..**last
+            };
+            self.redo.clear();
+            if let Some(last) = self.undo.get_mut(at) {
+                *last = Arc::new(step);
+            }
+            return;
+        }
+        self.keep(Step {
+            did,
+            bytes: size_of::<Step>() + values::bytes(&values),
+            is: Is::Values(values),
+            protected: false,
+            who,
+            gesture,
+        });
     }
 
     /// The layout as the desk showed it before a change of it.
@@ -269,7 +304,6 @@ impl Steps {
 
 /// The show before a change that is a step when it changes the show.
 pub(super) struct Before {
-    project: Project,
     patch: Arc<Patch>,
     show: Arc<Show>,
     held: Vec<PatchEffect>,
@@ -294,11 +328,7 @@ impl Base {
         let step = Arc::clone(step.as_ref().ok_or(none)?);
         let (project, change) = match &step.is {
             Is::Show(versions) => (self.project, self.without(versions)?.into()),
-            Is::Layout(_) => (self.project, Change::Nothing),
-            Is::Output(command) => {
-                let prepared = self.prepare(**command, &[])?;
-                (prepared.project, prepared.change)
-            }
+            Is::Layout(_) | Is::Values(_) => (self.project, Change::Nothing),
         };
         Ok(Prepared {
             base: self.clone(),
@@ -323,8 +353,10 @@ impl Base {
         let [before, after] = &versions.show;
         let show = self.show.without_step(before, after, on)?;
         let screen = before.screens().changed_from(after.screens()).last();
+        let kept = self.show.keeps_of(before, after)
+            || (versions.patch.as_ref()).is_some_and(|step| self.patch.keeps_of(step));
         Ok(Chunk {
-            answer: screen.map(Begun::Screen),
+            answer: screen.map(Begun::Screen).or(kept.then_some(Begun::Kept)),
             ..self.handover(patch, show)?
         })
     }
@@ -341,6 +373,48 @@ impl Sender {
         self.steps.next(Way::Redo).map(|step| &step.did)
     }
 
+    /// Whether Undo changes the light now.
+    pub fn undo_is_live(&self) -> bool {
+        let Some(step) = self.steps.next(Way::Undo) else {
+            return false;
+        };
+        if self.blackout.hold().dark() {
+            return false;
+        }
+        match &step.is {
+            Is::Layout(_) => false,
+            Is::Values(values) => !self.values_back(values).is_empty(),
+            Is::Show(versions) => self.changes_light(versions),
+        }
+    }
+
+    /// Whether the light is other without the step `versions`: a cue stack that it ended plays again, a cue
+    /// that shows gets another light, or a fixture that gives light has another address or type.
+    fn changes_light(&self, versions: &Versions) -> bool {
+        let [before, after] = &versions.show;
+        let runs = || self.plays.iter().flatten().filter(|live| live.state.runs());
+        let lit = runs().next().is_some() || !self.grabs.held_runs().is_empty();
+        if lit && (versions.patch.as_ref()).is_some_and(|[was, now]| was.gives_other_light(now)) {
+            return true;
+        }
+        // Record: the values of the Programmer give the same light again
+        if !versions.held.is_empty() {
+            return false;
+        }
+        let ended = |of: &Played| match of.then {
+            None => self.runs(of.stack).is_none(),
+            then => self.live(of.play).map(|live| self.cues_of(live)) == then,
+        };
+        versions.plays.iter().any(ended)
+            || runs().any(|live| {
+                let shows = self.cues_of(live);
+                let chase = shows.iter().all(Option::is_none);
+                after.things().other_lights(before.things()).any(|(stack, cue)| {
+                    live.current.plan.uses(stack) && (chase || shows.contains(&Some(cue)))
+                })
+            })
+    }
+
     /// How many steps Undo and Redo have, and their memory in bytes.
     pub fn steps_load(&self) -> (usize, usize) {
         self.steps.load()
@@ -355,7 +429,9 @@ impl Sender {
         gesture: Option<u32>,
     ) -> Option<Before> {
         let act = match change {
-            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } => return None,
+            Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. } => {
+                return None;
+            }
             Change::Record | Change::RecordCue { .. } | Change::RecordSongCue { .. } => {
                 Some(Act::Record)
             }
@@ -368,7 +444,6 @@ impl Sender {
             None
         };
         Some(Before {
-            project: self.project,
             patch: Arc::clone(&self.patch),
             show: Arc::clone(&self.show),
             held: if act == Some(Act::Record) {
@@ -390,9 +465,6 @@ impl Sender {
     /// client when it is the same gesture: other clients can have made steps after this one. A change
     /// that changed nothing is no step.
     pub(super) fn keep_step(&mut self, before: Before) {
-        if let Some(back) = before.project.output_back(&self.project) {
-            return self.steps.keep(output_step(back, before.who, None));
-        }
         if Arc::ptr_eq(&before.patch, &self.patch) && Arc::ptr_eq(&before.show, &self.show) {
             return;
         }
@@ -465,21 +537,6 @@ impl Sender {
         });
     }
 
-    /// The opening of an output ended, and `before` is the project before its end. When the output
-    /// is other now, this is a step, or the end of the step `travels`, which it takes back.
-    pub(super) fn keep_opened(&mut self, before: &Project, travels: Option<(Way, Arc<Step>)>) {
-        let Some(back) = before.output_back(&self.project) else {
-            return;
-        };
-        match travels {
-            Some((way, step)) => {
-                let back = output_step(back, step.who, Some(&step.did));
-                self.steps.went(way, &step, Some(back));
-            }
-            None => self.steps.keep(output_step(back, Hand::ENGINE, None)),
-        }
-    }
-
     /// Takes `step` back with `change`, which [`Base::travel`] made with the project `project` after
     /// it. Refused, the step stays, and also until the device of an output is open. `Stale` when
     /// it is not the last one now.
@@ -499,15 +556,22 @@ impl Sender {
                 self.steps.went(way, &step, None);
                 return Ok(Begun::Layout(*layout));
             }
-            Is::Output(_) => {
-                let back = self.project.output_back(project);
-                let begun = self.apply(hand, change, project)?;
-                if let Begun::Opening(mut opening) = begun {
-                    opening.lease.travels = Some((way, step));
-                    return Ok(Begun::Opening(opening));
-                }
-                let back = back.map(|back| output_step(back, step.who, Some(&step.did)));
-                self.steps.went(way, &step, back);
+            Is::Values(values) => {
+                let back = self.values_back(values);
+                let begun = if back.kept {
+                    Begun::Kept
+                } else {
+                    Begun::Queued
+                };
+                self.take_values_back(back)?;
+                let [before, after] = values.clone();
+                let back = Step {
+                    is: Is::Values([after, before]),
+                    did: step.did.clone(),
+                    gesture: None,
+                    ..*step
+                };
+                self.steps.went(way, &step, Some(back));
                 return Ok(begun);
             }
         };
@@ -592,7 +656,9 @@ impl Sender {
                     runs: runs.clone(),
                     fade: Duration::ZERO,
                 }),
-                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold { universe, set, .. })) => {
+                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold {
+                    universe, set, ..
+                })) => {
                     channels.push((*universe, *set));
                 }
                 _ => {}
@@ -681,10 +747,10 @@ impl Sender {
             }
             let cues = places_of(&self.show, of.cues);
             let shows = EngineCommand::ShowCues { play, cues };
-            if self.push(shows, Brings::Nothing).is_ok()
-                && let Some(Some(live)) = self.plays.get_mut(play.slot())
-            {
-                live.rows = cues;
+            let pushed = self.push(shows, Brings::Nothing).is_ok();
+            let sent = self.commands.sent();
+            if pushed && let Some(Some(live)) = self.plays.get_mut(play.slot()) {
+                (live.rows, live.rows_sent) = (cues, sent);
             }
         }
     }
@@ -713,22 +779,4 @@ fn places_of(show: &Show, cues: [Option<u32>; LEVELS]) -> [u16; LEVELS] {
         });
         place.map_or(0, |place| u16::try_from(place).unwrap_or(0))
     })
-}
-
-/// The step of an output, which the command `back` takes back.
-fn output_step(back: Command, who: Hand, did: Option<&Did>) -> Step {
-    let (act, output) = match &back {
-        Command::RemoveOutput { output } => (Act::Add, Some(output)),
-        Command::SetOutput { output, .. } => (Act::Change, Some(output)),
-        _ => (Act::Change, None),
-    };
-    let name = output.map_or_else(String::new, |output| (output.slot() + 1).to_string());
-    Step {
-        did: did.map_or_else(|| Did::one(act, Of::Output, name), Did::clone),
-        is: Is::Output(Box::new(back)),
-        protected: false,
-        who,
-        gesture: None,
-        bytes: size_of::<Step>(),
-    }
 }

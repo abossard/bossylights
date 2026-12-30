@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::{size_of, size_of_val};
-use engine_core::Refusal;
+use engine_core::{Property, Refusal};
 use show::{Did, How, Part, trim_list};
 
 impl Entry {
@@ -122,6 +122,12 @@ impl Patch {
             + self.position_palettes.iter().map(heads).sum::<usize>()
     }
 
+    /// Whether a part of this patch is no longer as the step left it, so that it stays without the step.
+    pub fn keeps_of(&self, [was, after]: &[Self; 2]) -> bool {
+        let of = [was, after, self, self];
+        Self::merge(How::Back, of) != Self::merge(How::Over, of)
+    }
+
     /// This patch without the step from `was` to `after` ([`Self::step_to`]). Refused when 2 fixtures then
     /// have the same channel or light.
     pub fn without_step(&self, [was, after]: &[Self; 2]) -> Result<Self, Refusal> {
@@ -186,5 +192,33 @@ impl Patch {
         let [a, b] = masters;
         let masters = || Did::compare(Part::Control, a, b);
         fixtures.or_else(groups).or_else(palettes).or_else(masters)
+    }
+
+    /// Whether the step from this version to `after` moves a fixture, changes its type or its options, or
+    /// changes the values of a palette or the fixtures of a group.
+    pub fn gives_other_light(&self, after: &Self) -> bool {
+        let fixtures = |patch: &Self| {
+            let entries = patch.fixtures.iter();
+            let is = entries.map(|of| (of.number, of.taken.clone(), of.mode.clone(), of.options.clone()));
+            is.collect::<Vec<_>>()
+        };
+        fixtures(self) != fixtures(after)
+            || self.palettes != after.palettes
+            || self.position_palettes != after.position_palettes
+            || self.groups != after.groups
+    }
+
+    /// The name of `property` for a step of the Programmer.
+    pub fn name_of(&self, property: Property) -> String {
+        match property {
+            Property::Intensity => "Intensity".into(),
+            Property::Colour => "Colour".into(),
+            Property::Position => "Position".into(),
+            Property::Gobo(_) => "Gobo".into(),
+            Property::Control(control) => {
+                let line = self.controls.line(control);
+                line.map_or_else(String::new, |line| line.name.clone())
+            }
+        }
     }
 }

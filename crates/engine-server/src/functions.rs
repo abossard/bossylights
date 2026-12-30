@@ -1,0 +1,123 @@
+//! What each [`Function`] does, for a button of a page, a control of a MIDI controller and a window:
+//! 1 list for all of them.
+
+use crate::{Api, Picture, press, transport};
+use engine::{Arrived, Hand, Sender};
+use engine_core::{Command, Function, Real, Refusal, Text};
+use midi::Shows;
+use std::sync::Arc;
+use wire::Reply;
+
+/// What a function does at this moment.
+pub(crate) enum Act {
+    Command(Command),
+    /// The page with this id shows.
+    Page(u32),
+    Play(bool),
+    Perform(bool),
+    RecordLive(bool),
+    Select(Text),
+}
+
+/// What `function` does in `picture` for a hand that sees the page `page`, counted from 1. It is a
+/// calculation.
+pub(crate) fn act_of(function: Function, picture: &Picture, page: u16) -> Result<Act, Refusal> {
+    let state = picture.snapshot.performance();
+    let latest = || state.latest().ok_or(Refusal::NothingToGo);
+    let page_at = |at: Option<usize>| {
+        let shown = at.and_then(|at| picture.pages.get(at));
+        shown
+            .map(|page| Act::Page(page.id))
+            .ok_or(Refusal::OutsideGrid)
+    };
+    let here = usize::from(page).checked_sub(1);
+    let command = match function {
+        Function::Go => Command::GoLatest,
+        Function::Back => Command::BackStack { stack: latest()? },
+        Function::Stop => Command::StopStack { stack: latest()? },
+        Function::StopAll => Command::StopAll,
+        Function::Release => Command::Release {
+            target: None,
+            fade: Real::default(),
+        },
+        Function::NextPage => return page_at(here.map(|at| at + 1)),
+        Function::PreviousPage => return page_at(here.and_then(|at| at.checked_sub(1))),
+        Function::Play => return Ok(Act::Play(!state.playhead().runs())),
+        Function::Perform => return Ok(Act::Perform(!state.playhead().perform())),
+        Function::RecordLive => return Ok(Act::RecordLive(!picture.finds.record_live.on)),
+        Function::Group { group } => return Ok(Act::Select(group)),
+    };
+    Ok(Act::Command(command))
+}
+
+/// Whether a control shows that `function` is on.
+pub(crate) fn shows(function: Function, picture: &Picture) -> Shows {
+    let playhead = picture.snapshot.performance().playhead();
+    let is_on = match function {
+        Function::Play => playhead.runs(),
+        Function::Perform => playhead.perform(),
+        Function::RecordLive => picture.finds.record_live.on,
+        Function::Release => picture.holds_value(),
+        Function::Go
+        | Function::Back
+        | Function::Stop
+        | Function::StopAll
+        | Function::NextPage
+        | Function::PreviousPage
+        | Function::Group { .. } => false,
+    };
+    if is_on { Shows::Running } else { Shows::Ready }
+}
+
+/// Does `act`, and gives the number of its command in the engine ([`press`]).
+pub(crate) async fn run(
+    api: &Arc<Api>,
+    act: Act,
+    hand: Hand,
+    show_id: u32,
+    arrived: Arrived,
+) -> Result<Option<u64>, Refusal> {
+    let reply = match act {
+        Act::Command(command) => {
+            let pressed = press(api, (command, None), hand, show_id, arrived).await;
+            return pressed.map_or(Ok(None), |pressed| pressed.map(|(_, sent)| sent));
+        }
+        Act::Page(id) => {
+            api.place.send_modify(|place| place.show_page(id));
+            return Ok(None);
+        }
+        Act::Select(group) => {
+            api.place.send_modify(|place| place.pick(group));
+            return Ok(None);
+        }
+        Act::RecordLive(on) => {
+            let turned = api.record_live.turn(on, show_id).await;
+            return turned.map_or(Ok(None), |turned| turned.map(|()| None));
+        }
+        Act::Play(true) => transport(Arc::clone(api), show_id, arrived, Sender::play_song).await,
+        Act::Play(false) => transport(Arc::clone(api), show_id, arrived, Sender::pause_song).await,
+        Act::Perform(on) => {
+            let perform = move |sender: &mut Sender| sender.perform_song(on);
+            transport(Arc::clone(api), show_id, arrived, perform).await
+        }
+    };
+    if let Reply::Refused { reason } = reply {
+        return Err(reason);
+    }
+    Ok(None)
+}
+
+/// The press of a window on a button with `function`.
+pub(crate) async fn pressed(
+    api: &Arc<Api>,
+    function: Function,
+    hand: Hand,
+    show_id: u32,
+    arrived: Arrived,
+) -> Result<Reply<'static>, Refusal> {
+    let picture = Arc::clone(&api.pictures.borrow());
+    let page = api.place.borrow().page_of(&picture);
+    let act = act_of(function, &picture, page)?;
+    run(api, act, hand, show_id, arrived).await?;
+    Ok(Reply::Accepted)
+}

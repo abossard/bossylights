@@ -55,6 +55,7 @@ mod engine_history;
 mod engine_view;
 mod found;
 mod follow;
+mod functions;
 mod fx_draw;
 mod fx_film;
 mod fx_scripts;
@@ -84,7 +85,7 @@ use ::show::Edit;
 use adapters::Adapters;
 use arrival::{Arrival, Arrivals};
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
@@ -511,6 +512,7 @@ where
         visualizer: watch::channel(BTreeMap::new()).0,
         visualizer_window,
         place,
+        lights: watch::channel(controller::Lights::new()).0,
         no_room,
         session_log,
         doctor: shown_doctor,
@@ -731,6 +733,8 @@ struct Api {
     engine_view: mpsc::UnboundedSender<engine_view::Said>,
     /// What each open device read about itself, for what follows the handoff of an output.
     readings: Readings,
+    /// The colours of the LEDs of the MIDI controllers.
+    lights: watch::Sender<controller::Lights>,
     /// The messages of the MIDI controller, for each trace that runs.
     trace: broadcast::Sender<Utf8Bytes>,
     /// The way of the first light of each topic, for the session log.
@@ -1710,15 +1714,17 @@ fn upgrade(
 }
 
 /// `GET /controller`: each message between the MIDI controller and the engine, from the open
-/// socket on, for the trace (`scripts/trace-run.mjs`).
+/// socket on, for the trace (`scripts/trace-run.mjs`). With `?leds` also the colours of the LEDs.
 async fn trace_controller(
+    RawQuery(asked): RawQuery,
     headers: HeaderMap,
     socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
     State(api): State<Arc<Api>>,
 ) -> Response {
     let (lines, life) = (api.trace.subscribe(), api.life.subscribe());
+    let lights = (asked.as_deref() == Some("leds")).then(|| api.lights.subscribe());
     match upgrade(&api, &headers, socket) {
-        Ok(socket) => socket.on_upgrade(|socket| controller::tell(socket, lines, life)),
+        Ok(socket) => socket.on_upgrade(|socket| controller::tell(socket, lines, lights, life)),
         Err(answer) => answer,
     }
 }
@@ -2208,6 +2214,7 @@ enum Job {
     Select(Select),
     /// What the connection watches.
     Watch(Vec<Watched>),
+    Do(engine_core::Function),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
@@ -2255,6 +2262,7 @@ impl Job {
             Self::Program(act, _) => is_edit(act.kind()),
             Self::Save(_) | Self::Screen(..) | Self::Change(..) => true,
             Self::Select(_)
+            | Self::Do(_)
             | Self::Watch(_)
             | Self::AudioHash(_)
             | Self::FxScripts
@@ -2284,6 +2292,7 @@ impl Job {
             Self::Send(..)
                 | Self::Program(..)
                 | Self::Select(_)
+                | Self::Do(_)
                 | Self::Watch(_)
                 | Self::PlaySong
                 | Self::PauseSong
@@ -2510,6 +2519,19 @@ async fn take(
             step,
         } => enqueue(Job::Screen(ScreenEdit::Remove { screen }, step), show_id),
         Request::Things => Slot::Later(Later::Things),
+        Request::Do { function, show_id } => enqueue(Job::Do(function), show_id),
+        Request::TestController {
+            input,
+            functions_off,
+            leds,
+        } => {
+            let test = wire::ControllerTest {
+                functions_off,
+                leds,
+            };
+            api.place.send_modify(|place| place.test(input, test));
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::Profiles => Slot::ready(json(&controller::profiles(api))),
         Request::ProfileControls { input } => Slot::ready(json(&controller::controls(api, input))),
         Request::Change {
@@ -2656,6 +2678,11 @@ fn worker(
                                 let rest = after_outputs(&api, show_id, sent.await);
                                 said(move || async move { replied(rest.await) })
                             }
+                            Job::Do(function) => said(move || async move {
+                                let pressed =
+                                    functions::pressed(&api, function, hand, show_id, arrived);
+                                replied(pressed.await)
+                            }),
                             Job::Select(press) => said(move || {
                                 std::future::ready(replied(select(&api, press, show_id)))
                             }),
@@ -3360,6 +3387,7 @@ fn steps_of(sender: &Sender) -> Steps {
     Steps {
         undo: sender.undoes().cloned(),
         redo: sender.redoes().cloned(),
+        live: sender.undo_is_live(),
     }
 }
 
@@ -3542,7 +3570,7 @@ async fn begin(
         };
         boxed(|| edit(api, edits, &shelf, hand, show_id, arrived)).await
     } else {
-        let pressed = boxed(|| press(api, command, hand, show_id, arrived)).await;
+        let pressed = boxed(|| press(api, (command, step), hand, show_id, arrived)).await;
         pressed.map_or(Edited::Stopped, |pressed| {
             Edited::from_result(pressed.map(|(begun, _)| begun))
         })
@@ -3554,6 +3582,7 @@ async fn begin(
             // the devices follow the show after its edit
             Begun::Opening(_) => Ok(Reply::Accepted),
             Begun::Queued => Ok(Reply::Accepted),
+            Begun::Kept => Ok(Reply::Kept),
             Begun::Patched { fixture } => Ok(Reply::Patched { fixture }),
             Begun::Started { play } => Ok(Reply::Started { play }),
             Begun::Grabbed { grab } => Ok(Reply::Grabbed { grab }),
@@ -3587,7 +3616,7 @@ fn after_outputs(
 /// when the engine stops first.
 async fn press(
     api: &Api,
-    command: Command,
+    (command, step): (Command, Option<u32>),
     hand: Hand,
     show_id: u32,
     arrived: Arrived,
@@ -3598,9 +3627,22 @@ async fn press(
         command,
         Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
+    let values = matches!(command.kind(), Kind::Hold | Kind::Release)
+            && !matches!(command, Command::ReleaseAll)
+        || matches!(
+            command,
+            Command::SetChannel { .. } | Command::ReleaseChannel { .. } | Command::ReleaseChannels
+        );
     api.pressing(arrived, (!desk).then_some(show_id), |sender| {
         let before = sender.sent();
-        let begun = api.begun(sender.begin_as(hand, command, shelf.fixtures()))?;
+        let begun = if values {
+            sender.values_by(hand, step, |sender| {
+                sender.begin_as(hand, command, shelf.fixtures())
+            })
+        } else {
+            sender.begin_as(hand, command, shelf.fixtures())
+        };
+        let begun = api.begun(begun)?;
         let sent = sender.sent();
         Ok((begun, (sent != before).then_some(sent)))
     })
@@ -3623,7 +3665,7 @@ async fn program(
         let change = |programmer: &Programmer, sender: &Sender| {
             programmer.act(act, &Now { sender, picture })
         };
-        return match hold(api, change, hand, show_id, arrived).await {
+        return match hold(api, change, (hand, step), show_id, arrived).await {
             Some(taken) => {
                 taken?;
                 api.program(|programmer, _| programmer.changed(Vec::new()));
@@ -3677,7 +3719,7 @@ struct Taken {
 async fn hold(
     api: &Api,
     change: impl FnOnce(&Programmer, &Sender) -> Result<Change, Refusal>,
-    hand: Hand,
+    (hand, step): (Hand, Option<u32>),
     show_id: u32,
     arrived: Arrived,
 ) -> Option<Result<Taken, Refusal>> {
@@ -3686,15 +3728,13 @@ async fn hold(
         let before = sender.sent();
         let programmer = Arc::clone(api.place.borrow().programmer());
         let change = change(&programmer, sender)?;
-        match &change {
-            Change::Values(values) => sender.hold(values)?,
-            Change::Moved(part, values) => sender.hold_moved(values, Some(*part))?,
-            Change::Commands(commands) => {
-                for command in commands {
-                    sender.begin_as(hand, command.clone(), shelf.fixtures())?;
-                }
-            }
-        }
+        sender.values_by(hand, step, |sender| match &change {
+            Change::Values(values) => sender.hold(values),
+            Change::Moved(part, values) => sender.hold_moved(values, Some(*part)),
+            Change::Commands(commands) => commands.iter().try_for_each(|command| {
+                (sender.begin_as(hand, command.clone(), shelf.fixtures())).map(drop)
+            }),
+        })?;
         api.program(|programmer, _| programmer.applied());
         let sent = sender.sent();
         Ok(Taken {
@@ -3849,6 +3889,7 @@ async fn change_show(
                     Begun::Screen(screen) => Reply::Screen { screen },
                     Begun::Made(made) => Reply::Made { made },
                     Begun::Queued
+                    | Begun::Kept
                     | Begun::Patched { .. }
                     | Begun::Started { .. }
                     | Begun::Grabbed { .. }

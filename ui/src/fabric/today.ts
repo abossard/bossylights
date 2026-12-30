@@ -27,6 +27,8 @@ const ACTS: Record<Act, (level: number) => Command[]> = {
   Redo: () => ["Redo"],
 };
 
+/** What the window says after Undo or Redo, when a part of the step has a newer value. */
+const LATER = "What was changed later stays as it is.";
 /** Why an act does nothing now. */
 const OFF: Partial<Record<Act, (live: Live) => string | undefined>> = {
   Go: (live) => (live.stack === undefined ? WORDS.NothingToGo : undefined),
@@ -252,13 +254,14 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
   const master = createMemo(() => shownValue(targetStep(level(), { picture: frame() }), masterPercent(picture()?.state.master ?? 255)));
   const holds = createMemo(() => holdsValue(picture()));
   const stack = createMemo(() => picture()?.state.go ?? undefined);
-  const runs = createMemo(() => picture()?.state.stops === true);
+  const runs = createMemo(() => picture()?.state.stops === true || picture()?.controller.devices.some(({ test }) => test.functions_off || test.leds) === true);
   const clock = () => picture()?.state.clock;
   const tempo = createMemo(() => Math.round(clock()?.bpm ?? 0));
   // The beat can be below 0.
   const beat = createMemo(() => ((Math.floor(clock()?.beat ?? 0) % 4) + 4) % 4);
   const tempoFrom = createMemo(() => { const from = clock()?.selected; return from === "Number" ? undefined : from; });
   const undo = createMemo(() => { const did = picture()?.steps.undo; return did ? stepName(did) : undefined; });
+  const undoLive = createMemo(() => picture()?.steps.live === true);
   const redo = createMemo(() => { const did = picture()?.steps.redo; return did ? stepName(did) : undefined; });
   const universes = createMemo(() => picture()?.universes.length ?? 0);
   const live: Live = {
@@ -272,11 +275,13 @@ export function createLive(engine: Engine): { live: Live; act: (act: Act, level?
     get tempoFrom() { return tempoFrom(); },
     get undo() { return undo(); },
     get redo() { return redo(); },
+    get undoLive() { return undoLive(); },
     get universes() { return universes(); },
     off: (act) => OFF[act]?.(live),
   };
   const send = async (act: Act, percent: number) => {
     const replies = await Promise.all(ACTS[act](percent).map((command) => engine.command(command)));
+    if (replies.includes("Kept")) return LATER;
     return replies.map((reply) => commandError(reply)).find((error) => error !== undefined);
   };
   return {

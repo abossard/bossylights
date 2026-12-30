@@ -154,6 +154,8 @@ export interface Live {
   readonly tempoFrom: string | undefined;
   /** What the change did that Undo takes back, in words. Undefined when there is none. */
   readonly undo: string | undefined;
+  /** Undo changes the light now. */
+  readonly undoLive: boolean;
   /** What the change did that Redo does again. */
   readonly redo: string | undefined;
   /** How many universes the desk has. */

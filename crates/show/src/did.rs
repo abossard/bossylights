@@ -31,6 +31,9 @@ pub enum Act {
     Remove,
     Record,
     Update,
+    /// A value of the Programmer.
+    Set,
+    Release,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -53,6 +56,8 @@ pub enum Part {
     Layout,
     Output,
     Setting,
+    /// Values of the Programmer.
+    Values,
 }
 
 impl Did {
@@ -72,8 +77,9 @@ impl Did {
         was: impl IntoIterator<Item = (K, String, T)>,
         after: impl IntoIterator<Item = (K, String, T)>,
     ) -> Option<Self> {
-        let mut was: BTreeMap<K, (String, T)> =
-            (was.into_iter()).map(|(id, name, is)| (id, (name, is))).collect();
+        let mut was: BTreeMap<K, (String, T)> = (was.into_iter())
+            .map(|(id, name, is)| (id, (name, is)))
+            .collect();
         let (mut added, mut renamed, mut changed) = (Vec::new(), Vec::new(), Vec::new());
         for (id, name, is) in after {
             match was.remove(&id) {
@@ -128,8 +134,13 @@ impl Show {
             Did::compare(part, was, after)
         };
         let moved = || {
-            let (number, _) = (self.cues.iter()).find(|(stack, cues)| was.cues.get(stack) != Some(cues))?;
-            Some(Did::one(Act::Move, Part::Cue, self.stack(*number)?.name.as_str()))
+            let (number, _) =
+                (self.cues.iter()).find(|(stack, cues)| was.cues.get(stack) != Some(cues))?;
+            Some(Did::one(
+                Act::Move,
+                Part::Cue,
+                self.stack(*number)?.name.as_str(),
+            ))
         };
         let buttons = || {
             let did = compare(Part::Button)?;
@@ -137,7 +148,11 @@ impl Show {
                 let old = was.cell(id);
                 old.is_some_and(|old| (old.page, old.cell) != (new.page, new.cell))
             });
-            let act = if did.act == Act::Change && moves { Act::Move } else { did.act };
+            let act = if did.act == Act::Change && moves {
+                Act::Move
+            } else {
+                did.act
+            };
             Some(Did { act, ..did })
         };
         compare(Part::Page)
@@ -145,6 +160,7 @@ impl Show {
             .or_else(|| compare(Part::Cue))
             .or_else(moved)
             .or_else(|| compare(Part::Controller))
+            .or_else(|| compare(Part::Output))
             .or_else(buttons)
             .or_else(|| compare(Part::Control))
     }
@@ -155,12 +171,17 @@ impl Show {
         let text = |name: Text| String::from(name.as_str());
         match (part, is) {
             (Part::CueStack, Record::Stack(stack)) => {
-                let is = crate::Stack { name: none, ..*stack };
+                let is = crate::Stack {
+                    name: none,
+                    ..*stack
+                };
                 Some((Record::Stack(is), text(stack.name)))
             }
             (Part::Cue, Record::Cue(cue)) => {
                 let stack = self.stack(cue.stack).map(|stack| stack.name);
-                let name = Some(cue.name).filter(|name| !name.as_str().is_empty()).or(stack);
+                let name = Some(cue.name)
+                    .filter(|name| !name.as_str().is_empty())
+                    .or(stack);
                 let mut is = cue.clone();
                 is.name = none;
                 Some((Record::Cue(is), text(name.unwrap_or_default())))
@@ -170,8 +191,18 @@ impl Show {
                 is.name = none;
                 Some((Record::Input(is), text(input.name)))
             }
+            (Part::Output, Record::Output(output)) => {
+                let is = crate::Output {
+                    name: none,
+                    ..output.clone()
+                };
+                Some((Record::Output(is), text(output.name)))
+            }
             (Part::Page, Record::Page(page)) => {
-                let is = crate::Page { name: None, ..*page };
+                let is = crate::Page {
+                    name: None,
+                    ..*page
+                };
                 let number = || self.page_number(id).unwrap_or(0).to_string();
                 Some((Record::Page(is), page.name.map_or_else(number, text)))
             }

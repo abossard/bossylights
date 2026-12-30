@@ -95,11 +95,20 @@ impl Show {
             + songs.chain(takes).sum::<usize>()
     }
 
+    /// Whether a part of this show is no longer as the step from `was` to `after` left it, so that it stays
+    /// without the step.
+    pub fn keeps_of(&self, was: &Self, after: &Self) -> bool {
+        let of = [was, after, self, self];
+        let [back, over] = [How::Back, How::Over].map(|how| Self::merge_rest(how, of));
+        let things = |how| self.things.without_step(how, &was.things, &after.things);
+        back != over || things(How::Back) != things(How::Over)
+    }
+
     /// This show without the step from `was` to `after`, compiled against `patch` as [`Self::rebind`]
     /// does. A part that is no longer as the step left it stays. A plan that stays the same keeps its
     /// place, so a play of it goes on.
     pub fn without_step(&self, was: &Self, after: &Self, patch: &Patch) -> Result<Self, Refusal> {
-        let things = self.things.without_step(&was.things, &after.things);
+        let things = self.things.without_step(How::Back, &was.things, &after.things);
         things.check(&self.things)?;
         let mut next = Self {
             things: Arc::new(things),

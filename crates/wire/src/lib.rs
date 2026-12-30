@@ -98,7 +98,7 @@ mod virtualdj;
 mod watch;
 
 pub use controller::{
-    Controller, ControllerLoad, Device, DeviceState, ProfileControl, ProfileKind, ProfileName,
+    Controller, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Picked, ProfileControl, ProfileKind, ProfileName,
 };
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
@@ -137,7 +137,7 @@ use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
-    NewFixture,
+    Function, NewFixture,
     FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight,
     InputState, Levels, Mapping, MappingAction, OutputNumber, PageSize, Patched, PlayId,
     PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
@@ -188,6 +188,8 @@ pub struct Steps {
     pub undo: Option<show::Did>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub redo: Option<show::Did>,
+    /// `Undo` changes the light now.
+    pub live: bool,
 }
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
@@ -424,6 +426,19 @@ pub enum Request {
     ProfileControls {
         input: u32,
     },
+    /// A press on a button with this function, as a control of a MIDI controller does it.
+    Do {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        function: Function,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Tests the MIDI controller `input` of the show, or ends the tests.
+    TestController {
+        input: u32,
+        functions_off: bool,
+        leds: bool,
+    },
     /// Makes all of `edits`, or none of them.
     Change {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -528,6 +543,8 @@ pub struct ShowCopies {
 pub enum Reply<'a> {
     /// The command is queued for the very next frame.
     Accepted,
+    /// `Undo` or `Redo` is done, but a part that somebody changed later stays as it is.
+    Kept,
     /// The fixture is patched as `fixture`; its writers are queued for the very next frame.
     Patched { fixture: u16 },
     /// The cue stack plays as `play` from the very next frame.

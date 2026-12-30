@@ -1,0 +1,282 @@
+//! The values of the Programmer in Undo. A step has the changes that made the values of before, and those
+//! that made the values of after, both without what the step did not change.
+
+use super::*;
+use crate::grabs::holds_of;
+use ::show::{Act, Did, How, Part as Of};
+
+/// The values before a press and after it.
+pub(super) type Values = [Vec<PatchEffect>; 2];
+
+/// 1 light with 1 property, a group that has no light for the property, or 1 channel.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum At {
+    Light(Property, u16),
+    Group(String, Property),
+    Channel(usize),
+}
+
+#[derive(Clone, PartialEq)]
+enum Is {
+    /// A [`PatchEffect::Grab`] with no runs, or a [`PatchEffect::GroupValue`].
+    Value(PatchEffect),
+    Byte(u8),
+}
+
+/// What Undo makes of the values of the Programmer.
+#[derive(Default)]
+pub(super) struct Back {
+    pub(super) effects: Vec<PatchEffect>,
+    /// The groups with no light whose value goes.
+    groups: Vec<(Text, Property)>,
+    /// A value that somebody changed later stays.
+    pub(super) kept: bool,
+}
+
+impl Back {
+    pub(super) fn is_empty(&self) -> bool {
+        self.effects.is_empty() && self.groups.is_empty()
+    }
+}
+
+/// What is other in `after` than in `before`. `None` when nothing is.
+pub(super) fn changed(before: &[PatchEffect], after: &[PatchEffect]) -> Option<Values> {
+    let only = |of: &[PatchEffect], other: &[PatchEffect]| {
+        let new = of.iter().filter(|effect| !other.contains(effect));
+        new.cloned().collect::<Vec<_>>()
+    };
+    let values = [only(before, after), only(after, before)];
+    values.iter().any(|of| !of.is_empty()).then_some(values)
+}
+
+/// The step `first` and the later step `next` of the same gesture as 1 step.
+pub(super) fn joined([a, b]: &Values, [c, d]: Values) -> Values {
+    if *b == c {
+        return [a.clone(), d];
+    }
+    let of = [&**a, &**b, &*c, &*d].map(spread);
+    let [mut before, mut after] =
+        [How::Before, How::After].map(|how| how.map(of.each_ref(), How::one));
+    ::show::trim_map(&mut before, &mut after);
+    [before, after].map(|values| effects_of(&values))
+}
+
+/// Whether both steps changed the same properties of the same lights: 1 move of a fader that has no end.
+pub(super) fn same_place([_, a]: &Values, [_, b]: &Values) -> bool {
+    let places = |of: &[PatchEffect]| spread(of).into_keys().collect::<Vec<_>>();
+    places(a) == places(b)
+}
+
+pub(super) fn bytes([before, after]: &Values) -> usize {
+    size_of_val(&**before) + size_of_val(&**after)
+}
+
+fn spread(effects: &[PatchEffect]) -> BTreeMap<At, Is> {
+    let mut values = BTreeMap::new();
+    for effect in effects {
+        match effect {
+            PatchEffect::Grab {
+                value,
+                runs,
+                palette,
+                fade,
+                group,
+            } => {
+                let is = Is::Value(PatchEffect::Grab {
+                    value: *value,
+                    runs: Vec::new(),
+                    palette: *palette,
+                    fade: *fade,
+                    group: *group,
+                });
+                for light in grabs::lights(runs) {
+                    let light = u16::try_from(light).unwrap_or(u16::MAX);
+                    values.insert(At::Light(value.property(), light), is.clone());
+                }
+            }
+            PatchEffect::GroupValue(of) => {
+                let at = At::Group(of.group.as_str().to_owned(), of.value.property());
+                values.insert(at, Is::Value(effect.clone()));
+            }
+            PatchEffect::Send(EngineCommand::Raw(RawChange::Hold {
+                universe,
+                set,
+                value,
+            })) => {
+                let channels = set.addresses();
+                let first = usize::from(*universe) * ADDRESSES;
+                values.extend(channels.map(|at| (At::Channel(first + at), Is::Byte(*value))));
+            }
+            _ => {}
+        }
+    }
+    values
+}
+
+/// The changes that hold `values`: first the lights by property, then the groups and the channels.
+fn effects_of(values: &BTreeMap<At, Is>) -> Vec<PatchEffect> {
+    let mut grabs: Vec<(PatchEffect, Vec<u16>)> = Vec::new();
+    let (mut groups, mut bytes) = (Vec::new(), Vec::new());
+    for (at, is) in values {
+        match (at, is) {
+            (At::Light(property, light), Is::Value(value)) => {
+                // the lights of 1 property are side by side
+                let same = grabs.iter_mut().rev().take_while(|(of, _)| {
+                    matches!(of, PatchEffect::Grab { value, .. } if value.property() == *property)
+                });
+                match same.into_iter().find(|(of, _)| of == value) {
+                    Some((_, all)) => all.push(*light),
+                    None => grabs.push((value.clone(), vec![*light])),
+                }
+            }
+            (At::Group(..), Is::Value(value)) => groups.push(value.clone()),
+            (At::Channel(at), Is::Byte(byte)) => bytes.push((*at, *byte)),
+            _ => {}
+        }
+    }
+    let grabs = grabs.into_iter().map(|(of, all)| {
+        let PatchEffect::Grab {
+            value,
+            palette,
+            fade,
+            group,
+            ..
+        } = of
+        else {
+            return of;
+        };
+        PatchEffect::Grab {
+            value,
+            runs: runs_of(&all),
+            palette,
+            fade,
+            group,
+        }
+    });
+    let bytes = holds_of(bytes).into_iter().map(EngineCommand::Raw);
+    (grabs.chain(groups))
+        .chain(bytes.map(PatchEffect::Send))
+        .collect()
+}
+
+/// The lights `all`, in their order, as runs.
+fn runs_of(all: &[u16]) -> Vec<LightRun> {
+    let runs = all.chunk_by(|light, next| light.checked_add(1) == Some(*next));
+    runs.filter_map(|run| {
+        let first = engine_core::LightNumber::new(*run.first()?, Lights::MOST)?;
+        LightRun::new(first, u16::try_from(run.len()).ok()?, Lights::MOST)
+    })
+    .collect()
+}
+
+impl Sender {
+    /// Does `press` of the client `who`. What it changes in the Programmer is a step of Undo: a part of the
+    /// step of the same `gesture`, and for a control with no gesture a part of its last step while it moves
+    /// the same values.
+    pub fn values_by<T>(
+        &mut self,
+        who: Hand,
+        gesture: Option<u32>,
+        press: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let (before, steps) = (self.held_values(), self.steps_load().0);
+        let pressed = press(self);
+        if self.steps_load().0 == steps
+            && let Some(values) = changed(&before, &self.held_values())
+        {
+            let did = self.did_with(&values);
+            self.steps
+                .keep_values(who, gesture, values, did);
+        }
+        pressed
+    }
+
+    fn did_with(&self, [before, after]: &Values) -> Did {
+        let act = if after.is_empty() {
+            Act::Release
+        } else {
+            Act::Set
+        };
+        let of = if after.is_empty() { before } else { after };
+        let mut names: Vec<String> = (of.iter())
+            .map(|effect| match effect {
+                PatchEffect::Grab { value, .. } => self.patch.name_of(value.property()),
+                PatchEffect::GroupValue(of) => self.patch.name_of(of.value.property()),
+                _ => "Channels".to_owned(),
+            })
+            .collect();
+        names.dedup();
+        let count = names.len();
+        Did {
+            act,
+            of: Of::Values,
+            name: names.into_iter().next().unwrap_or_default(),
+            count,
+        }
+    }
+
+    /// The values of the Programmer without the step from `before` to `after`. A value that is no longer as
+    /// the step left it stays.
+    pub(super) fn values_back(&self, [before, after]: &Values) -> Back {
+        let (was, left, now) = (spread(before), spread(after), spread(&self.held_values()));
+        let mut back = Back::default();
+        let (mut held, mut gone) = (BTreeMap::new(), BTreeMap::new());
+        for at in was.keys().chain(left.keys()).collect::<BTreeSet<_>>() {
+            let (was, left, now) = (was.get(at), left.get(at), now.get(at));
+            if was == left || now == was {
+                continue;
+            }
+            let has_light = match at {
+                At::Light(_, light) => (engine_core::LightNumber::new(*light, Lights::MOST))
+                    .is_some_and(|light| self.patch.fields(light).is_some()),
+                At::Group(..) | At::Channel(_) => true,
+            };
+            if now != left {
+                back.kept = true;
+            } else if let Some(was) = was.filter(|_| has_light) {
+                held.insert(at.clone(), was.clone());
+            } else if let Some(left) = left {
+                gone.insert(at.clone(), left.clone());
+            }
+        }
+        // a colour takes its lights from the controls that are a part of it
+        let parts = self.patch.colour_parts();
+        for (at, is) in &now {
+            if let At::Light(property @ Property::Control(control), light) = at
+                && parts.has(*control)
+                && !gone.contains_key(at)
+                && held.contains_key(&At::Light(Property::Colour, *light))
+            {
+                held.entry(At::Light(*property, *light)).or_insert_with(|| is.clone());
+            }
+        }
+        for effect in effects_of(&gone) {
+            match effect {
+                PatchEffect::Grab { value, runs, .. } => back.effects.push(PatchEffect::Release {
+                    property: value.property(),
+                    runs,
+                    fade: Duration::ZERO,
+                }),
+                PatchEffect::GroupValue(of) => back.groups.push((of.group, of.value.property())),
+                PatchEffect::Send(EngineCommand::Raw(RawChange::Hold { universe, set, .. })) => {
+                    let raw = self.raw_leave(vec![(universe, set)], Duration::ZERO);
+                    let raw = raw.into_iter().map(EngineCommand::Raw);
+                    back.effects.extend(raw.map(PatchEffect::Send));
+                }
+                _ => {}
+            }
+        }
+        back.effects.extend(effects_of(&held));
+        back
+    }
+
+    pub(super) fn take_values_back(&mut self, back: Back) -> Result<(), Refusal> {
+        if !back.effects.is_empty() {
+            self.publish(back.effects, None, None, &[])?;
+        }
+        for (group, property) in back.groups {
+            self.grabs.let_go_group(Some(group), Some(property));
+        }
+        Ok(())
+    }
+}

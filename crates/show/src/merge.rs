@@ -13,6 +13,8 @@ pub enum How {
     /// Of `[before, after, now, now]`: the version `now` without the step from `before` to `after`. A
     /// part that is no longer as the step left it stays as it is.
     Back,
+    /// As `Back`, but a part that is no longer as the step left it goes back too.
+    Over,
     /// Of `[before 1, after 1, before 2, after 2]`: what 1 step for both has as its version before.
     Before,
     /// Of the same 4: what this step has as its version after.
@@ -24,8 +26,8 @@ impl How {
     fn pick(self, same: impl Fn(usize, usize) -> bool) -> usize {
         match self {
             Self::Back if same(0, 1) || !same(1, 2) => 2,
-            Self::Before if same(0, 1) => 2,
-            Self::Back | Self::Before => 0,
+            Self::Over | Self::Before if same(0, 1) => 2,
+            Self::Back | Self::Over | Self::Before => 0,
             Self::After if same(2, 3) && !same(0, 1) => 1,
             Self::After => 3,
         }
@@ -44,11 +46,15 @@ impl How {
     ) -> Option<T> {
         if let [Some(a), Some(b), Some(c), Some(d)] = of {
             let changed = a != b || c != d;
-            return Some(if changed { each(self, [a, b, c, d]) } else { d.clone() });
+            return Some(if changed {
+                each(self, [a, b, c, d])
+            } else {
+                d.clone()
+            });
         }
         let is = of.map(|version| version.is_some());
         // The step made the thing or removed it. What is in the thing now does not count.
-        if self == Self::Back && is[0] != is[1] && is[1] == is[2] {
+        if matches!(self, Self::Back | Self::Over) && is[0] != is[1] && is[1] == is[2] {
             return of[0].cloned();
         }
         of[self.pick(|a, b| of[a] == of[b])].cloned()
@@ -83,12 +89,18 @@ impl How {
             return of[3].to_vec();
         }
         let ids = of.map(|version| version.iter().map(&id).collect::<Vec<K>>());
-        let things: [BTreeMap<K, T>; 4] =
-            of.map(|version| version.iter().map(|thing| (id(thing), thing.clone())).collect());
+        let things: [BTreeMap<K, T>; 4] = of.map(|version| {
+            version
+                .iter()
+                .map(|thing| (id(thing), thing.clone()))
+                .collect()
+        });
         let mut merged = self.map(things.each_ref(), each);
-        (self.order(ids.each_ref(), |id| merged.contains_key(id)).iter())
-            .filter_map(|id| merged.remove(id))
-            .collect()
+        (self
+            .order(ids.each_ref(), |id| merged.contains_key(id))
+            .iter())
+        .filter_map(|id| merged.remove(id))
+        .collect()
     }
 
     /// The order of the ids of 4 versions that `stays` keeps. Only the ids that each version has say which
@@ -117,7 +129,10 @@ impl How {
 }
 
 /// Takes each thing out that both versions of a step have, so that a step has only its own changes.
-pub fn trim_map<K: Ord + Clone, T: PartialEq>(was: &mut BTreeMap<K, T>, after: &mut BTreeMap<K, T>) {
+pub fn trim_map<K: Ord + Clone, T: PartialEq>(
+    was: &mut BTreeMap<K, T>,
+    after: &mut BTreeMap<K, T>,
+) {
     let mut same = Vec::new();
     was.retain(|id, thing| {
         let is_same = after.get(id) == Some(&*thing);
@@ -179,21 +194,19 @@ impl Show {
     pub fn bytes(&self) -> usize {
         let records = self.things.values().map(|is| match &**is {
             Record::Cue(_) => size_of::<Record>() + size_of::<engine_core::Cue>(),
-            Record::Input(input) => {
-                size_of::<Record>() + input.own.as_ref().map_or(0, String::len)
-            }
+            Record::Input(input) => size_of::<Record>() + input.own.as_ref().map_or(0, String::len),
             _ => size_of::<Record>(),
         });
         let lists = self.cues.values().map(|cues| size_of_val(&**cues));
         records.chain(lists).sum()
     }
 
-    /// This show without the step from `was` to `after`. The ids of the next things stay, so no id comes
+    /// This show without the step from `was` to `after`, as `how` says: [`How::Back`] or [`How::Over`]. The ids of the next things stay, so no id comes
     /// back. [`Self::check`] comes after it.
     #[must_use]
-    pub fn without_step(&self, was: &Self, after: &Self) -> Self {
+    pub fn without_step(&self, how: How, was: &Self, after: &Self) -> Self {
         let of = [was, after, self, self];
-        let mut things = How::Back.map(of.map(|show| &show.things), Record::merge);
+        let mut things = how.map(of.map(|show| &show.things), Record::merge);
         let numbers = things.iter().filter_map(|(id, is)| match &**is {
             Record::Stack(_) => u16::try_from(id.id).ok(),
             _ => None,
@@ -210,7 +223,7 @@ impl Show {
         for (stack, list) in &mut cues {
             let has: BTreeSet<u32> = core::mem::take(list).into_iter().collect();
             let of = of.map(|show| show.cues.get(stack).unwrap_or(&none));
-            *list = How::Back.order(of, |cue| has.contains(cue));
+            *list = how.order(of, |cue| has.contains(cue));
             let last: Vec<u32> = has.into_iter().filter(|cue| !list.contains(cue)).collect();
             list.extend(last);
         }
@@ -221,5 +234,20 @@ impl Show {
         };
         next.drop_cells();
         next
+    }
+
+    /// Each cue with its cue stack whose light is other here than in `was`, the other version of a step. A
+    /// cue that only 1 of them has counts.
+    pub fn other_lights<'a>(&'a self, was: &'a Self) -> impl Iterator<Item = (u16, u32)> + 'a {
+        let ids: BTreeSet<_> = self.things.keys().chain(was.things.keys()).collect();
+        ids.into_iter().filter_map(move |of| {
+            let cues = [self, was].map(|show| match &**show.things.get(of)? {
+                Record::Cue(cue) => Some(cue),
+                _ => None,
+            });
+            let light = cues.map(|cue| cue.map(|cue| (&cue.light, cue.refers)));
+            let [a, b] = cues;
+            (light[0] != light[1]).then_some((a.or(b)?.stack, of.id))
+        })
     }
 }

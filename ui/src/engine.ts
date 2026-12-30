@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, Function as Deed, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -97,6 +97,10 @@ export interface Engine {
   profiles: () => Promise<Reply | undefined>;
   /** The controls of the MIDI controller with this id in the show. */
   profileControls: (input: number) => Promise<Reply | undefined>;
+  /** A press on a button with this function, as a control of a MIDI controller does it. */
+  doFunction: (deed: Deed) => Promise<Reply | undefined>;
+  /** Tests the MIDI controller with this id, or ends the tests. */
+  testController: (input: number, test: { functions_off: boolean; leds: boolean }) => Promise<Reply | undefined>;
   holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second in 2D or in 3D, for the load. With the rate `null` it does not show in this way. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
@@ -379,6 +383,13 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
 
   startEffects.forEach(perform);
   let steps = 0;
+  /** The step of the gesture of now: 1 drag, 1 press or 1 key that he holds down. */
+  let ofGesture = { press: 0, step: 0 };
+  const gesture = () => {
+    const press = presses.count();
+    if (ofGesture.step === 0 || press !== ofGesture.press) ofGesture = { press, step: ++steps };
+    return ofGesture.step;
+  };
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
     picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
@@ -430,6 +441,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     change: (edits, step) => answered({ Change: { edits, show_id, step } }),
     profiles: () => answered("Profiles"),
     profileControls: (input) => answered({ ProfileControls: { input } }),
+    doFunction: (deed) => answered({ Do: { function: deed, show_id } }),
+    testController: (input, test) => answered({ TestController: { input, ...test } }),
     holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
@@ -451,7 +464,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
     select: (press) => answered({ Select: { press, show_id } }),
-    program: (act) => answered({ Program: { act, show_id, step: ++steps } }),
+    program: (act) => answered({ Program: { act, show_id, step: gesture() } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => { clearInterval(looks); send("close"); },
   });

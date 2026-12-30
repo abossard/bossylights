@@ -11,32 +11,33 @@
 //!                pictures and the place of the desk -+  +--> midi::Leds: each LED that changed
 //! ```
 
+use crate::functions::{self, Act};
 use crate::programmer::{self, Change, Fader, Programmer};
 use crate::{Api, Picture, ServerLife, Taken, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::{Arrived, Base, Hand, Prepared, Sender};
 use engine_core::record::PartKind;
 use engine_core::{
-    CellControl, Command, ExecuteControl, GridCell, Level, Mapping, MappingAction, PageSize, Play,
-    Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
+    CellControl, Command, ExecuteControl, Function, GridCell, Level, Mapping, MappingAction,
+    PageSize, Play, Playback, Press, ReadyLed, Refusal, Rgb, RunningLed, State, StoredLayout, Text,
 };
 use measure::Times;
 use midi::{
-    Control, Event, Function, Input, Kind, LedPicture, Leds, Light, Port, Ports, Profile, Profiles,
-    ShiftUse, Shows, Want, assigned,
+    Control, Event, Function as FirstUse, Input, Kind, LedPicture, Leds, Light, Port, Ports,
+    Profile, Profiles, ShiftUse, Shows, Want, assigned,
 };
 use rig::Part;
 use serde::Serialize;
 use serde_json::Value;
 use show::Edit;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use wire::{
-    Attribute, ControllerLoad, Device, DeviceState, Linear, ProfileControl, ProfileKind,
-    ProfileName, Reply, Ring, Select, ShownPage,
+    Attribute, ControllerLoad, ControllerTest, Device, DeviceState, LedShown, Linear, Picked,
+    ProfileControl, ProfileKind, ProfileName, Reply, Ring, Select, ShownPage,
 };
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
@@ -61,6 +62,10 @@ pub(crate) struct Place {
     /// What the next control that fits gets with Learn, and the desk that asked for it.
     learn: Option<(Hand, MappingAction)>,
     programmer: Arc<Programmer>,
+    /// The group that a control or a button selected last.
+    picked: Option<Picked>,
+    /// The tests that run, by the id of the controller.
+    tests: BTreeMap<u32, ControllerTest>,
 }
 
 impl Default for Place {
@@ -74,6 +79,8 @@ impl Default for Place {
             page: 1,
             learn: None,
             programmer: Arc::default(),
+            picked: None,
+            tests: BTreeMap::new(),
         }
     }
 }
@@ -107,11 +114,39 @@ impl Place {
         self.learn.take().is_some()
     }
 
-    /// Learn waits for nothing when `command` took away what it waits with. Gives whether this is a
-    /// change.
+    /// Learn waits for nothing when `command` took away what it waits with, and Stop all ends each
+    /// test. Gives whether this is a change.
     pub fn forget(&mut self, command: &Command) -> bool {
         let lost = |(_, action): (Hand, MappingAction)| action.is_lost_by(command);
-        self.learn.is_some_and(lost) && self.end_learn()
+        let ends = matches!(command, Command::StopAll) && !self.tests.is_empty();
+        if ends {
+            self.tests.clear();
+        }
+        self.learn.is_some_and(lost) && self.end_learn() || ends
+    }
+
+    /// The controller `input` has the test `test`.
+    pub fn test(&mut self, input: u32, test: ControllerTest) {
+        if test.runs() {
+            self.tests.insert(input, test);
+        } else {
+            self.tests.remove(&input);
+        }
+    }
+
+    fn test_of(&self, input: u32) -> ControllerTest {
+        self.tests.get(&input).copied().unwrap_or_default()
+    }
+
+    /// The desk shows the page with the id `id`.
+    pub fn show_page(&mut self, id: u32) {
+        self.turn(|place| place.page = id);
+    }
+
+    /// The desk selects `group`.
+    pub fn pick(&mut self, group: Text) {
+        let count = self.picked.map_or(0, |last| last.count).wrapping_add(1);
+        self.picked = Some(Picked { count, group });
     }
 
     /// The controllers of the show.
@@ -139,7 +174,7 @@ impl Place {
 
     /// The number of the page that the desk shows. When its page is gone, it is the last page before
     /// it, else the first page: a later page has a higher id.
-    fn page_of(&self, picture: &Picture) -> u16 {
+    pub fn page_of(&self, picture: &Picture) -> u16 {
         let number = picture.pages.partition_point(|page| page.id <= self.page);
         u16::try_from(number).unwrap_or(u16::MAX).max(1)
     }
@@ -160,6 +195,7 @@ impl Place {
             layout: self.layout,
             page: self.page,
             learn: self.learn.map(|(_, action)| action),
+            picked: self.picked,
         }
     }
 }
@@ -305,19 +341,30 @@ pub(crate) fn loads(api: &Api) -> Vec<ControllerLoad> {
     place.controllers().map(load).collect()
 }
 
+/// The colours of the LEDs of each controller, by its id: the drawing in I/O shows them.
+pub(crate) type Lights = BTreeMap<u32, Arc<[LedShown]>>;
+
+/// The colours that all LEDs show in the test, 1 second each.
+const TEST: [[u8; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], WHITE];
+/// How often a test of the LEDs looks at the time.
+const TEST_EVERY: Duration = Duration::from_millis(100);
+
 /// The controllers of the show with what each one has now, then the ports `found` that none of them has.
 fn devices(
     used: &Used,
     found: &[Port],
     plugged: &BTreeMap<u32, Plugged>,
     profiles: &Profiles,
+    tests: &BTreeMap<u32, ControllerTest>,
 ) -> Vec<Device> {
     let shown = |port: &Port| show::Port {
         name: Text::cut(&port.name),
         id: port.id,
     };
     let wants = used.wants();
-    let closed = wants.iter().filter(|want| !plugged.contains_key(&want.controller));
+    let closed = wants
+        .iter()
+        .filter(|want| !plugged.contains_key(&want.controller));
     let is_free = |port: &&Port| plugged.values().all(|open| open.port != **port);
     let opening = found.iter().filter(is_free).cloned();
     let opening: BTreeMap<u32, Port> = assigned(closed.collect(), opening.collect())
@@ -338,6 +385,7 @@ fn devices(
             name: input.name.as_str().to_owned(),
             profile: profile.name.clone(),
             page: open.map_or(input.page, |open| open.page),
+            test: tests.get(id).copied().unwrap_or_default(),
         }
     });
     let has =
@@ -360,6 +408,7 @@ fn devices(
             name: named,
             profile: profile.name.clone(),
             page: None,
+            test: ControllerTest::default(),
         }
     }));
     devices
@@ -384,6 +433,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
     let mut found: Vec<Port> = Vec::new();
     let mut plugged: BTreeMap<u32, Plugged> = BTreeMap::new();
     let mut trace = Trace::new(api.trace.clone());
+    let mut tested: BTreeMap<u32, ControllerTest> = BTreeMap::new();
     loop {
         // Whether a controller, its state or its page can be other now.
         let mut is_other = false;
@@ -430,7 +480,12 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
                 }
             }
             Ok(()) = pictures.changed() => {}
-            Ok(()) = place.changed(), if !plugged.is_empty() => {}
+            Ok(()) = place.changed() => {
+                let tests = place.borrow_and_update().tests.clone();
+                is_other = tests != tested;
+                tested = tests;
+            }
+            () = tokio::time::sleep(TEST_EVERY), if tested.values().any(|test| test.leds) => {}
         }
         for plugged in plugged.values_mut() {
             plugged.set_levels(&api, &mut trace).await;
@@ -451,7 +506,7 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
             }
         }
         if is_other {
-            let now = devices(&used, &found, &plugged, &api.profiles);
+            let now = devices(&used, &found, &plugged, &api.profiles, &tested);
             api.place.send_if_modified(|place| {
                 let is_new = *place.devices != *now;
                 if is_new {
@@ -461,8 +516,20 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
             });
         }
         let place = place.borrow_and_update().clone();
+        let now = api.waits.now();
+        let mut painted = false;
         for plugged in plugged.values_mut() {
-            plugged.paint(&picture, &place, &mut trace);
+            painted |= plugged.paint(&picture, &place, now, &mut trace);
+        }
+        if painted || is_other {
+            let lights: Lights = (plugged.iter())
+                .map(|(id, plugged)| (*id, Arc::clone(&plugged.lights)))
+                .collect();
+            api.lights.send_if_modified(|last| {
+                let is_new = *last != lights;
+                *last = lights;
+                is_new
+            });
         }
         trace.tell();
     }
@@ -637,13 +704,61 @@ impl Trace {
     }
 }
 
-/// Gives each of `lines` to the trace at `socket`, until one of the two ends.
+/// The colours of the LEDs of the controller `input`, for a client that got `last`: only the controls
+/// that show something else. A control that is not in it any more is dark.
+fn lights_line(input: u32, last: &[LedShown], now: &[LedShown]) -> Option<String> {
+    #[derive(Serialize)]
+    struct Leds<'a> {
+        input: u32,
+        lit: Vec<&'a LedShown>,
+        dark: Vec<&'a str>,
+    }
+    let was: HashMap<&str, &LedShown> = last.iter().map(|led| (&*led.control, led)).collect();
+    let is: HashSet<&str> = now.iter().map(|led| &*led.control).collect();
+    let leds = Leds {
+        input,
+        lit: (now.iter())
+            .filter(|led| was.get(&*led.control) != Some(led))
+            .collect(),
+        dark: (last.iter().map(|led| &*led.control))
+            .filter(|control| !is.contains(control))
+            .collect(),
+    };
+    if leds.lit.is_empty() && leds.dark.is_empty() {
+        return None;
+    }
+    let text = serde_json::to_string(&leds).ok()?;
+    Some(format!(r#"{{"Leds":{text}}}"#))
+}
+
+/// The lines for a client that got `last`, when the LEDs show `now`.
+fn lights_lines(last: &Lights, now: &Lights) -> Vec<String> {
+    let ids: BTreeSet<u32> = last.keys().chain(now.keys()).copied().collect();
+    let of = |lights: &Lights, id| lights.get(&id).cloned().unwrap_or_default();
+    ids.into_iter()
+        .filter_map(|id| lights_line(id, &of(last, id), &of(now, id)))
+        .collect()
+}
+
+/// Gives each of `lines` to the trace at `socket`, and the colours of `lights`, until one of the two
+/// ends.
 pub(crate) async fn tell(
     mut socket: WebSocket,
     mut lines: broadcast::Receiver<Utf8Bytes>,
+    mut lights: Option<watch::Receiver<Lights>>,
     mut life: watch::Receiver<ServerLife>,
 ) {
+    let mut shown = Lights::new();
+    if let Some(lights) = &mut lights {
+        lights.mark_changed(); // the first colours go out at once
+    }
     loop {
+        let changed = async {
+            match &mut lights {
+                Some(lights) => lights.changed().await.map(|()| lights.borrow().clone()),
+                None => std::future::pending().await,
+            }
+        };
         let text = tokio::select! {
             biased;
             () = async { let _ = life.wait_for(|life| life.ending()).await; } => return,
@@ -656,6 +771,15 @@ pub(crate) async fn tell(
                 Err(RecvError::Lagged(missed)) => format!(r#"{{"MidiMissed":{missed}}}"#).into(),
                 Err(RecvError::Closed) => return,
             },
+            Ok(now) = changed => {
+                for text in lights_lines(&shown, &now) {
+                    if socket.send(Message::Text(text.into())).await.is_err() {
+                        return;
+                    }
+                }
+                shown = now;
+                continue;
+            }
         };
         if socket.send(Message::Text(text)).await.is_err() {
             return;
@@ -792,6 +916,10 @@ struct Plugged {
     guide: Option<Guide>,
     /// For each control of the profile: the last message to its LED.
     lit: Vec<Option<Vec<u8>>>,
+    /// What the LEDs show, and whether a beat was in its first half.
+    painted: Option<(Vec<Option<LedPicture>>, bool)>,
+    /// The colours of `painted`.
+    lights: Arc<[LedShown]>,
 }
 
 impl Plugged {
@@ -817,6 +945,8 @@ impl Plugged {
             ahead: Vec::new(),
             guide: None,
             lit: vec![None; controls],
+            painted: None,
+            lights: Arc::default(),
         }
     }
 
@@ -870,13 +1000,21 @@ impl Plugged {
         }
         match input {
             Input::Down | Input::Up if shift => self.shift = input == Input::Down,
-            Input::Down | Input::Position(_) if self.learns(api, trace, arrived, at) => {
+            Input::Down | Input::Tap | Input::Position(_)
+                if self.learns(api, trace, arrived, at) =>
+            {
                 if let Input::Position(position) = input {
                     self.faders[at] = Some(level_at(position));
                 }
             }
+            Input::Down | Input::Tap | Input::Position(_)
+                if api.place.borrow().test_of(self.id).functions_off => {}
             Input::Position(position) => self.moves(api, arrived, at, position),
             Input::Down => self.press(api, trace, arrived, at).await,
+            Input::Tap => {
+                self.press(api, trace, arrived, at).await;
+                self.release(api, trace, arrived, at).await;
+            }
             Input::Up => self.release(api, trace, arrived, at).await,
         }
     }
@@ -924,7 +1062,7 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) {
-        trace.gave(self.id, at, command, None);
+        trace.gave(self.id, at, command.clone(), None);
         let (api, hand) = (Arc::clone(api), self.hand);
         tokio::spawn(
             async move { send(&api, command, hand, show_id, by_controller(arrived)).await },
@@ -1155,14 +1293,45 @@ impl Plugged {
                 }
                 None
             }
+            MappingAction::Do(function) => {
+                self.function(api, trace, at, function, &picture, arrived)
+                    .await;
+                None
+            }
             // a face has what is in the cell
-            MappingAction::Cell { .. } | MappingAction::Level(_) => None,
+            MappingAction::Cell { .. } | MappingAction::Level(_) | MappingAction::Nothing => None,
         };
         if let Some(command) = command {
             self.command(api, trace, at, command, picture.show_id, arrived)
                 .await;
         }
         api.program(|programmer, _| programmer.changed(Vec::new()));
+    }
+
+    /// Does `function`, which can turn the page that this controller keeps. A refusal does nothing.
+    async fn function(
+        &mut self,
+        api: &Arc<Api>,
+        trace: &mut Trace,
+        at: usize,
+        function: Function,
+        picture: &Picture,
+        arrived: Duration,
+    ) {
+        let page = self.sees(&api.place.borrow()).page_of(picture);
+        match (functions::act_of(function, picture, page), &mut self.page) {
+            (Ok(Act::Command(command)), _) => {
+                self.command(api, trace, at, command, picture.show_id, arrived)
+                    .await;
+            }
+            (Ok(Act::Page(id)), Some(own)) => *own = id,
+            (Ok(act), _) => {
+                let from = by_controller(arrived);
+                let _ = functions::run(api, act, self.hand, picture.show_id, from).await;
+                self.took(api, arrived);
+            }
+            (Err(_), _) => {}
+        }
     }
 
     /// Of the controls that do the same, the last release counts.
@@ -1198,7 +1367,14 @@ impl Plugged {
         show_id: u32,
         arrived: Duration,
     ) -> Option<u64> {
-        let pressed = press(api, command, self.hand, show_id, by_controller(arrived)).await;
+        let pressed = press(
+            api,
+            (command.clone(), None),
+            self.hand,
+            show_id,
+            by_controller(arrived),
+        )
+        .await;
         let sent = pressed.and_then(|pressed| pressed.ok()?.1);
         self.took(api, arrived);
         trace.gave(self.id, at, command, sent);
@@ -1217,16 +1393,7 @@ impl Plugged {
         arrived: Duration,
     ) -> Option<u64> {
         let from = by_controller(arrived);
-        let Taken { change, sent } = hold(
-            api,
-            engine_core::Kind::Hold,
-            change,
-            self.hand,
-            show_id,
-            from,
-        )
-        .await?
-        .ok()?;
+        let Taken { change, sent } = hold(api, change, (self.hand, None), show_id, from).await?.ok()?;
         self.took(api, arrived);
         for command in change.commands() {
             trace.gave(self.id, at, command, sent);
@@ -1249,16 +1416,32 @@ impl Plugged {
         held.find(|held| held.does == does)
     }
 
-    /// Sets each LED that shows something else now.
-    fn paint(&mut self, picture: &Picture, place: &Place, trace: &mut Trace) {
-        if !self.profile.has_leds() {
-            return;
-        }
+    /// What each control does.
+    fn faces(&self, picture: &Picture, place: &Place) -> Vec<Option<Face>> {
+        let face = faces(self.id, &self.profile, picture, place, self.shift);
+        let generic = self.profile.is_generic();
+        let is_mapped = |control: &Control| {
+            let mut mappings = picture.mappings.iter();
+            mappings.any(|each| each.input == self.id && each.control.as_str() == control.name)
+        };
+        // Generic MIDI has thousands of controls, and only a mapping gives one a function
+        let face = |control| (!generic || is_mapped(control)).then(|| face(control)).flatten();
+        self.profile.controls.iter().map(face).collect()
+    }
+
+    /// Sets each LED that shows something else at `now`. Gives whether one does.
+    fn paint(
+        &mut self,
+        picture: &Picture,
+        place: &Place,
+        now: Duration,
+        trace: &mut Trace,
+    ) -> bool {
+        let test = place.test_of(self.id);
         let place = &self.sees(place);
         let state = picture.snapshot.performance();
         let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
-        let face = faces(self.id, &self.profile, picture, place, self.shift);
-        let faces: Vec<_> = self.profile.controls.iter().map(face).collect();
+        let faces = self.faces(picture, place);
         let mut leds: Vec<_> = faces
             .iter()
             .map(|face| {
@@ -1273,9 +1456,38 @@ impl Plugged {
             })
             .collect();
         self.guide(picture, place.page_of(picture), &faces, &mut leds);
+        if test.leds {
+            let colour = TEST[usize::try_from(now.as_secs() % 4).unwrap_or(0)];
+            leds.fill(Some(LedPicture {
+                shows: Shows::Running,
+                colour,
+                ready: None,
+                running: Some(Light::Bright),
+            }));
+        }
+        let painted = Some((leds, first_half));
+        if self.painted == painted {
+            return false;
+        }
+        self.painted = painted;
+        let leds = self.painted.iter().flat_map(|(leds, _)| leds).copied();
+        let leds: Vec<_> = leds.collect();
+        let shown = |(control, led): (&Control, &Option<LedPicture>)| {
+            let (colour, blinks) = self.profile.shown(control, (*led)?, first_half);
+            let control = control.name.clone();
+            (colour != [0; 3]).then_some(LedShown {
+                control,
+                colour,
+                blinks,
+            })
+        };
+        self.lights = (self.profile.controls.iter().zip(&leds))
+            .filter_map(shown)
+            .collect();
         self.set(trace, |profile, at, control| {
             profile.led(control, leds[at], first_half)
         });
+        true
     }
 
     /// Puts the guide on its column of pads in `show`: white for the position of the fader, and
@@ -1448,6 +1660,7 @@ fn faces<'a>(
             (programs.as_ref()).map_or_else(|| default(control), |programs| programs(control));
         let does = match mapping.map(|each| each.action) {
             Some(MappingAction::Cell { page, cell: at }) => cell(picture, page, at),
+            Some(MappingAction::Nothing) => None,
             Some(action) => Some(Does::Act(action)),
             None => own,
         }?;
@@ -1468,11 +1681,11 @@ fn faces<'a>(
 }
 
 /// The function of a control in its profile, as a mapping has it.
-const fn action_of(function: Function) -> MappingAction {
+const fn action_of(function: FirstUse) -> MappingAction {
     match function {
-        Function::Page(page) => MappingAction::Page { page },
-        Function::Blackout => MappingAction::Blackout,
-        Function::GrandMaster => MappingAction::Level(Level::GrandMaster),
+        FirstUse::Page(page) => MappingAction::Page { page },
+        FirstUse::Blackout => MappingAction::Blackout,
+        FirstUse::GrandMaster => MappingAction::Level(Level::GrandMaster),
     }
 }
 
@@ -1503,10 +1716,10 @@ fn surface(
         .collect();
     move |control| {
         match control.function {
-            Some(Function::GrandMaster) => {
+            Some(FirstUse::GrandMaster) => {
                 return Some(Does::Act(MappingAction::Level(Level::GrandMaster)));
             }
-            Some(Function::Blackout) if keeps_blackout => return Some(blackout),
+            Some(FirstUse::Blackout) if keeps_blackout => return Some(blackout),
             _ => {}
         }
         let [column, row] = control.place?;
@@ -1557,6 +1770,7 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let control = picture.controls.iter().find(on)?;
     match control.control {
         CellControl::TapTempo => Some(Does::Act(MappingAction::TapTempo)),
+        CellControl::Do(function) => Some(Does::Act(MappingAction::Do(function))),
         CellControl::GroupMaster { group } => Some(Does::Show {
             level: Level::GroupMaster { group },
             from: first_level(control.cell.1 + control.rows - cell.1, control.rows),
@@ -1627,10 +1841,14 @@ fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
             return Some(stack_shows(picture, stack));
         }
         Does::Act(MappingAction::TapTempo) => false,
+        Does::Act(MappingAction::Do(function)) => return Some(functions::shows(function, picture)),
         Does::Act(MappingAction::Layout { name }) => name == place.layout,
         Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
         Does::Act(MappingAction::Blackout) => state.blackout,
-        Does::Act(MappingAction::Level(_) | MappingAction::Cell { .. }) | Does::Move(_) => {
+        Does::Act(
+            MappingAction::Level(_) | MappingAction::Cell { .. } | MappingAction::Nothing,
+        )
+        | Does::Move(_) => {
             return None;
         }
         Does::Select(select) => place.programmer.has(select),

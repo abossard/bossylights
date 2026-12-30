@@ -103,7 +103,12 @@ fn a_removed_page_keeps_its_cue_stacks_and_what_plays() {
     assert_eq!(show.numbers().collect::<Vec<_>>(), [1, 2]);
     assert_eq!(show.button(2), None);
     assert_eq!(light(&mut desk, &mut sender, &[Command::Undo]), GREEN);
-    assert!(sender.show().button(2).is_some_and(|button| button.page == 2));
+    assert!(
+        sender
+            .show()
+            .button(2)
+            .is_some_and(|button| button.page == 2)
+    );
 }
 
 /// Undo gives back what played before the step, and Redo takes it again. What somebody started or
@@ -138,7 +143,12 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
             DARK,
         ),
         (
-            |play| [Command::RemoveCue { stack: 1, cue: 2 }, Command::Back { play }],
+            |play| {
+                [
+                    Command::RemoveCue { stack: 1, cue: 2 },
+                    Command::Back { play },
+                ]
+            },
             RED,
         ),
         (
@@ -183,7 +193,11 @@ fn undo_and_redo_of_record_keep_the_light() {
         target: None,
         fade: engine_core::Real::default(),
     };
-    assert_eq!(light(&[release]), BLUE, "the cue gives the light after Redo");
+    assert_eq!(
+        light(&[release]),
+        BLUE,
+        "the cue gives the light after Redo"
+    );
     assert_eq!(light(&[Command::StopStack { stack: 3 }]), DARK);
 }
 
@@ -201,7 +215,14 @@ fn two_drags_at_one_time_are_2_steps_and_undo_comes_to_the_older_ones() {
     };
     let name = Fields::one("name", "Important").unwrap();
     let stack = Named::from(Ref::stack(2));
-    change(hands[0], None, Edit::Set { of: stack, to: name });
+    change(
+        hands[0],
+        None,
+        Edit::Set {
+            of: stack,
+            to: name,
+        },
+    );
     change(hands[0], None, Edit::Remove(cue(3)));
     for seconds in 2..32 {
         // both also change 1 cue: the Hold and the Fade in are 2 fields
@@ -215,7 +236,11 @@ fn two_drags_at_one_time_are_2_steps_and_undo_comes_to_the_older_ones() {
         }
     }
     let at_last = sender.show().authored();
-    let did = |sender: &Sender| sender.undoes().map(|did| (did.act, did.of, did.name.clone()));
+    let did = |sender: &Sender| {
+        sender
+            .undoes()
+            .map(|did| (did.act, did.of, did.name.clone()))
+    };
     let mut steps = Vec::new();
     while let Some(step) = did(&sender) {
         steps.push(step);
@@ -278,4 +303,63 @@ fn undo_has_all_steps_since_the_show_opened() {
         sender.send(Command::Undo).unwrap();
     }
     assert_eq!(sender.show().authored(), at_first);
+}
+
+/// Each value of the Programmer and each Release is a step, and 1 drag is 1 step. Undo changes the light
+/// at once, and says so before the press. A value that another client set later stays.
+#[test]
+fn undo_takes_a_value_of_the_programmer_back() {
+    let (mut desk, mut sender) = desk();
+    let hands = [sender.hand(), sender.hand()];
+    let mut set = |sender: &mut Sender, hand: usize, gesture, command: Command| {
+        let hand = hands[hand];
+        sender
+            .values_by(hand, Some(gesture), |sender| sender.begin_as(hand, command, &[]))
+            .unwrap();
+        desk.step(sender).dmx.first()
+    };
+    let release = Command::Release {
+        target: None,
+        fade: engine_core::Real::default(),
+    };
+    let steps = |sender: &Sender| sender.steps_load().0;
+    let first = steps(&sender);
+    assert_eq!(set(&mut sender, 0, 1, colour(RED)), RED);
+    for level in 0..=255 {
+        let light = set(&mut sender, 0, 2, colour([0, level, 0]));
+        assert_eq!(light, [0, level, 0]);
+    }
+    assert_eq!(set(&mut sender, 0, 3, release), DARK);
+    assert_eq!(steps(&sender), first + 3);
+    let did = sender.undoes().cloned().unwrap();
+    assert_eq!((did.act, did.of), (Act::Release, Part::Values));
+    let mut light = |command| light(&mut desk, &mut sender, &[command]);
+    let undone = [(); 3].map(|()| light(Command::Undo));
+    assert_eq!(undone, [GREEN, RED, DARK]);
+    let again = [(); 3].map(|()| light(Command::Redo));
+    assert_eq!(again, [RED, GREEN, DARK]);
+}
+
+#[test]
+fn undo_says_when_it_changes_the_light_and_when_a_later_value_stays() {
+    let (mut desk, mut sender) = desk();
+    let hands = [sender.hand(), sender.hand()];
+    let set = |sender: &mut Sender, hand: usize, command: Command| {
+        let hand = hands[hand];
+        (sender.values_by(hand, Some(1), |sender| sender.begin_as(hand, command, &[]))).unwrap();
+    };
+    // an edit of a cue that does not play changes no light now
+    let to = Fields::one("name", "Blue").unwrap();
+    let of = Named::from(Ref::cue(3));
+    let rename = sender.base().prepare_change(&[Edit::Set { of, to }], Ok);
+    sender.admit(rename.unwrap()).unwrap();
+    assert!(!sender.undo_is_live());
+    set(&mut sender, 0, colour(RED));
+    assert!(sender.undo_is_live());
+    // the 2 people change the same light: the step of the first one is under the newer value
+    set(&mut sender, 1, colour(BLUE));
+    set(&mut sender, 0, colour(GREEN));
+    assert_eq!(light(&mut desk, &mut sender, &[]), GREEN);
+    assert!(matches!(sender.begin(Command::Undo, &[]), Ok(Begun::Kept)));
+    assert_eq!(light(&mut desk, &mut sender, &[]), GREEN);
 }

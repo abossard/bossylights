@@ -12,7 +12,7 @@ use cue_stacks::light::Version;
 use cue_stacks::{CorrectedPhase, Deed, Pass, PhaseMap, Plan, SongMaps};
 use engine_core::record::PartKind;
 use engine_core::{
-    ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
+    Wish, ActiveCues, BLACKOUT, ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, Cue, CueRow,
     Hands, Held, HoldName, LEVELS, LONG_PRESS, Light, Member, NameChange, PaletteKind,
     PatchCommand, PhaseChange, PhaseEdit, RawChange, RecordOption, RowPress, StopWay, StoredLayout,
     Target, Transport, rows_after_back, rows_after_go,
@@ -26,6 +26,7 @@ mod opening;
 mod queue;
 mod show;
 mod undo;
+mod values;
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -174,6 +175,8 @@ pub struct Sender {
     lane_pause: Option<(OutputNumber, lane::StartPause)>,
     commands: CommandQueue,
     project: Project,
+    /// The devices that did not open: they open again after a change of the output or [`Self::try_again`].
+    not_open: Vec<(OutputNumber, OutputKind)>,
     /// Explicit routes brought by attach_route. The project carries only their bounds.
     /// The fixtures, their lights and writers. Shared with readers as it is: a change
     /// makes a new one.
@@ -318,6 +321,8 @@ impl From<Refusal> for Unsent {
 pub enum Begun {
     /// Queued for the very next wake.
     Queued,
+    /// Undo or Redo is done, but a part that somebody changed later stays as it is.
+    Kept,
     /// Patched as `fixture`, its writers queued for the very next wake.
     Patched { fixture: u16 },
     /// The cue stack plays as `play` from the very next wake.
@@ -406,11 +411,9 @@ pub struct ProjectView {
 }
 
 impl ProjectView {
-    /// Whether publishing these two revisions changes an output descriptor or an output's
-    /// acceptable delay.
+    /// Whether publishing these two revisions changes an output descriptor.
     pub fn same_outputs(&self, other: &Self) -> bool {
         self.project.outputs() == other.project.outputs()
-            && self.project.acceptable_delays_us() == other.project.acceptable_delays_us()
     }
 
     /// Each output the engine opened, as the show file keeps it: while one switches,
@@ -508,6 +511,16 @@ enum Change {
     /// the last cue of the cue stack `stack`.
     RecordCue {
         stack: u16,
+    },
+    /// [`Command::RecordAndGo`], with the id of the cue.
+    RecordAndGo {
+        stack: u16,
+        cue: Option<u32>,
+    },
+    /// [`Command::GoToCue`], with the id of the cue.
+    GoToCue {
+        stack: u16,
+        cue: u32,
     },
     /// The values of the programmer, read when the change is admitted, as a cue of the open song
     /// with the Playhead at `playhead` (SONG-CUES). `now` is the place of the Playhead when the change
@@ -648,19 +661,6 @@ impl Prepared {
 }
 
 impl Change {
-    /// The show that an edit, or Undo of one, puts in place of those of now.
-    fn show(&self) -> Option<&Show> {
-        if let Self::Travel { change, .. } = self {
-            change.show()
-        } else if let Self::Edit(edit) = self {
-            edit.show.as_ref()
-        } else if let Self::Stores { edit, .. } = self {
-            edit.show.as_ref()
-        } else {
-            None
-        }
-    }
-
     /// Whether Lock protects what it changes (Q23): the layout of Execute, the mappings and the
     /// stored layouts, and each part of the show that it takes out.
     fn protected(&self) -> bool {
@@ -787,6 +787,24 @@ impl Base {
     /// which may take long (a cue stack compiles). `library` is where `Patch` looks up its
     /// fixture. Nothing is queued until it is admitted.
     pub fn prepare(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
+        if matches!(
+            command,
+            Command::SetOutput { .. } | Command::AddOutput { .. } | Command::RemoveOutput { .. }
+        ) && let Some(edits) = self.seen().edits_of(command.clone())?
+        {
+            return Ok(Prepared {
+                base: self.clone(),
+                project: self.project,
+                change: self.changed(&edits)?.0.into(),
+                step: None,
+            });
+        }
+        self.route(command, library)
+    }
+
+    /// [`Self::prepare`] of a command that is no edit of an output of the show: it brings the output itself
+    /// to what the show has ([`Sender::next_opening`]).
+    fn route(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
         let (project, effect) = self.project.update(ProjectEvent::Client(command))?;
         if let Some(
             ProjectEffect::Open {
@@ -997,6 +1015,7 @@ impl Base {
             effects = self.patch.effects_to(patch);
             invalid = self.invalid_on(patch)?;
         }
+        self.check_outputs(&show)?;
         let settings = show::changed_settings(&self.show, &show);
         effects.extend(settings.into_iter().map(PatchEffect::Send));
         Ok(Chunk {
@@ -1037,12 +1056,29 @@ impl Base {
         Ok(invalid)
     }
 
-    /// The last frame of `output` when the operator removes it. `None` when another output feeds
-    /// the same device with at least as many universes: the device stays lit.
+    /// Checks each output of `show` that is other in the show of now.
+    fn check_outputs(&self, show: &Show) -> Result<(), Refusal> {
+        for (id, output) in show.things().outputs() {
+            if self.show.things().outputs().any(|was| was == (id, output)) {
+                continue;
+            }
+            let universes = output.universes.check(self.project.universes())?;
+            if let Some(kind) = output.device {
+                let rate = output.rate.unwrap_or(kind.default_rate());
+                outputs::limits(kind).check(universes, Some(rate))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The last frame of `output` when it lets its device go. `None` when another output of the show gets
+    /// the device, with at least as many universes: the device stays lit.
     fn dark_frame(&self, output: OutputNumber) -> Option<Box<[u8]>> {
         if let ProjectOutput::Kind { kind, universes } = self.project.output(output)?
-            && self.project.kept_outputs().any(|(other, sends, more, _)| {
-                other != output && sends.same_device(kind) && more.count() >= universes.count()
+            && show::wishes(self.show.things()).iter().any(|wish| {
+                wish.output != output
+                    && wish.kind.same_device(kind)
+                    && wish.universes.count() >= universes.count()
             })
         {
             return None;
@@ -1238,6 +1274,16 @@ impl Base {
         Ok(match command {
             Command::Record => Change::Record,
             Command::RecordCue { stack } => Change::RecordCue { stack },
+            Command::RecordAndGo { stack, cue } => Change::RecordAndGo {
+                stack,
+                cue: cue
+                    .map(|cue| Ok(self.seen().cue(stack, cue)?.id))
+                    .transpose()?,
+            },
+            Command::GoToCue { stack, cue } => Change::GoToCue {
+                stack,
+                cue: self.seen().cue(stack, cue)?.id,
+            },
             Command::RecordSongCue => Change::RecordSongCue {
                 song: self.song.as_ref().ok_or(Refusal::NotACommand)?.hash,
                 playhead: self.playhead.ok_or(Refusal::NotACommand)?,
@@ -1486,7 +1532,6 @@ impl Base {
             | Command::SetOutput { .. }
             | Command::AddOutput { .. }
             | Command::RemoveOutput { .. }
-            | Command::SetAcceptableDelay { .. }
             | Command::TestChannels { .. }
             | Command::EndTest { .. }
             | Command::Patch { .. }
@@ -1673,9 +1718,12 @@ struct Live {
     /// The level of the fader that the last hand gives back that holds the play with Flash.
     below_flash: Option<u8>,
     current: Version,
-    /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied
-    /// every command sent.
+    /// The cue of each row of Go and Back, counted from 0, as the tick has it once it applied every command
+    /// sent. In a chase the first one is the cue that shows. A cue that comes by itself is known only by
+    /// the tick, which says it after each frame ([`Shared::cues`]).
     rows: [u16; LEVELS],
+    /// The number of the last command that changed `rows`.
+    rows_sent: u64,
     /// The number of the command of its start or of its last Go.
     pressed: u64,
     /// A once-use can finish just before a pending plan swap. The tick publishes
@@ -1693,8 +1741,8 @@ impl Live {
     }
 
     /// A press in the row `row` of Go and Back of this play, the row of its cue stack when `row` is
-    /// `None`: only while it plays, and only when the play shows this row with this cue stack
-    /// (A 55, A 147). The tick steps the same rows, so `rows` goes on with it.
+    /// `None`: only while it plays, and only for a cue stack of its plan with these rows (A 55, A 147). The
+    /// tick alone knows the cues that show now, and a press in a row that does not show does nothing there.
     fn row(&self, row: Option<CueRow>) -> Option<RowPress> {
         let row = match row {
             Some(row) => row,
@@ -1703,31 +1751,20 @@ impl Live {
                 stack: self.source.stack()?,
             },
         };
-        let plan = &self.current.plan;
-        let active = ActiveCues {
-            cues: self.rows,
-            ..ActiveCues::default()
-        };
-        (plan.rows(active).nth(usize::from(row.level)))
-            .filter(|shown| shown.stack == row.stack)
-            .and_then(|shown| plan.go_cues(shown.stack))
-            .and_then(|cues| self.state.press(self.play, row, cues))
+        let cues = self.current.plan.go_cues(row.stack)?;
+        self.state.press(self.play, row, cues)
     }
 
-    /// What a Go sends to this play: the move of the row `row` to its next cue ([`Self::row`]),
-    /// with the cue of each row after it. Any other play ignores Go.
-    fn go_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
-        let press = self.row(row)?;
-        let rows = rows_after_go(self.rows, press.step())?;
-        Some((EngineCommand::Go(press), rows))
+    /// What a Go sends to this play: the move of the row `row` to its next cue ([`Self::row`]). Any
+    /// other play ignores Go.
+    fn go_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
+        self.row(row).map(EngineCommand::Go)
     }
 
     /// What a Back sends to this play: the move of the row `row` to the cue before
-    /// ([`Self::row`]), with the cue of each row after it. Any other play ignores Back.
-    fn back_of(&self, row: Option<CueRow>) -> Option<(EngineCommand, [u16; LEVELS])> {
-        let press = self.row(row)?;
-        let rows = rows_after_back(self.rows, press.step())?;
-        Some((EngineCommand::Back(press), rows))
+    /// ([`Self::row`]). Any other play ignores Back.
+    fn back_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
+        self.row(row).map(EngineCommand::Back)
     }
 
     fn versions(&self) -> impl Iterator<Item = &Version> {
@@ -1801,6 +1838,7 @@ impl Sender {
             lane_pause: None,
             commands: CommandQueue::new(commands, universes),
             project: Project::new(universes),
+            not_open: Vec::new(),
             patch: Arc::new(Patch::new(universes, LIGHTS)),
             show,
             steps: Steps::default(),
@@ -1852,6 +1890,7 @@ impl Sender {
     pub fn send(&mut self, command: Command) -> Result<(), Unsent> {
         match self.begin(command, &[])? {
             Begun::Queued
+            | Begun::Kept
             | Begun::Patched { .. }
             | Begun::Started { .. }
             | Begun::Grabbed { .. }
@@ -1879,8 +1918,62 @@ impl Sender {
         library: &[Fixture],
     ) -> Result<Begun, Refusal> {
         self.take_back_abandoned();
+        if let Command::SetOutput { output, .. } | Command::RemoveOutput { output } = command {
+            self.project.idle(output)?;
+            self.check_returned(output)?;
+        }
         let prepared = self.base().prepare(command, library)?;
-        self.admit_as(hand, prepared)
+        let begun = self.admit_as(hand, prepared)?;
+        Ok(match self.next_opening()? {
+            Some(opening) => Begun::Opening(opening),
+            None => begun,
+        })
+    }
+
+    /// Brings the outputs closer to those of the show: it removes and changes each one that needs no
+    /// device, until 1 has to open one. `None` when there is nothing to do now. The device opens off this
+    /// thread ([`Opening::open`]), then [`Self::publish_output`] takes it. `Opening` while the last
+    /// switch of an output is not at its device yet: ask again.
+    pub fn next_opening(&mut self) -> Result<Option<Opening>, Refusal> {
+        loop {
+            require_tick(&self.shared.life)?;
+            self.take_back_abandoned();
+            let wishes = show::wishes(self.show().things());
+            let not_open = |wish: &Wish| self.not_open.contains(&(wish.output, wish.kind));
+            let Some(command) = self.project.step_to(&wishes, not_open) else {
+                return Ok(None);
+            };
+            let Prepared {
+                project, change, ..
+            } = self.base().route(command, &[])?;
+            let begun = self.apply(Hand::ENGINE, change, &project)?;
+            self.project = project;
+            if let Begun::Opening(opening) = begun {
+                return Ok(Some(opening));
+            }
+        }
+    }
+
+    /// Whether an output is other than the show has it, and [`Self::next_opening`] can change that now.
+    pub fn has_output_steps(&self) -> bool {
+        let wishes = show::wishes(self.show.things());
+        (self.project)
+            .step_to(&wishes, |wish| self.not_open.contains(&(wish.output, wish.kind)))
+            .is_some()
+    }
+
+    /// The devices that did not open can be there now, so [`Self::next_opening`] tries them again.
+    pub fn try_again(&mut self) {
+        self.not_open.clear();
+    }
+
+    /// A switch may be accepted while its visible one still awaits T9. The opener waits off the publisher.
+    fn check_returned(&self, output: OutputNumber) -> Result<(), Refusal> {
+        let lane = self.lanes.get(output.slot()).and_then(Option::as_ref);
+        if lane.is_none_or(|old| old.cutover().state() != CutoverState::Returned) {
+            self.check_handoff(output)?;
+        }
+        Ok(())
     }
 
     /// The own lines `text` of the operator for the controls, for an engine that has no show yet: it
@@ -2090,7 +2183,8 @@ impl Sender {
         let Some(mut lights) = held else {
             return false;
         };
-        let runs = (target.as_ref()).map(|target| self.patch.runs(target.clone()).unwrap_or_default());
+        let runs =
+            (target.as_ref()).map(|target| self.patch.runs(target.clone()).unwrap_or_default());
         // the runs of a target do not touch, and the lights of a cue count from 1
         let has = |(light, count): (u16, u16)| {
             let inside = |run: &LightRun| {
@@ -2339,7 +2433,9 @@ impl Sender {
         } = prepared;
         // An abandoned opening undoes its edit: a base from before that is stale.
         self.take_back_abandoned();
-        if !(base.project == self.project
+        // A change of the show goes on while an output opens its device.
+        let routes = project != base.project;
+        if !((!routes || base.project == self.project)
             && Arc::ptr_eq(&base.patch, &self.patch)
             && Arc::ptr_eq(&base.show, &self.show))
         {
@@ -2356,7 +2452,9 @@ impl Sender {
         }
         let begun = self.apply(hand, change, &project)?;
         self.follow_recorded();
-        self.project = project;
+        if routes {
+            self.project = project;
+        }
         if let Some(before) = before {
             self.keep_step(before);
         }
@@ -2441,16 +2539,7 @@ impl Sender {
                 universes,
                 rate,
             } => {
-                // A receipt may be accepted while its visible switch still awaits
-                // T9. The opener waits off the publisher before starting that lane.
-                if self
-                    .lanes
-                    .get(output.slot())
-                    .and_then(Option::as_ref)
-                    .is_none_or(|old| old.cutover().state() != CutoverState::Returned)
-                {
-                    self.check_handoff(output)?;
-                }
+                self.check_returned(output)?;
                 let route = Route::new(universes, outputs::limits(kind));
                 let source = if project.restarting(output) {
                     if outputs::exclusive(kind) {
@@ -2498,7 +2587,6 @@ impl Sender {
                         output,
                         previous,
                         lane: None,
-                        travels: None,
                         back: self.abandon.clone(),
                         finished: false,
                     },
@@ -2559,6 +2647,8 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { stack } => self.record_into(stack)?,
+            Change::RecordAndGo { stack, cue } => self.record_and_go(stack, cue)?,
+            Change::GoToCue { stack, cue } => self.go_to(stack, cue)?,
             Change::RecordSongCue {
                 song,
                 playhead,
@@ -2831,7 +2921,14 @@ impl Sender {
         };
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
         if cues != [0; LEVELS] {
-            commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
+            let [cue, ..] = cues;
+            let steps = (source.stack()).and_then(|stack| version.plan.go_cues(stack));
+            let shows = if steps.is_some() {
+                EngineCommand::ShowCues { play, cues }
+            } else {
+                EngineCommand::GoTo { play, cue, at_once }
+            };
+            commands.push((shows, Brings::Nothing));
         }
         let button = source.stack().and_then(|stack| self.show.button(stack));
         if when == When::Now && button.is_some_and(|button| button.start != When::Now) {
@@ -2896,6 +2993,7 @@ impl Sender {
                 below_flash: None,
                 current: version,
                 rows: cues,
+                rows_sent: self.commands.sent(),
                 pressed: self.commands.sent(),
                 earlier: None,
             });
@@ -3849,6 +3947,90 @@ impl Sender {
         Ok(begun)
     }
 
+    /// [`Command::RecordAndGo`]: the show, the cue that shows and the release of the programmer are 1 change.
+    fn record_and_go(&mut self, stack: u16, cue: Option<u32>) -> Result<Begun, Refusal> {
+        let (light, released) = self.programmer_cue()?;
+        let play = self.runs(stack);
+        let edit = if let Some(cue) = cue {
+            Edit::Set {
+                of: Ref::cue(cue).into(),
+                to: Fields::one("light", light)?.and("refers", None::<u16>)?,
+            }
+        } else {
+            let shown = play.and_then(|play| self.live(play)).map(|live| live.rows[0]);
+            let mut cues = self.show.things().cues(stack);
+            let base = match shown {
+                Some(at) => cues.nth(at.into()),
+                None => cues.last(),
+            };
+            let light = match base {
+                Some((_, base)) => self.patch.updated(&base.light, &light)?,
+                None => light,
+            };
+            commands::new_cue(Fields::one("stack", stack)?.and("light", light)?)
+        };
+        let (show, made) = (self.show).changed(&[edit], &self.patch)?;
+        let cue = cue.or_else(|| made.first().map(|made| made.id));
+        let at = place_of(&show, stack, cue.ok_or(Refusal::NoSuchStack)?)?;
+        let begun = if let Some(play) = play {
+            let go = Some((play, at));
+            self.store_and_go(show, &released, Vec::new(), go)?
+        } else {
+            let plan = show.plan(stack)?;
+            let of = (Source::Stack(stack), show.stack(stack).priority);
+            // its other plays take their new plans first: the light of this cue stack comes with its start
+            self.store(show, &Released::default(), Vec::new())?;
+            let cues = first_row(at);
+            let timing = (When::Now, true, u8::MAX);
+            let play = self.start_at((of.0, of.1, cues), timing, plan, None, Some(&released), None)?;
+            self.started((stack, u8::MAX, cues), Some(Duration::ZERO));
+            Begun::Started { play }
+        };
+        self.did_record(&released);
+        Ok(begun)
+    }
+
+    /// [`Command::GoToCue`].
+    fn go_to(&mut self, stack: u16, cue: u32) -> Result<Begun, Refusal> {
+        let at = place_of(&self.show, stack, cue)?;
+        let Some(play) = self.runs(stack) else {
+            let priority = self.show.stack(stack).priority;
+            let (plan, cues) = (self.show.plan(stack)?, first_row(at));
+            let of = (Source::Stack(stack), priority, cues);
+            let play = self.start_at(of, (When::Now, false, u8::MAX), plan, None, None, None)?;
+            self.started((stack, u8::MAX, cues), None);
+            return Ok(Begun::Started { play });
+        };
+        let goes = EngineCommand::GoTo {
+            play,
+            cue: at,
+            at_once: false,
+        };
+        self.push(goes, Brings::Nothing)?;
+        self.went_to(play, at);
+        Ok(Begun::Queued)
+    }
+
+    /// `play` shows the cue at the place `at` of its cue stack from the last command on. The take gets the
+    /// presses on Go that lead there: a chase has none.
+    fn went_to(&mut self, play: PlayId, at: u16) {
+        let sent = self.commands.sent();
+        let Some(Some(live)) = self.plays.get_mut(play.slot()) else {
+            return;
+        };
+        let [before, ..] = std::mem::replace(&mut live.rows, first_row(at));
+        (live.rows_sent, live.pressed) = (sent, sent);
+        if let Some(stack) = live.source.stack()
+            && let Some(cues) = live.current.plan.go_cues(stack).filter(|cues| *cues > 0)
+        {
+            let presses = (u32::from(at) + u32::from(cues) - u32::from(before) % u32::from(cues))
+                % u32::from(cues);
+            for _ in 0..presses {
+                self.did(What::Did(Deed::Go { stack, row: 0 }));
+            }
+        }
+    }
+
     /// Record as cue: every value of the programmer becomes a cue of the open song with
     /// the Playhead at `playhead` (SONG-CUES), and the programmer lets its values go. The show of the song gives light from then
     /// on, so that the light stays: it starts when it does not play. The Playhead stays as it is. When
@@ -4016,13 +4198,28 @@ impl Sender {
         &mut self,
         show: Show,
         released: &Released,
+        effects: Vec<PatchEffect>,
+    ) -> Result<Begun, Refusal> {
+        self.store_and_go(show, released, effects, None)
+    }
+
+    /// As [`Self::store`]. In the same change the play of `go` shows the cue at this place of its cue stack
+    /// at once.
+    fn store_and_go(
+        &mut self,
+        show: Show,
+        released: &Released,
         mut effects: Vec<PatchEffect>,
+        go: Option<(PlayId, u16)>,
     ) -> Result<Begun, Refusal> {
         effects.extend(
             (released.raw.iter()).map(|change| PatchEffect::Send(EngineCommand::Raw(*change))),
         );
-        let begun = self.publish(effects, Some(&show), None, &released.runs)?;
+        let begun = self.publish_and_go(effects, Some(&show), None, &released.runs, go)?;
         self.show.set(Arc::new(show));
+        if let Some((play, at)) = go {
+            self.went_to(play, at);
+        }
         Ok(begun)
     }
 
@@ -4060,8 +4257,7 @@ impl Sender {
                     };
                     let channels = (self.patch)
                         .cue_channels(|at| named(at).then(|| self.held_channel(at)).flatten());
-                    let held = (self.patch.cue(&[], &[], &[])?)
-                        .with_channels(channels);
+                    let held = (self.patch.cue(&[], &[], &[])?).with_channels(channels);
                     (cue, held)
                 }
                 Store::PositionPalette { name, runs, group } => {
@@ -4148,8 +4344,8 @@ impl Sender {
         if values.is_empty() && channels.is_empty() && groups.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let cue = (self.patch.cue(&values, &self.grabs.group_holds(), groups)?)
-            .with_channels(channels);
+        let cue =
+            (self.patch.cue(&values, &self.grabs.group_holds(), groups)?).with_channels(channels);
         let bound = self.patch.bind_channels(&cue)?;
         let raw = self
             .commands
@@ -4170,7 +4366,10 @@ impl Sender {
         fade: Duration,
     ) -> Result<(), Refusal> {
         let held = self.grabs.releasing(property, runs);
-        let deed = Deed::Release { target: target.clone(), property };
+        let deed = Deed::Release {
+            target: target.clone(),
+            property,
+        };
         if !held.is_empty() {
             self.room_to_take(raw.len() + 1, &deed)?;
         }
@@ -4218,13 +4417,8 @@ impl Sender {
         self.show.reserve(count + more);
     }
 
-    /// Sends `press`, a Go or a Back, to `play`, after which its rows show the cues `rows`. Refused, the
-    /// active cue stays.
-    fn press_row(
-        &mut self,
-        play: PlayId,
-        (press, rows): (EngineCommand, [u16; LEVELS]),
-    ) -> Result<(), Refusal> {
+    /// Sends `press`, a Go or a Back, to `play`. Refused, the active cue stays.
+    fn press_row(&mut self, play: PlayId, press: EngineCommand) -> Result<(), Refusal> {
         let Some(live) = self.live(play) else {
             return Ok(());
         };
@@ -4245,10 +4439,15 @@ impl Sender {
         self.push(press, Brings::Nothing)?;
         let sent = self.commands.sent();
         if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
-            live.rows = rows;
-            if matches!(press, EngineCommand::Go(_)) {
-                live.pressed = sent;
-            }
+            let rows = match press {
+                EngineCommand::Go(press) => {
+                    live.pressed = sent;
+                    rows_after_go(live.rows, press.step())
+                }
+                EngineCommand::Back(press) => rows_after_back(live.rows, press.step()),
+                _ => None,
+            };
+            (live.rows, live.rows_sent) = (rows.unwrap_or(live.rows), sent);
         }
         if let Some(deed) = deed {
             self.did(What::Did(deed));
@@ -4320,13 +4519,14 @@ impl Sender {
     fn reap(&mut self) {
         let applied = self.shared.applied.load(Ordering::Acquire);
         self.grabs.passed(applied);
-        for ((((slot, ended), kept), fading), launched) in self
+        for (((((slot, ended), kept), fading), launched), cues) in self
             .plays
             .iter_mut()
             .zip(&self.shared.ended)
             .zip(&self.shared.kept)
             .zip(&self.shared.fading)
             .zip(&self.shared.launched)
+            .zip(&self.shared.cues)
         {
             let Some(live) = slot else { continue };
             if live.play.generation == ended.load(Ordering::Acquire) {
@@ -4339,6 +4539,9 @@ impl Sender {
             }
             if live.play.generation == launched.load(Ordering::Acquire) {
                 live.state = live.state.after(PlayEvent::Launch).unwrap_or(live.state);
+            }
+            if live.rows_sent <= applied {
+                live.rows = cues.each_ref().map(|cue| cue.load(Ordering::Acquire));
             }
             let frozen = kept.load(Ordering::Acquire);
             let version = live.versions().find(|v| v.sent == frozen).cloned();
@@ -4420,6 +4623,19 @@ impl Sender {
         patch: Option<&Patch>,
         released: &[LightRun],
     ) -> Result<Begun, Refusal> {
+        self.publish_and_go(effects, show, patch, released, None)
+    }
+
+    /// As [`Self::publish`]. After the new plans the play of `go` shows the cue at this place of its cue
+    /// stack at once.
+    fn publish_and_go(
+        &mut self,
+        effects: Vec<PatchEffect>,
+        show: Option<&Show>,
+        patch: Option<&Patch>,
+        released: &[LightRun],
+        go: Option<(PlayId, u16)>,
+    ) -> Result<Begun, Refusal> {
         let news = patch.map(|patch| self.grabs.news(&self.patch, patch));
         let news = news.unwrap_or_default();
         let grabbing = !released.is_empty()
@@ -4435,16 +4651,9 @@ impl Sender {
             });
         let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
         let mut changed = Vec::new();
-        let mut moved_rows = Vec::new();
         if let Some(show) = show {
             for live in self.plays.iter().flatten() {
                 if let Some(plan) = live.new_plan(show, self.songs()) {
-                    let active = ActiveCues {
-                        cues: live.rows,
-                        ..ActiveCues::default()
-                    };
-                    let (active, _) = live.current.plan.active_after(&plan, active, None);
-                    moved_rows.push((live.play, active.cues));
                     changed.push(Version {
                         play: live.play,
                         sent: self.commands.sent() + places as u64 + changed.len() as u64 + 1,
@@ -4458,7 +4667,8 @@ impl Sender {
             .filter(|e| matches!(e, PatchEffect::Fields(_)))
             .count();
         let returns = tables + changed.len();
-        self.room(places + changed.len(), returns)?;
+        let count = places + changed.len() + usize::from(go.is_some());
+        self.room(count, returns)?;
         for effect in &effects {
             if let PatchEffect::Grab { value, runs, .. } = effect {
                 self.grabs.fits(value.property(), runs)?;
@@ -4468,8 +4678,8 @@ impl Sender {
             self.grabs.fits(held.value.property(), &held.runs)?;
         }
         self.reserve_fx(changed.iter().map(|version| &*version.plan));
-        let room = self.commands.places(places + changed.len(), &self.shared)?;
-        let mut queued = Vec::with_capacity(places + changed.len());
+        let room = self.commands.places(count, &self.shared)?;
+        let mut queued = Vec::with_capacity(count);
         let mut begun = Begun::Queued;
         let mut sets = Vec::new();
         let named = patch;
@@ -4532,6 +4742,10 @@ impl Sender {
             let plan = EngineCommand::Plan { play: v.play };
             (plan, Brings::Plan(v.clone()))
         }));
+        queued.extend(go.map(|(play, cue)| {
+            let at_once = true;
+            (EngineCommand::GoTo { play, cue, at_once }, Brings::Nothing)
+        }));
         room.send(queued, self.clock.now(), self.arrival);
         if grabbing {
             self.grabs.sent(self.commands.sent(), sets);
@@ -4543,12 +4757,13 @@ impl Sender {
                     Arc::make_mut(live.earlier.get_or_insert_with(Default::default))
                         .push(live.current.clone());
                 }
+                let shows = ActiveCues {
+                    cues: live.rows,
+                    ..ActiveCues::default()
+                };
+                let (shows, _) = (live.current.plan).active_after(&version.plan, shows, None);
+                (live.rows, live.rows_sent) = (shows.cues, version.sent);
                 live.current = version;
-            }
-        }
-        for (play, rows) in moved_rows {
-            if let Some(Some(live)) = self.plays.get_mut(play.slot()) {
-                live.rows = rows;
             }
         }
         if returns != 0 {
@@ -4640,7 +4855,6 @@ impl Sender {
             opened,
             old,
         } = opened;
-        let travels = lease.travels.clone();
         let (open, reserved, lane) = lease.finish();
         let lane = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
         if reserved {
@@ -4699,9 +4913,10 @@ impl Sender {
             }
             ProjectEvent::OpenFailed { output }
         };
-        let before = self.project;
-        self.project = before.update(event)?.0;
-        self.keep_opened(&before, travels);
+        self.project = self.project.update(event)?.0;
+        if sent.is_err() {
+            self.not_open.push((output, kind));
+        }
         sent
     }
 
@@ -4808,22 +5023,6 @@ impl Sender {
             project: self.project,
             previous: self.previous_outputs,
         }
-    }
-
-    /// Whether the output that `command` changes still switches. Undo changes the output of the
-    /// last step.
-    pub fn waits_for_cutover(&self, command: &Command) -> bool {
-        let of = |way| self.steps.next(way).and_then(|step| step.output_command());
-        let command = match command {
-            Command::Undo => of(Way::Undo),
-            Command::Redo => of(Way::Redo),
-            _ => Some(command),
-        };
-        matches!(
-            command,
-            Some(Command::SetOutput { output, .. } | Command::RemoveOutput { output })
-                if self.cutover_pending(*output)
-        )
     }
 
     /// A second client must prepare its output change against the next visible run.
@@ -5023,6 +5222,7 @@ impl Sender {
             | EngineCommand::LongPress { .. }
             | EngineCommand::Level { .. }
             | EngineCommand::Go(_)
+            | EngineCommand::GoTo { .. }
             | EngineCommand::Back(_)
             | EngineCommand::Stop(_)
             | EngineCommand::Rules { .. }
@@ -5197,4 +5397,18 @@ fn places(effect: &PatchEffect) -> usize {
         | PatchEffect::GroupValue(_)
         | PatchEffect::Rebind { .. } => 0,
     }
+}
+
+/// The place of the cue `cue` in the cue stack `stack`, counted from 0.
+fn place_of(show: &Show, stack: u16, cue: u32) -> Result<u16, Refusal> {
+    let at = show.things().cues(stack).position(|(id, _)| id == cue);
+    at.and_then(|at| u16::try_from(at).ok())
+        .ok_or(Refusal::NoSuchStack)
+}
+
+/// The rows of Go and Back with the cue at the place `at` in the row of the cue stack itself.
+const fn first_row(at: u16) -> [u16; LEVELS] {
+    let mut rows = [0; LEVELS];
+    rows[0] = at;
+    rows
 }

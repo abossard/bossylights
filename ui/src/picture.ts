@@ -386,7 +386,7 @@ const isColours = (colours: unknown): boolean =>
 
 /** A step of Undo or Redo with its name, or null. */
 const isStep = (did: unknown): boolean => did === null || (typeof did === "object" && did !== undefined && "act" in did && typeof did.act === "string" && "of" in did && typeof did.of === "string" && "name" in did && typeof did.name === "string" && "count" in did && typeof did.count === "number");
-const isSteps = (steps: unknown): boolean => typeof steps === "object" && steps !== null && "undo" in steps && isStep(steps.undo) && "redo" in steps && isStep(steps.redo);
+const isSteps = (steps: unknown): boolean => typeof steps === "object" && steps !== null && "undo" in steps && isStep(steps.undo) && "redo" in steps && isStep(steps.redo) && "live" in steps && typeof steps.live === "boolean";
 
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
@@ -960,7 +960,7 @@ const blank = (library: Library): Picture => ({
   controls: [],
   pages: [[8, 8, 1]],
   locked: false,
-  steps: { undo: null, redo: null },
+  steps: { undo: null, redo: null, live: false },
   recorded: null,
   priorities: [],
   fade_outs: [],
