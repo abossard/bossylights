@@ -211,6 +211,7 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .k-btn-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.k-list-button .k-label { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .k-btn[data-ellipsis] .k-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .k-btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); }
 .k-btn:not([data-colour="plain"]):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--c); background: var(--s1); }

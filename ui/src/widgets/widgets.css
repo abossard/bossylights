@@ -11,6 +11,8 @@
 .w-slot .k-btn-text { flex-direction: column-reverse; gap: var(--sp-1); }
 .w-slot .k-label { font-size: clamp(var(--text-xs), 22cqw, var(--text-md)); }
 .w-slot .k-btn[aria-disabled="true"] .k-label { color: var(--quiet); }
+/* In a narrow place of the dock, the words get smaller and take 2 lines. No word is cut */
+@container widget (width < 6rem) { .w-blackout .k-btn, .w-slot .k-btn { padding: 0; } .w-blackout .k-label { font-size: clamp(0.625rem, 22cqw, var(--display-sm)); } .w-slot .k-label { font-size: clamp(0.5rem, 20cqw, var(--text-xs)); white-space: normal; } }
 .w-undo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.4rem, 26%); gap: 2px; }
 /* The name of a step has 2 lines, as in the mockup. */
 .w-undo .k-label { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; white-space: normal; text-align: left; font-size: var(--text-sm); line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

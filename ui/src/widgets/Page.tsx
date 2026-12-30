@@ -220,9 +220,11 @@ function FreeCell(props: { cell: GridCell }) {
 function Tab(props: { of: PageOf; at: number }) {
   const { namingPage, number, renamePage, setNamingPage, showPage } = useInside().part(createShow);
   const end = () => { if (namingPage() === props.of.id) setNamingPage(undefined); };
+  /** The words of the name, and the number at its end. */
+  const parts = () => /^(.*?)(\s*\d*)$/.exec(props.of.name)!;
   return (
     <Show when={namingPage() === props.of.id} fallback={
-      <button type="button" role="tab" aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}>{props.of.name}</button>
+      <button type="button" role="tab" aria-label={props.of.name} aria-selected={number() === props.at} title={`${props.of.name}. Page Up and Page Down change the page`} onClick={() => showPage(props.at)} onDblClick={() => setNamingPage(props.of.id)}><Show when={parts()[1]}><span>{parts()[1]}</span></Show><Show when={parts()[2]}><span class="s-number">{parts()[2]}</span></Show></button>
     }><InPlace open label="Name of the page" value={props.of.name} onText={(name) => { if (name !== props.of.name) void renamePage(props.at, name); }} onDone={end} /></Show>
   );
 }

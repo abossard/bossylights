@@ -13,12 +13,13 @@ export function Layouts() {
     const [box, button] = [row!.getBoundingClientRect(), row!.children[list().indexOf(now())]!.getBoundingClientRect()];
     row!.scrollLeft += Math.min(0, button.left - box.left) + Math.max(0, button.right - box.right);
   }));
-  const letters = () => list().reduce((sum, { name }) => sum + name.length, "+Edit".length);
+  /** A longer name ends with an ellipsis, so 1 name does not hide the other layouts. */
+  const letters = () => list().reduce((sum, { name }) => sum + Math.min(name.length, 12), "+Edit".length);
   return (
     <div class="f-layouts" style={{ "--letters": letters(), "--count": list().length + 2 }}>
       <div ref={(element) => { row = element; }}>
         <For each={list()}>
-          {({ key, name }, at) => <Press label={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} on={now().key === key} onPress={() => edit.show(key)} />}
+          {({ key, name }, at) => <Press label={name} title={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} on={now().key === key} onPress={() => edit.show(key)} />}
         </For>
       </div>
       <span ref={(element) => { more = element; }}><Press label="Layouts" glyph="+" onPress={() => edit.toggleMenu(more!.getBoundingClientRect().left / document.body.clientWidth)} /></span>
