@@ -2915,7 +2915,12 @@ fixtures: Array<StageLight>,
 /**
  * Each FX whose script gives no good picture here.
  */
-scripts: Array<{ stack: number, cue: number, at: number, shows: "Waits" | "NoAnswer" | { "Fault": { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } }, }>, }>, } } | { "Choices": { id: number, controls: Array<{ of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, name: string, group: "Intensity" | "Colour" | "Position" | "Beam" | "Other", unit?: string, 
+scripts: Array<{ stack: number, cue: number, at: number, shows: "Waits" | "NoAnswer" | { "Fault": { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } }, }>, }>, } } | { "Choices": { id: number, controls: Array<{ of: "Intensity" | "Colour" | "Position" | { "Gobo": number } | { "Control": number } | { "Raw": number }, 
+/**
+ * The light of each fixture that it sets, from 1, when the lamps of a fixture have a channel each, for
+ * example the strobe of the spot and the strobe of the wash.
+ */
+part?: number, name: string, group: "Intensity" | "Colour" | "Position" | "Beam" | "Other", unit?: string, 
 /**
  * The amount at the top, in its unit.
  */
@@ -4188,7 +4193,11 @@ columns: number | null,
 /**
  * What the file does not say, so the desk assumes it.
  */
-estimates: Array<Estimate>, };
+estimates: Array<Estimate>, 
+/**
+ * The picture of each gobo that has one.
+ */
+gobos: Array<GoboPicture>, };
 
 export type Form = "Hazer" | "Panel" | "Mover" | "Bar" | "Lamp" | "Plain";
 
@@ -4234,6 +4243,10 @@ gobo: Gobo | null,
  */
 spin: number, 
 /**
+ * Where the focus is, from 0 to 100. `None`: it has no focus.
+ */
+focus: number | null, 
+/**
  * The beams that a prism makes. 0: no prism.
  */
 facets: number, 
@@ -4249,6 +4262,8 @@ iris: number,
  * How soft a frost makes the edge of the beam, from 0 to 100: the larger one of 2 frosts.
  */
 soft: number, };
+
+export type GoboPicture = { gobo: Gobo, picture: string, };
 
 export const API_VERSION = 97;
 

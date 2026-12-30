@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
 import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
+import { FILLS, gobosHere, LEAST_OPEN, spotOf } from "./spot";
 import { useFabric } from "./store";
 import { createStage } from "./today-stage";
 
@@ -12,7 +13,7 @@ const css = (rgb: readonly number[], alpha = 1) => `rgb(${rgb[0]} ${rgb[1]} ${rg
 /** How many parts make the soft side of a beam. */
 const SOFT = 5;
 /** The beam in the haze. Its middle is brighter than its edge, and its light gets weaker to its end. */
-function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius, rgb, shaft, lands }: Beam) {
+function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius, open, rgb, shaft, lands }: Beam) {
   const light = context.createLinearGradient(...from, ...to);
   light.addColorStop(0, css(rgb));
   light.addColorStop(0.35, css(rgb, 0.5));
@@ -22,7 +23,7 @@ function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius,
   const way = Math.atan2(to[1] - from[1], to[0] - from[0]) + Math.PI / 2;
   const [across, down] = [Math.cos(way), Math.sin(way)];
   for (let part = 1; part <= SOFT; part++) {
-    const [near, far] = [(lens * part) / SOFT, (radius * part) / SOFT];
+    const [near, far] = [(lens * part) / SOFT, (radius * Math.max(LEAST_OPEN, open) * part) / SOFT];
     context.beginPath();
     context.moveTo(from[0] - across * near, from[1] - down * near);
     context.lineTo(from[0] + across * near, from[1] + down * near);
@@ -32,26 +33,16 @@ function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius,
   }
 }
 
-/** The light at the end of a beam. A gobo cuts it into its rays. */
-function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, soft, rays, turned }: Beam) {
+/** The light at the end of a beam: the picture of its gobo, or an open beam. */
+function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, soft, open, gobo, turned }: Beam) {
+  const half = radius / FILLS;
   context.save();
   context.translate(...to);
   context.scale(1, FLAT);
   context.rotate(turned);
-  const light = context.createRadialGradient(0, 0, 0, 0, 0, radius);
-  light.addColorStop(0, css(rgb));
-  light.addColorStop(0.75 * (1 - soft), css(rgb, 0.85));
-  light.addColorStop(1, css(rgb, 0));
-  context.fillStyle = light;
+  context.imageSmoothingEnabled = true;
   context.globalAlpha = spot;
-  context.beginPath();
-  if (rays === 0) context.arc(0, 0, radius, 0, 2 * Math.PI);
-  for (let ray = 0; ray < rays; ray++) {
-    const angle = (ray / rays) * 2 * Math.PI;
-    context.moveTo(0, 0);
-    context.arc(0, 0, radius, angle, angle + Math.PI / rays);
-  }
-  context.fill();
+  context.drawImage(spotOf({ gobo, open, soft }, rgb), -half, -half, 2 * half, 2 * half);
   context.restore();
 }
 
@@ -131,6 +122,8 @@ export function RigPicture(props: { label: string; bodies: readonly Body[]; ligh
   const [now, setNow] = createSignal(performance.now());
   const picture: Accessor<{ shown: Drawn; work: number }> = createMemo(() => {
     const [at, lights, time] = [places(), props.lights, now()];
+    // The picture of a gobo can come later than the light.
+    gobosHere();
     const from = performance.now();
     return { shown: drawn(at, lights, time), work: performance.now() - from };
   });

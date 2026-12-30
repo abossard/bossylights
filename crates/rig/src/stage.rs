@@ -21,6 +21,7 @@ use crate::channels::{self, Lowered, Sense, Travel, axis};
 use crate::heads;
 use crate::taken::Taken;
 use alloc::collections::BTreeMap;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{ADDRESSES, Gobo, Levels};
@@ -39,10 +40,20 @@ pub struct Body {
     pub columns: Option<u16>,
     /// What the file does not say, so the desk assumes it.
     pub estimates: Vec<Estimate>,
+    /// The picture of each gobo that has one.
+    pub gobos: Vec<GoboPicture>,
     /// How far it pans and tilts, in degrees: the head looks to the middle at 0 degrees.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub(crate) travel: (u16, u16),
+}
+
+/// The picture of a gobo in the fixture library, for example "Robe/gobo00036.svg".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GoboPicture {
+    pub gobo: Gobo,
+    pub picture: String,
 }
 
 impl Body {
@@ -114,6 +125,8 @@ pub struct Aim {
     pub gobo: Option<Gobo>,
     /// The turns of the gobo in 1000 seconds: more than 0 is clockwise.
     pub spin: i32,
+    /// Where the focus is, from 0 to 100. `None`: it has no focus.
+    pub focus: Option<f32>,
     /// The beams that a prism makes. 0: no prism.
     pub facets: u8,
     /// The flashes in 1000 seconds. 0: it does not flash.
@@ -237,10 +250,12 @@ struct Beam {
     pan: Option<Reach>,
     tilt: Option<Reach>,
     zoom: Option<Reach>,
+    focus: Option<Reach>,
     iris: Option<Reach>,
     frosts: Vec<Reach>,
     gates: Vec<Dial<Gate>>,
     gobos: Vec<Dial<Gobo>>,
+    pictures: Vec<GoboPicture>,
     spins: Vec<Dial<Turning>>,
     prisms: Vec<Dial<u8>>,
 }
@@ -406,6 +421,16 @@ impl Lamps {
             heads: u16::try_from(self.heads.len()).unwrap_or(u16::MAX),
             columns: self.columns,
             estimates: self.estimates.clone(),
+            gobos: core::iter::once(&self.beam)
+                .chain(self.heads.iter().map(|head| &head.beam))
+                .flat_map(|beam| &beam.pictures)
+                .fold(Vec::new(), |mut all, each| {
+                    // each head of a fixture has the same wheels
+                    if !all.contains(each) {
+                        all.push(each.clone());
+                    }
+                    all
+                }),
             travel: self.travel,
         }
     }
@@ -501,6 +526,9 @@ impl Lamps {
                         .find_map(|dial| dial.says(byte))
                 })
                 .map_or(0, |(turning, share)| turning.at(share)),
+            focus: both()
+                .find_map(|beam| beam.focus)
+                .map(|focus| focus.share(byte) * 100.),
             facets: both()
                 .flat_map(|beam| &beam.prisms)
                 .find_map(|dial| dial.says(byte))
@@ -569,17 +597,27 @@ impl Head {
                 beam.zoom = beam
                     .zoom
                     .or(moved(bands.get(&at).map(|(travel, _)| *travel)));
+            } else if role == Function::Focus {
+                beam.focus = beam
+                    .focus
+                    .or(moved(bands.get(&at).map(|(travel, _)| *travel)));
             } else if matches!(role, Function::Shutter | Function::Strobe) {
                 beam.gates.extend(gate(at, channel, &role));
             } else if role == Function::Gobo {
                 let slots = gobos(light.iter().map(|&(_, channel)| channel), channel);
-                let slots = channel
-                    .ranges
-                    .iter()
-                    .zip(slots)
+                let slots = (channel.ranges.iter().zip(slots))
                     .filter(|(range, _)| !is_open_gobo(range))
-                    .filter_map(|(range, gobo)| Some(Band::of(range, gobo?)));
-                beam.gobos.extend(Dial::of(at, slots));
+                    .filter_map(|(range, gobo)| Some((range, gobo?)));
+                let pictures = slots.clone().filter_map(|(range, gobo)| {
+                    let Some(Does::Gobo { picture, .. }) = &range.does else {
+                        return None;
+                    };
+                    let picture = picture.clone()?;
+                    Some(GoboPicture { gobo, picture })
+                });
+                beam.pictures.extend(pictures);
+                let bands = slots.map(|(range, gobo)| Band::of(range, gobo));
+                beam.gobos.extend(Dial::of(at, bands));
                 beam.spins.extend(Dial::said(at, channel, turning));
             } else if role == Function::Prism {
                 beam.prisms.extend(prism(at, channel));

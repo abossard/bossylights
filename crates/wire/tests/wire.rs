@@ -18,7 +18,7 @@ use engine_core::{
     PlayId, PositionPalette, Project, Refusal, SavedCue, ShowFile, State,
 };
 use fixture_library::{Problem, Refused};
-use rig::stage::{Aim, Body, Estimate, Form, Light as StageLight};
+use rig::stage::{Aim, Body, Estimate, Form, GoboPicture, Light as StageLight};
 use serde_json::json;
 use ts_rs::{Config, TS};
 use wire::*;
@@ -304,6 +304,7 @@ fn typescript_types_match_the_rust_types() {
             Estimate::decl(&config),
             StageLight::decl(&config),
             Aim::decl(&config),
+            GoboPicture::decl(&config),
         ]
         .map(|declaration| format!("export {declaration}\n"))
         .join("\n"),

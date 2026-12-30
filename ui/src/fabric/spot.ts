@@ -13,6 +13,8 @@ export interface Form {
 /** The points of a side. The open beam fills this part of it, and the rest is room for a soft edge. */
 const SIDE = 160;
 export const FILLS = 0.7;
+/** The smallest iris still shows some light. */
+export const LEAST_OPEN = 0.08;
 /** The steps of `open`, `soft` and each colour. A fade then makes only this many pictures. */
 const STEPS = 24;
 /** How many pictures stay ready. The oldest one goes. */
@@ -60,7 +62,7 @@ function white(image: HTMLImageElement | undefined, open: number, soft: number) 
   const small = canvasOf(side);
   small.fillRect(0, 0, side, side);
   small.beginPath();
-  small.arc(side / 2, side / 2, (side / 2) * FILLS * Math.max(0.08, open), 0, 2 * Math.PI);
+  small.arc(side / 2, side / 2, (side / 2) * FILLS * Math.max(LEAST_OPEN, open), 0, 2 * Math.PI);
   small.clip();
   const [first, wide] = [(side * (1 - FILLS)) / 2, side * FILLS];
   if (image) small.drawImage(image, first, first, wide, wide);

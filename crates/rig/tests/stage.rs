@@ -345,6 +345,12 @@ fn a_gobo_shows_its_slot_and_the_way_it_turns() {
     let mode = mode("Shehds-LED-Spot-100W.qxf", "14 Channel");
     let slots = rig::gobos(&mode.channels, &mode.channels[7]);
     let patch = alone(mode);
+    let body = &patch.bodies()[0];
+    let picture = |slot| (body.gobos.iter()).find(|each| Some(each.gobo) == slot);
+    assert!(
+        picture(slots[3]).is_some_and(|each| each.picture.ends_with(".svg")),
+        "{body:?}"
+    );
     // The byte of the wheel, the byte of the rotation, the slot, and the way: 0 stands still.
     for (wheel, turn, slot, way) in [
         (0, 0, None, 0),

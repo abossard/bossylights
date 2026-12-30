@@ -131,11 +131,13 @@ export interface Beam {
   rgb: Rgb;
   spot: number;
   shaft: number;
-  /** How soft a frost makes the edge, from 0 to 1. */
+  /** How soft the frost and the focus make the picture, from 0 to 1. */
   soft: number;
-  /** The rays of the general gobo of a slot, and how far it turned. 0: no gobo. */
-  rays: number;
+  /** The picture of the gobo in the fixture library, and how far it turned. A gobo with no picture is an open beam. */
+  gobo: string | undefined;
   turned: number;
+  /** How far the iris is open, from 0 to 1. */
+  open: number;
 }
 /** What the picture shows of the rig now. */
 export interface Drawn extends Places {
@@ -150,6 +152,8 @@ const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const LIGHTLESS: readonly number[] = [];
 /** The height of a spot on the floor as a part of its width. */
 export const FLAT = 0.3;
+/** How soft the picture is at the ends of the focus. The fixture file does not say where it is sharp, so the desk assumes the middle. */
+const OUT_OF_FOCUS = 0.35;
 /** The light in the beams with no haze. */
 const CLEAR_AIR = 0.45;
 
@@ -175,7 +179,7 @@ export function wayOf({ pan, tilt }: Pick<Aim, "pan" | "tilt">, [aroundX, around
 }
 
 /** The beams of a head at `from`: one, or one for each facet of its prism. A beam goes down to the floor or up, as the head looks in the room. */
-function beamsOf(turn: Turn, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
+function beamsOf({ body: { gobos }, turn }: Place, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
   const level = Math.max(...rgb) / 255;
   if (level === 0) return [];
   const [side, up, near] = wayOf(aim, turn);
@@ -186,8 +190,10 @@ function beamsOf(turn: Turn, from: Point, lens: number, rgb: Rgb, aim: Aim, { hi
   const lands = up < 0 && isSteep;
   const length = isSteep ? room / away : 3 * room;
   const to: Point = [from[0] + side * length * stretch, from[1] - up * length + (lands ? near * strip * 0.3 : 0)];
-  const width = radians(aim.width) * (0.25 + 0.75 * (aim.iris / 100));
-  const soft = aim.soft / 100;
+  const width = radians(aim.width);
+  const open = aim.iris / 100;
+  const blur = aim.focus === null ? 0 : Math.abs(aim.focus / 50 - 1) * OUT_OF_FOCUS;
+  const soft = Math.max(aim.soft / 100, blur);
   // The picture is low: a narrow beam is wider in it than on the stage, and a wide one narrower.
   const radius = Math.max(lens, 0.5 * Math.sqrt(Math.tan(width / 2)) * (aim.facets === 0 ? 1 : 0.6) * length * (1 + soft / 2) * crowd);
   const beam: Beam = {
@@ -195,7 +201,8 @@ function beamsOf(turn: Turn, from: Point, lens: number, rgb: Rgb, aim: Aim, { hi
     rgb: [rgb[0] / level, rgb[1] / level, rgb[2] / level],
     spot: level * 0.95 * (1 - soft / 3) * crowd,
     shaft: level * air,
-    rays: aim.gobo ? 3 + (aim.gobo.slot % 6) : 0,
+    gobo: gobos.find(({ gobo }) => gobo.wheel === aim.gobo?.wheel && gobo.slot === aim.gobo.slot)?.picture,
+    open,
     turned: (((aim.spin * now) / 1e6) % 1) * 2 * Math.PI,
   };
   if (aim.facets === 0) return [beam];
@@ -233,7 +240,7 @@ export function drawn(places: Places, lights: ReadonlyMap<number, { stage: Stage
       const mean = (part: number) => parts.reduce((sum, value, at) => (at % 3 === part ? sum + value : sum), 0) / Math.max(1, parts.length / 3);
       const from: Point = own > 1 ? [place.x + (((head % columns) + 0.5) / columns) * place.wide, place.y + ((Math.floor(head / columns) + 0.5) / rows) * place.high] : [place.x + place.wide / 2, place.y + place.high / 2];
       const aim = aimOf(head);
-      return aim ? beamsOf(place.turn, from, place.high / (own > 1 ? 4 * rows : 4), [mean(0), mean(1), mean(2)], aim, places, { ...around, air: around.air / Math.sqrt(own) }) : [];
+      return aim ? beamsOf(place, from, place.high / (own > 1 ? 4 * rows : 4), [mean(0), mean(1), mean(2)], aim, places, { ...around, air: around.air / Math.sqrt(own) }) : [];
     }).flat();
     return { ...place, rgb, smoke: (stage.haze ?? 0) > 0, beams };
   });
