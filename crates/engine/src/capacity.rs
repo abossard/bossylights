@@ -165,9 +165,11 @@ pub(crate) fn needs(command: &EngineCommand, brings: &Brings) -> Size {
     if let EngineCommand::Attach { output, .. } = command {
         size.outputs = output.slot() + 1;
     }
-    let raw = match *command {
-        EngineCommand::Doctor(change) | EngineCommand::Shine { change, .. } => Some(change),
-        _ => command.raw(),
+    let raw = if let EngineCommand::Doctor(change) | EngineCommand::Shine { change, .. } = *command
+    {
+        Some(change)
+    } else {
+        command.raw()
     };
     if let Some(RawChange::Hold { universe, .. }) = raw {
         size.rows = Rows::new([universe], 0);

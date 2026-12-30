@@ -53,15 +53,17 @@ pub(super) fn did(levels: &Levels, show: &Show) -> Did {
 impl Sender {
     /// The level that `change` moves, as it is now.
     pub(super) fn level_before(&self, change: &Change) -> Option<(Of, At)> {
-        let of = match change {
-            Change::Send(EngineCommand::Master { .. }) => Of::GrandMaster,
-            Change::GroupMaster { slot, .. } => {
-                let masters = self.patch.group_masters(&self.group_masters());
-                Of::Group(masters.get(*slot)?.group.to_owned())
-            }
-            Change::SetFader { stack, .. } => Of::Stack(*stack),
-            Change::PlayLevel { play, .. } => Of::Stack(self.stack_that_runs(*play)?),
-            _ => return None,
+        let of = if let Change::Send(EngineCommand::Master { .. }) = change {
+            Of::GrandMaster
+        } else if let Change::GroupMaster { slot, .. } = change {
+            let masters = self.patch.group_masters(&self.group_masters());
+            Of::Group(masters.get(*slot)?.group.to_owned())
+        } else if let Change::SetFader { stack, .. } = change {
+            Of::Stack(*stack)
+        } else if let Change::PlayLevel { play, .. } = change {
+            Of::Stack(self.stack_that_runs(*play)?)
+        } else {
+            return None;
         };
         let at = self.level_of(&of)?;
         Some((of, at))
