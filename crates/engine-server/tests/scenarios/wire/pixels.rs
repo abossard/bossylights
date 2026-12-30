@@ -317,6 +317,97 @@ async fn a_panel_sends_each_pixel_at_its_place_on_the_wire() {
     until_frame(&udp, &expected).await;
 }
 
+/// A panel of 80 x 4 RGBW pixels keeps its values, and nobody changes one: each frame at the DDP
+/// device is whole and has the same bytes. The header tells the device how to read them, as the
+/// DDP specification says: byte 0 is version 1 (`0x40`), with the push flag (`0x01`) on the last
+/// packet only, and byte 2 is the data type, 8 bits RGB (`0x0B`) or RGBW (`0x1B`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panel_with_values_that_nobody_changes_sends_the_same_whole_frame_each_time() {
+    const PIXELS: usize = 320;
+    // The packets have 1440 bytes at most. A panel in universe 1 is in 1 packet, and a panel in
+    // universe 2 has a new packet at its pixel 233.
+    for (first, universes) in [(1, json!([1, 2, 3])), (2, json!([1, 2, 3, 4]))] {
+        let address = serve(4).await;
+        let mut socket = connect(address).await;
+        let panel = json!({"columns": 80, "rows": 4, "color": "Rgbw", "wiring":
+            {"corner": "TopLeft", "wire": "Zigzag", "along": "Rows", "split": "Fill"}});
+        let patch = json!({"PatchPanel": {"name": "Wall", "panel": panel,
+            "at": {"universe": first, "address": 1}, "quantity": 1}});
+        assert_eq!(
+            command(&mut socket, patch).await,
+            json!({"Patched": {"fixture": 1}})
+        );
+        let target = json!({"Fixture": {"fixture": 1}});
+        // Red 62%, Green 78%, Blue 60%.
+        light(&mut socket, &target, [40632, 51117, 39321]).await;
+        // (the values by hand on the channels of each pixel, the bytes of each pixel)
+        for (channels, pixel) in [
+            // The white LED gives the 60% that red, green and blue share.
+            (None, [5, 46, 0, 153]),
+            (Some([158, 199, 153, 153]), [158, 199, 153, 153]),
+            (Some([158, 199, 153, 0]), [158, 199, 153, 0]),
+        ] {
+            for (at, value) in channels.into_iter().flatten().enumerate() {
+                let places: Vec<_> = (0..PIXELS).map(|n| n * 4 + at + 1).collect();
+                // A command names 128 runs of channels at most.
+                for places in places.chunks(128) {
+                    let runs: Vec<_> = places.iter().map(|place| [place, place]).collect();
+                    let set = json!({"SetChannels":
+                        {"target": target, "channels": runs, "value": value}});
+                    assert!(taken(&command(&mut socket, set).await));
+                }
+            }
+            // An RGB output sends the same bytes of the panel, and calls them RGB.
+            for (color, kind, size) in [("Rgbw", 0x1B, 4), ("Rgb", 0x0B, 3)] {
+                let case = format!("panel in universe {first}, {pixel:?}, {color} output");
+                let stream = universes.as_array().unwrap().len() * 512 / size * size;
+                let mut expected = vec![0; stream];
+                let start = (first - 1) * 512;
+                expected[start..start + PIXELS * 4].copy_from_slice(&pixel.repeat(PIXELS));
+                let (udp, ddp) = receiver(color).await;
+                let udp = udp.into_std().unwrap();
+                let set = json!({"SetOutput":
+                    {"output": 1, "kind": ddp, "universes": universes, "rate": null}});
+                assert_eq!(command(&mut socket, set).await, json!("Accepted"));
+                let (mut frames, mut next) = (0, 0);
+                while frames < 300 {
+                    // The frames of 1 second fit in the buffer of the socket.
+                    common::advance(address, 1000).await;
+                    for packet in common::arrived(&udp) {
+                        let (header, data) = packet.split_at(10);
+                        let last = next + data.len() == stream;
+                        let offset = u32::try_from(next).unwrap().to_be_bytes();
+                        let length = u16::try_from(data.len()).unwrap().to_be_bytes();
+                        let case = format!("{case}, frame {frames}, byte {next}");
+                        assert_eq!(header[0], 0x40 | u8::from(last), "flags: {case}");
+                        assert!((1..=15).contains(&header[1]), "sequence: {case}");
+                        assert_eq!(header[2], kind, "data type: {case}");
+                        assert_eq!(header[3], 1, "the default output device: {case}");
+                        assert_eq!(header[4..8], offset, "offset: {case}");
+                        assert_eq!(header[8..], length, "length: {case}");
+                        assert_eq!(data.len() % size, 0, "whole pixels: {case}");
+                        let wrong = (data.iter().zip(&expected[next..])).position(|(a, b)| a != b);
+                        if let Some(at) = wrong {
+                            let end = data.len().min(at + 8);
+                            assert_eq!(
+                                data[at..end],
+                                expected[next + at..next + end],
+                                "{case} + {at}"
+                            );
+                        }
+                        (frames, next) = if last {
+                            (frames + 1, 0)
+                        } else {
+                            (frames, next + data.len())
+                        };
+                    }
+                }
+                assert_eq!(next, 0, "the last frame is whole: {case}");
+            }
+        }
+    }
+}
+
 /// A patch test checks the row that the patch adds. It compares no key of the options of
 /// the fixture, because a patch changes no option.
 #[test]

@@ -13,12 +13,13 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
 - `theorylab/src/round4` belongs to the lead session until its mail comes.
-- `package.json` and `package-lock.json` have open changes that are not from the build. The owner was asked on 30 December. Leave them out of each commit.
 - Pictures of the locked mockup, empty and with the Garage example: `node harness/out/b4/mock.mjs`, into `harness/out/b4/mock`.
 
 ## Proven
 
-Nothing yet.
+- **Steady LED panel:** the desk sends the correct bytes for the panel of the film, 300 whole frames in a row for each case, and in each frame the same bytes. Test: `a_panel_with_values_that_nobody_changes_sends_the_same_whole_frame_each_time` in `crates/engine-server/tests/scenarios/wire/pixels.rs`. With 1 wrong expected byte it fails.
+  - Dark green instead of light green: the window of the WLED simulator does not draw the white LED (`~/Desktop/projects/wled-simulator/internal/gui/app.go`, lines 351 to 356). It is another repository, so the owner decides.
+  - Black parts for a moment: they are not in the bytes. The cause is probably the window of the simulator. Nobody has proven that.
 
 ## Light: contract
 
@@ -30,7 +31,6 @@ Nothing yet.
 
 | Slice | The operator or a client notices | Test at the border |
 |---|---|---|
-| Steady LED panel | A panel of 80 x 4 RGBW pixels stays lit at Red 62, Green 78, Blue 60, White 60 | The bytes of each pixel, calculated from the fixture file, in each frame. First show the fault in a test |
 | Ask apart from take | Nothing. It makes the next slices possible | The tests of FX stay green |
 | `Live` and `light` in `cue-stacks` | Nothing. The output loop calls the new calculation | The tests of `engine`, and `compare` on the garage rig 1 time |
 | Preview of a cue | A client watches a cue, and gets its light. The output does not change | The light of the preview is the light at the output after the press |
@@ -94,13 +94,13 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Steady LED panel.
-2. Ask apart from take.
-3. `Live` and `light` in `cue-stacks`.
+1. `Live` and `light` in `cue-stacks`, with ask apart from take. The draft is in `harness/out/b4`: `light.rs` goes to `crates/cue-stacks/src`, and `edit/` to `crates/engine/src`.
+2. Preview of a cue. Brief: `harness/out/b4/brief-preview.md`.
+3. Keep a screen. Brief: `harness/out/b4/brief-screens.md`.
 
 ## Decisions taken for now (D3)
 
 | Decision | What proves it wrong |
 |---|---|
-| The fault of the LED panel is repaired before Light moves, so that the move does not carry it over | The cause is in a part that Light deletes |
+| An RGBW panel on an output that says RGB sends 4 bytes for each pixel, and the desk says nothing. The part I/O gets a warning for it | The owner wants the desk to change the bytes |
 | All open decisions in part 8 of `ARCHITECTURE.md` have the recommended option | The owner says another one |
