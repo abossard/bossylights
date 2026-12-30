@@ -42,6 +42,8 @@ const RECORD = [
 export const RECORD_ACTIONS: readonly ActionRow[] = RECORD.map((row): ActionRow => ({ line: "values", ...row }));
 /** In the layout Stage he records what the heads look at. */
 export const STAGE_RECORD: ActionRow = { line: "stage", ...RECORD[0] };
+/** In the layout FX he records the FX that plays on the stage. */
+export const FX_RECORD: ActionRow = { line: "fx", ...RECORD[0], off: (desk) => (of(desk).holds() ? undefined : "Press On stage first") };
 
 /** What the operator does with the open cue stack. */
 export const PLAY_ACTIONS: readonly ActionRow[] = [

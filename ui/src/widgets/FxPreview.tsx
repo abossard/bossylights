@@ -62,17 +62,17 @@ function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], c
 /** The light of the FX on the selected fixtures, before it is on the stage. The engine calculates it as if nothing else plays. */
 export function FxPreview() {
   const { all, fixturesOf, part, watch } = useFabric();
-  const { choose, fx, group, isLive, isStored, name, rename, setGrid, setLive, topic, whom } = part(createFx);
+  const { choose, fx, grid, isLive, isStored, name, rename, setGrid, setLive, topic, whom } = part(createFx);
   const { bodies } = useFabric().light();
   const answer = watch(topic, "fx");
   const light = createMemo(() => { const now = answer(); return now && "Light" in now ? now.Light.at[0] : undefined; });
   const fixtures = createMemo(() => new Map(all("Fixture").map((fixture) => [fixture.id, fixture])));
   const lights = createMemo(() => new Map(light()?.fixtures.map((each) => [each.fixture, each])));
-  /** The fixtures in their order, and the columns of the grid of their group. */
+  /** The fixtures in their order, and the columns of their grid. */
   const [isArranging, setArranging] = createSignal(false);
   const shape = createMemo(() => {
-    const grid = group()?.grid;
-    return { ids: [...new Set(whom().flatMap(({ kind, id }) => (kind === "Group" ? fixturesOf(id) : [id])))], columns: grid && grid.rows > 1 ? grid.columns : undefined };
+    const now = grid();
+    return { ids: [...new Set(whom().flatMap(({ kind, id }) => (kind === "Group" ? fixturesOf(id) : [id])))], columns: now && now.rows > 1 ? now.columns : undefined };
   });
   const shown = createMemo(() => {
     const of = new Map<number, Body>(bodies().map((body) => [body.fixture, body]));
@@ -98,6 +98,8 @@ export function FxPreview() {
     }
     return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
   });
+  /** A panel has its own rows and columns. */
+  const canArrange = () => shown().panels.length === 0 && shown().lamps.length > 0;
   const reading = () => {
     const { lamps, panels: [first, ...more] } = shown();
     const count = lamps.length + [first, ...more].reduce((sum, panel) => sum + (panel ? panel.columns * panel.rows : 0), 0);
@@ -135,23 +137,22 @@ export function FxPreview() {
   return (
     <View name="FX preview" reading={reading()} tools={<>
       <Picker kind="list" label="For" options={options()} picked={selected()} onPick={(label) => { const to = places().find((place) => place.name === label); if (to) choose(to.ref); }} />
-      <Button kind="toggle" local label="Arrange" state={isArranging() ? "on" : "off"} {...(group() ? {} : { off: { by: "x-why" } })} onPress={() => setArranging(!isArranging())} />
+      <Button kind="toggle" local label="Arrange" state={isArranging() ? "on" : "off"} {...(canArrange() ? {} : { off: { by: "x-arrange" } })} onPress={() => setArranging(!isArranging())} />
       <Button kind="toggle" label="On stage" colour="manual" state={isLive() ? "on" : "off"} {...(fx().drives.length > 0 ? {} : { off: { by: "x-why" } })} onPress={() => void setLive(!isLive())} />
     </>}>
       <div class="x-preview">
         <div class="x-name">
           <span data-goal="name"><Field kind="text" label="Name" saves="enter or leave" value={name()} onText={(text) => void rename(text)} /></span>
+          <Show when={!canArrange()}><small id="x-arrange">{shown().panels.length > 0 ? "A panel has its own rows and columns" : "Arrange needs fixtures"}</small></Show>
           <small id="x-why">{isStored() ? "Stored" : "Not stored"}</small>
           <Show when={fault()}><small role="alert">The script has a fault and draws no new picture.</small></Show>
         </div>
-        <Show when={isArranging() && group()?.grid}>
-          {(now) => (
-            <div class="x-name">
-              <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${now().columns}`} onText={(text) => void setGrid({ columns: Number(text) })} />
-              <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${now().rows}`} onText={(text) => void setGrid({ rows: Number(text) })} />
-              <small>The fixtures fill the rows in their order.</small>
-            </div>
-          )}
+        <Show when={isArranging() && canArrange()}>
+          <div class="x-name">
+            <Field kind="number" label="Columns" least={1} saves="enter or leave" value={`${grid()?.columns ?? shown().lamps.length}`} onText={(text) => void setGrid({ columns: Number(text) }, shown().lamps.length)} />
+            <Field kind="number" label="Rows" least={1} saves="enter or leave" value={`${grid()?.rows ?? 1}`} onText={(text) => void setGrid({ rows: Number(text) }, shown().lamps.length)} />
+            <small>The lights fill the rows in their order.</small>
+          </div>
         </Show>
         <div class="x-stage" ref={(element) => { box = element; }}>
           <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />

@@ -5,6 +5,7 @@ import type { Command, CueColour } from "../engine-api";
 import { fxFaultText } from "../picture";
 import { commandError } from "../refusals";
 import { changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, newLayer, type Draws, type Fx, type Layer, type Pattern, type ScriptFile } from "./fx";
+import { createKept } from "./kept";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Ref } from "./things";
 import { until, wireRefs, type Topic } from "./today";
@@ -103,7 +104,8 @@ export function createFx(engine: Engine, desk: Fabric) {
   /** The group for which the FX is, with the places of its fixtures. */
   const group = createMemo(() => { const [ref, ...more] = whom(); return ref?.kind === "Group" && ref.id !== ALL.id && more.length === 0 ? engine.picture()?.groups.find(({ name }) => name === desk.get(ref)?.name) : undefined; });
 
-  const [favourites, setFavourites] = createSignal<ReadonlySet<string>>(new Set(["audiofire.js", "audiodigitalrain.js", "audioplasma.js", "shaperainbow.js", "shapewave.js", "audioequalizer2d.js"]));
+  const [kept, keep] = createKept<readonly string[]>(() => `bossylights-fx-favourites ${location.search}`, ["audiofire.js", "audiodigitalrain.js", "audioplasma.js", "shaperainbow.js", "shapewave.js", "audioequalizer2d.js"]);
+  const favourites = createMemo<ReadonlySet<string>>(() => new Set(kept()));
 
   return {
     scripts,
@@ -134,14 +136,20 @@ export function createFx(engine: Engine, desk: Fabric) {
     remove: (key = layer().key) => { if (fx().layers.length > 1) change((now) => ({ ...now, layers: now.layers.filter((each) => each.key !== key) })); },
     move: (key: number, to: number) => change((now) => moveLayer(now, key, to)),
     // For whom, and the picture.
-    whom, group,
+    whom,
+    /** The rows and columns that he set: those of the FX, else those of the group. */
+    grid: createMemo(() => fx().grid ?? group()?.grid),
     choose: (ref: Taker) => (ref.kind === ALL.kind && ref.id === ALL.id ? desk.select("Fixture", []) : desk.select(ref.kind, [ref.id])),
     /** The light of the FX on its fixtures, as if nothing else plays. */
     topic: (): Topic | undefined => { const to = on(); return to && { light: { Values: { rows: [], fx: [{ on: to, fx: { Own: fx() } }] } }, at: "Now" }; },
-    /** The group gets this number of columns or rows, and its fixtures fill the rows in their order. */
-    setGrid: async (to: { columns: number } | { rows: number }) => {
+    /** The `count` lights fill this number of columns or rows in their order. A group stores it, and for all else the FX stores it. */
+    setGrid: async (to: { columns: number } | { rows: number }, count: number) => {
       const now = group();
-      if (!now) return;
+      if (!now) {
+        const across = "columns" in to ? Math.min(to.columns, count) : Math.ceil(count / to.rows);
+        return change((before) => ({ ...before, grid: { columns: across, rows: Math.ceil(count / across), cells: [] } }));
+      }
+      if (fx().grid) change(({ grid: _, ...before }) => before);
       const { name, members } = now;
       const columns = "columns" in to ? Math.min(to.columns, members.length) : Math.ceil(members.length / to.rows);
       const rows = Math.ceil(members.length / columns);
@@ -157,12 +165,6 @@ export function createFx(engine: Engine, desk: Fabric) {
     // On the stage.
     isLive: () => live() !== undefined,
     setLive: (isOn: boolean) => (isOn ? give() : toHand([{ Do: { TakeFxOut: { from: HAND, on: untrack(on) ?? [] } } }])),
-    /** Makes a cue stack with this FX, and a button for it on the first free place of the pages. */
-    record: async () => {
-      const { name } = draft();
-      const cue = { stack: { New: 1 }, values: { fx: [row()] } };
-      if (say(await engine.change([{ Put: { new: 1, is: { Stack: { name } } } }, { Put: { new: 2, is: { Cue: cue } } }, { Put: { new: 3, is: { Cell: { stack: { New: 1 } } } } }]))) desk.say(`${name} is a new cue stack with a button on the page`);
-    },
     palettes: createMemo(() => engine.picture()?.palettes ?? []),
     // The FX of the show.
     stored: createMemo(() => [...stored()].map(([id, { name, fx: of }]): Stored => ({ id, name, fx: of as Fx }))),
@@ -191,7 +193,7 @@ export function createFx(engine: Engine, desk: Fabric) {
       setDraft((now) => ({ ...now, name }));
     },
     removeStored: async (id: number) => { if (say(await engine.change([{ Remove: { kind: "Fx", id } }])) && draft().of === id) setDraft((now) => ({ ...now, of: undefined })); },
-    favourites, favour: (pattern: Pattern) => setFavourites((before) => { const key = keyOfPattern(pattern); const now = new Set(before); if (!now.delete(key)) now.add(key); return now; }),
+    favourites, favour: (pattern: Pattern) => { const key = keyOfPattern(pattern); keep(favourites().has(key) ? kept().filter((each) => each !== key) : [...kept(), key]); },
   };
 }
 export type FxDesk = ReturnType<typeof createFx>;

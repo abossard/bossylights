@@ -81,14 +81,11 @@ test("the layout FX: the operator finds a script, sees it before it is on the st
   await actionOf(page, "Remove layer").click();
   await expect(layers).toHaveText([/Steps/]);
 
-  // Record makes a cue stack with this FX. It gives the same light when the Programmer has no FX.
+  // Record waits for a cell. The cue stack plays there with the same light, and the Programmer has no FX.
   await actionOf(page, "Record").click();
+  await widgetOf(page, "Page").getByRole("option", { name: "Free cell, column 1, row 1", exact: true }).click();
   await expect.poll(async () => (await query(ENGINE)).cues.map(({ stack, name }) => ({ stack, name }))).toEqual([{ stack: 1, name: "Steps" }]);
-  await widgetOf(page, "Release").getByRole("button").click();
   await expect(onStage).toHaveAttribute("aria-pressed", "false");
-  await frame();
-  await afterEngine(lit, "the output is dark with no FX in the Programmer").toEqual({});
-  expect(await send(ENGINE, { Go: { stack: 1 } })).not.toHaveProperty("Refused");
   await frame();
   await afterEngine(lit, "the cue has the FX").toMatchObject({ "2/2": TURNED.green0, "2/4": TURNED.white0 });
 });
