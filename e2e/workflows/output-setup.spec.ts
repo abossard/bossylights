@@ -12,7 +12,7 @@ import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, expectUnderFinger, isAt, pressOn, pressUndo, programmerOf, showFader, undoOf, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterFile, afterFrames, afterRequests } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterRequests } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
@@ -450,41 +450,35 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
     await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
     await addOutput.getByRole("button", { name: "Add output" }).click();
-    await expect(newLine).toHaveCount(1);
+    // A device takes the frames of 1 output. The new output waits for the old one, and the picture names it.
+    await afterPicture(ENGINE, ({ devices = [] }) => devices.filter(({ address }) => address === third.address).map(({ state }) => state), "the new output waits for the device").toEqual(["Answers", "InUse"]);
+    await expect(newLine).toHaveCount(0);
+
+    // Remove the old output, then the new one. The device goes to the new output with no dark frame. Only its last frame is dark, and it gets no more frames. The other device keeps its frames and its values.
+    const lit = third.frames();
+    await remove(oldLine, `DDP to ${third.address}`, "Mover");
+    await expect(newLine, "the new output has the device now").toHaveCount(1);
     await clock.advance(await framePeriod(ENGINE));
     await afterFrames(frames.log, () => frameOf(third).size, "the third device gets frames of the new output").toBe(1023);
-    const corrected = await outputsOf();
-
-    // Remove the old output, then the new one. The third device stays lit while an output sends to it. Only its last frame is dark, and it gets no more frames. The other device keeps its frames and its values.
-    const lit = third.frames();
-    for (const of of [oldLine, newLine]) await remove(of, `DDP to ${third.address}`, "Mover");
+    await remove(newLine, `DDP to ${third.address}`, "Mover");
     await afterEngine(outputsOf, "only the outputs of the third device go").toEqual(kept.map((output, at) => (at === one - 1 ? null : output)));
     await afterFrames(frames.log, () => frameOf(third), "the last frame of the third device is dark").toEqual({ type: 0x0b, size: 1023, lit: {} });
     const levels = frames().filter(({ device }) => device === third.name).slice(lit).map(({ channels }) => channels[AT - 1]);
     expect(levels, "only the last frame of the third device is dark").toEqual(levels.map((_, at) => (at === levels.length - 1 ? 0 : 255)));
 
-    // UNDO: Undo gives the 2 outputs back, the last removed one first, and the third device gets 255 at 2/400 again. The next Undo takes the new output back: only its last frame is dark, and the old output sends to the third device.
-    const dark = third.frames();
+    // UNDO: Undo gives the 2 outputs back, the last removed one first, and it keeps the device. The next Undo takes the new output back, so the old output has the device again.
     /** The old output sends RGBW pixels. The device still shows the 1023 channels that it got from the new output. */
     const old = { type: 0x1b, size: 1023, lit: { [AT]: 255 } };
-    const darkAgain = () => frames().filter(({ device }) => device === third.name).slice(dark).filter(({ channels }) => channels[AT - 1] !== 255);
-    for (const [of, why] of [
-      [newLine, "Undo gives the new output back"],
-      [oldLine, "Undo gives the old output back"],
-    ] as const) {
-      await pressUndo(page);
-      await expect(of, why).toHaveCount(1);
-      await clock.advance(2 * (await framePeriod(ENGINE)));
-      await afterFrames(frames.log, () => frameOf(third).lit, why).toEqual(old.lit);
-    }
-    await afterEngine(outputsOf, "the 2 outputs are as before").toEqual(corrected);
-    expect(darkAgain(), "each frame of the third device is lit from the first Undo on").toEqual([]);
+    await pressUndo(page);
+    await expect(newLine, "Undo gives the new output back").toHaveCount(1);
+    await clock.advance(2 * (await framePeriod(ENGINE)));
+    await afterFrames(frames.log, () => frameOf(third).lit, "Undo gives the new output back").toEqual(old.lit);
+    await pressUndo(page);
+    await expect(newLine, "the new output keeps the device").toHaveCount(1);
     await pressUndo(page);
     await expect(newLine, "Undo takes the new output back").toHaveCount(0);
     await afterEngine(outputsOf, "each output is as before the new one").toEqual(kept);
-    await clock.advance(await framePeriod(ENGINE));
-    await afterFrames(frames.log, () => darkAgain().map(({ channels }) => ({ size: channels.length, lit: channels.filter((value) => value > 0).length })), "only the last frame of the new output is dark").toEqual([{ size: 1023, lit: 0 }]);
-    await clock.advance(await framePeriod(ENGINE));
+    await clock.advance(2 * (await framePeriod(ENGINE)));
     await afterFrames(frames.log, () => frameOf(third), "the old output sends to the third device").toEqual(old);
     expect(frameOf(other), "the other device keeps its values").toEqual(both);
 
