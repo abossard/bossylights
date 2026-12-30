@@ -1,10 +1,10 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { query, request, send } from "../api";
 import { type Lit, litAt } from "../delta";
-import { drag, expectWhole, middleOf, openDesk, widgetOf, WINDOWS } from "../desk";
+import { type Area, type Cells, cellsOf, drag, expectWhole, lineOf, middleOf, openDesk, actionOf, type Spot, spotOf, widgetOf, WINDOWS } from "../desk";
 import { expect, test } from "../engine";
 import { pixelsAt } from "../layout";
-import { afterEngine, settled } from "../settled";
+import { afterEngine, fitted, settled } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig. */
@@ -162,4 +162,612 @@ test("the dock of the new window: Blackout, the Grand Master and Release change 
   await moverToFull();
   await expectOutput(FULL, "the Mover at full again");
   await dragMasterToHalf("the Grand Master works again");
+});
+
+/** A widget in a stored layout, without its `key`: the test only checks that each key is there 1 time. */
+type Placed = { widget: string; at: Area; closed?: true };
+/** The text of a stored screen, as the test compares it. `layout` or `dock` is the version of the form. `of` is the layout of the desk that it takes the place of: an own layout has none. */
+type Kept = { layout?: 1; dock?: 1; of?: string; columns: number; rows: number; widgets: Placed[] };
+
+/** The text of a layout or a dock after Reset: the desk gives the widgets. */
+type Reset = { layout: 1; of: string } | { dock: 1 };
+
+/** The name of each widget, by its word in the text of a stored screen. */
+const NAME_OF: Record<string, string> = {
+  map: "DMX map",
+  actions: "Actions",
+  blackout: "Blackout",
+  layouts: "Layouts",
+  undo: "Undo and Redo",
+  state: "State of the rig",
+  release: "Release",
+  master: "Grand Master",
+};
+/** The widgets of the dock with the widget Layouts. */
+const FULL_DOCK = ["Actions", "Blackout", "Layouts", "Undo and Redo", "State of the rig", "Release", "Grand Master"];
+
+/** The layout Patch that comes with the desk, and the dock that comes with it. */
+const PATCH: Kept = { layout: 1, of: "Patch", columns: 24, rows: 16, widgets: [{ widget: "map", at: [4, 0, 16, 16] }] };
+const OWN_DOCK: Kept = {
+  dock: 1,
+  columns: 48,
+  rows: 2,
+  widgets: [
+    { widget: "actions", at: [0, 0, 48, 1] },
+    { widget: "blackout", at: [0, 1, 4, 1] },
+    { widget: "layouts", at: [4, 1, 18, 1] },
+    { widget: "undo", at: [25, 1, 5, 1] },
+    { widget: "state", at: [32, 1, 5, 1] },
+    { widget: "release", at: [40, 1, 3, 1] },
+    { widget: "master", at: [43, 1, 5, 1] },
+  ],
+};
+
+/** `kept` with a DMX map at each of `places`. */
+const mapsAt = (kept: Kept, ...places: Area[]): Kept => ({ ...kept, widgets: places.map((at) => ({ widget: "map", at })) });
+
+/** What the window says when a widget would be smaller than its minimum. The DMX map needs 3 x 2 cells of a grid of 12 x 8, so 6 x 4 cells of 24 x 16. */
+const TOO_SMALL = "DMX map cannot be smaller";
+
+/**
+ * How far an edge of a widget can be from the calculated place, in pixels. The browser puts each edge on a whole pixel, and the gap of the calculation is a whole number: 1 pixel for each.
+ * A cell of the finest grid of the tests, 48 x 32 in a window with a width of 1440, is 30 x 22 pixels. So a widget that is wrong by 1 cell is always outside of it.
+ */
+const TOLERANCE = 2;
+
+const byPlace = (a: { at: Area }, b: { at: Area }) => a.at[1] - b.at[1] || a.at[0] - b.at[0];
+
+/** The new window with its grids, as the tests of Edit layout and of the own layouts use it. */
+function deskOf(page: Page, engine: string) {
+  const bar = widgetOf(page, "Edit layout");
+  const list = widgetOf(page, "Add widget");
+  const editButton = widgetOf(page, "Layouts").getByRole("button", { name: "Edit layout", exact: true });
+  const pressIn = (part: Locator, name: string) => part.getByRole("button", { name, exact: true }).click();
+  /** The grid of the layout `name`, or of the dock. */
+  const gridOf = (name: string) => page.getByRole("group", { name: name === "Dock" ? "Dock" : `Layout ${name}`, exact: true });
+
+  /** The stored screens with their names, without the keys of the widgets. Each key is a whole number, and it is there 1 time in its screen. */
+  async function stored() {
+    return (await query(engine)).screens.map(({ name, data }) => {
+      const { widgets, ...rest } = JSON.parse(data) as Omit<Kept, "widgets"> & { widgets?: Array<Placed & { key: number }> };
+      if (widgets === undefined) return { name, ...rest };
+      const keys = widgets.map(({ key }) => key);
+      expect(keys.every(Number.isInteger) && new Set(keys).size === keys.length, `each widget in ${data} has a key of its own`).toBe(true);
+      return { name, ...rest, widgets: widgets.map(({ key: _, ...placed }) => placed).sort(byPlace) };
+    });
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  /** The show has exactly the screens `screens`, by their names. */
+  const expectStored = (screens: Record<string, Kept | Reset>, why: string) =>
+    afterEngine(async () => (await stored()).sort(byName), why).toEqual(
+      Object.entries(screens).map(([name, screen]) => ({ name, ...screen, ...("widgets" in screen && { widgets: [...screen.widgets].sort(byPlace) }) })).sort(byName),
+    );
+
+  /** Each open widget of `kept` is at its cells in the grid `name`, and no other widget is there. It reads the page 1 time, after the engine answered. */
+  async function expectShown(name: string, kept: Kept, why: string) {
+    await expect(gridOf(name), why).toBeVisible();
+    await settled(page);
+    await fitted(page);
+    const cells = await cellsOf(gridOf(name), kept.columns, kept.rows);
+    const shown = await gridOf(name).getByRole("region").evaluateAll((widgets) =>
+      widgets.map((widget) => {
+        const { left, top, right, bottom } = widget.getBoundingClientRect();
+        return { name: widget.getAttribute("aria-label"), box: { left, top, right, bottom } };
+      }),
+    );
+    const places = kept.widgets.filter(({ closed }) => !closed).sort(byPlace).map(({ widget, at }) => ({ name: NAME_OF[widget] ?? widget, at }));
+    const near = (box: ReturnType<Cells["boxOf"]>, at: Area) => Object.entries(cells.boxOf(at)).every(([edge, place]) => Math.abs(box[edge as keyof typeof box] - place) <= TOLERANCE);
+    const found = shown.map(({ name: widget, box }) => ({ name: widget, at: places.find((place) => place.name === widget && near(box, place.at))?.at ?? box }));
+    expect(found.sort((a, b) => places.findIndex(({ at }) => at === a.at) - places.findIndex(({ at }) => at === b.at)), `${why}: the widgets of ${name} are at their cells`).toEqual(places);
+  }
+
+  /** The DMX maps of the layout that shows, from the left to the right, and then from the top. */
+  async function mapsOf() {
+    const maps = await Promise.all((await widgetOf(page, "DMX map").all()).map(async (map) => ({ map, box: (await map.boundingBox())! })));
+    return maps.sort((a, b) => a.box.x - b.box.x || a.box.y - b.box.y).map(({ map }) => map);
+  }
+
+  /** In Edit layout, a drag of the corner at the bottom right of the widget at `at`, to the middle of the cell `to`: this cell is then the last one of the widget. */
+  async function dragCorner(name: string, { columns, rows }: Kept, at: Area, to: readonly [column: number, row: number], held?: () => Promise<void>) {
+    const cells = await cellsOf(gridOf(name), columns, rows);
+    const { right, bottom } = cells.boxOf(at);
+    await drag(page, { x: Math.round(right) - CORNER, y: Math.round(bottom) - CORNER }, cells.middle(...to), held);
+  }
+  /** In Edit layout, a drag of a widget from the cell `from` to the cell `to`. It moves by the same number of cells. */
+  async function dragWidget(name: string, { columns, rows }: Kept, from: readonly [column: number, row: number], to: readonly [column: number, row: number], held?: () => Promise<void>) {
+    const cells = await cellsOf(gridOf(name), columns, rows);
+    await drag(page, cells.middle(...from), cells.middle(...to), held);
+  }
+  /** Outside of Edit layout, a drag of a border between widgets. `places` gives its start and its end. */
+  async function dragBorder(name: string, { columns, rows }: Kept, places: (cells: Cells) => [Spot, Spot], held?: () => Promise<void>) {
+    await drag(page, ...places(await cellsOf(gridOf(name), columns, rows)), held);
+  }
+  return { bar, list, editButton, pressIn, gridOf, expectStored, expectShown, mapsOf, dragCorner, dragWidget, dragBorder };
+}
+
+/** How far inside of the corner of a widget the test takes the handle, in pixels. */
+const CORNER = 6;
+
+// Edit layout, in the layout Patch and in the dock. What the window must have:
+// - group "Layout Patch" is the grid of the layout that shows, and group "Dock" is the grid of the dock. Each region in it is 1 widget of the grid, and its box is exactly its cells;
+// - region "Layouts" in the dock (`layouts` in the text of the screen, at [4, 1, 18, 1], least 9 x 1) with the button "Edit layout";
+// - region "Edit layout" is the bar of the mode. It is there only while the mode is on. It has the text "Edit layout: Patch" and the buttons "+ Add widget", "Coarse" (12 x 8), "Normal" (24 x 16),
+//   "Fine" (48 x 32), "Undo" and "Done", and the text fields "Columns of the grid" and "Rows of the grid". The grid of now has `aria-pressed`. It also shows what the window says, for example TOO_SMALL.
+//   The line with `data-testid="status"` stays on the page;
+// - "+ Add widget" opens the region "Add widget" with 1 button for each widget, with the name of the widget alone, and the button "Close". The small pictures are `inert` and `aria-hidden`.
+//   A press adds the widget. The list stays open, and a widget that is in the layout is not off. A drag gives the new widget its place: it has 2 times its minimum, and the pointer is in its middle.
+//   The list is not there while he drags, and it is there again after it;
+// - in the mode each widget is `inert` with a cover on top. A drag of the cover moves the widget, a drag of the corner at its bottom right changes its size. The button "Remove DMX map" is on the cover.
+//   Blackout, the Grand Master and Release have none;
+// - while he drags, the window shows the result, and the engine gets nothing. The end of the drag sends 1 `PutScreen`. A size below the minimum shows TOO_SMALL at the widget;
+// - Undo of the bar takes back only the changes since the mode is on, else it is off. Of the keys only Escape, Command B and Command Z work in the mode.
+test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 times and move Blackout in the dock. Each step is in the show, a second window and the next start show the same layout, and no DMX value changes", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  const { bar, list, editButton, pressIn, gridOf, expectStored, expectShown, dragCorner, dragWidget } = deskOf(page, ENGINE);
+  const undo = bar.getByRole("button", { name: "Undo", exact: true });
+
+  /** The screens of the show, as the last step left them. */
+  let screens: Record<string, Kept> = {};
+  /** After a step: the show has `kept` as the screen `name`, the window shows it, and no byte is other. */
+  async function expectStep(name: "Patch" | "Dock", kept: Kept, why: string) {
+    screens = { ...screens, [name]: kept };
+    await expectUnchanged(why);
+  }
+  /** The show, the window and the output are as after the last step. */
+  async function expectUnchanged(why: string) {
+    await expectStored(screens, `${why}: the stored screens`);
+    await expectShown("Patch", screens.Patch ?? PATCH, why);
+    await expectShown("Dock", screens.Dock ?? OWN_DOCK, why);
+    await expectOutput(FULL, why);
+  }
+  /** Nothing goes to the engine while he drags: the window shows `kept`, and the show stays as it is. */
+  const expectTried = (kept: Kept, why: string) => async () => {
+    await expectShown("Patch", kept, why);
+    await expectStored(screens, `${why}: the stored screens`);
+  };
+
+  await openDesk(page, ENGINE);
+  await expect(editButton).toBeVisible();
+  await expectUnchanged("at the start");
+  await editButton.click();
+  await expect(bar).toContainText("Edit layout: Patch");
+  await expect(bar.getByRole("button", { name: "Normal", exact: true })).toHaveAttribute("aria-pressed", "true");
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["Edit layout"]);
+    await page.screenshot({ path: `harness/out/b4/desk/edit-${size.width}.png` });
+  }
+  await page.setViewportSize(WINDOWS[0]!);
+
+  // 1. Nothing plays by accident. He changed nothing since the mode is on, so Undo is off, and Command Z does not take back the output that the test set before. Command B works.
+  await expect(undo).toHaveAttribute("aria-disabled", "true");
+  for (const key of ["Meta+z", "Meta+Backspace"]) {
+    await page.keyboard.press(key);
+    await expectUnchanged(`${key} in Edit layout`);
+  }
+  const blackoutPlace = await middleOf(widgetOf(page, "Blackout"));
+  await page.mouse.click(blackoutPlace.x, blackoutPlace.y);
+  await expectUnchanged("a press on Blackout in Edit layout");
+  await page.keyboard.press("Meta+b");
+  await expectOutput(REST, "Command B in Edit layout");
+  await page.keyboard.press("Meta+b");
+  await expectUnchanged("Command B again");
+
+  // 2. The grid. The first change makes the screen, and the second one comes before the engine gave its id: the show has 1 screen, not 2. The widget keeps its place in the window.
+  const fine = await bar.getByRole("button", { name: "Fine", exact: true }).elementHandle();
+  await bar.getByRole("button", { name: "Coarse", exact: true }).evaluate((coarse: HTMLElement, next) => {
+    coarse.click();
+    (next as HTMLElement).click();
+  }, fine);
+  await expectStep("Patch", mapsAt({ ...PATCH, columns: 48, rows: 32 }, [8, 0, 32, 32]), "the grid 12 x 8 and at once 48 x 32");
+  await undo.click();
+  await expectStep("Patch", mapsAt({ ...PATCH, columns: 12, rows: 8 }, [2, 0, 8, 8]), "1 Undo: the grid 12 x 8");
+  await undo.click();
+  screens = {};
+  await expectUnchanged("2 times Undo: the layout that comes with the desk");
+  await expect(undo).toHaveAttribute("aria-disabled", "true");
+
+  // Own numbers. Each edge goes to the nearest line of the new grid: 4 x 30 / 24 = 5, and 20 x 30 / 24 = 25.
+  const type = async (field: string, text: string) => {
+    await bar.getByRole("textbox", { name: field, exact: true }).fill(text);
+    await page.keyboard.press("Enter");
+  };
+  await type("Columns of the grid", "30");
+  await expectStep("Patch", mapsAt({ ...PATCH, columns: 30 }, [5, 0, 20, 16]), "a grid with 30 columns");
+  await type("Rows of the grid", "20");
+  await expectStep("Patch", mapsAt({ ...PATCH, columns: 30, rows: 20 }, [5, 0, 20, 20]), "and with 20 rows");
+  await type("Columns of the grid", "3");
+  await expect(bar).toContainText("4 to 96");
+  await expectUnchanged("3 columns are too few");
+  await type("Columns of the grid", "24");
+  await type("Rows of the grid", "16");
+  await expectStep("Patch", PATCH, "the grid 24 x 16 again");
+
+  // 3. The corner. He makes the map wider, then again with Escape before the end.
+  const wide = mapsAt(PATCH, [4, 0, 20, 16]);
+  await dragCorner("Patch", PATCH, [4, 0, 16, 16], [23, 15], expectTried(wide, "the wider map while he drags"));
+  await expectStep("Patch", wide, "the wider map");
+  const small = mapsAt(PATCH, [4, 0, 6, 4]);
+  await dragCorner("Patch", PATCH, [4, 0, 20, 16], [9, 3], async () => {
+    await expectTried(small, "the small map while he drags")();
+    await page.keyboard.press("Escape");
+    await expectTried(wide, "Escape in the drag")();
+  });
+  await expectUnchanged("after Escape in the drag");
+  await expect(bar, "Escape ends the drag and not the mode").toBeVisible();
+
+  // A drag from the wide map to a size below the minimum: the map stops at its minimum. Then again from the smallest map: the window says why at the map and in the bar, and the stored text stays.
+  await dragCorner("Patch", PATCH, [4, 0, 20, 16], [5, 1]);
+  await expect(bar).toContainText(TOO_SMALL);
+  await expectStep("Patch", small, "the smallest map");
+  await dragCorner("Patch", PATCH, [4, 0, 6, 4], [5, 1], async () => {
+    const said = (await gridOf("Patch").getByText(TOO_SMALL, { exact: true }).boundingBox())!;
+    const { left, top, right, bottom } = (await cellsOf(gridOf("Patch"), PATCH.columns, PATCH.rows)).boxOf([4, 0, 6, 4]);
+    expect(said.x >= left && said.y >= top && said.x + said.width <= right && said.y + said.height <= bottom, "the words are at the map").toBe(true);
+    await expectTried(small, "a size below the minimum while he drags")();
+  });
+  await expect(bar).toContainText(TOO_SMALL);
+  await expect(gridOf("Patch").getByText(TOO_SMALL, { exact: true })).toHaveCount(0);
+  await expectUnchanged("a size below the minimum");
+
+  // 4. He removes the map, and brings it back with Undo. Then he drags a new one from the list to its place: 12 x 8 cells, with the pointer in its middle.
+  const remove = page.getByRole("button", { name: "Remove DMX map", exact: true });
+  await remove.click();
+  await expectStep("Patch", mapsAt(PATCH), "the removed map");
+  await expect(gridOf("Patch")).toContainText("This layout is empty. Press Add widget.");
+  await undo.click();
+  await expectStep("Patch", small, "Undo of Remove");
+  await remove.click();
+  await expectStep("Patch", mapsAt(PATCH), "the map removed again");
+  await pressIn(bar, "+ Add widget");
+  const item = list.getByRole("button", { name: "DMX map", exact: true });
+  await expect(item.locator("[inert]"), "the small picture of the map").toHaveCount(1);
+  await page.screenshot({ path: "harness/out/b4/desk/add-widget.png" });
+  await drag(page, await middleOf(item), (await cellsOf(gridOf("Patch"), PATCH.columns, PATCH.rows)).middle(12, 8), expectTried(mapsAt(PATCH, [6, 4, 12, 8]), "the new map while he drags"));
+  await expectStep("Patch", mapsAt(PATCH, [6, 4, 12, 8]), "the new map from the list");
+  await undo.click();
+  await expectStep("Patch", mapsAt(PATCH), "Undo of the new map");
+
+  // A press in the list: the first map takes the largest free place, so all cells. The second one takes the right half of it. A widget can be in a layout 2 times.
+  await item.click();
+  await expect(list).toContainText("Added DMX map");
+  await expectStep("Patch", mapsAt(PATCH, [0, 0, 24, 16]), "the map added again");
+  await item.click();
+  const two = mapsAt(PATCH, [0, 0, 12, 16], [12, 0, 12, 16]);
+  await expectStep("Patch", two, "a second map");
+  await pressIn(list, "Close");
+  await expect(list).toHaveCount(0);
+
+  // 5. The engine refuses the change: the stored layout shows again, and the bar says why.
+  expect(await send(ENGINE, { LockExecute: { on: true } })).toBe("Accepted");
+  await remove.first().click();
+  await expect(bar).toContainText("The layout is locked.");
+  await expectUnchanged("a change that the engine refused");
+  expect(await send(ENGINE, { LockExecute: { on: false } })).toBe("Accepted");
+
+  // 6. The dock. Blackout goes to column 22, and Undo and Redo makes room: its next free place is 1 column to the right.
+  for (const name of ["Blackout", "Grand Master", "Release"]) await expect(page.getByRole("button", { name: `Remove ${name}`, exact: true }), `${name} stays in the dock`).toHaveCount(0);
+  await pressIn(gridOf("Dock"), "Remove State of the rig");
+  await expect(widgetOf(page, "State of the rig")).toHaveCount(0);
+  await expectOutput(FULL, "the dock with no state of the rig");
+  await undo.click();
+  await expectUnchanged("Undo in the dock");
+  await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
+  const dock: Kept = { ...OWN_DOCK, widgets: OWN_DOCK.widgets.map((each) => (each.widget === "blackout" ? { ...each, at: [22, 1, 4, 1] } : each.widget === "undo" ? { ...each, at: [26, 1, 5, 1] } : each)) };
+  await expectStep("Dock", dock, "Blackout at another place in the dock");
+
+  // 7. Done: Blackout works at its new place, and the actions work.
+  await pressIn(bar, "Done");
+  await expect(bar).toHaveCount(0);
+  await expectUnchanged("after Done");
+  const blackout = widgetOf(page, "Blackout").getByRole("button", { name: "Blackout", exact: true });
+  await blackout.click();
+  await expectOutput(REST, "Blackout at its new place");
+  await blackout.click();
+  await expectUnchanged("the second press on Blackout");
+  await page.keyboard.press("m");
+  await expect(lineOf(page)).toContainText("Move: Select a fixture");
+
+  // 8. The next start of the window, and a second window: the same layout. A change in the first window comes to the second one: the left map goes to the right, and the other one makes room.
+  // The engine can take back steps, but he changed nothing since the mode is on: so its Undo is off again. Escape ends the mode, as Done.
+  await openDesk(page, ENGINE);
+  await expectUnchanged("the next start of the window");
+  const second = await page.context().newPage();
+  await openDesk(second, ENGINE);
+  const other = deskOf(second, ENGINE);
+  await other.expectShown("Patch", two, "the second window");
+  await other.expectShown("Dock", dock, "the second window");
+  await editButton.click();
+  await expect(undo).toHaveAttribute("aria-disabled", "true");
+  await dragCorner("Patch", PATCH, [0, 0, 12, 16], [17, 15]);
+  await expectStep("Patch", mapsAt(PATCH, [0, 0, 18, 16], [18, 0, 6, 16]), "the left map over a part of the right one");
+  await dragWidget("Patch", PATCH, [20, 6], [2, 6]);
+  const swapped = mapsAt(PATCH, [0, 0, 6, 16], [6, 0, 18, 16]);
+  await expectStep("Patch", swapped, "the right map at the left");
+  await other.expectShown("Patch", swapped, "the second window after the change");
+  await expect(other.bar, "Edit layout is on in 1 window only").toHaveCount(0);
+  await second.close();
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveCount(0);
+
+  // 9. Another client stores a layout with a widget that this desk does not have. Its cells stay empty with its name, and it stays in the text after a change.
+  const idOf = async (name: string) => (await query(ENGINE)).screens.find((screen) => screen.name === name)!.id;
+  const putKept = async (name: string, kept: Kept) => {
+    const data = JSON.stringify({ ...kept, widgets: kept.widgets.map((each, at) => ({ key: at + 1, ...each })) });
+    expect(await request(ENGINE, { PutScreen: { screen: await idOf(name), name, data } })).toHaveProperty("Screen");
+  };
+  const withClock = (at: Area): Kept => ({ ...PATCH, widgets: [{ widget: "map", at }, { widget: "clock", at: [12, 0, 6, 6] }] });
+  await putKept("Patch", withClock([0, 0, 6, 4]));
+  await expectStep("Patch", withClock([0, 0, 6, 4]), "a widget that the desk does not have");
+  await expect(widgetOf(page, "clock")).toContainText("clock");
+  await editButton.click();
+  await dragWidget("Patch", PATCH, [2, 2], [2, 8]);
+  await expectStep("Patch", withClock([0, 6, 6, 4]), "a change beside a widget that the desk does not have");
+  await pressIn(bar, "Done");
+
+  // 10. Each widget at its minimum: nothing is cut.
+  await putKept("Patch", mapsAt(PATCH, [0, 0, 6, 4]));
+  const least: Kept = {
+    ...OWN_DOCK,
+    widgets: [
+      { widget: "actions", at: [0, 0, 20, 1] },
+      { widget: "blackout", at: [0, 1, 3, 1] },
+      { widget: "layouts", at: [3, 1, 9, 1] },
+      { widget: "undo", at: [12, 1, 4, 1] },
+      { widget: "state", at: [16, 1, 3, 1] },
+      { widget: "release", at: [19, 1, 2, 1] },
+      { widget: "master", at: [21, 1, 3, 1] },
+    ],
+  };
+  await putKept("Dock", least);
+  screens = { Patch: mapsAt(PATCH, [0, 0, 6, 4]), Dock: least };
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectUnchanged(`each widget at its minimum in a window with a width of ${size.width}`);
+    await page.screenshot({ path: `harness/out/b4/desk/least-${size.width}.png` });
+    await expectWhole(page, ["DMX map", ...FULL_DOCK]);
+  }
+});
+
+/**
+ * The layout Patch of QLC+, made from an empty layout: a narrow widget at the left, a wide one in the middle and a narrow one at the right (OWNER.md, "Test of the idea").
+ * The new window has 1 widget for a layout now, the DMX map, so each of the 3 is one. The minimum of the DMX map is 3 of 12 columns, so the narrow ones have 3 and not 2.
+ */
+const FROM_EMPTY: Array<{ name: string; grid: string; empty: Kept; left: Area; middle: Area; right: Area }> = [
+  { name: "Small club", grid: "Coarse", empty: { layout: 1, columns: 12, rows: 8, widgets: [] }, left: [0, 0, 3, 8], middle: [3, 0, 6, 8], right: [9, 0, 3, 8] },
+  { name: "Large club", grid: "Normal", empty: { layout: 1, columns: 24, rows: 16, widgets: [] }, left: [0, 0, 6, 16], middle: [6, 0, 12, 16], right: [18, 0, 6, 16] },
+];
+
+/** The output after a drag of the Mover from 1/1 to 1/101: each of its channels is 100 higher. The channels from 1/88 on are free. */
+const MOVED: Lit = { "1/106": 255, "1/114": 255, "1/121": 5 };
+
+// Own layouts. More that the window must have:
+// - region "Layouts" in the dock has 1 button for each layout with its name alone, and the one that shows has `aria-pressed`: first the layouts of the desk, then the own ones in the order of their screens.
+//   Command 1 to 9 shows a layout by its place in this row. The button "Layouts" is the +: it opens and closes the menu;
+// - the dialog "Layouts" is this menu. It has a group with the name of each layout, and the group "Dock". A layout of the desk has the button "Reset layout", and the dock "Reset the dock".
+//   An own layout has the text field "Name of the layout" and the button "Remove". Under them are the text field "Name of the new layout" and the buttons "Copy Patch", with the name of the layout that shows,
+//   and "Empty layout". Both make a new layout with the grid of the one that shows, close the menu, as Reset does, show the new layout and start Edit layout. With no name the new one is "Patch 2";
+// - the stored text of an own layout has no `of`: its name is the name of the screen. Reset stores {"layout":1,"of":"Patch"} and {"dock":1}, with no widgets;
+// - outside of Edit layout, a drag of the gap between 2 widgets moves this border by whole cells, for all widgets that touch along it. It stops at the first minimum, and the window says TOO_SMALL at the widget
+//   while he drags, and in the line of actions after it;
+// - a widget that touches the left or the right edge and is not wider than half of the grid has the button "Collapse DMX map". The widgets beside it take its cells. The button "Expand DMX map" is then in a strip
+//   beside the grid, on the same side, and the grid is narrower by the strip. In the text the widget has `closed: true` and its old place. Both are `quiet`.
+test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 24 x 16 with the mouse, its borders and strips, and the menu for rename, copy, remove and reset. Only a drag of the Mover changes a DMX value", async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+  expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
+  const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+  const { bar, list, editButton, pressIn, gridOf, expectStored, expectShown, mapsOf, dragCorner, dragWidget, dragBorder } = deskOf(page, ENGINE);
+
+  const menu = page.getByRole("dialog", { name: "Layouts", exact: true });
+  const pressMenu = () => pressIn(widgetOf(page, "Layouts"), "Layouts");
+  const rowOf = (name: string) => menu.getByRole("group", { name, exact: true });
+  const layoutButton = (name: string) => widgetOf(page, "Layouts").getByRole("button", { name, exact: true });
+  const pressUndo = () => pressIn(widgetOf(page, "Undo and Redo"), "Undo");
+  const collapse = (map: Locator) => map.getByRole("button", { name: "Collapse DMX map", exact: true });
+  const expand = page.getByRole("button", { name: "Expand DMX map", exact: true });
+
+  const screens: Record<string, Kept | Reset> = {};
+  /** After a step: the show has `kept` as the screen `name`, the layout `name` shows, and no byte is other. */
+  async function expectStep(name: string, kept: Kept, why: string, lit = FULL) {
+    screens[name] = kept;
+    await expectStored(screens, `${why}: the stored screens`);
+    await expectShown(name, kept, why);
+    await expectOutput(lit, why);
+  }
+  /** The layout `name` shows, and it is the only pressed one of `names`. */
+  async function expectLayout(name: string, names: string[], why: string) {
+    await expect(gridOf(name), why).toBeVisible();
+    for (const each of names) await expect(layoutButton(each), `${why}: ${each}`).toHaveAttribute("aria-pressed", String(each === name));
+    await expectOutput(FULL, why);
+  }
+  /** He drags the Mover in the middle map from 1/1 to 1/101. */
+  async function dragMover(why: string) {
+    const middle = (await mapsOf())[1]!;
+    await drag(page, await spotOf(page, 1, 1, middle), await spotOf(page, 1, 101, middle));
+    await expectOutput(MOVED, why);
+  }
+
+  await openDesk(page, ENGINE);
+  await expect(widgetOf(page, "Layouts").getByRole("button", { name: "Layouts", exact: true })).toBeVisible();
+  await expectLayout("Patch", ["Patch"], "at the start");
+
+  // 1. The test of the owner, on 2 grids. A press in the list gives a widget the largest free place, and a drag of its corner makes it narrow.
+  for (const { name, grid, empty, left, middle, right } of FROM_EMPTY) {
+    await pressMenu();
+    await menu.getByRole("textbox", { name: "Name of the new layout", exact: true }).fill(name);
+    await pressIn(menu, "Empty layout");
+    await expect(menu).toHaveCount(0);
+    await expect(bar).toContainText(`Edit layout: ${name}`);
+    await pressIn(bar, grid);
+    await expectStep(name, empty, `${name}: the empty layout`);
+    const { columns, rows } = empty;
+    const add = async (at: Area[], why: string) => {
+      await pressIn(bar, "+ Add widget");
+      await pressIn(list, "DMX map");
+      await pressIn(list, "Close");
+      await expectStep(name, mapsAt(empty, ...at), `${name}: ${why}`);
+    };
+    await add([[0, 0, columns, rows]], "the first map");
+    await dragCorner(name, empty, [0, 0, columns, rows], [left[2] - 1, rows - 1]);
+    await expectStep(name, mapsAt(empty, left), `${name}: the first map is narrow`);
+    await add([left, [left[2], 0, columns - left[2], rows]], "the second map");
+    await dragCorner(name, empty, [left[2], 0, columns - left[2], rows], [right[0] - 1, rows - 1]);
+    await expectStep(name, mapsAt(empty, left, middle), `${name}: the second map in the middle`);
+    await add([left, middle, right], "the third map");
+    await pressIn(bar, "Done");
+    await expectStep(name, mapsAt(empty, left, middle, right), `${name}: after Done`);
+
+    // The Mover follows a drag in this layout, and Undo brings it back.
+    await dragMover(`${name}: the Mover at 1/101`);
+    await expectStep(name, mapsAt(empty, left, middle, right), `${name}: the layout after the drag of the Mover`, MOVED);
+    await pressUndo();
+    await expectOutput(FULL, `${name}: Undo of the drag`);
+  }
+
+  // 2. Another layout, with a press and with Command 1 to 9. A Move that waits for a press ends with it.
+  const names = ["Patch", "Small club", "Large club"];
+  await expectLayout("Large club", names, "the new layout shows");
+  await layoutButton("Small club").click();
+  await expectLayout("Small club", names, "a press on a layout");
+  for (const [at, name] of names.entries()) {
+    await page.keyboard.press(`Meta+${at + 1}`);
+    await expectLayout(name, names, `Command ${at + 1}`);
+  }
+  await page.keyboard.press("Meta+4");
+  await expectLayout("Large club", names, "Command 4, with 3 layouts");
+  const mover = await spotOf(page, 1, 1, (await mapsOf())[1]);
+  await page.mouse.click(mover.x, mover.y);
+  await page.keyboard.press("m");
+  await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Meta+1");
+  await expectLayout("Patch", names, "another layout while Move waits");
+  await expect(actionOf(page, "Move")).not.toHaveAttribute("aria-pressed", "true");
+  const free = await spotOf(page, 1, 101);
+  await page.mouse.click(free.x, free.y);
+  await expectOutput(FULL, "a press on 1/101 moves nothing");
+  await page.keyboard.press("Meta+3");
+  await expectLayout("Large club", names, "Command 3");
+
+  // 3. The borders of the large layout. The first one stops when the middle map has its minimum, 6 columns: it ends at 18, so the border stops at 12.
+  const { name: large, empty: grid } = FROM_EMPTY[1]!;
+  await dragBorder(large, grid, (cells) => [cells.columnLine(6, 7), cells.columnLine(8, 7)]);
+  await expectStep(large, mapsAt(grid, [0, 0, 8, 16], [8, 0, 10, 16], [18, 0, 6, 16]), "the border 2 columns to the right");
+  const stopped = mapsAt(grid, [0, 0, 12, 16], [12, 0, 6, 16], [18, 0, 6, 16]);
+  await dragBorder(large, grid, (cells) => [cells.columnLine(8, 7), cells.columnLine(16, 7)], async () => {
+    await expectShown(large, stopped, "the border at the minimum while he drags");
+    await expect(gridOf(large).getByText(TOO_SMALL, { exact: true })).toBeVisible();
+  });
+  await expectStep(large, stopped, "the border at the minimum");
+  await expect(lineOf(page)).toContainText(TOO_SMALL);
+  await expect(gridOf(large).getByText(TOO_SMALL, { exact: true })).toHaveCount(0);
+  for (const [at, why] of [[8, "1 Undo"], [6, "2 times Undo"]] as const) {
+    await pressUndo();
+    await expectStep(large, mapsAt(grid, [0, 0, at, 16], [at, 0, 18 - at, 16], [18, 0, 6, 16]), `${why} of the border: each drag is 1 step`);
+  }
+
+  // 2 maps at the right, one above the other. The border between them goes down, and the border beside them moves both.
+  await editButton.click();
+  await dragCorner(large, grid, [18, 0, 6, 16], [23, 7]);
+  await pressIn(bar, "+ Add widget");
+  await pressIn(list, "DMX map");
+  await pressIn(list, "Close");
+  await pressIn(bar, "Done");
+  await expectStep(large, mapsAt(grid, [0, 0, 6, 16], [6, 0, 12, 16], [18, 0, 6, 8], [18, 8, 6, 8]), "a fourth map");
+  await dragBorder(large, grid, (cells) => [cells.rowLine(8, 20), cells.rowLine(10, 20)]);
+  await expectStep(large, mapsAt(grid, [0, 0, 6, 16], [6, 0, 12, 16], [18, 0, 6, 10], [18, 10, 6, 6]), "the border between rows");
+  await dragBorder(large, grid, (cells) => [cells.columnLine(18, 3), cells.columnLine(16, 3)]);
+  const four = mapsAt(grid, [0, 0, 6, 16], [6, 0, 10, 16], [16, 0, 8, 10], [16, 10, 8, 6]);
+  await expectStep(large, four, "the border beside 2 maps");
+
+  // 4. The strips. The middle map touches no side, so it cannot collapse. The step of Undo before the strip is the drag of the Mover: Undo takes it back, and the left map stays a strip.
+  await dragMover("the Mover at 1/101 again");
+  expect(await Promise.all((await mapsOf()).map((map) => collapse(map).count())), "the maps that can collapse").toEqual([1, 0, 1, 1]);
+  await collapse((await mapsOf())[0]!).click();
+  const leftClosed: Kept = { ...grid, widgets: [{ widget: "map", at: [0, 0, 6, 16], closed: true }, { widget: "map", at: [0, 0, 16, 16] }, ...four.widgets.slice(2)] };
+  await expectStep(large, leftClosed, "the left map as a strip", MOVED);
+  const sideOfStrip = async () => {
+    const [strip, area] = [(await expand.boundingBox())!, (await gridOf(large).boundingBox())!];
+    return strip.x + strip.width <= area.x ? "left" : strip.x >= area.x + area.width ? "right" : "over the grid";
+  };
+  expect(await sideOfStrip(), "the strip of the left map").toBe("left");
+  await pressUndo();
+  await expectStep(large, leftClosed, "Undo takes back the drag of the Mover, and not the strip");
+  await expand.click();
+  await expectStep(large, four, "the left map is at its old place again");
+  await expect(expand).toHaveCount(0);
+
+  await collapse((await mapsOf())[2]!).click();
+  await expectStep(large, { ...grid, widgets: [...four.widgets.slice(0, 2), { widget: "map", at: [16, 0, 8, 10], closed: true }, { widget: "map", at: [16, 0, 8, 16] }] }, "the map at the top right as a strip");
+  expect(await sideOfStrip(), "the strip of the map at the top right").toBe("right");
+  await page.screenshot({ path: "harness/out/b4/desk/strip.png" });
+  await expand.click();
+  await expectStep(large, four, "each map at the right is at its old place again");
+
+  // 5. The menu. A name that is there already is refused.
+  await pressMenu();
+  const nameField = rowOf("Small club").getByRole("textbox", { name: "Name of the layout", exact: true });
+  await nameField.fill("Patch");
+  await page.keyboard.press("Enter");
+  await expect(menu).toContainText("There is already a layout Patch");
+  await expectStored(screens, "a name that is there already");
+  await nameField.fill("Attic");
+  await page.keyboard.press("Enter");
+  await expect(rowOf("Attic")).toBeVisible();
+  screens.Attic = screens["Small club"]!;
+  delete screens["Small club"];
+  await expectStored(screens, "another name");
+  await expectLayout(large, ["Patch", "Attic", large], "after the other name");
+  await page.screenshot({ path: "harness/out/b4/desk/layouts-menu.png" });
+
+  // A copy with no name. Remove takes it out of the show, and the first layout shows. Undo brings it back.
+  await pressIn(menu, `Copy ${large}`);
+  await expect(bar).toContainText(`Edit layout: ${large} 2`);
+  await pressIn(bar, "Done");
+  await expectStep(`${large} 2`, four, "the copy");
+  const all = ["Patch", "Attic", large, `${large} 2`];
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    await expectWhole(page, ["DMX map", ...FULL_DOCK]);
+    await page.screenshot({ path: `harness/out/b4/desk/own-${size.width}.png` });
+  }
+  await page.setViewportSize(WINDOWS[0]!);
+  await pressMenu();
+  await pressIn(rowOf(`${large} 2`), "Remove");
+  await pressMenu();
+  await expect(menu).toHaveCount(0);
+  await expectLayout("Patch", all.slice(0, 3), "after Remove");
+  await expect(layoutButton(`${large} 2`)).toHaveCount(0);
+  const { [`${large} 2`]: copy, ...rest } = screens;
+  await expectStored(rest, "after Remove");
+  await pressUndo();
+  await expectStored({ ...rest, [`${large} 2`]: copy! }, "Undo of Remove");
+  await expectLayout("Patch", all, "Undo of Remove");
+
+  // Reset of a layout of the desk and of the dock. The screens stay, because a pad can name them.
+  await editButton.click();
+  await dragCorner("Patch", PATCH, [4, 0, 16, 16], [13, 7]);
+  await expectStep("Patch", mapsAt(PATCH, [4, 0, 10, 8]), "a smaller map in Patch");
+  await dragWidget("Dock", OWN_DOCK, [1, 1], [23, 1]);
+  await expect(widgetOf(page, "Blackout"), "Blackout is in the dock").toHaveCount(1);
+  await pressIn(bar, "Done");
+  await pressMenu();
+  await pressIn(rowOf("Patch"), "Reset layout");
+  await expect(menu).toHaveCount(0);
+  await pressMenu();
+  await pressIn(rowOf("Dock"), "Reset the dock");
+  await expect(menu).toHaveCount(0);
+  await expectStored({ ...screens, Patch: { layout: 1, of: "Patch" }, Dock: { dock: 1 } }, "after Reset");
+  await expectShown("Patch", PATCH, "after Reset layout");
+  await expectShown("Dock", OWN_DOCK, "after Reset the dock");
+  await expectOutput(FULL, "after Reset");
+
+  // 6. The next start of the window: the own layout is there, and a drag of the Mover in it changes its bytes.
+  await openDesk(page, ENGINE);
+  await layoutButton("Attic").click();
+  await expectLayout("Attic", all, "the next start of the window");
+  await dragMover("the Mover at 1/101 at the end");
 });

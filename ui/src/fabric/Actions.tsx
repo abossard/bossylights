@@ -1,12 +1,13 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import { Press } from "./Press";
 import { Said } from "./Said";
-import { useInside, type ActionRow } from "./store";
+import { useInside } from "./store";
+import type { ActionRow } from "./tables";
 import { WORD_OF } from "./things";
 
 /** The line of actions: what they work on, what the window says, and the actions of the widget in use. Each action keeps its place while it is off. */
 export function Actions() {
-  const { actions, get, main, offOf, run, selected, showsSaid, waits } = useInside();
+  const { actions, edit, get, main, offOf, run, selected, showsSaid, waits } = useInside();
   showsSaid();
   /** The name of the selected thing, or how many there are, else the name of the widget. */
   const what = () => {
@@ -27,7 +28,8 @@ export function Actions() {
     <div class="f-actions">
       <div class="f-what">
         <b>{what()}</b>
-        <Said />
+        {/* Its own bar shows it in Edit layout. */}
+        <Show when={!edit.editing()}><Said /></Show>
       </div>
       <For each={actions()}>{(row) => <Action row={row} />}</For>
     </div>

@@ -3,7 +3,7 @@ import { createEffect, createMemo, ErrorBoundary, on, onCleanup } from "solid-js
 import { render } from "solid-js/web";
 import { connectEngine, engineAddress } from "./engine";
 import { Desk } from "./fabric/Desk";
-import type { Tables } from "./fabric/store";
+import type { Tables } from "./fabric/tables";
 import { Button, Note } from "./kit/index";
 import { createStay, type Stay } from "./stay";
 import { ACTIONS } from "./widgets/actions";

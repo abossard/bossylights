@@ -1,6 +1,6 @@
 // What the operator holds, and where he puts it down. This file knows no fixture and no map: a target says what a place in it means.
 import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js";
-import { dragHandlers } from "../kit/index";
+import { createDrag, listen, type Guard } from "./drag";
 import { WORD_OF, type Answer, type Edit, type Holdable, type Ref } from "./things";
 
 /** A place where things can go. `Spot` is a number or a text, so that 2 equal spots are the same. */
@@ -69,9 +69,6 @@ export function handStep(hand: Hand, event: HandEvent): Hand {
   }
 }
 
-/** Gives the handler of an event that says a fault in it. */
-export type Guard = <A extends unknown[]>(handle: (...args: A) => void) => (...args: A) => void;
-
 /** The hand of the window. `change` sends the edits and says why the engine refused them, `say` shows a text, `get` gives a thing of the show, `next` hears each press, and `guarded` and `failed` hear a fault. */
 export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; say: (text: string) => void; get: (ref: Ref) => object | undefined; next: () => void; guarded: Guard; failed: (error: unknown) => void }) {
   const [hand, setHand] = createSignal<Hand>(EMPTY);
@@ -97,62 +94,25 @@ export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; s
     if (hand() === asked) step(why === undefined ? "done" : { refused: why });
   };
 
-  /** The mouse is down on a thing. It is a press until it moves far enough for a drag. */
-  const [down, setDown] = createSignal<{ held: Held; press: () => void }>();
-  let last: PointerEvent;
-  const over = (held: Held) => step({ over: at(last, held)?.over });
-  const drag = dragHandlers(() => ({
-    onPress: () => {
-      const { press } = down()!;
-      setDown(undefined);
-      press();
-    },
-    onMove: () => {
-      const { held } = down()!;
-      if (hand().is !== "held") step({ take: held });
-      over(held);
-    },
-    onDrop: () => {
-      const { held } = down()!;
-      setDown(undefined);
-      put(held).catch(desk.failed);
-    },
-    onCancel: () => {
-      setDown(undefined);
-      step("end");
-    },
-  }));
+  const over = (event: PointerEvent, held: Held) => step({ over: at(event, held)?.over });
+  const drag = createDrag(desk.guarded);
   const end = () => {
-    drag.onPointerCancel();
+    drag.cancel();
     step("end");
   };
 
-  const listen = <K extends "pointerdown" | "pointermove" | "pointerup" | "pointercancel">(type: K, hear: (event: PointerEvent) => void) => {
-    const guarded = desk.guarded(hear);
-    window.addEventListener(type, guarded, true);
-    onCleanup(() => window.removeEventListener(type, guarded, true));
-  };
-  listen("pointerdown", (event) => {
+  listen("pointerdown", desk.guarded((event) => {
     desk.next();
     const now = hand();
     if (now.is !== "held" || event.button !== 0 || !at(event, now)) return;
     // The press puts the thing down, and does nothing else.
     event.stopPropagation();
-    last = event;
-    over(now);
+    over(event, now);
     put(now).catch(desk.failed);
-  });
-  const follows = createMemo(() => down() !== undefined || hand().is === "held");
+  }));
+  const waits = createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press"; });
   createEffect(() => {
-    if (!follows()) return;
-    listen("pointermove", (event) => {
-      last = event;
-      const now = hand();
-      if (down()) drag.onPointerMove(event);
-      else if (now.is === "held") over(now);
-    });
-    listen("pointerup", drag.onPointerUp);
-    listen("pointercancel", drag.onPointerCancel);
+    if (waits()) listen("pointermove", desk.guarded((event) => { const now = hand(); if (now.is === "held") over(event, now); }));
   });
 
   // Another client changed or removed what he holds: it is no longer where he took it.
@@ -167,12 +127,20 @@ export function createHand(desk: { change: (edits: Edit[]) => Promise<Answer>; s
     /** The ghost of a refused drop goes with the next press. */
     next: () => { if (hand().is === "refused") step("end"); },
     /** He holds the things until he presses a place for them. */
-    waits: createMemo(() => { const now = hand(); return now.is !== "empty" && now.by === "press"; }),
+    waits,
     wait: (held: readonly Ref[]) => step({ take: { things: held, by: "press" } }),
     /** The mouse goes down on a thing: he drags `things`, or it was a press. */
     down: (event: PointerEvent, things: readonly Ref[], grabbed: number, press: () => void) => {
-      setDown({ held: { things, by: "drag", grabbed }, press });
-      drag.onPointerDown(event);
+      const held: Held = { things, by: "drag", grabbed };
+      drag.start(event, {
+        onPress: press,
+        onMove: (now) => {
+          if (hand().is !== "held") step({ take: held });
+          over(now, held);
+        },
+        onDrop: () => { put(held).catch(desk.failed); },
+        onCancel: () => step("end"),
+      });
     },
     /** A target is there until its widget goes. It gives what the target shows of the held things. */
     target: <Spot extends string | number>(target: Target<Spot>): Accessor<Ghost<Spot> | undefined> => {

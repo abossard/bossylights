@@ -1,0 +1,28 @@
+import { createEffect, For, on } from "solid-js";
+import { Press } from "./Press";
+import { useInside } from "./store";
+
+/** A button for each layout, the + that opens the list of the layouts, and Edit layout. */
+export function Layouts() {
+  const { edit, layouts } = useInside();
+  const { list, now } = layouts;
+  let row: HTMLDivElement | undefined;
+  let more: HTMLSpanElement | undefined;
+  // The button of the layout that shows is in view, also when there is no room for all of them.
+  createEffect(on([() => now().key, () => list().length], () => {
+    const [box, button] = [row!.getBoundingClientRect(), row!.children[list().indexOf(now())]!.getBoundingClientRect()];
+    row!.scrollLeft += Math.min(0, button.left - box.left) + Math.max(0, button.right - box.right);
+  }));
+  const letters = () => list().reduce((sum, { name }) => sum + name.length, "+Edit".length);
+  return (
+    <div class="f-layouts" style={{ "--letters": letters(), "--count": list().length + 2 }}>
+      <div ref={(element) => { row = element; }}>
+        <For each={list()}>
+          {({ key, name }, at) => <Press label={name} sub={at() < 9 ? `⌘${at() + 1}` : undefined} on={now().key === key} onPress={() => edit.show(key)} />}
+        </For>
+      </div>
+      <span ref={(element) => { more = element; }}><Press label="Layouts" glyph="+" onPress={() => edit.toggleMenu(more!.getBoundingClientRect().left / document.body.clientWidth)} /></span>
+      <Press label="Edit" says="Edit layout" sub="layout" onPress={edit.start} />
+    </div>
+  );
+}

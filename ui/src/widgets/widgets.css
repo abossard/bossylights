@@ -6,10 +6,10 @@
 .w-blackout .k-label { font: 800 clamp(var(--display-sm), 20cqw, var(--display-lg)) / 1 var(--font-display); }
 .w-blackout .k-reason, .w-slot .k-reason { font-size: var(--text-sm); font-stretch: normal; font-weight: 700; }
 .w-blackout .k-btn-text { gap: var(--sp-1); }
-.w-slot .k-btn { padding: 0 clamp(0.35rem, 8cqw, 0.875rem); border-color: transparent; }
+.w-slot .k-btn { padding: 0 clamp(0.125rem, 10cqw - 0.1875rem, 0.875rem); border-color: transparent; }
 .w-slot .k-btn:hover:not([aria-disabled="true"], .is-filled) { background: var(--s2); }
 .w-slot .k-btn-text { flex-direction: column-reverse; gap: var(--sp-1); }
-.w-slot .k-label { font-size: var(--text-md); }
+.w-slot .k-label { font-size: clamp(var(--text-xs), 22cqw, var(--text-md)); }
 .w-slot .k-btn[aria-disabled="true"] .k-label { color: var(--quiet); }
 
 .w-rig { display: grid; align-content: center; padding: 0 clamp(0.35rem, 8cqw, 0.875rem); }
@@ -24,6 +24,11 @@
 .w-master .k-status-label { font-size: clamp(var(--display-md), 17cqw, calc(2 * var(--display-sm))); }
 .w-master[data-low] .k-fader-track { outline: var(--frame) solid var(--warn); outline-offset: calc(-1 * var(--frame)); }
 .w-master[data-low] .k-status-label { color: var(--warn); }
+/* the name stands over the number where they do not fit beside each other */
+@container widget (width < 6.5rem) {
+  .w-master .k-fader { flex-direction: column-reverse; justify-content: center; gap: 0; padding: 0; }
+  .w-master .k-fader-label { font-size: var(--text-xs); line-height: 1.1; text-align: center; }
+}
 
 /* ---- the DMX map: 64 channels in a line, all universes below each other */
 .w-map { min-height: 100%; display: grid; gap: var(--pad); align-content: start; padding: var(--sp-2) var(--pad) calc(2 * var(--press)); }

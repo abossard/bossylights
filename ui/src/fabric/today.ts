@@ -1,7 +1,7 @@
 // The messages of today: the things and the state of the desk from the picture, and the commands for what the operator does. No other file of the fabric knows a message.
-import { createEffect, createMemo, createSignal, type Accessor } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, untrack, type Accessor } from "solid-js";
 import type { Engine } from "../engine";
-import type { Command, Form } from "../engine-api";
+import type { Command, Form, Reply } from "../engine-api";
 import { shownValue, targetStep, type Target } from "../kit/machines";
 import { holdsValue, masterLevel, masterPercent, outputFaults, outputName, universesOf, type Picture } from "../picture";
 import { commandError, WORDS } from "../refusals";
@@ -40,6 +40,32 @@ export async function change(engine: Engine, edits: readonly Edit[]): Promise<An
   const replies = await Promise.all(commandsOf(edits).map((command) => engine.command(command, step)));
   return { why: replies.map((reply) => commandError(reply, "patch", { picture: engine.picture() })).find((error) => error !== undefined) };
 }
+
+const screenAnswer = (reply: Reply | undefined): Answer => ({ why: commandError(reply, "layout"), made: typeof reply === "object" && "Screen" in reply ? { kind: "Screen", id: reply.Screen.screen } : undefined });
+
+/** Stores a screen, or makes a new one when `id` is null. `quiet`: it is no step of Undo. */
+export const putScreen = async (engine: Engine, { id, name, data }: { id: number | null; name: string; data: string }, quiet = false) => screenAnswer(await engine.putScreen({ screen: id, name, data, quiet }));
+export const removeScreen = async (engine: Engine, id: number) => screenAnswer(await engine.removeScreen(id));
+/** Takes back the last change. When it was one of a screen, the answer comes with the picture that has the screen from before. */
+export async function undoScreen(engine: Engine): Promise<Answer> {
+  const screens = () => engine.picture()?.screens;
+  const before = untrack(screens);
+  const answer = screenAnswer(await engine.command("Undo"));
+  if (answer.made) await until(() => screens() !== before);
+  return answer;
+}
+/** After the reply for a screen: waits for the picture that has this text. Another client can have changed it at once, so other screens after the reply also end the wait. */
+export function screenShows(engine: Engine, id: number, data: string) {
+  const screens = () => engine.picture()?.screens;
+  const replied = untrack(screens);
+  return until(() => screens() !== replied || replied?.find((screen) => screen.id === id)?.data === data);
+}
+const until = (isSo: () => boolean) =>
+  new Promise<void>((resolve) => createRoot((dispose) => createEffect(() => {
+    if (!isSo()) return;
+    dispose();
+    resolve();
+  })));
 
 const rigOf = (picture: Picture | undefined, ready: boolean): Live["rig"] => {
   if (!ready || !picture) return { lamp: "danger", says: "Not connected" };

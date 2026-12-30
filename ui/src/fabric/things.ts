@@ -20,8 +20,8 @@ export type Holdable = keyof typeof WORD_OF;
 export type Edit = { Remove: Ref } | { Do: Deed };
 /** A change that only the engine can calculate, from what the hand did. The first fixture, by its address, goes to `at`, and the others keep their distance to it. */
 export type Deed = { Move: { fixtures: readonly Ref[]; at: ChannelNumbers } };
-/** `why`: the engine refused it, in words. */
-export type Answer = { why?: string | undefined };
+/** `why`: the engine refused it, in words. `made`: the new screen. */
+export type Answer = { why?: string | undefined; made?: Ref<"Screen"> | undefined };
 
 /** What the operator does now. It is no change of the show, but for Undo. */
 export type Act = "Blackout" | "Grand Master" | "Release" | "Undo";

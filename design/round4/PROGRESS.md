@@ -42,6 +42,10 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Open there: "State of the rig" says OK while a universe with fixtures has no output. The mockup shows it in orange. It needs the list of faults from the engine (Devices, Acts).
   - No test yet: Shift and Command in the selection, a drag of several fixtures, Command Z and Command Backspace (slice 6, the keys).
 
+- **The new window, slices 4 and 5:** Edit layout (move, change the size, remove, add a widget also 2 times, 3 grids and own numbers, Undo, also for the dock), own layouts (new, copy, rename, remove, reset, Command 1 to 9), the borders between widgets and the narrow strips at the side. The show stores each step, a second window and the next start show the same layout, and no DMX value changes. Tests: the 2 last ones in `e2e/workflows/window.spec.ts`, 5 times in a row. 3 planted faults make them fail. 16,000 random layouts: no widget gets lost, overlaps or goes below its minimum.
+  - Open there: 1 manual run after a planted fault in Add widget did not answer for more than 5 s. It did not come back in 180 repeats, and nobody knows the cause.
+  - Open there: when another client changes the show while Edit layout is on, Undo of this mode takes back that change. Changes repairs it.
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -115,7 +119,7 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 1. Things, slice 1: the show file reserves no room. With it the 2 small changes for Patch. The tests are written.
 2. Things, slice 2: the settings of a cue stack are a record.
-3. The new window, slices 4 and 5 (Edit layout, own layouts), then 3 (the fixture library), beside the work on the engine.
+3. The new window, slice 3 (the fixture library), then 6 (the keys) and 7 (details, names in place, the list), beside the work on the engine.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).
 
@@ -125,6 +129,7 @@ After them: Things, in the 11 slices of `harness/out/b4/brief-things.md`. The ch
 
 | Decision | What proves it wrong |
 |---|---|
+| In Edit layout, a widget that he makes too small stops at its minimum and says why, as a border does. The drop keeps the minimum | He expects the old size back |
 | The Grand Master follows the mouse wheel only after he used it, as each fader of the kit | A scroll over the dock changes the light by mistake |
 | In a preview that runs, a new Hold, order or Time unit keeps the time since the press, so the preview can jump to another cue | He edits a chase, looks at its preview, and the jump disturbs him |
 | Blackout, the Grand Master and Release cannot be removed from the dock. In the mockup only Blackout stays | He wants to take the Grand Master out of the dock |

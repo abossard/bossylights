@@ -69,8 +69,8 @@ export default {
       question: "What are the other settings after one setting changes?",
       owner: { "an FX": "crates/engine-core/src/api.rs#CueFx", "a mapping": "crates/engine-core/src/api.rs#Mapping", "a fixture": "crates/engine-core/src/patch.rs#FixtureOptions" },
       instead: "Send only the setting that the hand changed. Another window can have changed the others.",
-      // A rename sends only the 2 names.
-      allowed: ["ui/src/Arrange.tsx#renamed"],
+      // A rename sends only the 2 names. A layout of the new window is 1 text, which the engine never reads: its functions give the whole layout.
+      allowed: ["ui/src/Arrange.tsx#renamed", "ui/src/fabric/grid.ts#without", "ui/src/fabric/grid.ts#sized"],
       shapes: [
         { language: "ts", files: VIEWS, any: [{ kind: "spread_element", inside: SENDS }] },
         // the object is made first, and the request takes its name

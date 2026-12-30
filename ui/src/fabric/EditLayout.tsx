@@ -1,0 +1,99 @@
+import { ErrorBoundary, For, onMount, Show, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { Button, Field } from "../kit/index";
+import { WORDS } from "../refusals";
+import type { Where } from "./edit";
+import { COLUMNS, ROWS } from "./grid";
+import { Press } from "./Press";
+import { Said } from "./Said";
+import { useInside } from "./store";
+
+/** A part of Edit layout or of the layouts. A fault in it ends the mode, so the widgets and the dock work. */
+export function Caught(props: { children: JSX.Element }) {
+  const { failed } = useInside();
+  const Failed = (each: { error: unknown }) => {
+    onMount(() => failed(each.error));
+    return undefined;
+  };
+  return <ErrorBoundary fallback={(error) => <Failed error={error} />}>{props.children}</ErrorBoundary>;
+}
+
+/** It lies on a widget in Edit layout and takes the mouse: a drag moves the widget, and a drag of the corner changes its size. */
+export function Cover(props: { where: Where; id: number; widget: string }) {
+  const { edit } = useInside();
+  const { where, id, widget } = props;
+  const alone = (handle: (event: PointerEvent) => void) => (event: PointerEvent) => {
+    event.stopPropagation();
+    handle(event);
+  };
+  return (
+    <div class="f-cover" onPointerDown={edit.move(where, id)}>
+      <b>{edit.nameOf(widget)}</b>
+      <Show when={edit.canRemove(where, widget)}><span class="f-remove" onPointerDown={alone(() => {})}><Button label={`Remove ${edit.nameOf(widget)}`} glyph="×" onPress={() => edit.remove(where, id)} /></span></Show>
+      <i class="f-corner" title="Drag to change the size" onPointerDown={alone(edit.resize(where, id))} />
+    </div>
+  );
+}
+
+const GRIDS = { Coarse: [12, 8], Normal: [24, 16], Fine: [48, 32] } as const;
+
+/** Takes the place of the line at the top while Edit layout is on. */
+export function EditBar() {
+  const { edit, layouts } = useInside();
+  const grid = () => layouts.now().layout;
+  const isIn = ([least, most]: readonly [number, number]) => (text: string) => (/^\d+$/.test(text) && Number(text) >= least && Number(text) <= most ? undefined : `${least} to ${most}`);
+  return (
+    <section class="f-edit" aria-label="Edit layout">
+      <b>Edit layout: {layouts.now().name}</b>
+      <Button label="+ Add widget" onPress={edit.toggleList} />
+      <div class="f-grids">
+        <For each={Object.entries(GRIDS)}>
+          {([name, [columns, rows]]) => <Button kind="toggle" state={grid().columns === columns && grid().rows === rows ? "on" : "off"} label={name} onPress={() => edit.regrid(columns, rows)} />}
+        </For>
+      </div>
+      <div class="f-numbers">
+        <Field kind="text" saves="enter or leave" label="Columns of the grid" value={String(grid().columns)} refuse={isIn(COLUMNS)} onText={(text) => edit.regrid(Number(text), grid().rows)} />
+        x
+        <Field kind="text" saves="enter or leave" label="Rows of the grid" value={String(grid().rows)} refuse={isIn(ROWS)} onText={(text) => edit.regrid(grid().columns, Number(text))} />
+      </div>
+      <span class="f-undo"><Press label="Undo" off={edit.steps() === 0 ? WORDS.NothingToUndo : undefined} onPress={edit.undo} /></span>
+      <Said hint="Drag a widget to move it. Drag its corner to change its size." />
+      <Button local kind="action" filled label="Done" onPress={edit.end} />
+    </section>
+  );
+}
+
+/** Each widget with a small picture. A press adds it, and a drag also gives it its place. */
+export function AddWidget() {
+  const { edit, said, tables } = useInside();
+  const Item = (item: { where: Where; widget: string }) => {
+    const { where, widget } = item;
+    const { name, view } = tables.widgets[widget]!;
+    const isThere = () => edit.layoutOf(where).widgets.some((each) => each.widget === widget);
+    return (
+      // The drag keeps the mouse on this element, so a click comes here and not to the button. That of a key comes here too.
+      <span class="f-item" onPointerDown={edit.bring(where, widget)} onClick={() => edit.add(where, widget)}>
+        <Button label={name} says={name} sub={isThere() ? (where === "dock" ? "In the dock" : "In this layout") : "Press or drag to add"} onPress={() => {}}
+          before={<span class="f-picture" inert aria-hidden="true"><span><Dynamic component={view} /></span></span>} />
+      </span>
+    );
+  };
+  const Group = (group: { where: Where; name: string }) => (
+    <>
+      <h3>{group.name}</h3>
+      <div class="f-items" data-where={group.where}>
+        <For each={Object.keys(tables.widgets).filter((widget) => (tables.widgets[widget]!.dock ? "dock" : "layout") === group.where)}>{(widget) => <Item where={group.where} widget={widget} />}</For>
+      </div>
+    </>
+  );
+  return (
+    <section class="f-over f-add" aria-label="Add widget">
+      <header>
+        <b role="status">{said() ?? "Press a widget to add it. Drag it to give it a place."}</b>
+        <Button local label="Close" onPress={edit.close} />
+      </header>
+      <Group where="layout" name="Widgets for this layout" />
+      <Group where="dock" name="Widgets for the dock" />
+    </section>
+  );
+}

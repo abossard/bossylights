@@ -32,6 +32,9 @@ export interface Engine {
   stopped: Accessor<boolean>;
   /** Replies follow command order. A lost connection retires its requests with undefined. Edits one after the other with one `step` are one change for Undo. */
   command: (command: Command, step?: number) => Promise<Reply | undefined>;
+  /** Stores a screen: its name and its text, which the engine never reads. With no id it is a new one, and the reply has its id. `quiet`: it is no step of Undo. */
+  putScreen: (screen: { screen: number | null; name: string; data: string; quiet: boolean }) => Promise<Reply | undefined>;
+  removeScreen: (screen: number) => Promise<Reply | undefined>;
   /** A number for the `step` of the edits that are one change for Undo. */
   newStep: () => number;
   /** For a command that waits for an answer of the engine: call it in the press, and call the function that it gives right before the command. The session log then has the time from the press on. */
@@ -321,6 +324,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     logSession: (SessionLog) => answered({ SessionLog }),
     doctor: (Doctor) => answered({ Doctor }),
     command: (command, step) => answered({ Send: { command, show_id, step } }),
+    putScreen: (screen) => answered({ PutScreen: { ...screen, show_id } }),
+    removeScreen: (screen) => answered({ RemoveScreen: { screen, show_id } }),
     newStep: () => ++steps,
     keepPress: presses.keep,
     save: (request) => {

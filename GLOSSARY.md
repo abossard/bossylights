@@ -19,6 +19,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add FX | The list of the groups in the FX of a cue. Pick a group to add an FX of the group to the cue. A new FX is a movement FX with the Shape Circle, 60° wide and 40° high, at the Speed 100% and the Size 100%. | none |
 | Add to cue | The list in the Update list with the active cues. The cue that you select takes the values that no cue controls. | none |
 | Add wall | The button of Edit room that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it as a booth. | none |
+| Add widget | The button of Edit layout that opens the list of all widgets, each with a small picture. A press on a widget adds it to the layout or to the dock, and a drag also gives it its place. A layout can have a widget 2 times. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | All grids | The button of the Timeline, key G, that shows the row Grids: for each source with a beat grid for the open song, its bars and a button with its name. A press on the name selects the grid for the song: the phases and their cues follow at once. The desk changes no grid. | none |
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
@@ -70,16 +71,20 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Check | One thing that you see on the real rig, for example Blackout on each light. Doctor shows its steps, its questions and its result. A step ends when the desk sees what it waits for. | none |
 | Check the beat grid | What the Song list says for a song that counts on the grid of the analysis while its Grid confidence is below 80 %. Look at the bars in the Timeline. All grids selects a grid, and a deck of VirtualDJ that loads the song gives it one. | none |
 | Close Play again | The button beside Play again that takes it away and starts nothing. | none |
+| Coarse | The button of Edit layout that gives the layout a grid of 12 x 8 cells. Normal gives it 24 x 16 cells, and Fine 48 x 32 cells. The widgets keep their places in the window. | none |
 | Cold white, Warm white | The 2 faders in Colour for a fixture with 2 kinds of white LEDs. | none |
+| Collapse | The button in the heading of a widget at the left or the right side of a layout. The widget then shows only its name, at the side, and the widgets beside it use its place. A widget that is wider than half of the layout does not have it. | none |
 | Collector | In the tab Session log, the address of a program that uses OpenTelemetry, for example `http://127.0.0.1:4318`. You type it as http:// with an IP address and a port. While the choice is Metrics or Metrics and traces, the program gets the load, and with the traces also the way of each press. With no collector, nothing goes over the network. "answers" means that it took the last request, and "no answer" that it did not. Each session starts with no collector. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Columns | In Edit room, how many fixtures are in one row of Grid. | none |
 | Colour temperature | The fader in Colour from cold to warm light. Off is no correction. | none |
+| Columns of the grid | In Edit layout, how many columns the grid of the layout has, from 4 to 96. Rows of the grid is from 4 to 64. | none |
 | Compare | The choice beside Take over the rows of the take on the Timeline, from 2 takes of the song. The rows show the take that you select as quiet traces behind the actions, and a thing that only this take has gets its own row. The song does not play it, so the lights stay. No take shows no trace. | Diff |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
 | Control | In Running, for a cue stack of the show of a song: how many of the channels that have a source it holds now, in percent. In the view Engine, the tab that shows which parts control each light. | none |
 | Controls no light | In the view Engine, the programmer holds each light of a cue stack that plays. | none |
+| Copy | The button in the list Layouts that makes a new layout with the widgets of the layout that shows, for example "Copy Patch". With no name in the field the new one is "Patch 2". | none |
 | Copy to the next phase | The button of the tool line of the Timeline for a selected cue, key D. The next phase with the same label gets the same cue, at the same distance from its start. The copy ends with that phase at the latest. | none |
 | Correct | The button in Open song while the Playhead follows a deck with another beat grid than the song. The text beside it is The deck has another beat grid. Correct selects the grid of VirtualDJ for the song. | none |
 | Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Those that you make in the Timeline win over all others. The show file keeps them until you press Save, and then the file of Bossylights has them. Musicky and Bossylights each have a file of corrections. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
@@ -109,12 +114,14 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Distance | What Measure says: how far its 2 points are apart, in m. | none |
 | DMX map | The widget that shows each universe with its 512 channels, 64 in a line, and each fixture at its channels. You move a fixture to another address with a drag. | none |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
-| Dock | The 2 lines at the bottom of the new window. They are the same in each layout, with Blackout, Undo, the state of the rig, Release and the Grand Master. | none |
+| Dock | The 2 lines at the bottom of the new window. They are the same in each layout, with Blackout, the layouts, Undo, the state of the rig, Release and the Grand Master. Its widgets are on a grid of 48 x 2 cells, and Edit layout changes them. | none |
 | Doctor | The button in the line under the bar, and the region at the right edge that it opens. Doctor checks the real rig with you: the desk decides what it can see, and asks you for the light. The button says Ready, or the 1 thing that is open. While PERFORM is on, Doctor only reads. | none |
 | Down | In Edit room, how far the rows of Grid or As group are apart, in m. | none |
 | Drawing | In the Load line of the Timeline: the drawing of the waveform and of the rows Energy and Stems. It reports how many times the desk drew one of them since the window opened, and the times of the last 1000 draws. | none |
 | Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
+| Edit layout | The button in the dock that lets you change the layout that shows, and the dock. You drag a widget to another place, change its size at its corner, remove it, or add another one. The widgets do nothing until you press Done. Only the keys of Blackout, Undo and Escape work. | none |
 | Edit room | The button of the Visualizer in 3D that shows the fields of the Place of the selected fixtures. No edit of the room changes the light. It also shows the fields of the Room, and the fields of the Strip when an LED strip or a panel is selected. | none |
+| Empty layout | The button in the list Layouts that makes a new layout with no widgets. | none |
 | Energy | How strong the sound of a bar is, in percent, as the analysis says. The row Energy of the Timeline shows one column for each bar, and the facts of a selected phase show the mean of its bars. | none |
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. Quit Bossylights ends it. | none |
 | Engine view | The view and the layout Engine: if all parts of the engine run as usual, what the show needs, and each finding with its cause and what it reaches. | none |
@@ -122,6 +129,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Estimate | In the Visualizer, a value that the file of the fixture does not give, so the desk takes a usual one: size, beam, travel or, in 3D, flash. | none |
 | Events | The row of the Timeline with what the analysis found at single bars: Entry, Lift, Vocal in and Vocal out. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
+| Expand | The button at the left or the right side of a layout with the name of a collapsed widget. It gives the widget its place again. | none |
 | Facts from the show | The switch in Doctor. While it is on, Doctor keeps facts of your normal work: a lost cable, a Blackout, the last 10 presses and the frames that are missed. They stay on this Mac. It starts on. Keep this works also while it is off. | none |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
 | Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
@@ -192,8 +200,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Layer | The list of an FX with a Script for how its picture joins the layers below it, which are the FX with a lower number in the same cue. Normal covers them, Mask lets them through where the picture is bright, Add adds the picture to them, and Subtract takes it away from them. | Blend mode |
 | Layer down | The button of an FX that moves it one layer down, below the FX before it. It is off on the lowest layer. | none |
 | Layer up | The button of an FX that moves it one layer up, over the FX after it. It is off on the highest layer. | none |
-| Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs, Stage or Song. | none |
+| Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs, Stage or Song. In the new window it is a grid with widgets, and its button is in the dock. | none |
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
+| Layouts | The widget of the dock with a button for each layout, the button + and Edit layout. The button + opens the list of the layouts, where you make, rename, copy, remove or reset one. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Length | How long a cue or a phase of a song is, in seconds and in bars. The facts of a selected phase or cue on the Timeline show it. A cue of a song plays for its length. In Edit room, how long an LED strip or a panel is, in m. | none |
@@ -327,7 +336,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Rename palette | The field in the Used by list of a palette: type the new name, then press Enter. Each cue keeps the palette, and the output stays the same. | none |
 | Replace | The name of a store button in the programmer while the name that you typed is in use, for example "Replace Red, in 6 cues". A press stores the new values under the same name. | none |
 | Report period | The time in ms between two reports of the decks that the desk asks VirtualDJ for. You type it in Decks, from 1 to 1000. Its first value is 10 ms. A shorter time gives a position that is more exact, and more work. The Show file keeps it. | none |
-| Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
+| Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. In the new window the button is in the list Layouts. | none |
+| Reset the dock | The button in the list Layouts that gives the dock the widgets and the places again that come with the desk. | none |
 | Result | In Doctor, what a check found: Right, Not right, Good enough for an answer that you accepted, or Not known when a light or an output has no fact. The desk stores the facts and calculates the result again each time. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
@@ -398,7 +408,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | Travel | How far the pan and the tilt of a fixture turn. | none |
 | Turn | The setting of a movement FX: how far its Shape is turned, in degrees. With a Script, the list Turn turns its picture clockwise: 0°, 90°, 180° or 270°. | Rotation |
-| Undo | Take back the last change of the show, or of the layout that shows. | none |
+| Undo | Take back the last change of the show, or of the layout that shows. The button Undo of Edit layout takes back only what you changed since you pressed Edit layout. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Upright | The switch of Edit room for Grid and As group: the rows are one above the other, and row 1 is on top. Off, the rows lie flat. | none |

@@ -39,13 +39,48 @@ export async function middleOf(locator: Locator): Promise<Spot> {
   return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
 }
 
-/** The middle of the channel `address` of `universe` in the DMX map. The group "Universe 1" is the area of its 512 channels: 8 lines with 64 channels each. */
-export async function spotOf(page: Page, universe: number, address: number): Promise<Spot> {
-  const area = widgetOf(page, "DMX map").getByRole("group", { name: `Universe ${universe}`, exact: true });
+/** The middle of the channel `address` of `universe` in the DMX map, or in `map` when the layout has more than 1. The group "Universe 1" is the area of its 512 channels: 8 lines with 64 channels each. */
+export async function spotOf(page: Page, universe: number, address: number, map = widgetOf(page, "DMX map")): Promise<Spot> {
+  const area = map.getByRole("group", { name: `Universe ${universe}`, exact: true });
   await area.scrollIntoViewIfNeeded();
   const { x, y, width, height } = (await area.boundingBox())!;
   const [column, line] = [(address - 1) % 64, Math.floor((address - 1) / 64)];
   return { x: Math.round(x + ((column + 0.5) * width) / 64), y: Math.round(y + ((line + 0.5) * height) / 8) };
+}
+
+/** The place of a widget on a grid, in cells from 0. */
+export type Area = readonly [column: number, row: number, columns: number, rows: number];
+
+/** Where the cells of a grid are in the window. */
+export interface Cells {
+  /** The box of an area, in pixels. */
+  boxOf(area: Area): { left: number; top: number; right: number; bottom: number };
+  /** The middle of a cell. */
+  middle(column: number, row: number): Spot;
+  /** The place on the line before `column`, in the middle of the gap, at the height of the middle of `row`. */
+  columnLine(column: number, row: number): Spot;
+  /** The place on the line above `row`, in the middle of the gap, over the middle of `column`. */
+  rowLine(row: number, column: number): Spot;
+}
+
+/** The space between 2 cells, in pixels: `--gap` of the new window, 0.375rem. */
+const GAP = 6;
+
+/** Calculates the cells of `grid` from its size, for a number of columns and rows. All cells have the same size, and a gap is between them. */
+export async function cellsOf(grid: Locator, columns: number, rows: number): Promise<Cells> {
+  const { x, y, width, height } = await grid.evaluate((element) => {
+    const [box, style] = [element.getBoundingClientRect(), getComputedStyle(element)];
+    const [left, top, right, bottom] = [style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom].map(parseFloat) as [number, number, number, number];
+    return { x: box.x + left, y: box.y + top, width: box.width - left - right, height: box.height - top - bottom };
+  });
+  const [wide, high] = [(width + GAP) / columns, (height + GAP) / rows];
+  const spot = (column: number, row: number, across: number, down: number): Spot => ({ x: Math.round(x + column * wide - across), y: Math.round(y + row * high - down) });
+  return {
+    boxOf: ([column, row, wideOf, highOf]) => ({ left: x + column * wide, top: y + row * high, right: x + (column + wideOf) * wide - GAP, bottom: y + (row + highOf) * high - GAP }),
+    middle: (column, row) => spot(column + 0.5, row + 0.5, GAP / 2, GAP / 2),
+    columnLine: (column, row) => spot(column, row + 0.5, GAP / 2, GAP / 2),
+    rowLine: (row, column) => spot(column + 0.5, row, GAP / 2, GAP / 2),
+  };
 }
 
 /** Drags with the mouse from `from` to `to`. `held` runs at `to`, before the button of the mouse comes up. */
@@ -58,13 +93,14 @@ export async function drag(page: Page, from: Spot, to: Spot, held: () => Promise
 }
 
 /**
- * Nothing of the widgets `names` is cut: each widget is in the window, no part of it is wider than the widget, each control is in the box of its widget, and each word of a control is in the box of the control.
+ * Nothing of the widgets `names` is cut, also when a widget is there 2 times: each one is in the window, no part of it is wider than the widget, each control is in the box of its widget, and each word of a control is in the box of the control.
  * A fixture in the DMX map can be below the edge of the widget, because the map scrolls, and its name can be cut, because its block is as wide as its channels.
  */
 export async function expectWhole(page: Page, names: string[]) {
   await fitted(page);
   for (const name of names) {
-    const faults = await widgetOf(page, name).evaluate((widget) => {
+    await expect(widgetOf(page, name), `${name} shows`).not.toHaveCount(0);
+    const faults = await widgetOf(page, name).evaluateAll((widgets) => widgets.flatMap((widget) => {
       /** The room for the rounding of the browser, in pixels. */
       const ROUNDING = 0.5;
       const beside = (inner: DOMRect, outer: DOMRect) => inner.left < outer.left - ROUNDING || inner.right > outer.right + ROUNDING;
@@ -96,7 +132,7 @@ export async function expectWhole(page: Page, names: string[]) {
         }
       }
       return faults;
-    });
+    }));
     expect(faults, `${name} is whole`).toEqual([]);
   }
 }

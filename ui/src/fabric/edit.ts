@@ -1,0 +1,147 @@
+// Edit layout, and each change that the mouse makes to a layout or to the dock. The rules of the grid are in `grid.ts`, and `layouts.ts` stores the result.
+import { batch, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
+import { WORDS } from "../refusals";
+import { createDrag, type Guard } from "./drag";
+import { add, borders, bring, collapse, expand, move, moveBorder, regrid, remove, resize, write, type Border, type Layout, type Result, type Stop } from "./grid";
+import type { LayoutRow, Layouts } from "./layouts";
+import type { Tables } from "./tables";
+
+export type Where = "layout" | "dock";
+/**
+ * | state | event                                          | next                            |
+ * |-------|------------------------------------------------|---------------------------------|
+ * | show  | the button +                                   | menu                            |
+ * | menu  | the button +, Escape, a layout, or a reset     | show                            |
+ * | menu  | a new layout                                   | edit                            |
+ * | show  | Edit layout                                    | edit                            |
+ * | edit  | + Add widget                                   | add                             |
+ * | add   | + Add widget, Close, Escape                    | edit                            |
+ * | edit  | Escape, or another layout shows                | show                            |
+ * | each  | Done, or a fault                               | show                            |
+ *
+ * `menu` is the list of the layouts, and `at` the place of its button in the window, from 0 to 1. `add` is Edit layout with the list of the widgets.
+ */
+type Mode = { is: "show" } | { is: "menu"; at: number } | { is: "edit" } | { is: "add" };
+type Cell = readonly [column: number, row: number];
+
+/** Where the mouse is on a grid, in cells. The middle of a gap is on a line of the grid. */
+function cellAt(element: Element, { columns, rows }: Layout, { clientX, clientY }: MouseEvent): Cell {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const gap = Number.parseFloat(getComputedStyle(element).columnGap);
+  return [((clientX - left + gap / 2) * columns) / (width + gap), ((clientY - top + gap / 2) * rows) / (height + gap)];
+}
+const floor = ([column, row]: Cell): Cell => [Math.floor(column), Math.floor(row)];
+
+export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text: string) => void; guarded: Guard; failed: (error: unknown) => void }) {
+  const { tables, layouts } = desk;
+  const { least } = layouts;
+  const [mode, setMode] = createSignal<Mode>({ is: "show" });
+  const editing = createMemo(() => mode().is === "edit" || mode().is === "add");
+  /** The changes since the mode is on: Undo of the mode takes back only these. */
+  const [steps, setSteps] = createSignal(0);
+  const start = () => {
+    setSteps(0);
+    setMode({ is: "edit" });
+  };
+
+  const rowOf = (where: Where) => (where === "dock" ? layouts.dock() : layouts.now());
+  /** What a drag gives, while the mouse is down. */
+  const [tried, setTried] = createSignal<{ where: Where; result: Result }>();
+  const triedIn = (where: Where) => { const now = tried(); return now?.where === where ? now.result : undefined; };
+  const layoutOf = (where: Where) => triedIn(where)?.layout ?? rowOf(where).layout;
+
+  const nameOf = (widget: string) => tables.widgets[widget]?.name ?? widget;
+  const wordsOf = ({ why, widget }: Stop) => (why === "small" ? `${nameOf(widget)} cannot be smaller` : `There is not enough space for ${nameOf(widget)}`);
+
+  /** The end of a gesture: 1 change of the show, when the layout is another one. */
+  const take = (where: Where, { layout, stop }: Result, quiet = false) => {
+    const row = rowOf(where);
+    if (stop) desk.say(wordsOf(stop));
+    if (write(layout) === write(row.layout)) return;
+    if (!quiet) setSteps((count) => count + 1);
+    layouts.change(row.key, layout, quiet).then(({ why }) => why !== undefined && !quiet && setSteps((count) => Math.max(0, count - 1)), desk.failed);
+  };
+
+  const mouse = createDrag(desk.guarded);
+  const grids: Partial<Record<Where, Element>> = {};
+  /** The mouse goes down. `change` gives the layout for the cell where the mouse is. */
+  const drag = (where: Where, change: (base: Layout, now: Cell, from: Cell) => Result) => desk.guarded((event: PointerEvent) => {
+    const base = rowOf(where).layout;
+    const from = cellAt(grids[where]!, base, event);
+    mouse.start(event, {
+      onMove: (now) => setTried({ where, result: change(base, cellAt(grids[where]!, base, now), from) }),
+      onDrop: () => batch(() => {
+        take(where, tried()!.result);
+        setTried(undefined);
+      }),
+      onCancel: () => setTried(undefined),
+    });
+  });
+  // Another client, Undo or another layout: what he drags is no longer where he took it.
+  createEffect(on(() => { const now = tried(); return now && write(rowOf(now.where).layout); }, (now, before) => { if (now !== undefined && before !== undefined && now !== before) mouse.cancel(); }));
+
+  const end = () => {
+    mouse.cancel();
+    setMode({ is: "show" });
+  };
+  const show = (key: LayoutRow["key"]) => {
+    setMode({ is: "show" });
+    layouts.show(key);
+  };
+  const undo = () => {
+    if (steps() === 0) return desk.say(WORDS.NothingToUndo);
+    setSteps((count) => count - 1);
+    layouts.undo().catch(desk.failed);
+  };
+  return {
+    mode, editing, steps, start, end, layoutOf, nameOf,
+    grid: (where: Where, element: Element) => { grids[where] = element; },
+    /** The widget that stops the drag, with the reason. */
+    stopIn: (where: Where) => { const stop = triedIn(where)?.stop; return stop && { at: stop.at, words: wordsOf(stop) }; },
+    trying: () => tried() !== undefined,
+    leave: () => { if (untrack(editing)) end(); },
+    close: () => setMode((now) => (now.is === "add" ? { is: "edit" } : now.is === "menu" ? { is: "show" } : now)),
+    toggleList: () => setMode((now) => ({ is: now.is === "add" ? "edit" : "add" })),
+    toggleMenu: (at: number) => setMode((now) => (now.is === "menu" ? { is: "show" } : { is: "menu", at })),
+    /** Whether the mode used a key. */
+    press: (key: string): boolean => {
+      const { is } = mode();
+      if (key === "Esc" && tried()) mouse.cancel();
+      else if (key === "Esc" && (is === "add" || is === "menu")) setMode({ is: is === "add" ? "edit" : "show" });
+      else if (key === "Esc" && is === "edit") end();
+      else if (key === "⌘Z" && editing()) undo();
+      else if (/^⌘[1-9]$/.test(key) && !editing()) {
+        const row = layouts.list()[Number(key[1]) - 1];
+        if (row) show(row.key);
+      } else return false;
+      return true;
+    },
+    undo, show,
+    /** Blackout, the Grand Master and Release stay in the dock. Only a second one can go. */
+    canRemove: (where: Where, widget: string) => !tables.widgets[widget]?.stays || layoutOf(where).widgets.filter((each) => each.widget === widget).length > 1,
+    move: (where: Where, key: number) => drag(where, (base, now, from) => {
+      const [[column, row], [fromColumn, fromRow]] = [floor(now), floor(from)];
+      return move(base, key, [column - fromColumn, row - fromRow], least);
+    }),
+    resize: (where: Where, key: number) => drag(where, (base, now) => resize(base, key, floor(now), least)),
+    bring: (where: Where, widget: string) => drag(where, (base, now) => bring(base, widget, floor(now), least)),
+    add: (where: Where, widget: string) => {
+      const result = add(rowOf(where).layout, widget, least);
+      take(where, result);
+      if (!result.stop) desk.say(`Added ${nameOf(widget)}`);
+    },
+    remove: (where: Where, key: number) => take(where, { layout: remove(rowOf(where).layout, key) }),
+    regrid: (columns: number, rows: number) => take("layout", regrid(rowOf("layout").layout, columns, rows, least)),
+    // Outside of the mode.
+    borders: () => (editing() ? [] : borders(layoutOf("layout"))),
+    moveBorder: (border: Border) => drag("layout", (base, now) => moveBorder(base, border, Math.round(now[border.axis]), least)),
+    /** To collapse or to expand a widget is no step of Undo. */
+    collapse: (key: number) => take("layout", { layout: collapse(rowOf("layout").layout, key) }, true),
+    expand: (key: number) => take("layout", expand(rowOf("layout").layout, key, least), true),
+    /** A new layout with the widgets of the one that shows, or with none, and its Edit layout. */
+    make: (typed: string, isEmpty: boolean) => {
+      const { layout } = rowOf("layout");
+      layouts.make(layouts.nameFor(typed), isEmpty ? { ...layout, widgets: [] } : layout).then((made) => made && start(), desk.failed);
+    },
+  };
+}
