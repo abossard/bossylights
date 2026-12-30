@@ -41,7 +41,7 @@
 .w-strip { position: relative; height: 100%; overflow: hidden; background: linear-gradient(to right, var(--well-line) 1px, transparent 1px) 0 0 / calc(100% / 16) 100%, var(--well); border: 1px solid var(--line); }
 .w-strip .w-block { top: 0; height: 100%; pointer-events: none; }
 .w-end { width: 1.25rem; height: 1.25rem; margin-left: var(--gap); padding: 0; background: var(--bg); border: 3px solid var(--edge); border-radius: 50%; cursor: crosshair; touch-action: none; }
-.w-end[data-on] { background: var(--ok); border-color: var(--ok); }
+.w-end[data-lamp] { background: var(--lamp); border-color: var(--lamp); }
 .w-end:hover { border-color: var(--paper); transform: scale(1.2); }
 
 .w-found { min-width: 0; display: grid; gap: var(--gap); padding-top: var(--sp-2); border-top: var(--rule) solid var(--line); }
@@ -60,9 +60,15 @@
 .w-messages :is(th, td):nth-child(2) { width: 4.75rem; }
 .w-messages :is(th, td):nth-child(3) { width: 3.75rem; }
 .w-facts td:first-child { color: var(--mute); }
+.w-goes :is(th, td):first-child { width: 4.75rem; }
+.w-goes :is(th, td):nth-child(2):not(:last-child) { width: 4.25rem; }
+.w-goes td:has(.k-list) { overflow: visible; padding: 2px 0; }
+.w-goes .k-field-label { position: absolute; clip-path: inset(50%); }
+.w-goes .k-list-button { min-height: var(--tool); }
+@container widget (width < 17.5rem) { .w-messages :is(th, td):nth-child(2) { display: none; } }
 .w-values { display: grid; gap: var(--sp-1); color: var(--mute); font-size: var(--text-sm); }
 .w-bars { width: 100%; height: 3.375rem; display: block; background: var(--well); }
-.w-bars path { fill: none; stroke: var(--ok); stroke-width: 1; }
+.w-bars path { fill: none; stroke: var(--ok); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .w-learn { display: grid; gap: var(--sp-2); padding: var(--sp-2); background: var(--s1); }
 
 .w-controller { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--well); }
@@ -72,9 +78,13 @@
 .w-controller[data-gone] > div { opacity: 0.55; }
 .w-controller [data-kind] { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--well-line); border-radius: 0.1875rem; cursor: pointer; }
 .w-controller [data-kind] > b { position: absolute; z-index: 1; inset: auto 0 0; max-height: 100%; padding: 1px 2px 3px; overflow: hidden; font: 700 clamp(0.625rem, 2.7cqw, 0.9375rem) / 1.02 var(--font-display); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
-.w-controller [data-mapped] { background: color-mix(in srgb, var(--paper) 22%, var(--well-line)); }
+.w-controller [data-mapped] { background: color-mix(in srgb, var(--own, var(--paper)) 36%, var(--well-line)); }
 .w-controller [data-mapped] > b { border-bottom: 3px solid var(--paper); }
-.w-controller [data-kind="Key"] { border-radius: 1rem; }
+/* a round button has its lamp in the middle and its name under it */
+.w-controller [data-kind="Key"] { background: none; }
+.w-controller [data-kind="Key"]::after { content: ""; position: absolute; top: 42%; left: 50%; height: min(58%, 1.75rem); aspect-ratio: 1; background: var(--well-line); border-radius: 50%; transform: translate(-50%, -50%); }
+.w-controller [data-kind="Key"][data-mapped]::after { background: color-mix(in srgb, var(--own, var(--paper)) 50%, var(--well-line)); }
+.w-controller [data-kind="Key"] > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-controller [data-kind="Fader"] { background: linear-gradient(var(--edge), var(--edge)) center 35% / 3px 68% no-repeat, var(--bg); }
 .w-controller [data-kind="Fader"]::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: calc(24% + var(--at) * 0.58); height: 12%; background: var(--mute); }
 .w-controller [aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: 1px; }

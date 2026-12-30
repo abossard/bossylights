@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { UNIVERSE } from "../fabric/channels";
 import { listen } from "../fabric/drag";
 import { baseOf } from "../fabric/things";
@@ -79,7 +79,11 @@ export function Connections() {
   listen("pointerup", (event) => { const to = io.wire() === "to an output" ? outAt(event) : undefined; if (to !== undefined) io.connect(to); });
   listen("pointerdown", ({ target }) => { if (io.wire() !== "none" && !(target as Element).closest("[data-port], [data-out], [data-row], .f-action")) io.stop(); });
   createEffect(() => { if (io.wire() === "none") setPull(undefined); });
+  // After Connect the frame is on the first end that fits, so the arrows and Enter can end the line.
+  createEffect(on(io.starts, () => box.querySelector<HTMLElement>(io.wire() === "to a universe" ? "[data-row]" : "[data-out]")?.focus(), { defer: true }));
 
+  /** The lamp of the output of a universe. With 2 outputs, the one with a fault. */
+  const lampOf = (universe: number) => { const lamps = io.outputs().filter(({ universes }) => universes.includes(universe)).map(({ lamp }) => lamp); return lamps.find((lamp) => lamp !== "ok") ?? lamps[0]; };
   const how = (event: PointerEvent) => (event.shiftKey ? "row" : event.metaKey ? "more" : "only");
   const downRow = (universe: number, event: PointerEvent) => {
     if ((event.target as Element).closest("[data-port]")) return;
@@ -112,7 +116,7 @@ export function Connections() {
                     {(part) => <span class="w-block" data-form={part().form} title={part().name} style={{ left: `${(part().from / UNIVERSE) * 100}%`, width: `${((part().to - part().from) / UNIVERSE) * 100}%` }}><span>{part().name}</span></span>}
                   </Index>
                 </div>
-                <button type="button" class="w-end" data-mouse data-port={universe} data-on={io.outputs().some(({ universes }) => universes.includes(universe)) ? "" : undefined} aria-label={`Connect universe ${universe}`} onPointerDown={(event) => { event.preventDefault(); startAt(universe); }} />
+                <button type="button" class="w-end" data-mouse data-port={universe} data-lamp={lampOf(universe)} aria-label={`Connect universe ${universe}`} onPointerDown={(event) => { event.preventDefault(); startAt(universe); }} />
               </div>
             )}
           </For>

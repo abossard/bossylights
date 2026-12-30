@@ -31,7 +31,8 @@ export function Controller() {
   onCleanup(() => takers.delete(taker));
   const rows = () => io.controls().map(({ place }) => place[1]);
   const top = () => Math.min(...rows());
-  const does = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift())?.does;
+  const mapping = (control: Control) => io.mappings().find((each) => each.control === control.name && each.shift === io.shift());
+  const does = (control: Control) => mapping(control)?.does ?? control.first;
   /** The last value of a fader, in percent. */
   const level = (control: Control) => { const last = io.heard.rows().find((row) => row.control === control.name); return last ? (Number(last.value) / 127) * 100 : 0; };
   return (
@@ -42,8 +43,8 @@ export function Controller() {
           <div role="listbox" aria-label="Controls of the controller" style={{ "grid-template-columns": `repeat(${Math.max(...io.controls().map(({ place }) => place[0]))}, minmax(0, 1fr))`, "grid-template-rows": [...new Set(rows())].sort((a, b) => a - b).map((row) => (io.controls().some(({ kind, place }) => kind === "Fader" && place[1] === row) ? "minmax(0, 2.4fr)" : "minmax(0, 1fr)")).join(" ") }}>
             <For each={io.controls()}>
               {(control) => (
-                <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={control.kind} data-over={over()?.control === control ? "" : undefined} data-mapped={does(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined}
-                  style={{ "grid-area": `${control.place[1] - top() + 1} / ${control.place[0]}`, "--at": control.kind === "Fader" ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
+                <div role="option" tabindex={-1} aria-label={control.name} title={`${control.name}: ${does(control) ?? "No mapping"}`} aria-selected={io.input()?.id === "controller" && io.control() === control.name} data-control={control.name} data-kind={control.kind} data-over={over()?.control === control ? "" : undefined} data-mapped={mapping(control) ? "" : undefined} data-arrived={io.heard.arrived().has(control.name) ? "" : undefined}
+                  style={{ "grid-area": `${control.place[1] - top() + 1} / ${control.place[0]}`, "--own": mapping(control)?.colour, "--at": control.kind === "Fader" ? `${level(control)}%` : undefined }} onFocus={() => io.chooseControl(control.name)} onPointerDown={() => io.chooseControl(control.name)}>
                   <b>{control.kind === "Shift" ? "Shift" : does(control)}</b>
                 </div>
               )}

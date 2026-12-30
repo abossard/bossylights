@@ -20,6 +20,8 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
   const [wire, setWire] = createSignal<Wire>("none");
   /** The output or the universe that has the frame while the line waits. */
   const [aim, setAim] = createSignal<string | number>();
+  /** Counts the starts of the line with the action Connect: the frame then goes to the other side. */
+  const [starts, setStarts] = createSignal(0);
   const [control, setControl] = createSignal<string>();
   const [shift, setShift] = createSignal(false);
 
@@ -52,7 +54,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
   const start = () => { setAim(undefined); setWire(chosen().is === "output" ? "to a universe" : "to an output"); };
 
   return {
-    ...now, chosen, wire, control, shift, universes, output, input, connect, start, stop, setShift,
+    ...now, chosen, wire, starts, control, shift, universes, output, input, connect, start, stop, setShift,
     choose,
     chooseUniverse: (universe: number, how: How, count: number) => {
       const at = chosen();
@@ -69,7 +71,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
     /** The action Connect: it starts the line, gives it the end that has the frame, or ends it. */
     pressConnect: () => {
       const end = aim();
-      if (wire() === "none") start();
+      if (wire() === "none") { start(); setStarts((count) => count + 1); }
       else if (end !== undefined) connect(end);
       else stop();
     },
@@ -81,6 +83,7 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
       return true;
     },
     pressDisconnect: () => { const at = output(); void hear(at ? now.disconnect(at.universes, at.key) : now.disconnect(universes())); },
+    send: (universe: number, key: string | undefined) => void hear(now.route(universe, key)),
     take: (universe: number, key: string) => void hear(now.disconnect([universe], key)),
     add: async (addresses: readonly string[], color?: Color) => {
       const { key, why } = await now.addNetwork(addresses, color);

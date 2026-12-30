@@ -3,6 +3,14 @@ import type { Fabric } from "../fabric/store";
 import type { ActionRow } from "../fabric/tables";
 
 const isMapping = ({ isOpen }: Fabric) => isOpen("controller");
+/** Opens the Controller and the Library beside each other, or collapses both: the operator drags from one to the other. */
+export function mapControls(desk: Fabric) {
+  const open = !isMapping(desk);
+  desk.setOpen("things", open);
+  desk.setOpen("controller", open);
+  desk.io.choose({ is: "input", id: "controller" });
+  if (open) desk.say("Drag a cue stack from the Library to a pad, a button or a fader");
+}
 const hasMapping = ({ io }: Fabric) => io.input()?.id === "controller" && io.mappings().some(({ control, shift }) => control === io.control() && shift === io.shift());
 
 export const IO_ACTIONS: readonly ActionRow[] = [
@@ -10,7 +18,7 @@ export const IO_ACTIONS: readonly ActionRow[] = [
   { line: "io", name: "Disconnect", key: "D", on: "own", does: ({ io }) => io.pressDisconnect(), off: ({ io }) => (io.output()?.universes.length || io.outputs().some(({ universes }) => universes.some((each) => io.universes().includes(each))) ? undefined : "Select a connected output or universe") },
   {
     line: "io", name: "Map controls", key: "M", on: "own", isOn: isMapping, off: ({ io }) => (io.profile() === undefined ? "No controller is connected" : undefined),
-    does: (desk) => { desk.setOpen("controller", !isMapping(desk)); desk.io.choose({ is: "input", id: "controller" }); },
+    does: mapControls,
   },
   { line: "io", name: "Add network output", key: "N", on: "own", wide: 1.6, does: (desk) => { desk.setOpen("ioDetails", true); desk.io.choose({ is: "new" }); }, off: () => undefined },
   {

@@ -1,7 +1,7 @@
 // The messages of today for the layout I/O: the outputs, the inputs, the controls of the MIDI controller and the commands for them. No other file of this layout knows a message.
 import { createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import { engineAddress, type Engine } from "../engine";
-import type { Color, Command, MappingAction, OutputKind, Reply } from "../engine-api";
+import type { Color, Command, MappingAction, OutputKind, Reply, Rgb } from "../engine-api";
 import { actionName, masterName, pageNames } from "../mapping";
 import { adapterName, isIpAddress, type Picture } from "../picture";
 import { commandError } from "../refusals";
@@ -37,6 +37,8 @@ export interface Control {
   kind: "Pad" | "Key" | "Shift" | "Fader";
   place: readonly [column: number, row: number];
   sends: string;
+  /** What it does with no mapping, when its profile says it. */
+  first?: string;
 }
 /** 1 row for each control that sent something, the newest first. More messages of the same control one after the other are 1 row. */
 export interface Heard {
@@ -50,6 +52,8 @@ export interface MappingNow {
   shift: boolean;
   action: MappingAction;
   does: string;
+  /** The colour of the mapping, else that of its cue stack. */
+  colour?: string | undefined;
 }
 /** What the output sent last: each universe with the number of its channels, one after the other in `bytes`. */
 export type SentNow = Extract<Reply, { Sent: unknown }>["Sent"];
@@ -62,12 +66,14 @@ export const shortAddress = (address: string) => (address.endsWith(DDP_PORT) ? a
 const longAddress = (text: string) => (text.includes(":") ? text.trim() : `${text.trim()}${DDP_PORT}`);
 export const addressRefused = (text: string) => (isIpAddress(longAddress(text)) ? undefined : "Type an IP address, for example 192.168.1.50");
 
-interface Profile { name: string; controls: { name: string; kind: Control["kind"]; place: [number, number]; address: { Note: number } | { Controller: number } }[] }
+interface Profile { name: string; controls: { name: string; kind: Control["kind"]; place: [number, number]; address: { Note: number } | { Controller: number }; function?: "Blackout" | "GrandMaster" | { Page: number } }[] }
 /** The profiles that are in the engine. The files are the same. */
 const PROFILES = Object.values(import.meta.glob<Profile>("../../../crates/midi/profiles/*.json", { eager: true, import: "default" }));
+const FIRST = { Blackout: "Blackout", GrandMaster: "Grand Master" } as const;
 const controlsOf = (profile: string | undefined): Control[] =>
-  (PROFILES.find(({ name }) => name === profile)?.controls ?? []).map(({ name, kind, place, address }) => ({ name, kind, place, sends: "Note" in address ? `Note ${address.Note}` : `CC ${address.Controller}` }));
+  (PROFILES.find(({ name }) => name === profile)?.controls ?? []).map(({ name, kind, place, address, function: first }) => ({ name, kind, place, sends: "Note" in address ? `Note ${address.Note}` : `CC ${address.Controller}`, ...(first === undefined ? {} : { first: typeof first === "string" ? FIRST[first] : `Page ${first.Page}` }) }));
 
+const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
 const adapterKey = (adapter: number | string) => `usb ${adapter}`;
 const adaptersOf = ({ adapters }: Picture) => Array.from({ length: adapters }, (_, at) => at + 1);
 
@@ -160,20 +166,28 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   const setUp = (number: number, kind: OutputKind, universes: readonly number[]): Command => ({ SetOutput: { output: number, kind, universes: [...universes], rate: untrack(picture)?.state.outputs[number - 1]?.rate ?? null } });
   const kindOfAdapter = (key: string): OutputKind | undefined => { const adapter = adaptersOf(untrack(picture)!).find((each) => adapterKey(each) === key); return adapter === undefined ? undefined : { DmxUsbPro: { adapter } }; };
 
-  const connect = (key: string, universes: readonly number[]): Promise<string | undefined> => {
+  const added = (key: string, universes: readonly number[]): Command | undefined => {
     const output = of(key);
     const list = [...new Set([...(output?.network ? output.universes : []), ...universes])].sort((a, b) => a - b);
     const now = output?.network ? list : list.slice(0, UNIVERSES_OF_USB);
-    if (output?.number !== undefined) { const { kind } = setUpOf(output.number)!; return send([setUp(output.number, kind, now)]); }
+    if (output?.number !== undefined) { const { kind } = setUpOf(output.number)!; return setUp(output.number, kind, now); }
     const kind = kindOfAdapter(key);
-    return kind ? send([{ AddOutput: { kind, universes: now } }]) : Promise.resolve("This output is not there now");
+    return kind && { AddOutput: { kind, universes: now } };
   };
+  const connect = (key: string, universes: readonly number[]) => { const command = added(key, universes); return command ? send([command]) : Promise.resolve("This output is not there now"); };
   /** Takes the universes from this output, or from each output. An adapter with no universe is no output of the show: its device gets the dark frame. */
-  const disconnect = (universes: readonly number[], key?: string) => send(untrack(outputs).flatMap((output): Command[] => {
+  const taken = (universes: readonly number[], key?: string) => untrack(outputs).flatMap((output): Command[] => {
     if (output.number === undefined || (key !== undefined && output.key !== key) || !output.universes.some((each) => universes.includes(each))) return [];
     const rest = output.universes.filter((each) => !universes.includes(each));
     return [rest.length === 0 && !output.network ? { RemoveOutput: { output: output.number } } : setUp(output.number, setUpOf(output.number)!.kind, rest)];
-  }));
+  });
+  const disconnect = (universes: readonly number[], key?: string) => send(taken(universes, key));
+  /** The universe goes only to this output, or to none. */
+  const route = (universe: number, key: string | undefined) => {
+    const others = untrack(outputs).filter((output) => output.key !== key).flatMap((output) => taken([universe], output.key));
+    const command = key === undefined || of(key)?.universes.includes(universe) ? undefined : added(key, [universe]);
+    return send([...others, ...(command ? [command] : [])]);
+  };
   /** Adds an output for each address, and gives the key of the first one. */
   const addNetwork = async (addresses: readonly string[], color: Color = "Rgbw"): Promise<{ why?: string | undefined; key?: string | undefined }> => {
     const before = new Set(untrack(outputs).map(({ key }) => key));
@@ -211,7 +225,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   /** The profile of the controller, else the first one that has mappings: he can also work on them with no controller. */
   const profile = createMemo(() => controllerName() ?? mappingList()?.[0]?.profile);
   const controls = createMemo(() => controlsOf(profile()));
-  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? (mappingList() ?? []).filter((each) => each.profile === profile()).map(({ control, shift, action }) => ({ control, shift, action, does: actionName(action, now) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? (mappingList() ?? []).filter((each) => each.profile === profile()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const heard = createHeard(engine, isHeard);
   const clock = () => picture()?.state.clock;
   const inputs = createMemo((): InputNow[] => {
@@ -242,7 +256,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>) {
   };
 
   return {
-    outputs, connect, disconnect, addNetwork, setNetwork, removeOutput, createSent,
+    outputs, connect, disconnect, route, addNetwork, setNetwork, removeOutput, createSent,
     /** The address of each device that answers on the network and that no output uses. */
     found: createMemo(() => { const used = outputs().map(({ network }) => network?.address); return ready() ? (picture()?.ddp ?? []).filter((address) => !used.includes(address)) : []; }, [], { equals: (was, now) => was.join() === now.join() }),
     /** The levels of a universe in the last frame, from 0 to 255. */

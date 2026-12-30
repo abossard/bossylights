@@ -53,8 +53,11 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   const pro = outputs(page).getByRole("option", { name: /^DMX USB Pro/ });
   await expect(pro).toContainText("No universe");
   await universe(page, 1).click();
-  await actionOf(page, "Connect").click();
-  await pro.click();
+  await page.keyboard.press("Enter");
+  await expect(led).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(pro).toBeFocused();
+  await page.keyboard.press("Enter");
   await afterEngine(async () => (await setUps(ENGINE)).at(-1)?.universes).toEqual([1]);
   await clock.advance(NEXT_FRAMES_MS);
   await afterEmitted(usb.messages, "message", () => usb.last(6)?.[6], "the adapter gets 1/6").toBe(255);
@@ -98,8 +101,29 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   await afterEngine(async () => (await query(ENGINE)).state.blackout).toBe(true);
   await expectStrip(DARK, "after the button of the controller");
 
+  controller.press(lowerKey(3));
+  controller.release(lowerKey(3));
+  await afterEngine(async () => (await query(ENGINE)).state.blackout).toBe(false);
+  expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+  await send(ENGINE, { StopStack: { stack: 1 } });
+
   await actionOf(page, "Map controls").click();
   await expect(widgetOf(page, "Controller").getByRole("option", { name: "Below 3", exact: true })).toContainText("Blackout");
+  // A cue stack goes from the Library to a button of the controller, and this button plays it.
+  const stack = widgetOf(page, "Library").getByRole("option", { name: "Cue stack 1", exact: true });
+  const target = widgetOf(page, "Controller").getByRole("option", { name: "Below 5", exact: true });
+  await drag(page, await middleOf(stack), await middleOf(target));
+  await expect(target).toContainText("Cue stack 1");
+  await expectStrip(DARK, "before the button of the cue stack");
+  controller.press(lowerKey(5));
+  controller.release(lowerKey(5));
+  await expect(input).toContainText("Below 5");
+  await afterEngine(async () => (await query(ENGINE)).state.plays.map(({ stack }) => stack)).toEqual([1]);
+  await expectStrip(FULL, "the button of the controller plays the cue stack");
+  await target.click();
+  await actionOf(page, "Remove mapping").click();
+  await afterEngine(async () => (await query(ENGINE)).mappings.map(({ control }) => control)).toEqual(["Below 3"]);
+  await widgetOf(page, "Controller").getByRole("option", { name: "Below 3", exact: true }).click();
   await actionOf(page, "Remove mapping").click();
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
 });
