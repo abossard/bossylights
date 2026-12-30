@@ -36,8 +36,6 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - The last control that he touched is the one that he sets. A right press, or a press on a row, selects a control and does not do its job. There is no Learn mode. Jobs: Place on the open page, Always the same place (page/place, also an empty one), Blackout, Stop all, Go, Tap, pages, layouts, Grand Master, Nothing.
 - Lights of the controller: The page, or Test (red, green, blue, white).
 - A beat input shows its tempo and beat, also when the desk does not use it.
-- Each output has Test channels with no fixture and no universe: a range of channels, 1 channel (keys left and right), By hand, All at full. Bars show the 512 channels that go out now. A test is not in the show and not in Undo. The names of the channels are in both.
-- He names what each channel did. Make a fixture puts it in Patch at these channels and gives the output its universe.
 
 **Patch with no output**
 - Nothing warns until 1 universe has an output. The status Rig says "No output in use" with a grey lamp. After that, a universe with fixtures and no output warns.
@@ -98,7 +96,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 - **Groups in Details:** all, some ("6 of 12") or none. A group with no fixture has an × there. With nothing selected, Details has a table of the groups with their names and Remove.
 - Mode is above the groups and the messages, so its buttons do not move.
 - **Library:** "pixel", "matrix", "LED wall", "strip" and "40x10" find the pixel panel, and a size also fills its fields. "1ch" selects the mode with 1 channel. A generic Dimmer with 1 channel is new.
-- **Make a type:** a name and a list of channels. The types are in the show, at the top of the library under Made here. A change of the channels goes to each fixture of this type. Make a fixture in I/O makes such a type too.
+- **Make a type:** a name and a list of channels. The types are in the show, at the top of the library under Made here. A change of the channels goes to each fixture of this type.
 - **The patch as a table** in the menu File: Export the patch as a table, Print the patch, Import a patch from a table. Columns: Number, Name, Address, Maker, Type, Mode, Channels, Groups. A wrong row does not come in, and the message says which row and why. Import is 1 step of Undo. (`plan.js`)
 
 **I/O**
@@ -125,7 +123,7 @@ Take the behavior from here, not the JavaScript. The engine owns the rules of th
 
 ## 5. Words that GLOSSARY.md needs first
 
-All (the group), New group, Fill the page, Light (of a cue), Take out, Test (of an output), Hold (of a channel, `GLOSSARY.md` has another meaning), Make a fixture, Make a type, Made here, Lights of the controller, Only shows, "arrived", Your jobs, Place on the open page, Always the same place, "it stands for", Preview (of a cue), Colour of the button, After a time, First number, "new address" and Accept (it has another meaning now), Rename (now for each name), Export the patch, Import a patch, Print the patch, Found in the network, "No answer from", "no fixture yet", "No output in use". Page from the rig goes away. The entry Group must say that a group can have no fixture and that a cue can keep its light.
+All (the group), New group, Fill the page, Light (of a cue), Take out, Test (of an output), Hold (of a channel, `GLOSSARY.md` has another meaning), Make a type, Made here, Lights of the controller, Only shows, "arrived", Your jobs, Place on the open page, Always the same place, "it stands for", Preview (of a cue), Colour of the button, After a time, First number, "new address" and Accept (it has another meaning now), Rename (now for each name), Export the patch, Import a patch, Print the patch, Found in the network, "No answer from", "no fixture yet", "No output in use". Page from the rig goes away. The entry Group must say that a group can have no fixture and that a cue can keep its light.
 
 ## 6. Shared parts, 1 time each
 
