@@ -263,7 +263,9 @@ fn value_of(
                     picture: None,
                     slot,
                 } => own.iter().find(|(gobo, _)| gobo.slot == *slot),
-                _ => (own.iter()).find(|(_, range)| meaning(range) == Some(is)),
+                Is::Open | Is::Prism { .. } | Is::Flash { .. } | Is::Named(_) => {
+                    (own.iter()).find(|(_, range)| meaning(range) == Some(is))
+                }
             };
             let (gobo, _) = slot.ok_or_else(|| Why::NoChoice(is.clone()))?;
             inside(Value::Gobo(*gobo))

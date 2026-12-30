@@ -36,7 +36,7 @@ pub struct LeafFx {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Own {
     /// An FX of the old form of a cue.
-    Old(CueFx),
+    Old(Arc<CueFx>),
     /// A layer of a row of FX, by the key of the row.
     Layer(u32, Arc<Layer>),
 }
@@ -50,7 +50,7 @@ impl Own {
         }
     }
 
-    pub(crate) const fn old(&self) -> Option<&CueFx> {
+    pub(crate) fn old(&self) -> Option<&CueFx> {
         match self {
             Self::Old(fx) => Some(fx),
             Self::Layer(..) => None,
@@ -246,7 +246,7 @@ impl LeafFx {
             };
             Ok(Self {
                 item,
-                own: Own::Old(*fx),
+                own: Own::Old(Arc::new(*fx)),
                 speed,
                 bound: Bound::of(&layers, item, (fx, speed), patch)?,
             })
@@ -272,13 +272,10 @@ impl LeafFx {
         let does = match (&self.own, &self.bound) {
             (_, Bound::Heads(path, ..)) => FxDoes::Move(path.shape),
             (Own::Layer(_, layer), Bound::Script(_)) => FxDoes::Script(layer.join),
-            (
-                Own::Old(CueFx {
-                    kind: FxKind::Script(script),
-                    ..
-                }),
-                _,
-            ) => FxDoes::Script(script.join),
+            (Own::Old(fx), _) => match &fx.kind {
+                FxKind::Script(script) => FxDoes::Script(script.join),
+                FxKind::Colour(_) | FxKind::Move(_) => FxDoes::Colour,
+            },
             _ => FxDoes::Colour,
         };
         (self.item.at, does)

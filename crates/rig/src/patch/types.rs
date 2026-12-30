@@ -42,6 +42,7 @@ impl Patch {
         let types = self.types.iter().map(|own| MadeType {
             id: own.id,
             name: own.name(),
+            kind: own.made.kind.name(),
             channels: own.channels.as_slice(),
         });
         types.collect()
@@ -121,17 +122,20 @@ impl Patch {
 
     /// The fixtures to which `command` gives other channels.
     pub fn retypes(&self, command: &PatchCommand) -> Option<Fixtures> {
-        match command {
-            PatchCommand::ChangeType { fixtures, .. }
-            | PatchCommand::ChangePanel { fixtures, .. } => Some(fixtures.clone()),
-            PatchCommand::EditType {
-                id,
-                channels: Some(_),
-                ..
-            } => (self.types.iter())
-                .find(|own| own.id == *id)
-                .map(|own| self.of_type(own.name())),
-            _ => None,
+        if let PatchCommand::ChangeType { fixtures, .. }
+        | PatchCommand::ChangePanel { fixtures, .. } = command
+        {
+            Some(fixtures.clone())
+        } else if let PatchCommand::EditType {
+            id,
+            channels: Some(_),
+            ..
+        } = command
+        {
+            let own = self.types.iter().find(|own| own.id == *id)?;
+            Some(self.of_type(own.name()))
+        } else {
+            None
         }
     }
 

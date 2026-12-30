@@ -118,7 +118,7 @@ impl FxLights {
                     .filter(|(at, _)| taken.insert(coarse(*at)))
                     .map(|(_, field)| field)
                     .collect();
-                if fx.layers.iter().any(|layer| moves(layer)) {
+                if fx.layers.iter().any(moves) {
                     swings.extend(patch.swings_of(light, head, &mut taken));
                 }
                 if own.is_empty() {

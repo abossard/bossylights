@@ -110,6 +110,20 @@ pub struct Patch {
     controls: Arc<ControlLines>,
 }
 
+/// The colour palettes of a new show: name, red, green and blue.
+const COLOURS_OF_A_NEW_SHOW: [(&str, [u16; 3]); 10] = [
+    ("Red", [65535, 0, 0]),
+    ("Orange", [65535, 23593, 0]),
+    ("Amber", [65535, 41942, 6553]),
+    ("Warm white", [65535, 58195, 47185]),
+    ("White", [65535, 65535, 65535]),
+    ("Cyan", [0, 65535, 65535]),
+    ("Blue", [0, 10486, 65535]),
+    ("Violet", [36044, 6553, 65535]),
+    ("Magenta", [65535, 3277, 51838]),
+    ("Green", [0, 65535, 6553]),
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedColour {
     name: String,
@@ -653,6 +667,20 @@ impl Patch {
         Self {
             controls: Arc::clone(&self.controls),
             ..Self::new(self.universes, self.lights)
+        }
+    }
+
+    /// This patch with the colour palettes of a new show, and with no other colour palette.
+    #[must_use]
+    pub fn with_colours_of_a_new_show(self) -> Self {
+        let palettes = COLOURS_OF_A_NEW_SHOW.map(|(name, [red, green, blue])| NamedColour {
+            name: name.to_string(),
+            colour: Rgb { red, green, blue },
+            parts: Controls::NONE,
+        });
+        Self {
+            palettes: palettes.into(),
+            ..self
         }
     }
 
@@ -1992,7 +2020,7 @@ impl Patch {
     ) -> Vec<(Value, Vec<LightRun>)> {
         let mut given: Vec<(Value, Vec<LightRun>)> = Vec::new();
         for light in runs.iter().copied().flat_map(ranged) {
-            let index = light.checked_sub(1).and_then(|at| u32::try_from(at).ok());
+            let index = light.checked_sub(1);
             let Some(light) = index.and_then(|index| LightNumber::new(index, self.lights)) else {
                 continue;
             };
@@ -2082,9 +2110,7 @@ impl Patch {
             let lights = heads.iter().map(|run| ranged(*run));
             let lights = match fx.kind {
                 FxKind::Script(script) => (lights.flatten())
-                    .filter(|light| {
-                        self.takes_layer(&script, u32::try_from(*light).unwrap_or_default())
-                    })
+                    .filter(|light| self.takes_layer(&script, *light))
                     .map(|light| light..light + 1)
                     .collect(),
                 FxKind::Colour(_) | FxKind::Move(_) => lights.collect(),
@@ -2124,7 +2150,7 @@ impl Patch {
                 if fx.covers() {
                     let runs = self.runs(Target::Group { group: fx.group })?;
                     for light in runs.into_iter().flat_map(ranged) {
-                        let index = u32::try_from(light - 1).map_err(|_| Refusal::NoSuchLight)?;
+                        let index = light - 1;
                         if let Some(own) = places.get(&index).and_then(|at| lights.get_mut(*at)) {
                             *own = Steps::of(index);
                         }
@@ -2189,7 +2215,6 @@ impl Patch {
         let mut values: BTreeMap<u32, CueValues> = BTreeMap::new();
         for layer in self.layers(cue, fx)? {
             for light in layer.lights.iter().cloned().flatten() {
-                let light = u32::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
                 let below = values.entry(light).or_default();
                 *below = layer.over(*below, self.controls.parts());
             }
@@ -2528,16 +2553,13 @@ impl Patch {
         }
         let mut members = Vec::new();
         for entry in &self.fixtures {
-            let of = |light: &u32| u32::try_from(*light).is_ok_and(|light| entry.has(light));
+            let of = |light: &u32| entry.has(*light);
             let held: Vec<u32> = numbers(&runs).filter(of).collect();
             if held.len() == (entry.lights as usize) {
                 let fixture = entry.number;
                 members.push(Member::Fixture { fixture });
             } else {
-                members.extend((held.into_iter()).filter_map(|light| {
-                    let light = u32::try_from(light).ok()?;
-                    Some(Member::Light { light })
-                }));
+                members.extend((held.into_iter()).map(|light| Member::Light { light }));
             }
         }
         (!members.is_empty()).then(|| Target::Members {
@@ -3297,7 +3319,7 @@ impl Patch {
     /// Whether a light of `runs` shows `property`.
     pub fn shows(&self, runs: &[LightRun], property: Property) -> bool {
         let lights = runs.iter().copied().flat_map(ranged);
-        (lights.filter_map(|light| u32::try_from(light - 1).ok()))
+        (lights.map(|light| light - 1))
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .any(|fields| fields.shows(property))
     }
@@ -3348,7 +3370,7 @@ impl Patch {
         moved: Option<Part>,
     ) -> impl Iterator<Item = usize> + 'a {
         let lights = runs.iter().copied().flat_map(ranged);
-        let lights = lights.filter_map(|light| u32::try_from(light - 1).ok());
+        let lights = lights.map(|light| light - 1);
         lights
             .filter_map(|index| self.fields(LightNumber::new(index, self.lights)?))
             .flat_map(move |fields| fields.channels_of(property, moved))
@@ -3439,7 +3461,7 @@ impl Patch {
             changed.map(|changed| changed.then_some(0)).collect()
         };
         Words::new(runs.iter().copied().flat_map(ranged).filter_map(|light| {
-            let light = LightNumber::new(u32::try_from(light - 1).ok()?, self.lights)?;
+            let light = LightNumber::new(light - 1, self.lights)?;
             let one = LightRun::new(light, 1, self.lights)?;
             Some((one, marked(self.fields(light)?)))
         }))
@@ -4288,7 +4310,7 @@ impl<'a> Parts<'a> {
                     }
                     None => head,
                 };
-                u32::try_from(head).ok()?.checked_add(self.own)?
+                head.checked_add(self.own)?
             }
         };
         (at < self.entry.lights).then_some(at as usize)
