@@ -1,6 +1,5 @@
 //! The desktop shell. Adopts the running engine or starts one, and shows the web UI.
 //! The UI reaches the engine only through its API, exactly as in a browser.
-//! The Visualizer can have a second window, which closes with the desk.
 //!
 //! The engine is its own process and outlives the window: a closed window or a
 //! killed or crashed shell leaves it running, and the next shell adopts it. Quit is the request
@@ -133,29 +132,11 @@ fn main() {
                     app,
                     tauri::ipc::CapabilityBuilder::new("test-page-closes-the-window")
                         .remote(format!("{}/*", test_page.origin().ascii_serialization()))
-                        .windows(["main", VISUALIZER])
+                        .windows(["main"])
                         .permission("core:window:allow-close"),
                 )?;
             }
-            let handle = app.handle().clone();
-            let own_script = script.clone();
-            let window = window(app.handle(), "main", page, showing, script, |window| {
-                window
-                    .title("Bossylights")
-                    // The size of the display. The operator gets the other size with the zoom button.
-                    .maximized(true)
-                    .on_new_window(move |url, _| {
-                        let (app, script) = (handle.clone(), own_script.clone());
-                        // Not in the handler: WebKit waits for its answer.
-                        thread::spawn(move || {
-                            if let Err(error) = visualizer(&app, url, showing, script) {
-                                eprintln!("bossylights: the Visualizer has no window: {error}");
-                            }
-                        });
-                        tauri::webview::NewWindowResponse::Deny
-                    })
-            })?;
-            close_visualizer_with(&window);
+            let window = window(app.handle(), page, showing, script)?;
             // A path of this computer names a file on the engine only for a local engine.
             if address.ip().is_loopback() {
                 pass_drops(&window);
@@ -303,19 +284,17 @@ fn ask(address: SocketAddr, request: &str) -> Result<Value, Box<dyn std::error::
     Ok(serde_json::from_str(answer)?)
 }
 
-/// The name of the window with the Visualizer in the app.
-const VISUALIZER: &str = "visualizer";
-
-/// Builds the window `label` for `page`, as `showing` says. `with` adds what only this window has.
+/// Builds the window of the desk for `page`, as `showing` says.
 fn window(
     app: &tauri::AppHandle,
-    label: &str,
     page: tauri::WebviewUrl,
     showing: Showing,
     script: String,
-    with: impl FnOnce(WindowBuilder<'_>) -> WindowBuilder<'_>,
 ) -> tauri::Result<tauri::WebviewWindow> {
-    let window = tauri::WebviewWindowBuilder::new(app, label, page)
+    let window = tauri::WebviewWindowBuilder::new(app, "main", page)
+        .title("Bossylights")
+        // The size of the display. The operator gets the other size with the zoom button.
+        .maximized(true)
         // The page gives the title the name of the show file.
         .on_document_title_changed(|window, title| match window.set_title(&title) {
             Ok(()) => eprintln!("bossylights: the window has the title {title}"),
@@ -329,78 +308,12 @@ fn window(
         None => window,
         Some(policy) => window.background_throttling(policy),
     };
-    let window = with(window).build()?;
+    let window = window.build()?;
     #[cfg(all(test_hooks, target_os = "macos"))]
     if showing.hidden_page == HiddenPage::Runs {
         hold_priority(&window)?;
     }
     Ok(window)
-}
-
-type WindowBuilder<'a> = tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>;
-
-/// Shows the Visualizer of the desk in a window of its own, at `url`. The app builds it, and not
-/// `WebKit` for the page of the desk, so it has its own page process: a crash of one page does not
-/// take the other. A window that is there loads its page again, because its page can be dead.
-fn visualizer(
-    app: &tauri::AppHandle,
-    url: tauri::Url,
-    showing: Showing,
-    script: String,
-) -> tauri::Result<()> {
-    let Some(desk) = tauri::Manager::get_webview_window(app, "main") else {
-        return Ok(());
-    };
-    if !is_visualizer(&desk.url()?, &url) {
-        eprintln!("bossylights: the page may not open a window for {url}");
-        return Ok(());
-    }
-    if let Some(window) = tauri::Manager::get_webview_window(app, VISUALIZER) {
-        window.navigate(url)?;
-        if showing.activates {
-            window.unminimize()?;
-            window.set_focus()?;
-        }
-        return Ok(());
-    }
-    let page = tauri::WebviewUrl::External(url);
-    let window = window(app, VISUALIZER, page, showing, script, |window| {
-        window.title("Visualizer")
-    })?;
-    // The desk closed in the meantime.
-    if tauri::Manager::get_webview_window(app, "main").is_none() {
-        window.destroy()?;
-    }
-    Ok(())
-}
-
-/// Whether `url` is the Visualizer of the desk at `desk`. The desk opens no other window. A
-/// calculation. The page of the app has no origin that can be compared, so its parts are.
-fn is_visualizer(desk: &tauri::Url, url: &tauri::Url) -> bool {
-    let place = |url: &tauri::Url| {
-        (
-            url.scheme().to_owned(),
-            url.host_str().map(str::to_owned),
-            url.port_or_known_default(),
-        )
-    };
-    place(desk) == place(url)
-        && url
-            .query_pairs()
-            .any(|(key, value)| key == "view" && value == "Visualizer")
-}
-
-/// The Visualizer closes with the desk: without it the app would run on with no desk.
-fn close_visualizer_with(desk: &tauri::WebviewWindow) {
-    let app = tauri::Manager::app_handle(desk).clone();
-    desk.on_window_event(move |event| {
-        if let tauri::WindowEvent::Destroyed = event
-            && let Some(window) = tauri::Manager::get_webview_window(&app, VISUALIZER)
-            && let Err(error) = window.destroy()
-        {
-            eprintln!("bossylights: the window of the Visualizer stays open: {error}");
-        }
-    });
 }
 
 /// Gives the page the paths of each drop of files on the window. A browser gives a page no file
