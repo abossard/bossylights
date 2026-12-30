@@ -196,21 +196,6 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       const picture = engine.picture();
       return picture ? patchedOf(to, { picture, nameOf }).flatMap((patched) => heldIn(picture, patched).flatMap(({ position }) => (position ? [position.pan / MOST] : [])).slice(0, 1)) : [];
     },
-    /** Gives `control` its full value on the fixtures where it is 0: a colour then shows on a dark fixture, and an intensity shows white where no colour is. A value that the programmer has stays, also when it is 0. */
-    light: async (to: readonly Taker[], control: Control): Promise<Command[]> => {
-      const from = now();
-      const isDark = ({ held, now: value }: Control) => !held && value !== null && ("Amount" in value ? value.Amount.at === 0 : "Colour" in value && Object.values(value.Colour).every((part) => part === 0));
-      if (!from || (!control.mixed && !isDark(control))) return [];
-      const full: Value = control.of === "Colour" ? { Colour: { red: MOST, green: MOST, blue: MOST } } : { Intensity: MOST };
-      if (!control.mixed) return to.map((ref) => ({ SetProperty: { target: takerOf(ref, from), value: full } }));
-      const dark = await Promise.all(patchedOf(to, from).map(async (patched) => {
-        if (heldIn(from.picture, patched).some((light) => (control.of === "Colour" ? light.colour : light.intensity) !== null)) return [];
-        const own = (await controlsOf(patched.fixture)).find(({ of }) => of === control.of);
-        return own && isDark(own) ? [memberOf(patched.fixture)] : [];
-      }));
-      const members = dark.flat();
-      return members.length > 0 ? [{ SetProperty: { target: { Members: { members } }, value: full } }] : [];
-    },
     /** The part of the colour that the programmer has for these fixtures, in percent. Undefined: they differ. `has`: how many of them have a colour. */
     heldPart: (to: readonly Taker[], part: keyof PercentColour, has: number): number | undefined => {
       const picture = engine.picture();

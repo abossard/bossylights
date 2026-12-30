@@ -3682,7 +3682,7 @@ async fn press(
         Command::Blackout { .. } | Command::BlackoutLost | Command::SetMaster { .. }
     );
     let values = matches!(command.kind(), Kind::Hold | Kind::Release)
-        && !matches!(command, Command::ReleaseAll)
+        && !matches!(command, Command::ReleaseAll | Command::EditCue { .. })
         || matches!(
             command,
             Command::SetChannel { .. } | Command::ReleaseChannel { .. } | Command::ReleaseChannels

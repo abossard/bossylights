@@ -3087,6 +3087,36 @@ impl Patch {
         self.fixtures.iter().map(|e| e.lights as usize).sum()
     }
 
+    /// The lights that show `needs` for the lights of `runs` that have `has`, for each fixture: the light itself, or
+    /// the lights of its fixture with only `needs`, as the dimmer that its heads share.
+    pub fn partners(
+        &self,
+        runs: &[LightRun],
+        has: Property,
+        needs: Property,
+    ) -> Vec<Vec<LightRun>> {
+        let mut partners = Vec::new();
+        for own in &self.fixtures {
+            let mut lights = BTreeSet::new();
+            let there = || (own.first.index()..).zip(&own.fields);
+            for (at, fields) in there().filter(|(at, fields)| {
+                fields.shows(has) && runs.iter().any(|run| ranged(*run).contains(&(at + 1)))
+            }) {
+                if fields.shows(needs) {
+                    lights.insert(at);
+                } else {
+                    let shared = there().filter(|(_, of)| of.shows(needs) && !of.shows(has));
+                    lights.extend(shared.map(|(at, _)| at));
+                }
+            }
+            let lights = lights
+                .into_iter()
+                .filter_map(|at| LightRun::new(LightNumber::new(at, self.lights)?, 1, self.lights));
+            partners.push(lights.collect());
+        }
+        partners
+    }
+
     /// The lights of each fixture.
     pub(crate) fn fixture_lights(&self) -> impl Iterator<Item = core::ops::Range<u32>> + '_ {
         (self.fixtures.iter()).map(|own| own.first.index()..own.first.index() + own.lights)

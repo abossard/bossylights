@@ -265,6 +265,11 @@ fn set(of: Ref, to: Fields) -> Result<Edit, Refusal> {
     Ok(Edit::Set { of: of.into(), to })
 }
 
+/// Whether `edit` changes only the FX of the programmer.
+pub(super) fn is_of_programmer(edit: &Edit) -> bool {
+    matches!(edit, Edit::Do(Deed::Give { to: of, .. } | Deed::TakeFxOut { from: of, .. }) if of.kind == Kind::Hand)
+}
+
 /// Whether Lock protects what `edit` does: each thing that goes, and what is on the pages.
 pub(super) fn is_protected(edit: &Edit) -> bool {
     match edit {

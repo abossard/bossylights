@@ -1,7 +1,7 @@
 // The words for what a step of Undo did. The engine says it as data.
 import type { Did } from "./things";
 
-const ACTS: Record<Did["act"], string> = { Add: "Add", Change: "Change", Rename: "Rename", Move: "Move", Remove: "Remove", Record: "Record", Update: "Update", Set: "Set", Release: "Release", Accept: "Accept", Reject: "Reject" };
+const ACTS: Record<Did["act"], string> = { Add: "Add", Change: "Change", Rename: "Rename", Move: "Move", Remove: "Remove", Record: "Record", Update: "Update", Edit: "Edit", Set: "Set", Release: "Release", Accept: "Accept", Reject: "Reject" };
 /** 1 thing, and several of them. */
 const PARTS: Record<Did["of"], readonly [string, string]> = {
   Fixture: ["fixture", "fixtures"], Type: ["fixture type", "fixture types"], Fx: ["FX", "FX"], Group: ["group", "groups"], Palette: ["palette", "palettes"], Page: ["page", "pages"], CueStack: ["cue stack", "cue stacks"], Cue: ["cue", "cues"],

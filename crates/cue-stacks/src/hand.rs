@@ -36,6 +36,15 @@ impl Show {
         Some(ProgrammerFx::of(&RowFx::all(&own.fx, &stored), patch, lit))
     }
 
+    /// The lights that the FX of the programmer give light.
+    pub fn lit_by_programmer_fx(&self, patch: &Patch) -> Vec<LightNumber> {
+        let own = self.things().hand().map_or_else(Vec::new, |own| {
+            let stored = |id| Some(self.things().fx(id)?.fx.clone());
+            RowFx::all(&own.fx, &stored).into_vec()
+        });
+        ProgrammerFx::lit(&own, patch)
+    }
+
     /// The FX `below` of a cue with the FX of the programmer on top, as a cue has them.
     pub fn with_programmer_fx(&self, below: Vec<FxRow>, patch: &Patch) -> Values {
         let mut own = Values {

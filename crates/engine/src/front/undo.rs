@@ -554,7 +554,8 @@ impl Sender {
         if matches!(
             change,
             Change::Travel { .. } | Change::KeepLayout(_) | Change::NameLayout { .. }
-        ) {
+        ) || change.is_of_programmer()
+        {
             return None;
         }
         let records = matches!(

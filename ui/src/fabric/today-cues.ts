@@ -94,9 +94,11 @@ export function createCues(engine: Engine, desk: Fabric) {
   });
   // The values went into a cue or were released, so nothing waits for a cell or for Update.
   createComputed(() => { if (!desk.live().holds) batch(() => { desk.setRecording(undefined); setEdited(undefined); }); });
+  // From the start, because the FX of the programmer arrive later than a first press on Record.
+  const { rows: programmerRows } = desk.part(createProgrammerRows);
   /** The name of a new cue from its values, for example "Red Gobo 5 Mover". */
   const nameOfValues = async () => {
-    const rows = untrack(desk.part(createProgrammerRows).rows);
+    const rows = untrack(programmerRows);
     const refs = rows.flatMap((row) => row.refs);
     const answer = await desk.once({ choices: refs });
     const what = wordsOfAll(answer && "Choices" in answer ? answer.Choices.controls : [], [...new Set(rows.flatMap(({ fx }) => fx))]);
@@ -388,7 +390,6 @@ export function createPalettes(engine: Engine, desk: Fabric) {
       const step = engine.gesture();
       const now = untrack(picture);
       if (!now) return;
-      if (kind === "Colour") for (const command of await desk.values.lightDark()) await engine.command(command, step);
       const replies = await Promise.all(desk.targets().map((ref) => {
         const to = { target: takerOf(ref, { picture: now, nameOf: (group) => desk.get(group)?.name ?? "" }), palette, fade: 0 };
         return engine.command(kind === "Colour" ? { ApplyPalette: to } : { ApplyPositionPalette: to }, step);

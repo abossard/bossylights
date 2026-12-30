@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod commands;
 use commands::Seen;
+mod dark;
 mod levels;
 mod opening;
 mod queue;
@@ -726,6 +727,12 @@ impl Change {
             matches!(self, Self::NameLayout { .. })
         }
     }
+
+    /// Whether it changes only the values, the rows and the FX of the programmer.
+    fn is_of_programmer(&self) -> bool {
+        matches!(self, Self::HoldRow(_) | Self::EditCue { .. })
+            || matches!(self, Self::Edit(edit) if edit.programmer == InProgrammer::Fx)
+    }
 }
 
 /// Another patch, other cue stacks or values of the programmer, made before it is admitted. All of it
@@ -754,6 +761,19 @@ struct Chunk {
     decides: Option<(::show::Act, Vec<engine_core::Changed>)>,
     /// [`Change::protected`].
     protected: bool,
+    programmer: InProgrammer,
+}
+
+/// What an edit changes in the programmer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum InProgrammer {
+    /// Nothing, or exactly the value of SetIntensity or of SetColour.
+    #[default]
+    Exact,
+    /// Values, which also light a dark fixture.
+    Values,
+    /// Only its FX, which also light a dark fixture.
+    Fx,
 }
 
 impl Chunk {
@@ -873,6 +893,15 @@ impl Base {
     /// [`Self::prepare`] of a command that is no edit of an output of the show: it brings the output itself
     /// to what the show has ([`Sender::next_opening`]).
     fn route(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
+        let exact = matches!(
+            command,
+            Command::SetIntensity { .. } | Command::SetColour { .. }
+        );
+        let programmer = if exact {
+            InProgrammer::Exact
+        } else {
+            InProgrammer::Values
+        };
         let (project, effect) = self.project.clone().update(ProjectEvent::Client(command))?;
         if let Some(
             ProjectEffect::Open {
@@ -994,6 +1023,7 @@ impl Base {
                     holds: held_by(&command),
                     names,
                     protected,
+                    programmer,
                     ..Chunk::default()
                 })
             }
@@ -1081,6 +1111,11 @@ impl Base {
         let (show, made) = show.changed(edits, &self.patch)?;
         let chunk = Chunk {
             protected,
+            programmer: if !edits.is_empty() && edits.iter().all(commands::is_of_programmer) {
+                InProgrammer::Fx
+            } else {
+                InProgrammer::Exact
+            },
             ..self.handover(None, show)?
         };
         Ok((chunk, made))
@@ -2630,9 +2665,19 @@ impl Sender {
         let before = self.before(&change, hand, step);
         let level = self.level_before(&change);
         if let Change::Edit(edit) = &mut change {
+            let fx = (edit.show.as_ref()).filter(|_| edit.programmer == InProgrammer::Fx);
+            let fx = fx.map_or_else(Vec::new, |show| self.new_light(show));
+            if edit.programmer != InProgrammer::Exact {
+                self.light_dark(&mut edit.effects, &fx);
+            }
             self.last_hand(&mut edit.effects, None);
         }
-        let begun = self.apply(hand, change, &project)?;
+        let begun = if change.is_of_programmer() {
+            let did = self.did_in_programmer(&change);
+            self.values_did(hand, step, did, |own| own.apply(hand, change, &project))
+        } else {
+            self.apply(hand, change, &project)
+        }?;
         self.follow_recorded();
         if routes {
             self.project = project;
@@ -2979,6 +3024,7 @@ impl Sender {
             decides: _,
             names: _,
             protected: _,
+            programmer: _,
         } = edit;
         // The show of a song on a deck ends when its song has none any more (DECK-SHOWS).
         let unlinked = (show.as_ref()).map_or_else(Vec::new, |show| self.shows_without_song(show));
@@ -4305,6 +4351,7 @@ impl Sender {
                 taken.push(Deed::Value { target, value });
             }
         }
+        self.light_dark(&mut held, &[]);
         self.last_hand(&mut held, None);
         held.extend(raw);
         let begun = self.publish(held, None, None, &[])?;
@@ -5157,11 +5204,7 @@ impl Sender {
             queued.push((EngineCommand::Grabs, Brings::Grabs(Arc::clone(sets))));
         }
         if has_fx {
-            queued.push(programmer_fx(
-                show.unwrap_or(&self.show),
-                patch,
-                &self.grabs,
-            ));
+            queued.push(programmer_fx(show.unwrap_or(&self.show), patch));
         }
         queued.extend(changed.iter().map(|v| {
             let plan = EngineCommand::Plan { play: v.play };
@@ -5211,7 +5254,7 @@ impl Sender {
         let room = (self.commands).places(raw.len() + 1 + usize::from(has_fx), &self.shared)?;
         let sets: Changes = cut.into_iter().chain(make(&mut self.grabs)).collect();
         let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
-        let fx = has_fx.then(|| programmer_fx(&self.show, &self.patch, &self.grabs));
+        let fx = has_fx.then(|| programmer_fx(&self.show, &self.patch));
         let commands = (raw.into_iter().map(raw_command)).chain([grabs]).chain(fx);
         room.send(commands.collect(), self.clock.now(), self.arrival);
         self.grabs.sent(self.commands.sent(), Some(sets));
@@ -5891,9 +5934,9 @@ fn without_rows(
     left
 }
 
-/// The FX of the programmer of `show` on `patch`, for the output thread. `grabs` has its intensities.
-fn programmer_fx(show: &Show, patch: &Patch, grabs: &Grabs) -> (EngineCommand, Brings) {
-    let lit = |light: LightNumber| grabs.holds(light.index(), Property::Intensity);
-    let fx = show.programmer_fx(patch, lit).map(Arc::new);
+/// The FX of the programmer of `show` on `patch`, for the output thread. [`Sender::light_dark`] gave the dark
+/// lights their intensity.
+fn programmer_fx(show: &Show, patch: &Patch) -> (EngineCommand, Brings) {
+    let fx = show.programmer_fx(patch, |_| true).map(Arc::new);
     (EngineCommand::ProgrammerFx, Brings::ProgrammerFx(fx))
 }

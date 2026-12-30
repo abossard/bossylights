@@ -1,4 +1,4 @@
-use crate::{Record, Show};
+use crate::{Kind, Record, Ref, Show};
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -31,6 +31,8 @@ pub enum Act {
     Remove,
     Record,
     Update,
+    /// The values of a cue go into the Programmer.
+    Edit,
     /// A value of the Programmer.
     Set,
     Release,
@@ -178,8 +180,15 @@ impl Show {
             .or_else(|| self.did_in_hand(was))
     }
 
+    /// What Edit cue of the cue `cue` does.
+    pub fn did_edit(&self, cue: u32) -> Option<Did> {
+        let of = Ref::new(Kind::Cue, cue);
+        let (_, name) = self.named(Part::Cue, cue, self.things.get(&of)?)?;
+        Some(Did::one(Act::Edit, Part::Cue, name))
+    }
+
     /// What the step did with the FX of the Programmer.
-    fn did_in_hand(&self, was: &Self) -> Option<Did> {
+    pub fn did_in_hand(&self, was: &Self) -> Option<Did> {
         let act = match (was.hand(), self.hand()) {
             (was, now) if was == now => return None,
             (_, Some(_)) => Act::Set,

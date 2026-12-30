@@ -247,6 +247,34 @@ test("the layout Programmer: a show with no colours gets 10 with 1 press, Undo t
     await colours.getByRole("button", { name, exact: true }).click();
     await expect.poll(strobe, `the Strobe is ${name}`).toEqual(levels);
   }
+
+  // Fast presses: 80 and Enter on the Mover, and Red in the same moment. The Mover keeps its 80%, and a dark fixture gets 100%.
+  await page.keyboard.press("ControlOrMeta+Backspace");
+  const [values, steps] = [widgetOf(page, "Programmer values"), widgetOf(page, "Undo and Redo")];
+  await widgetOf(page, "Selection").getByRole("option", { name: "Mover", exact: true }).click();
+  await widgetOf(page, "Channels").getByRole("slider", { name: "Intensity", exact: true }).focus();
+  await page.keyboard.type("80");
+  await page.keyboard.press("Enter");
+  await colours.getByRole("button", { name: "Red", exact: true }).click();
+  const mover80 = async () => { const { lit } = await litAt(ENGINE, OUTPUT, [1]); return ["1/6", "1/14", "1/16"].map((channel) => lit[channel] ?? 0); };
+  await expect.poll(mover80, "the Mover is red at 80%").toEqual([204, 204, 255]);
+
+  // Edit cue of a cue with values and an FX is 1 step of Undo.
+  await page.locator(".f-collapsed").getByRole("button", { name: "Expand FX" }).click();
+  await widgetOf(page, "FX").getByRole("button", { name: "Circle", exact: true }).click();
+  await expect(values).toContainText("Circle");
+  await page.keyboard.press("r");
+  await page.keyboard.press("Enter");
+  await expect(widgetOf(page, "Cue stack").getByRole("textbox", { name: "Name of cue 1", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await page.keyboard.press("e");
+  await expect(values).toContainText("Circle");
+  await expect(values).toContainText("Intensity 80");
+  await expect(steps.getByRole("button", { name: /^Undo/u })).toContainText("Edit cue");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(values.getByRole("listitem")).toHaveCount(0);
+  await expect(values).not.toContainText("Circle");
   await showLayout(page, "Show");
   for (const name of names) await expect(widgetOf(page, "Library").getByRole("option", { name, exact: true })).toBeAttached();
 });

@@ -114,6 +114,16 @@ impl ProgrammerFx {
         Self { words, fx }
     }
 
+    /// The lights that the FX `rows` give light.
+    pub fn lit(rows: &[RowFx], patch: &Patch) -> Vec<LightNumber> {
+        let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
+        let lights = FxLights::of(patch, &on, BTreeSet::new(), |_| false)
+            .under
+            .into_iter();
+        let lit = lights.filter(|(_, own)| own.intensity == Some(u16::MAX));
+        lit.map(|(light, _)| light).collect()
+    }
+
     /// How many FX it has: each needs a place, and each one with a script a thread.
     pub fn count(&self) -> usize {
         self.fx.len()

@@ -1,0 +1,100 @@
+//! A dark fixture gets light with a colour, an intensity or an FX, so that the operator sees what he set. The
+//! engine decides at the press what is dark: a fixture with no light that has a value in the Programmer or in the
+//! last frame.
+
+use super::*;
+use engine_core::Rgb;
+
+impl Sender {
+    /// Adds to the `effects` of a press what the dark lights need: an intensity for a colour and for the lights
+    /// `fx`, which a new FX gives light, and white for an intensity.
+    pub(super) fn light_dark(&self, effects: &mut Vec<PatchEffect>, fx: &[LightRun]) {
+        let mut needs = Vec::new();
+        if !fx.is_empty() {
+            needs.push((Property::Colour, fx, Duration::ZERO));
+        }
+        let mut given = BTreeSet::new();
+        for effect in &*effects {
+            let PatchEffect::Grab {
+                value, runs, fade, ..
+            } = effect
+            else {
+                continue;
+            };
+            let gives_light = match value {
+                Value::Intensity(intensity) => *intensity > 0,
+                Value::Colour(colour) => *colour != Rgb::BLACK,
+                Value::Position(_) | Value::Gobo(_) | Value::Control(_) => continue,
+            };
+            given.extend(grabs::lights(runs).map(|light| (value.property(), light)));
+            if gives_light {
+                needs.push((value.property(), runs, *fade));
+            }
+        }
+        let light: Vec<PatchEffect> = (needs.into_iter())
+            .filter_map(|(has, runs, fade)| {
+                let value = if has == Property::Colour {
+                    Value::Intensity(u16::MAX)
+                } else {
+                    Value::Colour(Rgb::WHITE)
+                };
+                let needs = value.property();
+                let mut fixtures = self.patch.partners(runs, has, needs);
+                fixtures.retain(|lights| {
+                    lights.iter().all(|run| {
+                        let light = run.first();
+                        !given.contains(&(needs, light.index())) && self.is_dark(light, needs)
+                    })
+                });
+                let runs = fixtures.concat();
+                (!runs.is_empty()).then_some(PatchEffect::Grab {
+                    value,
+                    runs,
+                    palette: None,
+                    fade,
+                    group: None,
+                })
+            })
+            .collect();
+        effects.extend(light);
+    }
+
+    /// The lights that the FX of the programmer of `show` give light, and those of now do not.
+    pub(super) fn new_light(&self, show: &Show) -> Vec<LightRun> {
+        let mut lit = show.lit_by_programmer_fx(&self.patch);
+        let before = self.show.lit_by_programmer_fx(&self.patch);
+        lit.retain(|light| !before.contains(light));
+        let run = |light| LightRun::new(light, 1, Lights::MOST);
+        lit.into_iter().filter_map(run).collect()
+    }
+
+    /// A light with no dimmer shows its colour while nothing gives it an intensity, so it is not dark.
+    fn is_dark(&self, light: LightNumber, needs: Property) -> bool {
+        if self.grabs.holds(light.index(), needs) {
+            return false;
+        }
+        let before = &self.shared.before_masters;
+        let word = |field| before.word(field, |at| self.held_channel(at));
+        let shown = (self.patch.fields(light)).map(|own| own.seen(word, before.intensity(light)));
+        shown.is_some_and(|shown| {
+            if needs == Property::Intensity {
+                shown.intensity == Some(0)
+            } else {
+                shown.colour == Some(Rgb::BLACK)
+            }
+        })
+    }
+
+    /// The name of the step of `change`, a press on an FX of the programmer or on Edit cue.
+    pub(super) fn did_in_programmer(&self, change: &Change) -> Option<::show::Did> {
+        if let Change::EditCue { cue } = change {
+            self.show.things().did_edit(*cue)
+        } else if let Change::Edit(edit) = change {
+            (edit.show.as_ref())?
+                .things()
+                .did_in_hand(self.show.things())
+        } else {
+            None
+        }
+    }
+}

@@ -402,12 +402,19 @@ fn the_programmer_has_an_fx_as_it_has_a_value() {
     assert_eq!(has(&sender), (vec![on[1]], vec![]), "1 fixture lets it go");
     sender.send(Command::Undo).unwrap();
     assert_eq!(has(&sender), (both.clone(), vec![]), "Undo of the release");
+    let value = Value::Intensity(0x8000);
+    let target = Target::Fixture { fixture: 1 };
+    sender.send(Command::SetProperty { target, value }).unwrap();
     sender.send(Command::Record).unwrap();
     assert_eq!(has(&sender), (vec![], both.clone()), "Record");
-    send(&mut sender, 2, Command::EditCue { stack: 1, cue: 1 });
+    let (hand, step) = (sender.hand(), Some(2));
+    let edit = Command::EditCue { stack: 1, cue: 1 };
+    sender.begin_part(hand, step, edit, &[]).unwrap();
     assert_eq!(has(&sender), (both.clone(), both.clone()), "Edit cue");
+    assert_eq!(sender.held_lights().len(), 2, "Edit cue");
     sender.send(Command::Undo).unwrap();
     assert_eq!(has(&sender), (vec![], both.clone()), "Undo of Edit cue");
+    assert_eq!(sender.held_lights().len(), 0, "Undo of Edit cue");
     sender.send(Command::Redo).unwrap();
     let cue = Some(1);
     sender.send(Command::RecordAndGo { stack: 1, cue }).unwrap();
@@ -418,4 +425,68 @@ fn the_programmer_has_an_fx_as_it_has_a_value() {
         .send(Command::Release { target: None, fade })
         .unwrap();
     assert_eq!(has(&sender).0, [], "Release");
+}
+
+/// The engine decides when it gets a palette if the fixture is dark. So 80 % and a palette with no frame between them
+/// give 80 %, and a fixture that a cue lights keeps its intensity.
+#[test]
+fn a_palette_lights_only_a_dark_fixture() {
+    let intensity = |part| Value::Intensity(part * 0x101u16);
+    for (case, before, in_cue, holds) in [
+        ("80 % in the programmer", Some(204), false, Some(204)),
+        ("0 % in the programmer", Some(0), false, Some(0)),
+        ("20 % in a cue", Some(51), true, None),
+        ("0 % in a cue", Some(0), true, Some(255)),
+    ] {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        let mut at = wakes.wake().unwrap();
+        let mut frame = || {
+            engine.latest();
+            at += Duration::from_millis(20);
+            wakes.wake_at(at).unwrap();
+            let frame = engine.latest();
+            [1, 2, 3].map(|address| frame.sent(1, address))
+        };
+        let strip = Command::PatchStrip {
+            name: Text::new("strip").unwrap(),
+            pixels: Pixels::try_from(1).unwrap(),
+            color: Color::Rgb,
+            at: ChannelNumbers {
+                universe: 1,
+                address: 1,
+            },
+        };
+        let palette = Text::new("Red").unwrap();
+        let red = Command::SetColourPalette {
+            name: palette,
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        };
+        let target = Target::Fixture { fixture: 1 };
+        for command in [strip, red] {
+            sender.send(command).unwrap();
+        }
+        if let Some(part) = before {
+            let value = intensity(part);
+            let target = target.clone();
+            sender.send(Command::SetProperty { target, value }).unwrap();
+        }
+        if in_cue {
+            sender.send(Command::Record).unwrap();
+            frame();
+        }
+        let fade = Real::default();
+        let apply = Command::ApplyPalette {
+            target,
+            palette,
+            fade,
+        };
+        sender.send(apply).unwrap();
+        let held = sender.held_lights()[0].intensity;
+        assert_eq!(held, holds.map(|part| part * 0x101), "{case}");
+        assert_eq!(frame(), [holds.unwrap_or(255) as u8, 0, 0], "{case}");
+    }
 }

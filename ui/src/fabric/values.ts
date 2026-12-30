@@ -91,20 +91,12 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     if (!isSending) run().catch(desk.failed);
   };
 
-  /** A colour also gives a dark fixture its intensity, and an intensity gives white where no colour is, so that the fixture shows it. */
-  const lit = async (to: ReturnType<typeof targets>, isBlack: boolean, needs: "Intensity" | "Colour" = "Intensity") => {
-    const control = untrack(() => store.controls.find(({ of }) => of === needs));
-    return control && !isBlack ? orders.light(to, control) : [];
-  };
   const shown = (control: Control): Shown => {
     const mine = inHand();
     return mine?.key === keyOf(control) && typeof mine.what === "object" ? { now: mine.what, mixed: false, held: true } : control;
   };
   /** Sets the control for the selected fixtures and groups. */
-  const give = (control: Control, what: What) => change(keyOf(control), what, async (to) => {
-    const first = "Colour" in what ? await lit(to, Object.values(what.Colour).every((part) => part === 0)) : control.of === "Intensity" && "Amount" in what ? await lit(to, what.Amount.at === 0, "Colour") : [];
-    return [...first, ...(await orders.set(to, control, what))];
-  });
+  const give = (control: Control, what: What) => change(keyOf(control), what, (to) => orders.set(to, control, what));
 
   /** The number of the hand on a dial, until the engine has it. */
   const numberIn = (key: string) => { const mine = inHand(); return mine?.key === key && typeof mine.what === "number" ? mine.what : undefined; };
@@ -116,21 +108,19 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     /** The controls that the selected fixtures and groups have, in the order of the engine. While no widget calls it, the window does not ask for them. */
     controls: (): Accessor<readonly Control[]> => { use(); return () => store.controls; },
     shown, give,
-    /** What gives the dark fixtures of the selection their intensity, before they take a colour palette. */
-    lightDark: () => lit(untrack(targets), false),
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
     takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control)),
     /** The dial of an amount, or of the value that `what` makes of it. */
     dialOf: (control: Control, what: (at: number) => What = (at) => ({ Amount: { of: control.of, at } })): Dial => ({
       key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, what(at)),
-      spread: (from, to) => change(keyOf(control), undefined, async (places) => [...(control.of === "Intensity" ? await lit(places, false, "Colour") : []), ...(await orders.spread(places, control, (part) => what(from + (to - from) * part)))]),
+      spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part))),
     }),
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);
       return numberIn(`${part}`) ?? (mixed ? orders.heldPart(targets(), part, colour.has) : now && "Colour" in now ? Math.round(now.Colour[part]) : orders.heldPart(targets(), part, colour.has));
     },
-    setPart: (part: Part, at: number) => change(part, at, async (to) => [...(await lit(to, at === 0)), ...(await orders.part(to, part, at))]),
+    setPart: (part: Part, at: number) => change(part, at, (to) => orders.part(to, part, at)),
     /** Pan or tilt in degrees. */
     axis: (position: Control, axis: Axis) => { const { now } = shown(position); return numberIn(axis) ?? (now && "Position" in now ? Math.round(now.Position.Angles[axis]) : 0); },
     setAxis: (position: Control, axis: Axis, at: number) => change(axis, at, async (to) => orders.aim(to, (await orders.aims(to)).map(([place, aim]) => [place, { ...aim, [axis]: at / (position.travel?.[axis] || 1) }]))),

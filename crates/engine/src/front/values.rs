@@ -191,6 +191,17 @@ impl Sender {
         gesture: Option<u32>,
         press: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        self.values_did(who, gesture, None, press)
+    }
+
+    /// [`Self::values_by`], where `did` says what the press does.
+    pub(super) fn values_did<T>(
+        &mut self,
+        who: Hand,
+        gesture: Option<u32>,
+        did: Option<Did>,
+        press: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let (before, steps, show) = (self.held_values(), self.steps_load().0, self.show());
         let pressed = press(self);
         if self.steps_load().0 != steps {
@@ -202,7 +213,7 @@ impl Sender {
         let values = changed(&before, &self.held_values());
         if values.is_some() || own.is_some() {
             let values = values.unwrap_or_default();
-            let did = self.did_with(&values, own.as_deref());
+            let did = did.unwrap_or_else(|| self.did_with(&values, own.as_deref()));
             self.steps.keep_values(who, gesture, (values, own), did);
         }
         pressed
