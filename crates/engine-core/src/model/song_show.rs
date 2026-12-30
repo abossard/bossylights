@@ -98,7 +98,8 @@ pub enum PhaseEdit {
 }
 
 /// One correction of the phases of the open song (PHASE-EDIT). The bars count from 0. A phase
-/// always starts and ends on a bar, and it keeps 1 bar.
+/// always starts and ends on a bar, and it keeps 1 bar. In a song with no beat grid each number is a
+/// time in ms in place of a bar, and a phase keeps 1 s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

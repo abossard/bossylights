@@ -591,6 +591,11 @@ fn a_correction_of_the_operator_wins_in_its_range() {
         bars: Vec::new(),
         ..bars.clone()
     };
+    let by_time = &SongMaps::with_no_grid(Duration::from_secs(60)).0[0].1;
+    let at_20_s = Put {
+        at: 20_000,
+        label: Outro,
+    };
     let first = Put { at: 7, label: Drop };
     let second = Put {
         at: 10,
@@ -922,6 +927,66 @@ fn a_correction_of_the_operator_wins_in_its_range() {
             &[Put { at: 0, label: Drop }],
             refused,
         ),
+        same(
+            "with no beat grid a second label starts at its time",
+            by_time,
+            &[first, at_20_s],
+            Ok("Drop 0-20, Outro 20-60"),
+        ),
+        same(
+            "with no beat grid a border goes to a time",
+            by_time,
+            &[
+                first,
+                at_20_s,
+                Move {
+                    from: 20_000,
+                    to: 25_500,
+                },
+            ],
+            Ok("Drop 0-25.5, Outro 25.5-60"),
+        ),
+        same(
+            "with no beat grid each phase keeps 1 s",
+            by_time,
+            &[
+                first,
+                at_20_s,
+                Move {
+                    from: 20_000,
+                    to: u32::MAX,
+                },
+            ],
+            Ok("Drop 0-59, Outro 59-60"),
+        ),
+        same(
+            "with no beat grid the phase before takes the time of a deleted phase",
+            by_time,
+            &[first, at_20_s, Delete { at: 20_000 }],
+            Ok("Drop 0-60"),
+        ),
+        same(
+            "with no beat grid no label after the end of the song",
+            by_time,
+            &[Put {
+                at: 60_001,
+                label: Drop,
+            }],
+            refused,
+        ),
+        Correct {
+            name: "a song that gets a beat grid has its borders on the nearest bars",
+            on: by_time,
+            changes: &[
+                first,
+                Put {
+                    at: 20_900,
+                    label: Outro,
+                },
+            ],
+            read: bars,
+            phases: Ok("Drop 0-20, Outro 20-60"),
+        },
         Correct {
             name: "2 labels on a grid that is 1 beat later",
             on: bars,

@@ -1516,7 +1516,7 @@ pub enum Command {
     /// (SONG-CUES). Refused with `NotACommand` while no song is open.
     RecordSongCue,
     /// Put the label at the Playhead of the open song, on the bar that starts nearest to it, as
-    /// `CorrectPhase` puts it on a bar.
+    /// `CorrectPhase` puts it on a bar. In a song with no beat grid it goes to the time of the Playhead.
     LabelPlayhead {
         #[cfg_attr(feature = "ts", ts(inline))]
         label: PhaseLabel,

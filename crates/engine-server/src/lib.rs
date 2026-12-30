@@ -1171,7 +1171,7 @@ impl Picture {
     }
 
     /// The bars and the phases of the song with the audio hash `song` on the grid that counts: `None`
-    /// when it has no grid.
+    /// for a recording with no grid.
     fn phases_of(&self, song: &[u8; 32]) -> Option<&PhaseMap> {
         let selected = self.selected_grids.get(song).copied();
         self.finds.facts.phases_of(song, selected)

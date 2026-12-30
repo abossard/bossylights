@@ -13,8 +13,10 @@
 //! edit lays has none.
 //!
 //! A border is always on a bar of the song. The corrections are in ms, so each keeps its time when
-//! the data gives the song other bars, and it goes to the nearest one.
+//! the data gives the song other bars, and it goes to the nearest one. In a song with no beat grid a
+//! border stays at its time.
 
+use crate::song_show::millis;
 use crate::{Show, SongShow};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -30,20 +32,32 @@ pub struct PhaseMap {
     /// stack runs through a phase.
     pub phases: Vec<(PhaseLabel, Range<Duration>)>,
     /// The start of each bar in the order of the song: the first is 0, and the last is the length
-    /// of the song.
+    /// of the song. A song with no beat grid has only its length here.
     pub bars: Vec<Duration>,
-    /// How long a beat of the song lasts.
+    /// How long a beat of the song lasts: 1 s with no beat grid.
     pub beat: Duration,
     /// The corrections of Bossylights that Save wrote for the song.
     pub saved: Vec<Correction>,
 }
 
 /// The phases of a song on the beat grid of each source that has one, in the order in which the
-/// sources count (PHASE-GRID). A song with no grid has none.
+/// sources count (PHASE-GRID). A song with no grid has none, or the one of [`Self::with_no_grid`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SongMaps(pub Vec<(SelectedGrid, PhaseMap)>);
 
 impl SongMaps {
+    /// A song of `length` with no beat grid: its phases count in time. The operator cannot select the
+    /// source that the list has for it.
+    pub fn with_no_grid(length: Duration) -> Self {
+        let map = PhaseMap {
+            phases: Vec::new(),
+            bars: vec![length],
+            beat: Duration::from_secs(1),
+            saved: Vec::new(),
+        };
+        Self(vec![(SelectedGrid::Tag, map)])
+    }
+
     /// The phases on the grid that counts, while the operator selected `selected`.
     pub fn counts(&self, selected: Option<SelectedGrid>) -> Option<&PhaseMap> {
         SelectedGrid::counts(selected, &self.0)
@@ -145,8 +159,34 @@ fn lay(mut phases: Vec<CorrectedPhase>, part: CorrectedPhase) -> Vec<CorrectedPh
 }
 
 impl PhaseMap {
-    /// The bar that starts nearest to `at`, counted from 0: the later one when `at` is between two.
-    pub fn bar_of(&self, at: Duration) -> usize {
+    /// The length of a song with no beat grid: `None` when the song has bars.
+    fn length_with_no_grid(&self) -> Option<Duration> {
+        match *self.bars {
+            [length] => Some(length),
+            _ => None,
+        }
+    }
+
+    /// The place of a border at `at`, as a [`PhaseChange`] names it: the bar that starts nearest,
+    /// counted from 0, and the later one when `at` is between two. With no beat grid the time in ms.
+    pub fn place_of(&self, at: Duration) -> u32 {
+        self.length_with_no_grid().map_or_else(
+            || u32::try_from(self.bar_of(at)).unwrap_or(u32::MAX),
+            |length| millis(at.min(length)),
+        )
+    }
+
+    /// Where a new cue at `at` starts: on the first beat of the nearest bar, and at `at` with no beat
+    /// grid.
+    pub(crate) fn new_cue_at(&self, at: Duration) -> Duration {
+        if self.length_with_no_grid().is_some() {
+            at
+        } else {
+            self.downbeat(self.bar_of(at))
+        }
+    }
+
+    fn bar_of(&self, at: Duration) -> usize {
         let after = self.bars.partition_point(|bar| *bar < at);
         let before = after.saturating_sub(1);
         if after < self.bars.len()
@@ -160,7 +200,7 @@ impl PhaseMap {
 
     /// The first beat of the bar `bar`, counted from 0. The first bar also has the time of the song
     /// before its first beat.
-    pub(crate) fn downbeat(&self, bar: usize) -> Duration {
+    fn downbeat(&self, bar: usize) -> Duration {
         let start = |bar| self.bars.get(bar).copied().unwrap_or_default();
         if bar == 0 {
             start(1).saturating_sub(self.beat.saturating_mul(BEATS_PER_BAR as u32))
@@ -170,9 +210,12 @@ impl PhaseMap {
     }
 
     /// The first beat or bar of the song from `at` on, as `when` says: `at` itself after the last
-    /// bar. The beats count back from the next bar, because the first bar of a song can have more
-    /// time than its beats.
+    /// bar, and with no beat grid. The beats count back from the next bar, because the first bar of a
+    /// song can have more time than its beats.
     pub(crate) fn next(&self, when: When, at: Duration) -> Duration {
+        if self.length_with_no_grid().is_some() {
+            return at;
+        }
         let after = self.bars.partition_point(|bar| *bar < at);
         let Some(bar) = self.bars.get(after).filter(|_| when != When::Now) else {
             return at;
@@ -187,8 +230,12 @@ impl PhaseMap {
     }
 
     /// How long after a bar of the song a cue stack started that is `age` old at `at`. The beats count
-    /// back from the next bar, as in [`Self::next`], and after the last bar on from it.
+    /// back from the next bar, as in [`Self::next`], and after the last bar on from it. Nothing with
+    /// no beat grid.
     pub(crate) fn since_bar(&self, at: Duration, age: Duration) -> Duration {
+        if self.length_with_no_grid().is_some() {
+            return Duration::ZERO;
+        }
         let after = self.bars.partition_point(|bar| *bar <= at);
         let bar = (self.bars.get(after).or(self.bars.last())).map_or(at, |bar| *bar);
         let ahead = bar.saturating_sub(at).saturating_add(age).as_nanos();
@@ -210,7 +257,7 @@ impl PhaseMap {
                 changed: false,
             })
             .collect();
-        let on_bar = |at| self.bars.get(self.bar_of(at)).copied().unwrap_or(at);
+        let on_bar = |at| self.start_of(self.place_of(at)).unwrap_or(at);
         (corrections.iter().map(CorrectedPhase::from))
             .map(|phase| CorrectedPhase {
                 time: on_bar(phase.time.start)..on_bar(phase.time.end),
@@ -224,7 +271,7 @@ impl PhaseMap {
         self.corrected(&self.saved)
     }
 
-    /// The phases that lie on `phases` after they get the label `label` from the bar `at`. The first
+    /// The phases that lie on `phases` after they get the label `label` from the place `at`. The first
     /// phase of a song that has none is over the full song.
     fn put(
         &self,
@@ -249,14 +296,26 @@ impl PhaseMap {
         Some(before.into_iter().chain([part]).collect())
     }
 
-    /// The 2 phases at the border at the bar `from` after it moved to the bar `to`, or as far as
-    /// each keeps 1 bar. The first one takes the bars before the border that have no phase.
+    /// The 2 phases at the border at the place `from` after it moved to the place `to`, or as far as
+    /// each keeps 1 bar, and 1 s with no beat grid. The first one takes the bars before the border that
+    /// have no phase.
     fn moved(&self, phases: &[CorrectedPhase], from: u32, to: u32) -> Option<Vec<CorrectedPhase>> {
         let place = self.starts(phases, from)?;
         let before = phases.get(place.checked_sub(1)?)?;
         let phase = phases.get(place)?;
-        let least = *self.bars.iter().find(|bar| **bar > before.time.start)?;
-        let most = *self.bars.iter().rfind(|bar| **bar < phase.time.end)?;
+        let (least, most) = if self.length_with_no_grid().is_some() {
+            // A phase that is shorter than 1 s gets no shorter.
+            let start = phase.time.start;
+            (
+                before.time.start.saturating_add(self.beat).min(start),
+                phase.time.end.saturating_sub(self.beat).max(start),
+            )
+        } else {
+            (
+                *self.bars.iter().find(|bar| **bar > before.time.start)?,
+                *self.bars.iter().rfind(|bar| **bar < phase.time.end)?,
+            )
+        };
         let to = self.start_of(to).unwrap_or(most).min(most).max(least);
         Some(vec![
             CorrectedPhase::correction(before.label, before.time.start..to),
@@ -264,7 +323,7 @@ impl PhaseMap {
         ])
     }
 
-    /// The phase that takes the time of the deleted phase that starts at the bar `at`: the one
+    /// The phase that takes the time of the deleted phase that starts at the place `at`: the one
     /// before it, and the next one for the first phase.
     fn deleted(&self, phases: &[CorrectedPhase], at: u32) -> Option<Vec<CorrectedPhase>> {
         let place = self.starts(phases, at)?;
@@ -277,7 +336,7 @@ impl PhaseMap {
         Some(vec![CorrectedPhase::correction(label, time)])
     }
 
-    /// The times that go back to the data with the phase that starts at the bar `at`: its own time,
+    /// The times that go back to the data with the phase that starts at the place `at`: its own time,
     /// and that of each phase of the data that it touches. So a border that moved goes back too.
     fn back(&self, phases: &[CorrectedPhase], at: u32) -> Option<Vec<Range<Duration>>> {
         let own = &phases.get(self.starts(phases, at)?)?.time;
@@ -286,11 +345,15 @@ impl PhaseMap {
         Some(touched.chain([own]).cloned().collect())
     }
 
-    fn start_of(&self, bar: u32) -> Option<Duration> {
-        self.bars.get(usize::try_from(bar).ok()?).copied()
+    /// The time of the place `at`, the opposite of [`Self::place_of`]: `None` after the end of the song.
+    fn start_of(&self, at: u32) -> Option<Duration> {
+        if let Some(length) = self.length_with_no_grid() {
+            return Some(Duration::from_millis(u64::from(at))).filter(|at| *at <= length);
+        }
+        self.bars.get(usize::try_from(at).ok()?).copied()
     }
 
-    /// The place in `phases` of the phase that starts at the bar `at`.
+    /// Where in `phases` the phase is that starts at the place `at`.
     fn starts(&self, phases: &[CorrectedPhase], at: u32) -> Option<usize> {
         let start = self.start_of(at)?;
         phases.iter().position(|phase| phase.time.start == start)
@@ -338,7 +401,10 @@ impl Show {
         maps: &SongMaps,
         grid: SelectedGrid,
     ) -> Result<Self, Refusal> {
-        if !maps.0.iter().any(|(from, _)| *from == grid) {
+        let has_grid = |(from, map): &(SelectedGrid, PhaseMap)| {
+            *from == grid && map.length_with_no_grid().is_none()
+        };
+        if !maps.0.iter().any(has_grid) {
             return Err(Refusal::NotACommand);
         }
         let mut next = self.clone();

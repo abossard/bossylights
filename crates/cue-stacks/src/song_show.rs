@@ -628,7 +628,7 @@ fn cue_of(cues: &mut [SongCue], cue: u16) -> Result<&mut SongCue, Refusal> {
 /// The song time in ms at which a new cue starts, in a song whose data gives `data` and with the
 /// Playhead at `playhead`.
 fn new_cue_at(data: Option<&PhaseMap>, playhead: Duration) -> u32 {
-    millis(data.map_or(playhead, |data| data.downbeat(data.bar_of(playhead))))
+    millis(data.map_or(playhead, |data| data.new_cue_at(playhead)))
 }
 
 /// The phase at the song time `at`. Each border counts in whole ms, as the cues have it: a cue that

@@ -1491,7 +1491,7 @@ impl Base {
             Command::LabelPlayhead { label } => {
                 let playhead = self.playhead.ok_or(Refusal::NotACommand)?;
                 let put = |data: &PhaseMap| PhaseChange::Put {
-                    at: u32::try_from(data.bar_of(playhead)).unwrap_or(u32::MAX),
+                    at: data.place_of(playhead),
                     label,
                 };
                 self.with_phase_change(put)?.into()

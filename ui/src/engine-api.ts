@@ -732,11 +732,11 @@ phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro",
  */
 number: number, 
 /**
- * The first bar, counted from 0.
+ * The first bar, counted from 0. In a song with no beat grid the time `start`.
  */
 start_bar: number, 
 /**
- * The first bar after the phase.
+ * The first bar after the phase. In a song with no beat grid the time `end`.
  */
 end_bar: number, 
 /**
@@ -882,11 +882,11 @@ phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro",
  */
 number: number, 
 /**
- * The first bar, counted from 0.
+ * The first bar, counted from 0. In a song with no beat grid the time `start`.
  */
 start_bar: number, 
 /**
- * The first bar after the phase.
+ * The first bar after the phase. In a song with no beat grid the time `end`.
  */
 end_bar: number, 
 /**
@@ -2012,11 +2012,11 @@ phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro",
  */
 number: number, 
 /**
- * The first bar, counted from 0.
+ * The first bar, counted from 0. In a song with no beat grid the time `start`.
  */
 start_bar: number, 
 /**
- * The first bar after the phase.
+ * The first bar after the phase. In a song with no beat grid the time `end`.
  */
 end_bar: number, 
 /**
@@ -2162,11 +2162,11 @@ phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro",
  */
 number: number, 
 /**
- * The first bar, counted from 0.
+ * The first bar, counted from 0. In a song with no beat grid the time `start`.
  */
 start_bar: number, 
 /**
- * The first bar after the phase.
+ * The first bar after the phase. In a song with no beat grid the time `end`.
  */
 end_bar: number, 
 /**
@@ -4210,11 +4210,11 @@ strips: Array<{ from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", phas
  */
 number: number, 
 /**
- * The first bar, counted from 0.
+ * The first bar, counted from 0. In a song with no beat grid the time `start`.
  */
 start_bar: number, 
 /**
- * The first bar after the phase.
+ * The first bar after the phase. In a song with no beat grid the time `end`.
  */
 end_bar: number, 
 /**

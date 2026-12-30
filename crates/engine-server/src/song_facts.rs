@@ -51,7 +51,7 @@ pub(crate) struct SongRead {
     /// The song on each grid, in the order in which the sources count.
     grids: Vec<(SelectedGrid, OnGrid)>,
     /// The bars of each of `grids`, the phases `below` and the saved corrections, for the show of the
-    /// song.
+    /// song. With no grid the operator can set the phases of a file by time.
     maps: SongMaps,
 }
 
@@ -75,16 +75,22 @@ impl SongRead {
         analysis: Vec<Part>,
         no_grid: SongData,
         on: Vec<(SelectedGrid, OnGrid, PhaseMap)>,
+        song: &show_file::Song,
     ) -> Self {
-        let (grids, maps) = (on.into_iter())
+        let (grids, maps): (Vec<_>, _) = (on.into_iter())
             .map(|(from, on, map)| ((from, on), (from, map)))
             .unzip();
+        let maps = if grids.is_empty() && song.file().is_some() {
+            SongMaps::with_no_grid(Duration::from_millis(u64::from(song.length)))
+        } else {
+            SongMaps(maps)
+        };
         Self {
             id,
             analysis,
             no_grid,
             grids,
-            maps: SongMaps(maps),
+            maps,
         }
     }
 
@@ -176,7 +182,7 @@ impl SongFacts {
     }
 
     /// The bars and the phases of the song with the audio hash `song` on the grid that counts, while
-    /// the operator selected `selected`: `None` when it has no grid.
+    /// the operator selected `selected`: `None` for a recording with no grid.
     pub(crate) fn phases_of(
         &self,
         song: &[u8; 32],
@@ -229,7 +235,7 @@ impl SongFacts {
             .filter_map(|(song, _)| {
                 let (read, selected) = (self.songs.get(song)?, show.selected_grid(song));
                 let map = read.maps.counts(selected)?;
-                let below = &read.on(selected)?.below;
+                let below = read.on(selected).map_or(&[][..], |on| &on.below);
                 Some(SongPhases {
                     song: AudioHash(*song),
                     phases: corrected_phases(show.draft_of(song, map)?, map, below),
@@ -267,15 +273,14 @@ fn corrected_phase(phase: CorrectedPhase, map: &PhaseMap, data: &[Phase]) -> Pha
         of,
         changed,
     } = phase;
-    let bar = |at: Duration| u32::try_from(map.bar_of(at)).unwrap_or(u32::MAX);
     let ms = |at: Duration| u32::try_from(at.as_millis()).unwrap_or(u32::MAX);
     let start = ms(time.start);
     let of = of.and_then(|place| data.get(place));
     Phase {
         label,
         number: 0,
-        start_bar: bar(time.start),
-        end_bar: bar(time.end),
+        start_bar: map.place_of(time.start),
+        end_bar: map.place_of(time.end),
         start,
         end: ms(time.end),
         confidence: of
@@ -547,7 +552,7 @@ fn data_of(reader: Option<&Reader>, hashes: &Hashes, song: &show_file::Song) -> 
             let on = (iter::once(&read).chain(&read.others))
                 .filter_map(|read| on_grid(read, song.length))
                 .collect();
-            return SongRead::new(Some(read.id), read.analysis, SongData::Unread, on);
+            return SongRead::new(Some(read.id), read.analysis, SongData::Unread, on, song);
         }
     };
     let on = (song.grids.all())
@@ -564,7 +569,7 @@ fn data_of(reader: Option<&Reader>, hashes: &Hashes, song: &show_file::Song) -> 
             Some((from, on, phase_map(bars, &[], Vec::new(), song.length)?))
         })
         .collect();
-    SongRead::new(None, Vec::new(), data, on)
+    SongRead::new(None, Vec::new(), data, on, song)
 }
 
 /// The song `read` of `length` ms on its grid: `None` when its beat is no time.

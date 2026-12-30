@@ -111,9 +111,9 @@ pub struct Phase {
     pub label: PhaseLabel,
     /// Its place among the phases of its list with this label, counted from 1.
     pub number: u16,
-    /// The first bar, counted from 0.
+    /// The first bar, counted from 0. In a song with no beat grid the time `start`.
     pub start_bar: u32,
-    /// The first bar after the phase.
+    /// The first bar after the phase. In a song with no beat grid the time `end`.
     pub end_bar: u32,
     /// In ms from the start of the song.
     pub start: u32,
