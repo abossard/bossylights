@@ -134,7 +134,8 @@ test("the layout Programmer: the operator records 3 cues with names and fades, p
   await expectOutput(HALF, "Redo: the next cue shows");
   await page.keyboard.press("ControlOrMeta+z");
   await expectOutput({ ...REST, "1/27": 128 }, "Undo again");
-  await expect(redo).toHaveAccessibleDescription("Remove cue End");
+  await redo.click();
+  await expect.poll(names).toEqual(["Intro", "Verse"]);
   await actionOf(page, "Stop").click();
   await expectOutput(REST, "Stop");
 

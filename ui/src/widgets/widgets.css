@@ -12,6 +12,9 @@
 .w-slot .k-label { font-size: clamp(var(--text-xs), 22cqw, var(--text-md)); }
 .w-slot .k-btn[aria-disabled="true"] .k-label { color: var(--quiet); }
 .w-undo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(3.4rem, 26%); gap: 2px; }
+/* The name of a step has 2 lines, as in the mockup. */
+.w-undo .k-label { display: -webkit-box; overflow: hidden; white-space: normal; text-align: left; font-size: var(--text-sm); line-height: 1.1; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.w-undo .k-reason { white-space: nowrap; }
 
 .w-tap { position: relative; }
 .w-tap .k-btn { padding-bottom: 1rem; }
