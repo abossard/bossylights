@@ -6,7 +6,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem::{size_of, size_of_val};
-use engine_core::{Property, Refusal};
+use core::ops::Range;
+use engine_core::{Changed, GridCell, Member, Property, Refusal};
 use show::{Did, How, Part, trim_list};
 
 impl Entry {
@@ -47,7 +48,7 @@ impl Patch {
     pub fn merge(how: How, of: [&Self; 4]) -> Self {
         Self {
             fixtures: how.list(of.map(|patch| &*patch.fixtures), number, Entry::merge),
-            groups: how.list(of.map(|patch| &*patch.groups), name_of_group, How::one),
+            groups: how.list(of.map(|patch| &*patch.groups), name_of_group, Group::merge),
             palettes: how.list(of.map(|patch| &*patch.palettes), name_of_palette, How::one),
             position_palettes: how.list(
                 of.map(|patch| &*patch.position_palettes),
@@ -128,10 +129,16 @@ impl Patch {
         Self::merge(How::Back, of) != Self::merge(How::Over, of)
     }
 
-    /// This patch without the step from `was` to `after` ([`Self::step_to`]). Refused when 2 fixtures then
-    /// have the same channel or light.
-    pub fn without_step(&self, [was, after]: &[Self; 2]) -> Result<Self, Refusal> {
-        let mut patch = Self::merge(How::Back, [was, after, self, self]);
+    /// This patch without `steps` ([`Self::step_to`]). Refused when 2 fixtures then have the same channel or
+    /// light.
+    pub fn without_steps<'a>(
+        &self,
+        steps: impl IntoIterator<Item = &'a [Self; 2]>,
+    ) -> Result<Self, Refusal> {
+        let mut patch = self.clone();
+        for [was, after] in steps {
+            patch = Self::merge(How::Back, [was, after, &patch, &patch]);
+        }
         for new in &patch.fixtures {
             let old = self.fixtures.iter().any(|entry| Arc::ptr_eq(entry, new));
             let mut others = (patch.fixtures.iter()).filter(|other| other.number != new.number);
@@ -219,6 +226,152 @@ impl Patch {
                 let line = self.controls.line(control);
                 line.map_or_else(String::new, |line| line.name.clone())
             }
+        }
+    }
+
+    /// Each fixture that is in this version of a step, with the one of `after`.
+    fn pairs<'a>(&'a self, after: &'a Self) -> impl Iterator<Item = (&'a Entry, Option<&'a Entry>)> {
+        self.fixtures.iter().map(|was| {
+            let now = after.fixtures.iter().find(|entry| entry.number == was.number);
+            (&**was, now.map(|now| &**now))
+        })
+    }
+
+    /// Each fixture that the step from this version to `after` removed, and each one to which it gave
+    /// another address, another type, another mode or another form of the panel: the real fixture must have
+    /// it too. `true` for a removed one.
+    pub fn severe<'a>(&'a self, after: &'a Self) -> impl Iterator<Item = (u16, bool)> + 'a {
+        self.pairs(after).filter_map(|(was, now)| match now {
+            None => Some((was.number, true)),
+            Some(now) => (!was.is_set_as(now)).then_some((was.number, false)),
+        })
+    }
+
+    /// Each group and each palette of this version of a step that `after` does not have (`true`), and each
+    /// palette with other values there. One with a new name is still there.
+    pub fn names_changed(&self, after: &Self) -> Vec<(Changed, bool)> {
+        let mut changed = Vec::new();
+        for was in &self.groups {
+            let is_there = after.groups.iter().any(|now| {
+                now.name == was.name || !self.groups.iter().any(|old| old.name == now.name)
+            });
+            if !is_there {
+                changed.push((Changed::Group(was.name.clone()), true));
+            }
+        }
+        for was in &self.palettes {
+            let is = (was.colour, was.parts);
+            match after.palettes.iter().find(|now| now.name == was.name) {
+                Some(now) if (now.colour, now.parts) == is => {}
+                Some(_) => changed.push((Changed::ColourPalette(was.name.clone()), false)),
+                None if after.palettes.iter().any(|now| (now.colour, now.parts) == is) => {}
+                None => changed.push((Changed::ColourPalette(was.name.clone()), true)),
+            }
+        }
+        for was in &self.position_palettes {
+            let is = (&was.heads, was.other);
+            match after.position_palettes.iter().find(|now| now.name == was.name) {
+                Some(now) if (&now.heads, now.other) == is => {}
+                Some(_) => changed.push((Changed::PositionPalette(was.name.clone()), false)),
+                None if after.position_palettes.iter().any(|now| (&now.heads, now.other) == is) => {}
+                None => changed.push((Changed::PositionPalette(was.name.clone()), true)),
+            }
+        }
+        changed
+    }
+
+    /// The groups of the fixture `number`.
+    pub fn groups_of(&self, number: u16) -> Vec<&str> {
+        let lights = self.lights_of(number);
+        let is_of = |member: &Member| match member {
+            Member::Fixture { fixture } => *fixture == number,
+            Member::Light { light } => lights.contains(light),
+        };
+        let groups = self.groups.iter().filter(|group| group.members.iter().any(is_of));
+        groups.map(|group| group.name.as_str()).collect()
+    }
+
+    /// The number of a palette in the cues, from 1: of a colour palette, or of a position palette.
+    pub fn palette_number(&self, colour: bool, name: &str) -> Option<u16> {
+        let place = if colour {
+            self.palettes.iter().position(|of| of.name == name)
+        } else {
+            self.position_palettes.iter().position(|of| of.name == name)
+        };
+        u16::try_from(place? + 1).ok()
+    }
+
+    /// Whether the fixture `number` has the same address, type and mode in both.
+    pub fn same_settings(&self, other: &Self, number: u16) -> bool {
+        match (self.entry(number), other.entry(number)) {
+            (Ok(a), Ok(b)) => a.is_set_as(b),
+            (a, b) => a.is_err() == b.is_err(),
+        }
+    }
+
+    /// The lights of the fixture `number`, counted from 1.
+    pub fn lights_of(&self, number: u16) -> Range<u16> {
+        self.entry(number).map_or(0..0, |entry| {
+            let first = entry.first.index() + 1;
+            first..first + entry.lights
+        })
+    }
+
+    /// The step from this version to `after` for the fixture `number` only.
+    pub fn step_of(&self, after: &Self, number: u16) -> [Self; 2] {
+        let is_of = |member: &Member| {
+            let lights = self.lights_of(number);
+            matches!(member, Member::Fixture { fixture } if *fixture == number)
+                || matches!(member, Member::Light { light } if lights.contains(light))
+        };
+        let mut versions = [self, after].map(|patch| Self {
+            fixtures: (patch.fixtures.iter())
+                .filter(|entry| entry.number == number)
+                .cloned()
+                .collect(),
+            groups: patch.groups.clone(),
+            ..patch.bare()
+        });
+        let [was, now] = &mut versions;
+        // the members of a group that are of other fixtures are as after the step
+        for group in &mut was.groups {
+            if let Some(after) = now.groups.iter().find(|after| after.name == group.name) {
+                group.leave(|member| !is_of(member) && !after.members.contains(member));
+            }
+        }
+        versions
+    }
+}
+
+impl Entry {
+    fn is_set_as(&self, other: &Self) -> bool {
+        self.taken == other.taken
+            && self.maker == other.maker
+            && self.model == other.model
+            && self.mode == other.mode
+            && self.wiring == other.wiring
+    }
+}
+
+impl Group {
+    /// The members of 4 versions, each with its cell.
+    fn merge(how: How, of: [&Self; 4]) -> Self {
+        let cells = of.map(|group| {
+            let members = group.members.iter().copied().zip(group.cells.iter().copied());
+            members.collect::<Vec<(Member, GridCell)>>()
+        });
+        let id = |(member, _): &(Member, GridCell)| match member {
+            Member::Fixture { fixture } => (0, *fixture),
+            Member::Light { light } => (1, *light),
+        };
+        let (members, cells) = how.list(cells.each_ref().map(|of| &**of), id, How::one).into_iter().unzip();
+        let (columns, rows) = how.one(of.map(|group| (group.columns, group.rows)).each_ref());
+        Self {
+            name: of[3].name.clone(),
+            members,
+            columns,
+            rows,
+            cells,
         }
     }
 }

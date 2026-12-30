@@ -34,6 +34,9 @@ pub enum Act {
     /// A value of the Programmer.
     Set,
     Release,
+    /// A change that waited.
+    Accept,
+    Reject,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

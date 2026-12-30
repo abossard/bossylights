@@ -5,14 +5,25 @@
 use super::*;
 
 impl Sender {
-    /// Checks a show before any device of it opens: each of `outputs` (`SetOutput`) as
-    /// the project and its kind take it, settled as if open. A calculation: the front does
-    /// not change.
-    pub fn check_show(&self, outputs: &[Command]) -> Result<(), Refusal> {
+    /// Checks the outputs of `show` before any device of it opens, then begins each one.
+    pub fn begin_show(&mut self, show: &Show) -> Result<Vec<Opening>, Refusal> {
         if !self.as_it_starts() {
             return Err(Refusal::Stale);
         }
-        configured(self.project, outputs).map(drop)
+        let wishes = wishes(show.things());
+        configured(self.project, &wishes)?;
+        let mut openings = Vec::new();
+        while let Some(command) = self.project.step_to(&wishes, |_| false) {
+            let Prepared {
+                project, change, ..
+            } = self.base().route(command, &[])?;
+            let begun = self.apply(Hand::ENGINE, change, &project)?;
+            self.project = project;
+            if let Begun::Opening(opening) = begun {
+                openings.push(opening);
+            }
+        }
+        Ok(openings)
     }
 
     /// Takes the devices of a show's outputs (`opened`, each begun as `SetOutput`), its
@@ -25,7 +36,7 @@ impl Sender {
     /// | the tick failed | any | `TickFailed` |
     /// | the outputs stopped | any | `Stopping` |
     /// | not as it starts: a fixture patched, or Mixer settings other than the defaults | any | `Stale`: an open never replaces work |
-    /// | as it starts | a device did not open | `CannotOpen`, of the first |
+    /// | as it starts | a device did not open | the other outputs open. [`Sender::try_again`] tries this one again |
     /// | as it starts | the patch is refused against the opened outputs, or a cue stack names nothing in it | that refusal |
     /// | as it starts | fine, but no room in the queue | `QueueFull` |
     /// | as it starts | fine | writers, rules, tempo, tempo source, Beat offset, Start on audio beats, BPM range, group masters and each output's attach in one chunk, then the patch and cue stacks |
@@ -62,6 +73,11 @@ impl Sender {
                 self.commands.end_reserve();
             }
             let device = opened.and_then(|()| lane.ok_or(OpenFailure::Unavailable));
+            if device.is_err() {
+                self.not_open.push((output, kind));
+                self.project = self.project.update(ProjectEvent::OpenFailed { output })?.0;
+                continue;
+            }
             devices.push((
                 output,
                 kind,
@@ -94,6 +110,7 @@ impl Sender {
                 self.patch = Arc::new(patch);
                 self.show.set(Arc::new(show));
                 self.steps.clear();
+        self.waiting = Arc::default();
                 Ok(())
             }
             Err(why) => {
@@ -144,36 +161,37 @@ impl Sender {
     }
 }
 
-fn configured(mut project: Project, outputs: &[Command]) -> Result<Project, Refusal> {
-    for command in outputs {
-        let (next, effect) = project.update(ProjectEvent::Client(*command))?;
+/// `project` with each of `wishes` open.
+fn configured(mut project: Project, wishes: &[Wish]) -> Result<Project, Refusal> {
+    for wish in wishes {
+        let universes = wish.universes.check(project.universes())?;
+        outputs::limits(wish.kind).check(universes, Some(wish.rate))?;
+    }
+    while let Some(command) = project.step_to(wishes, |_| false) {
+        let (next, effect) = project.update(ProjectEvent::Client(command))?;
         project = next;
         if let Some(
-            ProjectEffect::Open {
-                output,
-                kind,
-                universes,
-                rate,
-            }
-            | ProjectEffect::Restart {
-                output,
-                kind,
-                universes,
-                rate,
-            }
-            | ProjectEffect::Keep {
-                output,
-                kind,
-                universes,
-                rate,
-            },
+            ProjectEffect::Open { output, kind, .. } | ProjectEffect::Restart { output, kind, .. },
         ) = effect
         {
-            outputs::limits(kind).check(universes, Some(rate))?;
             project = project.update(ProjectEvent::Opened { output, kind })?.0;
         }
     }
     Ok(project)
+}
+
+/// The outputs of `things` that have a device.
+pub(super) fn wishes(things: &::show::Show) -> Vec<Wish> {
+    let wish = |(_, output): (u32, &::show::Output)| {
+        let kind = output.device?;
+        Some(Wish {
+            output: output.number,
+            kind,
+            universes: output.universes,
+            rate: output.rate.unwrap_or(kind.default_rate()),
+        })
+    };
+    things.outputs().filter_map(wish).collect()
 }
 
 /// The field table and settings that must take effect with the first frame of the show.
@@ -252,6 +270,7 @@ pub struct ShowBase {
 pub struct Replacement {
     base: ShowBase,
     project: Project,
+    not_open: Vec<(OutputNumber, OutputKind)>,
     patch: Patch,
     show: Show,
     commands: Vec<(EngineCommand, Brings)>,
@@ -300,12 +319,12 @@ impl ShowBase {
     /// can move to a different output or universe without opening the port twice.
     pub fn prepare(
         mut self,
-        outputs: &[Command],
         patch: Patch,
         show: Show,
         group_masters: [u8; GROUP_MASTERS],
     ) -> Result<Replacement, Refusal> {
-        let project = configured(Project::new(self.universes), outputs)?;
+        let project = configured(Project::new(self.universes), &wishes(show.things()))?;
+        let mut not_open = Vec::new();
         let show = show.rebind(&patch)?;
         let mut commands = vec![
             (EngineCommand::ReleaseAll, Brings::Nothing),
@@ -401,12 +420,23 @@ impl ShowBase {
             }
         }
         for (attach, kind, universes) in fresh {
-            let lane = self.open_lane(kind, universes, None)?;
-            commands.push((attach, Brings::Device(lane)));
+            match self.open_lane(kind, universes, None) {
+                Ok(lane) => commands.push((attach, Brings::Device(lane))),
+                // the other outputs open
+                Err(Refusal::CannotOpen { .. }) => {
+                    let EngineCommand::Attach { output, .. } = attach else {
+                        continue;
+                    };
+                    not_open.push((output, kind));
+                    with_history = with_history.without(output);
+                }
+                Err(reason) => return Err(reason),
+            }
         }
         Ok(Replacement {
             base: self,
             project: with_history,
+            not_open,
             patch,
             show,
             commands,
@@ -529,8 +559,10 @@ impl Sender {
         self.commands.give_back(self.presses.len());
         self.presses.clear();
         self.steps.clear();
+        self.waiting = Arc::default();
         self.recorded = None;
         self.project = next.project;
+        self.not_open = next.not_open;
         self.patch = Arc::new(next.patch);
         self.show.set(Arc::new(next.show));
         Ok(ShowHandoff(handoffs))

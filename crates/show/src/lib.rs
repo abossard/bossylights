@@ -17,6 +17,7 @@ mod did;
 mod edit;
 mod input;
 mod merge;
+mod output;
 mod page;
 mod source;
 mod stack;
@@ -27,14 +28,15 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-pub use cue::Cue;
+pub use cue::{Cue, Next};
 pub use did::{Act, Did, Part};
 pub use edit::{Deed, Edit, Fields, Id, Named, New};
 pub use engine_core::ThingKind as Kind;
+use engine_core::{Cue as Light, Refusal, StackTiming};
 pub use input::{Input, Port};
-pub use merge::{How, trim_list, trim_map};
+pub use merge::{How, light_with, trim_list, trim_map};
+pub use output::Output;
 pub use page::{Cell, Page};
-use engine_core::{Cue as Light, Refusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 pub use source::{Add, Fill, Script, Source};
@@ -79,9 +81,13 @@ impl Ref {
     const fn missing(self) -> Refusal {
         match self.kind {
             Kind::Stack => Refusal::NoSuchStack,
-            Kind::Cue | Kind::Fixture | Kind::Group | Kind::Input | Kind::Page | Kind::Cell => {
-                Refusal::NotInShow
-            }
+            Kind::Cue
+            | Kind::Fixture
+            | Kind::Group
+            | Kind::Input
+            | Kind::Output
+            | Kind::Page
+            | Kind::Cell => Refusal::NotInShow,
         }
     }
 }
@@ -92,6 +98,7 @@ pub enum Record {
     Stack(#[cfg_attr(feature = "ts", ts(inline))] Stack),
     Cue(#[cfg_attr(feature = "ts", ts(inline))] Cue),
     Input(#[cfg_attr(feature = "ts", ts(inline))] Input),
+    Output(#[cfg_attr(feature = "ts", ts(inline))] Output),
     Page(#[cfg_attr(feature = "ts", ts(inline))] Page),
     Cell(#[cfg_attr(feature = "ts", ts(inline))] Cell),
 }
@@ -102,8 +109,49 @@ impl Record {
             Self::Stack(_) => Kind::Stack,
             Self::Cue(_) => Kind::Cue,
             Self::Input(_) => Kind::Input,
+            Self::Output(_) => Kind::Output,
             Self::Page(_) => Kind::Page,
             Self::Cell(_) => Kind::Cell,
+        }
+    }
+
+    fn as_stack(&self) -> Option<&Stack> {
+        if let Self::Stack(stack) = self {
+            Some(stack)
+        } else {
+            None
+        }
+    }
+
+    fn as_cue(&self) -> Option<&Cue> {
+        if let Self::Cue(cue) = self {
+            Some(cue)
+        } else {
+            None
+        }
+    }
+
+    fn as_input(&self) -> Option<&Input> {
+        if let Self::Input(input) = self {
+            Some(input)
+        } else {
+            None
+        }
+    }
+
+    fn as_page(&self) -> Option<&Page> {
+        if let Self::Page(page) = self {
+            Some(page)
+        } else {
+            None
+        }
+    }
+
+    fn as_cell(&self) -> Option<&Cell> {
+        if let Self::Cell(cell) = self {
+            Some(cell)
+        } else {
+            None
         }
     }
 
@@ -119,10 +167,15 @@ impl Record {
     fn fields(&self) -> Result<Map<String, Value>, Refusal> {
         // the name of the kind is around the fields
         match serde_json::to_value(self) {
-            Ok(Value::Object(record)) => record.into_iter().next().and_then(|(_, fields)| match fields {
-                Value::Object(fields) => Some(fields),
-                _ => None,
-            }),
+            Ok(Value::Object(record)) => {
+                record
+                    .into_iter()
+                    .next()
+                    .and_then(|(_, fields)| match fields {
+                        Value::Object(fields) => Some(fields),
+                        _ => None,
+                    })
+            }
             _ => None,
         }
         .ok_or(Refusal::InvalidField)
@@ -214,10 +267,7 @@ impl Show {
     }
 
     pub fn stack(&self, number: u16) -> Option<&Stack> {
-        match &**self.things.get(&Ref::stack(number))? {
-            Record::Stack(stack) => Some(stack),
-            _ => None,
-        }
+        self.things.get(&Ref::stack(number))?.as_stack()
     }
 
     /// The cues of the cue stack `stack` with their ids, Cue 1 first.
@@ -226,19 +276,23 @@ impl Show {
         ids.filter_map(|id| Some((*id, self.cue(*id)?)))
     }
 
-    pub fn cue(&self, id: u32) -> Option<&Cue> {
-        match &**self.things.get(&Ref::cue(id))? {
-            Record::Cue(cue) => Some(cue),
-            _ => None,
+    /// Cue when Go and Back act on the cue stack `stack`: a cue of it waits for Go.
+    pub fn timing(&self, stack: u16) -> StackTiming {
+        if self.cues(stack).any(|(_, cue)| cue.next == Next::Go) {
+            StackTiming::Cue
+        } else {
+            StackTiming::Chase
         }
+    }
+
+    pub fn cue(&self, id: u32) -> Option<&Cue> {
+        self.things.get(&Ref::cue(id))?.as_cue()
     }
 
     /// Each MIDI controller with its id.
     pub fn inputs(&self) -> impl Iterator<Item = (u32, &Input)> {
-        self.of_kind(Kind::Input).filter_map(|(id, is)| match is {
-            Record::Input(input) => Some((id, input)),
-            _ => None,
-        })
+        self.of_kind(Kind::Input)
+            .filter_map(|(id, is)| Some((id, is.as_input()?)))
     }
 
     fn of_kind(&self, kind: Kind) -> impl Iterator<Item = (u32, &Record)> {
@@ -266,7 +320,7 @@ impl Show {
                 Err(_) => return false,
             },
             Record::Cue(cue) => self.list(cue.stack).push(id),
-            Record::Input(_) | Record::Page(_) | Record::Cell(_) => {}
+            Record::Input(_) | Record::Output(_) | Record::Page(_) | Record::Cell(_) => {}
         }
         let next = self.next.entry(of.kind).or_insert(1);
         *next = (*next).max(id.saturating_add(1));

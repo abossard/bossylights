@@ -27,6 +27,8 @@ mod queue;
 mod show;
 mod undo;
 mod values;
+mod waiting;
+pub use waiting::{Used, Waiting, Waits};
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -185,6 +187,8 @@ pub struct Sender {
     show: LiveShow,
     /// What Undo takes back (UNDO).
     steps: Steps,
+    /// The changes that wait until the operator accepts or rejects them.
+    waiting: Arc<Waiting>,
     /// The cue stack that the last Record made (RECORD-RESULT). [`Self::follow_recorded`] ends it.
     /// The show file does not keep it.
     recorded: Option<u16>,
@@ -377,6 +381,8 @@ pub struct Base {
     /// The audio hash of the song of the Song list that a command names, which only the server
     /// knows ([`Base::linking`]).
     linked: Option<[u8; 32]>,
+    /// The changes that wait for the operator.
+    waiting: Arc<Waiting>,
     /// The steps that Undo and Redo take back.
     undo: Option<Arc<Step>>,
     redo: Option<Arc<Step>>,
@@ -696,6 +702,8 @@ struct Chunk {
     answer: Option<Begun>,
     /// It is no step of Undo.
     quiet: bool,
+    /// The operator accepts or rejects these changes.
+    decides: Option<(::show::Act, Vec<engine_core::Changed>)>,
     /// [`Change::protected`].
     protected: bool,
 }
@@ -1402,6 +1410,8 @@ impl Base {
                 self.show.with_default_fade_out(seconds).into()
             }
             Command::SetAudioInput { input } => self.show.with_audio_input(input).into(),
+            Command::Accept { changes } => self.decide(::show::Act::Accept, changes)?,
+            Command::Reject { changes } => self.decide(::show::Act::Reject, changes)?,
             Command::SetReportPeriod { period } => self.show.with_vdj_report_period(period).into(),
             Command::StoreLayout(layout) => self.protected(|show| show.with_layout(layout))?,
             Command::AddLayout(layout) => self.protected(|show| {
@@ -1842,6 +1852,7 @@ impl Sender {
             patch: Arc::new(Patch::new(universes, LIGHTS)),
             show,
             steps: Steps::default(),
+            waiting: Arc::default(),
             recorded: None,
             raw_until: BTreeMap::new(),
             sides: [None, None],
@@ -2409,6 +2420,7 @@ impl Sender {
             playhead: None,
             linked: None,
             saw: Arc::clone(self.show.things()),
+            waiting: Arc::clone(&self.waiting),
             undo: self.steps.next(Way::Undo).cloned(),
             redo: self.steps.next(Way::Redo).cloned(),
         }
@@ -2785,6 +2797,7 @@ impl Sender {
             holds: _,
             answer: _,
             quiet: _,
+            decides: _,
             names: _,
             protected: _,
         } = edit;

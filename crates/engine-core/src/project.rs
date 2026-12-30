@@ -14,7 +14,6 @@ use crate::{
     ChannelRuns, Command, EngineCommand, MAX_OUTPUTS, OutputKind, OutputNumber, PatchCommand,
     Press, Property, Rate, Refusal, Rgb, StoredLayout, Target, Text, UniverseSet, Universes, Value,
 };
-use core::num::NonZeroU32;
 use core::time::Duration;
 use serde::Serialize;
 
@@ -26,10 +25,6 @@ pub struct Project {
     /// The outputs, by number. `None` where none is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<ProjectOutput | null>"))]
     outputs: [Option<ProjectOutput>; MAX_OUTPUTS],
-    /// Each output's acceptable delay in µs, by number, as the user set it
-    /// (`SetAcceptableDelay`). `None` where none is set: an empty output has none.
-    #[cfg_attr(feature = "ts", ts(type = "Array<number | null>"))]
-    acceptable_delays_us: [Option<NonZeroU32>; MAX_OUTPUTS],
     /// The engine's universes: what a command is checked against.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -116,6 +111,15 @@ impl Opening {
     }
 }
 
+/// An output with a device, as the show has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wish {
+    pub output: OutputNumber,
+    pub kind: OutputKind,
+    pub universes: UniverseSet,
+    pub rate: Rate,
+}
+
 /// What an output sends to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -134,7 +138,7 @@ pub enum ProjectOutput {
 }
 
 /// What happens to the project: a client's command, or what came of an effect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[expect(
     clippy::large_enum_variant,
     reason = "a client's command has no heap: `Patch` carries its four names in place, `SetGroup` its members. Moved once per request, off the tick thread"
@@ -163,7 +167,7 @@ pub enum ProjectEvent {
 }
 
 /// What the front must do after an update, as data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
@@ -240,7 +244,6 @@ impl Project {
     pub const fn new(universes: Universes) -> Self {
         Self {
             outputs: [None; MAX_OUTPUTS],
-            acceptable_delays_us: [None; MAX_OUTPUTS],
             universes,
             slots: [Slot {
                 setup: Setup::Settled(Settled::Empty),
@@ -497,6 +500,7 @@ impl Project {
                     | Command::RemoveStack { .. }
                     | Command::Record
                     | Command::RecordCue { .. }
+                    | Command::RecordAndGo { .. }
                     | Command::RemoveCue { .. }
                     | Command::MoveCue { .. }
                     | Command::UpdateCue { .. }
@@ -563,6 +567,7 @@ impl Project {
                     | Command::StartStack { .. }
                     | Command::SetPlayLevel { .. }
                     | Command::Go { .. }
+                    | Command::GoToCue { .. }
                     | Command::GoLatest
                     | Command::Back { .. }
                     | Command::BackStack { .. }
@@ -575,6 +580,8 @@ impl Project {
                     | Command::SetBpmRange { .. }
                     | Command::SetAudioInput { .. }
                     | Command::SetReportPeriod { .. }
+                    | Command::Accept { .. }
+                    | Command::Reject { .. }
                     | Command::StopPlay { .. }
                     | Command::StopStack { .. }
                     | Command::StopAll
@@ -582,7 +589,6 @@ impl Project {
                     | Command::ReleaseAll
                     | Command::SetOtherEnd { .. }) => ProjectEffect::Show(stack),
                     Command::SetGroup { name, members } => {
-                        let members = members.fitting()?;
                         ProjectEffect::Patch(PatchCommand::SetGroup {
                             name: name.given(Refusal::InvalidName)?,
                             members,
@@ -721,16 +727,6 @@ impl Project {
                         output,
                         change: None,
                     }),
-                    Command::SetAcceptableDelay { output, delay_us } => {
-                        if self.settled(output) == Settled::Empty {
-                            return Err(Refusal::NoSuchOutput);
-                        }
-                        let mut project = self;
-                        if let Some(delay) = project.acceptable_delays_us.get_mut(output.slot()) {
-                            *delay = delay_us;
-                        }
-                        return Ok((project, None));
-                    }
                 };
                 Ok((self, Some(effect)))
             }
@@ -774,6 +770,10 @@ impl Project {
         }
     }
 
+    pub const fn universes(&self) -> Universes {
+        self.universes
+    }
+
     /// What `output` sends to, if it is set.
     pub fn output(&self, output: OutputNumber) -> Option<ProjectOutput> {
         self.outputs.get(output.slot()).copied().flatten()
@@ -813,37 +813,88 @@ impl Project {
         })
     }
 
-    /// The command that gives the output that changed from this project to `now` back, as it is
-    /// here (UNDO). `None` when no output that the show file keeps changed: an output that
-    /// switches is as it was.
-    pub fn output_back(&self, now: &Self) -> Option<Command> {
-        let mut slots = self.slots.iter().zip(&now.slots).enumerate();
-        slots.find_map(|(slot, (was, now))| {
-            let output = OutputNumber::from_slot(slot)?;
-            match (was.setup.settled(), now.setup.settled()) {
-                (was, now) if was == now => None,
-                (
-                    Settled::Kind {
-                        kind,
-                        universes,
-                        rate,
-                    },
-                    _,
-                ) => Some(Command::SetOutput {
-                    output,
-                    kind,
-                    universes,
-                    rate: Some(rate),
-                }),
-                (_, Settled::Kind { .. }) => Some(Command::RemoveOutput { output }),
-                _ => None,
+    /// The next command that brings the outputs closer to `wishes`, those of the show. `None` when there is
+    /// nothing to do now: each output is as it is wished, or it opens its device, or `is_left` says that
+    /// its device did not open. An output that a test brought stays.
+    ///
+    /// A device opens for 1 output only ([`Self::has_device`]). When another output still sends to it, this
+    /// output waits until the other one let it go.
+    pub fn step_to(&self, wishes: &[Wish], is_left: impl Fn(&Wish) -> bool) -> Option<Command> {
+        let numbers = (0..self.slots.len()).filter_map(OutputNumber::from_slot);
+        let is_idle = |output| self.idle(output).is_ok();
+        let mut outputs = numbers.filter(|output| is_idle(*output));
+        let gone = outputs.find(|output| {
+            matches!(self.settled(*output), Settled::Kind { .. })
+                && !(wishes.iter())
+                    .any(|wish| wish.output == *output && self.has_device(wish, wishes))
+        });
+        if let Some(output) = gone {
+            return Some(Command::RemoveOutput { output });
+        }
+        let mut holder = None;
+        for wish in wishes {
+            let is_so = self.settled(wish.output)
+                == Settled::Kind {
+                    kind: wish.kind,
+                    universes: wish.universes,
+                    rate: wish.rate,
+                };
+            if is_so || !is_idle(wish.output) || is_left(wish) || !self.has_device(wish, wishes) {
+                continue;
             }
+            match self.sender_to(wish.kind, wish.output) {
+                None => {
+                    return Some(Command::SetOutput {
+                        output: wish.output,
+                        kind: wish.kind,
+                        universes: wish.universes,
+                        rate: Some(wish.rate),
+                    });
+                }
+                Some(other) => holder = holder.or(Some(other).filter(|other| is_idle(*other))),
+            }
+        }
+        // each one waits for the device of another one: 1 of them lets its device go
+        holder.map(|output| Command::RemoveOutput { output })
+    }
+
+    /// Whether the device of `wish` is for its output. When 2 outputs have the same device, it stays at the
+    /// one that has it now, else the first one gets it.
+    pub fn has_device(&self, wish: &Wish, wishes: &[Wish]) -> bool {
+        let has = |wish: &Wish| {
+            self.kinds(wish.output)
+                .any(|kind| kind.same_device(wish.kind))
+        };
+        let own = has(wish);
+        let mut others = wishes
+            .iter()
+            .filter(|other| other.output != wish.output && other.kind.same_device(wish.kind));
+        others.all(|other| match (own, has(other)) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => wish.output.slot() < other.output.slot(),
         })
     }
 
-    /// Each output's acceptable delay in µs, by number, as the wire shows them.
-    pub const fn acceptable_delays_us(&self) -> &[Option<NonZeroU32>; MAX_OUTPUTS] {
-        &self.acceptable_delays_us
+    /// The output that sends to the device of `kind` now, other than `not`.
+    fn sender_to(&self, kind: OutputKind, not: OutputNumber) -> Option<OutputNumber> {
+        let numbers = (0..self.slots.len()).filter_map(OutputNumber::from_slot);
+        let mut others = numbers.filter(|output| *output != not);
+        others.find(|output| self.kinds(*output).any(|sends| sends.same_device(kind)))
+    }
+
+    /// The device of `output`, and the one that it opens.
+    fn kinds(&self, output: OutputNumber) -> impl Iterator<Item = OutputKind> {
+        let setup = self.slot(output).unwrap_or_default().setup;
+        let settled = match setup.settled() {
+            Settled::Kind { kind, .. } => Some(kind),
+            Settled::Empty | Settled::Attached { .. } => None,
+        };
+        let opens = match setup {
+            Setup::Switching { to, .. } => Some(to.next().0),
+            Setup::Settled(_) => None,
+        };
+        settled.into_iter().chain(opens)
     }
 
     /// Keep the old route for `Restore` until the new one is visible. The receiver
@@ -858,6 +909,12 @@ impl Project {
             before: Some(previous.settled(from)),
             ..slot
         })
+    }
+
+    /// This project with nothing at `output`: its device did not open.
+    #[must_use]
+    pub fn without(self, output: OutputNumber) -> Self {
+        self.with(output, |_| Slot::default())
     }
 
     /// The lane of this output is returning its device for a restart.
@@ -913,12 +970,6 @@ impl Project {
         if let (Some(wire), Some(slot)) = (self.outputs.get_mut(index), self.slots.get_mut(index)) {
             *slot = change(*slot);
             *wire = slot.setup.settled().wire();
-            // an output that shows nothing has no acceptable delay
-            if wire.is_none()
-                && let Some(delay) = self.acceptable_delays_us.get_mut(index)
-            {
-                *delay = None;
-            }
         }
         self
     }

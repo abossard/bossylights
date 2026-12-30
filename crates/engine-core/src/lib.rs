@@ -65,10 +65,11 @@ pub mod record;
 pub mod room;
 mod show;
 
+pub use api::Changed;
 pub use api::{
     ActionRuns, Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue,
     CueChannels, CueColour, CueEntry, CueFx, CueGroupEntry, CueOwn, CuePosition, CueValues, Draws,
-    ExecuteControl, ExecutePage, Function, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
+    ButtonFunction, ExecuteControl, ExecutePage, FxAlong, FxBlend, FxChange, FxEffect, FxGives, FxJoin, FxKind,
     FxMirror, FxMove, FxOnBeat, FxScript, FxSelection, FxShape, FxSpeed, FxTurn, FxWhite,
     HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, Mapping, MappingAction,
     MappingChange, OutOfRange, PageSize, Percent, Playback, Press, ReadyLed, Real, Regions,
@@ -406,6 +407,11 @@ impl State {
         };
         attached.record_health(sample);
         true
+    }
+
+    /// The cue stack that `GoLatest` works on, in the state of a picture.
+    pub const fn latest(&self) -> Option<u16> {
+        self.go
     }
 
     /// Every play the performance still owns, in slot order.
@@ -1103,6 +1109,11 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { stack: u16 },
+    /// As `RecordCue`, and the cue stack then shows the cue at once, with no Fade in, so the light of the
+    /// programmer stays: a cue stack that is off starts. The new cue also has the values of the cue that
+    /// shows, or of the last cue when the cue stack is off, where the programmer has none. With `cue`,
+    /// counted from 1, this cue gets the values of the programmer in place of its own, and no cue is new.
+    RecordAndGo { stack: u16, cue: Option<u16> },
     /// Add a cue stack with 1 cue, which has no light yet, and put its button on `cell` of `page`,
     /// a free cell. An empty `name` gives it the name that `Record` gives.
     AddStack {
@@ -1156,6 +1167,15 @@ pub enum Command {
     /// Refused with `NothingToUndo` when no change is kept, and with `Locked` while Execute is locked
     /// for a change that Lock protects.
     Undo,
+    /// The operator accepts these changes that wait: the real rig follows them, or he wants them.
+    Accept {
+        changes: alloc::vec::Vec<Changed>,
+    },
+    /// Take these changes that wait back, and keep all that came after them. A value that he set in a cue
+    /// after the change stays. Refused when a place is not free any more.
+    Reject {
+        changes: alloc::vec::Vec<Changed>,
+    },
     /// Do the last change again that `Undo` took back. A new change ends it. Refused with
     /// `NothingToRedo` when there is none, else as `Undo`.
     Redo,
@@ -1236,8 +1256,7 @@ pub enum Command {
     SetHold { stack: u16, cue: u16, seconds: Real },
     /// Add an FX of the group `group` to the cue `cue` of the cue stack `stack` (FX-ITEM). It is the
     /// last one of the cue, and it has the first settings of the engine: a Circle at the Speed 100%
-    /// and the Size 100%. A cue that refers to a cue stack takes none. Refused with `TooManyLayers`
-    /// when the cue has 8 FX.
+    /// and the Size 100%. A cue that refers to a cue stack takes none.
     AddFx {
         stack: u16,
         cue: u16,
@@ -1529,6 +1548,10 @@ pub enum Command {
     /// Cue 1 as the latest start: answered `Started` with its play (A 40). A cue stack with
     /// chase timing, or a play that is kept, is a harmless no-op.
     Go { stack: u16 },
+    /// Start the cue `cue` of the cue stack `stack`, counted from 1, from the next frame with its Fade in.
+    /// The cue stack goes on from this cue, and its play becomes the latest. A cue stack that does not
+    /// run starts with this cue.
+    GoToCue { stack: u16, cue: u16 },
     /// Go on the cue stack with cue timing that started last, or had the last Go, of those that run:
     /// the picture shows it as `go`. Refused with `NothingToGo` when none runs.
     GoLatest,
@@ -1665,12 +1688,15 @@ impl Command {
             | Self::RemoveStack { .. }
             | Self::Record
             | Self::RecordCue { .. }
+            | Self::RecordAndGo { .. }
             | Self::RemoveCue { .. }
             | Self::MoveCue { .. }
             | Self::UpdateCue { .. }
             | Self::UpdateCueChannels { .. }
             | Self::Undo
             | Self::Redo
+            | Self::Accept { .. }
+            | Self::Reject { .. }
             | Self::KeepLayout(_)
             | Self::ReferCue { .. }
             | Self::AddStack { .. }
@@ -1772,6 +1798,7 @@ impl Command {
             | Self::StartStack { .. }
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
+            | Self::GoToCue { .. }
             | Self::GoLatest
             | Self::Back { .. }
             | Self::BackStack { .. }
@@ -1916,6 +1943,14 @@ pub enum EngineCommand {
     /// its play becomes the latest (A 55, A 56, A 147, M17). The tick applies it only while the row
     /// steps the cue stack of the press.
     Go(RowPress),
+    /// From this frame `play` fades to the cue `cue` of its cue stack, counted from 0, or shows it with no
+    /// Fade in, and it becomes the latest (M17). Its plan gives the place of the cue
+    /// (`cue_stacks::Plan::goes_to`).
+    GoTo {
+        play: PlayId,
+        cue: u16,
+        at_once: bool,
+    },
     /// From this frame the row of the press fades to the cue before, before Cue 1 to the last cue
     /// (A 55, A 56, A 147).
     Back(RowPress),
@@ -2162,6 +2197,11 @@ impl State {
             EngineCommand::Go(press) => {
                 let now = (&self.clock, self.now);
                 if self.plays.go(press, now, self.order) {
+                    self.order = next;
+                }
+            }
+            EngineCommand::GoTo { play, .. } => {
+                if self.plays.make_latest(play, self.order) {
                     self.order = next;
                 }
             }

@@ -68,3 +68,7 @@ required-features = ["test-support"]
 [[test]]
 name = "undo"
 required-features = ["test-support"]
+
+[[test]]
+name = "changes"
+required-features = ["test-support"]

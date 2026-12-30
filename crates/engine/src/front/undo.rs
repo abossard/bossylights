@@ -8,7 +8,9 @@
 use super::*;
 use ::show::{Act, Did, How, Part as Of};
 use super::values::{self, Values};
+use super::waiting::{self, Waiting};
 use cue_stacks::Screens;
+use engine_core::Changed;
 
 /// Which list a step comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +54,8 @@ struct Versions {
     names: Vec<NameChange>,
     /// The plays that the step ended or took to another cue.
     plays: Vec<Played>,
+    /// The changes that wait for the operator.
+    waiting: [Waiting; 2],
 }
 
 /// A play of a cue stack, and the id of the cue in each of its rows of Go and Back.
@@ -71,7 +75,7 @@ type Again = (u16, u8, [u16; LEVELS], Arc<Plan>);
 impl Versions {
     fn is_nothing(&self) -> bool {
         let [before, after] = &self.show;
-        self.patch.is_none() && before == after
+        self.patch.is_none() && before == after && self.waiting[0] == self.waiting[1]
     }
 
     fn did(&self) -> Did {
@@ -112,7 +116,13 @@ impl Versions {
                 None => plays.push(play),
             }
         }
+        let ([a, b], [c, d]) = (&self.waiting, &next.waiting);
+        let mut waiting =
+            [How::Before, How::After].map(|how| how.map([a, b, c, d], How::one));
+        let [was, now] = &mut waiting;
+        ::show::trim_map(was, now);
         Self {
+            waiting,
             patch,
             show: [before, after],
             held: [&*self.held, &*next.held].concat(),
@@ -310,6 +320,8 @@ pub(super) struct Before {
     names: Option<NameChange>,
     plays: Vec<Played>,
     quiet: bool,
+    /// The changes that the operator decides about, and how.
+    decides: Option<(Act, Vec<Changed>)>,
     protected: bool,
     who: Hand,
     gesture: Option<u32>,
@@ -344,21 +356,43 @@ impl Base {
 
     /// The change from this show to the one without the step `versions`.
     fn without(&self, versions: &Versions) -> Result<Chunk, Refusal> {
-        let patch = (versions.patch.as_ref())
-            .map(|step| self.patch.without_step(step))
-            .transpose()?
-            .filter(|patch| *patch != *self.patch)
-            .map(Arc::new);
-        let on = patch.as_ref().unwrap_or(&self.patch);
         let [before, after] = &versions.show;
-        let show = self.show.without_step(before, after, on)?;
         let screen = before.screens().changed_from(after.screens()).last();
         let kept = self.show.keeps_of(before, after)
             || (versions.patch.as_ref()).is_some_and(|step| self.patch.keeps_of(step));
         Ok(Chunk {
             answer: screen.map(Begun::Screen).or(kept.then_some(Begun::Kept)),
-            ..self.handover(patch, show)?
+            ..self.without_steps(versions.patch.as_slice(), std::slice::from_ref(&versions.show))?
         })
+    }
+
+    fn without_steps(&self, patches: &[[Patch; 2]], shows: &[[Show; 2]]) -> Result<Chunk, Refusal> {
+        let patch = if patches.is_empty() {
+            None
+        } else {
+            Some(self.patch.without_steps(patches)?).filter(|patch| *patch != *self.patch)
+        };
+        let patch = patch.map(Arc::new);
+        let show = (self.show).without_steps(shows, patch.as_ref().unwrap_or(&self.patch))?;
+        self.handover(patch, show)
+    }
+
+    /// The operator decides about `changes`, which wait: with [`Act::Accept`] they stay, and with
+    /// [`Act::Reject`] the show is as it was before them.
+    pub(super) fn decide(&self, act: Act, changes: Vec<Changed>) -> Result<Change, Refusal> {
+        let waits = changes.iter().map(|of| self.waiting.get(of));
+        let waits = waits.collect::<Option<Vec<_>>>().ok_or(Refusal::NotInShow)?;
+        let chunk = if act == Act::Reject {
+            let patches: Vec<_> = waits.iter().filter_map(|of| of.patch.clone()).collect();
+            let shows: Vec<_> = waits.iter().map(|of| of.show.clone()).collect();
+            self.without_steps(&patches, &shows)?
+        } else {
+            Chunk::default()
+        };
+        Ok(Change::from(Chunk {
+            decides: Some((act, changes)),
+            ..chunk
+        }))
     }
 }
 
@@ -454,6 +488,7 @@ impl Sender {
             names: edit.and_then(|edit| edit.names),
             plays: edit.map_or_else(Vec::new, |_| self.played()),
             quiet: edit.is_some_and(|edit| edit.quiet),
+            decides: edit.and_then(|edit| edit.decides.clone()),
             protected: change.protected(),
             who,
             gesture,
@@ -465,7 +500,10 @@ impl Sender {
     /// client when it is the same gesture: other clients can have made steps after this one. A change
     /// that changed nothing is no step.
     pub(super) fn keep_step(&mut self, before: Before) {
-        if Arc::ptr_eq(&before.patch, &self.patch) && Arc::ptr_eq(&before.show, &self.show) {
+        if Arc::ptr_eq(&before.patch, &self.patch)
+            && Arc::ptr_eq(&before.show, &self.show)
+            && before.decides.is_none()
+        {
             return;
         }
         if before.quiet {
@@ -479,9 +517,25 @@ impl Sender {
         let did = patch.as_ref().and_then(|[was, now]| now.did(was));
         let did = did.unwrap_or_else(|| now.did(&was));
         Show::trim(&mut was, &mut now);
+        let show = [was, now];
+        let mut waits = Waiting::clone(&self.waiting);
+        let did = if let Some((act, changes)) = before.decides {
+            waits.retain(|of, _| !changes.contains(of));
+            waiting::did(act, &changes, &self.waiting)
+        } else {
+            let patches = [&*before.patch, &*self.patch];
+            waits = waiting::after_step(&waits, patches, &before.show, patch.as_ref(), &show);
+            did
+        };
+        let waiting = [
+            Waiting::clone(&self.waiting),
+            waits,
+        ];
+        self.waiting = Arc::new(waiting[1].clone());
         let versions = Versions {
+            waiting: trimmed(waiting),
             patch,
-            show: [was, now],
+            show,
             held: before.held,
             names: before.names.into_iter().collect(),
             plays: self.taken_from(before.plays),
@@ -593,6 +647,9 @@ impl Sender {
             }
         }
         let begun = self.apply(hand, change, project)?;
+        let [before, after] = &versions.waiting;
+        let of = [before, after, &*self.waiting, &*self.waiting];
+        self.waiting = Arc::new(How::Back.map(of, How::one));
         // The show is the one without the step now. A play that has no room in the queue stays as it is.
         self.show_again(&versions.plays);
         for start in again {
@@ -610,14 +667,11 @@ impl Sender {
         for name in names {
             self.did(What::Did(Deed::Named(name)));
         }
-        let turned = |[before, after]: [_; 2]| [after, before];
         let back = Versions {
             patch: versions.patch.clone().map(turned),
-            show: {
-                let [before, after] = versions.show.clone();
-                [after, before]
-            },
+            show: turned(versions.show.clone()),
             plays: self.taken_from(played),
+            waiting: turned(versions.waiting.clone()),
             ..(**versions).clone()
         };
         let back = Step {
@@ -779,4 +833,13 @@ fn places_of(show: &Show, cues: [Option<u32>; LEVELS]) -> [u16; LEVELS] {
         });
         place.map_or(0, |place| u16::try_from(place).unwrap_or(0))
     })
+}
+
+fn turned<T>([before, after]: [T; 2]) -> [T; 2] {
+    [after, before]
+}
+
+fn trimmed([mut before, mut after]: [Waiting; 2]) -> [Waiting; 2] {
+    ::show::trim_map(&mut before, &mut after);
+    [before, after]
 }

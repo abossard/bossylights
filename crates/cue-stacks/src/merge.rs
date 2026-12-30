@@ -104,20 +104,44 @@ impl Show {
         back != over || things(How::Back) != things(How::Over)
     }
 
-    /// This show without the step from `was` to `after`, compiled against `patch` as [`Self::rebind`]
-    /// does. A part that is no longer as the step left it stays. A plan that stays the same keeps its
-    /// place, so a play of it goes on.
-    pub fn without_step(&self, was: &Self, after: &Self, patch: &Patch) -> Result<Self, Refusal> {
-        let things = self.things.without_step(How::Back, &was.things, &after.things);
-        things.check(&self.things)?;
-        let mut next = Self {
-            things: Arc::new(things),
-            ..Self::merge_rest(How::Back, [was, after, self, self])
-        };
+    /// This show without `steps`, each as it was before it and after it, compiled against `patch` as
+    /// [`Self::rebind`] does. A part that is no longer as the step left it stays. A plan that stays the
+    /// same keeps its place, so a play of it goes on.
+    pub fn without_steps<'a>(
+        &self,
+        steps: impl IntoIterator<Item = &'a [Self; 2]>,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        for [was, after] in steps {
+            let things = next.things.without_step(How::Back, &was.things, &after.things);
+            next = Self {
+                things: Arc::new(things),
+                ..Self::merge_rest(How::Back, [was, after, &next, &next])
+            };
+        }
+        next.things.check(&self.things)?;
         let things = Arc::clone(&next.things);
         next.plans.retain(|stack, _| things.stack(*stack).is_some());
         next.venue = Arc::new(next.venue.kept_on(patch));
         next.rebind(patch)
+    }
+
+    /// A version of a step with nothing in it but `things`.
+    pub fn of_things(&self, things: show::Show) -> Self {
+        Self {
+            things: Arc::new(things),
+            ..self.clone()
+        }
+    }
+
+    /// What used the things that the step from this version to `after` took away: how many songs, whether
+    /// the cue stacks of all songs, and how many controls of a controller.
+    pub fn uses_lost(&self, after: &Self) -> (usize, bool, usize) {
+        let songs = self.song_shows.keys();
+        let songs = songs.filter(|song| self.song_shows.get(*song) != after.song_shows.get(*song));
+        let mappings = self.mappings.iter().filter(|of| !after.mappings.contains(of));
+        (songs.count(), self.phases != after.phases, mappings.count())
     }
 
     /// What the step from `was` to this show did.

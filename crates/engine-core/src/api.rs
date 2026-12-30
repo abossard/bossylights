@@ -6,6 +6,7 @@ use crate::{
     ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, GridCell, Light,
     LightRun, NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::iter::Peekable;
 use core::slice::Iter;
@@ -1042,7 +1043,7 @@ pub struct Cue {
     )]
     channels: Vec<CueChannels>,
     /// The FX in the order of their layers, the lowest first.
-    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(
         feature = "ts",
         ts(
@@ -1050,7 +1051,7 @@ pub struct Cue {
             optional = nullable
         )
     )]
-    fx: Items<CueFx, { Cue::FX }>,
+    fx: Vec<CueFx>,
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -1073,7 +1074,7 @@ impl Default for Cue {
             entries: Vec::new(),
             groups: Vec::new(),
             channels: Vec::new(),
-            fx: Items::default(),
+            fx: Vec::new(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -1083,9 +1084,6 @@ impl Default for Cue {
 }
 
 impl Cue {
-    /// The most FX that run at the same time (FX-ITEM), and so the most FX of a cue.
-    pub const FX: usize = 8;
-
     /// A cue with a Fade in of 0 s, so Record does not change the output (M12), a Hold of
     /// 1 s, so a new chase goes to the next cue each second (A 49), and an empty note
     /// (A 57).
@@ -1117,10 +1115,10 @@ impl Cue {
         Self { channels, ..self }
     }
 
-    /// This cue with the FX `fx`, in the order of their layers. `None` for more than
-    /// [`Cue::FX`].
-    pub fn with_fx(self, fx: &[CueFx]) -> Option<Self> {
-        Items::new(fx).map(|fx| Self { fx, ..self })
+    /// This cue with the FX `fx`, in the order of their layers.
+    pub fn with_fx(self, fx: impl Into<Vec<CueFx>>) -> Self {
+        let fx = fx.into();
+        Self { fx, ..self }
     }
 
     /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
@@ -1214,7 +1212,7 @@ impl Cue {
 
     /// The FX, the lowest layer first: each one is above the entries of the cue (FX-ITEM).
     pub fn fx(&self) -> &[CueFx] {
-        self.fx.as_slice()
+        &self.fx
     }
 
     /// The channel values, which have priority over the head entries and the group entries.
@@ -1345,26 +1343,22 @@ pub struct CueChannels {
 }
 
 /// The channels that a command names in a fixture, counted from 1.
-pub type ChannelRuns = Runs<128>;
+pub type ChannelRuns = Runs;
 
 /// The actions that a command names in a take, counted from 0 (RECORD-LIVE).
-pub type ActionRuns = Runs<512>;
+pub type ActionRuns = Runs;
 
 /// The cue stacks that a command names (SONG-CUES).
-pub type StackRuns = Runs<512>;
+pub type StackRuns = Runs;
 
 /// The things that a command names by their numbers: runs from the first number to the last one,
-/// both included. At most `MOST`, 4 bytes each in place, as the members of a target: a longer list
-/// is not a command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub struct Runs<const MOST: usize>(Items<(u16, u16), MOST>);
+/// both included.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Runs(List<(u16, u16)>);
 
-impl<const MOST: usize> Runs<MOST> {
-    pub const MOST: usize = MOST;
-
-    /// `None` when there are more than `MOST`.
-    pub fn new(runs: &[(u16, u16)]) -> Option<Self> {
-        Items::new(runs).map(Self)
+impl Runs {
+    pub fn new(runs: &[(u16, u16)]) -> Self {
+        Self(List::new(runs))
     }
 
     pub fn has(&self, number: usize) -> bool {
@@ -1375,9 +1369,7 @@ impl<const MOST: usize> Runs<MOST> {
     pub fn as_slice(&self) -> &[(u16, u16)] {
         self.0.as_slice()
     }
-}
 
-impl<const MOST: usize> Runs<MOST> {
     /// The channels of 1 universe that they name, counted from 1. `None` when one is no address.
     pub fn addresses(&self) -> Option<ChannelSet> {
         let mut set = ChannelSet::NONE;
@@ -1391,9 +1383,35 @@ impl<const MOST: usize> Runs<MOST> {
     }
 }
 
-impl<'de, const MOST: usize> Deserialize<'de> for Runs<MOST> {
+/// A list of any length that a command carries. Each copy of the command shares it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct List<T>(Arc<[T]>);
+
+impl<T: Copy> List<T> {
+    pub(crate) fn new(items: &[T]) -> Self {
+        Self(items.into())
+    }
+
+    pub(crate) fn as_slice(&self) -> &[T] {
+        &self.0
+    }
+}
+
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        Self(Arc::new([]))
+    }
+}
+
+impl<T: Serialize> Serialize for List<T> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.0.iter())
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for List<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Items::deserialize(d)?.whole().map(Self)
+        Vec::deserialize(d).map(|items| Self(items.into()))
     }
 }
 
@@ -1422,18 +1440,6 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
         *self.items.get_mut(usize::from(self.len))? = item;
         self.len = self.len.checked_add(1)?;
         Some(())
-    }
-
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [T] {
-        (self.items.get_mut(..usize::from(self.len))).unwrap_or_default()
-    }
-
-    /// This list, when it is not longer than `MOST`.
-    pub(crate) fn whole<E: serde::de::Error>(self) -> Result<Self, E> {
-        match self.too_many() {
-            true => Err(E::custom("the list is too long")),
-            false => Ok(self),
-        }
     }
 
     pub(crate) fn too_many(&self) -> bool {
@@ -1794,6 +1800,7 @@ pub enum CellControl {
         #[serde(alias = "look")] // its key in a show file
         stack: u16,
     },
+    Do(ButtonFunction),
 }
 
 impl CellControl {
@@ -1809,6 +1816,7 @@ impl CellControl {
             Self::ColourPalettes { group } => Self::ColourPalettes {
                 group: change.group(group)?,
             },
+            Self::Do(function) => Self::Do(function.after(change)?),
             Self::TapTempo | Self::Speed { .. } => self,
         })
     }
@@ -2238,6 +2246,21 @@ impl StoredLayout {
     pub const ROOM: usize = Self::MOST + Self::BUILT_IN.len();
 }
 
+/// A thing with a change that waits until the operator accepts or rejects it: the change can break the show,
+/// or the real rig must follow it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Changed {
+    Fixture(u16),
+    Group(alloc::string::String),
+    ColourPalette(alloc::string::String),
+    PositionPalette(alloc::string::String),
+    CueStack(u32),
+    Output(u32),
+    Controller(u32),
+}
+
 /// What a control of the MIDI controller does after Learn (Q37).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2267,6 +2290,49 @@ pub enum MappingAction {
     TapTempo,
     /// Sets this level. A fader has only this, and a key or a pad has only the others.
     Level(#[cfg_attr(feature = "ts", ts(inline))] Level),
+    Do(ButtonFunction),
+    /// Nothing, also when the MIDI profile gives the control a function.
+    Nothing,
+}
+
+/// What 1 press does, on a button of a page, on a control of a MIDI controller and in the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ButtonFunction {
+    /// The next cue of the cue stack that started last, or had the last Go.
+    Go,
+    /// The cue before it.
+    Back,
+    /// Stops this cue stack.
+    Stop,
+    /// Stops all cue stacks, the song and each test.
+    StopAll,
+    /// Takes all values out of the programmer.
+    Release,
+    NextPage,
+    PreviousPage,
+    /// Plays or pauses the open song.
+    Play,
+    RecordLive,
+    /// The song follows VirtualDJ, or not.
+    Perform,
+    /// Selects this group.
+    Group {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
+}
+
+impl ButtonFunction {
+    /// This function after `change`: `None` when its group goes.
+    pub fn after(self, change: NameChange) -> Option<Self> {
+        if let Self::Group { group } = self {
+            let group = change.group(group)?;
+            return Some(Self::Group { group });
+        }
+        Some(self)
+    }
 }
 
 impl MappingAction {
@@ -2278,12 +2344,17 @@ impl MappingAction {
             | Self::Stack { .. }
             | Self::Blackout
             | Self::TapTempo
-            | Self::Level(_) => None,
+            | Self::Level(_)
+            | Self::Do(_)
+            | Self::Nothing => None,
         }
     }
 
-    /// This function after `change`: `None` when its group master goes.
+    /// This function after `change`: `None` when its group or its group master goes.
     pub fn after(self, change: NameChange) -> Option<Self> {
+        if let Self::Do(function) = self {
+            return function.after(change).map(Self::Do);
+        }
         if let Self::Level(Level::GroupMaster { group }) = self {
             let group = change.group_master(group)?;
             return Some(Self::Level(Level::GroupMaster { group }));
@@ -2295,7 +2366,15 @@ impl MappingAction {
     /// number. Then Learn waits for nothing. Undo and Redo can do each of them.
     pub fn is_lost_by(self, command: &Command) -> bool {
         match self {
-            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) => false,
+            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) | Self::Nothing => false,
+            Self::Do(ButtonFunction::Group { group }) => {
+                matches!(
+                    command,
+                    Command::RenameGroup { from: gone, .. } | Command::RemoveGroup { name: gone }
+                        if *gone == group
+                ) || matches!(command, Command::Undo | Command::Redo)
+            }
+            Self::Do(_) => false,
             Self::Layout { name } => {
                 matches!(
                     *command,
