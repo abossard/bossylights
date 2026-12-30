@@ -203,20 +203,6 @@ The owner, 30 December 2026, first when he heard that Space changes from Blackou
 - **The later words win: the new window has the keys of the locked mockup.** Space is Go, and Play with a Timeline in the layout. Command B is Blackout. `BEHAVIOR.md` has the other keys.
 - The app of today keeps its keys until the new window replaces it.
 
-# The desk shows its own performance
-
-The owner, 30 December 2026: "What is important is not the absolute performance, but that there's transparency. Example, that the tracer metrics show the current latency and performance involved and stuff like that. We already said a couple times that absolute performance is not a gate, as you would call it."
-
-- **Each running part of the desk reports its own latency and load.** The operator sees these numbers on the Engine page, and they are also in Metrics and traces. A new part is only complete when it reports them.
-- A measured time does not decide if a step is accepted. A comparison with the old engine checks the light only.
-
-# Lines of code are no gate
-
-The owner, 30 December 2026: "Same with lines of code. It's not a gate, okay? Of course, the hope is that code gets smaller, but in the end what matters is that it's simple, easy and very good to maintain, and so on. Good engineering, that you adhere to all the things we agreed on."
-
-- The lead judges a step by its design. The code must be simple, easy to change and easy to maintain, and it must follow `AGENTS.md` and `design/RULES.md`.
-- The number of lines does not decide if a step is accepted. Nobody shortens code when the short version is harder to read. This replaces "count lines" in `PROMPT.md`.
-
 # No fixed limits
 
 The owner, 30 December 2026: "What do you mean by all places of FX? There should be no limit, but eg the engine page and telemetry would show where latebcy comes from"

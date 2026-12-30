@@ -2,7 +2,9 @@
 
 A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `crates/` owns the show and sends DMX. The window in `ui/` (`/desk.html`) shows it and sends what the operator does. `shell/` is the macOS app.
 
-**The goal is the mockup:** `theorylab/src/round4` at the tag `mockup-locked-2026-12-30`. The desk looks like it, works like it and has its keys, with real light. `design/round4/OWNER.md` has the words of the owner, and the latest words win. `design/round4/BEHAVIOR.md` says how each part works, and `GLOSSARY.md` has the words on the screen.
+**2 things count, and nothing older:**
+1. **The UX of the mockup.** `design/round4/GOAL.md` says it on 1 page. `BEHAVIOR.md` beside it has the details, and `OWNER.md` has the words of the owner.
+2. **The architecture that this UX needs:** `design/round4/ARCHITECTURE.md`, 1 page with the state of each point.
 
 - Understand what the owner wants to do with the desk, and build that. When something is not clear, look at the mockup.
 - Write simple code that is easy to change. The engine decides everything about the show, and the window shows the result.
