@@ -1,0 +1,133 @@
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import type { Body, StageLight } from "../engine-api";
+import { useFabric } from "../fabric/store";
+import { createFx } from "../fabric/today-fx";
+import { View } from "../fabric/View";
+import { Button, Field, named, Picker } from "../kit/index";
+import "./fx.css";
+
+/** 1 lamp of the picture: its colour, its name, and where its head points when it can turn. */
+interface Lamp { name: string; rgb: readonly number[]; aim: readonly [pan: number, tilt: number] | undefined }
+interface Panel { columns: number; rows: number; rgb: readonly number[] }
+const DARK = "#1c1916";
+const css = (rgb: readonly number[]) => `rgb(${rgb.join()})`;
+const isLit = (rgb: readonly number[]) => rgb.some((part) => part > 0);
+/** The degrees from the middle to the edge of the box in which the heads move. */
+const PAN = 135, TILT = 90;
+
+function paintPanel(context: CanvasRenderingContext2D, { columns, rows, rgb }: Panel, [x, y, wide, high]: readonly number[]) {
+  const side = Math.min(wide! / columns, Math.max(high! / rows / 3, Math.min(high! / rows, wide! / columns)));
+  const [across, down] = [Math.min(wide! / columns, side * 3), Math.min(high! / rows, side * 3)];
+  const [left, top] = [x! + (wide! - across * columns) / 2, y! + (high! - down * rows) / 2];
+  const gap = Math.min(across, down) > 4 ? 1 : 0;
+  for (let cell = 0; cell < columns * rows; cell++) {
+    const colour = rgb.slice(cell * 3, cell * 3 + 3);
+    context.fillStyle = isLit(colour) ? css(colour) : DARK;
+    context.fillRect(left + (cell % columns) * across, top + Math.floor(cell / columns) * down, across - gap, down - gap);
+  }
+}
+function paintLamps(context: CanvasRenderingContext2D, lamps: readonly Lamp[], columns: number, [x, y, wide, high]: readonly number[]) {
+  const rows = Math.ceil(lamps.length / columns);
+  const [across, down] = [wide! / columns, high! / rows];
+  const radius = Math.max(2, Math.min(across * 0.36, down * 0.32, 60));
+  context.textAlign = "center";
+  context.font = "600 11px Archivo, sans-serif";
+  lamps.forEach(({ name, rgb, aim }, at) => {
+    const [cx, cy] = [x! + ((at % columns) + 0.5) * across, y! + (Math.floor(at / columns) + 0.45) * down];
+    context.beginPath();
+    context.arc(cx, cy, radius, 0, 2 * Math.PI);
+    context.fillStyle = isLit(rgb) ? css(rgb) : DARK;
+    context.strokeStyle = "#756e62";
+    context.shadowColor = css(rgb);
+    context.shadowBlur = isLit(rgb) ? 12 : 0;
+    context.fill();
+    context.shadowBlur = 0;
+    context.stroke();
+    if (aim) {
+      const [pan, tilt] = [Math.max(-1, Math.min(1, aim[0] / PAN)), Math.max(-1, Math.min(1, aim[1] / TILT))];
+      context.beginPath();
+      context.arc(cx + pan * radius, cy - tilt * radius, Math.max(2, radius / 9), 0, 2 * Math.PI);
+      context.fillStyle = "#f4efe6";
+      context.fill();
+    }
+    if (across > 34) { context.fillStyle = "#c4bbad"; context.fillText(name, cx, cy + radius + 14, across - 4); }
+  });
+}
+
+/** The light of the cue on the lights of its group, before it is on the stage. The engine calculates it as if nothing else plays. */
+export function FxPreview() {
+  const { all, part } = useFabric();
+  const { choose, cuesOf, group, groups, isOnStage, light, nameOf, place, rename, setGroup, stacks, toStage } = part(createFx);
+  const { bodies } = useFabric().light();
+  const fixtures = createMemo(() => new Map(all("Fixture").map((fixture) => [fixture.id, fixture])));
+  const lights = createMemo(() => new Map(light()?.fixtures.map((each) => [each.fixture, each])));
+  /** The fixtures of the group in their order, and the columns of its grid. */
+  const shape = createMemo(() => {
+    const now = groups().find(({ name }) => name === group());
+    const ids = all("Group").find(({ name }) => name === group())?.fixtures ?? [];
+    return { ids, columns: now && now.grid.rows > 1 ? now.grid.columns : undefined };
+  });
+  const shown = createMemo(() => {
+    const of = new Map<number, Body>(bodies().map((body) => [body.fixture, body]));
+    const panels: Panel[] = [];
+    const lamps: Lamp[] = [];
+    for (const id of shape().ids) {
+      const body = of.get(id);
+      const now: StageLight | undefined = lights().get(id);
+      const heads = body?.heads ?? 1;
+      const rgb = now?.rgb ?? Array<number>(heads * 3).fill(0);
+      if (body?.columns && heads > 1) panels.push({ columns: body.columns, rows: Math.ceil(heads / body.columns), rgb });
+      else for (let head = 0; head < Math.max(1, rgb.length / 3); head++) {
+        const aim = now?.heads[head];
+        lamps.push({ name: fixtures().get(id)?.name ?? "", rgb: rgb.slice(head * 3, head * 3 + 3), aim: body?.form === "Mover" && aim ? [aim.pan, aim.tilt] : undefined });
+      }
+    }
+    return { panels, lamps, columns: panels.length === 0 && shape().columns ? shape().columns! : Math.max(1, Math.min(lamps.length, 24)) };
+  });
+  const count = () => shown().lamps.length + shown().panels.reduce((sum, { columns, rows }) => sum + columns * rows, 0);
+  let box: HTMLDivElement | undefined, canvas: HTMLCanvasElement | undefined;
+  const [size, setSize] = createSignal({ wide: 0, high: 0 });
+  onMount(() => {
+    const context = canvas!.getContext("2d")!;
+    const resized = new ResizeObserver(() => setSize({ wide: box!.clientWidth, high: box!.clientHeight }));
+    resized.observe(box!);
+    onCleanup(() => resized.disconnect());
+    createEffect(() => {
+      const { wide, high } = size();
+      const { panels, lamps, columns } = shown();
+      const scale = Math.min(2, devicePixelRatio);
+      Object.assign(canvas!, { width: Math.round(wide * scale), height: Math.round(high * scale) });
+      context.scale(scale, scale);
+      const parts = panels.length * 2 + (lamps.length > 0 ? 1 : 0);
+      const each = (high - 24) / Math.max(1, parts);
+      panels.forEach((panel, at) => paintPanel(context, panel, [20, 12 + at * 2 * each, wide - 40, each * 2 - 8]));
+      if (lamps.length > 0) paintLamps(context, lamps, columns, [20, 12 + panels.length * 2 * each, wide - 40, each]);
+    });
+  });
+  const stackNames = createMemo(() => stacks().map(({ id, name }) => ({ id, label: `${id} ${name}` })));
+  const labelOf = (id: number | undefined) => stackNames().find((stack) => stack.id === id)?.label ?? "";
+  const fault = () => light()?.scripts.some(({ shows }) => shows !== "Waits");
+  return (
+    <View name="FX preview" reading={group() === undefined ? "" : `${group()}, ${count()} ${count() === 1 ? "light" : "lights"}`} tools={<>
+      <Picker kind="list" label="For" options={named(groups().map(({ name }) => name))} picked={group() ?? ""} onPick={(name) => void setGroup(name)} />
+      <Button kind="toggle" label="On stage" colour="manual" state={isOnStage() ? "on" : "off"} {...(place() ? {} : { off: { by: "x-why" } })} onPress={() => void toStage(!isOnStage())} />
+    </>}>
+      <div class="x-preview">
+        <div class="x-name">
+          <Picker kind="list" label="Cue stack" options={named(stackNames().map(({ label }) => label))} picked={labelOf(place()?.stack)} onPick={(label) => { const to = stackNames().find((stack) => stack.label === label); if (to) choose(to.id, 1); }} />
+          <Show when={place()} fallback={<small id="x-why">Press a script or a shape. A new cue stack gets it.</small>}>
+            {(now) => (<>
+              <Picker kind="list" label="Cue" options={named(cuesOf(now().stack).map((_, at) => `${at + 1}`))} picked={`${now().cue}`} onPick={(to) => choose(now().stack, Number(to))} />
+              <span data-goal="name"><Field kind="text" label="Name" value={nameOf(now().stack) ?? ""} onText={(name) => void rename(name)} /></span>
+            </>)}
+          </Show>
+          <Show when={fault()}><small role="alert">The script has a fault and draws no new picture.</small></Show>
+        </div>
+        <div class="x-stage" ref={(element) => { box = element; }}>
+          <canvas ref={(element) => { canvas = element; }} role="img" aria-label="Picture of the FX" />
+          <Show when={groups().length === 0}><p>An FX runs over a group. Make a group in the layout Patch.</p></Show>
+        </div>
+      </div>
+    </View>
+  );
+}
