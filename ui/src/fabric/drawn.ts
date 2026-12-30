@@ -1,5 +1,6 @@
 // The picture of the rig as data: where the body of each fixture stands, and the light that comes out of it. Calculations only, in pixels of the picture: x goes to the right and y down.
 import type { Aim, Body, StageLight } from "../engine-api";
+import { lookOf, type Look } from "./spot";
 
 export interface Size {
   wide: number;
@@ -131,13 +132,7 @@ export interface Beam {
   rgb: Rgb;
   spot: number;
   shaft: number;
-  /** How soft the frost and the focus make the picture, from 0 to 1. */
-  soft: number;
-  /** The picture of the gobo in the fixture library, and how far it turned. A gobo with no picture is an open beam. */
-  gobo: string | undefined;
-  turned: number;
-  /** How far the iris is open, from 0 to 1. */
-  open: number;
+  look: Look;
 }
 /** What the picture shows of the rig now. */
 export interface Drawn extends Places {
@@ -152,8 +147,6 @@ const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const LIGHTLESS: readonly number[] = [];
 /** The height of a spot on the floor as a part of its width. */
 export const FLAT = 0.3;
-/** How soft the picture is at the ends of the focus. The fixture file does not say where it is sharp, so the desk assumes the middle. */
-const OUT_OF_FOCUS = 0.35;
 /** The light in the beams with no haze. */
 const CLEAR_AIR = 0.45;
 
@@ -179,7 +172,7 @@ export function wayOf({ pan, tilt }: Pick<Aim, "pan" | "tilt">, [aroundX, around
 }
 
 /** The beams of a head at `from`: one, or one for each facet of its prism. A beam goes down to the floor or up, as the head looks in the room. */
-function beamsOf({ body: { gobos }, turn }: Place, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
+function beamsOf({ body, turn }: Place, from: Point, lens: number, rgb: Rgb, aim: Aim, { high, floor, stretch }: Places, { air, crowd, now }: Around): Beam[] {
   const level = Math.max(...rgb) / 255;
   if (level === 0) return [];
   const [side, up, near] = wayOf(aim, turn);
@@ -191,19 +184,15 @@ function beamsOf({ body: { gobos }, turn }: Place, from: Point, lens: number, rg
   const length = isSteep ? room / away : 3 * room;
   const to: Point = [from[0] + side * length * stretch, from[1] - up * length + (lands ? near * strip * 0.3 : 0)];
   const width = radians(aim.width);
-  const open = aim.iris / 100;
-  const blur = aim.focus === null ? 0 : Math.abs(aim.focus / 50 - 1) * OUT_OF_FOCUS;
-  const soft = Math.max(aim.soft / 100, blur);
+  const look = lookOf(body, aim, now);
+  const { soft } = look;
   // The picture is low: a narrow beam is wider in it than on the stage, and a wide one narrower.
   const radius = Math.max(lens, 0.5 * Math.sqrt(Math.tan(width / 2)) * (aim.facets === 0 ? 1 : 0.6) * length * (1 + soft / 2) * crowd);
   const beam: Beam = {
-    from, to, lens, radius, lands, soft,
+    from, to, lens, radius, lands, look,
     rgb: [rgb[0] / level, rgb[1] / level, rgb[2] / level],
     spot: level * 0.95 * (1 - soft / 3) * crowd,
     shaft: level * air,
-    gobo: gobos.find(({ gobo }) => gobo.wheel === aim.gobo?.wheel && gobo.slot === aim.gobo.slot)?.picture,
-    open,
-    turned: (((aim.spin * now) / 1e6) % 1) * 2 * Math.PI,
   };
   if (aim.facets === 0) return [beam];
   const out = 1.2 * radius;

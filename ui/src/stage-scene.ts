@@ -1,6 +1,7 @@
 // What stands in the 3D picture of the Visualizer and where its light goes, from the bodies and the lights of the engine (VISUALIZER-LIVE).
 // Lengths are in m: x goes to the right, y up and z to the viewer. The floor is y = 0. Angles are in radians.
 import type { Aim, Body, RoomPicture, StageLight } from "./engine-api";
+import { lookOf, type Look } from "./fabric/spot";
 
 type Three = readonly [number, number, number];
 
@@ -56,11 +57,11 @@ export interface Beam extends Lens {
   /** Around the middle of the light and out from it: a prism makes more beams. */
   around: number;
   out: number;
-  /** The rays that the general gobo of a slot has, and how far it turned. 0: no gobo. */
-  rays: number;
-  turned: number;
-  /** How soft the edge of a frost makes it, from 0 to 1. */
-  soft: number;
+  look: Look;
+  /** The radius of the light with an open iris, at the length of the beam. */
+  wide: number;
+  /** The light where the beam lands, from 0 to 1. */
+  spot: Three;
 }
 
 /** The lit side of a strip or a panel. */
@@ -116,22 +117,23 @@ const MODELS = {
 const flashes = (flash: number, now: number) => flash === 0 || ((now * flash) / 1e6) % 1 < 0.5;
 
 /**
- * The beams of a head: one, or one for each facet of its prism. A closed iris leaves a quarter of the width. A frost makes the edge soft and spreads the light over it.
+ * The beams of a head: one, or one for each facet of its prism. A closed iris makes the beam narrow. A frost and the focus make its edge soft and spread the light over it.
  * Each beam of a prism is narrower than the way to the next one, so the operator sees each of them.
  */
-function beamsOf(lens: Lens, aim: Aim, strength: number, now: number): Beam[] {
-  const width = radians(aim.width) * (0.25 + 0.75 * (aim.iris / 100));
-  const soft = aim.soft / 100;
-  const radius = Math.tan((aim.facets === 0 ? width : 0.6 * width) / 2) * BEAM_M * (1 + soft / 2);
+function beamsOf(body: Body, lens: Lens, aim: Aim, strength: number, now: number): Beam[] {
+  const width = radians(aim.width);
+  const look = lookOf(body, aim, now);
+  const wide = Math.tan((aim.facets === 0 ? width : 0.6 * width) / 2) * BEAM_M * (1 + look.soft / 2);
+  const radius = wide * look.open;
   const at = (around: number, out: number): Beam => ({
     ...lens,
     size: [radius, BEAM_M, radius],
     rgb: [lens.rgb[0] * strength, lens.rgb[1] * strength, lens.rgb[2] * strength],
     around,
     out,
-    rays: aim.gobo ? 3 + (aim.gobo.slot % 6) : 0,
-    turned: (((aim.spin * now) / 1e6) % 1) * 2 * Math.PI,
-    soft,
+    look,
+    wide,
+    spot: lens.rgb,
   });
   return aim.facets === 0 ? [at(0, 0)] : Array.from({ length: aim.facets }, (_, facet) => at((facet / aim.facets) * 2 * Math.PI, width));
 }
@@ -186,7 +188,7 @@ function partsOf({ body, foot, surface }: Stand, light: Shining | undefined, air
       size: lensSize,
       rgb: shows ? colour : [0, 0, 0],
     };
-    return { lens, beams: lit && shows ? beamsOf(lens, aim, air / Math.sqrt(body.heads), now) : [], moves: lit && (aim.flash > 0 || (aim.gobo !== null && aim.spin !== 0)) };
+    return { lens, beams: lit && shows ? beamsOf(body, lens, aim, air / Math.sqrt(body.heads), now) : [], moves: lit && (aim.flash > 0 || (aim.gobo !== null && aim.spin !== 0)) };
   });
   return {
     solids: [...stand, { ...part(at, box), ...turned }],

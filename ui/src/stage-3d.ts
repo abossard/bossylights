@@ -1,6 +1,7 @@
 // Draws the scene of the Visualizer with three.js. Only Visualizer3D.tsx loads this file, with import(), so a desk in 2D never loads three.js (VISUALIZER-LIVE).
 import * as THREE from "three";
 import { LIMITS, type RoomPicture } from "./engine-api";
+import { FILLS, spotOf } from "./fabric/spot";
 import { type RoomPart, type RoomPoint, samePart } from "./kit/index";
 import { ANGLE, depthOf, type Extent, eyeOf, type Look, pixelAt, roomExtent } from "./stage-camera";
 import { sceneOf, thingsOf, trussesOf, type Beam, type Face, type Lens, type Part, type Shining, type Solid, type Stand, type Thing, type Tube } from "./stage-scene";
@@ -96,7 +97,7 @@ const createStops = () => ({
 });
 
 /**
- * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A gobo cuts it into rays, and a frost makes its edge soft.
+ * The light in the air: strong where the eye looks through the middle of the cone, and weaker to its end. A frost makes its edge soft.
  * It stops at the first side of the room, wall or booth between the lens and the point. A side stops only the light of a lens in the room, and a wall or booth only that of a lens outside it.
  */
 const beamMaterial = (stops: ReturnType<typeof createStops>) =>
@@ -109,13 +110,12 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
     vertexShader: `
       attribute vec3 shape;
       varying vec3 colour, out_, eye, lens, at;
-      varying vec3 pattern;
-      varying float along, around;
+      varying float along, soft;
       void main() {
-        around = uv.x * 6.2831853;
+        float around = uv.x * 6.2831853;
         along = position.y;
         colour = instanceColor;
-        pattern = shape;
+        soft = shape.x;
         mat4 m = modelMatrix * instanceMatrix;
         vec3 side = vec3(sin(around), -length(m[0].xyz) / length(m[1].xyz), cos(around));
         out_ = mat3(normalize(m[0].xyz), normalize(m[1].xyz), normalize(m[2].xyz)) * side;
@@ -130,8 +130,7 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       uniform mat4 things[${LIMITS.things}];
       uniform int count;
       varying vec3 colour, out_, eye, lens, at;
-      varying vec3 pattern;
-      varying float along, around;
+      varying float along, soft;
       bool stops() {
         bool inside = all(greaterThan(lens, least)) && all(lessThan(lens, most));
         if (inside && (any(lessThan(at, least)) || any(greaterThan(at, most)))) return true;
@@ -151,11 +150,86 @@ const beamMaterial = (stops: ReturnType<typeof createStops>) =>
       }
       void main() {
         if (stops()) discard;
-        float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5 + 3.0 * pattern.z);
-        float rays = pattern.x > 0.0 ? smoothstep(-0.2, 0.2, sin(pattern.x * (around + pattern.y))) : 1.0;
-        gl_FragColor = vec4(1.6 * colour * middle * rays * pow(1.0 - along, 1.4), 1.0);
+        float middle = pow(abs(dot(normalize(out_), normalize(eye))), 1.5 + 3.0 * soft);
+        gl_FragColor = vec4(1.6 * colour * middle * pow(1.0 - along, 1.4), 1.0);
       }`,
   });
+
+/** The cells on a side of a spot, so that it can go over the corner between the floor and a wall. */
+const CELLS = 16;
+/** The spot of each beam on the first side, wall or booth that it meets, with the picture of its gobo. */
+function createSpots(scene: THREE.Scene, stops: ReturnType<typeof createStops>) {
+  type Spot = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  const spots: Spot[] = [];
+  const [from, way, start, by] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const add = (): Spot => {
+    const map = new THREE.CanvasTexture(document.createElement("canvas"));
+    const spot = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, CELLS, CELLS), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    spot.frustumCulled = false;
+    scene.add(spot);
+    spots.push(spot);
+    return spot;
+  };
+  /** How far it is from `from` along `way` to the first thing that stops the light, in lengths of `way`. */
+  const farOf = () => {
+    let far = Infinity;
+    for (const axis of [0, 1, 2] as const) {
+      const step = way.getComponent(axis);
+      if (step !== 0) far = Math.min(far, ((step > 0 ? stops.most : stops.least).value.getComponent(axis) - from.getComponent(axis)) / step);
+    }
+    for (const thing of stops.things.value.slice(0, stops.count.value)) {
+      start.copy(from).applyMatrix4(thing);
+      by.copy(from).add(way).applyMatrix4(thing).sub(start);
+      let [enters, leaves] = [-Infinity, Infinity];
+      for (const axis of [0, 1, 2] as const) {
+        const [at, step] = [start.getComponent(axis), by.getComponent(axis) || 1e-6];
+        const [one, other] = [(-0.5 - at) / step, (0.5 - at) / step];
+        enters = Math.max(enters, Math.min(one, other));
+        leaves = Math.min(leaves, Math.max(one, other));
+      }
+      if (enters > 0 && enters < leaves) far = Math.min(far, enters);
+    }
+    return far;
+  };
+  return {
+    put(beams: readonly Beam[]) {
+      beams.forEach((beam, at) => {
+        const spot = spots[at] ?? add();
+        const matrix = matrixOf({ ...beam, size: [1, 1, 1] }, beam.around, beam.out);
+        from.setFromMatrixPosition(matrix);
+        const [half, sin, cos] = [beam.wide / FILLS, Math.sin(beam.look.turned), Math.cos(beam.look.turned)];
+        const { position, uv } = spot.geometry.attributes as Record<"position" | "uv", THREE.BufferAttribute>;
+        spot.visible = true;
+        for (let corner = 0; corner < position.count; corner++) {
+          const [x, z] = [(2 * uv.getX(corner) - 1) * half, (2 * uv.getY(corner) - 1) * half];
+          way.set(x * cos - z * sin, beam.size[1], x * sin + z * cos).applyMatrix4(matrix).sub(from);
+          const far = farOf();
+          // A lens outside the room gives no spot.
+          if (!(far > 0)) spot.visible = false;
+          // A bit before the surface, so that the surface does not hide it.
+          way.multiplyScalar(far * 0.997).add(from);
+          position.setXYZ(corner, way.x, way.y, way.z);
+        }
+        position.needsUpdate = true;
+        const picture = spotOf(beam.look, beam.spot.map((part) => part * 255));
+        const { map } = spot.material;
+        if (map && map.image !== picture) {
+          map.image = picture;
+          map.needsUpdate = true;
+        }
+      });
+      for (const spot of spots.slice(beams.length)) spot.visible = false;
+    },
+    dispose() {
+      for (const spot of spots) {
+        scene.remove(spot);
+        spot.geometry.dispose();
+        spot.material.map?.dispose();
+        spot.material.dispose();
+      }
+    },
+  };
+}
 
 /** Draws the segments as they are. A row that is less than 2 px high shows 2 px high: a real strip is 10 mm wide, and from the front of a room this is less than 1 px. `view` is the size of the picture in px. */
 const faceMaterial = (map: THREE.Texture, view: { value: THREE.Vector2 }) =>
@@ -391,10 +465,11 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     beamMaterial(stops),
     (mesh, beam, at) => {
       paintLens(mesh, beam, at);
-      (mesh.geometry.getAttribute("shape") as THREE.InstancedBufferAttribute).setXYZ(at, beam.rays, beam.turned, beam.soft);
+      (mesh.geometry.getAttribute("shape") as THREE.InstancedBufferAttribute).setX(at, beam.look.soft);
     },
     (beam) => matrixOf(beam, beam.around, beam.out),
   );
+  const spots = createSpots(scene, stops);
   const drawn = new THREE.Vector2();
   /** The size of the picture of this draw, in px. */
   const view = new THREE.Vector2();
@@ -469,6 +544,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       edges.put([...parts.solids.filter(({ fixture }) => selected.has(fixture)), ...walls.filter(({ thing }) => samePart(marked, { thing }))]);
       lenses.put(parts.lenses);
       beams.put(parts.beams);
+      spots.put(parts.beams);
       faces.put(parts.faces);
       strips = parts.faces;
       renderer.render(scene, camera);
@@ -512,7 +588,7 @@ export function createStage(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     dispose() {
       floor.geometry.dispose();
       floor.material.dispose();
-      for (const each of [solids, things, trusses, sides, ruler, edges, lenses, beams, faces, renderer]) each.dispose();
+      for (const each of [solids, things, trusses, sides, ruler, edges, lenses, beams, spots, faces, renderer]) each.dispose();
       // The browser has a limit for the number of 3D pictures, so this one gives its place back now.
       renderer.forceContextLoss();
     },

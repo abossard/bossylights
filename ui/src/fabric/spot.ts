@@ -1,5 +1,6 @@
 // The light of a beam where it lands: the gobo with the iris and a sharp or a soft edge, in the colour of the beam.
 import { createSignal } from "solid-js";
+import type { Aim, Body } from "../engine-api";
 
 /** The form of the light, with no colour. */
 export interface Form {
@@ -10,11 +11,27 @@ export interface Form {
   soft: number;
 }
 
+/** The form of the light of a head now, and how far its gobo turned, in radians. */
+export interface Look extends Form {
+  turned: number;
+}
+/** How soft the picture is at the ends of the focus. The fixture file does not say where it is sharp, so the desk assumes the middle. */
+const OUT_OF_FOCUS = 0.35;
+/** What each picture of the light shows of the beam `aim` at `now` ms. */
+export function lookOf({ gobos }: Pick<Body, "gobos">, { gobo: now, iris, soft, focus, spin }: Aim, time: number): Look {
+  return {
+    gobo: gobos.find(({ gobo }) => gobo.wheel === now?.wheel && gobo.slot === now.slot)?.picture,
+    open: Math.max(LEAST_OPEN, iris / 100),
+    soft: Math.max(soft / 100, focus === null ? 0 : Math.abs(focus / 50 - 1) * OUT_OF_FOCUS),
+    turned: (((spin * time) / 1e6) % 1) * 2 * Math.PI,
+  };
+}
+
 /** The points of a side. The open beam fills this part of it, and the rest is room for a soft edge. */
 const SIDE = 160;
 export const FILLS = 0.7;
 /** The smallest iris still shows some light. */
-export const LEAST_OPEN = 0.08;
+const LEAST_OPEN = 0.08;
 /** The steps of `open`, `soft` and each colour. A fade then makes only this many pictures. */
 const STEPS = 24;
 /** How many pictures stay ready. The oldest one goes. */
@@ -62,7 +79,7 @@ function white(image: HTMLImageElement | undefined, open: number, soft: number) 
   const small = canvasOf(side);
   small.fillRect(0, 0, side, side);
   small.beginPath();
-  small.arc(side / 2, side / 2, (side / 2) * FILLS * Math.max(LEAST_OPEN, open), 0, 2 * Math.PI);
+  small.arc(side / 2, side / 2, (side / 2) * FILLS * open, 0, 2 * Math.PI);
   small.clip();
   const [first, wide] = [(side * (1 - FILLS)) / 2, side * FILLS];
   if (image) small.drawImage(image, first, first, wide, wide);

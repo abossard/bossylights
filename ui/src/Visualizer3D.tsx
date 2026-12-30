@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, u
 import type { Body, PlaceAct, RoomEdit, RoomPicture } from "./engine-api";
 import { type Held, LiveRoom, type LiveRoomKeys, Note, type RoomAxis, type RoomPart, samePart, Stack } from "./kit/index";
 import type { FixtureLight } from "./lights";
+import { gobosHere } from "./fabric/spot";
 import type { Hit, Marks, Rig, Stage } from "./stage-3d";
 import { airAt, FIRST_ANGLES, floorAt, framed, lookedAround, movedTo, nearer, orbited, panned, roomExtent, seenAt, SIDES, type Look, type Spot, surfaceAt } from "./stage-camera";
 import { standsOf } from "./stage-scene";
@@ -156,7 +157,7 @@ export function Visualizer3D(props: Props) {
     if (moves) plan();
   };
   createEffect(
-    on([stage, works, props.shows, () => props.room(), stands, () => props.selected(), props.marked, props.points, props.lights, look, resized], ([shown, can, shows]) => {
+    on([stage, works, props.shows, () => props.room(), stands, () => props.selected(), props.marked, props.points, props.lights, look, resized, gobosHere], ([shown, can, shows]) => {
       if (!shown || !can || !shows) return;
       // The first picture comes with the canvas, so a canvas that shows is not empty. The canvas has its size only now, and the cue stack needs it.
       if (last < 0) {

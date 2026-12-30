@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import type { Body, StageLight } from "../engine-api";
 import { drawn, FLAT, placesOf, standAt, type Beam, type Drawn, type Place, type Stand, type Stands } from "./drawn";
-import { FILLS, gobosHere, LEAST_OPEN, spotOf } from "./spot";
+import { FILLS, gobosHere, spotOf } from "./spot";
 import { useFabric } from "./store";
 import { createStage } from "./today-stage";
 
@@ -13,7 +13,7 @@ const css = (rgb: readonly number[], alpha = 1) => `rgb(${rgb[0]} ${rgb[1]} ${rg
 /** How many parts make the soft side of a beam. */
 const SOFT = 5;
 /** The beam in the haze. Its middle is brighter than its edge, and its light gets weaker to its end. */
-function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius, open, rgb, shaft, lands }: Beam) {
+function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius, look, rgb, shaft, lands }: Beam) {
   const light = context.createLinearGradient(...from, ...to);
   light.addColorStop(0, css(rgb));
   light.addColorStop(0.35, css(rgb, 0.5));
@@ -23,7 +23,7 @@ function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius,
   const way = Math.atan2(to[1] - from[1], to[0] - from[0]) + Math.PI / 2;
   const [across, down] = [Math.cos(way), Math.sin(way)];
   for (let part = 1; part <= SOFT; part++) {
-    const [near, far] = [(lens * part) / SOFT, (radius * Math.max(LEAST_OPEN, open) * part) / SOFT];
+    const [near, far] = [(lens * part) / SOFT, (radius * look.open * part) / SOFT];
     context.beginPath();
     context.moveTo(from[0] - across * near, from[1] - down * near);
     context.lineTo(from[0] + across * near, from[1] + down * near);
@@ -34,15 +34,15 @@ function paintShaft(context: CanvasRenderingContext2D, { from, to, lens, radius,
 }
 
 /** The light at the end of a beam: the picture of its gobo, or an open beam. */
-function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, soft, open, gobo, turned }: Beam) {
+function paintSpot(context: CanvasRenderingContext2D, { to, radius, rgb, spot, look }: Beam) {
   const half = radius / FILLS;
   context.save();
   context.translate(...to);
   context.scale(1, FLAT);
-  context.rotate(turned);
+  context.rotate(look.turned);
   context.imageSmoothingEnabled = true;
   context.globalAlpha = spot;
-  context.drawImage(spotOf({ gobo, open, soft }, rgb), -half, -half, 2 * half, 2 * half);
+  context.drawImage(spotOf(look, rgb), -half, -half, 2 * half, 2 * half);
   context.restore();
 }
 
