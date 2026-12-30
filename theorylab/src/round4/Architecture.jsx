@@ -1,24 +1,14 @@
 // The architecture under the mockup: 1 picture of today and of the time after the changes, and what each function of the mockup uses of it. It is a part of the mockup page and not of the desk.
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import data from "./architecture.json";
-import { s } from "./store.js";
+import { MapPicture, nextPart } from "./MapPicture.jsx";
+import { look, s } from "./store.js";
 import "./architecture.css";
 
 const TABS = [["explain", "Explain"], ["mockup", "Mockup"], ["examples", "Examples"], ["decisions", "Decisions"]], GROUPS = [...new Set(data.capabilities.map((c) => c.group))], FUNDS = data.fundamentals;
 const fund = (id) => FUNDS.find((f) => f.id === id), side = (mode) => (mode === "after" ? data.future : data.today), partOf = (id, mode = "after") => side(mode).parts.find((p) => p.id === id);
 
-// The picture. Each place is in percent of the picture: [left, top, width, height].
-const AFTER = { widgets: [0.8, 6, 15.2, 24], fabric: [0.8, 39.5, 15.2, 21.5], controls: [0.8, 72, 15.2, 21.5], desk: [24.5, 6, 10, 87.5], show: [43, 6, 14, 24], values: [66, 6, 14, 24], preview: [43, 40.5, 14, 22], light: [66, 40.5, 14, 22], output: [43, 72, 37, 21.5], devices: [87.5, 72, 11.7, 21.5] };
-const TODAY = { ...AFTER, output: [43, 64, 37, 29], light: [63.5, 67, 15, 23], devices: [87.5, 64, 11.7, 29] };
-const ZONES = [["The window", 0, 3, 16.8, 63], ["The engine", 21.7, 3, 62.3, 95], ["Outside", 0, 70, 16.8, 28], ["Outside", 86.7, 3, 13.3, 95]];
-// A way is a list of points and the place of its word.
-const LINES = {
-  "widgets>fabric": [[[8.4, 30], [8.4, 39.5]], [8.4, 34.7]], "fabric>desk": [[[16, 46], [24.5, 46]], [20.2, 46]], "desk>fabric": [[[24.5, 57], [16, 57]], [20.2, 57]], "controls>desk": [[[16, 83], [24.5, 83]], [20.2, 83]],
-  "desk>show": [[[34.5, 18], [43, 18]], [38.7, 18]], "show>values": [[[57, 18], [66, 18]], [61.5, 18]], "values>output": [[[80, 18], [82, 18], [82, 78], [80, 78]], [82, 35.5]], "values>preview": [[[73, 30], [73, 35.5], [50, 35.5], [50, 40.5]], [61.5, 35.5]],
-  "desk>output": [[[34.5, 83], [43, 83]], [38.7, 83]], "output>light": [[[73, 72], [73, 62.5]], [73, 67.4]], "preview>light": [[[57, 51.5], [66, 51.5]], [61.5, 51.5]], "preview>desk": [[[43, 51.5], [34.5, 51.5]], [38.7, 51.5]], "output>devices": [[[80, 87], [87.5, 87]], [83.8, 87]],
-};
-const LINES_TODAY = { ...LINES, "widgets>desk": [[[16, 11], [24.5, 11]], [20.2, 11]], "desk>widgets": [[[24.5, 26], [16, 26]], [20.2, 26]], "values>output": [[[80, 18], [82, 18], [82, 78], [80, 78]], [82, 47]] };
 // What cannot change alone today: the place of the number, and the parts that it ties together.
 const TIES = { 1: [[20.2, 62], [16, 28], [16, 80], [24.5, 62]], 2: [[29.5, 2.4], [9, 6], [49, 6]], 3: [[40, 60], [47, 30], [16, 90]], 4: [[61.5, 9], [57, 9], [66, 9]], 5: [[69, 48], [69, 30], [69, 67]], 6: [[63.5, 84]], 7: [[76, 48], [76, 30], [76, 67]], 8: [[20.2, 18.5], [16, 18.5], [24.5, 18.5]], 9: [[38.7, 27], [34.5, 27], [43, 27]], 10: [[52, 37], [34.5, 40], [67, 30]] };
 
@@ -46,41 +36,15 @@ const marks = createMemo(() => {
 });
 const state = (list, id) => { const m = marks(); return !m ? undefined : m.now === id ? "now" : m[list].includes(id) ? "on" : list === "parts" && m.near?.includes(id) ? undefined : "off"; };
 
-// 1 path with round corners, and the point of the arrow.
-const route = (points, w, h) => {
-  const p = points.map(([x, y]) => [(x * w) / 100, (y * h) / 100]), n = p.length, r = 9, toward = (q, z, d) => { const l = Math.hypot(z[0] - q[0], z[1] - q[1]) || 1; return [q[0] + ((z[0] - q[0]) * d) / l, q[1] + ((z[1] - q[1]) * d) / l]; };
-  let d = `M${p[0]}`; for (let i = 1; i < n - 1; i++) d += `L${toward(p[i], p[i - 1], r)}Q${p[i]} ${toward(p[i], p[i + 1], r)}`;
-  const end = p[n - 1], back = toward(end, p[n - 2], 11), dx = (end[0] - back[0]) * 0.5, dy = (end[1] - back[1]) * 0.5; return { d: `${d}L${toward(end, p[n - 2], 9)}`, head: `M${end}L${[back[0] - dy, back[1] + dx]}L${[back[0] + dy, back[1] - dx]}Z` };
-};
 const rope = (id, w, h) => { const [k, ...ends] = TIES[id], x = (v) => (v * w) / 100, y = (v) => (v * h) / 100; return ends.map((e) => { const wide = Math.abs(x(e[0] - k[0])) > Math.abs(y(e[1] - k[1])); return `M${x(k[0])},${y(k[1])}Q${wide ? [x((e[0] + k[0]) / 2), y(k[1])] : [x(k[0]), y((e[1] + k[1]) / 2)]} ${x(e[0])},${y(e[1])}`; }).join(""); };
 
-function Stage() {
-  return (<svg class="a-stage" viewBox="0 0 120 300" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-    <path class="a-beam" fill="#f2b705" d="M22 44 4 262H58z" /><path class="a-beam" fill="#ef3e7b" d="M60 44 30 262H90z" /><path class="a-beam" fill="#20b2c9" d="M98 44 62 262H116z" />
-    <path class="a-truss" d="M4 12H116M4 26H116M4 12 18 26 32 12 46 26 60 12 74 26 88 12 102 26 116 12" /><For each={[22, 60, 98]}>{(x) => <path class="a-lamp" d={`M${x - 6} 26h12v8l3 12h-18l3-12z`} />}</For><path class="a-truss" d="M2 262H118" />
-  </svg>);
-}
-
 function Picture() {
-  const [size, setSize] = createSignal([0, 0]); let box; const w = () => size()[0], h = () => size()[1];
-  onMount(() => { const eye = new ResizeObserver(() => setSize([box.clientWidth, box.clientHeight])); eye.observe(box); onCleanup(() => eye.disconnect()); });
-  const place = ([l, t, wide, high]) => ({ left: `${l}%`, top: `${t}%`, width: `${wide}%`, height: `${high}%` }), at = ([x, y]) => ({ left: `${x}%`, top: `${y}%` }), lines = () => (a.mode === "after" ? LINES : LINES_TODAY), flows = () => side(a.mode).contracts, up = () => route([[93.4, a.mode === "after" ? 72 : 64], [93.4, 58]], w(), h()), flat = (f) => { const p = lines()[f.id][0]; return p.length === 2 && p[0][1] === p[1][1]; };
-  return (<div class="a-picture" ref={box} data-mode={a.mode} data-marked={marks() ? "" : undefined} onClick={(e) => e.target === box && setA({ pick: null, cap: null })}>
-    <For each={ZONES}>{([name, ...where]) => <div class="a-zone" style={place(where)}><span>{name}</span></div>}</For>
-    <svg class="a-lines" viewBox={`0 0 ${w() || 1} ${h() || 1}`} aria-hidden="true">
-      <For each={flows()}>{(f) => { const way = () => route(lines()[f.id][0], w(), h()); return <g data-live={f.id === "output>devices" ? "" : undefined} data-is={state("flows", f.id)}><path class="a-way" d={way().d} /><path class="a-head" d={way().head} /></g>; }}</For>
-      <g data-live="" data-is={state("parts", "devices")}><path class="a-way" d={up().d} /><path class="a-head" d={up().head} /></g>
-    </svg>
-    <div class="a-light" style={place([87.5, 6, 11.7, 51])}><Stage /><b>The light on the stage</b></div>
-    <For each={data.future.parts}>{(x) => { const p = () => partOf(x.id, a.mode), m = () => marks(), says = () => m()?.says[x.id]; return (
-      <button type="button" class="a-part" data-id={x.id} data-tag={p().tag.split(" ")[0] || undefined} data-is={state("parts", x.id)} style={place((a.mode === "after" ? AFTER : TODAY)[x.id])} onClick={() => pick("part", x.id)}>
-        <b>{p().name}</b><Show when={!p().pieces} fallback={<span class="a-pieces"><For each={p().pieces}>{(n) => <i>{n}</i>}</For></span>}><span>{says() ?? p().job}</span></Show><Show when={p().inside}><span class="a-inside"><For each={p().inside}>{(n) => <i>{n}</i>}</For></span></Show>
-        <Show when={m()?.not?.includes(x.id)} fallback={<Show when={p().tag}><small>{p().tag}</small></Show>}><small>No work here</small></Show><Show when={m()?.steps[x.id]}>{(list) => <em>{list().join(" · ")}</em>}</Show>
-      </button>); }}</For>
-    <For each={flows()}>{(f) => <button type="button" class="a-word" data-live={f.id === "output>devices" ? "" : undefined} data-flat={flat(f) ? "" : undefined} data-is={state("flows", f.id)} style={at(lines()[f.id][1])} aria-label={`${partOf(f.from, a.mode).name} to ${partOf(f.to, a.mode).name}: ${f.word}`} onClick={() => pick("flow", f.id)}>{f.word}</button>}</For>
-    <Show when={a.mode === "today"}><svg class="a-lines a-ropes" viewBox={`0 0 ${w() || 1} ${h() || 1}`} aria-hidden="true"><For each={data.today.coupled}>{(c) => <path d={rope(c.id, w(), h())} data-is={state("ties", c.id)} />}</For></svg>
-      <For each={data.today.coupled}>{(c) => <button type="button" class="a-knot" style={at(TIES[c.id][0])} data-is={state("ties", c.id)} aria-label={c.name} title={c.name} onClick={() => pick("tie", c.id)}>{c.id}</button>}</For></Show>
-  </div>);
+  const at = ([x, y]) => ({ left: `${x}%`, top: `${y}%` });
+  const Box = (id) => { const p = () => partOf(id, a.mode), m = () => marks(), says = () => m()?.says[id]; return (<><b>{p().name}</b><Show when={!p().pieces} fallback={<span class="a-pieces"><For each={p().pieces}>{(n) => <i>{n}</i>}</For></span>}><span>{says() ?? p().job}</span></Show><Show when={p().inside}><span class="a-inside"><For each={p().inside}>{(n) => <i>{n}</i>}</For></span></Show>
+    <Show when={m()?.not?.includes(id)} fallback={<Show when={p().tag}><small>{p().tag}</small></Show>}><small>No work here</small></Show><Show when={m()?.steps[id]}>{(list) => <em>{list().join(" · ")}</em>}</Show></>); };
+  return (<MapPicture mode={a.mode} marked={!!marks()} flows={side(a.mode).contracts} box={Box} look={(id) => ({ "data-tag": partOf(id, a.mode).tag.split(" ")[0] || undefined, "data-is": state("parts", id) })} flow={(id) => (id === "stage" ? { "data-live": "", "data-is": state("parts", "devices") } : { "data-live": id === "output>devices" ? "" : undefined, "data-is": state("flows", id) })} names={(id) => partOf(id, a.mode).name} onPart={(id) => pick("part", id)} onFlow={(id) => pick("flow", id)} onGround={() => setA({ pick: null, cap: null })}>
+    {(w, h) => <Show when={a.mode === "today"}><svg class="a-lines a-ropes" viewBox={`0 0 ${w() || 1} ${h() || 1}`} aria-hidden="true"><For each={data.today.coupled}>{(c) => <path d={rope(c.id, w(), h())} data-is={state("ties", c.id)} />}</For></svg>
+      <For each={data.today.coupled}>{(c) => <button type="button" class="a-knot" style={at(TIES[c.id][0])} data-is={state("ties", c.id)} aria-label={c.name} title={c.name} onClick={() => pick("tie", c.id)}>{c.id}</button>}</For></Show>}</MapPicture>);
 }
 
 // The order of the work. A line shows what must be there before. Rows and columns are places in the graph.
@@ -143,9 +107,8 @@ function Decisions() {
 }
 
 function View() {
-  let root, panel; const close = () => setOpen(false);
+  let root, panel; const close = () => setOpen(false), live = () => { close(); look("engine", a.pick?.kind === "part" ? { part: a.pick.id } : {}); };
   // The arrows go to the next thing of the kind that is open. In the picture they go to the part on this side.
-  const near = (key) => { const now = AFTER[a.pick.id], mid = ([l, t, w, h]) => [l + w / 2, t + h / 2], from = mid(now), [i, way] = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, -1], ArrowDown: [1, 1] }[key]; return Object.keys(AFTER).map((id) => { const to = mid(AFTER[id]), far = (to[i] - from[i]) * way; return [id, far > 4 ? far + 1.6 * Math.abs(to[1 - i] - from[1 - i]) : Infinity]; }).sort((x, y) => x[1] - y[1]).find((x) => x[1] < Infinity)?.[0]; };
   const next = (list, id, by) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(id) + by))];
   const arrow = (key) => {
     const by = key === "ArrowRight" || key === "ArrowDown" ? 1 : -1, p = a.pick;
@@ -153,7 +116,7 @@ function View() {
     if (a.tab === "mockup") return setA("cap", a.cap === null ? data.capabilities.find((c) => c.group === a.group).id : next(data.capabilities.filter((c) => c.group === a.group).map((c) => c.id), a.cap, by));
     if (a.tab === "decisions") return setA("decision", a.decision === null ? data.decisions[0].id : next(data.decisions.map((d) => d.id), a.decision, by));
     if (!p) return setA({ pick: a.mode === "today" ? { kind: "tie", id: 1 } : { kind: "part", id: "widgets" } });
-    const id = p.kind === "part" ? near(key) : p.kind === "fund" ? next(FUNDS.map((f) => f.id), p.id, by) : p.kind === "tie" ? next(data.today.coupled.map((c) => c.id), p.id, by) : next(side(a.mode).contracts.map((f) => f.id), p.id, by); if (id) setA({ pick: { kind: p.kind, id } });
+    const id = p.kind === "part" ? nextPart(p.id, key) : p.kind === "fund" ? next(FUNDS.map((f) => f.id), p.id, by) : p.kind === "tie" ? next(data.today.coupled.map((c) => c.id), p.id, by) : next(side(a.mode).contracts.map((f) => f.id), p.id, by); if (id) setA({ pick: { kind: p.kind, id } });
   };
   const back = () => (a.pick || a.cap !== null || a.example || a.decision ? setA({ pick: null, cap: null, example: null, plays: false, decision: null }) : close());
   const key = (e) => {
@@ -168,10 +131,12 @@ function View() {
   createEffect(on(() => [a.step, a.cap, a.decision], () => queueMicrotask(() => panel.querySelector('[data-is="now"], [data-on]')?.scrollIntoView({ block: "nearest" })), { defer: true }));
   return (<section class="a-view" data-opens="" ref={root} tabindex="-1" aria-label="Architecture">
     <header class="a-top"><h1>Architecture</h1><div class="a-switch" role="group" aria-label="Time of the picture"><button type="button" aria-pressed={a.mode === "today"} onClick={() => mode("today")}>Today</button><button type="button" aria-pressed={a.mode === "after"} onClick={() => mode("after")}>After the changes</button></div>
-      <p class="a-legend"><Show when={a.mode === "today"} fallback={<><i data-c="new" />New</>}><i data-c="tie" />Cannot change alone</Show><i data-c="live" />Live output</p><button type="button" class="b-small" onClick={close}>Back to the desk</button></header>
+      <p class="a-legend"><Show when={a.mode === "today"} fallback={<><i data-c="new" />New</>}><i data-c="tie" />Cannot change alone</Show><i data-c="live" />Live output</p><div class="a-ways"><button type="button" class="b-small" onClick={live}>See it live</button><button type="button" class="b-small" onClick={close}>Back to the desk</button></div></header>
     <Picture /><Order />
     <aside class="a-side"><nav><For each={TABS}>{([id, name]) => <button type="button" aria-pressed={a.tab === id} onClick={() => tab(id)}>{name}</button>}</For></nav><div class="a-panel" ref={panel}>{({ explain: () => <Explain />, mockup: () => <Mockup />, examples: () => <Examples />, decisions: () => <Decisions /> })[a.tab]()}</div>
       <p class="a-foot"><i class="a-level" data-level="2" />Somebody ran it<i class="a-level" data-level="3" />From the code, nobody ran it</p></aside>
   </section>);
 }
+/** Opens the page at this part, from the Engine map. */
+export const explain = (id) => batch(() => { setA({ mode: "after", tab: "explain", plays: false, cap: null, example: null, decision: null, pick: { kind: "part", id } }); setOpen(true); });
 export const Architecture = () => <><button type="button" class="a-open" aria-expanded={open()} onClick={() => setOpen(!open())}>Architecture</button><Show when={open()}><View /></Show></>;

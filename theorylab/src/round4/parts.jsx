@@ -8,7 +8,7 @@ import { beamLook, hasOwn } from "./ranges.js";
 import { accept, actionsNow, answers, boardFor, cellOf, clock, deaf, easing, fixture, fxRuns, goBeat, groupPower, groupsOf, hits, hold, lastUniverse, layers, level, look, mutes, onScreen, outputsOf, over, pick, plan, plays, preview, rawBodies, ready, reject, s, seek, select, set, shared, show, thing, wasOf } from "./store.js";
 import { movesOf, runOf, stillOf } from "./fxrun.js";
 import { hear, LOOP } from "./music.js";
-import { burden, spend } from "./load.js";
+import { burden, framed, spend, TOO_SLOW } from "./load.js";
 import { peek, previewLayers } from "./things.js";
 
 export const View = (p) => { const reading = children(() => p.reading); return (
@@ -86,9 +86,11 @@ export const lampOfOutput = (o) => (!ready(o) ? "warn" : !answers(o) ? "sent" : 
 /** The outputs of a universe, only to read. The widgets for the devices set them. */
 export const Sent = (p) => { const to = () => outputsOf(p.u).map((o) => o.name).join(", "); return <small class="b-sent" title={to()} data-off={to() ? undefined : deaf().includes(p.u) ? "warn" : ""}>{to() || "no output"}</small>; };
 
+/** Each fault with its reason, and 1 button that shows the place. `here`: the place that he looks at. */
+export const Faults = (p) => <ul><For each={p.of}>{(x) => <li><i data-lamp={x.lamp} /><b>{x.name}</b><p>{x.why}</p><Show when={p.here !== `${x.at} ${x.place}`}><button type="button" class="b-small" onClick={() => { set("menu", null); x.show(); }}>{x.place}</button></Show></li>}</For></ul>;
 /** 1 line for the load: enough power or not, with a bar. */
 export function LoadLine() {
-  const part = createMemo((old) => (beat() % 32 && old !== undefined ? old : Math.min(1, burden()))), slow = () => part() > 0.75;
+  const part = createMemo((old) => (beat() % 32 && old !== undefined ? old : Math.min(1, burden()))), slow = () => part() > TOO_SLOW;
   return <p class="b-power" data-slow={slow() ? "" : undefined} style={{ "--part": `${Math.max(2, part() * 100)}%` }}><b>{slow() ? "This computer is too slow" : "This computer has enough power"}</b><i /><small>{Math.round(part() * 100)} % in use, measured in this mockup</small></p>;
 }
 
@@ -217,7 +219,7 @@ function shine(light, all, now, dt, ease, stage) {
 }
 export function runLight(tick) {
   const frame = (now) => {
-    const long = (now - last) / 1000, dt = Math.min(0.1, long), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; goBeat(Math.min(0.5, long)); tick(now);
+    const long = (now - last) / 1000, dt = Math.min(0.1, long), seen = !preview() && onScreen("preview") && peek(), look = preview() ?? (seen ? previewLayers(seen) : null); last = now; framed(long * 1000); goBeat(Math.min(0.5, long)); tick(now);
     spend("Light", () => shine(light, layers(), now, dt, easing(), true)); if (look && count % 2) spend("Light of the preview", () => shine(shown, look, now, dt * 2, 0, false));
     if (++count % 4 === 0) setBeat(count);
     raf = requestAnimationFrame(frame);

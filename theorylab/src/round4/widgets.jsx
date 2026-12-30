@@ -6,7 +6,7 @@ import { Changes } from "./Changes.jsx";
 import { CueStack } from "./Cues.jsx";
 import { Blackout, GrandMaster, Layouts, Release, RigState, StopAll, Tempo, UndoRedo } from "./Dock.jsx";
 import { Doctor } from "./Doctor.jsx";
-import { Load, OutputRates, SessionLog } from "./Engine.jsx";
+import { EngineDetails, EngineMap, engineActions, SessionLog } from "./Engine.jsx";
 import { Connections, Controller, Device, deviceActions, Inputs, Messages } from "./InOut.jsx";
 import { Drives, fxActions, FxLayers, FxLibrary, FxPreview, FxSettings } from "./Fx.jsx";
 import { ButtonSettings } from "./Button.jsx";
@@ -52,8 +52,8 @@ export const WIDGETS = {
   phases: { name: "Phases", view: Phases, least: [2, 2.5], actions: songActions },
   songCues: { name: "Cues of the song", view: SongCues, least: [2.5, 1.5], actions: songActions },
   doctor: { name: "Doctor", view: Doctor, least: [2, 1] },
-  load: { name: "Load", view: Load, least: [2, 1.5] },
-  rates: { name: "Output rates", view: OutputRates, least: [2, 1] },
+  engine: { name: "Engine map", view: EngineMap, least: [3, 2.5], actions: engineActions },
+  engineDetails: { name: "Engine details", view: EngineDetails, least: [2, 2], actions: engineActions },
   log: { name: "Session log", view: SessionLog, least: [2, 1.5] },
   changes: { name: "Changes", view: Changes, least: [2.5, 2] },
   stageFixtures: { name: "Stage fixtures", view: StageFixtures, least: [2, 2], actions: stageActions, search: true },

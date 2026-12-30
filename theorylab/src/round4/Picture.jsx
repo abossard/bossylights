@@ -9,16 +9,18 @@ import { clock, s, show } from "./store.js";
 /** What the pictures need of the rig, as 1 text: they change only when it changes. */
 const rig = createRoot(() => createMemo(() => JSON.stringify([show.fixtures.map((f) => [f.id, f.type, f.mode, f.panel]), show.groups, show.types, s.gobos, s.scripts])));
 // 1 loop for all pictures: those that move at each second frame, and then those that wait to be drawn 1 time: 1 or more in each frame, and no more than 4 ms.
-const live = new Set(), once = new Set(); let raf = 0, count = 0;
+const live = new Set(), once = new Set(), near = new Set(); let raf = 0, count = 0;
 const loop = (now) => { raf = 0; count++; if (count % 2 || once.size) spend("Pictures on buttons", () => { if (count % 2) for (const draw of live) draw(now); const from = performance.now(); for (const draw of once) { once.delete(draw); draw(now); if (performance.now() - from > 4) break; } }); if (live.size || once.size) raf = requestAnimationFrame(loop); };
+/** How many of them are in view, and how many of these move. */
+export const pictures = () => [near.size, live.size];
 const wake = () => { raf ||= requestAnimationFrame(loop); };
 /** A canvas that draws itself: `draw(context, width, height, moves, scale)`, again when `key()` changes, and all the time while `moves()`. */
 export function Canvas(p) {
-  let box; const [size, setSize] = createSignal(""), [near, setNear] = createSignal(false);
+  let box; const [size, setSize] = createSignal(""), [inView, setInView] = createSignal(false);
   const draw = () => { const w = box.clientWidth, h = box.clientHeight, scale = Math.min(2, devicePixelRatio); if (!w || !h) return; if (box.width !== Math.round(w * scale) || box.height !== Math.round(h * scale)) { box.width = Math.round(w * scale); box.height = Math.round(h * scale); } const c = box.getContext("2d"); c.setTransform(scale, 0, 0, scale, 0, 0); p.draw(c, w, h, !!p.moves?.(), scale); };
-  onMount(() => { const seen = new ResizeObserver(() => setSize(`${box.clientWidth} ${box.clientHeight}`)), view = new IntersectionObserver(([x]) => setNear(x.isIntersecting)); seen.observe(box); view.observe(box); onCleanup(() => { seen.disconnect(); view.disconnect(); }); });
-  createEffect(() => { const moves = near() && p.moves?.(); if (moves) { live.add(draw); wake(); } else live.delete(draw); if (near()) { p.key?.(); size(); once.add(draw); wake(); } });
-  onCleanup(() => { live.delete(draw); once.delete(draw); });
+  onMount(() => { const seen = new ResizeObserver(() => setSize(`${box.clientWidth} ${box.clientHeight}`)), view = new IntersectionObserver(([x]) => setInView(x.isIntersecting)); seen.observe(box); view.observe(box); onCleanup(() => { seen.disconnect(); view.disconnect(); }); });
+  createEffect(() => { const moves = inView() && p.moves?.(); if (moves) { live.add(draw); wake(); } else live.delete(draw); if (!inView()) return near.delete(draw); near.add(draw); p.key?.(); size(); once.add(draw); wake(); });
+  onCleanup(() => { live.delete(draw); once.delete(draw); near.delete(draw); });
   return <canvas ref={box} class={`b-picture ${p.class ?? ""}`} aria-hidden="true" onPointerDown={(e) => p.onDown?.(e)} />;
 }
 /** Where an FX stands in a still picture, in beats: here a Chase has its light near the middle, and a Strobe is on. */

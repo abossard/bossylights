@@ -1,5 +1,6 @@
 // Runs an FX that he builds from layers: each layer is a script or a shape with its settings, and all together are 1 picture on the lights of a fixture, a selection or a group. No store and no screen here.
 import { about, change, COLOURS, draw, GIVES, join, LAYERS, LOOK, make, patternOf, scriptsReady } from "./scripts.js";
+import { spend } from "./load.js";
 import { hear, LOOP } from "./music.js";
 import { moveOf } from "./shapes.js";
 
@@ -45,8 +46,8 @@ function layerNow(x, layer, columns, rows, now, dt) {
 
 // ---- all layers of an FX
 const runs = new Map(), DARK = new Uint8ClampedArray(0); let made = 0;
-/** 1 FX that runs. `picture(def, columns, rows, now)` gives red, green, blue and 255 for each light, and the same `now` again costs nothing. `layers`: the picture of each layer alone, by its id. */
-export function runner() {
+/** 1 FX that runs. `picture(def, columns, rows, now)` gives red, green, blue and 255 for each light, and the same `now` again costs nothing. `layers`: the picture of each layer alone, by its id. `stage`: its light goes to the outputs, so each script reports its time. */
+export function runner(stage) {
   let last = null, size = "", all = new Map(), out = DARK;
   return {
     layers: (id) => all.get(id)?.out, fault: () => [...all.values()].map((x) => x.one.fault).find(Boolean) ?? null,
@@ -55,7 +56,7 @@ export function runner() {
       if (last === now) return out; const dt = last ? Math.max(0, Math.min(1, now.time - last.time)) : 0; last = now; const list = [];
       for (const layer of def.layers) {
         if (!scriptsReady(layer.script) || !patternOf(layer.script) || moveOf(layer)) continue; let x = all.get(layer.id); if (x?.one.script !== layer.script) all.set(layer.id, (x = open(layer, columns, rows)));
-        const pixels = layerNow(x, layer, columns, rows, now, dt); if (layer.on) list.push({ pixels, layer: list.length ? layer.layer : "Normal", size: layer.level, gives: list.length ? layer.gives : "Colour" });
+        const run = () => layerNow(x, layer, columns, rows, now, dt), pixels = stage ? spend(nameOfLayer(layer), run, true) : run(); if (layer.on) list.push({ pixels, layer: list.length ? layer.layer : "Normal", size: layer.level, gives: list.length ? layer.gives : "Colour" });
       }
       if (all.size > def.layers.length) for (const id of all.keys()) if (!def.layers.some((l) => l.id === id)) all.delete(id);
       if (list.length) join(list, undefined, out); else { out.fill(0); for (let i = 3; i < out.length; i += 4) out[i] = 255; } return out;
@@ -63,7 +64,7 @@ export function runner() {
   };
 }
 /** The run with this key: the same FX in the same place goes on while its settings change. The keys that nobody asked for in the last 600 pictures go. */
-export function runOf(key) { made++; let x = runs.get(key); if (!x) { for (const [k, y] of runs) if (made - y.seen > 200000) runs.delete(k); runs.set(key, (x = { run: runner(), seen: 0 })); } x.seen = made; return x.run; }
+export function runOf(key) { made++; let x = runs.get(key); if (!x) { for (const [k, y] of runs) if (made - y.seen > 200000) runs.delete(k); runs.set(key, (x = { run: runner(key.startsWith("stage ")), seen: 0 })); } x.seen = made; return x.run; }
 const stills = new Map(), known = new WeakMap();
 /** The picture of an FX that stands still: the brightest one of a part of a loop of music. The same each time. */
 export function stillOf(def, columns, rows) {
