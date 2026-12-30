@@ -16,15 +16,15 @@ const wide = (at: number, most = 100) => (most > 0 ? Math.max(0, Math.min(MOST, 
 const FLASHES = ["Strobe", "Pulse", "RampUp", "RampDown"];
 
 /** Where a value goes. */
-export const takerOf = ({ kind, id }: Taker, { picture: { patch }, nameOf }: Now): Target => {
+export const takerOf = ({ kind, id }: Taker, { picture: { patch }, nameOf, inAll }: Now): Target => {
   if (kind === "Fixture") return { Fixture: { fixture: id } };
-  return id === ALL.id ? { Members: { members: patch.map(({ fixture }) => memberOf(fixture)) } } : { Group: { group: nameOf({ kind, id }) } };
+  return id === ALL.id ? { Members: { members: (inAll?.() ?? patch.map(({ fixture }) => fixture)).map(memberOf) } } : { Group: { group: nameOf({ kind, id }) } };
 };
 /** The patched fixtures of these targets, each 1 time. */
-function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf }: Now) {
+function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf, inAll }: Now) {
   const ids = new Set(to.flatMap(({ kind, id }) => {
     if (kind === "Fixture") return [id];
-    if (id === ALL.id) return patch.map(({ fixture }) => fixture);
+    if (id === ALL.id) return inAll?.() ?? patch.map(({ fixture }) => fixture);
     const group = groups.find(({ name }) => name === nameOf({ kind, id }));
     return group ? fixturesOf(group, patch) : [];
   }));
@@ -99,8 +99,8 @@ export type Aim = { pan: number; tilt: number };
 export type Aimed = readonly [Place, Aim];
 
 /** What the hand did with the values of the selected fixtures and groups, as commands. */
-export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["nameOf"]) {
-  const now = (): Now | undefined => { const picture = untrack(engine.picture); return picture && { picture, nameOf }; };
+export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["nameOf"], inAll?: Now["inAll"]) {
+  const now = (): Now | undefined => { const picture = untrack(engine.picture); return picture && { picture, nameOf, inAll }; };
   const controlsOf = async (fixture: number) => { const answer = await once({ choices: [{ kind: "Fixture", id: fixture }] }); return answer && "Choices" in answer ? answer.Choices.controls : []; };
   /** The fixtures of the targets, and the control `of` as each of their types has it. */
   const typesOf = async (to: readonly Taker[], of: Of, from: Now, part?: number) => {
@@ -108,28 +108,38 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
     return Promise.all(types.map(async (fixtures) => ({ fixtures, own: (await controlsOf(fixtures[0]!.fixture)).find((control) => isSame(control.of, of) && control.part === part) })));
   };
 
+  /** Sets a value as `choices` has it. */
+  const set = async (to: readonly Taker[], control: Control, what: What): Promise<Command[]> => {
+    const { of, most, part } = control;
+    const from = now();
+    if (!from) return [];
+    if (part !== undefined) {
+      const types = await typesOf(to, of, from, part);
+      return types.flatMap(({ fixtures, own }) => { const value = valueOn(what, most, own); return value ? [{ SetProperty: { target: lampsOf(fixtures, part), value } }] : []; });
+    }
+    if ("Raw" in what) { const { channel, value } = what.Raw; return to.map((ref) => ({ SetChannels: { target: takerOf(ref, from), channels: [[channel, channel]], value } })); }
+    const isPlain = "Amount" in what || "Colour" in what;
+    if (isPlain) { const value = valueOn(what, most, undefined)!; return to.map((ref) => ({ SetProperty: { target: takerOf(ref, from), value } })); }
+    const types = await typesOf(to, of, from);
+    const members = (fixtures: readonly Patched[]): Target => ({ Members: { members: fixtures.map(({ fixture }) => memberOf(fixture)) } });
+    const bytes = types.flatMap(({ fixtures, own }) => { const byte = byteOf(what, own); return byte ? [{ SetChannels: { target: members(fixtures), channels: [[byte[0], byte[0]]], value: byte[1] } } satisfies Command] : []; });
+    // A value of the channel is above the gobo, so it goes when the gobo comes.
+    const still = types.flatMap(({ fixtures, own }) => { const channel = movedBy(own); return channel !== undefined && !byteOf(what, own) ? [{ ReleaseFixtureChannels: { target: members(fixtures), channels: [[channel, channel]], fade: 0 } } satisfies Command] : []; });
+    const values: (readonly [Place, Value])[] = types.flatMap(({ fixtures, own }) => { const value = byteOf(what, own) ? undefined : valueOn(what, most, own); return value ? fixtures.map(({ fixture }) => [memberOf(fixture), value] as const) : []; });
+    const planned = types.length === 0 ? valueOn(what, most, control) : undefined;
+    if (planned) values.push(...emptyOf(to, from).map((group) => [group, planned] as const));
+    return [...bytes, ...still, ...(values.length > 0 ? eachOf(to, from, values) : [])];
+  };
+
   return {
-    /** Sets a value as `choices` has it. */
-    set: async (to: readonly Taker[], control: Control, what: What): Promise<Command[]> => {
-      const { of, most, part } = control;
+    set,
+    /** Sets a value for each fixture: `what` gets its place in the row, from 0 to 1. A group with no fixture gets the first one. */
+    spread: async (to: readonly Taker[], control: Control, what: (part: number) => What): Promise<Command[]> => {
       const from = now();
-      if (!from) return [];
-      if (part !== undefined) {
-        const types = await typesOf(to, of, from, part);
-        return types.flatMap(({ fixtures, own }) => { const value = valueOn(what, most, own); return value ? [{ SetProperty: { target: lampsOf(fixtures, part), value } }] : []; });
-      }
-      if ("Raw" in what) { const { channel, value } = what.Raw; return to.map((ref) => ({ SetChannels: { target: takerOf(ref, from), channels: [[channel, channel]], value } })); }
-      const isPlain = "Amount" in what || "Colour" in what;
-      if (isPlain) { const value = valueOn(what, most, undefined)!; return to.map((ref) => ({ SetProperty: { target: takerOf(ref, from), value } })); }
-      const types = await typesOf(to, of, from);
-      const members = (fixtures: readonly Patched[]): Target => ({ Members: { members: fixtures.map(({ fixture }) => memberOf(fixture)) } });
-      const bytes = types.flatMap(({ fixtures, own }) => { const byte = byteOf(what, own); return byte ? [{ SetChannels: { target: members(fixtures), channels: [[byte[0], byte[0]]], value: byte[1] } } satisfies Command] : []; });
-      // A value of the channel is above the gobo, so it goes when the gobo comes.
-      const still = types.flatMap(({ fixtures, own }) => { const channel = movedBy(own); return channel !== undefined && !byteOf(what, own) ? [{ ReleaseFixtureChannels: { target: members(fixtures), channels: [[channel, channel]], fade: 0 } } satisfies Command] : []; });
-      const values: (readonly [Place, Value])[] = types.flatMap(({ fixtures, own }) => { const value = byteOf(what, own) ? undefined : valueOn(what, most, own); return value ? fixtures.map(({ fixture }) => [memberOf(fixture), value] as const) : []; });
-      const planned = types.length === 0 ? valueOn(what, most, control) : undefined;
-      if (planned) values.push(...emptyOf(to, from).map((group) => [group, planned] as const));
-      return [...bytes, ...still, ...(values.length > 0 ? eachOf(to, from, values) : [])];
+      const row = from ? patchedOf(to, from) : [];
+      const each = await Promise.all(row.map(({ fixture }, at) => set([{ kind: "Fixture", id: fixture }], control, what(row.length > 1 ? at / (row.length - 1) : 0))));
+      const planned = from ? to.filter((ref) => emptyOf([ref], from).length > 0) : [];
+      return [...each.flat(), ...(planned.length > 0 ? await set(planned, control, what(0)) : [])];
     },
     release: async (to: readonly Taker[], control: Control): Promise<Command[]> => {
       const from = now();

@@ -16,6 +16,8 @@ const ENTER = "⏎";
 
 /** The box of the number field on the line of actions. */
 const DIGITS = "[data-digits]";
+/** It takes words too, for example "20 to 80" or "Gobo 5": a letter is then no command. */
+const WORDS_TOO = '[data-digits="text"]';
 const SIGNS: Record<string, string> = { Backspace: "⌫", Delete: "⌫", Escape: "Esc", Enter: ENTER, " ": "Space", Home: "Home", PageUp: "Page Up", PageDown: "Page Down" };
 /** The name of a pressed key, for example "⌘B" or "M". Shift is in it only with Command and a letter. */
 /** The key of an action now: the widget that leads the layout has its keys first. */
@@ -194,7 +196,7 @@ export function createKeys(desk: {
     if (isDialogOpen() && key !== KEYS.Blackout && key !== OPEN_KEY) return false;
     if (key === ENTER) return enter(frame.at());
     if (field && key === KEYS.Go && isNewName(field)) field.blur();
-    else if (field && !(field === numberField() ? IN_DIGITS : IN_TEXT).test(key)) return false;
+    else if (field && !(field === numberField() && !field.closest(WORDS_TOO) ? IN_DIGITS : IN_TEXT).test(key)) return false;
     // A slider takes them itself.
     if (key.startsWith("Page ") && frame.at()?.matches('[role="slider"]')) return false;
     return /^\d$/.test(key) ? digit() : command(key, shift);

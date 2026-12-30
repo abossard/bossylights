@@ -50,6 +50,8 @@ export const memberOf = (fixture: number): Member => ({ Fixture: { fixture } });
 export interface Now {
   picture: Picture;
   nameOf: (group: Ref<"Group">) => string;
+  /** The fixtures of the group All. Left out: each patched fixture. */
+  inAll?: (() => readonly number[]) | undefined;
 }
 
 /** The deeds that are 1 command. */

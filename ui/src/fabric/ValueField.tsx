@@ -12,15 +12,23 @@ export function ValueField() {
   const type = (text: string) => {
     const now = dial();
     if (!now) return false;
-    const fits = /^\d+(\.\d+)?$/.test(text) && Number(text) <= now.most;
-    if (fits) now.set(Number(text));
-    else say(`Type a number from 0 to ${now.most}`);
+    if (now.choose) {
+      const isFound = now.choose(text);
+      if (!isFound) say(`${now.name}: type a name or a number`);
+      return isFound;
+    }
+    const numbers = /^\d+(\.\d+)?(\s*(to|-)\s*\d+(\.\d+)?)?$/i.test(text.trim()) ? text.split(/to|-/i).map(Number) : [];
+    const [from, to] = numbers;
+    const fits = from !== undefined && numbers.every((number) => number <= now.most) && (to === undefined || now.spread !== undefined);
+    if (!fits) say(now.spread ? `Type a number from 0 to ${now.most}, or 2 numbers, for example 20 to 80` : `Type a number from 0 to ${now.most}`);
+    else if (to === undefined) now.set(from);
+    else now.spread!(from, to);
     return fits;
   };
   return (
-    <div class="f-value" data-digits="">
+    <div class="f-value" data-digits="text">
       <span aria-hidden="true">{dial()?.name ?? "Value"}</span>
-      <Entry label="Type a value" placeholder={dial() ? "50" : ""} off={dial() ? undefined : { by: SAID }} onText={type} />
+      <Entry label="Type a value" placeholder={dial()?.choose ? "name or number" : dial()?.spread ? "50 or 20 to 80" : dial() ? "50" : ""} off={dial() ? undefined : { by: SAID }} onText={type} />
     </div>
   );
 }

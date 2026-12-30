@@ -31,7 +31,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Add wall | The button of Edit room that puts a wall in the middle of the room: 4.00 m wide, 2.60 m high and 0.10 m thick. You select, move and remove it as a booth. | none |
 | Add widget | The button of Edit layout that opens the list of all widgets, each with a small picture. A press on a widget adds it to the layout or to the dock, and a drag also gives it its place. A layout can have a widget 2 times. | none |
 | Address | The first channel of a fixture in its universe. | Address |
-| All | The card in the widget Selection for all fixtures of the show, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
+| All | The card in the widget Selection for all fixtures of the show but the haze machines, also those that you add later. In Channels it is the tab that shows all groups of channels. | none |
 | All grids | The button of the Timeline, key G, that shows the row Grids: for each source with a beat grid for the open song, its bars and a button with its name. A press on the name selects the grid for the song: the phases and their cues follow at once. The desk changes no grid. | none |
 | All parts | In the view Engine, the button that gives the timeline a row for each part that the picture shows, also a part with no finding. | none |
 | All songs | The choice of the widget Phases for the cue stacks that play in the phases of each song. Beside it is This song. | none |

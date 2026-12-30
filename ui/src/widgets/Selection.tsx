@@ -77,6 +77,11 @@ export function Selection() {
       </div>
     );
   };
+  /** All has no haze machine. */
+  const inAll = () => {
+    const [lit, haze] = [fixturesOf(ALL.id).length, all("Fixture").filter(({ form }) => form === "Hazer")];
+    return haze.length === 0 ? plural(lit, "fixture") : `${lit}, not ${haze.length === 1 ? haze[0]!.name : "the haze machines"}`;
+  };
   const waiting = () => (groups.storing() ? ids().length : 0);
   const GroupCard = (props: { id: number }) => {
     const of = { kind: "Group" as const, id: props.id };
@@ -107,7 +112,7 @@ export function Selection() {
         <h4>Groups</h4>
         <div class="w-pick-cards">
           <div role="listbox" aria-label="Groups" aria-multiselectable="true" ref={(element) => { groupList = element; }}>
-            <Card of={ALL} name="All" light={everyId()[0]} off={waiting() > 0} sub={plural(all("Fixture").length, "fixture")}>All</Card>
+            <Card of={ALL} name="All" light={everyId()[0]} off={waiting() > 0} sub={inAll()}>All</Card>
             <For each={all("Group").map(({ id }) => id)}>{(id) => <GroupCard id={id} />}</For>
           </div>
           <span class="w-pick-new" data-waits={waiting() > 0 ? "" : undefined}><Button local label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} /></span>

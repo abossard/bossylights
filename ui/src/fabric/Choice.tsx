@@ -56,8 +56,24 @@ export function Choice(props: { of: Control; large: boolean; onOpen: () => void 
     const range = picked();
     return range && hasSlider(range) ? { at: amountIn(range, value), says: undefined, set: (at: number) => give(props.of, valueAt(range, at)) } : { at: 0, says: "–", set: undefined };
   });
+  /** Finds a range by its full name, by its number, for example 5 for "Gobo 5", or by the start of its name. */
+  const found = (text: string) => {
+    const [typed, names] = [text.trim().toLowerCase(), props.of.ranges.map((range) => ({ range, name: range.name.toLowerCase() }))];
+    return (names.find(({ name }) => name === typed) ?? names.find(({ name }) => name.endsWith(` ${typed}`)) ?? names.find(({ name }) => typed !== "" && name.startsWith(typed)))?.range;
+  };
+  /** The value field selects a range of this control after a press on one, and sets the slider when no range has the text. */
+  const used = () => setLast({
+    ...dialOf(props.of),
+    choose: (text) => {
+      const [range, { set }, at] = [found(text), slider(), Number(text)];
+      if (range) pick(range);
+      else if (set && text.trim() !== "" && at >= 0 && at <= 100) set(at);
+      else return false;
+      return true;
+    },
+  });
   const pick = (range: Range) => {
-    setLast(undefined);
+    used();
     give(props.of, hasSlider(range) ? valueAt(range, picked() === range ? slider().at : HALF) : range.what);
   };
   const Look = (look: { of: Range }) => {

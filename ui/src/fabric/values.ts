@@ -25,6 +25,10 @@ export interface Dial {
   name: string;
   most: number;
   set: (at: number) => void;
+  /** Gives the first fixture `from`, the last one `to`, and the others even steps between them. */
+  spread?: ((from: number, to: number) => void) | undefined;
+  /** Selects a range by its name or by its number. False: no range has it. */
+  choose?: ((text: string) => boolean) | undefined;
 }
 /** How a control shows: a fader, the colour wheel, the pad, or ranges that he selects. */
 export type Look = "amount" | "channel" | "colour" | "position" | "ranges";
@@ -37,9 +41,9 @@ export const lookOf = ({ of, ranges }: Control): Look => {
   return ranges.length > 0 ? "ranges" : "amount";
 };
 
-export function createValues(desk: { engine: Engine; topics: Topics; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; say: (text: string) => void; failed: (error: unknown) => void }) {
+export function createValues(desk: { engine: Engine; topics: Topics; targets: Accessor<readonly Ref<"Fixture" | "Group">[]>; nameOf: (group: Ref<"Group">) => string; inAll: () => readonly number[]; say: (text: string) => void; failed: (error: unknown) => void }) {
   const { engine, targets } = desk;
-  const orders = createOrders(engine, desk.topics.once, desk.nameOf);
+  const orders = createOrders(engine, desk.topics.once, desk.nameOf, desk.inAll);
   const { count, use } = createUses();
   const answer = desk.topics.watch(() => (count() > 0 && targets().length > 0 ? { choices: targets() } : undefined));
   // 1 store for the window: a control that changes draws only its own fader. The key is the text of `of`, because `of` can be an object.
@@ -111,8 +115,11 @@ export function createValues(desk: { engine: Engine; topics: Topics; targets: Ac
     shown, give,
     /** Takes the value of this control out of the programmer, for the selected fixtures and groups. */
     takeOut: (control: Control) => change(keyOf(control), undefined, (to) => orders.release(to, control)),
-    /** The dial of an amount. */
-    dialOf: (control: Control): Dial => ({ key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, { Amount: { of: control.of, at } }) }),
+    /** The dial of an amount, or of the value that `what` makes of it. */
+    dialOf: (control: Control, what: (at: number) => What = (at) => ({ Amount: { of: control.of, at } })): Dial => ({
+      key: keyOf(control), name: control.name, most: control.most ?? 100, set: (at) => give(control, what(at)),
+      spread: (from, to) => change(keyOf(control), undefined, (places) => orders.spread(places, control, (part) => what(from + (to - from) * part))),
+    }),
     /** Red, green or blue of the colour. `at` is undefined while the fixtures differ. */
     part: (colour: Control, part: Part) => {
       const { now, mixed } = shown(colour);

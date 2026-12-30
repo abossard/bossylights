@@ -28,11 +28,11 @@ const titleOf = ({ has, from }: Control) => (has < from ? `${has} of ${from} fix
 
 /** The fader of an amount, or of a channel with no control of its own. */
 function Amount(props: { of: Control }) {
-  const { shown, give, takeOut, dialOf } = useFabric().values;
+  const { shown, takeOut, dialOf } = useFabric().values;
   const now = createMemo(() => shown(props.of));
   const { of } = props.of;
   const channel = typeof of === "object" && "Raw" in of ? of.Raw : undefined;
-  const dial = channel === undefined ? dialOf(props.of) : { ...dialOf(props.of), set: (at: number) => give(props.of, { Raw: { channel, value: Math.round((at * FULL) / 100) } }) };
+  const dial = dialOf(props.of, channel === undefined ? undefined : (at) => ({ Raw: { channel, value: Math.round((at * FULL) / 100) } }));
   const value = () => { const is = now().now; return !is ? 0 : "Amount" in is ? is.Amount.at : "Raw" in is ? Math.round((is.Raw.value * 100) / FULL) : 0; };
   return <Dial dial={dial} value={value()} says={now().mixed ? "mixed" : undefined} held={now().held} title={titleOf(props.of)} onRelease={() => takeOut(props.of)} />;
 }
