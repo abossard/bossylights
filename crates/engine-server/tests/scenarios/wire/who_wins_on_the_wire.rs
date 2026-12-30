@@ -115,11 +115,12 @@ fn raw(address: u16, value: u8) -> Value {
 }
 
 /// Waits until a frame carries every command sent before, and PAR 1 shows `one` in it:
-/// a raw channel on PAR 2's blue marks that frame. PAR 2 is blue before and after.
+/// a raw channel on PAR 2's blue marks that frame. PAR 2 is blue before and after. Undo takes the mark
+/// back, so the step before it is the last one again.
 async fn then_shows(socket: &mut Socket, wire: &Wire, one: [u8; 3]) {
     accepted(socket, raw(6, 9)).await;
     until_dmx(wire, one, [0, 0, 9]).await;
-    accepted(socket, json!("ReleaseChannels")).await;
+    accepted(socket, json!("Undo")).await;
     until_dmx(wire, one, BLUE).await;
 }
 
