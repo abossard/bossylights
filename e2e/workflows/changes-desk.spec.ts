@@ -116,3 +116,40 @@ test("Undo live: a drag of a value goes back with 1 press, and the dock says whe
   await expect(page.getByRole("status").filter({ hasText: "What was changed later stays as it is." })).toBeVisible();
   expect(await level(), "his newer value stays").toBe(his);
 });
+
+test.describe(() => {
+  test.use({ library: async ({}, use) => use("fixtures/qlcplus") });
+
+  test("a new mode with no dimmer takes the light of a cue away, and the list says so. Reject gives the mode, the value of the cue and the light back. A removed fixture waits only when a cue uses it", async ({ page, engine: ENGINE, network }) => {
+    const device = await network.plug("Strip");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: [1], rate: null } })).toBe("Accepted");
+    const expectOutput = (lit: Lit, why: string) => afterEngine(() => litAt(ENGINE, OUTPUT, [1]), why).toEqual({ first: 1, full: true, lit });
+    expect(await send(ENGINE, { SetIntensity: { target: UV_WASH, intensity: FULL } })).toHaveProperty("Grabbed");
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    await openDesk(page, ENGINE, "Patch");
+    await expectOutput(uvAt(27), "the cue gives the light");
+    const waiting = page.getByRole("button", { name: "1 change to accept", exact: true });
+    const list = widgetOf(page, "Changes");
+
+    // From the fixture file: the mode "1 Channel 1" has only the strobe, which rests at 0.
+    expect(await send(ENGINE, { ChangeType: { fixtures: [3], maker: "Cameo", model: "Thunderwash 600 UV", mode: "1 Channel 1" } })).toBe("Accepted");
+    await expectOutput(uvAt(27, 0), "the new mode has no dimmer");
+    await waiting.click();
+    await expect(list.getByRole("row", { name: "Mode 4 Channel 1 Channel 1" })).toBeVisible();
+    await expect(list.getByRole("listitem")).toContainText("Used in cues, but not available now: Intensity (1 cue)");
+    await list.getByRole("button", { name: "Reject UV wash", exact: true }).click();
+    await expectOutput(uvAt(27), "Reject: the cue gives the light again");
+    await expect(waiting).toHaveCount(0);
+
+    // No cue uses the Haze, so its removal needs only Undo. The UV wash is in a cue.
+    expect(await send(ENGINE, { Unpatch: { fixtures: [2] } })).toBe("Accepted");
+    await afterEngine(async () => (await query(ENGINE)).patch.length, "the Haze is gone").toBe(8);
+    await expect(waiting).toHaveCount(0);
+    expect(await send(ENGINE, { Unpatch: { fixtures: [3] } })).toBe("Accepted");
+    await expectOutput(uvAt(27, 0), "the UV wash is gone");
+    await expect(list.getByRole("listitem")).toContainText("Removed fixtureUV washused in 1 cue stack");
+    await list.getByRole("button", { name: "Reject UV wash", exact: true }).click();
+    await expectOutput(uvAt(27), "Reject: the fixture and its light are there again");
+    expect((await query(ENGINE)).patch.map(({ name }) => name)).not.toContain("Haze");
+  });
+});
