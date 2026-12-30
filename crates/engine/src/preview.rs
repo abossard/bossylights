@@ -458,8 +458,9 @@ impl Previewer {
         let stage = match &known.from {
             Some(from) if saved(from) == saved(newest) => {
                 let same_time = match known.topic.at {
-                    // a new tempo starts no script again: an audio source changes it all the time
-                    At::After(_) => bpm(from) == bpm(newest) || self.painters.draws(id),
+                    // An audio source changes the tempo all the time. A new tempo starts each script again
+                    // only after its picture for the last one, so there is always a next picture.
+                    At::After(_) => bpm(from) == bpm(newest) || self.painters.work(id),
                     At::Now => from.state.frame == newest.state.frame,
                 };
                 if !(Arc::ptr_eq(&from.patch, &newest.patch) && same_time) {

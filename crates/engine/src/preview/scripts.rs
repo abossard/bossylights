@@ -145,9 +145,10 @@ impl Painters {
         }
     }
 
-    /// Whether the last light of `topic` has an FX with a script.
-    pub(super) fn draws(&self, topic: u64) -> bool {
-        self.views_of(topic).next().is_some()
+    /// Whether a script in the last light of `topic` did not give its picture for it yet.
+    pub(super) fn work(&self, topic: u64) -> bool {
+        self.views_of(topic)
+            .any(|(_, view)| view.is != Asked::Answered)
     }
 
     /// Whether an FX in the last light of `topic` shows something else now.

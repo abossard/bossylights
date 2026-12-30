@@ -3411,7 +3411,8 @@ fn shows(light: &TopicLight) -> Vec<Vec<ScriptShows>> {
 
 /// A preview of an FX with a script shows its picture, and each setting changes the picture at once. A
 /// topic that moves draws 60 pictures in a second, and its script goes on with the new setting. The script of
-/// a still one starts again and draws each picture up to the time of the topic. A new tempo starts no script again.
+/// a still one starts again and draws each picture up to the time of the topic, and again for a new
+/// tempo.
 #[test]
 fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
     let step = BEAT / 5;
@@ -3475,23 +3476,23 @@ fn a_setting_changes_the_picture_of_a_watched_script_at_once() {
         assert_eq!(strip(&still.drawn()), [picture], "{change:?}");
     }
 
-    // a script that starts again waits here, and after 1 second it is one that does not answer
+    // The script draws for 60 BPM while the tempo changes 2 times more. It starts again only after this
+    // picture, for the last tempo: after 1100 ms it is in its step 2, and with 240 BPM in its step 5.
     moving.watch(Vec::new());
     let loads = scripts.loads[1].load(SeqCst);
     let held = scripts.gates[1].lock().unwrap();
-    let bpm = Bpm::new(60).unwrap();
-    sender.send(Command::SetInternalTempo { bpm }).unwrap();
-    for steps in 4..=16 {
-        stage_at(
-            (&mut engine, &sender, &wakes),
-            &previews,
-            press + step * steps,
-        );
+    for (steps, bpm) in [(4, 60), (5, 180), (6, 240)] {
+        let bpm = Bpm::new(bpm).unwrap();
+        sender.send(Command::SetInternalTempo { bpm }).unwrap();
+        let at = press + step * steps;
+        stage_at((&mut engine, &sender, &wakes), &previews, at);
         other.wait();
     }
-    assert_eq!(still.lights(), [], "after a new tempo");
-    assert_eq!(scripts.loads[1].load(SeqCst), loads, "after a new tempo");
+    assert_eq!(still.lights(), [], "while the script draws");
     drop(held);
+    let steps_of = [(); 2].map(|()| strip(&still.drawn())[0][4]);
+    assert_eq!(steps_of, [2, 5]);
+    assert_eq!(scripts.loads[1].load(SeqCst), loads + 2);
     wakes.run();
 }
 
