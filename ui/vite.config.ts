@@ -13,5 +13,6 @@ const activeMutant = {
 export default defineConfig({
   base: "./",
   plugins: [solid(), activeMutant],
-  server: { host: "127.0.0.1", port: 5174, strictPort: true },
+  // A browser test keeps the page that it opened, also when a file changes while it runs.
+  server: { host: "127.0.0.1", port: 5174, strictPort: true, ...(process.env.E2E_PROGRAMS === undefined ? {} : { hmr: false }) },
 });

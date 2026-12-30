@@ -300,7 +300,7 @@ const CORNER = 6;
 
 // Edit layout, in the layout Patch and in the dock. What the window must have:
 // - group "Layout Patch" is the grid of the layout that shows, and group "Dock" is the grid of the dock. Each region in it is 1 widget of the grid, and its box is exactly its cells;
-// - region "Layouts" in the dock (`layouts` in the text of the screen, at [4, 1, 18, 1], least 9 x 1) with the button "Edit layout";
+// - region "Layouts" in the dock (`layouts` in the text of the screen, at [4, 1, 18, 1], least 14 x 1) with the button "Edit layout";
 // - region "Edit layout" is the bar of the mode. It is there only while the mode is on. It has the text "Edit layout: Patch" and the buttons "+ Add widget", "Coarse" (12 x 8), "Normal" (24 x 16),
 //   "Fine" (48 x 32), "Undo" and "Done", and the text fields "Columns of the grid" and "Rows of the grid". The grid of now has `aria-pressed`. It also shows what the window says, for example TOO_SMALL.
 //   The line with `data-testid="status"` stays on the page;
@@ -534,13 +534,13 @@ test("Edit layout: change the size of the DMX map, move it, remove it, add it 2 
     widgets: [
       { widget: "actions", at: [0, 0, 20, 1] },
       { widget: "blackout", at: [0, 1, 3, 1] },
-      { widget: "layouts", at: [3, 1, 9, 1] },
-      { widget: "undo", at: [12, 1, 4, 1] },
-      { widget: "state", at: [16, 1, 3, 1] },
-      { widget: "release", at: [19, 1, 2, 1] },
-      { widget: "master", at: [21, 1, 3, 1] },
-      { widget: "tap", at: [24, 1, 3, 1] },
-      { widget: "stop", at: [27, 1, 3, 1] },
+      { widget: "layouts", at: [3, 1, 14, 1] },
+      { widget: "undo", at: [17, 1, 4, 1] },
+      { widget: "state", at: [21, 1, 3, 1] },
+      { widget: "release", at: [24, 1, 2, 1] },
+      { widget: "master", at: [26, 1, 3, 1] },
+      { widget: "tap", at: [29, 1, 3, 1] },
+      { widget: "stop", at: [32, 1, 3, 1] },
     ],
   };
   await putKept("Dock", least);
@@ -650,7 +650,7 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
   }
 
   // 2. Another layout, with a press and with Command 1 to 9. A Move that waits for a press ends with it.
-  const names = ["Patch", "Small club", "Large club"];
+  const names = ["Show", "Programmer", "Patch", "I/O", "Stage", "Song", "FX", "Small club", "Large club"];
   await expectLayout("Large club", names, "the new layout shows");
   await layoutButton("Small club").click();
   await expectLayout("Small club", names, "a press on a layout");
@@ -658,20 +658,18 @@ test("own layouts: from an empty layout to the layout of QLC+ on 12 x 8 and on 2
     await page.keyboard.press(`Meta+${at + 1}`);
     await expectLayout(name, names, `Command ${at + 1}`);
   }
-  await page.keyboard.press("Meta+4");
-  await expectLayout("Large club", names, "Command 4, with 3 layouts");
   const mover = await spotOf(page, 1, 1, (await mapsOf())[1]);
   await page.mouse.click(mover.x, mover.y);
   await page.keyboard.press("m");
   await expect(actionOf(page, "Move")).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Meta+1");
+  await page.keyboard.press("Meta+3");
   await expectLayout("Patch", names, "another layout while Move waits");
   await expect(actionOf(page, "Move")).not.toHaveAttribute("aria-pressed", "true");
   const free = await spotOf(page, 1, 101);
   await page.mouse.click(free.x, free.y);
   await expectOutput(FULL, "a press on 1/101 moves nothing");
-  await page.keyboard.press("Meta+3");
-  await expectLayout("Large club", names, "Command 3");
+  await page.keyboard.press("Meta+9");
+  await expectLayout("Large club", names, "Command 9");
 
   // 3. The borders of the large layout. The first one stops when the middle map has its minimum, 6 columns: it ends at 18, so the border stops at 12.
   const { name: large, empty: grid } = FROM_EMPTY[1]!;
