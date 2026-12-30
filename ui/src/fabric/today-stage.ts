@@ -27,12 +27,15 @@ export const heightOf = ({ rows, row_step, width }: PanelForm) => (rows - 1) * r
 
 /** So near to a truss or to the floor, as a part of the height of the room, a fixture goes to it. */
 const NEAR = 0.15;
-/** The room for the picture of the rig, seen from the front, with the places that the operator gave and those of `also`. */
-const standsIn = ({ size: { sides: [left, right], height }, places }: RoomPicture, also: readonly number[]): Stands => ({
-  shape: (right - left) / height,
-  at: new Map(places.filter(({ fixture, own }) => own || also.includes(fixture)).map(({ fixture, at: [x, y] }) => [fixture, [(x - left) / (right - left), y / height]])),
-  turns: new Map(places.map(({ fixture, turn }) => [fixture, turn])),
-});
+/** The room for the picture of the rig, seen from the front, with the places that the operator gave and those of `also`. The picture gives each other fixture a place, so the angle on the floor of the room does not count for it. */
+const standsIn = ({ size: { sides: [left, right], height }, places }: RoomPicture, also: readonly number[]): Stands => {
+  const given = places.filter(({ fixture, own }) => own || also.includes(fixture));
+  return {
+    shape: (right - left) / height,
+    at: new Map(given.map(({ fixture, at: [x, y] }) => [fixture, [(x - left) / (right - left), y / height]])),
+    turns: new Map(given.map(({ fixture, turn }) => [fixture, turn])),
+  };
+};
 /** The same places as text, to compare them. */
 const textOf = ({ shape, at, turns }: Stands) => JSON.stringify([shape, [...at], [...turns]]);
 
@@ -145,8 +148,11 @@ export function createStage(engine: Engine) {
       return why;
     },
     place: (ids: readonly number[], act: PlaceAct, step?: number) => send([placing(ids, act)], step),
-    /** Each one goes where its kind belongs: heads on a truss, lamps on the floor, a panel on the wall. */
-    add: (ids: readonly number[]) => send([placing(ids, "ByKind")]),
+    /** Each one goes where its kind belongs: heads on a truss, lamps on the floor, a panel on the wall. A room with no truss gets one for its heads. */
+    add: (ids: readonly number[]) => {
+      const needsTruss = room().trusses.length === 0 && ids.some((id) => places().get(id)?.sort === "Head");
+      return send([...(needsTruss ? [editing("AddTruss")] : []), placing(ids, "ByKind")]);
+    },
     /** They have no place of their own any more. */
     remove: (ids: readonly number[]) => send([placing(ids, "BackToRow")]),
     /** They go to a truss, a wall or the floor: with a point, the first one goes there. */

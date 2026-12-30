@@ -133,13 +133,14 @@ impl FxLights {
                 if fx.layers.iter().any(moves) {
                     swings.extend(patch.swings_of(light, head, &mut taken));
                 }
-                if own.is_empty() {
-                    continue;
-                }
+                // also a head whose intensity is the dimmer of its fixture
                 let is_alone =
                     fx.drives.contains(&Of::Intensity) && !fx.drives.contains(&Of::Colour);
                 if is_alone && fields.shows(Property::Colour) {
                     white_lights.push((light, WHITE));
+                }
+                if own.is_empty() {
+                    continue;
                 }
                 let flashes = flash(fx, fields);
                 let layers: Vec<FxLayer> = (first..)

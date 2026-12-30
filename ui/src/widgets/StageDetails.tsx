@@ -1,10 +1,12 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { LIMITS, type PlaceAct, type RoomPicture, type StripAct } from "../engine-api";
 import { useFabric } from "../fabric/store";
+import { createPalettes } from "../fabric/today-cues";
 import { createStage, FACE, heightOf, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
 import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, isPanel, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
+import { BeamOf } from "./BeamOnWall";
 import { spacingOff } from "./stage-actions";
 import "./stage.css";
 
@@ -29,6 +31,7 @@ function Measure(props: { label: string; value: number | undefined; kind?: Kind;
 function Fixtures(props: { ids: readonly number[] }) {
   const { get, light, part, say, select } = useFabric();
   const stage = part(createStage);
+  const palettes = part(createPalettes);
   const { ids } = props;
   const { lights } = light();
   /** Where the 1 selected head looks now. */
@@ -72,6 +75,8 @@ function Fixtures(props: { ids: readonly number[] }) {
       </div>
     );
   };
+  /** "Truss 1" is a name, and "the floor" is not. */
+  const placeName = () => { const [surface, name] = surfaces().find(([each]) => sameSurface(each, on()))!; return typeof surface === "object" ? name : `the ${name.toLowerCase()}`; };
   const size = (of: (form: PanelForm) => number) => same(panels().map(of));
   const shape = (act: StripAct) => stage.shape(own(), act);
   return (
@@ -97,7 +102,7 @@ function Fixtures(props: { ids: readonly number[] }) {
         </div>
         <div class="w-stage-buttons">
           <Show when={spacingOff(own(), stage) === undefined}><Button label="Space evenly" onPress={() => void stage.spaceEvenly(own()).then(say)} /></Show>
-          <Show when={canFill()}><Button label={`Space all on the ${surfaces().find(([surface]) => sameSurface(surface, on()))![1].replace(/^[A-Z]/, (first) => first.toLowerCase())}`} onPress={() => void stage.spaceEvenly(own(), true).then(say)} /></Show>
+          <Show when={canFill()}><Button label={`Space all on ${placeName()}`} onPress={() => void stage.spaceEvenly(own(), true).then(say)} /></Show>
         </div>
         <Show when={panels().length > 0}>
           <div class="w-fields">
@@ -105,6 +110,11 @@ function Fixtures(props: { ids: readonly number[] }) {
             <Measure label={panels().length > 1 ? "Height of the panel, each" : "Height of the panel"} value={size(heightOf)} fault={stripLengthFault} onSet={(mm) => shape({ Height: mm })} />
           </div>
         </Show>
+        <Show when={stage.headsOf(ids).length > 0}>
+          <header><h4>Position palettes</h4><Button label="Store" says="Store Position" off={palettes.off("Position") === undefined ? undefined : { by: palettes.off("Position")! }} onPress={() => void palettes.store("Position")} /></header>
+          <div class="w-stage-buttons"><For each={palettes.of("Position")}>{(palette) => <Button label={palette.name} onPress={() => void palettes.apply("Position", palette)} />}</For></div>
+        </Show>
+        <BeamOf fixture={ids[0]!} name={get({ kind: "Fixture", id: ids[0]! })?.name ?? ""} />
         <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b></p>}</Show>
         <h4>Direction</h4>
         <Direction label="Left and right" axis="Y" />

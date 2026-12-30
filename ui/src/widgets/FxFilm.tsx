@@ -18,7 +18,7 @@ function animate(draw: (now: number) => void) {
 
 const SIZE = { columns: 24, rows: 6 };
 /** 1 layer of a film: the film of its script, or 1 colour. */
-interface Part { film: Film | undefined; colour: readonly number[]; join: Layer["join"]; level: number }
+interface Part { film: Film | undefined; isWhite: boolean; colour: readonly number[]; join: Layer["join"]; level: number }
 /** Joins the value of a layer with the value below it, as the engine does. */
 const joined = (join: Layer["join"], below: number, value: number, level: number) => (join === "Mask" ? below * (1 - level + (level * value) / 255) : join === "Add" ? Math.min(255, below + level * value) : join === "Subtract" ? Math.max(0, below - level * value) : level * value);
 
@@ -36,8 +36,10 @@ function FilmPicture(props: { parts: readonly Part[]; isSeen: boolean }) {
       if (key === shown && frames.some((_, at) => props.parts[at]!.film)) return;
       shown = key;
       for (let cell = 0; cell < SIZE.columns * SIZE.rows; cell++) for (let part = 0; part < 3; part++) {
-        image.data[cell * 4 + part] = props.parts.reduce((below, { film, colour, join, level }, at) => {
-          const value = film ? film.pictures[(frames[at]! * SIZE.columns * SIZE.rows + cell) * 3 + part]! : colour[part]!;
+        image.data[cell * 4 + part] = props.parts.reduce((below, { film, isWhite, colour, join, level }, at) => {
+          const first = (frames[at]! * SIZE.columns * SIZE.rows + cell) * 3;
+          // The engine draws each film in the first colours. In white, it shows how bright each cell is.
+          const value = !film ? colour[part]! : isWhite ? Math.max(film.pictures[first]!, film.pictures[first + 1]!, film.pictures[first + 2]!) : film.pictures[first + part]!;
           return joined(at === 0 ? "Normal" : join, below, value, level / 100);
         }, 0);
       }
@@ -77,7 +79,7 @@ export function FxFilm(props: { layers: readonly Pick<Layer, "draws" | "colours"
   const pictures = createMemo(() => props.layers.filter((layer) => layer.on && !moveOf(layer)));
   const files = createMemo(() => pictures().map(fileOf), undefined, { equals: (was, now) => was.join() === now.join() });
   const [films] = createResource(() => (wasSeen() ? files() : undefined), (all) => Promise.all(all.map((file) => (file ? film(file) : Promise.resolve(undefined)))));
-  const parts = (): Part[] => pictures().map(({ colours: [first], join, level }, at) => ({ film: films()?.[at], colour: first ? [first.red, first.green, first.blue].map((part) => part * 2.55) : [0, 0, 0], join, level }));
+  const parts = (): Part[] => pictures().map(({ colours: [first], join, level }, at) => ({ film: films()?.[at], isWhite: first !== undefined && first.red === 100 && first.green === 100 && first.blue === 100, colour: first ? [first.red, first.green, first.blue].map((part) => part * 2.55) : [0, 0, 0], join, level }));
   const way = () => { const [move] = props.layers.flatMap((layer) => moveOf(layer) ?? []); return pictures().length === 0 ? move?.shape : undefined; };
   return (
     <i class="x-film" ref={(element) => { box = element; }} data-drawn={films() ? "" : undefined}>

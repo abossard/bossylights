@@ -30,7 +30,7 @@
 .w-places-list .k-btn { min-height: 2.5rem; padding: 0 var(--sp-2); border-color: transparent; background: var(--s2); }
 .w-placed { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; min-height: var(--target); padding: 0 var(--sp-2); border: var(--rule) solid transparent; background: var(--s2); cursor: grab; }
 .w-placed[data-new] { border: var(--rule) dashed var(--edge); background: none; }
-.w-placed > i { width: 1.125rem; height: 1.125rem; border: var(--rule) solid var(--edge); border-radius: 50%; }
+.w-placed > i, .w-group-light { width: 1.125rem; height: 1.125rem; border: var(--rule) solid var(--edge); border-radius: 50%; }
 .w-placed > b { overflow: hidden; font: 800 var(--display-sm) / 1.1 var(--font-display); text-overflow: ellipsis; white-space: nowrap; }
 .w-placed > small { color: var(--mute); font-size: var(--text-xs); }
 .w-placed[aria-selected="true"] { border: var(--rule) solid var(--paper); background: var(--paper); color: var(--ink); }
@@ -45,3 +45,5 @@
 .w-turn > .k-field .k-field-label { position: absolute; clip-path: inset(50%); }
 .w-turn .k-fader { position: relative; width: 100%; height: 2.25rem; }
 .w-turn .k-fader > :not(.k-fader-track) { margin-left: var(--sp-2); }
+.w-group-light { flex: none; }
+.w-beam-of { display: flex; justify-content: center; margin-top: var(--sp-1); border: 1px solid var(--edge); background: #1b1916; }

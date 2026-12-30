@@ -32,13 +32,15 @@ export function StageFixtures() {
   const row = () => [...waiting(), ...places().flatMap(({ fixtures }) => fixtures)].map(({ id }) => ({ kind: "Fixture" as const, id }));
   offer({ kind: "Fixture", element: () => list, row });
   const chosen = createMemo(() => new Set(selected("Fixture").map(({ id }) => id)));
-  /** The mean colour of its heads. */
-  const colourOf = (id: number) => {
-    const { pixels } = lights().get(id) ?? {};
-    if (!pixels) return "transparent";
-    const mean = [0, 1, 2].map((part) => { let sum = 0; for (let at = part; at < pixels.length; at += 4) sum += pixels[at]!; return Math.round((sum * 4) / pixels.length); });
+  /** The mean colour of all heads of these fixtures. */
+  const colourOf = (...ids: readonly number[]) => {
+    const heads = ids.flatMap((id) => lights().get(id)?.pixels ?? []);
+    const count = heads.reduce((sum, { length }) => sum + length / 4, 0);
+    if (count === 0) return "transparent";
+    const mean = [0, 1, 2].map((part) => { let sum = 0; for (const pixels of heads) for (let at = part; at < pixels.length; at += 4) sum += pixels[at]!; return Math.round(sum / count); });
     return `rgb(${mean.join(" ")})`;
   };
+  const Light = (props: { of: readonly number[] }) => <i class="w-group-light" aria-hidden="true" style={{ background: colourOf(...props.of) }} />;
   const Row = (props: { of: Fixture }) => {
     const { id } = props.of;
     const ref = { kind: "Fixture" as const, id };
@@ -56,8 +58,8 @@ export function StageFixtures() {
         <section>
           <header><h4>Groups</h4></header>
           <div class="w-places-list">
-            <Button label="All" says="All" sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", not the hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
-            <For each={all("Group")}>{(group) => <Button label={group.name} says={group.name} sub={group.fixtures.length === 0 ? "no fixtures" : plural(group.fixtures.length)} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For>
+            <Button label="All" says="All" before={<Light of={everyLight()} />} sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", not the hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
+            <For each={all("Group")}>{(group) => <Button label={group.name} says={group.name} before={<Light of={group.fixtures} />} sub={group.fixtures.length === 0 ? "no fixtures" : plural(group.fixtures.length)} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For>
             <Button label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} />
           </div>
         </section>
