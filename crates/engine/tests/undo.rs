@@ -86,7 +86,7 @@ fn start(stack: u16) -> Command {
 /// The DMX values after `commands`.
 fn light(desk: &mut mock::SingleOutput, sender: &mut Sender, commands: &[Command]) -> [u8; 3] {
     for command in commands {
-        sender.send(*command).unwrap();
+        sender.send(command.clone()).unwrap();
     }
     desk.step(sender).dmx.first()
 }
@@ -111,25 +111,25 @@ fn a_removed_page_keeps_its_cue_stacks_and_what_plays() {
 #[test]
 fn undo_gives_back_what_the_step_took_from_the_light() {
     let remove_cue = |cue| Command::RemoveCue { stack: 1, cue };
-    let remove_stack = Command::RemoveStack { stack: 1 };
-    let go = Command::Go { stack: 1 };
+    let remove_stack = || Command::RemoveStack { stack: 1 };
+    let go = || Command::Go { stack: 1 };
     // the light with cue 2 on, after the step, after Undo and after Redo
     for (step, taken) in [
         (remove_cue(2), BLUE),
         (remove_cue(1), GREEN),
         (remove_cue(3), GREEN),
-        (remove_stack, DARK),
+        (remove_stack(), DARK),
     ] {
         let (mut desk, mut sender) = desk();
         let at_first = sender.show().authored();
         let mut light = |commands: &[Command]| light(&mut desk, &mut sender, commands);
-        assert_eq!(light(&[start(1), go]), GREEN);
-        assert_eq!(light(&[step]), taken, "{step:?}");
+        assert_eq!(light(&[start(1), go()]), GREEN);
+        assert_eq!(light(std::slice::from_ref(&step)), taken, "{step:?}");
         assert_eq!(light(&[Command::Undo]), GREEN, "Undo of {step:?}");
         assert_eq!(light(&[Command::Redo]), taken, "Redo of {step:?}");
         assert_eq!(light(&[Command::Undo]), GREEN, "2nd Undo of {step:?}");
         // the cue plays on from its place
-        assert_eq!(light(&[go]), BLUE, "Go after Undo of {step:?}");
+        assert_eq!(light(&[go()]), BLUE, "Go after Undo of {step:?}");
         assert_eq!(sender.show().authored(), at_first);
     }
     let after_the_step: [(fn(PlayId) -> [Command; 2], _); 3] = [
@@ -153,7 +153,7 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
     ];
     // 2 steps: the cue goes, and then its cue stack
     let (mut desk, mut sender) = desk();
-    let steps = [start(1), go, remove_cue(2), remove_stack];
+    let steps = [start(1), go(), remove_cue(2), remove_stack()];
     assert_eq!(light(&mut desk, &mut sender, &steps), DARK);
     let mut undo = || light(&mut desk, &mut sender, &[Command::Undo]);
     assert_eq!([undo(), undo()], [BLUE, GREEN]);
@@ -163,7 +163,7 @@ fn undo_gives_back_what_the_step_took_from_the_light() {
         let Ok(Begun::Started { play }) = sender.begin(start(1), &[]) else {
             panic!("the cue stack starts no play");
         };
-        assert_eq!(light(&mut desk, &mut sender, &[go]), GREEN);
+        assert_eq!(light(&mut desk, &mut sender, &[go()]), GREEN);
         assert_eq!(light(&mut desk, &mut sender, &then(play)), stays);
         let undone = light(&mut desk, &mut sender, &[Command::Undo]);
         assert_eq!(undone, stays, "Undo after {:?}", then(play));
