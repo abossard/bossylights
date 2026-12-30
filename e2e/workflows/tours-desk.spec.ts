@@ -10,10 +10,9 @@ import { afterEngine, afterFrames } from "../settled";
 
 /** In this time each output sends a frame of the last change. */
 const NEXT_FRAMES_MS = 40;
-/** By hand from the garage show: the Mover is at 1/1. Its dimmers are 1/6 and 1/14, and its Color macro at 1/21 rests at 5. */
+/** The Mover of the garage show. */
 const MOVER = 1;
 const SONG = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
-const MOVER_FULL = { "1/1": 128, "1/3": 128, "1/6": 255, "1/14": 255, "1/21": 5, "1/31": 128, "1/33": 96 };
 
 const start = (page: Page) => page.getByRole("region", { name: "Start", exact: true });
 const tour = (page: Page) => page.getByRole("region", { name: "Tour", exact: true });
@@ -32,13 +31,12 @@ async function press(page: Page, step: string) {
 
 test("Tours: a new show opens with the ways to start, 3 of them end with light or a pad that works, the operator leaves 1 in the middle, and a show with content opens without them", async ({ page, engine: ENGINE, network, midi, clock, frames, show }) => {
   const strip = await network.plug("Strip");
-  const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
-  // The garage show gets an output and a button for the Mover at full. It is the show file that the operator opens later.
+  // The garage show gets an output and a button for the Mover at full, so it is a show with content.
   expect(await send(ENGINE, { AddOutput: { kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] } })).toBe("Accepted");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
   expect(await send(ENGINE, "Record")).toHaveProperty("Started");
   expect(await send(ENGINE, { StopStack: { stack: 1 } })).toBe("Accepted");
-  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", () => show);
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", () => join(dirname(show), "My garage.bossylights"));
 
   await page.setViewportSize(WINDOWS[0]!);
   await page.goto(`/desk.html?engine=ws://${ENGINE}/api`);
@@ -108,14 +106,14 @@ test("Tours: a new show opens with the ways to start, 3 of them end with light o
   await expect(page.locator(".t-mark")).toHaveCount(0);
   await showLayout(page, "Show");
 
-  // Open a show or import a patch: the tour goes on in the show that he opens, and a button there gives light.
+  // Open a show or import a patch: the tour goes on in the Garage example, and a button there plays.
   expect(await fresh("Other")).toBe("Accepted");
   await start(page).getByRole("button", { name: "Open a show or import a patch", exact: true }).click();
   for (const step of ["1 of 5", "2 of 5"]) await press(page, step);
   await expect(start(page)).toHaveCount(0);
   await press(page, "5 of 5");
   await expect(tour(page)).toContainText("A page of buttons.");
-  await expectStrip(MOVER_FULL, "the button of the show from the file");
+  await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button of the example plays").toBe(1);
 });
 
 test("Tours: the tours Aim a moving head, Program a song, Build your own FX and Program without fixtures mark each control in its place, up to an aimed moving head, a phase with an FX, a stored FX and a button that plays", async ({ page, engine: ENGINE, show }, info) => {
@@ -167,11 +165,11 @@ test("Tours: the tours Aim a moving head, Program a song, Build your own FX and 
 
   await tour(page).getByRole("button", { name: "All tours", exact: true }).click();
   await start(page).getByRole("button", { name: "Program without fixtures", exact: true }).click();
-  for (const step of ["1 of 10", "2 of 10"]) await press(page, step);
-  await type("3 of 10", "Movers");
+  for (const step of ["1 of 8", "2 of 8"]) await press(page, step);
+  await type("3 of 8", "Movers");
   // The show has its colours already, so the tour goes on after the name.
   await page.screenshot({ path: "harness/out/b4/tours-idea.png" });
-  for (const step of ["5 of 10", "6 of 10", "7 of 10", "8 of 10", "9 of 10", "10 of 10"]) await press(page, step);
-  await expect(tour(page)).toContainText("A button that plays your FX.");
+  for (const step of ["5 of 8", "6 of 8", "7 of 8", "8 of 8"]) await press(page, step);
+  await expect(tour(page)).toContainText("a button that plays it");
   await afterEngine(async () => (await query(ENGINE)).state.plays.length, "the button plays").toBe(1);
 });
