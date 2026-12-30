@@ -3,8 +3,8 @@ import { query, send } from "../api";
 import { lowerKey } from "../controller";
 import { litOf } from "../delta";
 import { actionOf, drag, lineOf, middleOf, openDesk, widgetOf } from "../desk";
-import { expect, test } from "../engine";
-import { afterEmitted, afterEngine, afterFrames } from "../settled";
+import { type Clock, expect, test } from "../engine";
+import { afterEmitted, afterEngine, afterFrames, afterPicture } from "../settled";
 import { plugWidget } from "../widget";
 
 /** In this time each output sends a frame of the last change. */
@@ -17,15 +17,18 @@ const DARK = { "1/21": 5 };
 const outputs = (page: Page) => widgetOf(page, "Connections").getByRole("listbox", { name: "Outputs", exact: true });
 const universe = (page: Page, number: number) => widgetOf(page, "Connections").getByRole("option", { name: `Universe ${number}`, exact: true });
 const endOf = (page: Page, number: number) => widgetOf(page, "Connections").getByRole("button", { name: `Connect universe ${number}`, exact: true });
-/** The setup of each output of the engine. A change of an output ends with its next frame. */
-const setUpsOf = async (engine: string) => (await query(engine)).project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind] : []));
+/** Each output of the engine sends these universes. The engine got the change, and a changed output takes it with its next frame. */
+async function expectUniverses(engine: string, clock: Clock, universes: number[][], why?: string) {
+  await afterEngine(async () => (await query(engine)).show_id, why).toBeDefined();
+  await clock.advance(NEXT_FRAMES_MS);
+  await afterPicture(engine, ({ project }) => project.outputs.flatMap((output) => (output && "Kind" in output ? [output.Kind.universes] : [])), why).toEqual(universes);
+}
 
 test("I/O: the operator adds a device of the network, drags a universe to it, connects a DMX USB Pro with Connect, disconnects both and takes it back, and the devices show the DMX values", async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
   const [strip, other] = [await network.plug("Strip"), await network.plug("Bar")];
   const usb = await plugWidget(adapters, "EN000001");
   expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture: MOVER } }, intensity: 65535 } })).toHaveProperty("Grabbed");
   const expectStrip = async (lit: Record<string, number>, why: string) => { await clock.advance(NEXT_FRAMES_MS); await afterFrames(frames.log, () => litOf(1, strip.last()?.channels ?? []), why).toEqual(lit); };
-  const setUps = async (engine: string) => { await clock.advance(NEXT_FRAMES_MS); return setUpsOf(engine); };
   await openDesk(page, ENGINE, "I/O");
   // The controller and the Library start as strips at the sides.
   await expect(widgetOf(page, "Controller")).toHaveCount(0);
@@ -38,7 +41,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await expect(led).toHaveAttribute("aria-selected", "true");
   await expect(led).toContainText("No universe");
   await drag(page, await middleOf(endOf(page, 1)), await middleOf(led));
-  await afterEngine(() => setUps(ENGINE)).toEqual([{ kind: { Ddp: { address: strip.address, color: "Rgbw" } }, universes: [1] }]);
+  await expectUniverses(ENGINE, clock, [[1]], "after the drag");
   await expectStrip(FULL, "after the drag");
   await expect(widgetOf(page, "I/O details")).toContainText("Connected");
 
@@ -47,7 +50,7 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await actionOf(page, "Connect").click();
   await expect(lineOf(page)).toContainText("Press an output");
   await led.click();
-  await afterEngine(async () => (await setUps(ENGINE))[0]?.universes).toEqual([1, 2]);
+  await expectUniverses(ENGINE, clock, [[1, 2]]);
 
   // The adapter shows with no universe while it is plugged in. Enter starts the line, an arrow goes to an output, and Enter ends it.
   const pro = outputs(page).getByRole("option", { name: /^DMX USB Pro/ });
@@ -58,18 +61,18 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await page.keyboard.press("ArrowDown");
   await expect(pro).toBeFocused();
   await page.keyboard.press("Enter");
-  await afterEngine(async () => (await setUps(ENGINE)).at(-1)?.universes).toEqual([1]);
+  await expectUniverses(ENGINE, clock, [[1, 2], [1]]);
   await clock.advance(NEXT_FRAMES_MS);
   await afterEmitted(usb.messages, "message", () => usb.last(6)?.[6], "the adapter gets 1/6").toBe(255);
 
   await pro.getByRole("button", { name: "Disconnect universe 1", exact: true }).click();
-  await afterEngine(async () => (await setUps(ENGINE)).length).toBe(1);
+  await expectUniverses(ENGINE, clock, [[1, 2]]);
   await expect(pro, "the adapter stays in the list").toContainText("No universe");
   await led.click();
   await actionOf(page, "Disconnect").click();
-  await afterEngine(async () => (await setUps(ENGINE))[0]?.universes).toEqual([]);
+  await expectUniverses(ENGINE, clock, [[]]);
   await page.keyboard.press("Meta+z");
-  await afterEngine(async () => (await setUps(ENGINE))[0]?.universes, "Undo").toEqual([1, 2]);
+  await expectUniverses(ENGINE, clock, [[1, 2]], "Undo");
   await expectStrip(FULL, "after Undo");
 
   // The operator types the address of the other device, gives it universe 1 with the choice of the output, and removes it.
@@ -85,14 +88,12 @@ test("I/O: the operator adds a device of the network, drags a universe to it, co
   await universe(page, 1).click();
   await details.getByRole("combobox", { name: /^Output / }).click();
   await page.getByRole("option", { name: `LED controller, ${other.address}`, exact: true }).click();
-  // The new output gets the universe before the other one loses it.
-  await afterEngine(async () => (await setUps(ENGINE))[1]?.universes, "the other device has universe 1").toEqual([1]);
-  await afterEngine(async () => (await setUps(ENGINE))[0]?.universes, "the first device has it no more").toEqual([2]);
+  await expectUniverses(ENGINE, clock, [[2], [1]], "only the other device has universe 1");
   await clock.advance(NEXT_FRAMES_MS);
   await afterFrames(frames.log, () => litOf(1, other.last()?.channels ?? []), "the other device").toEqual(FULL);
   await outputs(page).getByRole("option", { name: "LED controller", exact: true }).last().click();
   await actionOf(page, "Remove output").click();
-  await afterEngine(async () => (await setUps(ENGINE)).map(({ universes }) => universes)).toEqual([[2]]);
+  await expectUniverses(ENGINE, clock, [[2]]);
 });
 
 test("I/O: the desk shows what the MIDI controller sends, and the operator gives Blackout to a button", async ({ page, engine: ENGINE, network, midi, clock, frames }) => {

@@ -5,6 +5,7 @@ import { useFabric } from "../fabric/store";
 import { addressRefused, shortAddress, type Control, type MappingNow, type OutputNow } from "../fabric/today-io";
 import { View } from "../fabric/View";
 import { mapControls } from "./io-actions";
+import { MessageTable } from "./Messages";
 import { isLevel } from "../mapping";
 import { Button, Field, named, Picker } from "../kit/index";
 
@@ -283,10 +284,7 @@ function ControllerDetails() {
           <tbody><For each={io.mappings()}>{(each) => <Row control={each.control} shift={each.shift}><td>{each.shift ? "Shift and " : ""}{each.control}</td><td>{each.does}</td><td><Remove of={each} /></td></Row>}</For></tbody>
         </table>
       </Show>
-      <table class="f-table w-messages" aria-label="Messages">
-        <thead><tr><th>Control</th><th>Message</th><th>Value</th><th>Function</th></tr></thead>
-        <tbody><Index each={io.heard.rows()} fallback={<tr role="presentation"><td colspan="4">No message yet</td></tr>}>{(row) => <Row control={row().control}><td>{row().control ?? "Not in the profile"}</td><td>{row().sends}</td><td>{row().value}</td><td>{row().did}</td></Row>}</Index></tbody>
-      </table>
+      <MessageTable />
     </>
   );
 }

@@ -75,6 +75,7 @@ const controlsOf = (profile: string | undefined): Control[] =>
 
 const cssOf = (colour: Rgb | null | undefined) => (colour ? `rgb(${colour.red} ${colour.green} ${colour.blue})` : undefined);
 const adapterKey = (adapter: number | string) => `usb ${adapter}`;
+/** Each adapter that is there or in the show. One that no output has is there. */
 const adaptersOf = ({ adapters }: Picture) => Array.from({ length: adapters }, (_, at) => at + 1);
 
 const STATES = { Running: ["ok", "Connected"], Connecting: ["warn", "Connecting"], NotFound: ["danger", "Not found"], Reconnecting: ["danger", "No connection. The desk tries again"] } as const;
@@ -91,7 +92,7 @@ function outputsOf(picture: Picture, ready: boolean): OutputNow[] {
     const seen = ready ? { lamp, state: words } : { lamp: "off" as const, state: "Not known" };
     if ("DmxUsbPro" in kind) {
       const { adapter } = kind.DmxUsbPro;
-      return [{ ...base, ...seen, key: adapterKey(adapter), name: adapterName(adapter), plugged: adaptersOf(picture).includes(adapter), ...(ready && status === "NotFound" ? { state: "Not plugged in" } : {}) }];
+      return [{ ...base, ...seen, key: adapterKey(adapter), name: adapterName(adapter), plugged: status === "Running" || status === "Connecting", ...(ready && status === "NotFound" ? { state: "Not plugged in" } : {}) }];
     }
     const { address, color } = kind.Ddp;
     // DDP has no answer to a frame, so only the search tells whether a device is there.
