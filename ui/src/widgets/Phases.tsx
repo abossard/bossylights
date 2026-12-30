@@ -17,6 +17,7 @@ export function Phases() {
   const rows = () => (song.isForAll() ? ROWS.filter((row) => row !== WHOLE) : ROWS);
   const says = (row: PhaseRow) => {
     if (row === WHOLE) return "under all phases";
+    if (!song.open()) return "";
     const count = song.phases().filter(({ label }) => label === row).length;
     return [count > 0 ? `${count} in this song` : "not in this song", song.stacksOf(row, song.isForAll()).some(({ shared }) => shared) ? "from All songs" : ""].filter(Boolean).join(" · ");
   };
@@ -25,7 +26,7 @@ export function Phases() {
   const Stack = (props: { row: PhaseRow; stack: PhaseStack }) => {
     const { row, stack } = props;
     return (
-      <span class="w-piece" role="group" aria-label={stack.name} data-shared={stack.shared ? "" : undefined} title={stack.shared ? `${stack.name}, in all songs` : stack.name} style={{ "--own": song.colourOf(stack.stack) }} onPointerDown={(event) => { event.stopPropagation(); if (!(event.target as Element).closest("button")) song.hold(event, stack.stack, () => press(row)); }}>
+      <span class="w-piece" role="group" aria-label={stack.name} data-shared={stack.shared ? "" : undefined} title={stack.shared ? `${stack.name}, in all songs` : stack.name} onPointerDown={(event) => { event.stopPropagation(); if (!(event.target as Element).closest("button")) song.hold(event, stack.stack, () => press(row)); }}>
         <StackPicture stack={stack.stack} />
         <b>{stack.name}</b>
         <Button label={`Remove ${stack.name} from ${row}`} glyph="×" onPress={() => song.takeOut(row, stack)} />

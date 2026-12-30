@@ -16,7 +16,8 @@
 .w-songs { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .w-songs-top { padding: var(--sp-2) var(--pad); }
 .w-songs-top .k-field-label { position: absolute; clip-path: inset(50%); }
-.w-songs-top .k-input { width: 100%; min-width: 0; height: 2.125rem; background: var(--room); }
+.w-songs-top .k-field { width: 100%; }
+.w-songs-top .k-input { box-sizing: border-box; width: 100%; min-width: 0; height: 2.125rem; background: var(--room); }
 .w-songs-top .k-input::placeholder { color: var(--quiet); font-style: italic; }
 .w-song-add { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
 .w-song-add > p { flex: 1 1 100%; margin: 0; color: var(--mute); font-size: var(--text-sm); }
@@ -117,7 +118,7 @@
 .f-widget[data-widget="phases"] .k-pick { flex: none; }
 .w-phase-rows { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(max-content, 1fr); gap: 2px; overflow: auto; }
 .w-phase-row { position: relative; display: grid; align-content: start; gap: var(--gap); padding: 0.4375rem var(--sp-2) var(--sp-2) 1.25rem; background: var(--s1); cursor: pointer; }
-.w-phase-row[data-phase="Whole song"] { align-self: start; }
+.w-phase-rows:has(> [data-phase="Whole song"]) { grid-template-rows: max-content; }
 .w-tone { position: absolute; inset: 0 auto 0 0; width: 0.75rem; background: var(--tone); }
 .w-phase-row header { min-height: 1.375rem; display: flex; align-items: baseline; gap: var(--sp-2); }
 .w-phase-row header b { flex: none; font: 800 var(--display-md) / 1 var(--font-display); letter-spacing: 0.01em; white-space: nowrap; }
@@ -154,10 +155,14 @@
 .w-song-cues .k-in-place > button { min-width: 2.5rem; height: var(--tool); padding: 0 var(--sp-2); background: none; border: 1px solid var(--edge); color: inherit; font: 700 var(--text-md) var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; cursor: text; }
 
 /* the fields on the line of actions */
-.w-song-field { flex: 0 1 9.5rem; min-width: 5rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 0 var(--pad); background: var(--room); }
+.w-song-field { flex: 0 1 8.5rem; min-width: 5rem; height: var(--press); display: flex; align-items: center; gap: var(--sp-2); padding: 0 0 0 var(--pad); background: var(--room); }
 .w-song-field > span { color: var(--mute); font-size: var(--text-sm); font-weight: 700; }
 .w-song-field .k-field { flex: 1; min-width: 0; height: 100%; }
 .w-song-field .k-field-label { position: absolute; clip-path: inset(50%); }
-.w-song-field .k-input { width: 100%; min-width: 0; height: 100%; background: none; font: 800 var(--display-md) / 1 var(--font-display); }
+.w-song-field .k-input { border: 0; width: 100%; min-width: 0; height: 100%; background: none; font: 800 var(--display-md) / 1 var(--font-display); }
 .w-song-field select { flex: 1; min-width: 0; height: 100%; background: var(--room); border: 0; color: var(--paper); font: 600 var(--text-md) var(--font-ui); }
 .w-song-field select:disabled { color: var(--quiet); }
+
+/* the choice Take */
+.f-widget[data-widget="songCues"] .f-tools > .k-list { flex: 0 1 8rem; }
+.f-widget[data-widget="songCues"] .k-list-button { width: 100%; min-width: 0; height: var(--tool); padding: 0 var(--sp-2); }

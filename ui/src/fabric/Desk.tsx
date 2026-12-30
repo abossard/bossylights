@@ -7,6 +7,7 @@ import { FileMenu, ShowName } from "./FileMenu";
 import { LayoutList } from "./LayoutList";
 import { Said } from "./Said";
 import { SliderNumber } from "./SliderNumber";
+import { SongSound } from "./SongSound";
 import { createFabric, FabricContext } from "./store";
 import type { Tables } from "./tables";
 import { Collapsed, Widgets } from "./Widgets";
@@ -47,6 +48,7 @@ export function Desk(props: { engine: Engine; tables: Tables; lost: boolean }): 
           <Widgets where="dock" />
           <Show when={edit.mode().is === "add" && !edit.trying()}><Caught><AddWidget /></Caught></Show>
           <SliderNumber />
+          <Caught><SongSound /></Caught>
           <Show when={edit.mode().is === "menu"}><Caught><LayoutList /></Caught></Show>
         </main>
       </FabricContext.Provider>

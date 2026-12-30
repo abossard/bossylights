@@ -178,7 +178,6 @@ export function createSongs(engine: Engine) {
       return why;
     },
     show: async (place: number) => commandError(await engine.openSong(place)),
-    record: async () => commandError(await engine.newRecording()),
     play: () => transport.press("Play"),
     pause: () => transport.press("Pause"),
     jump: async (ms: number) => transportError(await engine.jumpSong(Math.round(ms)), "Jump"),

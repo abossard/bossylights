@@ -55,6 +55,8 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await openDesk(page, ENGINE, "Song");
   const [list, timeline, phases, table, board, library] = [widgetOf(page, "Song list"), widgetOf(page, "Timeline"), widgetOf(page, "Phases"), widgetOf(page, "Cues of the song"), widgetOf(page, "Page"), widgetOf(page, "Library")];
 
+  await page.screenshot({ path: "harness/out/b4/song/empty-1440.png" });
+
   // Add songs opens the selector of macOS, and a press opens the song.
   await list.getByRole("button", { name: "Add songs", exact: true }).click();
   await list.getByRole("button", { name: "Select a folder…", exact: true }).click();
@@ -71,6 +73,12 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
     grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
     sections: PHASES.map(([label, start], at) => { const end = PHASES[at + 1]?.[1] ?? bars; return { label, start_bar: start, end_bar: end, start: 1.012 + 2 * start, end: 1.012 + 2 * end, confidence: 90 }; }),
     events: [], bars: { energy: Array.from({ length: bars }, () => 0.5) },
+  });
+  // The raw analysis has 20 peaks in 1 s: here the Drops are loud.
+  writeNew(join(analysis, "0000000000000001.json"), {
+    schema: "qlcplus-edm-analysis/1", title: song!.title,
+    bars: { start: Array.from({ length: bars }, (_, bar) => 1.012 + 2 * bar), levels: Object.fromEntries(["kick", "bass", "instruments", "vocal", "hihat", "loud"].map((stem) => [stem, Array.from({ length: bars }, () => 1)])) },
+    peaks: { rate: 20, values: Array.from({ length: Math.floor(song!.length / 50) }, (_, at) => { const bar = (at / 20 - 1) / 2; const isDrop = PHASES.findLast(([, start]) => start <= Math.max(0, bar))![0] === "drop"; return (isDrop ? 0.8 : 0.35) + 0.2 * Math.abs(Math.sin(at)); }) },
   });
   writeNew(join(analysis, "index.json"), { "0000000000000001": { path: join(resolve(".music"), SONG), title: song!.title, duration: song!.length / 1000 } });
   const phase = (name: string) => timeline.getByRole("button", { name, exact: true });
@@ -120,6 +128,22 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await expect(cue).toHaveCount(0);
   await afterEngine(async () => (await cues()).length, "Remove takes the cue away").toBe(0);
 
+  // A drag of the start of a phase moves it to another bar, and the light follows. A phase gets another name, Split makes 2 of it, and Remove takes 1 away.
+  const starts = async () => ((await query(ENGINE)).song_phases[0]?.phases ?? []).map(({ label, start_bar }) => [label, start_bar]);
+  const drop = (await phase("Drop 1").boundingBox())!;
+  await drag(page, { x: Math.round(drop.x + 3), y: Math.round(drop.y + drop.height / 2) }, { x: Math.round(drop.x + 3 + (drop.width * 8) / 32), y: Math.round(drop.y + drop.height / 2) });
+  await afterEngine(async () => (await starts())[2], "the start of Drop 1 after the drag").toEqual(["Drop", 32]);
+  await expectOutput(REST, "at the Playhead, which is now in the Buildup");
+  await phase("Buildup").click();
+  await actionOf(page, "Split phase").click();
+  await afterEngine(async () => (await starts()).slice(1, 4), "Split phase at the Playhead").toEqual([["Buildup", 16], ["Buildup", 24], ["Drop", 32]]);
+  await expect(phase("Buildup 2"), "the new phase is selected").toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("combobox", { name: "Name of the phase" }).selectOption("Drop");
+  await expectOutput(MOVER_FULL, "the new phase has the name Drop");
+  await phase("Drop 1").click();
+  await actionOf(page, "Remove").click();
+  await afterEngine(async () => (await starts()).length, "Remove takes a phase away").toBe(PHASES.length);
+
   // A drag from the Library puts a cue stack on a phase in the Timeline.
   await page.getByRole("button", { name: "Expand Library", exact: true }).click();
   await drag(page, await middleOf(library.getByRole("option", { name: "Cue stack 2", exact: true })), await middleOf(phase("Breakdown")));
@@ -144,6 +168,21 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
   await actionOf(page, "Play").click();
   await clock.advance(1000);
   await expectOutput(UV_FULL, "the song plays what he recorded");
+
+  // The choice Take: with no take, the song does not play what he recorded.
+  await table.getByRole("combobox", { name: /^Take/ }).click();
+  await table.getByRole("option", { name: "No take", exact: true }).click();
+  await expectOutput(REST, "with no take");
+  await expect(table.getByRole("row", { name: /Cue stack 2/ })).toHaveCount(0);
+  await page.keyboard.press("Meta+z");
+  await expectOutput(UV_FULL, "after Undo the song plays the take again");
+  // PERFORM waits for VirtualDJ, and Play is then for the deck.
+  const perform = timeline.getByRole("button", { name: "PERFORM", exact: true });
+  await perform.click();
+  await expect(timeline.getByRole("status")).toHaveText("Waiting for VirtualDJ");
+  await expect(actionOf(page, "Play")).toHaveAttribute("aria-disabled", "true");
+  await perform.click();
+  await expect(perform).toHaveAttribute("aria-pressed", "false");
 
   for (const size of WINDOWS) {
     await page.setViewportSize(size);

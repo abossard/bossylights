@@ -45,7 +45,7 @@ export function SongList() {
               </Show>
             </div>
           </Show>
-          <div data-goal="search"><Field kind="search" label="Search the songs" placeholder="Title or artist  ⌘K" value={text()} onText={setText} /></div>
+          <div data-goal="search" onKeyDown={(event) => { const [first] = found(); if (event.key === "Enter" && text().trim() !== "" && first) song.openSong(first.place); }}><Field kind="search" label="Search the songs" placeholder="Title  ⌘K" value={text()} onText={setText} /></div>
         </div>
         <div class="w-song-rows" role="group" aria-label="Songs" ref={(element) => { list = element; }}>
           <For each={found()} fallback={<p>{song.list().length === 0 ? "No songs yet. Press Add songs, or drop files on this window." : `No song has "${text()}"`}</p>}>

@@ -10,7 +10,7 @@ export const OPTION = '[role="option"], tr[aria-selected]';
 const LIST = '[role="listbox"], table';
 /** What the keys do not go to: a widget in Edit layout, and a control that is only for the mouse because another key does the same. */
 const OFF = "[inert], [data-mouse]";
-const THING = `button, input, textarea, [role="slider"], ${OPTION}`;
+const THING = `button, input, textarea, [role="slider"], [data-own], ${OPTION}`;
 
 /** A text field. A slider is no such field. */
 export const isField = (element: Element): element is HTMLInputElement => element.matches('input:not([type="range"]), textarea');

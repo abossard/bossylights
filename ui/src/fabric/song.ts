@@ -78,6 +78,15 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (adds && now > was[1]) setSelected({ pieces: [`cue ${Math.max(...untrack(pieces).map(({ cue }) => cue ?? -1))}`] });
     adds = false;
   }));
+  /** The bar where Split makes a new phase. */
+  let splitAt: number | undefined;
+  // With more or fewer phases, the place of the selected one is that of another one. After Split the new one is selected.
+  createEffect(on([hash, () => phases().length], ([song, now], was) => {
+    if (!was || was[0] !== song || was[1] === now) return;
+    const at = untrack(phases).findIndex(({ bar }) => bar === splitAt);
+    setSelected((old) => (at >= 0 ? { phase: at } : old && "phase" in old ? undefined : old));
+    splitAt = undefined;
+  }));
   const adding = async (request: Promise<string | undefined>) => {
     adds = true;
     const done = await ask(request);
@@ -223,7 +232,9 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     if (!here || !now) return;
     const bar = barAt(now, playhead());
     if (bar <= here.bar || bar >= here.endBar) return desk.say("The Playhead is at the start or at the end of a phase. Move it into the phase");
-    if (await ask(songs.namePhase(bar, here.label))) desk.say("A new phase starts at the Playhead. Select its name");
+    splitAt = bar;
+    if (await ask(songs.namePhase(bar, here.label))) desk.say(`A new phase starts at bar ${bar + 1}. Select its name`);
+    else splitAt = undefined;
   };
 
   const select = async (folder: boolean) => {
