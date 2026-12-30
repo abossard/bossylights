@@ -95,7 +95,7 @@ impl Copies {
 
     /// After [`Self::share`], the old name has no copies. Blocks on the disk.
     pub(crate) fn leave(&self, to: &Self) {
-        let Some((from, to)) = self.folders(to) else {
+        let Some((from, _)) = self.folders(to) else {
             return;
         };
         let shared = times_in(&from).unwrap_or_default();
