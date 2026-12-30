@@ -46,10 +46,21 @@ export function targetsOf({ Fixture, Group }: Rig, fixturesOf: FixturesOf): Ref<
 /** The same things as the engine takes them: 1 for each selected pixel. */
 export const eachPart = (to: readonly Taker[]) => to.flatMap(({ kind, id, parts }) => (parts ? parts.map((part) => ({ kind, id, part })) : [{ kind, id }]));
 
-/** The ids of the fixtures whose number is in the text, for example "1 to 4, 9". */
-export function idsIn(text: string, fixtures: readonly { id: number; number: number }[]): number[] {
-  const parts = [...text.matchAll(/(\d+)(?:\s*(?:to|-)\s*(\d+))?/g)].map(([, from, to]) => [Number(from), Number(to ?? from)] as const);
-  return fixtures.filter(({ number }) => parts.some(([from, to]) => number >= from && number <= to)).map(({ id }) => id);
+/** 1 number or 1 range, for example "101", "101 to 112" or "112-101". */
+const NAMED = String.raw`\d+(?:\s*(?:to|-)\s*\d+)?`;
+const NUMBERS = new RegExp(String.raw`^[\s,]*${NAMED}(?:[\s,]+${NAMED})*[\s,]*$`, "i");
+
+/** The fixtures that `text` names, in its order, so "132 to 101" goes down. A wrong text names no fixture: `why` says what is wrong with it. */
+export function idsIn(text: string, fixtures: readonly { id: number; number: number }[]): { ids: number[] } | { why: string } {
+  if (!NUMBERS.test(text)) return { why: "Type numbers, for example 1 to 4, 9" };
+  const named = [...text.matchAll(new RegExp(NAMED, "gi"))].map(([written]) => {
+    const [from, to = from] = written.match(/\d+/g)!.map(Number) as [number, number?];
+    const [low, high, way] = from <= to ? [from, to, 1] : [to, from, -1];
+    const ids = fixtures.filter(({ number }) => number >= low && number <= high).sort((a, b) => way * (a.number - b.number)).map(({ id }) => id);
+    return { written, ids };
+  });
+  const missing = named.filter(({ ids }) => ids.length === 0).map(({ written }) => written);
+  return missing.length > 0 ? { why: `No fixture has the number ${missing.join(", ")}` } : { ids: [...new Set(named.flatMap(({ ids }) => ids))] };
 }
 
 /** The thing after the last selected one, or with -1 the one before it. After the last one comes the first one. */
