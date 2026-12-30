@@ -26,7 +26,7 @@ import { createHeld, cuesOf } from "./today-values";
 import { createTour } from "./tour";
 import { createUses } from "./uses";
 import { createValues, type Values } from "./values";
-import { createWatch, type Watch } from "./watch";
+import { createWatch, type Topics, type Watch } from "./watch";
 
 /** What Record does on a cell with a cue stack: it adds a cue, or it gives a cue new values. */
 export type Recording = "add" | "replace";
@@ -39,6 +39,8 @@ export interface Fabric {
   light: () => Light;
   /** What the engine tells with no question for each change: the light of a cue, or what fixtures can do. */
   watch: Watch;
+  /** The same, asked 1 time. */
+  once: Topics["once"];
   /** What a value goes to: the selected groups, and the selected fixtures that are in none of them. */
   targets: () => readonly Ref<"Fixture" | "Group">[];
   /** The names of these fixtures and groups, one after the other. */
@@ -302,7 +304,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const adding = createAdding({ hand, ask, isUsed: () => subject() === "Type", patch: things.Fixture, types: () => types(), failed });
 
   const topics = createWatch(engine);
-  const { watch } = topics;
+  const { watch, once } = topics;
   const values = createValues({ engine, topics, targets, nameOf, inAll: () => fixturesOf(ALL.id), say: (text) => say(() => text), failed });
   const held = createHeld(engine);
   const isHeld: Fabric["isHeld"] = ({ kind, id }) => (kind === "Fixture" ? held().fixtures.has(id) : held().groups.has(nameOf({ kind: "Group", id })));
@@ -508,7 +510,7 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }

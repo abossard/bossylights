@@ -8,7 +8,7 @@ import { wireRefs } from "./today";
 import { createFx } from "./today-fx";
 
 type Row = NonNullable<Extract<ShowThings["things"][number]["is"], { Hand: unknown }>["Hand"]["fx"]>[number];
-const HAND = { kind: "Hand", id: 1 } as const;
+export const HAND = { kind: "Hand", id: 1 } as const;
 const shape = (name: string): Pattern => ({ Script: `shape${name}.js` });
 
 export type Attribute = "Intensity" | "Colour" | "Position";
@@ -35,7 +35,7 @@ export function withLayer(fx: Fx | undefined, attribute: Attribute, layer: Layer
 }
 
 export function createGive(engine: Engine, desk: Fabric) {
-  const { stored } = desk.part(createFx);
+  const { nameOf, stored } = desk.part(createFx);
   const [rows, setRows] = createSignal<readonly Row[]>([]);
   engine.onThings(({ all, things, removed }) => batch(() => {
     if (all || removed.some(({ kind }) => kind === "Hand")) setRows([]);
@@ -56,6 +56,11 @@ export function createGive(engine: Engine, desk: Fabric) {
   };
   const put = (attribute: Attribute, layer: Layer | undefined) => send(withLayer(fx(), attribute, layer));
   return {
+    /** Each FX of the Programmer: the names of what it draws, and the fixtures and the groups that have it. */
+    given: createMemo(() => rows().map(({ on: places, fx: is }) => ({
+      on: places,
+      names: is === "Off" ? ["No FX"] : "Own" in is ? (is.Own as Fx).layers.map(({ draws }) => nameOf(draws)) : stored().filter(({ id }) => id === is.Stored).map(({ name }) => name),
+    }))),
     fx,
     /** "No FX": it also stops the FX of the cue stacks on these fixtures. */
     isOff: () => row()?.fx === "Off",
