@@ -1,9 +1,8 @@
 //! End to end with the engine process and `--show <file>`: patch, stop, start again
 //! without the library: the patch and the groups are there and light up on DDP. A file
 //! the engine cannot open is left alone and the picture says why. A save that cannot be
-//! written leaves the file as it was, and the picture says so until the next save. A
-//! change that would take the file over its most bytes is refused, and the file kept. So
-//! is a cue over a patch that leaves the show no room. A refused edit saves nothing.
+//! written leaves the file as it was, and the picture says so until the next save. So
+//! it is with a show that is too large for its file. A refused edit saves nothing.
 //! An edit made before the keeper first looks is saved. With `--show-locator` the show is
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
@@ -2377,8 +2376,10 @@ async fn a_show_opens_with_the_first_definition_by_name_and_says_when_only_its_s
     }
 }
 
+/// The desk takes each edit of a show that is too large for its file, and it says that the show is
+/// not saved. The file stays as it was. When the large thing is gone, a save has each edit.
 #[tokio::test]
-async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file_kept() {
+async fn a_show_too_large_for_its_file_plays_and_is_saved_when_the_large_thing_is_gone() {
     let file = show_file("full");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
@@ -2388,59 +2389,110 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
         json!({"Patched": {"fixture": 1}})
     );
     stop(&mut socket, &mut first).await;
-    // the red channel's name longer, so the patch is at the most it may take: the rest
-    // of the file is the room the show may take
+    // the red channel's name longer: the file is at its most bytes
     let text = std::fs::read_to_string(&file).unwrap();
-    let most = show_file::LIMIT.most;
+    let most = show_file::MOST_BYTES;
     let red = "\"name\": \"Red\"";
     assert!(text.contains(red), "{text}");
     let longer = format!("\"name\": \"Red{}\"", "x".repeat(most - text.len()));
-    std::fs::write(&file, text.replacen(red, &longer, 1)).unwrap();
+    let opened = text.replacen(red, &longer, 1);
+    assert_eq!(opened.len(), most);
+    std::fs::write(&file, &opened).unwrap();
 
     let (mut second, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     assert_show(&mut socket, &json!("Kept")).await;
-    let rename = |name: &str| json!({"Rename": {"fixtures": [1], "name": name}});
-    let full = json!({"Refused": {"reason": {"ShowFileFull": {"most": most}}}});
-    assert_eq!(command(&mut socket, rename("PAR 12")).await, full);
+    let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let to = udp.local_addr().unwrap().to_string();
+    let output = json!({"SetOutput": {
+        "output": 1, "kind": {"Ddp": {"address": to, "color": "Rgb"}},
+        "universes": [1], "rate": null,
+    }});
+    for (edit, reply) in [
+        (output, json!("Accepted")),
+        (strip("Strip", 40), json!({"Patched": {"fixture": 2}})),
+        (
+            json!({"SetOtherEnd": {"other_end": "Stay"}}),
+            json!("Accepted"),
+        ),
+    ] {
+        assert_eq!(command(&mut socket, edit.clone()).await, reply, "{edit}");
+    }
+    // the PAR at 37, and the 3 pixels of the strip from 40
+    let dark = [0; 12];
+    let lit = [0, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0];
+    until_ddp(&udp, &dark).await;
+    let pixels = json!({"Fixture": {"fixture": 2}});
+    let values = [
+        json!({"SetIntensity": {"target": pixels, "intensity": 65535}}),
+        json!({"SetColour": {"target": pixels, "red": 65535, "green": 0, "blue": 0}}),
+    ];
+    let recorded = common::record(&mut socket, &values).await;
+    assert!(recorded["Started"]["play"].is_object(), "{recorded}");
+    until_ddp(&udp, &lit).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
+    let failed = |why: &str| json!({"SaveFailed": {"why": why}});
     assert_eq!(
-        command(&mut socket, rename("PAR 2")).await,
+        answer_to(&mut socket, &json!("RetrySave")).await,
+        failed("CannotWrite")
+    );
+    assert!(
+        std::fs::read_to_string(&file).unwrap() == opened,
+        "the file kept"
+    );
+    let unpatch = json!({"Unpatch": {"fixtures": [1]}});
+    assert_eq!(
+        command(&mut socket, unpatch.clone()).await,
         json!("Accepted")
     );
+    assert_save_status(&mut socket, &json!("Kept")).await;
     stop(&mut socket, &mut second).await;
-    let saved = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(saved.len(), most);
-    assert!(saved.contains("\"PAR 2\""));
-    let _ = std::fs::remove_file(&file);
+    let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved["rules"]["other_end"], "Stay");
 
-    // A desk served without --show must apply the same limit to a patch it already
-    // holds. Reuse these exact boundary bytes; this front has no file or file budget.
+    // Only the engine of now sends a lit frame after a dark one.
+    let (mut third, listen) = engine(&file, false);
+    let mut socket = connect(&listen).await;
+    let picture = assert_show(&mut socket, &json!("Kept")).await;
+    let names: Vec<_> = (picture["patch"].as_array().unwrap().iter())
+        .map(|fixture| &fixture["name"])
+        .collect();
+    assert_eq!(names, ["Strip"]);
+    until_ddp(&udp, &dark).await;
+    let press = json!({"PressButton": {"stack": 1}});
+    let started = command(&mut socket, press).await;
+    assert_eq!(started.get("Refused"), None, "{started}");
+    until_ddp(&udp, &lit).await;
+    stop(&mut socket, &mut third).await;
+    std::fs::remove_file(&file).unwrap();
+
+    // A desk served without --show takes the edits too, and only Save as says why it fails.
     let (desk, mut sender, clock) =
         engine_server::Virtual::start(engine_core::Universes::new(1).unwrap()).unwrap();
-    let (patch, show, _) = show_file::read(&saved, &sender.patch()).unwrap();
+    let (patch, show, _) = show_file::read(&opened, &sender.patch()).unwrap();
     sender.open(Vec::new(), patch, show).unwrap();
-    drop(saved);
+    drop(opened);
     let address = common::serve_virtual(desk, sender, clock, None).await;
     let mut socket = common::connect(address).await;
     assert_show(&mut socket, &json!("None")).await;
-    assert_eq!(command(&mut socket, rename("PAR 23")).await, full);
-    assert_eq!(
-        answer_to(&mut socket, &json!("RetrySave")).await,
-        json!({"SaveFailed": {"why": "ChooseFile"}})
-    );
-    assert_eq!(
-        command(&mut socket, json!({"Unpatch": {"fixtures": [1]}})).await,
-        json!("Accepted")
-    );
+    let rename = json!({"Rename": {"fixtures": [1], "name": "PAR 23"}});
+    assert_eq!(command(&mut socket, rename).await, json!("Accepted"));
+    let copy = file.with_extension("bossylights");
+    let save_as = json!({"SaveShowAs": {"path": copy}});
+    for (request, why) in [
+        (&json!("RetrySave"), "ChooseFile"),
+        (&save_as, "CannotWrite"),
+    ] {
+        assert_eq!(answer_to(&mut socket, request).await, failed(why));
+        assert_show(&mut socket, &json!("None")).await;
+    }
+    assert!(!copy.exists(), "no part of a show that is too large");
+    assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
     assert_eq!(
         command(&mut socket, strip("Recovered", 1)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    let copy = file.with_extension("bossylights");
-    assert_eq!(
-        answer_to(&mut socket, &json!({"SaveShowAs": {"path": copy}})).await,
-        json!("Accepted")
-    );
+    assert_eq!(answer_to(&mut socket, &save_as).await, json!("Accepted"));
     assert_show(&mut socket, &json!("Kept")).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(&copy).unwrap()).unwrap();
     assert_eq!(saved["patch"][0]["name"], "Recovered");
@@ -2455,170 +2507,6 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
 fn red_colour() -> Value {
     json!({"SetColour": {"target": {"Fixture": {"fixture": 1}},
         "red": 65535, "green": 0, "blue": 0}})
-}
-
-#[tokio::test]
-async fn a_cue_over_a_patch_that_leaves_the_cues_no_room_is_refused_and_the_file_kept() {
-    let file = show_file("no_room");
-    let (mut first, listen) = engine(&file, true);
-    let mut socket = connect(&listen).await;
-    assert_show(&mut socket, &json!("Kept")).await;
-    assert_eq!(
-        patch_once_read(&mut socket, par("PAR 1", 37)).await,
-        json!({"Patched": {"fixture": 1}})
-    );
-    stop(&mut socket, &mut first).await;
-    let text = std::fs::read_to_string(&file).unwrap();
-    let red = "\"name\": \"Red\"";
-    let most = show_file::LIMIT.most;
-    let full = json!({"Refused": {"reason": {"ShowFileFull": {"most": most}}}});
-    // (the file's length, by the red channel's longer name, the refusal of Record)
-    let cases = [
-        (most, None),
-        (most + 1, Some(full.clone())),
-        (show_file::MOST_BYTES, Some(full)),
-    ];
-    for (length, refusal) in cases {
-        let longer = format!("\"name\": \"Red{}\"", "x".repeat(length - text.len()));
-        let opened = text.replacen(red, &longer, 1);
-        std::fs::write(&file, &opened).unwrap();
-        let (mut running, listen) = engine(&file, false);
-        let mut socket = connect(&listen).await;
-        assert_show(&mut socket, &json!("Kept")).await;
-        let reply = common::record(&mut socket, &[red_colour()]).await;
-        match &refusal {
-            None => assert!(reply["Started"]["play"].is_object(), "{length}: {reply}"),
-            Some(refusal) => assert_eq!(&reply, refusal, "{length}"),
-        }
-        stop(&mut socket, &mut running).await;
-        let saved = std::fs::read_to_string(&file).unwrap();
-        if refusal.is_none() {
-            assert!(saved.contains("\"Cue stack 1\""), "{length}");
-            assert!(saved.len() <= show_file::MOST_BYTES, "{length}");
-        } else {
-            assert!(saved == opened, "{length}: the file kept");
-        }
-    }
-    let _ = std::fs::remove_file(&file);
-}
-
-#[tokio::test]
-async fn mix_rules_must_fit_before_the_next_frame_or_save() {
-    use engine::Begun;
-    use engine_core::{Command, OtherEnd, Refusal, ShowFile};
-    use engine_server::show::{Kept, keep, open};
-    use tokio::sync::watch;
-
-    let file = show_file("mix_rules");
-    let (mut first, listen) = engine(&file, true);
-    let mut socket = connect(&listen).await;
-    // A PAR with a dimmer of its own at 40: the highest intensity decides that channel.
-    let mut dimmed = par("PAR 1", 37);
-    dimmed["Patch"]["mode"] = json!("RGB Dimmer");
-    assert_eq!(
-        patch_once_read(&mut socket, dimmed).await,
-        json!({"Patched": {"fixture": 1}})
-    );
-    // cue stack 1: fixture 1 at full in red
-    let bright =
-        json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 65535}});
-    let recorded = common::record(&mut socket, &[bright, red_colour()]).await;
-    assert!(recorded["Started"]["play"].is_object(), "{recorded}");
-    // cue stack 2: fixture 1 at zero intensity
-    let dark = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}});
-    let recorded = common::record(&mut socket, &[dark]).await;
-    assert!(recorded["Started"]["play"].is_object(), "{recorded}");
-    stop(&mut socket, &mut first).await;
-    let text = std::fs::read_to_string(&file).unwrap();
-
-    let full = Err(Refusal::ShowFileFull {
-        most: show_file::LIMIT.most.try_into().unwrap(),
-    });
-    // The highest intensity is full. Stop of cue stack 1 keeps it with Stay, and shows cue stack 2 at
-    // zero with Reveal.
-    let stay = [255, 0, 0, 255];
-    let reveal = [0, 0, 0, 0];
-    for (length, reply, after) in [
-        (text.len(), Ok(()), stay),
-        (show_file::MOST_BYTES, full, reveal),
-    ] {
-        let name = format!("\"name\": \"Red{}\"", "x".repeat(length - text.len()));
-        let opened = text.replacen("\"name\": \"Red\"", &name, 1);
-        assert_eq!(opened.len(), length);
-        std::fs::write(&file, &opened).unwrap();
-
-        let (_engine, mut sender, wakes) = engine::Engine::start_stepped(
-            engine_core::Universes::new(1).unwrap(),
-            Box::new(outputs::open),
-        )
-        .unwrap();
-        assert_eq!(open(&file, &mut sender), Ok(ShowFile::Kept));
-        let original = Kept::of(&sender);
-        wakes.hold().unwrap();
-
-        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        // a test's own device: the show file does not keep it (#507, row W10)
-        let kind = engine_core::OutputKind::Ddp {
-            address: udp.local_addr().unwrap().to_string().parse().unwrap(),
-            color: engine_core::Color::Rgb,
-        };
-        let run = engine_core::UniverseSet::run(1, 1)
-            .check(engine_core::Universes::ONE)
-            .unwrap();
-        sender
-            .attach(
-                engine_core::OutputNumber::try_from(1).unwrap(),
-                outputs::open(kind).unwrap(),
-                run,
-                engine_core::Rate::Sixty,
-            )
-            .unwrap();
-        let start = |stack| json!({"StartStack": {"stack": stack}});
-        let Begun::Started { play } = sender
-            .begin(serde_json::from_value(start(1)).unwrap(), &[])
-            .unwrap()
-        else {
-            panic!("cue stack 1 did not start");
-        };
-        sender
-            .send(serde_json::from_value(start(2)).unwrap())
-            .unwrap();
-        wakes.wake().unwrap();
-        until_ddp(&udp, &stay).await;
-
-        let project = sender.project();
-        let other_end = OtherEnd::Stay;
-        assert_eq!(
-            sender.send(Command::SetOtherEnd { other_end }),
-            reply.map_err(engine::Unsent::Refused),
-            "{length}"
-        );
-        assert_eq!(sender.project(), project);
-        let (patches, changes) = watch::channel(original.clone());
-        assert_eq!(
-            patches.send_if_modified(|kept| kept.follow(&sender)),
-            reply.is_ok()
-        );
-        sender.send(Command::StopPlay { play }).unwrap();
-        wakes.wake().unwrap();
-        until_ddp(&udp, &after).await;
-        wakes.run();
-
-        // Stop flushes the last revision, as it does in the server.
-        let (state, shown) = watch::channel(ShowFile::Kept);
-        let (_stop, stopped) = watch::channel(true);
-        keep(Some(file.clone()), original, changes, state, stopped)
-            .1
-            .await;
-        assert_eq!(*shown.borrow(), ShowFile::Kept);
-        let saved = std::fs::read_to_string(&file).unwrap();
-        if reply.is_ok() {
-            assert_eq!(saved, opened.replace("\"Reveal\"", "\"Stay\""));
-        } else {
-            assert!(saved == opened, "the refused rule changed the file");
-        }
-    }
-    std::fs::remove_file(file).unwrap();
 }
 
 #[tokio::test]

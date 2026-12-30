@@ -13,6 +13,7 @@
 //! | `"Stop"` | `"Stopping"`, then every connection closes with the code [`CLOSE_STOPPED`] and the engine process ends |
 //! | `"StopAndKeep"` | as `"Stop"`, and the next start has `play_again` as after a fault |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
+//! | `"Types"` | `{"Types": {"types": [...]}}`: each type of the fixture library by maker and model, with its `kind`, its `modes` and in `mode` the place of the mode for a new fixture |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
@@ -32,7 +33,7 @@
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "frames_per_second": 44, "frame_time": 1200000}}` or `{"VisualizerDrew": null}` | `"Accepted"`: the frames of the Visualizer of this window in the last second, and the mean time of one in ns. `Load` has the numbers of the last window that sent them. `null` or the end of the connection takes them away |
 //! | `"HoldVisualizer"` | `"Accepted"`: this connection draws the Visualizer in its own window until it ends, so the desk windows draw it no more (`visualizer_window`). `VisualizerIsOpen` while another connection holds it |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
-//! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the free place for the next fixture after `quantity` fixtures of `channels` channels, or `null` |
+//! | `{"NextPlace": {"after": {"universe": ..., "address": ...}, "channels": ..., "quantity": ...}}` | `{"NextPlace": {"at": {"universe": ..., "address": ...}}}`: the first free place for a fixture of `channels` channels after `quantity` of them from `after` on, or `null`. A `quantity` of 0 starts at `after` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "name": ..., "sources": [...], "masters": [...], "slot": ...}}`: each source of the channel now, the one in control first, with its reason, its time and who started it, and each master with the value before and after it, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `{"ChannelHistory": {"channel": {"universe": ..., "address": ...}}}` | `{"ChannelHistory": {"channel": ..., "slots": [[0, 255], ...], "now": ...}}`: the lowest and the highest byte of the channel in each 250 ms of the last 60 s, the newest last, and its byte now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
@@ -71,7 +72,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::net::SocketAddrV4;
-use core::num::NonZeroU16;
 
 mod controller;
 mod controls;
@@ -99,8 +99,8 @@ pub use doctor::{
 };
 pub use engine_view::EngineView;
 pub use library::{
-    Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
-    ModeSize, NamedChannel, Why, function,
+    Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
+    ModeChannels, ModeSize, NamedChannel, Why, function,
 };
 pub use load::{AudioHash, Drew, LinkLoad, Load, OutputLoad, VisualizerLoad};
 pub use lowering::{speeds, travel, with_cells};
@@ -228,6 +228,8 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         text: Text,
     },
+    /// Each type of the library, with the mode for a new fixture.
+    Types,
     /// One fixture of the library: its modes, each channel by name and function.
     Fixture {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -283,12 +285,12 @@ pub enum Request {
     HoldVisualizer,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
-    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on.
+    /// Where the next fixture of `channels` channels goes after `quantity` of them from `after` on:
+    /// after 0 the first free place from `after` itself.
     NextPlace {
         after: ChannelNumbers,
         channels: u16,
-        #[cfg_attr(feature = "ts", ts(type = "number"))]
-        quantity: NonZeroU16,
+        quantity: u16,
     },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
@@ -810,6 +812,11 @@ pub enum Reply<'a> {
     /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
     /// is not read.
     Found { fixtures: &'a [Match<'a>] },
+    /// The answer to `Types`, by maker and model. Empty while the library is not read.
+    Types {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        types: &'a [FixtureType<'a>],
+    },
     /// The answer to `Fixture`.
     Fixture {
         maker: &'a str,

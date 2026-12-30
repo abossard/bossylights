@@ -762,8 +762,8 @@ fn at_rest(project: &Project, patch: &Patch, output: OutputNumber) -> Option<Box
 
 impl Base {
     /// Checks `command` against this base and makes what it changes: a calculation,
-    /// which may take long (a patch measures its show file, a cue stack compiles). `library`
-    /// is where `Patch` looks up its fixture. Nothing is queued until it is admitted.
+    /// which may take long (a cue stack compiles). `library` is where `Patch` looks up its
+    /// fixture. Nothing is queued until it is admitted.
     pub fn prepare(&self, command: Command, library: &[Fixture]) -> Result<Prepared, Refusal> {
         let (project, effect) = self.project.update(ProjectEvent::Client(command))?;
         if let Some(
@@ -788,9 +788,6 @@ impl Base {
         ) = effect
         {
             outputs::limits(kind).check(universes, Some(rate))?;
-            // the show file keeps the outputs in their own room: a patch and cue stacks
-            // that leave it the room (`fits_cues`) leave room for every output
-            self.patch.fits_cues(self.show.rows())?;
         }
         let change = match effect {
             None => Change::Nothing,
@@ -847,9 +844,7 @@ impl Base {
                 if protected {
                     self.unlocked()?;
                 }
-                let (patch, effects) =
-                    self.patch
-                        .update_with_cues(command, library, self.show.rows())?;
+                let (patch, effects) = self.patch.update(command, library)?;
                 // A change is refused that would leave a saved cue stack naming nothing. Remove fixture
                 // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
                 // change of the names with its values, and another type or mode takes the
@@ -869,16 +864,8 @@ impl Base {
                             PatchCommand::ChangeType { fixtures, .. }
                             | PatchCommand::ChangePanel { fixtures, .. },
                             _,
-                        ) => {
-                            let show = self.show.retyped(&fixtures, &self.patch, new)?;
-                            new.fits_cues(show.rows())?;
-                            Ok(show)
-                        }
-                        (_, Some(change)) => {
-                            let show = self.show.after(change, &self.patch, new)?;
-                            new.fits_cues(show.rows())?;
-                            Ok(show)
-                        }
+                        ) => self.show.retyped(&fixtures, &self.patch, new),
+                        (_, Some(change)) => self.show.after(change, &self.patch, new),
                         _ if gone.is_empty() => self.show.rebind(new),
                         _ => self.show.without_lights(&gone, new),
                     })
@@ -1182,17 +1169,14 @@ impl Base {
                 let cue = Cue::new(&[]).ok_or(Refusal::NotACommand)?;
                 let place = Some((page, cell));
                 let (show, _) = self.show.with_stack(cue, &name, place, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
                 Edit::from(show).into()
             }
             Command::AddCue { stack, cue } => {
                 let (show, moved) = self.show.copy_cue((stack, cue), &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
                 Edit::moving(show, moved).into()
             }
             Command::ReferCue { stack, to } => {
                 let show = self.show.refer(stack, to, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
                 Edit::moving(show, CueMove::in_place(stack)).into()
             }
             Command::SetPositionPalette {
@@ -1262,50 +1246,33 @@ impl Base {
                 stack,
                 cue,
                 seconds,
-            } => {
-                let show = self.show.fade_in((stack, cue), seconds, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
-            }
+            } => self
+                .show
+                .fade_in((stack, cue), seconds, &self.patch)?
+                .into(),
             Command::SetHold {
                 stack,
                 cue,
                 seconds,
-            } => {
-                let show = self.show.hold((stack, cue), seconds, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
-            }
+            } => self.show.hold((stack, cue), seconds, &self.patch)?.into(),
             Command::AddFx { stack, cue, group } => {
-                let show = self.show.add_fx((stack, cue), group, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
+                self.show.add_fx((stack, cue), group, &self.patch)?.into()
             }
             Command::SetFx {
                 stack,
                 cue,
                 at,
                 change,
-            } => {
-                let show = (self.show).change_fx((stack, cue), at, change, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
-            }
+            } => (self.show)
+                .change_fx((stack, cue), at, change, &self.patch)?
+                .into(),
             Command::RemoveFx { stack, cue, at } => {
-                let show = self.show.remove_fx((stack, cue), at, &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
+                self.show.remove_fx((stack, cue), at, &self.patch)?.into()
             }
-            Command::MoveFx { stack, cue, at, to } => {
-                let show = (self.show).move_fx((stack, cue), (at, to), &self.patch)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
-            }
-            Command::SetNote { stack, cue, note } => {
-                let show = self.show.note((stack, cue), note)?;
-                self.patch.fits_cues(show.rows())?;
-                show.into()
-            }
+            Command::MoveFx { stack, cue, at, to } => (self.show)
+                .move_fx((stack, cue), (at, to), &self.patch)?
+                .into(),
+            Command::SetNote { stack, cue, note } => self.show.note((stack, cue), note)?.into(),
             Command::SetFadeOut { stack, seconds } => {
                 self.show.with_fade_out(stack, seconds, &self.patch)?.into()
             }
@@ -1478,7 +1445,6 @@ impl Base {
             Command::ReleaseHold { play } => Change::ReleaseHold { play },
             Command::ReleaseAll => Change::ReleaseAll,
             Command::SetOtherEnd { other_end } => {
-                self.patch.fits_cues(self.show.rows())?;
                 let rules = MixRules { other_end };
                 Edit::setting(self.show.with_rules(rules), EngineCommand::Rules { rules }).into()
             }
@@ -3671,7 +3637,6 @@ impl Sender {
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
         let (show, stack) = (self.show).with_stack(cue, &Text::default(), None, &self.patch)?;
-        self.patch.fits_cues(show.rows())?;
         let plan = show.plan(stack)?;
         // No play uses a new cue stack number: its cue stacks need no publish.
         let play = self.start(
@@ -3696,7 +3661,6 @@ impl Sender {
     fn record_into(&mut self, stack: u16) -> Result<Begun, Refusal> {
         let (cue, released) = self.programmer_cue()?;
         let show = self.show.record_cue(stack, cue, &self.patch)?;
-        self.patch.fits_cues(show.rows())?;
         let begun = self.store(show, &released, Some(CueMove::in_place(stack)), Vec::new())?;
         self.did_record(&released);
         Ok(begun)
@@ -3937,7 +3901,6 @@ impl Sender {
                 return Err(Refusal::EmptyProgrammer);
             }
             let show = show.update_cue(cue, &held, patch)?;
-            patch.fits_cues(show.rows())?;
             edit.show = Some(show);
         }
         self.install(edit)
@@ -4361,12 +4324,6 @@ impl Sender {
             return Err(Refusal::QueueFull);
         }
         Ok(())
-    }
-
-    /// Set the file budget used to admit edits before serving a desk that can save
-    /// its show. Only the front's patch metadata changes; the live rig stays put.
-    pub fn keep_show_in(&mut self, limit: rig::Limit) {
-        self.patch = Arc::new((*self.patch).clone().kept_in(limit));
     }
 
     /// No fixture patched and the Mixer's default settings: nothing an open could

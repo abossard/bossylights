@@ -36,6 +36,48 @@ pub enum Kind {
     Unlisted(String),
 }
 
+impl Kind {
+    /// Each type that QLC+ lists.
+    pub(crate) const LISTED: [Self; 14] = [
+        Self::ColorChanger,
+        Self::Dimmer,
+        Self::Effect,
+        Self::Fan,
+        Self::Flower,
+        Self::Hazer,
+        Self::Laser,
+        Self::LedBarBeams,
+        Self::LedBarPixels,
+        Self::MovingHead,
+        Self::Other,
+        Self::Scanner,
+        Self::Smoke,
+        Self::Strobe,
+    ];
+
+    /// The name that a definition has for it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::ColorChanger => "Color Changer",
+            Self::Dimmer => "Dimmer",
+            Self::Effect => "Effect",
+            Self::Fan => "Fan",
+            Self::Flower => "Flower",
+            Self::Hazer => "Hazer",
+            Self::Laser => "Laser",
+            Self::LedBarBeams => "LED Bar (Beams)",
+            Self::LedBarPixels => "LED Bar (Pixels)",
+            Self::MovingHead => "Moving Head",
+            Self::Other => "Other",
+            Self::Scanner => "Scanner",
+            Self::Smoke => "Smoke",
+            Self::Strobe => "Strobe",
+            Self::Unlisted(name) => name,
+        }
+    }
+}
+
 /// A way to run the fixture: how many channels it takes and what each does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

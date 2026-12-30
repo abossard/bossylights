@@ -98,7 +98,6 @@ export const WORDS = {
   OutsideTravel: null,
   Overlaps: null,
   PastTheEnd: null,
-  ShowFileFull: null,
   TickFailed: null,
   TooFast: null,
   TooManyEdits: null,

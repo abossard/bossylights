@@ -325,6 +325,55 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     );
 }
 
+/// `NextPlace` with the quantity 0 gives the first free place from the given place on, and with a
+/// quantity the first one after so many fixtures. The strips have 30 channels from 1:1, 30 from 1:41
+/// and 411 from 2:101.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_place_is_the_first_free_one_from_the_given_place_on() {
+    let address = serve(open_virtual(None)).await;
+    let mut socket = connect(address).await;
+    let at = |(universe, address): (u16, u16)| json!({"universe": universe, "address": address});
+    let strips = [(1, 10, (1, 1)), (2, 10, (1, 41)), (3, 137, (2, 101))];
+    for (fixture, pixels, place) in strips {
+        let strip = json!({"PatchStrip": {
+            "name": format!("Strip {fixture}"), "pixels": pixels, "color": "Rgb", "at": at(place),
+        }});
+        assert_eq!(
+            command(&mut socket, strip).await,
+            json!({"Patched": {"fixture": fixture}})
+        );
+    }
+    let patched = strips.map(|(fixture, ..)| json!({"fixture": fixture}));
+    until_picture(&mut socket, "patch", &json!(patched)).await;
+    // (case, the given place, the channels of a fixture, the quantity, the answer)
+    let cases = [
+        ("the place is free", (1, 200), 4, 0, Some((1, 200))),
+        ("the place is used", (1, 1), 10, 0, Some((1, 31))),
+        ("the middle of a fixture", (1, 15), 10, 0, Some((1, 31))),
+        ("a gap that is too small", (1, 1), 11, 0, Some((1, 71))),
+        ("the rest of a gap", (1, 35), 6, 0, Some((1, 35))),
+        ("too small a rest", (1, 35), 7, 0, Some((1, 71))),
+        ("the last channels", (1, 509), 4, 0, Some((1, 509))),
+        ("over the end of 1", (1, 510), 4, 0, Some((2, 1))),
+        ("no free place", (2, 101), 2, 0, None),
+        ("the last channel", (2, 101), 1, 0, Some((2, 512))),
+        ("over the end of 2", (2, 512), 2, 0, None),
+        ("after 1 fixture", (1, 200), 4, 1, Some((1, 204))),
+        ("after 2 fixtures", (1, 200), 4, 2, Some((1, 208))),
+    ];
+    for (case, after, channels, quantity, place) in cases {
+        let request = json!({"NextPlace": {
+            "after": at(after), "channels": channels, "quantity": quantity,
+        }});
+        send(&mut socket, &request).await;
+        assert_eq!(
+            answer(&mut socket).await,
+            json!({"NextPlace": {"at": place.map(at)}}),
+            "{case}"
+        );
+    }
+}
+
 /// A patch test checks the row that the patch adds. It compares no key of the options
 /// of the fixture, because a patch changes no option.
 #[test]

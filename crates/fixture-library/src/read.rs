@@ -142,23 +142,9 @@ fn text_of<'a>(parent: Node<'a, 'a>, tag: &'static str) -> Result<String, Failur
 }
 
 fn kind_of(name: &str) -> Kind {
-    match name {
-        "Color Changer" => Kind::ColorChanger,
-        "Dimmer" => Kind::Dimmer,
-        "Effect" => Kind::Effect,
-        "Fan" => Kind::Fan,
-        "Flower" => Kind::Flower,
-        "Hazer" => Kind::Hazer,
-        "Laser" => Kind::Laser,
-        "LED Bar (Beams)" => Kind::LedBarBeams,
-        "LED Bar (Pixels)" => Kind::LedBarPixels,
-        "Moving Head" => Kind::MovingHead,
-        "Other" => Kind::Other,
-        "Scanner" => Kind::Scanner,
-        "Smoke" => Kind::Smoke,
-        "Strobe" => Kind::Strobe,
-        other => Kind::Unlisted(other.to_string()),
-    }
+    (Kind::LISTED.into_iter())
+        .find(|kind| kind.name() == name)
+        .unwrap_or_else(|| Kind::Unlisted(name.to_string()))
 }
 
 /// A number attribute: `what` names it in the error.

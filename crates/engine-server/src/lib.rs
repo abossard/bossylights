@@ -20,7 +20,7 @@
 //! | `GET /song/<audio hash>/waveform` | the waveform of a song of the Song list as JSON, or 404 when it has none (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -419,9 +419,6 @@ where
         sources.clone(),
     );
     let deck_songs = found.deck_songs.clone();
-    if !opened.saves() {
-        sender.keep_show_in(show_file::LIMIT);
-    }
     let (kept, shown) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
     let (newest_asks, newest_asked) = mpsc::unbounded_channel();
@@ -1815,6 +1812,7 @@ enum Later {
     Search {
         text: Text,
     },
+    Types,
     Fixture {
         maker: Text,
         model: Text,
@@ -1827,7 +1825,7 @@ enum Later {
     NextPlace {
         after: ChannelNumbers,
         channels: u16,
-        quantity: NonZeroU16,
+        quantity: u16,
     },
     Sent {
         output: OutputNumber,
@@ -2315,6 +2313,7 @@ async fn take(
         Request::Query => Slot::Later(Later::Query),
         Request::Subscribe => Slot::Later(Later::Subscribe),
         Request::Search { text } => Slot::Later(Later::Search { text }),
+        Request::Types => Slot::Later(Later::Types),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Failures => Slot::Later(Later::Failures),
         Request::Load => Slot::Later(Later::Load),
@@ -2934,6 +2933,7 @@ async fn answer(
             reply
         }
         Later::Search { text } => api.shelf.borrow().found(text.as_str()),
+        Later::Types => api.shelf.borrow().types(),
         Later::Fixture { maker, model } => {
             let patch = Arc::clone(&api.pictures.borrow().patch);
             (api.shelf.borrow()).fixture(maker.as_str(), model.as_str(), patch.controls())
@@ -3326,8 +3326,8 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 /// Sends `command` to the front, with the library as it is read so far. A press is
 /// prepared and admitted under the front at once: no thread hop between it and the next
 /// frame. An edit ([`Kind::Edit`]) is prepared on a thread of the blocking pool,
-/// without the front (a patch measures its show file, a cue stack compiles), and admitted
-/// under it: every other client is answered meanwhile. So is a device it needs opened.
+/// without the front (a cue stack compiles), and admitted under it: every other client is
+/// answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
 async fn send(
     api: &Arc<Api>,

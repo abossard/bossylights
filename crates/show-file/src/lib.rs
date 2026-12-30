@@ -133,10 +133,10 @@
 //! | `places` | the place of each fixture that the operator moved in the room, by fixture: its mounting point as X, Y and Z in mm, and its angles around X, Y and Z in tenths of a degree. A fixture with no row has its start place |
 //! | `strips` | the real form of each LED strip and panel that has one, by fixture: the segments of a row, the rows, the length and the width of a row and the distance between rows in mm, where the first segment is, and if each second row goes back. All rows together have at most as many segments as a patch has lights |
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
-//! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by its number, a later one above an earlier one. A cue stack that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
-//! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. [`LIMIT`] reserves no room for them |
-//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `saved_phases` says where each phase of the last Save is in these corrections, so that Discard gives it its cue stacks back: `{"Is": {"of": ..., "now": ...}}` with the phase of the last Save in `of` and the phase that it is now in `now`, or `{"Gone": ...}` with an entry as in `stacks` for a phase that is not there now. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `saved_phases`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
-//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
+//! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by its number, a later one above an earlier one. A cue stack that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. |
+//! | `takes` | what the operator did while a song ran (RECORD-LIVE), one entry for each take: its number in `take`, its name, its `things` and its `actions`. A thing is `{"Stack": {"look": ..., "name": ...}}` for a cue stack, with no `look` when it is not in the show, `{"GroupMaster": ...}` with the name of the group, `"Grand Master"`, `"Blackout"`, `{"Palette": {"kind": ..., "name": ..., "target": ...}}` for a palette of the kind `"Colour"` or `"Position"` on the lights of `target`, `{"Programmer": {"target": ..., "property": ...}}` for the values of the programmer, or `"All"` for Release all. `target` is `{"Group": {"group": ...}}`, `{"Fixture": {"fixture": ...}}`, `{"Light": {"light": ...}}` or `{"Members": {"members": [...]}}` with a list of the last two. With no `target` it is each light, and with no `property` each property. An action has its song time in ms in `at`, the place of its thing in `thing`, counted from 0, and what the operator did in `did`: `{"On": {"age": ..., "cues": ..., "level": ..., "full": ...}}`, `{"Off": {"at_once": ...}}`, `{"Held": {"length": ..., "full": ..., "at_once": ...}}`, `{"Line": [[..., ...]]}`, `{"Go": {"row": ...}}`, `{"Back": {"row": ...}}`, `{"Apply": {"fade": ...}}`, `{"Values": [[..., ...]]}`, `"Release"` or `"Release all"`. `Values` has the values that the programmer held, each up to the next one: its time in ms after `at`, 0 for the first one, and the value as a command has it, for example `{"Intensity": 32768}`. `fade` is the Fade of the palette in ms. A `Line` is the level of a fader: each point has its time in ms after `at`, 0 for the first one, and its level from 0 to 255. `age` is the time in ms that the cue stack played before, `cues` the cue of each row of Go and Back and `level` the level of its fader at that time, `row` the row of Go and Back, counted from 0 as the cues, `full` the time in ms after the action at which its Fade in ends, and `length` the time in ms that the operator held it. `age`, `cues`, `level`, `row`, `full`, `fade` and `at_once` only when there is one. Only when there is a take. |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their numbers, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue has its own values, or `refers_to` with the number of a cue stack, and it plays for `length` ms. `phase` is the phase that the cue belongs to, `{"label": ..., "number": ..., "offset": ...}`: the cue plays `offset` ms after its start, also when the phase moves, and at `time` when `pinned` is `true` or the phase is not there. A cue with its own values and no `length` holds until the next such cue. `length`, `phase` and `pinned` only when there is one. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `corrections` has the corrections of the phases of the song that Save did not write (PHASE-SAVE), each with `start` and `end` in ms from the start of the song and its `label`: a later one wins. `changed` is `true` when the analysis in its time was another one than at its Save (PHASE-PROJECT), and it is only there then. An empty list says that the operator took all corrections away and did not save, and with no `corrections` the saved ones count. `saved_phases` says where each phase of the last Save is in these corrections, so that Discard gives it its cue stacks back: `{"Is": {"of": ..., "now": ...}}` with the phase of the last Save in `of` and the phase that it is now in `now`, or `{"Gone": ...}` with an entry as in `stacks` for a phase that is not there now. `takes` has the numbers of the takes of the song (RECORD-LIVE), and `plays` the one that plays. `stacks`, `grid`, `corrections`, `saved_phases`, `takes` and `plays` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path (a recording has no file and no `path`), its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key. A show that opens takes the data of the library where it fits ([`read_with_masters`]), and the next save writes that |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -146,10 +146,8 @@
 //! group is set as set group sets it, a colour palette as set colour palette sets it, and
 //! each light of a position palette is patched. A cue refers to a palette by its number. A file that fails a check is not read at all.
 //!
-//! A file is at most [`MOST_BYTES`] long without its screens: one over it is not read, and neither is one
-//! whose patch and cue stacks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`CUES_ROOM`] for rows of the cues, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range, layouts and mappings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
-//! remaining space with the patch. Edits on either side keep the next save in bounds.
+//! A file is at most [`MOST_BYTES`] long without its screens: a longer one is not written and not
+//! read, and neither is one whose show would be written back over it. No edit is refused for it.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -165,7 +163,6 @@ extern crate alloc;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use cue_stacks::{
@@ -174,18 +171,17 @@ use cue_stacks::{
 };
 use engine_core::room::{self, Place, Room, RoomSize, Strip};
 use engine_core::{
-    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, CellControl, ChannelNumbers, ChaseOrder,
-    Command, Control, Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions,
-    GROUP_MASTERS, Grid, GridCell, Home, MAX_LIGHTS, MAX_OUTPUTS, Mapping, Member, Members,
-    MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand, PhaseLabel, Position,
-    PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb, SavedCue, SavedTiming, SelectedGrid,
-    SongScope, Speed, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
-    StackSpeed, StackTimeUnit, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, UniverseSet,
-    Unopened, Wiring,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CUES, ChannelNumbers, ChaseOrder, Command,
+    Controls, Cue, CuePhase, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid,
+    GridCell, Home, Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
+    PatchCommand, PhaseLabel, Position, PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb,
+    SavedCue, SavedTiming, SelectedGrid, SongScope, Speed, StackChaseOrder, StackColour,
+    StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, StackTiming,
+    StoredLayout, TempoSource, Text, TimeUnit, UniverseSet, Unopened, Wiring,
 };
 use fixture_library::{Fixture, Mode};
 use rig::room::Venue;
-use rig::{Limit, Patch, Placed, Unplaced};
+use rig::{Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -193,324 +189,24 @@ const VERSION: u32 = 1;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
-///
-/// No count of the patch has a limit of its own: a mode's size comes from its definition,
-/// and fixtures, modes and groups share the bytes. What holds it is [`LIMIT`]: each
-/// command that changes the patch measures its file, and is refused at one byte over.
-///
-/// | Part of the file | Measured | Fits beside the rest |
-/// |---|---|---|
-/// | a fixture's line, a name of 128 bytes | 244 bytes | 16 384 lines, one per light: 4 MB |
-/// | a mode, pretty | 0.2 to 17 KB (the test definitions) | 3 500 modes of 17 KB beside the lines |
-/// | a group of 512 lights | 14 KB | 4 000 groups beside the lines |
 pub const MOST_BYTES: usize = 64 * 1024 * 1024;
 
 /// The longest file that is read: the screens are beside [`MOST_BYTES`], so that they never make a save
-/// fail and take no room from the patch. Each of their bytes is 6 bytes at most, as `\u0001`, and the 64
-/// bytes that each screen counts more are longer than the rest of its line.
+/// fail. Each of their bytes is 6 bytes at most, as `\u0001`, and the 64 bytes that each screen counts
+/// more are longer than the rest of its line.
 pub const MOST_READ: usize = MOST_BYTES + 6 * Screens::MOST_AFTER_UNDO;
-
-/// The show file to keep a patch in ([`rig::Patch::kept_in`]): a change of the patch
-/// whose file would be over [`MOST_BYTES`] is refused. A change sums the lengths of the
-/// parts of its file and encodes none of a mode: each definition is encoded once, when its
-/// fixture is patched ([`encode`]), and kept with the fixture. The save after the change
-/// joins the same parts into the text.
-pub const LIMIT: Limit = Limit {
-    most: MOST_BYTES - CUES_ROOM - OUTPUTS_ROOM,
-    fits,
-    encode,
-};
-
-/// The longest line of the note of a cue, fully escaped (A 57).
-const NOTE_MOST: usize = r#","note":""#.len() + 6 * Text::MOST;
-
-/// The allowance per row, including its escaped name and the note of its cue.
-const ROW_MOST: usize = 2048 + NOTE_MOST;
-
-/// The longest text of the values of all controls of an entry: a step in each.
-const CONTROLS_OF_AN_ENTRY: usize =
-    r#","controls":{}"#.len() + r#","32":{"Step":255}"#.len() * Control::COUNT;
-
-/// A full entry of a cue even with the longest valid values.
-const ENTRY_MOST: usize = 264 + CONTROLS_OF_AN_ENTRY;
-
-/// The 64 full entries of a cue.
-const ENTRIES_MOST: usize = ENTRY_MOST * Cue::MOST;
-
-/// The full group entries of a cue (M6): each takes under the bytes of a full entry and the
-/// fully escaped name of its group.
-const GROUP_ENTRIES_MOST: usize = (ENTRY_MOST + 6 * Text::MOST) * Cue::GROUPS;
-
-/// The full channel values of a cue (PROGRAMMER-CHANNELS), with their key.
-const CHANNELS_MOST: usize = r#","channels":[]"#.len()
-    + r#"{"fixture":65535,"channel":65535,"count":65535,"value":255},"#.len() * Cue::MOST;
-
-/// Room for a cue stack's escaped name and its longest definition: a cue.
-pub const CUE_MOST: usize = ROW_MOST + ENTRIES_MOST + GROUP_ENTRIES_MOST + CHANNELS_MOST;
-
-/// How much longer the line of the Mixer's settings may be than the defaults' line,
-/// which a patch is measured with.
-pub const RULES_MOST: usize = 128;
-
-/// The longest line of a button of Execute.
-const BUTTON_MOST: usize =
-    r#"{"look":65535,"page":65535,"cell":[12,12],"columns":12,"rows":12,"press":"Hybrid","held":"FadeTimes","playback":"Button","start":"Beat"}"#.len();
-
-/// The longest line of the pages of Execute: the size of each of the most pages, as the file
-/// writes it when a page is not 8 by 8 (A 149).
-const PAGES_MOST: usize = "\n  \"pages\": [],".len() + Button::PAGES as usize * "[12,12],".len();
-
-/// The space guaranteed for the buttons: one button for each cue stack, the separators, and
-/// the number of pages.
-pub const EXECUTE_ROOM: usize =
-    Parts::optional_len("execute", CUES, CUES * BUTTON_MOST) + PAGES_MOST;
-
-/// The longest line of a control of Execute, with the fully escaped name of its group.
-const CONTROL_MOST: usize =
-    r#"{"page":65535,"cell":[12,12],"control":{"GroupMaster":{"group":""}}}"#.len()
-        + 6 * Text::MOST;
-
-/// How many controls of Execute the file holds at most, beside the speeds of the cue stacks: one
-/// for each group master, one Tap of the tempo, the XY pads and the cells of colour palettes, as
-/// each has one cell at most (A 138, A 140, A 143, A 145).
-const CONTROLS_MOST: usize =
-    GROUP_MASTERS + 1 + CellControl::XY_PADS + CellControl::COLOUR_PALETTES;
-
-/// The longest line of the speed of a cue stack in a cell of Execute (CELL-SPEED).
-const SPEED_CELL_MOST: usize =
-    r#"{"page":65535,"cell":[12,12],"control":{"Speed":{"look":65535}}}"#.len();
-
-/// The space guaranteed for the controls of Execute: one for each control that the desk
-/// keeps, one speed for each cue stack, and the separators.
-pub const CONTROLS_ROOM: usize = Parts::optional_len(
-    "controls",
-    CONTROLS_MOST + CUES,
-    CONTROLS_MOST * CONTROL_MOST + CUES * SPEED_CELL_MOST,
-);
-
-/// The longest line of a priority level: the file has no line for Normal.
-const PRIORITY_MOST: usize = r#"{"look":65535,"priority":"High"}"#.len();
-
-/// The space guaranteed for the priority levels: one for each cue stack, and the separators.
-pub const PRIORITIES_ROOM: usize = Parts::optional_len("priorities", CUES, CUES * PRIORITY_MOST);
-
-/// The longest line of a Fade out: the file has no line for 0 s.
-const FADE_OUT_MOST: usize = r#"{"look":65535,"seconds":429496.7295}"#.len();
-
-/// The space guaranteed for the Fade outs: one for each cue stack, and the separators.
-pub const FADE_OUTS_ROOM: usize = Parts::optional_len("fade_outs", CUES, CUES * FADE_OUT_MOST);
-
-/// The longest line of a solo group, with its fully escaped name: the file has no line for
-/// a cue stack in no solo group.
-const SOLO_GROUP_MOST: usize = r#"{"look":65535,"group":""}"#.len() + 6 * Text::MOST;
-
-/// The space guaranteed for the solo groups: one for each cue stack, and the separators.
-pub const SOLO_GROUPS_ROOM: usize =
-    Parts::optional_len("solo_groups", CUES, CUES * SOLO_GROUP_MOST);
-
-/// The longest line of an order: the file has no line for Loop.
-const CHASE_ORDER_MOST: usize = r#"{"look":65535,"order":"PingPong"}"#.len();
-
-/// The space guaranteed for the orders: one for each cue stack, and the separators.
-pub const CHASE_ORDERS_ROOM: usize =
-    Parts::optional_len("chase_orders", CUES, CUES * CHASE_ORDER_MOST);
-
-/// The longest line of a timing: the file has no line for Chase timing.
-const TIMING_MOST: usize = r#"{"look":65535,"timing":"Cue"}"#.len();
-
-/// The space guaranteed for the timings: one for each cue stack, and the separators.
-pub const TIMINGS_ROOM: usize = Parts::optional_len("timings", CUES, CUES * TIMING_MOST);
-
-/// The longest line of a Speed: the file has no line for Normal.
-const SPEED_MOST: usize = r#"{"look":65535,"speed":"Double"}"#.len();
-
-/// The space guaranteed for the Speeds: one for each cue stack, and the separators.
-pub const SPEEDS_ROOM: usize = Parts::optional_len("speeds", CUES, CUES * SPEED_MOST);
-
-/// The longest line of a Time unit: the file has no line for Seconds.
-const TIME_UNIT_MOST: usize = r#"{"look":65535,"unit":"Beats"}"#.len();
-
-/// The space guaranteed for the Time units: one for each cue stack, and the separators.
-pub const TIME_UNITS_ROOM: usize = Parts::optional_len("time_units", CUES, CUES * TIME_UNIT_MOST);
-
-/// The longest line of a colour: the file has no line for the colour of Cue 1.
-const COLOUR_MOST: usize =
-    r#"{"look":65535,"colour":{"red":65535,"green":65535,"blue":65535}}"#.len();
-
-/// The space guaranteed for the colours: one for each cue stack, and the separators.
-pub const COLOURS_ROOM: usize = Parts::optional_len("colours", CUES, CUES * COLOUR_MOST);
-
-/// The longest line of the Default Fade out: the file has no line for 0 s.
-const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
-
-/// The longest line of the tempo: the file has no line for 124 beats a minute.
-const TEMPO_MOST: usize = "\n  \"tempo\": 300,".len();
-
-/// The longest line of the source of the tempo: the file has no line for Number.
-const TEMPO_SOURCE_MOST: usize = "\n  \"tempo_source\": \"VirtualDJ\",".len();
-
-/// The longest line of the Beat offset: the file has no line for 0 ms.
-const BEAT_OFFSET_MOST: usize = "\n  \"beat_offset\": -200,".len();
-
-/// The longest line of the switch Start on audio beats: the file has no line for off.
-const START_ON_AUDIO_MOST: usize = "\n  \"start_on_audio\": true,".len();
-
-/// The longest line of the BPM range: the file has no line for 72 to 144.
-const BPM_RANGE_MOST: usize = "\n  \"bpm_range\": \"From100To200\",".len();
-
-/// The longest line of the audio input, with its fully escaped name: the file has no line for
-/// no input.
-const AUDIO_INPUT_MOST: usize = "\n  \"audio_input\": \"\",".len() + 6 * Text::MOST;
-
-/// The longest line of the report period of VirtualDJ: the file has no line for 10 ms.
-const VDJ_REPORT_PERIOD_MOST: usize = "\n  \"vdj_report_period\": 1000,".len();
-
-/// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
-const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]},{"view":"Attribute","at":[255,255,255,255]},{"view":"Fixture selection","at":[255,255,255,255]},{"view":"Phases","at":[255,255,255,255]},{"view":"Timeline","at":[255,255,255,255]},{"view":"Engine","at":[255,255,255,255]},{"view":"Visualizer","at":[255,255,255,255],"draws":"3D"}]}"#.len()
-    + 6 * Text::MOST;
-
-/// The space guaranteed for the stored layouts: [`StoredLayout::ROOM`] lines, and the
-/// separators.
-pub const LAYOUTS_ROOM: usize = Parts::optional_len(
-    "layouts",
-    StoredLayout::ROOM,
-    StoredLayout::ROOM * LAYOUT_MOST,
-);
-
-/// The longest line of a mapping, with its 3 fully escaped names.
-const MAPPING_MOST: usize = r#"{"profile":"","control":"","shift":false,"action":{"Level":{"GroupMaster":{"group":""}}},"press":"Hybrid","colour":{"red":65535,"green":65535,"blue":65535},"ready":"Bright","running":"Bright"}"#.len()
-    + 3 * 6 * Text::MOST;
-
-/// The space guaranteed for the mappings of the MIDI controllers: [`Mapping::MOST`] lines, and
-/// the separators.
-pub const MAPPINGS_ROOM: usize =
-    Parts::optional_len("mappings", Mapping::MOST, Mapping::MOST * MAPPING_MOST);
-
-/// The space guaranteed for the room: its size, its haze, and [`Room::THINGS`] walls and booths.
-pub const ROOM_MOST: usize = "\n  \"room\": ,".len()
-    + r#"{"size":{"sides":[-100000,-100000,-100000,-100000],"height":100000},"haze":100,"things":[]}"#.len()
-    + Room::THINGS
-        * r#"{"thing":65535,"kind":"Booth","at":[-100000,-100000],"turn":-1800,"size":[100000,100000,100000]},"#.len();
-
-/// The most fixtures of a patch: each has one light at least.
-const FIXTURES: usize = MAX_LIGHTS as usize;
-
-/// The space guaranteed for the places of the fixtures: a line for each fixture.
-pub const PLACES_ROOM: usize = Parts::optional_len(
-    "places",
-    FIXTURES,
-    FIXTURES
-        * r#"{"fixture":65535,"at":[-100000,-100000,-100000],"turn":[-1800,-1800,-1800]}"#.len(),
-);
-
-/// The space guaranteed for the forms of the strips: a line for each fixture.
-pub const STRIPS_ROOM: usize = Parts::optional_len(
-    "strips",
-    FIXTURES,
-    FIXTURES
-        * r#"{"fixture":65535,"segments":65535,"rows":65535,"length":100000,"width":100000,"row_spacing":100000,"start":"Right","zigzag":false}"#.len(),
-);
-
-/// The space guaranteed beside the rows of the cues: settings, buttons, controls of Execute,
-/// priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the
-/// Default Fade out, the tempo, its source, the stored layouts, the mappings, and the room with its
-/// places and strips.
-pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
-    + EXECUTE_ROOM
-    + CONTROLS_ROOM
-    + PRIORITIES_ROOM
-    + FADE_OUTS_ROOM
-    + SOLO_GROUPS_ROOM
-    + CHASE_ORDERS_ROOM
-    + TIMINGS_ROOM
-    + SPEEDS_ROOM
-    + TIME_UNITS_ROOM
-    + COLOURS_ROOM
-    + DEFAULT_FADE_OUT_MOST
-    + TEMPO_MOST
-    + TEMPO_SOURCE_MOST
-    + BEAT_OFFSET_MOST
-    + START_ON_AUDIO_MOST
-    + BPM_RANGE_MOST
-    + AUDIO_INPUT_MOST
-    + VDJ_REPORT_PERIOD_MOST
-    + LAYOUTS_ROOM
-    + MAPPINGS_ROOM
-    + ROOM_MOST
-    + PLACES_ROOM
-    + STRIPS_ROOM;
-
-/// The space guaranteed for every cue stack row and its line separator, and for the rest of the
-/// parts of the show ([`BESIDE_ROWS_ROOM`]).
-pub const CUES_ROOM: usize = CUES * (ROW_MOST + 6) + BESIDE_ROWS_ROOM;
-
-/// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
-pub const OUTPUT_MOST: usize = 320;
-
-/// The space guaranteed for the outputs: each output number with the longest line, and
-/// the separators. So a change of the outputs never takes the file over its most bytes.
-pub const OUTPUTS_ROOM: usize = MAX_OUTPUTS * (OUTPUT_MOST + 6) + 10;
-
-fn fits(patch: &Patch, cues: &mut dyn Iterator<Item = &SavedCue>) -> bool {
-    let Some(room) = parts(patch, &[u8::MAX; GROUP_MASTERS]).and_then(|mut parts| {
-        // the keys that each file has beside those of its patch, with the least in each
-        parts.always("looks", core::iter::empty::<&SavedCue>())?;
-        parts.value("rules", &MixRules::default())?;
-        parts.always("outputs", core::iter::empty::<OutputRow>())?;
-        LIMIT.most.checked_sub(parts.len())
-    }) else {
-        return false;
-    };
-    // Most patches have room for all the longest cues without measuring a row.
-    if room >= CUES * (CUE_MOST - ROW_MOST) {
-        return true;
-    }
-    cues.map(|cue| Some(line(cue)?.len().saturating_sub(ROW_MOST)))
-        .try_fold(room, |left, beside| left.checked_sub(beside?))
-        .is_some()
-}
 
 /// The text of a definition as the file has it, under the key of its mode, indented to sit
 /// in the file.
-fn encode(maker: &str, model: &str, mode: &Mode) -> Option<Arc<str>> {
-    let text = serde_json::to_string_pretty(&Definition { maker, model, mode }).ok()?;
-    Some(Arc::from(text.replace('\n', "\n    ")))
+fn encode(definition: &Definition<'_>) -> Option<String> {
+    let text = serde_json::to_string_pretty(definition).ok()?;
+    Some(text.replace('\n', "\n    "))
 }
 
-/// The parts of a file: each key with its value, and its modes' texts, before they are joined.
-struct Parts {
-    /// Each key and its value, in the order of the file. `modes` is not in it: it goes before
-    /// `outputs`.
-    keys: Vec<(&'static str, String)>,
-    /// The text of a mode is shared with the patch: [`Self::len`] does not copy it.
-    modes: Vec<Mode3>,
-}
-
-type Mode3 = (String, String, Arc<str>);
+/// The parts of a file: each key and its value, in the order of the file, before they are joined.
+struct Parts(Vec<(&'static str, String)>);
 
 impl Parts {
-    const fn join_len(count: usize, sum: usize) -> usize {
-        if count == 0 {
-            2
-        } else {
-            sum + 6 * (count - 1) + 10
-        }
-    }
-
-    /// The bytes that the key `key` takes with a value of `value` bytes.
-    const fn key_len(key: &str, value: usize) -> usize {
-        key.len() + 8 + value
-    }
-
-    /// The length of the key `key` with `count` lines of `sum` bytes in all: 0 with no lines.
-    const fn optional_len(key: &str, count: usize, sum: usize) -> usize {
-        if count == 0 {
-            0
-        } else {
-            Self::key_len(key, Self::join_len(count, sum))
-        }
-    }
-
     /// The key `key` with a line for each of `rows`, also with none.
     fn always<T: Serialize>(
         &mut self,
@@ -520,7 +216,7 @@ impl Parts {
         let lines = (rows.into_iter())
             .map(|row| line(&row))
             .collect::<Option<Vec<_>>>()?;
-        self.keys.push((key, list(&lines, '[', ']')));
+        self.0.push((key, list(&lines, '[', ']')));
         Some(())
     }
 
@@ -539,7 +235,7 @@ impl Parts {
 
     /// The key `key` with `value` on its line.
     fn value<T: Serialize + ?Sized>(&mut self, key: &'static str, value: &T) -> Option<()> {
-        self.keys.push((key, line(value)?));
+        self.0.push((key, line(value)?));
         Some(())
     }
 
@@ -562,32 +258,14 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let modes = Self::join_len(
-            self.modes.len(),
-            self.modes
-                .iter()
-                .map(|(_, k, t)| k.len() + 2 + t.len())
-                .sum(),
-        );
-        (self.keys.iter())
-            .map(|(key, value)| Self::key_len(key, value.len()))
+        (self.0.iter())
+            .map(|(key, value)| ",\n  \"\": ".len() + key.len() + value.len())
             .sum::<usize>()
-            + Self::key_len("modes", modes)
             + Self::frame("").len()
     }
 
     fn text(&self) -> String {
-        let modes: Vec<String> = self
-            .modes
-            .iter()
-            .map(|(_, k, t)| format!("{k}: {t}"))
-            .collect();
-        let modes = list(&modes, '{', '}');
-        let keys: String = (self.keys.iter())
-            .flat_map(|(key, value)| {
-                let before = (*key == "outputs").then_some(("modes", &modes));
-                before.into_iter().chain([(*key, value)])
-            })
+        let keys: String = (self.0.iter())
             .map(|(key, value)| format!(",\n  \"{key}\": {value}"))
             .collect();
         Self::frame(&keys)
@@ -601,9 +279,7 @@ pub fn write(patch: &Patch, show: &Show, outputs: &[SavedOutput]) -> Option<Stri
     write_with_masters(patch, show, outputs, &[u8::MAX; GROUP_MASTERS], &[])
 }
 
-/// [`write`], with the level of each group master of `patch`, by slot, and the Song list. A
-/// level takes 3 digits at most: the room that [`LIMIT`] keeps for the group masters is the
-/// room of every level.
+/// [`write`], with the level of each group master of `patch`, by slot, and the Song list.
 pub fn write_with_masters(
     patch: &Patch,
     show: &Show,
@@ -611,7 +287,7 @@ pub fn write_with_masters(
     levels: &[u8; GROUP_MASTERS],
     songs: &[Song],
 ) -> Option<String> {
-    let mut parts = parts(patch, levels)?;
+    let (mut parts, modes) = parts(patch, levels)?;
     parts.always("looks", show.rows())?;
     parts.rows("execute", show.buttons())?;
     parts.rows("controls", show.controls())?;
@@ -695,6 +371,7 @@ pub fn write_with_masters(
     )?;
     parts.rows("phases", show.phases().map(PhaseRow::from))?;
     parts.value("rules", &show.rules())?;
+    parts.0.push(("modes", modes));
     parts.always("outputs", outputs.iter().map(OutputRow::of))?;
     if parts.len() > MOST_BYTES {
         return None;
@@ -703,24 +380,23 @@ pub fn write_with_masters(
     Some(parts.text())
 }
 
-fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
+/// The parts of `patch`, and the value of `modes`, which goes before `outputs`.
+fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<(Parts, String)> {
     // each different mode under its own key, in the order the fixtures name them
-    let mut modes: Vec<Mode3> = Vec::new();
+    let mut modes: Vec<(String, Definition<'_>)> = Vec::new();
     let mut rows = Vec::new();
     for fixture in patch.fixtures() {
-        let text = match patch.definition_text(fixture.fixture) {
-            Some(text) => Arc::clone(text),
-            None => encode(fixture.maker, fixture.model, patch.mode(fixture.fixture)?)?,
+        let definition = Definition {
+            maker: fixture.maker,
+            model: fixture.model,
+            mode: patch.mode(fixture.fixture)?,
         };
-        let same = modes
-            .iter()
-            .find(|(_, _, t)| Arc::ptr_eq(t, &text) || **t == *text)
-            .map(|(key, ..)| key.clone());
+        let same = modes.iter().find(|(_, of)| *of == definition);
         let key = match same {
-            Some(key) => key,
+            Some((key, _)) => key.clone(),
             None => {
                 let key = free_key(&modes, fixture.maker, fixture.model, fixture.mode);
-                modes.push((key.clone(), line(&key)?, text));
+                modes.push((key.clone(), definition));
                 key
             }
         };
@@ -738,10 +414,10 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         })?);
     }
     modes.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
-    let mut parts = Parts {
-        keys: alloc::vec![("patch", list(&rows, '[', ']'))],
-        modes,
-    };
+    let modes = (modes.iter())
+        .map(|(key, definition)| Some(format!("{}: {}", line(key)?, encode(definition)?)))
+        .collect::<Option<Vec<_>>>()?;
+    let mut parts = Parts(alloc::vec![("patch", list(&rows, '[', ']'))]);
     parts.always(
         "groups",
         patch.groups().iter().map(|g| Group {
@@ -777,7 +453,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
             other,
         }),
     )?;
-    Some(parts)
+    Some((parts, list(&modes, '{', '}')))
 }
 
 /// The patch, the show and the outputs of `text`: `empty` with the file's fixtures and
@@ -2079,7 +1755,7 @@ fn whole_heads<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Mode, D::Er
 
 /// `maker / model / mode`, with ` (2)`, ` (3)` and on when another mode has it: the
 /// library may have changed between two patches of one fixture.
-fn free_key(modes: &[Mode3], maker: &str, model: &str, mode: &str) -> String {
+fn free_key(modes: &[(String, Definition<'_>)], maker: &str, model: &str, mode: &str) -> String {
     let base = format!("{maker} / {model} / {mode}");
     let mut key = base.clone();
     let mut n = 2_u32;

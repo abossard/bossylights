@@ -140,10 +140,8 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 
 /// Opens the show file at `path` into the outputs, patch and cue stacks of `sender`, whole or
 /// not at all. A file that is not there: no output, the patch stays empty and the first
-/// change makes the file. Either way the show is kept in the file from now on
-/// ([`show_file::LIMIT`]): a change that would not fit in it is refused. A file that
-/// cannot be opened is left alone: nothing half opens, no output stays, the patch and the
-/// cue stacks stay empty. Reads at most one byte over [`show_file::MOST_READ`]: enough for
+/// change makes the file. A file that cannot be opened is left alone: nothing half opens, no
+/// output stays, the patch and the cue stacks stay empty. Reads at most one byte over [`show_file::MOST_READ`]: enough for
 /// `read` to say the file is too big, never a file of gigabytes.
 ///
 /// The outputs open in four steps (plan #507, version 5): 1. the whole show is checked on
@@ -299,12 +297,7 @@ fn begin_and_open(
         }
     }
     let devices: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
-    sender.open_with_masters(
-        devices,
-        patch.kept_in(show_file::LIMIT),
-        show,
-        group_masters,
-    )
+    sender.open_with_masters(devices, patch, show, group_masters)
 }
 
 /// What the show file keeps: the front's outputs, patch, cue stacks and group master levels
@@ -952,12 +945,7 @@ impl Switch {
             }
         };
         let commands: Vec<_> = shown.outputs.iter().map(SavedOutput::command).collect();
-        let show = base.prepare(
-            &commands,
-            shown.patch.kept_in(show_file::LIMIT),
-            shown.show,
-            shown.group_masters,
-        )?;
+        let show = base.prepare(&commands, shown.patch, shown.show, shown.group_masters)?;
         if let Some(text) = text {
             write_file(target, &text, true)?;
         }

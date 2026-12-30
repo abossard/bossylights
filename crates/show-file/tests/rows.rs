@@ -3,8 +3,7 @@
 
 use cue_stacks::Show;
 use engine_core::{
-    CUES, ChannelNumbers, Color, Lights, PatchCommand, Pixels, Refusal, SavedCue, Text, Universes,
-    Unopened, Wheel,
+    CUES, ChannelNumbers, Color, Lights, PatchCommand, Pixels, Refusal, Text, Universes, Unopened,
 };
 use rig::Patch;
 use show_file::{read, write};
@@ -95,90 +94,4 @@ fn a_cue_that_refers_to_a_later_row_opens_and_round_trips() {
         let canonical = write(&rig, &show, &outputs).unwrap();
         assert_eq!(read(&canonical, &empty), Ok((rig, show, outputs)));
     }
-}
-
-#[test]
-fn a_cue_with_each_value_and_a_note_fits_the_room_of_a_row() {
-    let escaped = "\u{1}".repeat(Text::MOST);
-    // CUES_ROOM keeps this room for every cue stack row and its line separator, beside the other
-    // parts of the show. A longer cue row takes the rest from the room of the patch.
-    let room = (show_file::CUES_ROOM - show_file::BESIDE_ROWS_ROOM) / CUES - 6;
-    let real = 99.999;
-    let row = serde_json::json!({"look": u16::MAX, "name": escaped, "cue": {
-        "entries": [{"light": 16_384, "count": 1, "values": {
-            "intensity": real,
-            "colour": {"red": real, "green": real, "blue": real},
-            "position": {"pan": real, "tilt": real},
-            "gobos": vec![u8::MAX; Wheel::COUNT],
-            "controls": {"18": real}
-        }}],
-        "fade_in": real, "hold": real, "note": escaped
-    }});
-    let saved: SavedCue = serde_json::from_value(row).unwrap();
-    let line = serde_json::to_string(&saved).unwrap();
-    assert!(line.len() <= room, "{} bytes", line.len());
-}
-
-/// The text of a file of this crate, from its path in the crate.
-fn source(path: &str) -> String {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
-}
-
-/// The text of one test: its doc comment, its attribute and its body.
-/// The doc comment starts after the blank line before the test.
-/// The body ends at the first closing brace in column 0. The text is empty if the file has no such test.
-fn text_of(source: &str, name: &str) -> String {
-    let Some(at) = source.find(&format!("fn {name}(")) else {
-        return String::new();
-    };
-    let start = source[..at].rfind("\n\n").map_or(0, |blank| blank + 2);
-    let end = source[at..]
-        .find("\n}\n")
-        .map_or(source.len(), |close| at + close + 2);
-    source[start..end].to_string()
-}
-
-fn is_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-/// True when `needle` is in `text` and no word character follows it.
-fn has_whole_name(text: &str, needle: &str) -> bool {
-    text.match_indices(needle).any(|(at, _)| {
-        !text[at + needle.len()..]
-            .bytes()
-            .next()
-            .is_some_and(is_word)
-    })
-}
-
-/// True when an `assert!` in `text` compares the length of a value with `room`.
-fn asserts_the_length_within_the_room(text: &str) -> bool {
-    text.match_indices("assert!(").any(|(at, _)| {
-        let arguments = &text[at + "assert!(".len()..];
-        let arguments = &arguments[..arguments.find(';').unwrap_or(arguments.len())];
-        arguments.match_indices(".len()").any(|(len, _)| {
-            arguments[len + ".len()".len()..]
-                .trim_start()
-                .strip_prefix("<=")
-                .is_some_and(|rest| rest.trim_start().starts_with("room"))
-        })
-    })
-}
-
-/// The room of a row is `CUES_ROOM` less the sum of all other rooms. The test takes the room from `show_file::CUES_ROOM`
-/// and checks the length of the row against it. A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new.
-#[test]
-fn the_room_of_a_row_is_the_cues_room_less_the_one_sum_of_the_other_rooms() {
-    const NAME: &str = "a_cue_with_each_value_and_a_note_fits_the_room_of_a_row";
-    let row = text_of(&source("tests/rows.rs"), NAME);
-    assert!(!row.is_empty(), "tests/rows.rs has the test {NAME}");
-    assert!(
-        has_whole_name(&row, "show_file::CUES_ROOM"),
-        "{NAME} takes the room of a row from `show_file::CUES_ROOM`"
-    );
-    assert!(
-        asserts_the_length_within_the_room(&row),
-        "{NAME} still checks the length of the row against the room"
-    );
 }

@@ -1,5 +1,5 @@
 //! The fixture library as the API shows it: where reading the folder is, and the answers
-//! to `Search`, `Fixture` and `Failures`. Plain data that borrows what the engine read;
+//! to `Search`, `Types`, `Fixture` and `Failures`. Plain data that borrows what the engine read;
 //! `crates/engine-server` reads the folder and fills these in.
 
 use fixture_library::{Function, Problem};
@@ -28,6 +28,20 @@ pub struct Match<'a> {
     pub model: &'a str,
     pub kind: FixtureKind<'a>,
     pub modes: &'a [ModeSize<'a>],
+}
+
+/// A type of the list of `Types`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FixtureType<'a> {
+    pub maker: &'a str,
+    pub model: &'a str,
+    /// The name of its kind in the definition.
+    pub kind: &'a str,
+    pub modes: &'a [ModeSize<'a>],
+    /// The place in `modes`, from 0, of the mode for a new fixture: the first one with a dimmer and
+    /// colours, else the first one.
+    pub mode: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

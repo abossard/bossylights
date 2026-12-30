@@ -3,10 +3,9 @@
 
 use cue_stacks::Show;
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Control, ControlValue, Controls, Cue,
-    CueChannels, CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Light, Lights, Member,
-    Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal, ReportPeriod, Rgb,
-    SavedCue, Setting, StoredLayout, TempoSource, Text, Universes, Unopened, Wheel,
+    BpmRange, ChannelNumbers, Color, Control, ControlValue, Controls, Cue, CueEntry, CueValues,
+    Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Property, Refusal,
+    ReportPeriod, Rgb, SavedCue, Setting, StoredLayout, Text, Universes, Unopened,
 };
 use fixture_library::{Fixture, parse};
 use rig::Patch;
@@ -430,10 +429,6 @@ fn assert_same_patch(read: &Patch, original: &Patch) {
     for fixture in original.fixtures() {
         let number = fixture.fixture;
         assert_eq!(read.mode(number), original.mode(number));
-        assert_eq!(
-            read.definition_text(number),
-            original.definition_text(number)
-        );
     }
 }
 
@@ -735,49 +730,6 @@ fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
                 crate::read(&text, &empty()).map(|read| assert_same_patch(&read, &at_most));
             assert_eq!(opened, read, "{case}: read");
         }
-    }
-}
-
-#[test]
-fn a_patch_kept_in_its_file_refuses_the_command_that_would_take_the_file_over_the_most() {
-    // the patch leaves the room every cue stack may take
-    let most = show_file::LIMIT.most;
-    let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let none = write(&empty()).unwrap().len();
-    // the file at the most, with the PAR named "PAR 1"
-    let full = par_with_a_longer_name(most - short).kept_in(show_file::LIMIT);
-    let rename = |name: &str| PatchCommand::Rename {
-        fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
-        name: text(name),
-    };
-    let refused = Err(Refusal::ShowFileFull {
-        most: u32::try_from(most).unwrap(),
-    });
-    // (case, command, the file's bytes after it, or why refused)
-    let cases = [
-        ("renamed as long: at the most", rename("PAR 2"), Ok(most)),
-        ("renamed one byte longer", rename("PAR 12"), refused),
-        ("renamed one byte shorter", rename("PAR"), Ok(most - 2)),
-        ("a group more", group("front", &[f(1)]), refused),
-        ("a fixture more", par("PAR 2", 4), refused),
-        (
-            "unpatched",
-            PatchCommand::Unpatch {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
-            },
-            Ok(none),
-        ),
-    ];
-    for (case, command, bytes) in cases {
-        let after = full.update(command, &library());
-        let file = after.map(|(patch, _)| {
-            let patch = patch.unwrap();
-            let file = write(&patch).unwrap();
-            let read = read(&file, &empty()).unwrap();
-            assert_same_patch(&read.kept_in(show_file::LIMIT), &patch);
-            file.len()
-        });
-        assert_eq!(file, bytes, "{case}");
     }
 }
 
@@ -1274,65 +1226,6 @@ fn a_cue_the_patch_refuses_is_not_read() {
     }
 }
 
-/// Row B1 of plan #507: beside a patch at its most, every output number with the longest
-/// line fits in the file, and the cue stacks keep their room. B2: the patch may still edit to its limit.
-#[test]
-fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
-    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, UniverseSet};
-    let longest = |id| show_file::SavedOutput {
-        id: OutputNumber::try_from(id).unwrap(),
-        kind: OutputKind::Ddp {
-            address: "255.255.255.255:65535".parse().unwrap(),
-            color: Color::Rgbw,
-        },
-        rate: Rate::FortyFour,
-        universes: UniverseSet::run(64, 64),
-    };
-    let most = show_file::MOST_BYTES - show_file::CUES_ROOM - show_file::OUTPUTS_ROOM;
-    assert_eq!(show_file::LIMIT.most, most, "reserved output room");
-    let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let patch = par_with_a_longer_name(most - short);
-    let outputs: Vec<_> = (1..=u8::try_from(MAX_OUTPUTS).unwrap())
-        .map(longest)
-        .collect();
-    let file = show_file::write(&patch, &Show::new(), &outputs).unwrap();
-    assert!(file.len() <= show_file::MOST_BYTES - show_file::CUES_ROOM);
-    let (_, _, read) = show_file::read(&file, &empty()).unwrap();
-    assert_eq!(read, outputs);
-
-    let below = par_with_a_longer_name(most - short - 1);
-    let file = show_file::write(&below, &Show::new(), &outputs).unwrap();
-    let (below, show, read) = show_file::read(&file, &empty()).unwrap();
-    let below = below.kept_in(show_file::LIMIT);
-    for (name, expected) in [
-        ("PAR 12", Ok(most)),
-        (
-            "PAR 123",
-            Err(Refusal::ShowFileFull {
-                most: most.try_into().unwrap(),
-            }),
-        ),
-    ] {
-        let result = below.update(
-            PatchCommand::Rename {
-                fixtures: engine_core::Fixtures::new(&[1]).unwrap(),
-                name: text(name),
-            },
-            &[],
-        );
-        let saved = result.map(|(patch, _)| {
-            let patch = patch.unwrap();
-            let file = show_file::write(&patch, &show, &read).unwrap();
-            assert!(file.len() <= show_file::MOST_BYTES - show_file::CUES_ROOM);
-            let (opened, _, kept) = show_file::read(&file, &empty()).unwrap();
-            assert_same_patch(&opened.kept_in(show_file::LIMIT), &patch);
-            assert_eq!(kept, outputs);
-            write(&patch).unwrap().len()
-        });
-        assert_eq!(saved, expected, "B2: {name}");
-    }
-}
-
 #[test]
 fn a_file_one_byte_over_the_most_is_not_read() {
     use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
@@ -1368,55 +1261,10 @@ fn a_file_one_byte_over_the_most_is_not_read() {
     }
 }
 
-/// A show with each setting at its longest value keeps the room beside the rows, and no byte
-/// more: the room of the lists and the rules, and the lines of the Default Fade out, the tempo,
-/// the tempo source, the Beat offset, the switch Start on audio beats, the BPM range, the Audio
-/// input and the report period of VirtualDJ, as the file writes them.
-#[test]
-fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
-    let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
-    let first = Show::new();
-    let longest = first
-        .with_default_fade_out(real(429496.7295))
-        .with_tempo(Bpm::new(300).unwrap())
-        .with_tempo_source(TempoSource::VirtualDJ)
-        .with_beat_offset(BeatOffset::new(-200).unwrap())
-        .with_start_on_audio(true)
-        .with_bpm_range(BpmRange::From100To200)
-        .with_audio_input(Some(text(&"\u{1}".repeat(Text::MOST))))
-        .with_vdj_report_period(ReportPeriod::new(1000).unwrap());
-    let bytes = |show: &Show| show_file::write(&empty(), show, &[]).unwrap().len();
-    let settings = bytes(&longest) - bytes(&first);
-    let lists = show_file::RULES_MOST
-        + show_file::EXECUTE_ROOM
-        + show_file::CONTROLS_ROOM
-        + show_file::PRIORITIES_ROOM
-        + show_file::FADE_OUTS_ROOM
-        + show_file::SOLO_GROUPS_ROOM
-        + show_file::CHASE_ORDERS_ROOM
-        + show_file::TIMINGS_ROOM
-        + show_file::SPEEDS_ROOM
-        + show_file::TIME_UNITS_ROOM
-        + show_file::COLOURS_ROOM
-        + show_file::LAYOUTS_ROOM
-        + show_file::MAPPINGS_ROOM
-        + show_file::ROOM_MOST
-        + show_file::PLACES_ROOM
-        + show_file::STRIPS_ROOM;
-    assert!(
-        lists + settings <= show_file::BESIDE_ROWS_ROOM,
-        "{settings} bytes of settings"
-    );
-    assert!(
-        show_file::BESIDE_ROWS_ROOM <= lists + settings,
-        "{settings} bytes of settings: the room keeps no byte more"
-    );
-}
-
 /// The most layouts, each with the longest name and a region for each view, open and are written
-/// as they were, with the Visualizer in 3D (VISUALIZER-LIVE). They fit their room.
+/// as they were, with the Visualizer in 3D (VISUALIZER-LIVE).
 #[test]
-fn the_most_layouts_with_each_view_fit_their_room() {
+fn the_most_layouts_with_each_view_are_saved_and_read_back() {
     let own = (0x0e_u8..0x1e).map(|letter| char::from(letter).to_string().repeat(Text::MOST));
     let desk = [
         "Show",
@@ -1470,13 +1318,11 @@ fn the_most_layouts_with_each_view_fit_their_room() {
     let written = show_file::write(&patch, &show, &[]).unwrap();
     let again: serde_json::Value = serde_json::from_str(&written).unwrap();
     assert_eq!(again["layouts"], serde_json::Value::from(layouts));
-    assert!(written.len() - bare.len() <= show_file::LAYOUTS_ROOM);
 }
 
 /// The room, the place of a fixture and the geometry of a strip open and are written as they were
-/// (VISUALIZER-ROOM). They fit their room, with one line for each fixture that a patch can have. A
-/// file without them opens too, and is written without them. A row that no command could make
-/// breaks the file.
+/// (VISUALIZER-ROOM). A file without them opens too, and is written without them. A row that no
+/// command could make breaks the file.
 #[test]
 fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
     use serde_json::{Value, json};
@@ -1547,13 +1393,6 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
         );
     }
 
-    // Each fixture has one light at least, so a patch has at most as many fixtures as lights.
-    let most = usize::from(Lights::MOST.count());
-    let line = |row: &Value| row.to_string().len() + "65535".len();
-    assert!(full.to_string().len() <= show_file::ROOM_MOST);
-    assert!(most * line(&place) <= show_file::PLACES_ROOM);
-    assert!(most * line(&strip) <= show_file::STRIPS_ROOM);
-
     let of = |row: &Value, key: &str, value: Value| {
         let mut row = row.clone();
         row[key] = value;
@@ -1572,6 +1411,7 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
     }
     let sides = |sides: Value| json!({"size": {"sides": sides, "height": 2600}});
     // A strip has at most as many segments as a patch has lights (STRIPS).
+    let most = usize::from(Lights::MOST.count());
     let grid = |segments: usize, rows: usize| {
         let strip = of(&strip, "segments", json!(segments));
         json!([of(&strip, "rows", json!(rows))])
@@ -1624,57 +1464,6 @@ fn the_room_the_places_and_the_strips_are_saved_and_read_back() {
     for (case, key, value) in broken {
         assert!(open(&[(key, &value)]).is_err(), "{case}");
     }
-}
-
-#[test]
-fn the_longest_cue_fits_its_room() {
-    let escaped = "\u{1}".repeat(Text::MOST);
-    // Each value has four decimals and the most whole digits that a light can show.
-    let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
-    let percent = real(99.9999);
-    let degrees = real(65534.9999);
-    let entry = CueEntry {
-        light: u16::MAX,
-        count: u16::MAX,
-        values: CueValues {
-            intensity: Some(percent),
-            colour: Some(CueColour {
-                red: percent,
-                green: percent,
-                blue: percent,
-            }),
-            colour_palette: Some(u16::MAX),
-            position: Some(CuePosition {
-                pan: degrees,
-                tilt: degrees,
-            }),
-            position_palette: Some(u16::MAX),
-            gobos: [Some(u8::MAX); Wheel::COUNT],
-            // a step has a longer text than each amount
-            controls: controls(|_| Some(Setting::Step(NonZeroU8::MAX))),
-        },
-    };
-    let group = CueGroupEntry {
-        group: text(&escaped),
-        values: entry.values,
-    };
-    let channel = CueChannels {
-        fixture: u16::MAX,
-        channel: u16::MAX,
-        count: u16::MAX,
-        value: u8::MAX,
-    };
-    let cue = Cue::new(&[entry; Cue::MOST])
-        .and_then(|cue| cue.with_groups(&[group; Cue::GROUPS]))
-        .and_then(|cue| cue.with_channels(&[channel; Cue::MOST]))
-        .unwrap();
-    let longest = SavedCue {
-        stack: u16::MAX,
-        name: text(&escaped),
-        cue,
-    };
-    let line = serde_json::to_string(&longest).unwrap();
-    assert!(line.len() <= show_file::CUE_MOST, "{}", line.len());
 }
 
 #[test]
@@ -1778,7 +1567,7 @@ fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
 /// broken entry breaks the file at its line.
 #[test]
 fn a_file_keeps_its_outputs_each_number_once() {
-    use engine_core::{Color, OutputKind, OutputNumber, Rate, UniverseSet};
+    use engine_core::{Color, MAX_OUTPUTS, OutputKind, OutputNumber, Rate, UniverseSet};
     use show_file::SavedOutput;
 
     let ddp = r#"{"id":1,"kind":{"Ddp":{"address":"10.0.0.5:4048","color":"Rgb"}},"rate":"60","universes":[1]}"#;
@@ -1808,6 +1597,28 @@ fn a_file_keeps_its_outputs_each_number_once() {
             2,
         ),
     ];
+    // each output number with the most universes and the longest address
+    let of_64: Vec<_> = (1..=64).map(|universe| universe.to_string()).collect();
+    let of_64 = of_64.join(",");
+    let numbers = 1..=u8::try_from(MAX_OUTPUTS).unwrap();
+    let longest: Vec<_> = (numbers.clone())
+        .map(|id| {
+            format!(
+                r#"{{"id":{id},"kind":{{"Ddp":{{"address":"255.255.255.255:65535","color":"Rgbw"}}}},"rate":"44","universes":[{of_64}]}}"#
+            )
+        })
+        .collect();
+    let each_longest = numbers
+        .map(|id| SavedOutput {
+            id: OutputNumber::try_from(id).unwrap(),
+            kind: OutputKind::Ddp {
+                address: "255.255.255.255:65535".parse().unwrap(),
+                color: Color::Rgbw,
+            },
+            rate: Rate::FortyFour,
+            universes: UniverseSet::run(1, 64),
+        })
+        .collect();
     let file = show_file::write(&empty(), &Show::new(), &[]).unwrap();
     let key = file
         .lines()
@@ -1820,6 +1631,11 @@ fn a_file_keeps_its_outputs_each_number_once() {
     let cases = [
         ("R1 none", vec![], Ok(vec![])),
         ("R3 DDP and DMX USB Pro", vec![ddp, pro], Ok(both.clone())),
+        (
+            "each number with the longest line",
+            longest.iter().map(String::as_str).collect(),
+            Ok(each_longest),
+        ),
         (
             "R4 number 0",
             vec![r#"{"id":0,"kind":{"DmxUsbPro":{"adapter":1}},"rate":"44","universes":[1]}"#],
@@ -1963,25 +1779,6 @@ fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// True when `word` is in `text` with no word character before it and none after it.
-fn has_word(text: &str, word: &str) -> bool {
-    text.match_indices(word).any(|(at, _)| {
-        let before = text[..at].bytes().next_back();
-        let after = text[at + word.len()..].bytes().next();
-        !before.is_some_and(is_word) && !after.is_some_and(is_word)
-    })
-}
-
-/// True when `needle` is in `text` and no word character follows it.
-fn has_whole_name(text: &str, needle: &str) -> bool {
-    text.match_indices(needle).any(|(at, _)| {
-        !text[at + needle.len()..]
-            .bytes()
-            .next()
-            .is_some_and(is_word)
-    })
-}
-
 /// The word at the start of `text`, and the rest of `text`.
 fn word_and_rest(text: &str) -> (&str, &str) {
     text.split_at(
@@ -2076,25 +1873,4 @@ fn the_broken_place_of_a_file_comes_from_the_written_text() {
             "{NAME} keeps the case \"{case}\""
         );
     }
-}
-
-/// The room of the outputs is the constant `OUTPUTS_ROOM`, not its value.
-/// The test keeps the check of the reserved room: `show_file::LIMIT.most`.
-#[test]
-fn the_room_of_the_outputs_comes_from_the_constant() {
-    const NAME: &str = "the_longest_outputs_fit_beside_a_patch_at_its_most";
-    let text = text_of(&source("tests/file.rs"), NAME);
-    assert!(!text.is_empty(), "tests/file.rs has the test {NAME}");
-    assert!(
-        !has_word(&text, "2154"),
-        "{NAME} gives the room of the outputs as the number 2154"
-    );
-    assert!(
-        has_whole_name(&text, "show_file::OUTPUTS_ROOM"),
-        "{NAME} takes the room of the outputs from `show_file::OUTPUTS_ROOM`"
-    );
-    assert!(
-        text.contains("show_file::LIMIT.most"),
-        "{NAME} still checks the reserved room: `show_file::LIMIT.most`"
-    );
 }

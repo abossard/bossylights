@@ -46,6 +46,10 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
   - Open there: 1 manual run after a planted fault in Add widget did not answer for more than 5 s. It did not come back in 180 repeats, and nobody knows the cause.
   - Open there: when another client changes the show while Edit layout is on, Undo of this mode takes back that change. Changes repairs it.
 
+- **3 small changes of the engine:** an edit is never refused because the show would be too large for its file. Then the desk says that the show is not saved (`a_show_too_large_for_its_file_plays_and_is_saved_when_the_large_thing_is_gone`). `NextPlace` with `quantity: 0` gives the first free place from a given place on (`the_next_place_is_the_first_free_one_from_the_given_place_on`). `Types` gives all types of fixtures 1 time, each with the mode that a new fixture gets (`the_types_are_listed_with_the_mode_for_a_new_fixture`). 616 lines less. A save of the theatre rig needs about 4 ms more in a debug build, beside the output.
+  - For the window: the types come in the order of their bytes, so "beamZ" is after "Z". The library in the window must sort them as a person does.
+  - `BEHAVIOR.md` says that a new fixture gets the last mode with a dimmer and a colour. That is a fault of the mockup and 1 of the 22 repairs: it is the first one.
+
 ## Light: contract
 
 - **Data.** `Live` has all that a frame reads and changes: plays, levels, fades, the places of the FX, and the output at the last press. The stage has 1, and each preview has its own.
@@ -117,8 +121,8 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 
 ## Next 3 slices
 
-1. Things, slice 1: the show file reserves no room. With it the 2 small changes for Patch. The tests are written.
-2. Things, slice 2: the settings of a cue stack are a record.
+1. Things, slice 2: the settings of a cue stack are a record.
+2. Things, slice 3: a cue is a thing.
 3. The new window, slice 3 (the fixture library), then 6 (the keys) and 7 (details, names in place, the list), beside the work on the engine.
 
 The new window has 18 slices, in `harness/out/b4/brief-fabric.md`. It lives at `/desk.html` until it replaces the old one. Nothing links to it, and the app does not contain it. Browser tests with a finished engine and no cargo: `harness/out/b4/browser-test.sh FILE`. 2 small changes of the engine belong to it: `NextPlace` with `quantity: 0` (before its slice 3), and a question for all types of fixtures (before its slice 8).

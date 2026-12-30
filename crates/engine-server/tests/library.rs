@@ -1,5 +1,5 @@
 //! End to end: the engine process reads a folder of fixture definitions while it runs,
-//! shows in the state how many it read and how many failed, and answers `Search`,
+//! shows in the state how many it read and how many failed, and answers `Search`, `Types`,
 //! `Fixture` and `Failures`. A broken file is counted and named; the engine runs on.
 
 mod common;
@@ -268,20 +268,26 @@ async fn a_refused_mode_is_listed_and_the_files_other_modes_patch() {
 async fn the_state_shows_how_far_the_library_is_read() {
     let folder = folder("state");
     let missing = folder.join("missing");
-    let cases: [(Vec<&str>, Value); 3] = [
-        (vec![], json!("NoFolder")),
+    // (the arguments, the state, how many types there are)
+    let cases: [(Vec<&str>, Value, usize); 3] = [
+        (vec![], json!("NoFolder"), 0),
         (
             vec!["--fixtures", missing.to_str().unwrap()],
             json!("CannotOpen"),
+            0,
         ),
         (
             vec!["--fixtures", folder.to_str().unwrap()],
             json!({"Read": {"read": 11, "failed": 3}}),
+            11,
         ),
     ];
-    for (args, expected) in cases {
+    for (args, expected, count) in cases {
         let (_running, mut socket) = engine(&args).await;
         assert_eq!(read(&mut socket).await, expected, "{args:?}");
+        let answer = ask(&mut socket, &json!("Types")).await;
+        let types = answer["Types"]["types"].as_array().map(Vec::len);
+        assert_eq!(types, Some(count), "{args:?}: {answer}");
     }
 }
 
@@ -378,6 +384,182 @@ async fn the_library_answers_search_fixture_and_failures() {
             "{request}: {answer}"
         );
     }
+}
+
+/// A type: the maker, the model, the kind, each mode with its channels, and the place of the mode
+/// that a new fixture gets.
+type TypeRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(&'static str, u16)],
+    usize,
+);
+
+/// `Types` lists each type one time, by maker and model, with the first mode that has a dimmer and a
+/// colour. The modes are those of the definitions, read by hand.
+#[tokio::test]
+async fn the_types_are_listed_with_the_mode_for_a_new_fixture() {
+    const MIXER: &str = r#"<FixtureDefinition>
+ <Manufacturer>Example</Manufacturer><Model>Mixer</Model><Type>Follow Spot</Type>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Red" Preset="IntensityRed"/>
+ <Channel Name="Cyan" Preset="IntensityCyan"/>
+ <Channel Name="Magenta" Preset="IntensityMagenta"/>
+ <Channel Name="Yellow" Preset="IntensityYellow"/>
+ <Mode Name="Dimmer Red"><Channel Number="0">Dimmer</Channel><Channel Number="1">Red</Channel></Mode>
+ <Mode Name="CMY"><Channel Number="0">Cyan</Channel><Channel Number="1">Magenta</Channel><Channel Number="2">Yellow</Channel></Mode>
+ <Mode Name="Dimmer CM"><Channel Number="0">Dimmer</Channel><Channel Number="1">Cyan</Channel><Channel Number="2">Magenta</Channel></Mode>
+ <Mode Name="Dimmer CMY"><Channel Number="0">Dimmer</Channel><Channel Number="1">Cyan</Channel><Channel Number="2">Magenta</Channel><Channel Number="3">Yellow</Channel></Mode>
+</FixtureDefinition>"#;
+    let folder = empty(&format!("types-{}", process::id()));
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // By the names of the copies the types have another order, and the Generic RGB is there twice.
+    let files = [
+        "crates/fixture-library/tests/definitions/XStatic-X-240Bar-RGB.qxf",
+        "fixtures/qlcplus/Varytec/Varytec-Hero-Spot-60.qxf",
+        "crates/rig/tests/definitions/Proel-Analogue-Dimmer-6Ch.qxf",
+        "crates/fixture-library/tests/definitions/JB-Systems-Lounge-Laser-DMX.qxf",
+        "crates/fixture-library/tests/definitions/Generic-Generic-RGBW.qxf",
+        "crates/fixture-library/tests/definitions/Generic-Generic-RGB.qxf",
+        "crates/fixture-library/tests/definitions/Generic-Generic-RGB.qxf",
+        "crates/fixture-library/tests/definitions/Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
+        "crates/fixture-library/tests/definitions/American-DJ-Ultra-Bar-6.qxf",
+    ];
+    for (n, file) in files.iter().enumerate() {
+        fs::copy(repository.join(file), folder.join(format!("{n}.qxf"))).unwrap();
+    }
+    fs::write(folder.join("mixer.qxf"), MIXER).unwrap();
+    let rows: [TypeRow; 9] = [
+        (
+            "American DJ",
+            "Ultra Bar 6",
+            "LED Bar (Beams)",
+            &[
+                ("3 Channels mode", 3),
+                ("5 Channels mode", 5),
+                ("6 Channels mode", 6),
+                ("7 Channels mode", 7),
+                ("8 Channels mode", 8),
+                ("9 Channels mode", 9),
+                ("11 Channels mode", 11),
+            ],
+            1,
+        ),
+        // The modes 33 Channel and 32 Channel are refused, so they are in no list.
+        (
+            "Eurolite",
+            "LED IP PIX Strobe Frost",
+            "Color Changer",
+            &[
+                ("35 Channel", 35),
+                ("26 Channel", 26),
+                ("25 Channel", 25),
+                ("19 Channel", 19),
+                ("11 Channel", 11),
+                ("7 Channel", 7),
+            ],
+            3,
+        ),
+        (
+            "Example",
+            "Mixer",
+            "Follow Spot",
+            &[
+                ("Dimmer Red", 2),
+                ("CMY", 3),
+                ("Dimmer CM", 3),
+                ("Dimmer CMY", 4),
+            ],
+            3,
+        ),
+        (
+            "Generic",
+            "Generic RGB",
+            "Color Changer",
+            &[
+                ("RGB", 3),
+                ("GRB", 3),
+                ("BGR", 3),
+                ("RGB Dimmer", 4),
+                ("Dimmer RGB", 4),
+            ],
+            3,
+        ),
+        (
+            "Generic",
+            "Generic RGBW",
+            "Color Changer",
+            &[
+                ("RGBW", 4),
+                ("WRGB", 4),
+                ("RGBW Dimmer", 5),
+                ("WRGB Dimmer", 5),
+                ("Dimmer RGBW", 5),
+                ("Dimmer WRGB", 5),
+            ],
+            2,
+        ),
+        // No mode of the laser and of the dimmer has a colour.
+        (
+            "JB Systems",
+            "Lounge Laser DMX",
+            "Laser",
+            &[("1-Channel", 1), ("7-Channel", 7)],
+            0,
+        ),
+        (
+            "Proel",
+            "Analogue Dimmer 6Ch",
+            "Dimmer",
+            &[("6Ch Mode", 6), ("1Ch Group Mode", 1)],
+            0,
+        ),
+        // The first mode has a dimmer and no colour, the second one has a colour wheel too.
+        (
+            "Varytec",
+            "Hero Spot 60",
+            "Moving Head",
+            &[("8 Channel", 8), ("14 Channel", 14)],
+            1,
+        ),
+        (
+            "XStatic",
+            "X-240Bar RGB",
+            "LED Bar (Pixels)",
+            &[
+                ("2 Channel", 2),
+                ("3 Channel", 3),
+                ("4 Channel", 4),
+                ("7 Channel", 7),
+                ("14 Channel", 14),
+                ("26 Channel", 26),
+            ],
+            2,
+        ),
+    ];
+    let types: Vec<Value> = (rows.into_iter())
+        .map(|(maker, model, kind, modes, mode)| {
+            let modes: Vec<Value> = (modes.iter())
+                .map(|(name, channels)| json!({"name": name, "channels": channels}))
+                .collect();
+            json!({"maker": maker, "model": model, "kind": kind, "modes": modes, "mode": mode})
+        })
+        .collect();
+
+    let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
+    // `Search` reads the same library: when it finds nothing after the answer, the library was not
+    // read at the time of the answer.
+    loop {
+        let early = ask(&mut socket, &json!("Types")).await;
+        let found = ask(&mut socket, &json!({"Search": {"text": "rgb"}})).await;
+        if found["Found"]["fixtures"] != json!([]) {
+            break;
+        }
+        assert_eq!(early, json!({"Types": {"types": []}}));
+    }
+    let answer = ask(&mut socket, &json!("Types")).await;
+    assert_eq!(answer, json!({"Types": {"types": types}}));
 }
 
 /// A named pipe never ends while nobody writes to it: it is a failure, and the rest is read.

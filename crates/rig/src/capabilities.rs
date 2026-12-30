@@ -28,7 +28,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 use engine_core::{Channel, Gobo, Light, LightNumber, LightRun, Property, Refusal, Rgb, Wheel};
-use fixture_library::{Byte, Does, Function, Range};
+use fixture_library::{Byte, Does, Function, Mode, Range};
 
 /// The wheels of one light.
 pub(crate) struct Wheels {
@@ -230,6 +230,18 @@ fn mixes(function: &Function) -> bool {
             | Function::Magenta
             | Function::Yellow
     )
+}
+
+/// Whether a fixture in the mode `mode` has a dimmer and colours: from red, green and blue, from cyan,
+/// magenta and yellow, or from a colour wheel.
+pub fn has_dimmer_and_colours(mode: &Mode) -> bool {
+    let lit = (mode.channels.iter()).filter(|c| c.byte == Byte::Coarse && !c.drives_a_laser());
+    let roles: Vec<Function> = lit.map(fixture_library::Channel::role).collect();
+    let has = |parts: &[Function]| parts.iter().all(|part| roles.contains(part));
+    has(&[Function::Dimmer])
+        && (has(&[Function::Red, Function::Green, Function::Blue])
+            || has(&[Function::Cyan, Function::Magenta, Function::Yellow])
+            || mode.channels.iter().any(is_colour_wheel))
 }
 
 fn is_colour_wheel(channel: &fixture_library::Channel) -> bool {

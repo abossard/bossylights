@@ -41,11 +41,6 @@
 //! A show file's fixtures come back with [`Patch::restore`]: each at its own number and
 //! lights, checked as patch checks them, and refused when it has another's number or light.
 //!
-//! A patch kept in a show file ([`Patch::kept_in`]) refuses every change whose file would
-//! be over the file's most bytes ([`Refusal::ShowFileFull`]): the file always holds the
-//! patch. The file's text is the show file's to write (`crates/show-file`), so its
-//! [`Limit`] brings the measure.
-//!
 //! An output is no part of the patch: a fixture needs none, and an output can go at any time.
 
 use crate::channels::{self, Lowered};
@@ -77,7 +72,7 @@ use engine_core::{
     FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home,
     Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
     NameChange, Pair, PaletteKind, Panel, PatchCommand, Patched, Position, PositionPalette,
-    Property, Refusal, Rgb, SavedCue, Setting, Target, Text, UniverseSet, Universes, Value, Wiring,
+    Property, Refusal, Rgb, Setting, Target, Text, UniverseSet, Universes, Value, Wiring,
 };
 use fixture_library::{Channel, Fixture, Function, Mode};
 
@@ -103,34 +98,9 @@ pub struct Patch {
     palettes: Vec<NamedColour>,
     /// The position palettes, in the order they were made.
     position_palettes: Vec<NamedPositions>,
-    /// The show file it is kept in, `None` when it is kept in none.
-    limit: Option<Limit>,
     /// The controls of the configuration.
     controls: Arc<ControlLines>,
 }
-
-/// The show file a patch is kept in: its most bytes, and whether a patch's file is at
-/// most that long. A calculation of the show file's, brought in so the patch measures
-/// every change without knowing the file's text.
-#[derive(Clone, Copy, Debug)]
-pub struct Limit {
-    pub most: usize,
-    pub fits: fn(&Patch, &mut dyn Iterator<Item = &SavedCue>) -> bool,
-    /// The file's text of a fixture's definition (maker, model, mode), made once when the
-    /// fixture is patched and kept with it: a change of anything else does not encode it
-    /// again, so `fits` sums what is kept and never encodes a mode.
-    pub encode: fn(&str, &str, &Mode) -> Option<Arc<str>>,
-}
-
-impl PartialEq for Limit {
-    fn eq(&self, other: &Self) -> bool {
-        self.most == other.most
-            && core::ptr::fn_addr_eq(self.fits, other.fits)
-            && core::ptr::fn_addr_eq(self.encode, other.encode)
-    }
-}
-
-impl Eq for Limit {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedColour {
@@ -485,8 +455,6 @@ struct Entry {
     mode: Mode,
     /// The wiring of a pixel panel.
     wiring: Wiring,
-    /// The file's text of its definition, once the patch is kept in a show file.
-    text: Option<Arc<str>>,
     taken: Taken,
     first: LightNumber,
     lights: u16,
@@ -613,7 +581,6 @@ impl Patch {
             group_masters: Vec::new(),
             palettes: Vec::new(),
             position_palettes: Vec::new(),
-            limit: None,
             controls: Arc::new(ControlLines::shipped()),
         }
     }
@@ -641,74 +608,22 @@ impl Patch {
         &self.controls
     }
 
-    /// This patch, kept in the show file of `limit`: from now on a change whose file
-    /// would be over its most bytes is refused.
-    #[must_use]
-    pub fn kept_in(mut self, limit: Limit) -> Self {
-        for entry in &mut self.fixtures {
-            if entry.text.is_none() {
-                let text = (limit.encode)(&entry.maker, &entry.model, &entry.mode);
-                Arc::make_mut(entry).text = text;
-            }
-        }
-        self.limit = Some(limit);
-        self
-    }
-
-    /// `ShowFileFull` when this patch is over the most bytes the show file it is kept in
-    /// gives it ([`Limit::most`]), so the cue stacks have less than their room: one opened from
-    /// a file at its most bytes. A patch kept in no file fits.
-    pub fn fits(&self) -> Result<(), Refusal> {
-        self.fits_cues(core::iter::empty())
-    }
-
-    /// Check the prospective patch and cue stacks together against their shared file limit.
-    pub fn fits_cues<'a>(
-        &self,
-        mut cues: impl Iterator<Item = &'a SavedCue>,
-    ) -> Result<(), Refusal> {
-        match self.limit {
-            Some(limit) if !(limit.fits)(self, &mut cues) => Err(Refusal::ShowFileFull {
-                most: u32::try_from(limit.most).unwrap_or(u32::MAX),
-            }),
-            Some(_) | None => Ok(()),
-        }
-    }
-
-    /// The file's text of the definition fixture `fixture` is patched from, when it was
-    /// made ([`Limit::encode`]).
-    pub fn definition_text(&self, fixture: u16) -> Option<&Arc<str>> {
-        self.entry(fixture).ok().and_then(|e| e.text.as_ref())
-    }
-
     /// The only place the patch changes. `library` is where a patched fixture is looked
-    /// up. The new patch is `None` when it stays as it is. On a refusal nothing changed:
-    /// also when the new patch would not fit in the show file it is kept in.
+    /// up. The new patch is `None` when it stays as it is. On a refusal nothing changed.
     pub fn update(
         &self,
         command: PatchCommand,
         library: &[Fixture],
     ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
-        self.update_with_cues(command, library, core::iter::empty())
-    }
-
-    /// Apply a command with the show's current cue stacks included in the file size check.
-    pub fn update_with_cues<'a>(
-        &self,
-        command: PatchCommand,
-        library: &[Fixture],
-        cues: impl Iterator<Item = &'a SavedCue>,
-    ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
         let (patch, mut effects) = self.changed_by(command, library)?;
         if let Some(new) = &patch {
-            new.fits_cues(cues)?;
             effects.extend(self.effects_to(new));
         }
         Ok((patch, effects))
     }
 
-    /// What `command` makes of this patch, before the show file is asked, and the effects that
-    /// the two patches do not show ([`Self::effects_to`]).
+    /// What `command` makes of this patch, and the effects that the two patches do not show
+    /// ([`Self::effects_to`]).
     fn changed_by(
         &self,
         command: PatchCommand,
@@ -1167,7 +1082,6 @@ impl Patch {
     ) -> Result<(Self, Vec<u16>), Refusal> {
         at.check(self.universes)?;
         let shape = kind.shape();
-        let text = self.text_of(kind);
         let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name, &[]));
         let mut fixtures = self.fixtures.clone();
         let mut numbers = Vec::new();
@@ -1188,16 +1102,10 @@ impl Patch {
                 FixtureOptions::default(),
             );
             numbers.push(new.fixture.get());
-            let entry = Arc::new(self.build(new, taken, text.clone())?);
+            let entry = Arc::new(self.build(new, taken)?);
             put(&mut fixtures, entry);
         }
         Ok((self.with(fixtures), numbers))
-    }
-
-    /// The file's text of the definition of `kind`, when the patch is kept in a show file.
-    fn text_of(&self, kind: Kind<'_>) -> Option<Arc<str>> {
-        self.limit
-            .and_then(|limit| (limit.encode)(kind.maker, kind.model, kind.mode))
     }
 
     /// The type and the mode of a pixel panel. Refused when the engine has too few lights for it,
@@ -1256,8 +1164,8 @@ impl Patch {
         Err(shape.past_the_end())
     }
 
-    /// The fixture `new` on the channels `taken`, with the file's text `text` of its definition.
-    fn build(&self, new: Placed, taken: Taken, text: Option<Arc<str>>) -> Result<Entry, Refusal> {
+    /// The fixture `new` on the channels `taken`.
+    fn build(&self, new: Placed, taken: Taken) -> Result<Entry, Refusal> {
         let first = new
             .first
             .checked_sub(1)
@@ -1278,7 +1186,6 @@ impl Patch {
             model: new.model,
             mode: new.mode,
             wiring: new.wiring,
-            text,
             taken,
             first,
             lights: rigged.lights,
@@ -1344,7 +1251,7 @@ impl Patch {
                 Some(next) => self.free_place(others, shape, next)?,
                 None => self.place(others, shape, to + from - first)?,
             };
-            self.build(was.placed(), taken, was.text.clone())
+            self.build(was.placed(), taken)
         })
     }
 
@@ -1354,7 +1261,6 @@ impl Patch {
     /// to the next free place.
     fn retyped(&self, numbers: &Fixtures, kind: Kind<'_>) -> Result<Self, Refusal> {
         let shape = kind.shape();
-        let text = self.text_of(kind);
         let mut made = Vec::new();
         let patch = self.remade(numbers, |was, next, others, all| {
             let start = was.taken.start().max(next.unwrap_or_default());
@@ -1375,7 +1281,7 @@ impl Patch {
                 was.options_on(kind.mode),
             );
             made.push(was.number);
-            self.build(new, taken, text.clone())
+            self.build(new, taken)
         })?;
         let mut followed = patch.clone();
         for number in made {
@@ -1448,7 +1354,7 @@ impl Patch {
         let others = fixtures.iter().map(|entry| &**entry);
         let others = others.filter(|entry| entry.number != new.fixture.get());
         let taken = self.place(others, shape, flat(new.at))?;
-        self.build(new, taken, None)
+        self.build(new, taken)
     }
 
     /// `cue`, a cue on the patch `before`, after a change of the type or the mode of the
@@ -2768,12 +2674,13 @@ impl Patch {
     }
 
     /// Where the next fixture of `channels` channels goes after `quantity` of them from `at` on:
-    /// the first place from there that has room. `None` when the universes have none.
+    /// the first place from there that has room, from `at` itself after 0. `None` when the
+    /// universes have none.
     pub fn next_place(
         &self,
         at: ChannelNumbers,
         channels: usize,
-        quantity: NonZeroU16,
+        quantity: u16,
     ) -> Option<ChannelNumbers> {
         let shape = Shape::plain(channels);
         let after = |start: u32, _| {
@@ -2785,7 +2692,7 @@ impl Patch {
             })
             .ok()
         };
-        let start = (0..quantity.get()).try_fold(u32::try_from(flat(at)).ok()?, after)?;
+        let start = (0..quantity).try_fold(u32::try_from(flat(at)).ok()?, after)?;
         let others = self.fixtures.iter().map(|entry| &**entry);
         Some(self.free_place(others, shape, start).ok()?.address())
     }
@@ -3430,7 +3337,6 @@ impl Patch {
             group_masters: self.group_masters.clone(),
             palettes: self.palettes.clone(),
             position_palettes: self.position_palettes.clone(),
-            limit: self.limit,
             controls: Arc::clone(&self.controls),
         };
         patch.table = Box::new(patch.plan());

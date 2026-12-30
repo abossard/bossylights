@@ -1,5 +1,5 @@
 //! The fixture library of this engine: the definitions in the `--fixtures` folder, read
-//! once on threads of their own, and the answers to `Search`, `Fixture` and `Failures`.
+//! once on threads of their own, and the answers to `Search`, `Types`, `Fixture` and `Failures`.
 //!
 //! ```text
 //! start(folder) --> threads "fixtures": every .qxf under the folder --> watch<Shelf> --> each connection
@@ -22,8 +22,8 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use tokio::sync::watch;
 use wire::{
-    Asked, Failure, FixtureKind, LeftOutLayout, Library, MATCHES, Match, ModeChannels, ModeSize,
-    NamedChannel, Reply, Why,
+    Asked, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, MATCHES, Match, ModeChannels,
+    ModeSize, NamedChannel, Reply, Why,
 };
 
 /// Where reading the folder is, and what it read.
@@ -35,6 +35,8 @@ pub enum Shelf {
     Read {
         fixtures: Vec<Fixture>,
         failures: Vec<Failed>,
+        /// The answer to `Types`.
+        types: Option<String>,
     },
 }
 
@@ -87,22 +89,35 @@ pub fn start(folder: Option<PathBuf>) -> watch::Receiver<Arc<Shelf>> {
     let failed = Arc::clone(&reader);
     let started = thread::Builder::new()
         .name("fixtures".into())
-        .spawn(move || reader.send_replace(Arc::new(read(&folder, |_| true))));
+        .spawn(move || {
+            let shelf = match read(&folder, |_| true) {
+                None => Shelf::CannotOpen,
+                Some((fixtures, failures)) => Shelf::Read {
+                    types: types(&fixtures),
+                    fixtures,
+                    failures,
+                },
+            };
+            reader.send_replace(Arc::new(shelf))
+        });
     if started.is_err() {
         failed.send_replace(Arc::new(Shelf::CannotOpen));
     }
     shelf
 }
 
-/// Reads every `.qxf` file under `folder` whose bytes are `wanted`, in the order of their names.
-fn read(folder: &Path, wanted: impl Fn(&[u8]) -> bool + Sync) -> Shelf {
+/// Reads every `.qxf` file under `folder` whose bytes are `wanted`, in the order of their names:
+/// the fixtures and the failures of the shelf. `None` when the folder cannot be listed.
+fn read(
+    folder: &Path,
+    wanted: impl Fn(&[u8]) -> bool + Sync,
+) -> Option<(Vec<Fixture>, Vec<Failed>)> {
     let mut paths = Vec::new();
     let mut unlisted = Vec::new();
-    if files(folder, &mut paths, &mut unlisted).is_err() {
-        return Shelf::CannotOpen;
-    }
+    files(folder, &mut paths, &mut unlisted).ok()?;
     paths.sort();
-    shelve(read_files(&paths, folder, wanted), unlisted, folder)
+    let files = read_files(&paths, folder, wanted);
+    Some(shelve(files, unlisted, folder))
 }
 
 /// The definitions under `folder` of the makers and models `types`, as the shelf has them: of two
@@ -116,13 +131,10 @@ pub(crate) fn of_types(folder: &Path, types: &BTreeSet<(String, String)>) -> Vec
     let one_of_them = |bytes: &[u8]| {
         str::from_utf8(bytes).is_ok_and(|text| types.iter().any(|of| can_be(text, of)))
     };
-    match read(folder, one_of_them) {
-        Shelf::Read { mut fixtures, .. } => {
-            fixtures.retain(|f| types.contains(&(f.maker.clone(), f.model.clone())));
-            fixtures
-        }
-        Shelf::NoFolder | Shelf::Reading | Shelf::CannotOpen => Vec::new(),
-    }
+    read(folder, one_of_them).map_or_else(Vec::new, |(mut fixtures, _)| {
+        fixtures.retain(|f| types.contains(&(f.maker.clone(), f.model.clone())));
+        fixtures
+    })
 }
 
 /// Whether the definition `text` can be of `maker` and `model`: it has each run of their ASCII
@@ -264,9 +276,13 @@ fn files(
     Ok(())
 }
 
-/// The shelf of what `files` gave, in their order: of two files with the same maker and model
-/// the first one is on the shelf.
-fn shelve(files: Vec<FileRead>, unlisted: Vec<(PathBuf, io::Error)>, folder: &Path) -> Shelf {
+/// The fixtures and the failures of what `files` gave, in their order: of two files with the same
+/// maker and model the first one is on the shelf.
+fn shelve(
+    files: Vec<FileRead>,
+    unlisted: Vec<(PathBuf, io::Error)>,
+    folder: &Path,
+) -> (Vec<Fixture>, Vec<Failed>) {
     let mut fixtures = Vec::new();
     let mut failures: Vec<Failed> = unlisted
         .into_iter()
@@ -290,7 +306,7 @@ fn shelve(files: Vec<FileRead>, unlisted: Vec<(PathBuf, io::Error)>, folder: &Pa
         }
     }
     failures.sort_by(|a, b| a.file.cmp(&b.file));
-    Shelf::Read { fixtures, failures }
+    (fixtures, failures)
 }
 
 /// Why `fixture` stays off the shelf, if it does: `Fixture` could not ask for it by maker
@@ -319,7 +335,9 @@ impl Shelf {
             Self::NoFolder => Library::NoFolder,
             Self::Reading => Library::Reading,
             Self::CannotOpen => Library::CannotOpen,
-            Self::Read { fixtures, failures } => Library::Read {
+            Self::Read {
+                fixtures, failures, ..
+            } => Library::Read {
                 read: count(fixtures.len()),
                 failed: count(failures.len()),
             },
@@ -340,17 +358,7 @@ impl Shelf {
             .into_iter()
             .take(MATCHES)
             .collect();
-        let sizes: Vec<Vec<ModeSize>> = found
-            .iter()
-            .map(|fixture| {
-                (fixture.modes.iter())
-                    .map(|mode| ModeSize {
-                        name: &mode.name,
-                        channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
-                    })
-                    .collect()
-            })
-            .collect();
+        let sizes: Vec<Vec<ModeSize>> = found.iter().map(|fixture| sizes(fixture)).collect();
         let fixtures: Vec<Match> = found
             .iter()
             .zip(&sizes)
@@ -364,6 +372,14 @@ impl Shelf {
         json(&Reply::Found {
             fixtures: &fixtures,
         })
+    }
+
+    /// `Types`: each fixture read, by maker and model.
+    pub fn types(&self) -> Option<String> {
+        match self {
+            Self::Read { types, .. } => types.clone(),
+            Self::NoFolder | Self::Reading | Self::CannotOpen => json(&Reply::Types { types: &[] }),
+        }
     }
 
     /// `Fixture`: its modes, each channel by name and function. `NoSuchFixture` when no
@@ -427,6 +443,36 @@ impl Shelf {
             failures: &failures,
         })
     }
+}
+
+/// The answer to `Types` for `fixtures`.
+fn types(fixtures: &[Fixture]) -> Option<String> {
+    let mut fixtures: Vec<&Fixture> = fixtures.iter().collect();
+    fixtures.sort_unstable_by_key(|fixture| (&fixture.maker, &fixture.model));
+    let sizes: Vec<Vec<ModeSize>> = fixtures.iter().map(|fixture| sizes(fixture)).collect();
+    let types: Vec<FixtureType> = (fixtures.iter())
+        .zip(&sizes)
+        .map(|(fixture, modes)| FixtureType {
+            maker: &fixture.maker,
+            model: &fixture.model,
+            kind: fixture.kind.name(),
+            modes,
+            mode: (fixture.modes.iter())
+                .position(rig::has_dimmer_and_colours)
+                .unwrap_or(0),
+        })
+        .collect();
+    json(&Reply::Types { types: &types })
+}
+
+/// Each mode of `fixture` with its number of channels.
+fn sizes(fixture: &Fixture) -> Vec<ModeSize<'_>> {
+    (fixture.modes.iter())
+        .map(|mode| ModeSize {
+            name: &mode.name,
+            channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
+        })
+        .collect()
 }
 
 /// A reply is plain numbers and text: this does not fail.

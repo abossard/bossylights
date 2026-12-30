@@ -202,10 +202,6 @@ pub enum Refusal {
     LastCue,
     /// The group has no such member.
     NotInGroup,
-    /// Then the show file would be longer than its `most` bytes, and would not open.
-    ShowFileFull {
-        most: u32,
-    },
     /// No cue stack is saved with that number.
     NoSuchStack,
     /// The cue stack `stack` is not saved, or it has no cue `cue`, counted from 1.

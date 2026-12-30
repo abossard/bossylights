@@ -1832,12 +1832,10 @@ impl CellControl {
         })
     }
 
-    /// The desk puts at most this many XY pads in Execute: the show file keeps room for them
-    /// (A 143).
+    /// The desk puts at most this many XY pads in Execute (A 143).
     pub const XY_PADS: usize = 16;
 
-    /// The desk puts at most this many cells of colour palettes in Execute: the show file
-    /// keeps room for them (A 145).
+    /// The desk puts at most this many cells of colour palettes in Execute (A 145).
     pub const COLOUR_PALETTES: usize = 16;
 
     /// How many controls of this kind the desk puts in Execute at most, with the refusal for
