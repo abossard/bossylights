@@ -62,7 +62,7 @@ impl Take {
                 layer: layer.clone(),
             };
             let off = |at_once| Event::Off { stack, at_once };
-            let step = |row, back| Event::Step(stack, Press { at, row, back });
+            let step = |step| Event::Step(stack, Press { at, step });
             match &action.did {
                 Did::On(start) => events.push((at, on(*start))),
                 Did::Off { at_once } => events.push((at, off(*at_once))),
@@ -85,8 +85,9 @@ impl Take {
                         events.push((at, off(false)));
                     }
                 }
-                Did::Go { row } => events.push((at, step(*row, false))),
-                Did::Back { row } => events.push((at, step(*row, true))),
+                Did::Go { row } => events.push((at, step(Step::Go { row: *row }))),
+                Did::Back { row } => events.push((at, step(Step::Back { row: *row }))),
+                Did::GoTo { cue } => events.push((at, step(Step::GoTo { cue: *cue }))),
                 // `holds.rs` has the values of the programmer
                 Did::Apply { .. } | Did::Values(_) | Did::Release | Did::ReleaseAll => {}
             }
@@ -100,8 +101,22 @@ impl Take {
 #[derive(Clone, Copy)]
 pub(crate) struct Press {
     pub(crate) at: Duration,
-    pub(crate) row: u8,
-    pub(crate) back: bool,
+    pub(crate) step: Step,
+}
+
+/// What a press does with the cue that shows.
+#[derive(Clone, Copy)]
+pub(crate) enum Step {
+    Go {
+        row: u8,
+    },
+    Back {
+        row: u8,
+    },
+    /// To the cue with this id.
+    GoTo {
+        cue: u32,
+    },
 }
 
 /// A time in which a take has a cue stack on, and what the operator did with it.
@@ -111,6 +126,8 @@ pub(crate) struct TakeRun {
     pub(crate) on: Duration,
     /// The cue of each row of Go and Back at its start.
     pub(crate) cues: [u16; LEVELS],
+    /// The id of the cue that it starts with.
+    pub(crate) cue: Option<u32>,
     pub(crate) presses: Vec<Press>,
     /// The level of its fader, from `on` or before it.
     pub(crate) levels: Levels,
@@ -289,6 +306,7 @@ impl<S: Stacks> Replay<'_, S> {
             },
             on,
             cues: start.cues,
+            cue: start.cue,
             presses: Vec::new(),
             levels,
             layer,

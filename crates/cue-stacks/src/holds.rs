@@ -157,6 +157,7 @@ impl Take {
                     | Did::Line(_)
                     | Did::Go { .. }
                     | Did::Back { .. }
+                    | Did::GoTo { .. }
                     | Did::Release,
                     _,
                 ) => {}

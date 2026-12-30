@@ -1789,6 +1789,9 @@ const ON: &str = r#"{"On":{}}"#;
 const OFF: &str = r#"{"Off":{}}"#;
 const GO: &str = r#"{"Go":{}}"#;
 const BACK: &str = r#"{"Back":{}}"#;
+/// To cue 2 of LOOP and of BY_GO, by the ids that the cues get in [`stacks`].
+const TO_LOOP_2: &str = r#"{"GoTo":{"cue":3}}"#;
+const TO_BY_GO_2: &str = r#"{"GoTo":{"cue":16}}"#;
 const APPLY: &str = r#"{"Apply":{}}"#;
 const RELEASE: &str = r#""Release""#;
 
@@ -2118,6 +2121,33 @@ fn a_take_plays_the_actions_of_the_operator_at_each_place_of_the_song() {
             ],
         },
         TakeCase {
+            name: "Go to cue starts its cue with each timing, goes on from there, and does nothing on a cue stack that is off or for a cue that is gone",
+            drop: &[],
+            cues: &[],
+            actions: &[
+                (1_000, LOOP, TO_LOOP_2),
+                (2_000, LOOP, ON),
+                (2_500, LOOP, TO_LOOP_2),
+                (2_600, LOOP, r#"{"GoTo":{"cue":60000}}"#),
+                (5_000, BY_GO, r#"{"On":{"cue":16}}"#),
+                (6_000, BY_GO, GO),
+                (7_000, BY_GO, TO_BY_GO_2),
+                (8_000, LOOP, r#"{"On":{"cue":3}}"#),
+            ],
+            hands: &[],
+            at: &[
+                (1_500, &[]),
+                (2_400, &["Take 1.1 at 400"]),
+                (3_400, &["Take 1.2 at 1400"]),
+                (3_600, &["Take 1.1 at 1600"]),
+                (5_500, &["Take 7.2 at 500"]),
+                (6_500, &["Take 7.1 at 1500"]),
+                (7_500, &["Take 7.2 at 2500"]),
+                (8_500, &["Take 1.2 at 500"]),
+                (9_200, &["Take 1.1 at 1200"]),
+            ],
+        },
+        TakeCase {
             name: "a Go puts its cue stack above the others, and a Back leaves the order",
             drop: &[],
             cues: &[],
@@ -2335,6 +2365,7 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
         full: full.map(ms),
         holds: holds.map(ms),
     };
+    let to = |stack, cue| Deed::GoTo { stack, cue };
     let up = |number, at_once| Deed::Up {
         stack: number,
         at_once,
@@ -2547,6 +2578,25 @@ fn a_pass_of_the_hand_goes_over_the_take_that_the_song_plays() {
                 (1_300, BY_GO, GO),
                 (1_350, BY_GO, r#"{"Line":[[0,100]]}"#),
                 (1_400, BY_GO, r#"{"Back":{"row":1}}"#),
+            ],
+        },
+        PassCase {
+            name: "Go to cue has its cue, and at the time of an On it is the cue of the start",
+            before: &[],
+            on: &[],
+            masters: &[],
+            start: 0,
+            presses: &[
+                (1_000, on(LOOP, None, None)),
+                (1_000, to(LOOP, 3)),
+                (1_300, to(LOOP, 1)),
+                (1_300, to(LOOP, 3)),
+            ],
+            end: 6_000,
+            after: &[
+                (1_000, LOOP, r#"{"On":{"cue":3}}"#),
+                (1_300, LOOP, r#"{"GoTo":{"cue":1}}"#),
+                (1_300, LOOP, TO_LOOP_2),
             ],
         },
         PassCase {

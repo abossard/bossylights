@@ -28,7 +28,7 @@
 use crate::compile::Plan;
 use crate::line::Levels;
 use crate::phase_map::{CorrectedPhase, Correction, PhaseMap};
-use crate::replay::{Stacks, TakeRun};
+use crate::replay::{Stacks, Step, TakeRun};
 use crate::take::{Pass, PassLayer, Take, TakeTime, Thing, ms};
 use crate::trail::{Passed, Rows};
 use crate::{HoldKey, Patch, Show, SongCue};
@@ -1884,22 +1884,29 @@ impl Show {
         })
     }
 
-    /// The parts of a cue stack while a take has it on: one for its start and one for each Go and
-    /// Back, which goes on with the time of the cue stack and with its FX, at `place`. The end of the
-    /// pass that has it over the take cuts a part. Each part has its order in the show: a Go is the
-    /// latest start (M17), and a Back is none.
+    /// The parts of a cue stack while a take has it on: one for its start and one for each Go, Back and
+    /// Go to cue, which goes on with the time of the cue stack and with its FX, at `place`. The end of the
+    /// pass that has it over the take cuts a part. Each part has its order in the show: a Go and a Go to
+    /// cue are the latest start (M17), and a Back is none.
     fn stepped(&self, place: u16, of: TakeRun, data: Option<&PhaseMap>) -> Vec<(Order, Part)> {
         let level = SongLevel::Take;
         let at = SongPlace { level, place };
         let Some(whole) = self.part(at, &of.run, data) else {
             return Vec::new();
         };
+        let stack = of.run.stack;
+        let goes_to = |active: &ActiveCues, cue: u32, at: Since| {
+            let place = self.things.cues(stack).position(|(id, _)| id == cue)?;
+            (whole.plan).went_to(active, u16::try_from(place).ok()?, at)
+        };
+        let first = ActiveCues {
+            cues: of.cues,
+            ..ActiveCues::default()
+        };
+        let to = (of.cue).and_then(|cue| goes_to(&first, cue, Since::default()));
         let mut starts = Vec::from([(whole.start, whole.start)]);
         let mut rows = Vec::from([Rows {
-            active: ActiveCues {
-                cues: of.cues,
-                ..ActiveCues::default()
-            },
+            active: to.unwrap_or(first),
             place: whole.start,
         }]);
         for press in of.presses {
@@ -1907,12 +1914,15 @@ impl Show {
                 break;
             };
             let at = Since::at_tempo(whole.age_at(press.at), beat_of(data));
-            if let Some(active) = whole
-                .plan
-                .stepped(&last.active, (press.row, press.back), at)
+            let (active, order) = match press.step {
+                Step::Go { row } => ((whole.plan).stepped(&last.active, (row, false), at), press.at),
+                Step::Back { row } => ((whole.plan).stepped(&last.active, (row, true), at), *order),
+                Step::GoTo { cue } => (goes_to(&last.active, cue, at), press.at),
+            };
+            if let Some(active) = active
                 && press.at < whole.end
             {
-                starts.push((press.at, if press.back { *order } else { press.at }));
+                starts.push((press.at, order));
                 rows.push(Rows {
                     active,
                     place: press.at,
@@ -1920,7 +1930,7 @@ impl Show {
             }
         }
         let (levels, rows) = (Arc::new(of.levels), Arc::<[Rows]>::from(rows));
-        let priority = self.stack(of.run.stack).priority;
+        let priority = self.stack(stack).priority;
         let ends = (starts.iter().skip(1)).map(|(start, _)| Some(*start));
         let mut parts = Vec::new();
         for (shows, (&(start, own), next)) in starts.iter().zip(ends.chain([None])).enumerate() {

@@ -96,7 +96,10 @@ impl Hand {
     /// Whether `old` only changes a cue stack that the hand stopped before it: this stays off up to
     /// its next start in the take.
     fn stopped(&self, old: &Action) -> bool {
-        let changes = matches!(old.did, Did::Line(_) | Did::Go { .. } | Did::Back { .. });
+        let changes = matches!(
+            old.did,
+            Did::Line(_) | Did::Go { .. } | Did::Back { .. } | Did::GoTo { .. }
+        );
         let stack = self.did.thing(old).and_then(Thing::stack);
         changes
             && (self.below.iter()).any(|run| Some(run.stack) == stack && run.stopped_at(old.at()))

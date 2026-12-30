@@ -192,6 +192,10 @@ pub struct Start {
     #[serde(default, skip_serializing_if = "is_default")]
     #[cfg_attr(feature = "ts", ts(optional, type = "Array<number>"))]
     pub cues: [u16; LEVELS],
+    /// The id of the cue that it starts with: Go to cue started it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub cue: Option<u32>,
     /// The level of its fader: `None` is full.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -239,6 +243,10 @@ pub enum Did {
         #[serde(default, skip_serializing_if = "is_default")]
         #[cfg_attr(feature = "ts", ts(optional, as = "Option<u8>"))]
         row: u8,
+    },
+    /// The cue with this id, as Go to cue. It does nothing on a cue stack that is off.
+    GoTo {
+        cue: u32,
     },
     /// The lights take the values of the palette in this time in ms.
     Apply {
@@ -305,6 +313,12 @@ pub enum Deed {
         stack: u16,
         row: u8,
     },
+    /// Go to the cue with the id `cue`, with each timing. At the time of the On it is the cue that the
+    /// cue stack starts with.
+    GoTo {
+        stack: u16,
+        cue: u32,
+    },
     Master {
         level: u8,
     },
@@ -354,11 +368,16 @@ impl Deed {
                 same.then_some(Some(0))
             }
             Self::On { .. } => Some(None),
-            Self::Go { stack, .. } | Self::Back { stack, .. } if stack == of => Some(None),
+            Self::Go { stack, .. } | Self::Back { stack, .. } | Self::GoTo { stack, .. }
+                if stack == of =>
+            {
+                Some(None)
+            }
             Self::Off { stack, at_once } if stack == of => Some((!at_once).then_some(0)),
             Self::Level { stack, level } if stack == of => Some((!runs).then_some(level)),
             Self::Go { .. }
             | Self::Back { .. }
+            | Self::GoTo { .. }
             | Self::Off { .. }
             | Self::Level { .. }
             | Self::Tap { .. }
@@ -389,6 +408,7 @@ impl Deed {
             | Self::Level { .. }
             | Self::Go { .. }
             | Self::Back { .. }
+            | Self::GoTo { .. }
             | Self::Palette { .. }
             | Self::Value { .. }
             | Self::Release { .. }
@@ -514,10 +534,7 @@ impl Pass {
                 self.push(at, named(stack), Did::Off { at_once });
             }
             Deed::Shows { stack, level, cues } => {
-                let on = (self.actions.iter()).rposition(|action| {
-                    let of = self.things.get(usize::from(action.thing));
-                    of.is_some_and(|of| of.is(&named(stack)))
-                });
+                let on = self.last_of(&named(stack));
                 if let Some(on) = on.and_then(|on| self.start(on)) {
                     on.level = (level < u8::MAX).then_some(level);
                     on.cues = cues;
@@ -529,6 +546,17 @@ impl Pass {
             }
             Deed::Back { stack, row } => {
                 self.push(at, named(stack), Did::Back { row });
+            }
+            Deed::GoTo { stack, cue } => {
+                let last = self.last_of(&named(stack));
+                let now = last.filter(|last| {
+                    (self.actions.get(*last)).is_some_and(|action| action.at == millis(at))
+                });
+                if let Some(on) = now.and_then(|on| self.start(on)) {
+                    on.cue = Some(cue);
+                } else {
+                    self.push(at, named(stack), Did::GoTo { cue });
+                }
             }
             Deed::Master { level } => self.level(at, Thing::GrandMaster, level),
             Deed::GroupMaster { group, level } => {
@@ -648,6 +676,14 @@ impl Pass {
         self.actions.len() - 1
     }
 
+    /// The place of the last action of `thing`.
+    fn last_of(&self, thing: &Thing) -> Option<usize> {
+        (self.actions.iter()).rposition(|action| {
+            let of = self.things.get(usize::from(action.thing));
+            of.is_some_and(|of| of.is(thing))
+        })
+    }
+
     /// The On at `place` of `actions`.
     fn start(&mut self, place: usize) -> Option<&mut Start> {
         if let Did::On(start) = &mut self.actions.get_mut(place)?.did {
@@ -737,6 +773,7 @@ impl Action {
             | Did::Off { .. }
             | Did::Go { .. }
             | Did::Back { .. }
+            | Did::GoTo { .. }
             | Did::Apply { .. }
             | Did::Release
             | Did::ReleaseAll => 0,
@@ -762,6 +799,7 @@ impl Action {
             | Did::Off { .. }
             | Did::Go { .. }
             | Did::Back { .. }
+            | Did::GoTo { .. }
             | Did::Apply { .. }
             | Did::Release
             | Did::ReleaseAll) => did,
