@@ -444,11 +444,7 @@ impl Patch {
 
 impl Entry {
     fn is_set_as(&self, other: &Self) -> bool {
-        self.taken == other.taken
-            && self.maker == other.maker
-            && self.model == other.model
-            && self.mode == other.mode
-            && self.wiring == other.wiring
+        self.taken == other.taken && self.same_type(other) && self.wiring == other.wiring
     }
 }
 

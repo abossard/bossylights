@@ -883,13 +883,14 @@ test.describe(() => {
     await expectOutput(strobes(1, 15, 29), "Undo of Remove");
   });
 
-  test("groups and copies: 2 people change a group at the same time and no change goes away, and copies have the next names, the groups and the light of their fixture in each cue, all of them or none", async ({ page, engine: ENGINE, network }) => {
+  test("groups, copies and numbers: 2 people change a group at the same time and no change goes away, copies have the next names and numbers, the groups and the light of their fixture in each cue, all of them or none, and he sets the numbers from the names and before Add", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1]);
     const { press, rowOf, show } = listOf(page);
-    const { quantity } = libraryOf(page);
+    const { quantity, search, typeOf } = libraryOf(page);
     const line = lineOf(page);
     const key = (name: string) => page.keyboard.press(name);
+    const numbers = async () => (await query(ENGINE)).patch.map(({ number }) => number);
     const groups = async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member)).sort()]));
     const rig = async () => (await query(ENGINE)).patch.map(({ name, universe, address }) => `${name}, ${universe}/${address}`);
     const WASH = { name: "Wash", maker: "Proel", model: DIMMER, mode: "6Ch Mode", at: { universe: 1, address: 1 }, quantity: 3 };
@@ -923,6 +924,7 @@ test.describe(() => {
     await copy("1/101");
     await afterEngine(rig, "2 copies").toEqual([...washes, "Wash 4, 1/101", "Wash 5, 1/107"]);
     await expect(line).toContainText("The copies have the light of their fixtures in 1 cue");
+    for (const [name, number] of [["Wash 4", "4"], ["Wash 5", "5"]] as const) await expect(rowOf(name).getByRole("cell").first(), "the number of a copy").toHaveText(number);
     for (const name of ["Wash 4", "Wash 5"]) await expect(rowOf(name)).toHaveAttribute("aria-selected", "true");
     expect(await groups()).toEqual({ Wash: [1, 2, 3, 4, 5], Front: [] });
     await expectOutput(fullFor(1, 101, 107), "the cue lights the copies too");
@@ -934,6 +936,39 @@ test.describe(() => {
     await copy("8/507");
     await expect(line).toContainText("There is no free place from 8/507 on");
     expect(await rig(), "no copy when 1 of them has no place").toEqual(washes);
+
+    // The names end in 101 to 103, so the desk offers these numbers. The light stays.
+    await key("Escape");
+    await press("Wash 1");
+    await press("Wash 3", ["Shift"]);
+    await fieldOf(page, "Names").fill("Wash 101");
+    await key("Enter");
+    const alsoNumbers = detailsOf(page).getByRole("button", { name: "Also set the numbers 101 to 103", exact: true });
+    await afterEngine(rig, "the names go on from 101").toEqual(["Wash 101, 1/1", "Wash 102, 1/7", "Wash 103, 1/13"]);
+    expect(await groups(), "the group has the name without the number").toEqual({ Wash: [1, 2, 3], Front: [] });
+    await alsoNumbers.click();
+    await afterEngine(numbers, "the numbers from the names").toEqual([101, 102, 103]);
+    await expect(alsoNumbers).toHaveCount(0);
+    await expectOutput(fullFor(1), "the cue after the new numbers");
+
+    // The first number before Add. A used number says whose it is. The 2 new fixtures go to the first free channels, 1/19 and 1/25.
+    await search.fill("proel analogue");
+    await typeOf("Proel", DIMMER).click();
+    await quantity.fill("2");
+    const firstNumber = fieldOf(page, "First number");
+    await expect(firstNumber).toHaveValue("104");
+    await firstNumber.fill("102");
+    await key("Enter");
+    await expect(detailsOf(page)).toContainText("Wash 102 already has the number 102");
+    await firstNumber.fill("201");
+    await key("Enter");
+    await actionOf(page, "Add").click();
+    await afterEngine(numbers, "the numbers of the new fixtures").toEqual([101, 102, 103, 201, 202]);
+    for (const number of [201, 202]) {
+      const { fixture } = (await query(ENGINE)).patch.find((each) => each.number === number)!;
+      expect(await send(ENGINE, { SetIntensity: { target: { Fixture: { fixture } }, intensity: FULL } })).toHaveProperty("Grabbed");
+    }
+    await expectOutput(fullFor(1, 19, 25), "the new fixtures at full");
   });
 
   // A pixel panel, and a patch from a table. More that the window must have:
@@ -947,7 +982,7 @@ test.describe(() => {
   //   the choices "Colour order" (RGB, GRB, BGR, RGBW, GRBW), "Split across universes" (Full rows, Full pixels, Fill each universe), "Start corner" (Top left, Top right, Bottom left, Bottom right), "Wire" (Snake, Zigzag) and
   //   "Direction" (Rows, Columns), the picture "The path of the wire, with 1 colour for each universe", and a line for each universe: "Universe 2 128 pixels, 1 to 512". It starts with RGBW, Full pixels, Top left, Snake and Rows. A panel of the show has the same;
   // - Add takes what is in the fields at the first press, also with no Enter before it. A wrong size stays in its field with the reason, and Add does nothing.
-  test("New type: he writes a name and says what each channel does, finds the type under Made here and adds a fixture of it. Its fader gives the DMX value, and the fixture follows a change of the channels", async ({ page, engine: ENGINE, network }) => {
+  test("New type: he writes a name and says what each channel does, finds the type under Made here and adds a fixture of it. Its fader gives the DMX value, the fixture and its cue follow a change of the channels, the type gets another name, and Undo takes back a new type", async ({ page, engine: ENGINE, network }) => {
     const device = await network.plug("Strip");
     const expectOutput = await plugIn(ENGINE, device.address, [1]);
     const { library, typeOf } = libraryOf(page);
@@ -996,6 +1031,31 @@ test.describe(() => {
     await expectOutput({}, "the new channels release the fixture");
     await redAtFull();
     await expectOutput({ "1/2": 255, "1/5": 255 }, "the fader after the change of the channels");
+
+    // 5. A cue has this light. Red goes from the channel 2 to the channel 1, and the cue follows.
+    expect(await send(ENGINE, "Record")).toHaveProperty("Started");
+    await showLayout(page, "Patch");
+    await setDoes(2, "Not used");
+    await setDoes(1, "Red");
+    await expectOutput({ "1/1": 255, "1/5": 255 }, "the cue after the change of the channels");
+
+    // 6. Another name of the type. The library and the fixture have it, and the light stays.
+    await name.fill("Club wash");
+    await name.press("Enter");
+    await expect(typeOf("Made here", "Club wash")).toBeVisible();
+    await expect(typeOf("Made here", "Old wash")).toHaveCount(0);
+    const models = async () => (await query(ENGINE)).patch.map(({ model }) => model);
+    await afterEngine(models, "the type of the fixture").toEqual(["Club wash"]);
+    await expectOutput({ "1/1": 255, "1/5": 255 }, "the cue after the new name");
+
+    // 7. 1 Undo takes back a second new type, and the first one stays.
+    const names = async () => (await query(ENGINE)).types.map(({ name }) => name);
+    await library.getByRole("button", { name: "New type", exact: true }).click();
+    await afterEngine(names, "a second new type").toEqual(["Club wash", "New type"]);
+    await widgetOf(page, "Undo and Redo").getByRole("button", { name: "Undo", exact: true }).click();
+    await afterEngine(names, "1 Undo of New type").toEqual(["Club wash"]);
+    await expect(typeOf("Made here", "New type")).toHaveCount(0);
+    await expect(typeOf("Made here", "Club wash")).toBeVisible();
   });
 
   test("a patch from a table, and a pixel panel: wrong rows of the table say why, Add takes the size of the panel at the first press, a size above the limit says why, and 1 pixel follows each change of the wire, of the split and of the colour order", async ({ page, engine: ENGINE, network }) => {

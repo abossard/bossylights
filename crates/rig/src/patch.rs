@@ -51,6 +51,7 @@ mod types;
 use crate::channels::{self, Lowered};
 use crate::controls::ControlTake;
 use crate::fields::{LayerField, Shows};
+use crate::made::MADE_HERE;
 use crate::pictures::{FxLights, FxOn, with_under};
 use crate::stage::{self, Lamps};
 use crate::table::{Targets, coarse};
@@ -876,7 +877,15 @@ impl Patch {
             }
             PatchCommand::Rename { fixtures, name } => {
                 let entries = self.entries(&fixtures)?;
-                let numbered = (entries.len() > 1).then(|| self.next_name(name.as_str(), &entries));
+                let (name, numbered) = if entries.len() > 1 {
+                    let base = base_of(name.as_str());
+                    let typed = name.as_str().strip_prefix(base).map(str::trim_start);
+                    let first = typed.and_then(|typed| typed.parse().ok());
+                    let first = first.unwrap_or_else(|| self.next_name(base, &entries));
+                    (Text::new(base).ok_or(Refusal::InvalidName)?, Some(first))
+                } else {
+                    (name, None)
+                };
                 let mut names = BTreeMap::new();
                 for (nth, entry) in (0..).zip(&entries) {
                     names.insert(entry.number, nth_name(name.as_str(), numbered, nth)?);
@@ -2279,7 +2288,12 @@ impl Patch {
 
     /// The words of what is under the pictures of `lights`.
     pub fn under(&self, lights: &FxLights) -> Words {
-        Words::new(lights.under.iter().filter_map(|(light, values)| {
+        self.words_of(&lights.under)
+    }
+
+    /// The words of `lights`, which are in their order.
+    pub(crate) fn words_of(&self, lights: &[(LightNumber, Light)]) -> Words {
+        Words::new(lights.iter().filter_map(|(light, values)| {
             let words = self.fields(*light)?.words(values).collect();
             Some((LightRun::new(*light, 1, self.lights)?, words))
         }))
@@ -4222,9 +4236,12 @@ impl Entry {
         }
     }
 
-    /// Whether `other` has the same type and the same mode.
+    /// Whether `other` has the same type and the same mode. A type that the operator made can have another
+    /// name.
     pub fn same_type(&self, other: &Self) -> bool {
-        self.maker == other.maker && self.model == other.model && self.mode == other.mode
+        self.maker == other.maker
+            && (self.model == other.model || self.maker == MADE_HERE)
+            && self.mode == other.mode
     }
 
     /// Whether `member` names it or one of its lights.

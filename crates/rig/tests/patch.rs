@@ -163,7 +163,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
         "2 B: Generic RGB, RGB at 1.4 (3) lights 2+1",
         "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
     ];
-    let cases: [Case; 40] = [
+    let cases: [Case; 41] = [
         // the name of the type counts as the first one, also when it ends with a number
         (
             many,
@@ -390,6 +390,20 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             &[
                 "1 A: Generic RGBW, RGBW at 1.1 (4) lights 1+1",
                 "2 B: Generic RGBW, RGBW at 1.5 (4) lights 2+1",
+                "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
+            ],
+        ),
+        (
+            many,
+            line.to_vec(),
+            PatchCommand::Rename {
+                fixtures: these(&[1, 2]),
+                name: text("Wash 101"),
+            },
+            Ok(&[]),
+            &[
+                "1 Wash 101: Generic RGB, RGB at 1.1 (3) lights 1+1",
+                "2 Wash 102: Generic RGB, RGB at 1.4 (3) lights 2+1",
                 "3 C: Generic RGB, RGB at 1.10 (3) lights 3+1",
             ],
         ),
@@ -757,6 +771,16 @@ fn the_fixtures_follow_the_type_that_the_operator_made() {
     assert_eq!(row(&start), [a, b, c]);
     for (command, expected) in cases {
         let updated = start.update(command.clone(), &library);
+        if let (PatchCommand::EditType { channels: None, .. }, Ok((Some(after), effects))) =
+            (&command, &updated)
+        {
+            assert_eq!(*effects, [], "{command:?} keeps the light");
+            assert_eq!(
+                start.severe(after).count(),
+                0,
+                "{command:?} needs no Accept"
+            );
+        }
         let after = updated.map(|(patch, _)| patch.unwrap());
         let rows = after.as_ref().map(row).map_err(|refusal| *refusal);
         assert_eq!(
