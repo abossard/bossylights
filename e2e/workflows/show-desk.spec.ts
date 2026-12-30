@@ -326,6 +326,9 @@ test("Fill the page and the Library: the operator gets buttons for the colours, 
   await plays("Red", RED);
   await plays("UV wash", UV_FULL);
   await plays("Gobo 2", GOBO);
+  // The haze machine is at 1/25: its haze is the first channel, and its fan stays.
+  await plays("Haze", { ...REST, "1/25": 255 });
+  for (const name of ["Rainbow", "Circle", "Line", "Wave", "Chase", "Sparkle", "Strobe"]) await expect(button(name), `the FX ${name} for all fixtures`).toHaveCount(1);
   await page.keyboard.press("ControlOrMeta+z");
   await expect(fill).toBeVisible();
   expect(await count()).toBe(0);
