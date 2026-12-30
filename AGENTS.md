@@ -9,8 +9,10 @@ A live lighting desk for clubs, mobile rigs and DJ sets. The Rust engine in `cra
 - The owner: "Performance comes from simple functional design with minimizing CPU operations, and stability comes through transparency, showing where latency and load come from." So write pure calculations on simple data, do each calculation 1 time and only when its input changed, and copy little.
 - The light must be right, and it must keep running when the window has a fault. Test the way from the press to the DMX values.
 - No fixed limits: the desk refuses nothing because there is too much of it. Each part shows its own latency and load on the Engine page and in the telemetry, so the operator sees what needs the time.
-- Work on `main`, commit often, and push when it compiles. Several agents work here at the same time: change and commit only your own lines.
+- Work on `main`, commit often, and push when it compiles. Several agents work here at the same time: change only your own lines, and commit whole files (`git commit -m "..." -- PATHS`), also when they have lines of others. Never commit parts of a file, and never touch the shared index with `git add -A`, `git reset` or `git apply --cached`.
 - Port 7744 and `~/Desktop/cxe` belong to the owner. Test engines use a free port and a copy of a show.
 - Scratch files go to `harness/out/`.
 
 Run it: `cargo run -p engine-server`, `npm run ui`. Tests: `npm test`. Browser tests with a finished engine: `harness/out/b4/browser-test-still.sh FILE`.
+
+`archive/` is history. Nobody reads it, and nothing in it is a rule.
