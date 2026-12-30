@@ -15,6 +15,8 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **The keys (30 December 2026):** "Ok no, mockup is the goal!!!" The new window has the keys of the locked mockup: Space is Go or Play, Command B is Blackout. This is settled, see the end of `OWNER.md`.
 
+- **Transparency, and no gate for performance (30 December 2026):** "What is important is not the absolute performance, but that there's transparency." Each running part reports its own latency and work: in the load, in Metrics and traces, and on the Engine page. A step is not complete without it. No measured time stops or repeats a step. The words are at the end of `OWNER.md`.
+
 ## State
 
 - 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
@@ -79,7 +81,6 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 - **A cue is a thing** (Things, slice 3): each cue has an id that stays. A client makes, changes, orders, copies and removes cues and cue stacks with `Change`, several in 1 step of Undo, and each old command goes the same way. When 1 window moves a cue, the edit of another window still goes to the correct cue. A chase that runs stays on its cue after a new order, a copy, a removal, a new Hold, and Undo of each. Tests: the 4 new ones about cues in `who_wins_on_the_wire.rs`, `an_edit_of_a_cue_never_changes_the_cue_that_another_client_put_at_its_place` in `admit.rs`, the old show in `crates/show-file/tests/file.rs`. All Rust tests pass, 44 old browser tests of cues pass, and 12 planted faults are found.
   - `compare` with the engine before round 4: on the theatre rig nothing differs. On the garage rig 108 of 13,543 frames differ, all after 1 press: a new Fade in on a chase that runs. Before, the chase jumped. Now it stays on its cue. Without this press nothing differs.
   - 139 more lines of code, and not 140 fewer as planned: the edits and their rules have about 320.
-  - Open: the time of a frame is not measured cleanly. In 6 runs the mean was 9.9 % higher with a spread of 50 %, because each engine runs in a fast or a slow mode by chance. In the same mode they are equal. Measure again on a quiet Mac.
   - No test yet: 1 `Change` for a cue stack with Go and for a chase that its cue plays.
 
 ## Light: contract
@@ -158,9 +159,10 @@ The words of the owner are in `OWNER.md`, part "MIDI controllers". The mockup ha
 **Engine, in this order.** The tests of 2 to 7 are written, but no compiler has seen them. Apply the diffs, read the CONTRACT.md beside them, then start the build.
 1. Things 3 is done.
 2. The 3 answers for the menu File: `harness/out/b4/slice-files/`. Small. It makes `files.spec.ts` green.
+   - Directly after it: **the new parts report their load.** The previews (how many, the time of each round, scripts with no answer) and the pictures of the Rig in the window (pictures in a second, the time of 1 picture) are in no report today. They go into the load, the metrics and the traces, in the form of `decisions/engine-view.md`. Tests first.
 3. Values 1, Strobe, Pulse and Random by name: `harness/out/b4/values/slice1/` (DECISIONS.md). First its step 0 on the code of before: it prints the checksums for the test.
 4. Values 2, what the selected fixtures can do: `harness/out/b4/values/slice2/`. The Programmer in the window waits for it.
-5. Values 4, Go is never refused for an FX: `harness/out/b4/values/slice4/`. First the measurement "places" (brief-values.md, part 5). It is before Things 4.
+5. Values 4, Go is never refused for an FX: `harness/out/b4/values/slice4/`. It takes 32 places, with no measurement before it, and the load shows how many are in use and how long the FX need. It is before Things 4.
 6. Things 4, "Go" for this cue, a time for the next: `harness/out/b4/slice-go/` (run its `make.sh` after Things 3).
 7. Values 3, the light of values before he sets them: `harness/out/b4/values/slice3/`.
 8. Things 5: a cell is a thing, on 0, 1 or 2 pages. Gate 1 is judged there. Then Devices 1, the correct adapter: when the first of 2 DMX USB adapters is unplugged at a new start, its universe goes to the second one (ran: `harness/out/b4/devices/`).

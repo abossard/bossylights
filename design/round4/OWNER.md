@@ -202,3 +202,10 @@ The owner, 30 December 2026, first when he heard that Space changes from Blackou
 
 - **The later words win: the new window has the keys of the locked mockup.** Space is Go, and Play with a Timeline in the layout. Command B is Blackout. `BEHAVIOR.md` has the other keys.
 - The app of today keeps its keys until the new window replaces it.
+
+# The desk shows its own performance
+
+The owner, 30 December 2026: "What is important is not the absolute performance, but that there's transparency. Example, that the tracer metrics show the current latency and performance involved and stuff like that. We already said a couple times that absolute performance is not a gate, as you would call it."
+
+- **Each running part reports its own latency and work,** in the load, in Metrics and traces, and on the Engine page. A new part is not complete before it does this.
+- No time, speed or memory decides if a step is accepted. A comparison with the old engine is about the light, and not about time.
