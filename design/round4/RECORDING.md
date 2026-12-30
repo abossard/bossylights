@@ -1,0 +1,93 @@
+# Record live through a DJ set
+
+The owner, 31 December 2026: "one song is always the "master" and recording goes into that. of course it won't be perfect, that's fine. that's why it should be possible to manually adapt it."
+
+**D1** is decided by information. **D3** is an assumption, to look at again after the first real set. This design comes from reading the code. Nothing of it ran yet.
+
+## The job
+
+| When | He presses | What happens |
+|---|---|---|
+| Before the set | **Record live**, 1 time | PERFORM goes on too. The pad blinks, because no deck plays |
+| Song A plays, and he busks | Cue stacks, palettes, faders | The pad is bright. Each press goes into A |
+| VirtualDJ makes B the master deck | Nothing | What he has on stays on. The next press goes into B |
+| The set ends | **Record live**, 1 time | Each song has a new take. The pad is dark |
+| At home | **Release all**, a song, **Play** | The song plays its take, and he edits it on the Timeline |
+| The next set, in another order | **PERFORM**, 1 time | Each song plays its recording while it is the master song. He busks on top |
+
+## The rules
+
+1. **Master song.** It is the song on the deck that VirtualDJ calls the master deck. Only a deck that plays with its volume and its side of the crossfader above 0 can have it. **D1**, as in the fork. The check of the volume is new, because a song in the headphones must not become the master song.
+2. **When no such deck plays,** the master song stays, and its light stays too.
+3. **The recording goes into the master song only,** with no delay.
+4. **With PERFORM on, only the master song plays its recording,** at the recorded level. **D1**, as in the fork. The crossfader and the volume set only the level of the cues and phases of each song.
+5. **The songs get their new takes when Record live goes off.** Up to then each song plays the take that it had before. So the desk does not repeat his flash in a loop. **D3**
+6. **The last time counts.** When a part of a song plays 2 times in 1 recording, the take has what he did the last time. This includes a loop and a jump back.
+7. **What he has on goes into the next song too:** cue stacks, held buttons, Blackout, and the palettes, values and masters that he set since Record live went on. Each one starts at the place where B was when he pressed it. If B did not play then, it starts where B started. So B also has the drop look that he pressed before the change.
+8. **The old song keeps its look.** His cue stacks get no Off in A, so A has light when it plays longer next time. Held buttons and Blackout end in A at the change. The take does not keep a move of a master that ends at 0.
+9. **When a song comes back,** it gets Off for each cue stack that he turned off in between.
+
+## His presses on top of a recording
+
+From the top: Programmer, his cue stacks, the recording, the cues and phases of the master song, those of the other song.
+
+| He presses | Result |
+|---|---|
+| A bright pad | The cue stack stops, also when the recording started it. It stays off up to its next recorded On |
+| The same pad, less than 1 beat after its recorded On | It stays on, and it is his now. He pressed it for the same drop |
+| The same pad, less than 1 beat after its recorded Off | It stays off |
+| A fader | His level counts up to the next recorded action on it |
+| **Release all** | His cue stacks stop, and his values go. The recording has everything again |
+| **Stop all** | The recorded cue stacks stop too, up to their next recorded On. The cues and phases go on **D3** |
+
+PERFORM and Record live stay on after Release all, after Stop all, and when he opens another song.
+
+## Cases at the edge
+
+| Case | What happens |
+|---|---|
+| The master song changes in the second set | The recording of A ends at once. B starts with what is on at this place in its take **D3** |
+| The new master song has no recording | The recorded light goes off, and he busks. Look at this first on a stage **D3** |
+| A song is the master for less than 4 beats, and he presses nothing | The desk does not store this part |
+| Pause, or a hand on the jog wheel | His presses work, and the desk does not store them |
+| An MP3 file that is not in the Song list | The desk adds it when it becomes the master song while Record live is on **D3** |
+| Another type of file | The desk stores nothing and says why. **D1**: 366 of the 374 songs with a play in his VirtualDJ database are MP3 files |
+| Play, while PERFORM is on and no deck plays | PERFORM goes off, and the open song plays. Record live stays on only if it stored nothing yet |
+| He turns PERFORM off | Record live goes off too, so his test presses do not go into the takes **D3** |
+
+## What he sees
+
+| Place | What it shows |
+|---|---|
+| Pad and button Record live | Dark: off. Blinks: on, but the desk stores nothing now. Bright: the desk stores his presses |
+| Pad of a cue stack | Bright when he or the master song has it on |
+| Pad **Release all** (new) | Bright while he has a cue stack or a value on |
+| Header of the Timeline | "Recording into Titan, deck 1", "Waiting: no deck plays", "Waiting: the desk reads the song file" or "Not recorded: the desk reads only MP3 files". A press opens this song. The desk never opens it by itself |
+| The same place, with PERFORM only | "Titan plays Take 1" or "Titan has no recording" |
+| Song list | "Take 1" at each song that plays a take. The sort order **Last recorded** puts the songs of the last set at the top |
+
+## The edits
+
+| He wants | He does |
+|---|---|
+| To move actions | He selects them and drags. The first one goes to a bar, or to a beat with Shift. The others keep their distance |
+| To stop a cue stack earlier | He drags its right edge. If it has no Off, the drag adds one |
+| To start a held press later | He drags its left edge. The release stays |
+| To remove actions | Backspace |
+| To correct a fader | He drags a point of its line. A double press adds a point, and Backspace removes it |
+| To record a part again | Record live, Play, the presses, Record live |
+| The version before | He selects it in the list Take. The old take always stays |
+
+1 drag is 1 step of Undo. 1 recording is 1 step for each song.
+
+## What we do not build
+
+- 2 recordings that play at the same time, and the full set as 1 timeline.
+- A pad to select the master song by hand.
+- A list of old sets, Compare, a separate take for the edits, and files that are not MP3.
+- After the first real set, if he misses them: a drag of 10 ms, and another cue stack for selected actions.
+
+## Still open
+
+- When VirtualDJ changes the master deck in quick cuts and in a backspin, and which volume it sends with an external mixer. In a stored trace, the master deck changes with the crossfader between 50 % and 75 %.
+- He starts a cue stack of a Solo group, and the recorded one of this group stops. After he stops his own, both are off, as without a recording. Release all brings the recorded one back. **D3**
