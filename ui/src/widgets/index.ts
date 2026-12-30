@@ -84,7 +84,7 @@ export const WIDGETS: Record<string, WidgetRow> = {
   fxSettings: { name: "FX settings", view: FxSettings, least: [2, 3], ...FX },
   actions: { name: "Actions", view: Actions, least: [20, 1], dock: true },
   blackout: { name: "Blackout", view: Blackout, least: [3, 1], dock: true, stays: true },
-  layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true },
+  layouts: { name: "Layouts", view: Layouts, least: [14, 1], dock: true, stays: true },
   tap: { name: "Tap tempo", view: Tap, least: [3, 1], dock: true },
   undo: { name: "Undo and Redo", view: Undo, least: [4, 1], dock: true },
   state: { name: "State of the rig", view: RigState, least: [3, 1], dock: true },

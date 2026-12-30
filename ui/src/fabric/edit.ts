@@ -117,7 +117,7 @@ export function createEdit(desk: { tables: Tables; layouts: Layouts; say: (text:
       return true;
     },
     undo, show,
-    /** Blackout, the Grand Master and Release stay in the dock. Only a second one can go. */
+    /** Only a second one of a widget that stays can go. */
     canRemove: (where: Where, widget: string) => !tables.widgets[widget]?.stays || layoutOf(where).widgets.filter((each) => each.widget === widget).length > 1,
     move: (where: Where, key: number) => drag(where, (base, now, from) => {
       const [[column, row], [fromColumn, fromRow]] = [floor(now), floor(from)];
