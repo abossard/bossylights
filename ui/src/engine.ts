@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor, on } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, ButtonFunction, MappingAction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
+import type { ChannelNumbers, Command, ButtonFunction, NewFixture, Reply, Request, SongDetail, SongLight, Waveform } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import { engineAnswer, type EngineAnswer, type EngineAsks } from "./incidents";
 import type { OpenPort, Port } from "./port";
@@ -70,14 +70,8 @@ export interface Engine {
   fixtureType: (maker: string, model: string) => Promise<Reply | undefined>;
   /** Each channel of a patched fixture with its rules, in cells. */
   controls: (fixture: number) => Promise<Reply | undefined>;
-  /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
   /** Where `quantity` times `of` would go: the first one at the first free place from `from` on, or with none where the engine selects. */
   places: (of: NewFixture, quantity: number, from?: ChannelNumbers) => Promise<Reply | undefined>;
-  why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
-  /** The lowest and the highest byte of a channel in each 250 ms of the last 60 s, the newest last. */
-  channelHistory: (channel: ChannelNumbers) => Promise<Reply | undefined>;
-  /** The files and the modes of the fixture library that the engine cannot read. */
-  failures: () => Promise<Reply | undefined>;
   /** The FX scripts of the script folders, as they are at this question. */
   fxScripts: () => Promise<Reply | undefined>;
   /** Stores the text of a script file for the operator. The answer has all scripts, and why this one is not stored. */
@@ -105,19 +99,14 @@ export interface Engine {
   doFunction: (deed: ButtonFunction) => Promise<Reply | undefined>;
   /** Tests the MIDI controller with this id, or ends the tests. */
   testController: (input: number, test: { functions_off: boolean; leds: boolean }) => Promise<Reply | undefined>;
-  holdVisualizer: () => Promise<Reply | undefined>;
   /** How this window drew the Visualizer in the last second in 2D or in 3D, for the load. With the rate `null` it does not show in this way. */
   visualizerDrew: (drew: Extract<Request, { VisualizerDrew: unknown }>["VisualizerDrew"]) => Promise<Reply | undefined>;
-  /** The picture that the script of an FX shows in the last frame. Counts cues and FX from 1. */
-  fxPicture: (fx: { stack: number; cue: number; at: number }) => Promise<Reply | undefined>;
   /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
   updateSources: () => Promise<Reply | undefined>;
   /** Adds each audio file of a folder on the engine to the Song list. */
   addFolder: (path: string) => Promise<Reply | undefined>;
   /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
   openSong: (song: number) => Promise<Reply | undefined>;
-  /** New recording: a song with no file goes into the Song list and opens (SONG-CUES). */
-  newRecording: () => Promise<Reply | undefined>;
   /** Save: the engine writes the corrected phases of the open song into the file that Musicky reads too (PHASE-SAVE). */
   saveCorrections: () => Promise<Reply | undefined>;
   /** The Musicky folder of this computer, `null` for the default folder (SETTINGS). */
@@ -154,12 +143,8 @@ export interface Engine {
   select: (press: SelectPress) => Promise<Reply | undefined>;
   /** Tells the engine what the hand did in the programmer. All stores of one act are one change for Undo. */
   program: (act: Act, step?: number) => Promise<Reply | undefined>;
-  /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
-  learn: (action: MappingAction | null) => Promise<Reply | undefined>;
   /** Asks the view Engine once, for example about an earlier time. */
   askEngine: (question: EngineAsks & { at?: number }) => Promise<EngineAnswer | undefined>;
-  /** Writes the own file of the rules of the view Engine, or removes it with `null`. */
-  writeRules: (text: string | null) => Promise<Reply | undefined>;
   /** Selects what the engine writes in the session log from now on, or the collector that gets it. The file has each line up to now when the engine answers. */
   /** Searches the network now. `searching` of the picture is true until the search ends. */
   searchNetwork: () => Promise<Reply | undefined>;
@@ -429,7 +414,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
   };
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine, writeRules: (text) => answered({ EngineRules: { text } }),
+    picture, connection, ready, stopped, observeOutputs, observeLoad, observeEngine, askEngine,
     searchNetwork: () => answered("SearchNetwork"),
     logSession: (SessionLog) => answered({ SessionLog }),
     doctor: (Doctor) => answered({ Doctor }),
@@ -454,12 +439,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
     places: (of, quantity, from) => answered({ Places: { of, quantity, ...(from && { from }) } }),
-    why: (channel) => answered({ Why: { channel } }),
-    channelHistory: (channel) => answered({ ChannelHistory: { channel } }),
-    failures: () => answered("Failures"),
     fxScripts: () => answered("FxScripts"),
     addFxScript: (file, text) => answered({ AddFxScript: { file, text } }),
-    fxPicture: (fx) => answered({ FxPicture: fx }),
     bodies: () => answered("Bodies"),
     lights: () => answered("Lights"),
     fxFilm: async (file) => {
@@ -482,14 +463,12 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     profileControls: (input) => answered({ ProfileControls: { input } }),
     doFunction: (deed) => answered({ Do: { function: deed, show_id } }),
     testController: (input, test) => answered({ TestController: { input, ...test } }),
-    holdVisualizer: () => answered("HoldVisualizer"),
     visualizerDrew: (drew) => answered({ VisualizerDrew: drew }),
     updateSources: () => answered("UpdateSources"),
     addFolder: (path) => answeredOfFile({ AddFolder: { path, show_id } }),
     openSong: (song) => answered({ OpenSong: { song, show_id } }),
     saveCorrections: () => answered("SaveCorrections"),
     setMusickyFolder: (folder) => answered({ MusickyFolder: { folder } }),
-    newRecording: () => answered({ NewRecording: { show_id } }),
     playSong: () => answered("PlaySong"),
     pauseSong: () => answered("PauseSong"),
     stopSong: () => answered("StopSong"),
@@ -506,7 +485,6 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     showPlace: (place) => answered({ ShowPlace: place }),
     select: (press) => answered({ Select: { press, show_id } }),
     program: (act, step = gesture()) => answered({ Program: { act, show_id, step } }),
-    learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => { clearInterval(looks); send("close"); },
   });
   return { ...controls(), forShow: controls };

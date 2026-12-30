@@ -324,7 +324,6 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New cue | The action of the widget Cue stack that copies the selected cue. The copy comes after it, and its name is open. | none |
 | New cue stack | The button on the line of actions of the layout Show, key N, that makes a cue stack with 1 empty cue and puts its button on the selected free cell, or on the next free one. Also the line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. Each window shows it, also after Record on the controller. The line goes when the programmer holds a value again. | none |
 | New group | The button in Fixture details that makes a group of the selected fixtures, and opens its name. With nothing selected, the group has no fixture. In the widget Selection it makes a group and opens its name: with the fixtures that wait after Store group, or with no fixtures. | none |
-| New recording | The button of the Song list. It adds a recording to the list and opens it. | none |
 | New type | The button in the Fixture library that makes a fixture type that the library does not have. You type its name and select what each channel does. A later change of the channels goes to each fixture of the type. | Create fixture |
 | Next cue | What comes after a cue: Go, so the cue waits until you press Go, or the next cue after the Wait time. Each cue has its own setting. After the last cue comes Cue 1. | Trigger |
 | Next, Previous | The buttons in the widget Selection that select 1 fixture: the one after or before the last selected fixture. | none |
@@ -497,7 +496,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows, or a recording. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song link | The cue stack that plays for the whole song when a deck plays this song. You set it in the list Song link on the line of a deck in Decks. The list has each cue stack, and No cue stack takes the link away. Two cue stacks with the same name show their number too. The view Phases shows the link as This song, Whole song. | none |
-| Song list | The view with all songs of the desk. Add songs with Add folder, and a song with no file with New recording. The show file keeps the list. | none |
+| Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
 | SONG mode | The layout Song. A press on its layout button Song in the bar shows the Timeline, the Song list and the open song. | Show Manager |
 | Sound level | The bar of the Audio input: the level of the sound from -60 to 0 dB. | none |
 | Sources | In Why, the list of each source that gives the channel a value now, with the source in control first and the home value last. A part of the show of a song has its Level, its cue stack and its cue, and on a deck first the deck and Show with the level. A cue that has the value from a palette has Palette and its name after the cue. An FX has its number and its Shape, and a Script also its Layer. | none |

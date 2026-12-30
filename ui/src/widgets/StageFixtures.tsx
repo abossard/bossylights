@@ -5,7 +5,7 @@ import { createStage } from "../fabric/today-stage";
 import type { Things } from "../fabric/things";
 import { View } from "../fabric/View";
 import { sameSurface, surfacesOf } from "../stage-text";
-import { Button, Field } from "../kit/index";
+import { Button, Field, InPlace } from "../kit/index";
 import "./stage.css";
 
 type Fixture = Things["Fixture"];
@@ -13,7 +13,7 @@ const plural = (count: number) => `${count} ${count === 1 ? "fixture" : "fixture
 
 /** The fixtures of the rig: those that are not on the stage yet, and those that are on the stage. A drag takes the selected ones into the room. */
 export function StageFixtures() {
-  const { all, groups, hold, light, offer, part, reach, say, select, selected } = useFabric();
+  const { all, change, groups, hold, light, naming, offer, part, reach, say, select, selected, setNaming } = useFabric();
   const stage = part(createStage);
   const { withNoOutput } = part(createEngineDesk);
   const { lights } = light();
@@ -42,6 +42,7 @@ export function StageFixtures() {
     const highest = [0, 1, 2].map((part) => Math.max(...fixtures.map((pixels) => { let sum = 0; for (let at = part; at < pixels.length; at += 4) sum += pixels[at]!; return Math.round((sum * 4) / pixels.length); })));
     return `rgb(${highest.join(" ")})`;
   };
+  const isNaming = (id: number) => { const open = naming(); return open?.kind === "Group" && open.id === id; };
   const Light = (props: { of: readonly number[] }) => <i class="w-group-light" aria-hidden="true" style={{ background: colourOf(...props.of) }} />;
   const Row = (props: { of: Fixture }) => {
     const { id } = props.of;
@@ -61,7 +62,9 @@ export function StageFixtures() {
           <header><h4>Groups</h4></header>
           <div class="w-places-list">
             <Button label="All" says="All" before={<Light of={everyLight()} />} sub={plural(everyLight().length) + (everyLight().length < all("Fixture").length ? ", without hazers" : "")} off={everyLight().length === 0 ? { by: "" } : undefined} onPress={() => select("Fixture", everyLight())} />
-            <For each={all("Group")}>{(group) => <Button label={group.name} says={group.name} before={<Light of={group.fixtures} />} sub={group.fixtures.length === 0 ? "no fixtures" : plural(group.fixtures.length)} off={group.fixtures.length === 0 ? { by: "" } : undefined} ellipsis onPress={() => select("Fixture", group.fixtures)} />}</For>
+            <For each={all("Group")}>{(group) => <Show when={isNaming(group.id)} fallback={<Button label={group.name} says={group.name} before={<Light of={group.fixtures} />} sub={group.fixtures.length === 0 ? "no fixtures yet" : plural(group.fixtures.length)} ellipsis onPress={() => (group.fixtures.length === 0 ? select("Group", [group.id]) : select("Fixture", group.fixtures))} />}>
+              <InPlace label="Name of the group" value={group.name} open onText={async (name) => (await change([{ Set: { of: { kind: "Group", id: group.id }, to: { name } } }])).why} onDone={() => { if (isNaming(group.id)) setNaming(undefined); }} />
+            </Show>}</For>
             <Button label="New group" says="New group" before={<i aria-hidden="true">+</i>} onPress={groups.make} />
           </div>
         </section>

@@ -311,11 +311,6 @@ impl Engine {
         Arc::clone(&self.shared.waits)
     }
 
-    /// The values of the last frame before the masters. Off the tick.
-    pub fn values_before(&self) -> ValuesBefore {
-        ValuesBefore(Arc::clone(&self.shared))
-    }
-
     /// The last bytes that each open device took: the debug mode of its output. Off the tick.
     pub fn sends(&self) -> Sends {
         self.sends.clone()

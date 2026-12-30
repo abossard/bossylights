@@ -58,10 +58,7 @@ impl Covered {
                 let stack = play.stack()?;
                 let plan = show.plan(stack).ok()?;
                 let moment = (play.active, snapshot.moment(play)?);
-                let gives = |at: u32| {
-                    (plan.gives(moment, (patch, at)))
-                        .is_some_and(|gives| gives.word.is_some() || !gives.fx.is_empty())
-                };
+                let gives = |at: u32| plan.gives(moment, (patch, at));
                 let mut by: Vec<Option<u16>> = Vec::new();
                 if hand.iter().any(|&at| gives(at)) {
                     by.push(None);
@@ -91,10 +88,7 @@ impl Covered {
                 let stack = play.stack()?;
                 let plan = show.plan(stack).ok()?;
                 let moment = (play.active, snapshot.moment(play)?);
-                let gives = |at: u32| {
-                    (plan.gives(moment, (patch, at)))
-                        .is_some_and(|gives| gives.word.is_some() || !gives.fx.is_empty())
-                };
+                let gives = |at: u32| plan.gives(moment, (patch, at));
                 // the newest one of those that have its channels
                 let above = (snapshot.played())
                     .filter(|&(at, _)| gives(at))

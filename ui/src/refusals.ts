@@ -77,7 +77,6 @@ export const WORDS = {
   NoSuchTruss: "This truss is not in the room now.",
   NoSuchThing: "This wall or booth is not in the room now.",
   NoGroupSelected: "Select a group with its button first.",
-  VisualizerIsOpen: "The Visualizer is open in another window.",
   AboveFull: "The maximum intensity can be 100% at most.",
   CannotOpen: "The desk cannot open the device of this output.",
   EmptyGroup: "Select a fixture first.",

@@ -6,8 +6,7 @@
 
 use crate::fx_lane::{AllScriptTimes, FxLanes, ScriptTimes};
 use crate::{
-    ChannelLevel, ChannelNumbers, FxPicture, Levels, Output, OutputNumber, Priority, Refusal,
-    ScriptNow, State, Universes,
+    ChannelLevel, FxPicture, Levels, Output, OutputNumber, Priority, ScriptNow, State, Universes,
 };
 use cue_stacks::Preview;
 use cue_stacks::light::{Moment, RunningFx, Size};
@@ -125,7 +124,7 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug)]
 #[expect(
     clippy::large_enum_variant,
-    reason = "the Why view asks for one origin at a time, off the tick thread"
+    reason = "Update asks for one origin at a time, off the tick thread"
 )]
 pub enum Origin {
     /// No cue stack and no programmer value: the channel shows its home value.
@@ -136,19 +135,6 @@ pub enum Origin {
     Play(Play),
     /// A part of the show of the open song.
     Song(SongPart),
-}
-
-/// How the programmer has a channel in one frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ByHand {
-    /// It holds this channel value.
-    Channel(u8),
-    /// It has a value of a light, also in the Fade of its release.
-    Light,
-    /// A channel value goes in the Fade of its release.
-    Leaving,
-    /// Doctor has the channel, and the frame does not know whether the programmer holds a light below it.
-    Hidden,
 }
 
 /// How late an output's device was handed its frames, so far: on the output's own
@@ -266,11 +252,6 @@ impl Snapshot {
         self.state.now
     }
 
-    /// The time and the beats since its start at which `play` sampled in the frame.
-    pub fn sample_since(&self, play: &Play) -> Since {
-        self.state.sample_since(play)
-    }
-
     /// The moment since its start whose values `play` shows in the frame: in its Fade out the one of
     /// its stop, and for a kept play the one at which it froze. `None` while it waits.
     pub fn moment(&self, play: &Play) -> Option<Since> {
@@ -363,14 +344,6 @@ impl Snapshot {
         })
     }
 
-    /// What gives `channel` its value in this wake's frame: the winner that the Mixer
-    /// tagged. A play that left its slot after the frame gives the home value.
-    pub fn origin(&self, channel: ChannelNumbers) -> Result<Origin, Refusal> {
-        let at = channel.check(self.universes)?;
-        let tag = self.source(at.index()).unwrap_or(SourceTag::REST);
-        Ok(self.origin_of(tag))
-    }
-
     /// What gives the channel `at` of the Mixer its value while the programmer does not hold it,
     /// as the Mixer decided it in this wake's frame. `at` counts from 0 over the space, with the
     /// intensity of each light that no dimmer carries after the channels ([`Pair::intensity`]).
@@ -402,31 +375,6 @@ impl Snapshot {
     /// The value at which the programmer holds the raw channel `at`, counted from 0 over the space.
     pub fn held(&self, at: usize) -> Option<u8> {
         self.held.held(at)
-    }
-
-    /// Who set the channel `at`, counted from 0 over the space.
-    fn source(&self, at: usize) -> Option<SourceTag> {
-        let (row, at) = self.sources.get(at)?;
-        row.get(at).copied()
-    }
-
-    /// The value that the light of Doctor gives the channel `at`, counted from 0 over the space, in
-    /// this wake's frame.
-    pub fn doctor(&self, at: usize) -> Option<u8> {
-        self.doctor.held(at).filter(|_| self.doctor_lights)
-    }
-
-    /// How the programmer has the channel `at`, counted from 0 over the space, in this wake's frame.
-    pub fn by_hand(&self, at: usize) -> Option<ByHand> {
-        let tag = self.source(at)?;
-        if tag != SourceTag::RAW {
-            return tag.is_programmer().then_some(ByHand::Light);
-        }
-        Some(match self.held.held(at) {
-            Some(value) => ByHand::Channel(value),
-            None if self.doctor(at).is_some() => ByHand::Hidden,
-            None => ByHand::Leaving,
-        })
     }
 
     fn origin_of(&self, tag: SourceTag) -> Origin {

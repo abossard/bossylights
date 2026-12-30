@@ -16,10 +16,8 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `"Types"` | `{"Types": {"types": [...]}}`: each type of the fixture library by maker and model, with its `kind`, its `modes` and in `mode` the place of the mode for a new fixture |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
-//! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"FxScripts"` | `{"FxScripts": {"scripts": [...], "failures": [...]}}`: the FX scripts that the engine reads from its script folders at this request, each with its `file`, its `name`, how many `colours` it takes and its `properties`, and each file that it cannot load, with its `path` and `why` |
 //! | `{"AddFxScript": {"file": ..., "text": ...}}` | the answer of `"FxScripts"`: the engine stores the script in the folder of the operator. One that does not load is not stored, and it is in the failures as `file` |
-//! | `{"FxPicture": {"stack": 1, "cue": 1, "at": 1}}` | `{"FxPicture": null}`, or with `columns`, `rows`, `cells`, `white`, `missed`, `fault` and `load`: the picture that the script of a running FX shows in the newest frame |
 //! | `"Bodies"` | `{"Bodies": {"bodies": [...]}}`: the form of each fixture of the patch, how many heads give light, its columns and what is an estimate |
 //! | `"Lights"` | `{"Lights": {"fixtures": [...], "no_output": [7]}}`: the light of each fixture in the bytes of the last picture that this connection got (with no `Subscribe`, of the newest one), and where its heads point. `no_output` has the number of each fixture with a channel in a universe that no output sends |
 //! | `{"Watch": {"topics": [{"id": 1, "light": {"Cue": {"stack": ..., "cue": ...}}, "at": {"After": [0, 2000]}}]}}` | `"Accepted"`: the connection watches these topics and no others, and an empty list ends all. `{"Refused": {"reason": {"NoSuchCue": ...}}}` for a cue that is not in the show: then the topics before go on. The light `{"Stack": {"stack": ...}}` is a press on the button of the cue stack. `"at": "Now"` is the light as it moves |
@@ -28,7 +26,6 @@
 //! | nothing | `{"Choices": {"id": 8, "controls": [{"of": "Intensity", "name": "Intensity", "group": "Intensity", "unit": "%", "most": 100, "ranges": [], "has": 2, "from": 2, "now": {"Amount": {"of": "Intensity", "at": 100}}, "mixed": true, "held": true}, ...], "lost": [{"on": {"kind": "Fixture", "id": 5}, "row": 1, "why": "NotInShow"}]}}`: each control that a selected fixture has, by name, with the ranges that all types with it share. `what` of a range is a full value, and `now` has the same form: what the programmer holds, else the light before the masters and Blackout, of the first selected light with the control. It is `null` between 2 ranges. `mixed`: 2 lights differ. `held`: the programmer has a value for 1 or more. `has` and `from` count fixtures. With 1 type and mode each channel with no control is there as `{"Raw": 22}`. It comes 1 time for each new topic, also before the answer to `Watch`, and again only when it is another one |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "playhead_error": ..., "fx": [...], "audio_hash": ..., "audio_input": ..., "controllers": [{"input": ..., "latency": ...}], "controller": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}, "previews": {"watched": 0, "round": ..., "age": ..., "no_answer": 0}, "choices": ..., "visualizer": {"two_d": [...], "three_d": [...]}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input, the MIDI controller and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `previews` is always there: the topics of `Watch` of all connections, the time of each round that calculated a light, how old each light was when it left, and the scripts that do not answer. `choices` is the time that the controls of 1 topic of `Watch` need for a picture. `GET /load` answers the same JSON |
 //! | `{"Engine": {"since": ..., "at": ..., "part": ..., "text": ...}}` | `{"Engine": {"at": ..., "lost": ..., "as_of": ..., "needs": [...], "incidents": [...], "parts": [...], "lines": [...], "presses": [...], ...}}`: what is not as usual in the engine, its cause and what it reaches, the picture of the parts and the way of the last presses. With `since`, the `as_of` of the answer before, only the incidents and lines that changed after it. With `at`, the `as_of` of an answer from before, the answer of that time. With `part`, also the values of this part. With `text`, also the text of the rules |
-//! | `{"EngineRules": {"text": ...}}` | `"Accepted"` when the engine wrote `text` as its own file of the rules of the view Engine, or removed the file with no `text`. `"Failed"` when it could not, also with no `--engine-rules` |
 //! | `{"SessionLog": {"Choice": "Off" / "Metrics" / "Traces"}}` or `{"SessionLog": {"Collector": "127.0.0.1:4318" / null}}` | `"Accepted"` when the engine wrote each line up to now in the file of the session log. At `Off`, and for the collector from before, no request starts after it. `"Failed"` when it could not write the file: then the choice is `Off` |
 //! | `{"Doctor": {"Start": {"check": "blackout"}}}`, or another act of `DoctorAct` | `"Accepted"` when the engine wrote what it stores of it. `"Failed"` when it could not write. `DoctorReads` while PERFORM is on, `NotACommand` when the engine has no Doctor, no such check or no such limit |
 //! | `{"MusickyFolder": {"folder": "..." / null}}` | `"Accepted"` when the engine has the folder, and the default one for `null`. It reads the folder within 1 s, and `musicky` of the picture says what it found. `"Failed"` when it could not write the setting: then the folder stays |
@@ -36,16 +33,12 @@
 //! | `{"Pressed": {"ago": ..., "request": ...}}` | the answer to the `request`. `ago` is the time in the window before it, in µs |
 //! | `{"Drew": {"at": ...}}` | `"Accepted"`: the desk window drew the `Changed` with the same `at`. A window sends it at most one time each second, and it runs no engine frame. The view Engine shows how late a window draws |
 //! | `{"VisualizerDrew": {"draws": "2D" / "3D", "rate": {"frames_per_second": 44, "frame_time": 1200000}}}` | `"Accepted"`: the frames of the Visualizer, or of the pictures of the rig, of this window in the last second, and the mean time of one in ns. `Load` has the numbers of each window, in 2D and in 3D. `"rate": null` takes those of this way away, and the end of the connection takes both away |
-//! | `"HoldVisualizer"` | `"Accepted"`: this connection draws the Visualizer in its own window until it ends, so the desk windows draw it no more (`visualizer_window`). `VisualizerIsOpen` while another connection holds it |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Places": {"of": {"Type": {"maker": ..., "model": ..., "mode": ...}}, "from": {"universe": ..., "address": ...}, "quantity": ...}}` | `{"Places": {"at": [{"universe": ..., "address": ...}, ...]}}`: where `quantity` such fixtures go, or `Panel`s, or a `CopyOf` some fixtures: the first one at the first free place from `from` on. With no `from`, a panel starts on an empty universe. Or the refusal that the command gives which adds them |
-//! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "name": ..., "sources": [...], "masters": [...], "slot": ...}}`: each source of the channel now, the one in control first, with its reason, its time and who started it, and each master with the value before and after it, or `NoSuchUniverse`, `NoSuchAddress` |
-//! | `{"ChannelHistory": {"channel": {"universe": ..., "address": ...}}}` | `{"ChannelHistory": {"channel": ..., "slots": [[0, 255], ...], "now": ...}}`: the lowest and the highest byte of the channel in each 250 ms of the last 60 s, the newest last, and its byte now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the name of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids`, those that `SelectGrid` takes in `all_grids`, whether the operator must check the grid in `check_grid`, and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, `runs`, whether the Playhead runs, and `follows`, the deck of VirtualDJ that it follows while PERFORM is on, with `other_grid` when the grid of VirtualDJ is not the one on which the song counts. While PERFORM is on, the show of the song starts at once |
-//! | `{"NewRecording": {}}` | `"Accepted"`: the Song list has a new song at its end, and it is the open song, as `OpenSong` says. It is a recording: a song with no file. Its `path` is `null`, its title is "Recording" and the first free number from 1, and it has no data and no beat grid. Its length is the end of the longest pass that Record live put into it |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `"StopSong"` | `"Accepted"`: the show of each song stops, as `StopAll` stops it, the Playhead holds and PERFORM turns off. Each other cue stack plays on. `{"Refused": {"reason": "NotACommand"}}` while no song is open |
@@ -63,7 +56,6 @@
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and the page of Execute with this id, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
 //! | `{"Select": {"press": ..., "show_id": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer`. Refused with `Stale` for another show |
 //! | `{"Program": {"act": ..., "step": ...}}` | `"Accepted"`: what a hand did with a control of the programmer: a value, a palette or a release on the selection, or a store. The engine finds the fixtures and the other parts of a colour or a position. After a value or a release the next press on a fixture starts a new selection, and after a refusal the selection stays |
-//! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -119,8 +111,8 @@ pub use doctor::{
 };
 pub use engine_view::EngineView;
 pub use library::{
-    Asked, ChannelFunction, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, Match,
-    ModeChannels, ModeSize, NamedChannel, Why, function,
+    Asked, ChannelFunction, FixtureKind, FixtureType, LeftOutLayout, Library, Match, ModeChannels,
+    ModeSize, NamedChannel, function,
 };
 pub use load::{
     AllScriptsLoad, AudioHash, DrawRate, FxLoad, LinkLoad, Load, OutputLoad, PictureLoad,
@@ -148,13 +140,13 @@ use cue_stacks::preview::TopicLight;
 use cue_stacks::{Screen, ScreensChanged};
 use engine_core::{
     Button, ButtonFunction, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl,
-    ExecutePage, FxFault, FxJoin, FxShape, GrabId, GroupMaster, Grouped, HeldLight, InputState,
-    Levels, MadeType, Mapping, MappingAction, NewFixture, OutputNumber, PageSize, Patched, PlayId,
-    PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedCue, SavedTiming,
-    ShowFile, SongLevel, StackChaseOrder, StackColour, StackFadeOut, StackPriority, StackSoloGroup,
-    StackSpeed, StackTimeUnit, State, StoredLayout, Text, Unopened,
+    ExecutePage, FxFault, GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, MadeType,
+    Mapping, NewFixture, OutputNumber, PageSize, Patched, PlayId, PositionPalette, Project,
+    Property, Real, RecordOption, Refusal, SavedCue, SavedTiming, ShowFile, StackChaseOrder,
+    StackColour, StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, State,
+    StoredLayout, Text, Unopened,
 };
-use measure::{ShortSummary, Summary};
+use measure::Summary;
 use projection::Question;
 use rig::GroupProperties;
 use rig::choices::Lost;
@@ -300,17 +292,12 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         model: Text,
     },
-    /// The definition files that could not be read, and why.
-    Failures,
     /// The FX scripts of the script folders, read at this request (HUE-SCRIPTS-RUN).
     FxScripts,
     /// Stores the FX script `text` as `file` in the folder of the operator, in place of a script of his
     /// with this name. The answer is that of `FxScripts`. A script that does not load is not stored, and it is
     /// in the failures as `file`.
     AddFxScript { file: String, text: String },
-    /// The picture that the script of an FX shows in the newest frame (FX-PREVIEW): the FX `at` of
-    /// the cue `cue` of the cue stack `stack`, each counted from 1.
-    FxPicture { stack: u16, cue: u16, at: u8 },
     /// What stands on the stage for each fixture of the patch (VISUALIZER-LIVE).
     Bodies,
     /// The light of each fixture in the bytes of the newest frame, after the Grand Master and
@@ -328,9 +315,6 @@ pub enum Request {
     Load,
     /// What is not as usual in the engine (ENGINE-VIEW).
     Engine(#[cfg_attr(feature = "ts", ts(inline))] Question),
-    /// Writes `text` as the own file of the rules of the view Engine, which counts at the next
-    /// question. `None` removes the file, so the default rules count.
-    EngineRules { text: Option<String> },
     /// What the engine writes of this session from now on (SESSION-LOG). The answer comes when the
     /// file has each line up to now.
     SessionLog(#[cfg_attr(feature = "ts", ts(inline))] LogSetting),
@@ -350,9 +334,6 @@ pub enum Request {
     },
     /// How this window drew the Visualizer in the last second, for the load.
     VisualizerDrew(#[cfg_attr(feature = "ts", ts(inline))] VisualizerDrew),
-    /// This connection draws the Visualizer in its own window until it ends. Refused with
-    /// `VisualizerIsOpen` while another connection holds it.
-    HoldVisualizer,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
     /// Where `quantity` times `of` would go: the first one at the first free place from `from` on. With no
@@ -368,10 +349,6 @@ pub enum Request {
     },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
     Sent { output: OutputNumber },
-    /// What gives `channel` its value at the output now (M1).
-    Why { channel: ChannelNumbers },
-    /// The bytes of `channel` at the output in the last 60 s (WHY-SOURCES).
-    ChannelHistory { channel: ChannelNumbers },
     /// The cue that gives each value that the programmer holds its value below the
     /// programmer: the list of Update (UPDATE-CUE).
     UpdateSources,
@@ -388,12 +365,6 @@ pub enum Request {
     /// start (SONG-OPEN).
     OpenSong {
         song: u32,
-        #[cfg_attr(feature = "ts", ts(optional))]
-        show_id: Option<u32>,
-    },
-    /// Puts a new recording at the end of the Song list, a song with no file, and opens it
-    /// (SONG-CUES).
-    NewRecording {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
@@ -506,13 +477,6 @@ pub enum Request {
         show_id: Option<u32>,
         #[cfg_attr(feature = "ts", ts(optional))]
         step: Option<u32>,
-    },
-    /// The next control of the MIDI controller that fits gets this function (Q37), `None` to wait
-    /// no more.
-    Learn {
-        action: Option<MappingAction>,
-        #[cfg_attr(feature = "ts", ts(optional))]
-        show_id: Option<u32>,
     },
 }
 
@@ -649,8 +613,6 @@ pub enum Reply<'a> {
         /// The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in
         /// the order of the USB serial numbers of all adapters that are found or in the show.
         adapters: u8,
-        /// A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
-        visualizer_window: bool,
         /// The IP address of each DDP device that the engine finds now, with its port, in
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
@@ -743,7 +705,7 @@ pub enum Reply<'a> {
         screens: Vec<&'a Screen>,
         /// The room of the Visualizer with the place of each fixture (VISUALIZER-ROOM).
         room: &'a RoomPicture,
-        /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
+        /// The mappings of the controls of the MIDI controllers (Q37).
         mappings: &'a [Mapping],
         /// The changes that wait until the operator accepts or rejects them.
         waiting: &'a [WaitingChange],
@@ -832,8 +794,6 @@ pub enum Reply<'a> {
         /// The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in
         /// the order of the USB serial numbers of all adapters that are found or in the show.
         adapters: u8,
-        /// A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
-        visualizer_window: bool,
         /// The IP address of each DDP device that the engine finds now, with its port, in
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
@@ -1046,8 +1006,6 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         takes: &'a [Vec<Taken>],
     },
-    /// The answer to `Failures`, in the order of the files' names.
-    Failures { failures: &'a [Failure<'a>] },
     /// The answer to `FxScripts`, in the order of the files' names.
     FxScripts {
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -1055,8 +1013,6 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         failures: &'a [FxFailure],
     },
-    /// The answer to `FxPicture`: `None` for an FX that does not run or that has no script.
-    FxPicture(#[cfg_attr(feature = "ts", ts(inline))] Option<FxPicture<'a>>),
     /// The answer to `Bodies`, in the order of the patch.
     Bodies { bodies: &'a [Body] },
     /// The answer to `Lights`, in the order of the patch: the light in the bytes of the
@@ -1152,31 +1108,6 @@ pub enum Reply<'a> {
         universes: Vec<(u16, usize)>,
         bytes: &'a [u8],
     },
-    /// The answer to `Why`, from the newest frame. `name` is the name of the channel in its fixture
-    /// type, `None` with no fixture. `sources` has the source in control first, then each other one
-    /// that gives the channel a value now, from the highest, and the home value last. `masters` has
-    /// each master that the channel follows, in the order in which the value goes through them.
-    /// `slot` is the number of the 250 ms of engine time that the frame is in: with a new number,
-    /// `ChannelHistory` has a new slot.
-    Why {
-        channel: ChannelNumbers,
-        name: Option<&'a str>,
-        /// The name of the line of the fixture controls that moves the channel.
-        control: Option<&'a str>,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        sources: &'a [ChannelSource<'a>],
-        #[cfg_attr(feature = "ts", ts(inline))]
-        masters: &'a [ChannelMaster<'a>],
-        #[cfg_attr(feature = "ts", ts(type = "number"))]
-        slot: u64,
-    },
-    /// The answer to `ChannelHistory`, from the newest frame: the lowest and the highest byte in each
-    /// slot of 250 ms of the last 60 s, the newest last, and the byte `now`.
-    ChannelHistory {
-        channel: ChannelNumbers,
-        slots: &'a [[u8; 2]],
-        now: u8,
-    },
     /// The answer to `UpdateSources`, from the newest frame: each value that the programmer
     /// holds, with the cue that gives the value below it, and the cues that are active. The
     /// values with a cue come first, in the order of the cue stacks and of their cues.
@@ -1252,28 +1183,6 @@ pub enum FxPropertyKind {
     Text,
 }
 
-/// The picture that a script shows in a frame (FX-PREVIEW).
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct FxPicture<'a> {
-    pub columns: u16,
-    pub rows: u16,
-    /// Red, green and blue of each cell as an operator sees them, row by row: with the white of a
-    /// light that has one.
-    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
-    pub cells: &'a [u8],
-    /// The white of each cell alone. Empty when no light of the group has a white of its own.
-    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
-    pub white: &'a [u8],
-    /// The frames that the script did not draw, because it was too slow.
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub missed: u64,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub fault: Option<FxFault>,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub load: ShortSummary,
-}
-
 /// A file of a script folder that the engine cannot load, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1345,155 +1254,6 @@ pub struct HeldChannels {
     pub address: u16,
     pub count: u16,
 }
-
-/// One source of a channel, in the answer to `Why`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct ChannelSource<'a> {
-    /// Of an FX, the origin of its cue.
-    pub origin: Origin<'a>,
-    /// The FX of the cue that changes the value. `None` for the source itself.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub fx: Option<SourceFx>,
-    /// Of the first source, why it has control over the next one. Of each other source, what it lost
-    /// to the first one by.
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub reason: Reason,
-    /// The time that it is on, in ms. `None` for the home value.
-    pub on_ms: Option<u32>,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub by: Option<StartedBy>,
-}
-
-/// An FX of a cue, as a source of a channel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct SourceFx {
-    /// Its number in the cue, from 1: a higher one is a higher layer.
-    pub number: u16,
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub kind: SourceFxKind,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum SourceFxKind {
-    /// One fixed colour.
-    Colour,
-    Move(#[cfg_attr(feature = "ts", ts(inline))] FxShape),
-    /// A script, and how its picture joins the layers below it.
-    Script(#[cfg_attr(feature = "ts", ts(inline))] FxJoin),
-}
-
-/// What decides between 2 sources of a channel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Reason {
-    /// The light of Doctor is above each other source.
-    Doctor,
-    /// The programmer is above each other source.
-    Hand,
-    /// The priority levels, or a cue stack and the show of a song.
-    Priority,
-    /// The levels of the show of a song.
-    SongLevel,
-    /// The place in the take of a song.
-    Rank,
-    /// The higher value. At equal values it is the later start.
-    Highest,
-    /// The later start.
-    Latest,
-    /// The upper one of 2 shows.
-    Show,
-    /// No other source has the channel.
-    Only,
-    /// An FX that acts on the value.
-    Adds,
-    /// The home value: it is below each source.
-    Home,
-}
-
-/// Who started a source of a channel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum StartedBy {
-    Hand,
-    Doctor,
-    /// The song of its `origin`.
-    Song,
-    /// The cue `cue`, from 1, of the cue stack `stack`, which refers to the cue stack of the source.
-    Cue {
-        stack: u16,
-        cue: u16,
-    },
-}
-
-/// A master that a channel follows, in the answer to `Why`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct ChannelMaster<'a> {
-    #[cfg_attr(feature = "ts", ts(inline))]
-    pub master: MasterName<'a>,
-    /// Its level, 255 is full.
-    pub level: u8,
-    /// The byte of the channel before and after it. `None` when the desk does not know them, in the
-    /// Fade of a channel value that the programmer let go.
-    pub values: Option<[u8; 2]>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum MasterName<'a> {
-    GrandMaster,
-    /// The group master of this group.
-    Group(&'a str),
-    /// Only while it is on.
-    Blackout,
-    /// Blackout on a channel that can turn a laser on: it turns off each laser, also of a fixture
-    /// that is excluded from Blackout. Only while it is on.
-    BlackoutOfLasers,
-}
-
-/// What gives a channel its value at the output now (M1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Origin<'a> {
-    /// No cue stack and no programmer value: the channel shows its home value. Also a
-    /// channel that no fixture uses.
-    Home,
-    /// A programmer value or a raw hold.
-    Programmer,
-    /// The light of Doctor (DOCTOR-LIGHT).
-    Doctor,
-    /// The play of cue stack `playing_stack`: its button is the playback. `cue` is the cue of the
-    /// cue stack `stack` that gives the value, counted from 1. `stack` is `playing_stack`, or the cue
-    /// stack that the cue of `playing_stack` refers to, also through other cue stacks. `palette` is the name of the palette that the
-    /// cue refers to for the channel, `None` when the cue holds its own value there.
-    CueStack {
-        playing_stack: u16,
-        stack: u16,
-        cue: Option<u16>,
-        palette: Option<&'a str>,
-    },
-    /// The part at `level` of the show of a song (SONG-SHOW, DECK-SHOWS). `song` is its title in
-    /// the Song list, `None` once the list has it no more. `stack`, `cue` and `palette` as for a
-    /// cue stack. The cues of the song are no cue stack: each one is `None`.
-    Song {
-        song: Option<&'a str>,
-        #[cfg_attr(feature = "ts", ts(inline))]
-        level: SongLevel,
-        /// The deck that has the song, from 1, and the level that the crossfader gives its show, in
-        /// percent: `None` while PERFORM is off.
-        deck: Option<u8>,
-        show_level: Option<u8>,
-        stack: Option<u16>,
-        cue: Option<u16>,
-        palette: Option<&'a str>,
-    },
-}
-
-/// The most slots that one `ChannelHistory` carries: 60 s.
-pub const HISTORY_SLOTS: u64 = 240;
 
 /// The most fixtures one `Found` carries.
 pub const MATCHES: usize = 50;

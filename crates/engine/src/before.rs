@@ -7,14 +7,12 @@
 //! for a press, because the hand then takes the thing from the take.
 
 use crate::grown::Grown;
-use crate::shared::Shared;
 use cue_stacks::light::Size;
 use engine_core::{
     ADDRESSES, ChannelSet, Field, Held, HoldName, LIGHTS_OF_PAGE, Levels, LightNumber, MODIFIERS,
     Pages, Property,
 };
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 
 /// Bytes in one word of [`Universe::bytes`].
@@ -292,20 +290,6 @@ impl BeforeMasters {
             }
             std::hint::spin_loop();
         }
-    }
-}
-
-/// The values before the masters, for a reader off the tick.
-#[derive(Clone)]
-pub struct ValuesBefore(pub(crate) Arc<Shared>);
-
-impl ValuesBefore {
-    /// The bytes of the channels `channels`, counted from 0 over the space, in the last frame of the
-    /// tick: what the Mixer decided before raw channels, their Fade and the masters. 0 outside the
-    /// space.
-    pub fn bytes<const N: usize>(&self, channels: [usize; N]) -> [u8; N] {
-        let before = &self.0.before_masters;
-        before.settled(|| channels.map(|at| before.byte(u32::try_from(at).unwrap_or(u32::MAX))))
     }
 }
 

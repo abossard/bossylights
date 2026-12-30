@@ -1,8 +1,8 @@
 //! The fixture library as the API shows it: where reading the folder is, and the answers
-//! to `Search`, `Types`, `Fixture` and `Failures`. Plain data that borrows what the engine read;
+//! to `Search`, `Types` and `Fixture`. Plain data that borrows what the engine read;
 //! `crates/engine-server` reads the folder and fills these in.
 
-use fixture_library::{Function, Problem};
+use fixture_library::Function;
 use serde::Serialize;
 
 /// The fixture library in the state.
@@ -13,8 +13,7 @@ pub enum Library {
     NoFolder,
     /// The folder is being read.
     Reading,
-    /// `read` definitions are in the library, `failed` files could not be read
-    /// (`Failures` names them).
+    /// `read` definitions are in the library, `failed` files or modes could not be read.
     Read { read: u32, failed: u32 },
     /// The folder could not be listed: the library is empty.
     CannotOpen,
@@ -76,36 +75,6 @@ pub struct LeftOutLayout {
 pub struct NamedChannel<'a> {
     pub name: &'a str,
     pub function: ChannelFunction<'a>,
-}
-
-/// A definition file that could not be read: which file (under the folder), the line
-/// when the problem has one, and why.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Failure<'a> {
-    pub file: &'a str,
-    pub line: Option<u32>,
-    pub why: Why<'a>,
-}
-
-/// Why a definition file, or a mode of it, is not in the library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Why<'a> {
-    /// The file or folder could not be read, `with` the system's error number when it
-    /// gave one.
-    CannotRead { with: Option<i32> },
-    /// It is no file: a folder, a pipe or a device with a `.qxf` name.
-    NotAFile,
-    /// The definition is wrong: no mode of it is read.
-    Definition { problem: &'a Problem },
-    /// The mode is wrong; the file's other modes are read without it.
-    ModeRefused { mode: &'a str, problem: &'a Problem },
-    /// The maker or the model is longer than a client may send (`engine_core::Text::MOST`
-    /// bytes): `Fixture` could not ask for it.
-    TooLong { what: Asked },
-    /// A fixture of the same maker and model came first, from `file`.
-    SameModelAs { file: &'a str },
 }
 
 /// What `Fixture` asks for a fixture by.

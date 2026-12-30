@@ -1065,52 +1065,21 @@ async fn until_changed(socket: &mut Socket, place: &str, wanted: &Value) {
     }
 }
 
-/// STRIPS: 1 connection at most draws the Visualizer in its own window. Each other connection is
-/// refused, and only the end of the holder, with or without a close frame, makes it free again.
-/// Another show, Lock and Blackout keep it, no frame changes, and a new engine starts free.
+/// STRIPS: each window has its own numbers in the load of the Visualizer, and those of 2D stay
+/// when 3D goes.
 #[tokio::test]
-async fn one_connection_holds_the_visualizer_until_it_ends() {
+async fn each_window_has_its_own_numbers_in_the_load_of_the_visualizer() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Friday.bossylights");
-    let other_file = folder.path().join("Saturday.bossylights");
     let (mut running, listen) = engine(&file, false);
-    let hold = json!("HoldVisualizer");
-    let accepted = json!("Accepted");
-    let refused = json!({"Refused": {"reason": "VisualizerIsOpen"}});
     let mut desk = connect(&listen).await;
-    let start = picture(&mut desk).await;
-    assert_eq!(start["visualizer_window"], json!(false), "a new engine");
-    let mut stream = connect(&listen).await;
-    answer_to(&mut stream, &json!("Subscribe")).await;
-
-    let mut holder = connect(&listen).await;
-    assert_eq!(answer_to(&mut holder, &hold).await, accepted);
-    until_changed(&mut stream, "/visualizer_window", &json!(true)).await;
-    assert_eq!(answer_to(&mut holder, &hold).await, accepted, "again");
-    assert_eq!(answer_to(&mut desk, &hold).await, refused);
-    let held = picture(&mut desk).await;
-    assert_eq!(held["visualizer_window"], json!(true));
-    assert_eq!(held["frame"], start["frame"], "a hold sends nothing");
-
-    // Another connection ends. It holds Blackout, so the end of its Blackout says that the engine
-    // took everything from it.
     let mut other = connect(&listen).await;
-    assert_eq!(answer_to(&mut other, &hold).await, refused);
-    let flash = json!({"Blackout": {"on": true, "press": "Flash"}});
-    assert_eq!(command(&mut other, flash).await, accepted);
-    let holders = "/state/blackout_hold/holders";
-    until_changed(&mut stream, holders, &json!(1)).await;
-    drop(other);
-    until_changed(&mut stream, holders, &json!(0)).await;
-    assert_eq!(answer_to(&mut desk, &hold).await, refused, "still held");
-
-    // Each window has its own numbers in the load, and those of 2D stay when 3D goes.
     let drawn = |frames: &[u32]| -> Vec<Value> {
         let drawing =
             |rate| json!({"frames_per_second": rate, "frame_time": {"secs": 0, "nanos": 7}});
         frames.iter().map(drawing).collect()
     };
-    let windows = [&mut desk, &mut holder];
+    let windows = [&mut desk, &mut other];
     for (window, draws, frames, [two_d, three_d]) in [
         (1, "3D", Some(1), [&[][..], &[1]]),
         (0, "3D", Some(2), [&[], &[2, 1]]),
@@ -1119,60 +1088,11 @@ async fn one_connection_holds_the_visualizer_until_it_ends() {
     ] {
         let rate = frames.map(|rate: u32| json!({"frames_per_second": rate, "frame_time": 7}));
         let drew = json!({"VisualizerDrew": {"draws": draws, "rate": rate}});
-        assert_eq!(answer_to(windows[window], &drew).await, accepted);
+        assert_eq!(answer_to(windows[window], &drew).await, json!("Accepted"));
         let load = answer_to(windows[window], &json!("Load")).await;
         let wanted = json!({"two_d": drawn(two_d), "three_d": drawn(three_d)});
         assert_eq!(load["Load"]["visualizer"], wanted, "after {drew}");
     }
-    for event in [
-        json!({"Blackout": {"on": true}}),
-        json!({"Blackout": {"on": false}}),
-        json!({"LockExecute": {"on": true}}),
-        json!({"LockExecute": {"on": false}}),
-    ] {
-        assert_eq!(command(&mut desk, event.clone()).await, accepted, "{event}");
-        let now = picture(&mut desk).await;
-        assert_eq!(now["visualizer_window"], json!(true), "after {event}");
-    }
-    let new_show = json!({"NewShow": {"path": other_file}});
-    assert_eq!(answer_to(&mut desk, &new_show).await, accepted);
-    let now = picture(&mut desk).await;
-    assert_ne!(now["show_id"], start["show_id"]);
-    assert_eq!(now["visualizer_window"], json!(true), "after another show");
-
-    // The holder ends with no close frame, as after a crash. 2 windows then ask at the same time.
-    drop(holder);
-    until_changed(&mut stream, "/visualizer_window", &json!(false)).await;
-    let mut windows = [connect(&listen).await, connect(&listen).await];
-    let [first, second] = &mut windows;
-    let answers = tokio::join!(answer_to(first, &hold), answer_to(second, &hold));
-    let first_holds = answers.0 == accepted;
-    let wanted = if first_holds {
-        (accepted.clone(), refused.clone())
-    } else {
-        (refused.clone(), accepted.clone())
-    };
-    assert_eq!(answers, wanted, "1 of 2 windows");
-    until_changed(&mut stream, "/visualizer_window", &json!(true)).await;
-
-    // It ends with a close frame, and the one that was refused gets it.
-    let [first, second] = &mut windows;
-    let (holder, waits) = if first_holds {
-        (first, second)
-    } else {
-        (second, first)
-    };
-    holder.close(None).await.unwrap();
-    until_changed(&mut stream, "/visualizer_window", &json!(false)).await;
-    assert_eq!(answer_to(waits, &hold).await, accepted);
-
-    // The engine stops while it is held.
-    stop(&mut desk, &mut running).await;
-    let (mut running, listen) = engine(&other_file, false);
-    let mut desk = connect(&listen).await;
-    let again = picture(&mut desk).await;
-    assert_eq!(again["visualizer_window"], json!(false), "a new engine");
-    assert_eq!(answer_to(&mut desk, &hold).await, accepted);
     stop(&mut desk, &mut running).await;
 }
 
@@ -2113,10 +2033,13 @@ async fn an_engine_that_ends_by_force_while_record_live_records_keeps_the_record
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         saved["takes"].clone()
     };
+    let folder = tempfile::tempdir().unwrap();
+    common::silent_mp3(folder.path());
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     for request in [
-        json!({"NewRecording": {}}),
+        json!({"AddFolder": {"path": folder.path()}}),
+        json!({"OpenSong": {"song": 0}}),
         json!({"RecordLive": {"on": true}}),
         json!("PlaySong"),
     ] {

@@ -2,12 +2,12 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { LIMITS, type PlaceAct, type RoomPicture, type StripAct } from "../engine-api";
 import { useFabric } from "../fabric/store";
 import { createPalettes } from "../fabric/today-cues";
-import { createStage, FACE, heightOf, type PanelForm } from "../fabric/today-stage";
+import { createStage, FACE, heightOf, type Heads, type PanelForm } from "../fabric/today-stage";
 import { View } from "../fabric/View";
 import { Button, Fader, Field } from "../kit/index";
 import { angleFault, angleIn, angleText, coordinateFault, hazeFault, hazeIn, hazeText, lengthBetween, lengthIn, lengthText, isPanel, roomHeightFault, sameSurface, stripLengthFault, surfacesOf, thingLengthFault } from "../stage-text";
 import { BeamOf } from "./BeamOnWall";
-import { spacingOff } from "./stage-actions";
+import { headsIn, spacingOff } from "./stage-actions";
 import "./stage.css";
 
 type Thing = RoomPicture["things"][number];
@@ -27,11 +27,49 @@ function Measure(props: { label: string; value: number | undefined; kind?: Kind;
   return <Field kind="text" saves="enter or leave" label={props.label} value={props.value === undefined ? "" : kind.says(props.value)} placeholder="Mixed" refuse={props.fault} reads={(text) => kind.says(kind.reads(text) ?? 0)} onText={(text) => props.onSet(kind.reads(text) ?? 0)} onRefused={say} />;
 }
 
+/** How high over the floor the heads look when he presses the floor. */
+function AimAt() {
+  const stage = useFabric().part(createStage);
+  return (
+    <>
+      <h4>Aim at</h4>
+      <div class="w-stage-buttons">
+        <Button kind="toggle" label="Floor level" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
+        <Button kind="toggle" label="Head height" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />
+      </div>
+      <Show when={stage.high() > 0}><div class="w-fields"><Measure label="Height of the point" value={stage.high()} fault={lengthBetween(100, stage.size().height)} onSet={(mm) => { stage.setHigh(mm); return Promise.resolve(undefined); }} /></div></Show>
+    </>
+  );
+}
+
+/** The position palettes for what is selected, and Store. */
+function Positions() {
+  const palettes = useFabric().part(createPalettes);
+  return (
+    <>
+      <header><h4>Position palettes</h4><Button label="Store" says="Store Position" off={palettes.off("Position") === undefined ? undefined : { by: palettes.off("Position")! }} onPress={() => void palettes.store("Position")} /></header>
+      <div class="w-stage-buttons"><For each={palettes.of("Position")}>{(palette) => <Button label={palette.name} onPress={() => void palettes.apply("Position", palette)} />}</For></div>
+    </>
+  );
+}
+
+/** The groups with no fixture that he aims. */
+function StandIns(props: { heads: Heads }) {
+  const { named, select } = useFabric();
+  return (
+    <>
+      <header><h3>{named(props.heads.groups.map(({ id }) => ({ kind: "Group", id })))}</h3><Button label="Clear selection" onPress={() => select("Group", [])} /></header>
+      <p>No fixtures yet. The fixtures that you add later take the position of the group.</p>
+      <AimAt />
+      <Positions />
+    </>
+  );
+}
+
 /** The place, the rotation and the size of the selected fixtures. */
 function Fixtures(props: { ids: readonly number[] }) {
   const { get, light, named, part, say, select } = useFabric();
   const stage = part(createStage);
-  const palettes = part(createPalettes);
   const { ids } = props;
   const { lights } = light();
   /** Where the 1 selected head looks now. */
@@ -82,14 +120,7 @@ function Fixtures(props: { ids: readonly number[] }) {
   return (
     <>
       <header><h3>{names()}</h3><Button label="Clear selection" onPress={() => select("Fixture", [])} /></header>
-      <Show when={stage.headsOf(ids).length > 0}>
-        <h4>Aim at</h4>
-        <div class="w-stage-buttons">
-          <Button kind="toggle" label="Floor level" state={stage.high() === 0 ? "on" : "off"} onPress={() => stage.setHigh(0)} />
-          <Button kind="toggle" label="Head height" state={stage.high() > 0 ? "on" : "off"} onPress={() => stage.setHigh(FACE)} />
-        </div>
-        <Show when={stage.high() > 0}><div class="w-fields"><Measure label="Height of the point" value={stage.high()} fault={lengthBetween(100, stage.size().height)} onSet={(mm) => { stage.setHigh(mm); return Promise.resolve(undefined); }} /></div></Show>
-      </Show>
+      <Show when={stage.headsOf(ids).length > 0}><AimAt /></Show>
       <Show when={here().length > 0} fallback={<><p>Not on the stage yet. Drag it into the room.</p><Button label="Add to the stage" onPress={() => void stage.add(ids).then(say)} /></>}>
         <h4>Mounted on</h4>
         <div class="w-stage-buttons">
@@ -111,8 +142,7 @@ function Fixtures(props: { ids: readonly number[] }) {
           </div>
         </Show>
         <Show when={stage.headsOf(ids).length > 0}>
-          <header><h4>Position palettes</h4><Button label="Store" says="Store Position" off={palettes.off("Position") === undefined ? undefined : { by: palettes.off("Position")! }} onPress={() => void palettes.store("Position")} /></header>
-          <div class="w-stage-buttons"><For each={palettes.of("Position")}>{(palette) => <Button label={palette.name} onPress={() => void palettes.apply("Position", palette)} />}</For></div>
+          <Positions />
         </Show>
         <BeamOf fixture={ids[0]!} name={get({ kind: "Fixture", id: ids[0]! })?.name ?? ""} />
         <Show when={looks()}>{(now) => <p>Pan <b>{Math.round(now().pan)}°</b> Tilt <b>{Math.round(now().tilt)}°</b></p>}</Show>
@@ -211,15 +241,16 @@ function Room() {
 
 /** The details of the selected fixtures in the room. With none selected, or after a press on Room, those of the room. */
 export function StageDetails() {
-  const { selected } = useFabric();
-  const chosen = createMemo(() => selected("Fixture").map(({ id }) => id).join());
+  const desk = useFabric();
+  const heads = createMemo(() => headsIn(desk));
+  const chosen = createMemo(() => desk.selected("Fixture").map(({ id }) => id).join());
   /** He looks at the room while these fixtures are selected. Another selection shows its own details again. */
   const [roomFor, setRoomFor] = createSignal<string>();
   const isRoom = () => chosen() === "" || roomFor() === chosen();
   return (
     <View name="Stage details" reading="" tools={<Show when={chosen()}><Button kind="toggle" label="Room" state={isRoom() ? "on" : "off"} onPress={() => setRoomFor(isRoom() ? undefined : chosen())} /></Show>}>
       <div class="w-details w-place">
-        <Show when={!isRoom()} fallback={<Room />}>
+        <Show when={!isRoom()} fallback={<Show when={chosen() === "" && heads().groups.length > 0} fallback={<Room />}><StandIns heads={heads()} /></Show>}>
           {/* Other fixtures get new fields, so no text goes to a fixture that he did not type it for. */}
           <Show when={chosen()} keyed>{(ids) => <Fixtures ids={ids.split(",").map(Number)} />}</Show>
         </Show>

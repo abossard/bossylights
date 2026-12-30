@@ -7,8 +7,8 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Cue, CueFx, Field, FxItem, FxJoin, FxKind, FxMove, FxNow, FxScript, FxShape, LightNumber,
-    Offers, Real, Refusal, Since, Speed, Text, TimeUnit,
+    Cue, CueFx, Field, FxItem, FxKind, FxMove, FxNow, FxScript, FxShape, LightNumber, Offers, Real,
+    Refusal, Since, Speed, Text, TimeUnit,
 };
 use fx_move::{Move, Shape};
 use rig::{Axis, FxLights, FxOn, Patch, Swing, Targets, Words};
@@ -134,14 +134,6 @@ impl ProgrammerFx {
         let at = place_after(&self.fx, &next.fx, item.at)?;
         Some(FxItem { at, ..item })
     }
-}
-
-/// What an FX does, for the operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FxDoes {
-    Colour,
-    Move(FxShape),
-    Script(FxJoin),
 }
 
 /// The picture that a script draws for an FX (SCRIPT-FX).
@@ -275,20 +267,6 @@ impl LeafFx {
         let on: Vec<FxOn<'_>> = rows.iter().map(RowFx::on).collect();
         let (lights, words) = patch.bind_fx(cue, &on)?;
         Ok((Self::of_rows(rows, lights, of, speed), words))
-    }
-
-    /// Its place in the cue, and what it does.
-    pub(crate) fn does(&self) -> (usize, FxDoes) {
-        let does = match (&self.own, &self.bound) {
-            (_, Bound::Heads(path, ..)) => FxDoes::Move(path.shape),
-            (Own::Layer(_, layer), Bound::Script(_)) => FxDoes::Script(layer.join),
-            (Own::Old(fx), _) => match &fx.kind {
-                FxKind::Script(script) => FxDoes::Script(script.join),
-                FxKind::Colour(_) | FxKind::Move(_) => FxDoes::Colour,
-            },
-            _ => FxDoes::Colour,
-        };
-        (self.item.at, does)
     }
 
     /// The FX `rows` on `lights`: 1 for each layer, in their order.

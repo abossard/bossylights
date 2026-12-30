@@ -3,8 +3,8 @@
 //! library views, `API_VERSION`) are in `crates/wire`.
 
 use crate::{
-    ADDRESSES, ChannelSet, Command, Control, ControlSet, Controls, FxSettings, GridCell, Light,
-    LightRun, NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
+    ADDRESSES, ChannelSet, Control, ControlSet, Controls, FxSettings, GridCell, Light, LightRun,
+    NameChange, OutputNumber, Position, Property, Rgb, Setting, Text, Wheel, When,
 };
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -2351,51 +2351,6 @@ impl MappingAction {
             return Some(Self::Level(Level::GroupMaster { group }));
         }
         Some(self)
-    }
-
-    /// Whether `command` can take away what this function names, or give it another name or
-    /// number. Then Learn waits for nothing. Undo and Redo can do each of them.
-    pub fn is_lost_by(self, command: &Command) -> bool {
-        match self {
-            Self::Blackout | Self::TapTempo | Self::Level(Level::GrandMaster) | Self::Nothing => {
-                false
-            }
-            Self::Do(ButtonFunction::Group { group }) => {
-                matches!(
-                    command,
-                    Command::RenameGroup { from: gone, .. } | Command::RemoveGroup { name: gone }
-                        if *gone == group
-                ) || matches!(command, Command::Undo | Command::Redo)
-            }
-            Self::Do(_) => false,
-            Self::Layout { name } => {
-                matches!(
-                    *command,
-                    Command::RenameLayout { from: gone, .. } | Command::RemoveLayout { name: gone }
-                        if gone == name
-                ) || matches!(command, Command::Undo | Command::Redo)
-            }
-            // the pages after a page that goes move up
-            Self::Page { .. } | Self::Cell { .. } => {
-                matches!(
-                    command,
-                    Command::Undo | Command::Redo | Command::RemovePage { .. }
-                )
-            }
-            Self::Stack { stack } | Self::Level(Level::Stack { stack }) => {
-                matches!(*command, Command::RemoveStack { stack: gone } if gone == stack)
-                    || matches!(command, Command::Undo | Command::Redo)
-            }
-            Self::Level(Level::GroupMaster { group }) => {
-                matches!(
-                    *command,
-                    Command::RenameGroup { from: gone, .. }
-                    | Command::RemoveGroup { name: gone }
-                    | Command::RemoveGroupMaster { group: gone }
-                        if gone == group
-                ) || matches!(command, Command::Undo | Command::Redo)
-            }
-        }
     }
 }
 

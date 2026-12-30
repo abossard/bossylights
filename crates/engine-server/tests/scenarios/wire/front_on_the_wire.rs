@@ -222,9 +222,12 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     let address = serve(engine, sender, None).await;
     let (mut saver, mut other) = (connect(address).await, connect(address).await);
     hold_ticks(&mut other, &wakes).await;
-    let recording = json!({"NewRecording": {}});
-    send(&mut other, &recording).await;
-    assert_eq!(answer(&mut other).await, "Accepted");
+    crate::wire_common::silent_mp3(folder.path());
+    let add = json!({"AddFolder": {"path": folder.path()}});
+    for request in [add, json!({"OpenSong": {"song": 0}})] {
+        send(&mut other, &request).await;
+        assert_eq!(answer(&mut other).await, "Accepted", "{request}");
+    }
     send(&mut saver, &json!({"SaveShowAs": {"path": file}})).await;
     // the writer waits, as on a slow disk
     writing.await.unwrap();

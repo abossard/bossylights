@@ -1,19 +1,19 @@
 //! The fixture library of this engine: the definitions in the `--fixtures` folder, read
-//! once on threads of their own, and the answers to `Search`, `Types`, `Fixture` and `Failures`.
+//! once on threads of their own, and the answers to `Search`, `Types` and `Fixture`.
 //!
 //! ```text
 //! start(folder) --> threads "fixtures": every .qxf under the folder --> watch<Shelf> --> each connection
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads a file or parses one. A file that
-//! cannot be read is a failure on the shelf; the engine runs on.
+//! cannot be read counts as a failure on the shelf; the engine runs on.
 
 use engine_core::{Refusal, Text};
 use fixture_library::{
-    Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Refused, Warning, parse, search,
+    Channel, Fixture, Function, Kind, LeftOut, MOST_BYTES, Problem, Warning, parse, search,
 };
 use rig::ControlLines;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -22,8 +22,8 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use tokio::sync::watch;
 use wire::{
-    Asked, Failure, FixtureKind, FixtureType, LeftOutLayout, Library, MATCHES, Match, ModeChannels,
-    ModeSize, NamedChannel, Reply, Why,
+    FixtureKind, FixtureType, LeftOutLayout, Library, MATCHES, Match, ModeChannels, ModeSize,
+    NamedChannel, Reply,
 };
 
 /// Where reading the folder is, and what it read.
@@ -34,48 +34,11 @@ pub enum Shelf {
     CannotOpen,
     Read {
         fixtures: Vec<Fixture>,
-        failures: Vec<Failed>,
+        /// The files under the folder that could not be read, and the modes of the other ones.
+        failed: usize,
         /// The answer to `Types`.
         types: Option<String>,
     },
-}
-
-/// A file under the folder that could not be read, or a mode of it.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Failed {
-    file: String,
-    line: Option<u32>,
-    why: Cause,
-}
-
-/// [`Why`], owned.
-#[derive(Debug, PartialEq, Eq)]
-enum Cause {
-    CannotRead(Option<i32>),
-    NotAFile,
-    Definition(Problem),
-    ModeRefused { mode: String, problem: Problem },
-    TooLong(Asked),
-    SameModelAs(String),
-}
-
-impl Cause {
-    fn why(&self) -> Why<'_> {
-        match self {
-            Self::CannotRead(with) => Why::CannotRead { with: *with },
-            Self::NotAFile => Why::NotAFile,
-            Self::Definition(problem) => Why::Definition { problem },
-            Self::ModeRefused { mode, problem } => Why::ModeRefused { mode, problem },
-            Self::TooLong(what) => Why::TooLong { what: *what },
-            Self::SameModelAs(file) => Why::SameModelAs { file },
-        }
-    }
-}
-
-impl From<io::Error> for Cause {
-    fn from(error: io::Error) -> Self {
-        Self::CannotRead(error.raw_os_error())
-    }
 }
 
 /// Starts reading `folder` on threads of their own. The shelf says `Reading` until it is
@@ -92,10 +55,10 @@ pub fn start(folder: Option<PathBuf>) -> watch::Receiver<Arc<Shelf>> {
         .spawn(move || {
             let shelf = match read(&folder, |_| true) {
                 None => Shelf::CannotOpen,
-                Some((fixtures, failures)) => Shelf::Read {
+                Some((fixtures, failed)) => Shelf::Read {
                     types: types(&fixtures),
                     fixtures,
-                    failures,
+                    failed,
                 },
             };
             reader.send_replace(Arc::new(shelf))
@@ -108,16 +71,13 @@ pub fn start(folder: Option<PathBuf>) -> watch::Receiver<Arc<Shelf>> {
 
 /// Reads every `.qxf` file under `folder` whose bytes are `wanted`, in the order of their names:
 /// the fixtures and the failures of the shelf. `None` when the folder cannot be listed.
-fn read(
-    folder: &Path,
-    wanted: impl Fn(&[u8]) -> bool + Sync,
-) -> Option<(Vec<Fixture>, Vec<Failed>)> {
+fn read(folder: &Path, wanted: impl Fn(&[u8]) -> bool + Sync) -> Option<(Vec<Fixture>, usize)> {
     let mut paths = Vec::new();
-    let mut unlisted = Vec::new();
+    let mut unlisted = 0;
     files(folder, &mut paths, &mut unlisted).ok()?;
     paths.sort();
     let files = read_files(&paths, folder, wanted);
-    Some(shelve(files, unlisted, folder))
+    Some(shelve(files, unlisted))
 }
 
 /// The definitions under `folder` of the makers and models `types`, as the shelf has them: of two
@@ -153,8 +113,8 @@ fn can_be(text: &str, (maker, model): &(String, String)) -> bool {
 /// than 1 and more steady than 4.
 const THREADS: usize = 2;
 
-/// A file under the folder by its name: its fixture, or the rows that say why there is none.
-type FileRead = (String, Result<Fixture, Vec<Failed>>);
+/// A file under the folder: its fixture, or the failures that it counts.
+type FileRead = Result<Fixture, usize>;
 
 /// Reads the files at `paths` on some threads: what each gives, in the order of `paths`, when its
 /// bytes are `wanted` or cannot be read. This thread reads too, so it reads all of them when the
@@ -172,13 +132,12 @@ fn read_files(
             let (Some(path), Some(place)) = (paths.get(at), done.get(at)) else {
                 return;
             };
-            let file = name(folder, path);
             let fixture = match bytes(path) {
-                Ok(bytes) if !wanted(&bytes) => continue,
-                Ok(bytes) => fixture(&file, &bytes),
-                Err(why) => Err(vec![row(&file, None, why)]),
+                Some(bytes) if !wanted(&bytes) => continue,
+                Some(bytes) => fixture(&name(folder, path), &bytes),
+                None => Err(1),
             };
-            let _ = place.set((file, fixture));
+            let _ = place.set(fixture);
         }
     };
     let threads = thread::available_parallelism().map_or(1, |cores| THREADS * cores.get());
@@ -192,13 +151,14 @@ fn read_files(
     done.into_iter().filter_map(OnceLock::into_inner).collect()
 }
 
-/// Parses the `bytes` of the file named `file` on the shelf.
-fn fixture(file: &str, bytes: &[u8]) -> Result<Fixture, Vec<Failed>> {
+/// Parses the `bytes` of the file named `file` on the shelf. A refused mode counts 1, whether or
+/// not the file's other modes are read.
+fn fixture(file: &str, bytes: &[u8]) -> FileRead {
     parse(file, bytes).map_err(|error| {
         if let Problem::NoModeKept(modes) = &error.problem {
-            refused(file, modes)
+            modes.len()
         } else {
-            vec![row(file, error.line, Cause::Definition(error.problem))]
+            1
         }
     })
 }
@@ -213,61 +173,32 @@ fn name(folder: &Path, path: &Path) -> String {
         .join("/")
 }
 
-fn row(file: &str, line: Option<u32>, why: Cause) -> Failed {
-    Failed {
-        file: file.to_owned(),
-        line,
-        why,
-    }
-}
-
-/// A refused mode is one row, whether or not the file's other modes are read.
-fn refused(file: &str, modes: &[Refused]) -> Vec<Failed> {
-    let why = |r: &Refused| Cause::ModeRefused {
-        mode: r.mode.clone(),
-        problem: r.problem.clone(),
-    };
-    (modes.iter())
-        .map(|r| row(file, Some(r.line), why(r)))
-        .collect()
-}
-
 /// The bytes of the file at `path`. Only a file is opened: a named pipe or a device could
 /// keep the reader waiting for ever. A file larger than a definition may be is not read;
 /// one that grows while it is read is read one byte past the most, which `parse` refuses.
-fn bytes(path: &Path) -> Result<Vec<u8>, Cause> {
-    let size = fs::metadata(path)?;
-    if !size.is_file() {
-        return Err(Cause::NotAFile);
-    }
+fn bytes(path: &Path) -> Option<Vec<u8>> {
+    let size = fs::metadata(path).ok()?;
     let most = u64::try_from(MOST_BYTES).unwrap_or(u64::MAX);
-    if size.len() > most {
-        let bytes = usize::try_from(size.len()).unwrap_or(usize::MAX);
-        let large = Problem::TooLarge {
-            bytes,
-            most: MOST_BYTES,
-        };
-        return Err(Cause::Definition(large));
+    if !size.is_file() || size.len() > most {
+        return None;
     }
     let mut bytes = Vec::new();
-    File::open(path)?
+    File::open(path)
+        .ok()?
         .take(most.saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    Ok(bytes)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 /// Every `.qxf` file under `dir` into `found`; a folder below it that cannot be listed
-/// into `unlisted`. Fails only when `dir` itself cannot be listed.
-fn files(
-    dir: &Path,
-    found: &mut Vec<PathBuf>,
-    unlisted: &mut Vec<(PathBuf, io::Error)>,
-) -> io::Result<()> {
+/// counts in `unlisted`. Fails only when `dir` itself cannot be listed.
+fn files(dir: &Path, found: &mut Vec<PathBuf>, unlisted: &mut usize) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
-            if let Err(error) = files(&path, found, unlisted) {
-                unlisted.push((path, error));
+            if files(&path, found, unlisted).is_err() {
+                *unlisted += 1;
             }
         } else if path.extension().is_some_and(|e| e == "qxf") {
             found.push(path);
@@ -276,55 +207,37 @@ fn files(
     Ok(())
 }
 
-/// The fixtures and the failures of what `files` gave, in their order: of two files with the same
-/// maker and model the first one is on the shelf.
-fn shelve(
-    files: Vec<FileRead>,
-    unlisted: Vec<(PathBuf, io::Error)>,
-    folder: &Path,
-) -> (Vec<Fixture>, Vec<Failed>) {
+/// The fixtures and the number of failures of what `files` gave, in their order: of two files with
+/// the same maker and model the first one is on the shelf.
+fn shelve(files: Vec<FileRead>, unlisted: usize) -> (Vec<Fixture>, usize) {
     let mut fixtures = Vec::new();
-    let mut failures: Vec<Failed> = unlisted
-        .into_iter()
-        .map(|(path, error)| row(&name(folder, &path), None, error.into()))
-        .collect();
-    // Each maker and model, and the file it came from.
-    let mut shelved: HashMap<(String, String), String> = HashMap::new();
-    for (file, read) in files {
+    let mut failed = unlisted;
+    // Each maker and model on the shelf.
+    let mut shelved: HashSet<(String, String)> = HashSet::new();
+    for read in files {
         match read {
             Ok(fixture) => {
-                let problem = unaskable(&fixture, &shelved);
-                let shelves = problem.is_none();
-                failures.extend(problem.map(|why| row(&file, None, why)));
-                failures.extend(refused(&file, &fixture.refused));
-                if shelves {
-                    shelved.insert((fixture.maker.clone(), fixture.model.clone()), file);
+                failed += fixture.refused.len();
+                if askable(&fixture)
+                    && shelved.insert((fixture.maker.clone(), fixture.model.clone()))
+                {
                     fixtures.push(fixture);
+                } else {
+                    failed += 1;
                 }
             }
-            Err(rows) => failures.extend(rows),
+            Err(count) => failed += count,
         }
     }
-    failures.sort_by(|a, b| a.file.cmp(&b.file));
-    (fixtures, failures)
+    (fixtures, failed)
 }
 
-/// Why `fixture` stays off the shelf, if it does: `Fixture` could not ask for it by maker
-/// and model. Its maker or model is longer than a client may send, or a fixture of the
-/// same maker and model is on the shelf already.
-fn unaskable(fixture: &Fixture, shelved: &HashMap<(String, String), String>) -> Option<Cause> {
-    let long = [
-        (Asked::Maker, &fixture.maker),
-        (Asked::Model, &fixture.model),
-    ]
-    .into_iter()
-    .find(|(_, text)| Text::new(text).is_none());
-    if let Some((what, _)) = long {
-        return Some(Cause::TooLong(what));
-    }
-    shelved
-        .get(&(fixture.maker.clone(), fixture.model.clone()))
-        .map(|first| Cause::SameModelAs(first.clone()))
+/// Whether `Fixture` can ask for `fixture` by maker and model: neither is longer than a client
+/// may send.
+fn askable(fixture: &Fixture) -> bool {
+    [&fixture.maker, &fixture.model]
+        .into_iter()
+        .all(|text| Text::new(text).is_some())
 }
 
 impl Shelf {
@@ -336,10 +249,10 @@ impl Shelf {
             Self::Reading => Library::Reading,
             Self::CannotOpen => Library::CannotOpen,
             Self::Read {
-                fixtures, failures, ..
+                fixtures, failed, ..
             } => Library::Read {
                 read: count(fixtures.len()),
-                failed: count(failures.len()),
+                failed: count(*failed),
             },
         }
     }
@@ -423,24 +336,6 @@ impl Shelf {
             kind: kind(&fixture.kind),
             modes: &modes,
             takes: &takes,
-        })
-    }
-
-    /// `Failures`: every file that could not be read, by name.
-    pub fn failures(&self) -> Option<String> {
-        let failed: &[Failed] = match self {
-            Self::Read { failures, .. } => failures,
-            Self::NoFolder | Self::Reading | Self::CannotOpen => &[],
-        };
-        let failures: Vec<Failure> = (failed.iter())
-            .map(|failed| Failure {
-                file: &failed.file,
-                line: failed.line,
-                why: failed.why.why(),
-            })
-            .collect();
-        json(&Reply::Failures {
-            failures: &failures,
         })
     }
 }

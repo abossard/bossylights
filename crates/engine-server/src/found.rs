@@ -21,7 +21,6 @@ use crate::hashes::Hashes;
 use crate::played::Played;
 use crate::record_live::View;
 use crate::song_facts::SongFacts;
-use engine::Hand;
 use engine_core::Serial;
 use measure::{Summary, Times};
 use outputs::network;
@@ -73,8 +72,6 @@ pub(crate) struct Asked {
     pub record_live: watch::Receiver<View>,
     /// What the MIDI controller mirrors. The controller changes it too (`controller.rs`).
     pub place: watch::Receiver<Place>,
-    /// The connection that draws the Visualizer in its own window.
-    pub visualizer_window: watch::Receiver<Option<Hand>>,
     /// The songs on the decks that have no show for want of room.
     pub no_room: watch::Receiver<engine::NoRoom>,
     /// The choice for the session log (`session_log.rs`).

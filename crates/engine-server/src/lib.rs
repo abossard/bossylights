@@ -21,7 +21,7 @@
 //! | `GET /song/<audio hash>/light/<from>/<to>/<count>` | the light of a song at `count` times between 2 of its times in ms, as JSON, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/detail` | what each source says about a song of the Song list as JSON, from the last reading of its data, or 404 (`songs.rs`) |
 //! | `GET /song/<audio hash>/take/<number>` | a take of a song of the Song list and the times in which it has its things on, as JSON, or 404 (`songs.rs`) |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `Failures`, `FxScripts`, `FxPicture`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `NewRecording`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Types`, `Fixture`, `FxScripts`, `Bodies`, `Lights`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `RecordLive`, `PlayAgain`, `ClosePlayAgain`, `PutScreen`, `RemoveScreen`, `ShowPlace`, `Select`, `Program` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -40,7 +40,6 @@ mod adapters;
 mod arrival;
 mod awake;
 mod changes;
-mod channel_history;
 mod choices;
 mod clock;
 mod collector;
@@ -77,7 +76,6 @@ mod song_show;
 mod songs;
 mod update;
 mod way;
-mod why;
 
 #[cfg(feature = "test-support")]
 pub use arrival::signal_arrival;
@@ -99,19 +97,17 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
 use beat_input::{Input, InputView, Mixer, VirtualDj};
-use channel_history::ChannelHistory;
 use cue_stacks::preview::TopicLight;
 use cue_stacks::{PhaseMap, Plan, Screens, Show, Take, TakeTime};
 use engine::{
     Arrived, Base, Begun, CueStart, Engine, Hand, LightWay, LightsNow, OutputWaits, Prepared,
     Previews, ProjectView, Readings, ScreenEdit, Sender, Sends, Snapshot, Stage, TickStatus,
-    ValuesBefore,
 };
 use engine_core::health::HealthSample;
 use engine_core::record::PartKind;
 use engine_core::{
     ActiveCues, Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Controls, Cue, Draws,
-    ExecuteControl, FxItem, GroupMaster, Grouped, HeldLight, Kind, MadeType, Mapping, NewFixture,
+    ExecuteControl, GroupMaster, Grouped, HeldLight, Kind, MadeType, Mapping, NewFixture,
     OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
     ReportPeriod, Rgb, SavedCue, SavedTiming, ShowFile, Since, StackChaseOrder, StackColour,
     StackFadeOut, StackPriority, StackSoloGroup, StackSpeed, StackTimeUnit, Status, StoredLayout,
@@ -432,7 +428,6 @@ where
         Arc::clone(&hashes),
         shown_facts.clone(),
     );
-    let visualizer_window = watch::channel(None).0;
     let (searches, searched) = std::sync::mpsc::channel();
     let found = found::start(
         Arc::clone(&hashes),
@@ -441,7 +436,6 @@ where
             offer: offer.watch(),
             record_live: record_live.watch(),
             place: place.subscribe(),
-            visualizer_window: visualizer_window.subscribe(),
             no_room: shown_no_room,
             session_log: session_log.subscribe(),
             file_waits: file_waits.watch(),
@@ -524,7 +518,6 @@ where
         offer,
         record_live,
         visualizer: watch::channel(BTreeMap::new()).0,
-        visualizer_window,
         place,
         lights: watch::channel(controller::Lights::new()).0,
         no_room,
@@ -542,8 +535,6 @@ where
         pictures,
         song_light: std::sync::Mutex::new(Times::ZERO),
         controller_times: std::sync::Mutex::default(),
-        channel_history: ChannelHistory::default(),
-        values_before: engine.values_before(),
         previews,
         choices: choices::Watches::default(),
         preview_ways,
@@ -735,8 +726,6 @@ struct Api {
     record_live: RecordLive,
     /// How fast each window draws the Visualizer in each way, for the load.
     visualizer: watch::Sender<BTreeMap<(Hand, Draws), DrawRate>>,
-    /// The connection that draws the Visualizer in its own window. No desk draws it then.
-    visualizer_window: watch::Sender<Option<Hand>>,
     /// What the MIDI controller mirrors.
     place: watch::Sender<controller::Place>,
     /// The songs on the decks that have no show for want of room, as the front says it.
@@ -772,10 +761,6 @@ struct Api {
     song_light: std::sync::Mutex<Times>,
     /// The time from each message of a MIDI controller to its command, by the id of the controller.
     controller_times: std::sync::Mutex<BTreeMap<u32, Times>>,
-    /// What the reader keeps of the last 60 s of each channel, for Why.
-    channel_history: ChannelHistory,
-    /// The values of the last frame before the masters, for Why.
-    values_before: ValuesBefore,
     /// The light that each connection watches.
     previews: Previews,
     /// The controls of the fixtures that each connection watches.
@@ -1129,8 +1114,6 @@ struct Finds {
     record_live: record_live::View,
     /// What the MIDI controller mirrors.
     place: controller::Place,
-    /// A connection draws the Visualizer in its own window.
-    visualizer_window: bool,
     /// The choice for the session log, and its file.
     session_log: Arc<wire::SessionLog>,
     /// The files that the engine waits for.
@@ -1159,7 +1142,6 @@ impl Finds {
             offer: found.asked.offer.borrow().clone(),
             record_live: found.asked.record_live.borrow().clone(),
             place: found.asked.place.borrow().clone(),
-            visualizer_window: found.asked.visualizer_window.borrow().is_some(),
             session_log: Arc::clone(&found.asked.session_log.borrow()),
             file_waits: found.asked.file_waits.borrow().clone(),
             doctor: found.asked.doctor.borrow().clone(),
@@ -1489,7 +1471,6 @@ impl Reading {
     pub(crate) fn take(&mut self) -> Option<Project> {
         let snapshot = self.engine.latest();
         let moment = self.front.moment(snapshot);
-        self.api.channel_history.fill(snapshot, moment);
         moment.map(|moment| moment.project.at(snapshot))
     }
 
@@ -1502,7 +1483,6 @@ impl Reading {
         }
         let snapshot = self.engine.latest();
         let moment = self.front.moment(snapshot);
-        self.api.channel_history.fill(snapshot, moment);
         if let Some(moment) = moment {
             self.api.previews.stage(|| Stage {
                 show: Arc::clone(&moment.show),
@@ -1964,7 +1944,6 @@ enum Later {
         maker: Text,
         model: Text,
     },
-    Failures,
     Load,
     Controls {
         fixture: u16,
@@ -1978,14 +1957,7 @@ enum Later {
     Sent {
         output: OutputNumber,
     },
-    Why {
-        channel: ChannelNumbers,
-    },
-    ChannelHistory {
-        channel: ChannelNumbers,
-    },
     UpdateSources,
-    FxPicture(FxItem),
     Bodies,
     Lights,
 }
@@ -2281,7 +2253,6 @@ enum Job {
     FxScripts(Option<(String, String)>),
     /// What is not as usual in the engine.
     Engine(Question),
-    EngineRules(Option<String>),
     SessionLog(LogSetting),
     Doctor(DoctorAct),
     SaveCorrections,
@@ -2295,8 +2266,6 @@ enum Job {
     Change(Vec<Edit>, Option<u32>),
     /// The song at this place of the Song list opens.
     OpenSong(u32),
-    /// A new recording goes into the Song list and opens.
-    NewRecording,
     /// Play of the open song: the Playhead runs.
     PlaySong,
     /// Pause of the open song: the Playhead holds.
@@ -2329,14 +2298,12 @@ impl Job {
             | Self::AudioHash(_)
             | Self::FxScripts(_)
             | Self::Engine(_)
-            | Self::EngineRules(_)
             | Self::SessionLog(_)
             | Self::Doctor(_)
             | Self::SaveCorrections
             | Self::MusickyFolder(_)
             | Self::AddFolder(_)
             | Self::OpenSong(_)
-            | Self::NewRecording
             | Self::PlaySong
             | Self::PauseSong
             | Self::StopSong
@@ -2517,29 +2484,17 @@ async fn take(
         Request::Search { text } => Slot::Later(Later::Search { text }),
         Request::Types => Slot::Later(Later::Types),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
-        Request::Failures => Slot::Later(Later::Failures),
         Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Places { of, from, quantity } => Slot::Later(Later::Places { of, from, quantity }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
-        Request::Why { channel } => Slot::Later(Later::Why { channel }),
-        Request::ChannelHistory { channel } => Slot::Later(Later::ChannelHistory { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
         Request::FxScripts => enqueue(Job::FxScripts(None), None),
         Request::AddFxScript { file, text } => enqueue(Job::FxScripts(Some((file, text))), None),
-        Request::FxPicture { stack, cue, at } => match (cue.checked_sub(1), at.checked_sub(1)) {
-            (Some(cue), Some(at)) => Slot::Later(Later::FxPicture(FxItem {
-                stack: Some(stack),
-                cue: cue.into(),
-                at: at.into(),
-            })),
-            _ => Slot::ready(json(&Reply::FxPicture(None))),
-        },
         Request::Bodies => Slot::Later(Later::Bodies),
         Request::Lights => Slot::Later(Later::Lights),
         Request::Engine(question) => enqueue(Job::Engine(question), None),
-        Request::EngineRules { text } => enqueue(Job::EngineRules(text), None),
         Request::SessionLog(setting) => enqueue(Job::SessionLog(setting), None),
         Request::Doctor(act) => enqueue(Job::Doctor(act), None),
         Request::SaveCorrections => enqueue(Job::SaveCorrections, None),
@@ -2552,10 +2507,8 @@ async fn take(
             api.visualizer_drew(hand, drew);
             Slot::ready(json(&Reply::Accepted))
         }
-        Request::HoldVisualizer => Slot::ready(json(&replied(api.hold_visualizer(hand)))),
         Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
         Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
-        Request::NewRecording { show_id } => enqueue(Job::NewRecording, show_id),
         Request::PlaySong => enqueue(Job::PlaySong, None),
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::StopSong => enqueue(Job::StopSong, None),
@@ -2619,17 +2572,6 @@ async fn take(
             Slot::ready(json(&replied(watch(api, hand, topics))))
         }
         Request::Watch { topics } => enqueue(Job::Watch(topics), None),
-        Request::Learn { action, show_id } => {
-            let show_id = view(show_id);
-            if action.is_some()
-                && let Err(reason) = learns(&api.pictures.borrow(), show_id)
-            {
-                return refused(reason);
-            }
-            api.place
-                .send_if_modified(|place| place.learn(hand, action));
-            Slot::ready(json(&Reply::Accepted))
-        }
     }
 }
 
@@ -2662,17 +2604,6 @@ fn watch(api: &Api, hand: Hand, topics: Vec<Watched>) -> Result<Reply<'static>, 
     api.previews.watch(hand, lights);
     api.choices.watch(hand, choices);
     Ok(Reply::Accepted)
-}
-
-/// Whether the controllers of the show `show_id` can get a mapping.
-fn learns(now: &Picture, show_id: u32) -> Result<(), Refusal> {
-    if now.show_id != show_id {
-        Err(Refusal::Stale)
-    } else if now.snapshot.performance().locked {
-        Err(Refusal::Locked)
-    } else {
-        Ok(())
-    }
 }
 
 /// The connection's worker: admits its requests one after another, in the order they
@@ -2761,11 +2692,6 @@ fn worker(
                             Job::AudioHash(path) => said(move || audio_hash(api, path)),
                             Job::FxScripts(new) => boxed(move || fx_scripts(api, new)),
                             Job::Engine(question) => boxed(move || engine_view(api, question)),
-                            Job::EngineRules(text) => {
-                                said(
-                                    move || async move { did(engine_view::write(&api, text).await) },
-                                )
-                            }
                             Job::SessionLog(setting) => said(move || async move {
                                 did(engine_view::choose(&api, setting).await)
                             }),
@@ -2784,7 +2710,6 @@ fn worker(
                             Job::OpenSong(song) => {
                                 now(|| open_song(api, song, show_id, arrived)).await
                             }
-                            Job::NewRecording => now(|| new_recording(api, show_id, arrived)).await,
                             Job::PlaySong => {
                                 now(|| transport(api, show_id, arrived, Sender::play_song)).await
                             }
@@ -2913,14 +2838,6 @@ async fn fx_scripts(api: Arc<Api>, new: Option<(String, String)>) -> Option<Stri
 /// The reply to `AddFolder`: the files are read and hashed on the blocking pool ([`songs::add_folder`]).
 async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static> {
     listed(songs::add_folder(&api, path, show_id).await)
-}
-
-/// The reply to `NewRecording`: `Accepted` when the Song list has the recording and it is open.
-async fn new_recording(api: Arc<Api>, show_id: u32, arrived: Arrived) -> Reply<'static> {
-    match songs::add_recording(&api, show_id).await {
-        Ok(song) => open_song(api, song, show_id, arrived).await,
-        Err(ended) => listed(ended),
-    }
 }
 
 /// The reply to a change of the Song list that ended with `outcome`.
@@ -3213,7 +3130,6 @@ async fn answer(
             let patch = Arc::clone(&api.pictures.borrow().patch);
             (api.shelf.borrow()).fixture(maker.as_str(), model.as_str(), patch.controls())
         }
-        Later::Failures => api.shelf.borrow().failures(),
         Later::Load => {
             let now = api.newest().await;
             load_report(api, &now)
@@ -3234,10 +3150,6 @@ async fn answer(
             let now = api.newest().await;
             sent(&api.sends, &now, output)
         }
-        Later::FxPicture(item) => {
-            let now = api.newest().await;
-            fx_picture(&now.snapshot, item)
-        }
         Later::Bodies => {
             let now = got(pictures, subscription.as_ref());
             json(&Reply::Bodies {
@@ -3256,14 +3168,6 @@ async fn answer(
                 fixtures: &now.patch.lights(|universe| now.snapshot.sends(universe)),
                 no_output: &now.patch.outside(&UniverseSet::of(sent)),
             })
-        }
-        Later::Why { channel } => {
-            let now = api.newest().await;
-            why::why(&now, (&api.channel_history, &api.values_before), channel)
-        }
-        Later::ChannelHistory { channel } => {
-            let now = api.newest().await;
-            why::past(&now, &api.channel_history, channel)
         }
         Later::UpdateSources => {
             let now = api.newest().await;
@@ -3417,25 +3321,6 @@ fn sent(sends: &Sends, now: &Picture, output: OutputNumber) -> Option<String> {
         universes: (universes.rows(outputs::limits(kind).ends(now.patch.ends()))).collect(),
         bytes: &bytes,
     })
-}
-
-/// The answer to `FxPicture`: the joined picture of the cue of `item` in the frame of `snapshot`, on
-/// the cells of `item`, as an operator sees it on lights that have a white of their own.
-fn fx_picture(snapshot: &Snapshot, item: FxItem) -> Option<String> {
-    let shown = snapshot.fx_picture(item).zip(snapshot.fx_preview(item));
-    let Some(((shown, load), preview)) = shown else {
-        return json(&Reply::FxPicture(None));
-    };
-    let drawing = &shown.drawing;
-    json(&Reply::FxPicture(Some(wire::FxPicture {
-        columns: drawing.columns,
-        rows: drawing.rows,
-        cells: preview.cells.as_flattened(),
-        white: &preview.white,
-        missed: shown.missed,
-        fault: shown.fault,
-        load,
-    })))
 }
 
 /// The answer to `Controls`: the patch of the same picture.
@@ -3830,12 +3715,19 @@ async fn hold(
         let before = sender.sent();
         let programmer = Arc::clone(api.place.borrow().programmer());
         let change = change(&programmer, sender)?;
-        sender.values_by(hand, step, |sender| match &change {
-            Change::Values(values) | Change::Aimed { values, .. } => sender.hold(values),
-            Change::Moved(part, values) => sender.hold_moved(values, Some(*part)),
-            Change::Commands(commands) => commands.iter().try_for_each(|command| {
+        let begin = |sender: &mut Sender, commands: &[Command]| {
+            commands.iter().try_for_each(|command| {
                 (sender.begin_as(hand, command.clone(), shelf.fixtures())).map(drop)
-            }),
+            })
+        };
+        sender.values_by(hand, step, |sender| match &change {
+            Change::Values(values) => sender.hold(values),
+            Change::Aimed { values, lines, .. } => {
+                sender.hold(values)?;
+                begin(sender, lines)
+            }
+            Change::Moved(part, values) => sender.hold_moved(values, Some(*part)),
+            Change::Commands(commands) => begin(sender, commands),
         })?;
         api.program(|programmer, _| programmer.applied());
         let sent = sender.sent();
@@ -3954,7 +3846,6 @@ async fn edit(
     }
     if let (Edited::Begun(_), Some(before)) = (&begun, before) {
         for command in commands {
-            api.place.send_if_modified(|place| place.forget(command));
             api.program(|programmer, patch| programmer.follow(command, &before, patch));
         }
     }
@@ -4292,7 +4183,6 @@ impl Api {
         self.tell_no_room(&publisher.sender);
         self.songs.replace(Arc::clone(&songs));
         self.offer.close();
-        self.place.send_if_modified(controller::Place::end_learn);
         let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
         self.patch.send_replace(saved.clone());
         self.program(|_, _| Programmer::default());
@@ -4346,30 +4236,12 @@ impl Api {
         });
     }
 
-    /// `hand` draws the Visualizer in its own window, unless another hand does.
-    fn hold_visualizer(&self, hand: Hand) -> Result<Reply<'static>, Refusal> {
-        let mut holder = hand;
-        self.visualizer_window.send_if_modified(|held| {
-            let free = held.is_none();
-            holder = *held.get_or_insert(hand);
-            free
-        });
-        if holder == hand {
-            Ok(Reply::Accepted)
-        } else {
-            Err(Refusal::VisualizerIsOpen)
-        }
-    }
-
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
     /// stops. A let-go that changes nothing queues nothing, for example of a hand that
     /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
-        self.place.send_if_modified(|place| place.learn(hand, None));
         self.visualizer
             .send_modify(|drawn| drawn.retain(|(of, _), _| *of != hand));
-        self.visualizer_window
-            .send_if_modified(|held| held.take_if(|holder| *holder == hand).is_some());
         // never refused for room: its let-go kept a place in the queue
         let _ = self.at_front(|sender| sender.drop_hand(hand)).await;
     }
@@ -4497,7 +4369,6 @@ fn picture(
         ),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
-        visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.network.addresses(),
         devices: &now.devices,
         searching: now.finds.network.searching,
@@ -4741,7 +4612,6 @@ fn changed(
         ),
         library: now.finds.library,
         adapters: now.adapters.last(&now.finds.adapters),
-        visualizer_window: now.finds.visualizer_window,
         ddp: &now.finds.network.addresses(),
         devices: (last.devices != now.devices).then_some(&*now.devices),
         searching: now.finds.network.searching,

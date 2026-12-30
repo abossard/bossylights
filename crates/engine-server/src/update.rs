@@ -4,13 +4,12 @@
 //! Confirm stores.
 
 use super::song_show::SongShow;
-use super::{HeldLights, Picture, shown_cue};
+use super::{Picture, shown_cue};
 use engine::Origin;
 use engine_core::{
     ADDRESSES, ChannelRuns, Command, ControlSet, Controls, Cue, HeldLight, Member, Members,
     Property, Rgb, SongPart, Target, Text, Wheel,
 };
-use rig::Patch;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateLine, UpdateSource};
 
@@ -238,16 +237,6 @@ pub(super) fn held_properties(held: HeldLight) -> impl Iterator<Item = Property>
     .chain(((1..).map_while(Wheel::new).map(Property::Gobo)).zip(held.gobos))
     .filter_map(|(property, held)| held.then_some(property))
     .chain(held.controls.held().iter().map(Property::Control))
-}
-
-/// Whether the programmer holds a value of a light of `held` on a channel, counted from 0 over the
-/// space. A colour also holds the channel of each of its parts.
-pub(super) fn held_lights(patch: &Patch, held: &HeldLights) -> impl Fn(usize) -> bool {
-    let channels: BTreeSet<u32> = (held.iter())
-        .flat_map(|held| held_properties(held).map(move |property| (held.light, property)))
-        .flat_map(|(light, property)| patch.channels_moved(light, property))
-        .collect();
-    move |at| u32::try_from(at).is_ok_and(|at| channels.contains(&at))
 }
 
 /// The held values of the lights.

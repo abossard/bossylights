@@ -155,8 +155,8 @@ async fn ask(socket: &mut Socket, request: &Value) -> Value {
 
 /// The replies to patching each of `modes` (by name, at addresses 1, 2, ...) from files
 /// `mixed.qxf`, then `twin.qxf`, each of maker Example and model Mixed, whose modes are
-/// `files`, then the Failures.
-async fn patch_each(case: usize, files: &[String], modes: &[&str]) -> (Vec<Value>, Value) {
+/// `files`.
+async fn patch_each(case: usize, files: &[String], modes: &[&str]) -> Vec<Value> {
     let folder = empty(&format!("mixed-{}-{case}", process::id()));
     for (name, xml) in ["mixed.qxf", "twin.qxf"].into_iter().zip(files) {
         fs::write(
@@ -178,21 +178,15 @@ async fn patch_each(case: usize, files: &[String], modes: &[&str]) -> (Vec<Value
         }}}});
         replies.push(ask(&mut socket, &patch).await);
     }
-    let failures = ask(&mut socket, &json!("Failures")).await;
-    (replies, failures["Failures"]["failures"].clone())
+    replies
 }
 
-/// The files' modes, the modes patched, each reply, the Failures rows (file, line, why).
-type MixedCase<'a> = (
-    Vec<String>,
-    Vec<&'a str>,
-    Vec<Value>,
-    Vec<(&'a str, Option<u32>, Value)>,
-);
+/// The files' modes, the modes patched, each reply.
+type MixedCase<'a> = (Vec<String>, Vec<&'a str>, Vec<Value>);
 
-// the files' modes, the modes patched, each reply, the Failures rows
+// the files' modes, the modes patched, each reply
 #[tokio::test]
-async fn a_refused_mode_is_listed_and_the_files_other_modes_patch() {
+async fn a_refused_mode_leaves_the_files_other_modes_to_patch() {
     let mode = |name: &str, head: &str| {
         format!(
             "\n <Mode Name=\"{name}\"><Channel Number=\"0\">Red</Channel><Head><Channel>{head}</Channel></Head></Mode>"
@@ -201,66 +195,38 @@ async fn a_refused_mode_is_listed_and_the_files_other_modes_patch() {
     let good = "\n <Mode Name=\"Good\"><Channel Number=\"0\">Red</Channel></Mode>";
     let patched = json!({"Patched": {"fixture": 1}});
     let refused = |reason: &str| json!({"Refused": {"reason": reason}});
-    // A head of one channel that names channel 1 (counted from 0): past the mode's end.
-    let past_end = |mode: &str| json!({"ModeRefused": {"mode": mode, "problem": {"HeadPastEnd": {"head": 0, "channel": 1, "channels": 1}}}});
-    let past = past_end("Broken");
+    // A head of one channel that names channel 1 (counted from 0) is past the mode's end.
     let cases: [MixedCase; 5] = [
         (
             vec![format!("{}{good}", mode("Broken", "1"))],
             vec!["Broken", "Good"],
             vec![refused("NoSuchMode"), patched.clone()],
-            vec![("mixed.qxf", Some(4), past.clone())],
         ),
         (
             vec![format!("{}{good}", mode("Broken", "bad"))],
             vec!["Broken", "Good"],
             vec![refused("NoSuchMode"), patched.clone()],
-            vec![(
-                "mixed.qxf",
-                Some(4),
-                json!({"ModeRefused": {"mode": "Broken", "problem": {"BadNumber": {"what": "Head channel", "text": "bad"}}}}),
-            )],
         ),
         (
             vec![format!("{}{}", mode("Broken", "1"), mode("Also", "1"))],
             vec!["Broken"],
             vec![refused("NoSuchFixture")],
-            vec![
-                ("mixed.qxf", Some(4), past.clone()),
-                ("mixed.qxf", Some(5), past_end("Also")),
-            ],
         ),
         (
             vec![String::new()],
             vec!["Good"],
             vec![refused("NoSuchFixture")],
-            vec![(
-                "mixed.qxf",
-                Some(1),
-                json!({"Definition": {"problem": "NoMode"}}),
-            )],
         ),
-        // a second file of the same maker and model stays off the shelf, its refused mode listed
+        // a second file of the same maker and model stays off the shelf
         (
             vec![good.to_string(), format!("{good}{}", mode("Broken", "1"))],
             vec!["Good", "Broken"],
             vec![patched, refused("NoSuchMode")],
-            vec![
-                (
-                    "twin.qxf",
-                    None,
-                    json!({"SameModelAs": {"file": "mixed.qxf"}}),
-                ),
-                ("twin.qxf", Some(5), past),
-            ],
         ),
     ];
-    for (case, (files, modes, replies, rows)) in cases.into_iter().enumerate() {
-        let rows: Vec<Value> = (rows.into_iter())
-            .map(|(file, line, why)| json!({"file": file, "line": line, "why": why}))
-            .collect();
+    for (case, (files, modes, replies)) in cases.into_iter().enumerate() {
         let answer = patch_each(case, &files, &modes).await;
-        assert_eq!(answer, (replies, Value::from(rows)), "{files:?}");
+        assert_eq!(answer, replies, "{files:?}");
     }
 }
 
@@ -292,7 +258,7 @@ async fn the_state_shows_how_far_the_library_is_read() {
 }
 
 #[tokio::test]
-async fn the_library_answers_search_fixture_and_failures() {
+async fn the_library_answers_search_and_fixture() {
     let folder = folder("answers");
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
     read(&mut socket).await;
@@ -319,25 +285,8 @@ async fn the_library_answers_search_fixture_and_failures() {
         ],
         "left_out": null,
     });
-    let failures = json!([
-        {
-            "file": "Broken/broken.qxf",
-            "line": 1,
-            "why": {"Definition": {"problem": {"NotXml": "the root node was opened but never closed"}}},
-        },
-        {
-            "file": "Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
-            "line": 297,
-            "why": {"ModeRefused": {"mode": "33 Channel", "problem": {"CellsShifted": {"by": -1}}}},
-        },
-        {
-            "file": "Eurolite-LED-IP-PIX-Strobe-Frost.qxf",
-            "line": 475,
-            "why": {"ModeRefused": {"mode": "32 Channel", "problem": {"HeadPastEnd": {"head": 11, "channel": 32, "channels": 32}}}},
-        },
-    ]);
     // (request, where in the answer, expected)
-    let cases: [(Value, &str, Value); 8] = [
+    let cases: [(Value, &str, Value); 7] = [
         (
             json!({"Search": {"text": "rgbw"}}),
             "/Found/fixtures/0",
@@ -369,7 +318,6 @@ async fn the_library_answers_search_fixture_and_failures() {
             "",
             json!({"Refused": {"reason": "NoSuchFixture"}}),
         ),
-        (json!("Failures"), "/Failures/failures", failures),
         (
             json!("Query"),
             "/Picture/library",
@@ -578,13 +526,6 @@ async fn a_named_pipe_is_a_failure_and_the_rest_is_read() {
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
     let library = read(&mut socket).await;
     assert_eq!(library, json!({"Read": {"read": 1, "failed": 1}}));
-    let failures = ask(&mut socket, &json!("Failures")).await;
-    assert_eq!(
-        failures,
-        json!({"Failures": {"failures": [
-            {"file": "pipe.qxf", "line": null, "why": "NotAFile"},
-        ]}})
-    );
 }
 
 /// Every client sees one library per frame: a subscriber and a client that asks see the
@@ -862,28 +803,16 @@ fn sized(file: &Path, size: usize) {
     file.set_len(u64::try_from(size).unwrap()).unwrap();
 }
 
-/// A row of the failure table: the row, the folder's files, the state, the Failures rows.
-type Shelved = (&'static str, fn(&Path), Value, Value);
+/// A row of the failure table: the row, the folder's files, the state.
+type Shelved = (&'static str, fn(&Path), Value);
 
-/// Each `.qxf` file under the folder is read, or a Failures row says why (`wire::Why`).
+/// Each `.qxf` file under the folder is read, or it counts as a failure.
 #[cfg(unix)]
 #[tokio::test]
-async fn each_file_is_read_or_a_failure_says_why() {
+async fn each_file_is_read_or_counts_as_a_failure() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let failed =
-        |file: &str, line: Option<u32>, why: Value| json!({"file": file, "line": line, "why": why});
-    let too_large = |bytes: usize| {
-        let most = fixture_library::MOST_BYTES;
-        json!({"Definition": {"problem": {"TooLarge": {"bytes": bytes, "most": most}}}})
-    };
-    let most = fixture_library::MOST_BYTES;
     let cases: [Shelved; 7] = [
-        (
-            "empty",
-            |_| {},
-            json!({"Read": {"read": 0, "failed": 0}}),
-            json!([]),
-        ),
+        ("empty", |_| {}, json!({"Read": {"read": 0, "failed": 0}})),
         (
             "in a maker folder",
             |f| {
@@ -891,7 +820,6 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 fs::write(f.join("Generic/rgb.qxf"), named("Generic", "Generic RGB")).unwrap();
             },
             json!({"Read": {"read": 1, "failed": 0}}),
-            json!([]),
         ),
         (
             "gone and broken",
@@ -900,14 +828,6 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 fs::write(f.join("b.qxf"), "<FixtureDefinition>").unwrap();
             },
             json!({"Read": {"read": 0, "failed": 2}}),
-            json!([
-                failed("a.qxf", None, json!({"CannotRead": {"with": 2}})),
-                failed(
-                    "b.qxf",
-                    Some(1),
-                    json!({"Definition": {"problem": {"NotXml": "the root node was opened but never closed"}}})
-                ),
-            ]),
         ),
         (
             "a folder that cannot be listed",
@@ -916,7 +836,6 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 fs::set_permissions(f.join("Locked"), fs::Permissions::from_mode(0o000)).unwrap();
             },
             json!({"Read": {"read": 0, "failed": 1}}),
-            json!([failed("Locked", None, json!({"CannotRead": {"with": 13}}))]),
         ),
         (
             "the same maker and model twice",
@@ -927,11 +846,6 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 fs::write(f.join("Other/rgb.qxf"), named("Other", "Generic RGB")).unwrap();
             },
             json!({"Read": {"read": 2, "failed": 1}}),
-            json!([failed(
-                "b.qxf",
-                None,
-                json!({"SameModelAs": {"file": "a.qxf"}})
-            )]),
         ),
         (
             "names of the most bytes a client may send",
@@ -943,10 +857,6 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 fs::write(f.join("maker.qxf"), named(&over, "Generic RGB")).unwrap();
             },
             json!({"Read": {"read": 1, "failed": 2}}),
-            json!([
-                failed("maker.qxf", None, json!({"TooLong": {"what": "Maker"}})),
-                failed("model.qxf", None, json!({"TooLong": {"what": "Model"}})),
-            ]),
         ),
         (
             "files of the most bytes a definition may have",
@@ -959,19 +869,13 @@ async fn each_file_is_read_or_a_failure_says_why() {
                 sized(&f.join("twice.qxf"), 2 * most);
             },
             json!({"Read": {"read": 1, "failed": 2}}),
-            json!([
-                failed("over.qxf", None, too_large(most + 1)),
-                failed("twice.qxf", None, too_large(2 * most)),
-            ]),
         ),
     ];
-    for (i, (row, files, state, failures)) in cases.into_iter().enumerate() {
+    for (i, (row, files, state)) in cases.into_iter().enumerate() {
         let folder = empty(&format!("why-{}-{i}", process::id()));
         files(&folder);
         let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
         assert_eq!(read(&mut socket).await, state, "{row}");
-        let answer = ask(&mut socket, &json!("Failures")).await;
-        assert_eq!(answer["Failures"]["failures"], failures, "{row}");
         let locked = folder.join("Locked");
         if locked.is_dir() {
             fs::set_permissions(locked, fs::Permissions::from_mode(0o755)).unwrap();

@@ -145,17 +145,6 @@ impl Songs {
         })
     }
 
-    /// Adds a new recording at the end of the list, with the first number that no recording of the
-    /// list has. Gives its place.
-    fn add_recording(&self) -> u32 {
-        let list = self.all();
-        let song = (1..)
-            .map(Song::recording)
-            .find(|song| list.iter().all(|each| each.hash != song.hash));
-        self.add(song.into_iter().collect());
-        u32::try_from(list.len()).unwrap_or(u32::MAX)
-    }
-
     /// Takes the VirtualDJ grids of `grids`, as [`with_grids`] says. Whether the list changed.
     fn take_grids(&self, grids: &[([u8; 32], BeatGrid)]) -> bool {
         self.list
@@ -252,11 +241,6 @@ pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Ou
         Ok(_) => unread.map_or(Outcome::Added, Outcome::Unread),
         Err(ended) => ended,
     }
-}
-
-/// Adds a new recording to the Song list of `api` (SONG-CUES). Gives its place in the list.
-pub(crate) async fn add_recording(api: &Api, show_id: u32) -> Result<u32, Outcome> {
-    changed(api, show_id, Songs::add_recording).await
 }
 
 /// Does `change` to the Song list of the show `show_id`. The list changes under an edit turn, so

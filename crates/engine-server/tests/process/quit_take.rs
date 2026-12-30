@@ -31,13 +31,15 @@ async fn each_end_of_the_engine_and_each_other_show_keeps_the_pass_that_runs() {
             &show,
         )
         .unwrap();
+        crate::common::silent_mp3(folder.path());
         let mut launch = engine_command("127.0.0.1:0", None);
         launch.env("HOME", folder.path()).arg("--show").arg(&show);
         let mut engine = spawn(launch);
         let address = listening(&mut engine).parse().unwrap();
         let mut desk = connect(address).await;
         for each in [
-            json!({"NewRecording": {}}),
+            json!({"AddFolder": {"path": folder.path()}}),
+            json!({"OpenSong": {"song": 0}}),
             json!({"RecordLive": {"on": true}}),
             json!("PlaySong"),
         ] {

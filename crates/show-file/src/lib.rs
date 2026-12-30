@@ -893,21 +893,6 @@ pub struct Song {
 }
 
 impl Song {
-    /// The recording with the number `number`, from 1 (SONG-CUES): a song with no file. Its hash
-    /// is its number after zeros, which no audio has.
-    pub fn recording(number: u32) -> Self {
-        let mut hash = [0; 32];
-        hash[28..].copy_from_slice(&number.to_be_bytes());
-        Self {
-            path: String::new(),
-            hash,
-            title: format!("Recording {number}"),
-            artist: String::new(),
-            length: 0,
-            grids: BeatGrids::default(),
-        }
-    }
-
     /// The path of the audio file on the engine: `None` for a recording.
     pub fn file(&self) -> Option<&str> {
         Some(self.path.as_str()).filter(|path| !path.is_empty())

@@ -473,7 +473,6 @@ async fn each_request_for_the_state_now_reads_the_last_frame() {
     for (change, request) in [
         (press(1), Some(json!("Load"))),
         (press(2), None),
-        (press(3), Some(json!({"Why": {"channel": channel(3)}}))),
         (press(4), Some(json!("UpdateSources"))),
         (
             json!({"StartStack": {"stack": 1}}),

@@ -137,14 +137,6 @@ pub struct Sounding<'a> {
 }
 
 impl Sounding<'_> {
-    /// How long its source is on: a cue stack or a cue since its start, and a value of a take in the
-    /// programmer since the take has it.
-    pub fn on_for(&self) -> Duration {
-        let held = (self.split_from.first()).or(self.values.as_ref());
-        let from = held.map_or(0, |name| name.from);
-        (self.moving.of(TimeUnit::Seconds)).saturating_sub(Duration::from_millis(u64::from(from)))
-    }
-
     /// The cues that it shows: its own, else those of its play, which has `play`.
     pub fn active(&self, play: ActiveCues) -> ActiveCues {
         ActiveCues {

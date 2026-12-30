@@ -81,10 +81,12 @@ pub enum Act {
     Set(Value),
     /// The moving heads of `members` that have a place in the room look at the point `at`, in mm. With
     /// `to`, they look along the line from `at` to `to`. The engine calculates the pan and the tilt of
-    /// each head from its place and its travel.
+    /// each head from its place and its travel. Each of `groups` with no fixture looks there too.
     Aim {
         #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
         members: Members,
+        #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
+        groups: Vec<Text>,
         at: [i32; 3],
         to: Option<[i32; 3]>,
     },

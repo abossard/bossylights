@@ -84,9 +84,11 @@ pub(crate) struct Fader {
 pub(crate) enum Change {
     /// Each target gets its value, all in one frame.
     Values(Vec<(Target, Value)>),
-    /// As `Values`, and `far` heads cannot reach the point that they look at.
+    /// As `Values`, and each of `lines` gives a group with no fixture the 2 ends of a line. `far` heads
+    /// cannot reach the point that they look at.
     Aimed {
         values: Vec<(Target, Value)>,
+        lines: Vec<Command>,
         far: u16,
     },
     /// As `Values`, and only this part of each value is new.
@@ -97,11 +99,10 @@ pub(crate) enum Change {
 impl Change {
     /// The commands that do the same, one after the other.
     pub fn commands(self) -> Vec<Command> {
+        let set = |(target, value)| Command::SetProperty { target, value };
         match self {
-            Self::Values(values) | Self::Moved(_, values) | Self::Aimed { values, .. } => {
-                let set = |(target, value)| Command::SetProperty { target, value };
-                values.into_iter().map(set).collect()
-            }
+            Self::Values(values) | Self::Moved(_, values) => values.into_iter().map(set).collect(),
+            Self::Aimed { values, lines, .. } => values.into_iter().map(set).chain(lines).collect(),
             Self::Commands(commands) => commands,
         }
     }
@@ -117,22 +118,43 @@ pub(crate) struct Now<'a> {
     pub picture: Option<&'a Picture>,
 }
 
-/// The position of each head of `members` that looks at `at`, or along the line from there to `to`.
+/// The position of each head of `members`, and of each group of `groups` with no fixture, that looks
+/// at `at`, or along the line from there to `to`.
 fn aimed(
-    members: &[Member],
+    (members, groups): (&[Member], &[Text]),
     at: [i32; 3],
     to: Option<[i32; 3]>,
     now: &Now,
 ) -> Result<Change, Refusal> {
     let (show, patch) = (now.sender.show(), now.sender.patch());
-    let aims = show.venue().aims(members, at, to, &patch)?;
-    let far = aims.iter().filter(|(_, aim)| !aim.reaches).count();
+    let aims = if members.is_empty() && !groups.is_empty() {
+        Vec::new()
+    } else {
+        show.venue().aims(members, at, to, &patch)?
+    };
+    let mut far = aims.iter().filter(|(_, aim)| !aim.reaches).count();
     let value = |&(fixture, aim): &(u16, Aimed)| {
         let target = Target::Fixture { fixture };
         (target, Value::Position(aim.position))
     };
+    let mut values: Vec<_> = aims.iter().map(value).collect();
+    let mut lines = Vec::new();
+    for &group in groups {
+        let ends = show.venue().aims_of_group(group.as_str(), at, to, &patch)?;
+        far += usize::from(ends.iter().any(|aim| !aim.reaches));
+        match ends[..] {
+            [all] => values.push((Target::Group { group }, Value::Position(all.position))),
+            [first, last] => lines.push(Command::Spread {
+                group,
+                from: Value::Position(first.position),
+                to: Value::Position(last.position),
+            }),
+            _ => {}
+        }
+    }
     Ok(Change::Aimed {
-        values: aims.iter().map(value).collect(),
+        values,
+        lines,
         far: u16::try_from(far).unwrap_or(u16::MAX),
     })
 }
@@ -472,7 +494,12 @@ impl Programmer {
                 return self.act(&channel_at(channel, stepped(held, band, by))?, now);
             }
             Act::Set(value) => return Ok(Change::Values(self.each(value)?)),
-            Act::Aim { members, at, to } => return aimed(members.as_slice(), at, to, now),
+            Act::Aim {
+                members,
+                groups,
+                at,
+                to,
+            } => return aimed((members.as_slice(), &groups), at, to, now),
             Act::Apply { kind, name, fade } => {
                 let target = self.target()?;
                 match kind {

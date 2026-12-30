@@ -4811,6 +4811,7 @@ impl Sender {
                     let look =
                         look.filter(|look| patch.looking(&heads, *look, show.venue()) == heads);
                     let patch = patch.with_position_palette(name.as_str(), heads, other, look);
+                    let patch = patch.looking_again(show.venue()).unwrap_or(patch);
                     edit.show = Some(show.rebind(&patch)?);
                     edit.patch = Some(Arc::new(patch));
                     continue;

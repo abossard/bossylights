@@ -234,6 +234,4 @@ pub enum Refusal {
     NoSuchThing,
     /// The act needs a group, and no button of a group made the selection.
     NoGroupSelected,
-    /// Another connection draws the Visualizer in its own window.
-    VisualizerIsOpen,
 }

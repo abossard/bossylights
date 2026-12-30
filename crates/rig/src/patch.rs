@@ -77,7 +77,7 @@ use engine_core::room::Look;
 use engine_core::{
     ChannelNumbers, ChannelRun, ChannelRuns, ChannelSet, ColourPalette, Configured, Control,
     ControlSet, ControlValue, Controls, Cue, CueChannels, CueEntry, CueFx, CueGroupEntry,
-    CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Flags, Follows,
+    CueValues, Ends, EngineCommand, Field, FixtureOption, FixtureOptions, Fixtures, Follows,
     FxGives, FxKind, FxScript, FxWhite, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Home,
     Homes, Levels, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, Members,
     NameChange, Naming, NewFixture, Pair, PaletteKind, Panel, PatchCommand, Patched, Position,
@@ -3739,32 +3739,6 @@ impl Patch {
         })
     }
 
-    /// The name of the palette that `cue` refers to for what `channel` shows: a colour
-    /// palette on a colour channel, a position palette on a pan or tilt channel (M1).
-    /// `None` when the cue holds its own value there, or no light uses the channel.
-    pub fn cue_palette(&self, cue: &Cue, channel: ChannelNumbers) -> Option<&str> {
-        let at = u32::try_from(flat(channel)).ok()?;
-        let Given::Light { property, values } = self.given(cue, at)? else {
-            return None;
-        };
-        let index = |number: Option<u16>| (number? as usize).checked_sub(1);
-        let name = match property {
-            property if values.from_palette(property, self.controls.parts()) => {
-                &self.palettes.get(index(values.colour_palette)?)?.name
-            }
-            Property::Position => {
-                &self
-                    .position_palettes
-                    .get(index(values.position_palette)?)?
-                    .name
-            }
-            Property::Intensity | Property::Colour | Property::Gobo(_) | Property::Control(_) => {
-                return None;
-            }
-        };
-        Some(name)
-    }
-
     /// The position of light `light` in the position palette number `number`, from 1.
     /// `None` when the palette does not hold the light.
     fn palette_position(
@@ -3821,28 +3795,53 @@ impl Patch {
         look: Look,
         venue: &Venue,
     ) -> Vec<(LightNumber, Position)> {
-        let member = |light: LightNumber| Member::Light {
+        let lights: Vec<_> = heads.iter().map(|(light, _)| *light).collect();
+        (heads.iter().zip(self.aims_at(&lights, look, venue)))
+            .map(|(&(light, was), aim)| (light, aim.unwrap_or(was)))
+            .collect()
+    }
+
+    /// The position with which each of `lights` looks at `look`. `None` for a light with no place of its
+    /// own.
+    fn aims_at(&self, lights: &[LightNumber], look: Look, venue: &Venue) -> Vec<Option<Position>> {
+        let member = |light: &LightNumber| Member::Light {
             light: light.index() + 1,
         };
-        let members: Vec<Member> = heads.iter().map(|(light, _)| member(*light)).collect();
+        let members: Vec<Member> = lights.iter().map(member).collect();
         let aims = venue.aims(&members, look.at, look.to, self);
         let aims = aims.unwrap_or_default();
         let fixtures = self.fixtures();
-        let turned = |&(light, was): &(LightNumber, Position)| {
+        let aim = |light| {
             let fixture = fixture_of(member(light), &fixtures);
             let aim = aims.iter().find(|(of, _)| Some(*of) == fixture);
-            (light, aim.map_or(was, |(_, aim)| aim.position))
+            aim.map(|(_, aim)| aim.position)
         };
-        heads.iter().map(turned).collect()
+        lights.iter().map(aim).collect()
     }
 
     /// This patch after a change of the room to `venue`: the heads of each position palette that has a
-    /// place to look at look there again. `None` when no palette changes.
+    /// place to look at look there again. A palette of a group with no fixture also takes each other
+    /// head that has a place now. `None` when no palette changes.
     pub fn looking_again(&self, venue: &Venue) -> Option<Self> {
         let mut patch = self.clone();
         for palette in &mut patch.position_palettes {
-            if let Some(look) = palette.look {
-                palette.heads = self.looking(&palette.heads, look, venue);
+            let Some(look) = palette.look else {
+                continue;
+            };
+            palette.heads = self.looking(&palette.heads, look, venue);
+            if palette.other.is_some() {
+                let has = |light| palette.heads.iter().any(|(own, _)| *own == light);
+                let others: Vec<_> = (self.fixtures.iter())
+                    .flat_map(|entry| (0..).zip(&entry.fields).map(move |(at, _)| (entry, at)))
+                    .filter_map(|(entry, at)| {
+                        LightNumber::new(entry.first.index().checked_add(at)?, self.lights)
+                    })
+                    .filter(|light| self.shows_at(light.index() + 1, Property::Position))
+                    .filter(|light| !has(*light))
+                    .collect();
+                let aims = self.aims_at(&others, look, venue);
+                let placed = others.into_iter().zip(aims);
+                (palette.heads).extend(placed.filter_map(|(light, aim)| Some((light, aim?))));
             }
         }
         (patch.position_palettes != self.position_palettes).then_some(patch)
@@ -4261,75 +4260,6 @@ impl Patch {
     pub fn targets(&self) -> Targets<'_> {
         self.table.targets()
     }
-
-    /// What the patch says of the channel `at`, counted from 0 over the space. A channel that no
-    /// fixture uses follows Blackout only, as the Mixer has it.
-    pub fn channel_use(&self, at: u32) -> ChannelUse<'_> {
-        let configured = |at| self.table.configured().iter().find(|each| each.at == at);
-        let has = |field: &&Field| match **field {
-            Field::Byte(byte) => byte == at,
-            Field::Word(pair) => pair.coarse == at || pair.fine == at,
-        };
-        let moves = (self.table.followers().iter().find(has)).map_or(Field::Byte(at), |f| *f);
-        let dark = |at| configured(at).map_or(0, |each| each.dark);
-        let (coarse, dark) = match moves {
-            Field::Byte(at) => (at, u16::from(dark(at))),
-            Field::Word(pair) => (
-                pair.coarse,
-                u16::from_be_bytes([dark(pair.coarse), dark(pair.fine)]),
-            ),
-        };
-        let channel = (self.fixtures.iter())
-            .find_map(|entry| entry.mode.channels.get(entry.taken.index(at)?));
-        ChannelUse {
-            name: channel.map(|channel| channel.name.as_str()),
-            control: match self.shown_on(at) {
-                Some((_, Property::Control(control))) => {
-                    self.controls.line(control).map(|line| line.name.as_str())
-                }
-                _ => None,
-            },
-            laser: channel.is_some_and(Channel::drives_a_laser),
-            moves,
-            flags: configured(coarse).map_or(Flags::NONE, |each| each.flags),
-            follows: configured(coarse).map_or(Follows::BLACKOUT, |each| each.follows),
-            dark,
-            highest: self.table.dimmers().contains(&at),
-        }
-    }
-
-    /// Whether `word`, which goes to `field`, fades, else it jumps.
-    pub fn fades(&self, field: Field, word: u16) -> bool {
-        let (at, wide) = match field {
-            Field::Byte(at) => (at, false),
-            Field::Word(pair) => (pair.coarse, true),
-        };
-        // a byte takes the high byte of its word
-        let word = if wide { word } else { word >> 8 };
-        (self.table.configured().iter())
-            .find(|each| each.at == at)
-            .is_some_and(|each| each.flags.fades_at(word, wide))
-    }
-}
-
-/// What the patch says of 1 channel.
-#[derive(Clone, Copy, Debug)]
-pub struct ChannelUse<'a> {
-    /// Its name in the mode of its fixture. `None` for a channel that no fixture uses.
-    pub name: Option<&'a str>,
-    /// The name of the line of the fixture controls that moves it.
-    pub control: Option<&'a str>,
-    /// Whether it can turn a laser on.
-    pub laser: bool,
-    /// What the masters move as 1 value: the channel, or the pair that it is in.
-    pub moves: Field,
-    /// How the first channel of `moves` moves and what it follows.
-    pub flags: Flags,
-    pub follows: Follows,
-    /// The dark word of `moves`.
-    pub dark: u16,
-    /// Whether the highest value wins on it, else the latest.
-    pub highest: bool,
 }
 
 impl Entry {

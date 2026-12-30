@@ -521,10 +521,7 @@ fn startup_leaves_an_unreadable_or_oversized_show_alone() {
 async fn open_garage(folder: &Path) -> (Socket, Server) {
     let garage = folder.join("Garage.bossylights");
     fs::write(&garage, GARAGE).unwrap();
-    // One silent MPEG-1 Layer III frame at 128 kbit/s and 44.1 kHz, without a title tag.
-    let mut frame = [0_u8; 417];
-    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
-    fs::write(folder.join("Friday.mp3"), frame).unwrap();
+    common::silent_mp3(folder);
     let (mut desk, server) = start(&folder.join("show-location")).await;
     send(&mut desk, &json!({"OpenShow": {"path": garage}})).await;
     assert_eq!(answer(&mut desk).await, "Accepted");
@@ -588,8 +585,12 @@ async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
     assert_ne!(fresh["show_id"], old);
     assert_eq!(fresh["songs"], json!([]));
     assert_eq!(fresh["state"]["blackout"], true);
-    // The recorder takes a press after its answer. A New recording that plays is a later press.
-    for request in [json!({"NewRecording": {}}), json!("PlaySong")] {
+    // The recorder takes a press after its answer. A song that plays is a later press.
+    for request in [
+        json!({"AddFolder": {"path": folder.path()}}),
+        json!({"OpenSong": {"song": 0}}),
+        json!("PlaySong"),
+    ] {
         send(&mut desk, &request).await;
         assert_eq!(answer(&mut desk).await, "Accepted", "{request}");
     }

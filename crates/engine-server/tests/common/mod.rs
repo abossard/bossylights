@@ -422,6 +422,14 @@ pub fn saved_text(file: &std::path::Path, name: &str) -> String {
     text
 }
 
+/// Writes `folder`/Friday.mp3: 1 minute of silent MPEG-1 Layer III frames at 128 kbit/s and 44.1
+/// kHz, without a title tag. The song is long enough to record while it plays.
+pub fn silent_mp3(folder: &std::path::Path) {
+    let mut frame = [0_u8; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
+    std::fs::write(folder.join("Friday.mp3"), frame.repeat(2_300)).unwrap();
+}
+
 /// A new empty folder whose name starts with `name`, another one for each call: the tests of a
 /// binary run side by side, also with an engine in virtual time.
 pub fn new_folder(name: &str) -> PathBuf {

@@ -44,19 +44,12 @@ pub(crate) enum Said {
     Ask(Ask),
     Worked(oneshot::Sender<(Worked, u64)>),
     Record(Record),
-    Write(Write),
     Choose(Choose),
 }
 
 /// What the operator changed of the session log, and where the outcome goes.
 pub(crate) struct Choose {
     setting: LogSetting,
-    done: oneshot::Sender<bool>,
-}
-
-/// A new text of the own file of rules, `None` to remove it, and where the outcome goes.
-pub(crate) struct Write {
-    text: Option<String>,
     done: oneshot::Sender<bool>,
 }
 
@@ -95,13 +88,6 @@ pub(crate) async fn worked(api: &Api) -> Option<(Worked, u64)> {
     worked.await.ok()
 }
 
-/// Writes the own file of rules, `None` to remove it. `false` when the engine could not.
-pub(crate) async fn write(api: &Api, text: Option<String>) -> bool {
-    let (done, written) = oneshot::channel();
-    let write = Write { text, done };
-    api.engine_view.send(Said::Write(write)).is_ok() && written.await == Ok(true)
-}
-
 /// Changes `setting` of the session log. `false` when the engine could not: then the log is off.
 pub(crate) async fn choose(api: &Api, setting: LogSetting) -> bool {
     let (done, chosen) = oneshot::channel();
@@ -127,7 +113,6 @@ enum Tell {
     /// A question, asked at this engine time.
     Ask(Ask, Duration),
     Worked(oneshot::Sender<(Worked, u64)>),
-    Write(Write),
     Choose(Choose),
 }
 
@@ -174,7 +159,6 @@ pub(crate) async fn run(
             Said::Ask(ask) => Tell::Ask(ask, now),
             Said::Worked(answer) => Tell::Worked(answer),
             Said::Record(record) => Tell::Record(record),
-            Said::Write(write) => Tell::Write(write),
             Said::Choose(choose) => Tell::Choose(choose),
         }));
         for each in tells {
@@ -339,13 +323,6 @@ fn keep(
             }
             Ok(Tell::Worked(answer)) => {
                 let _ = answer.send((kept.worked(), lost));
-            }
-            Ok(Tell::Write(write)) => {
-                let written = rules.write(write.text.as_deref());
-                if let Err(error) = &written {
-                    eprintln!("bossylights-engine: the file of rules is not written: {error}");
-                }
-                let _ = write.done.send(written.is_ok());
             }
             Ok(Tell::Choose(Choose { setting, done })) => {
                 let _ = done.send(log.choose(setting, lost, || kept.outputs()));

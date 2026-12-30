@@ -344,28 +344,6 @@ impl MixSource {
         }
     }
 
-    /// Whether it is a part of the show of a song.
-    pub fn of_song(self) -> bool {
-        self.side.is_some()
-    }
-
-    /// Whether it is a part of a take.
-    pub fn of_take(self) -> bool {
-        self.level == OfferLevel::Song(SongLevel::Take)
-    }
-
-    /// The place of the source in a list, the highest last: a cue stack is above each show. The
-    /// brightness, which only the Mixer knows, is not in it.
-    pub fn place(self) -> impl Ord {
-        (
-            !self.of_song(),
-            self.upper,
-            self.level,
-            self.rank,
-            self.order,
-        )
-    }
-
     /// What decides between this source and `other` on a channel, where the `highest` value wins or
     /// not.
     pub fn decided_by(self, other: Self, highest: bool) -> DecidedBy {

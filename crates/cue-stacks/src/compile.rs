@@ -4,7 +4,7 @@
 //! stack offers the words of the cue that shows, with the words of the cue before it to
 //! fade from, and each word goes to the Mixer.
 
-use crate::fx::{FxDoes, LeafFx, RowFx, place_after};
+use crate::fx::{LeafFx, RowFx, place_after};
 use crate::song_show::{ShowOfSong, Sounding};
 use crate::take::{Take, TakeTime};
 use crate::trail::{Origin, Passed, Pressed, Rows, Showed, TRAIL, Trail};
@@ -216,69 +216,33 @@ impl Leaf {
             .with_fx(fx)
     }
 
-    /// What the cue does to the channel `at`, counted from 0 over the space, on `patch`.
-    fn gives(&self, patch: &Patch, at: u32) -> Gives {
+    /// Whether the cue gives the channel `at`, counted from 0 over the space, a value on `patch`, or
+    /// an FX of the cue changes it.
+    fn gives(&self, patch: &Patch, at: u32) -> bool {
         let targets = patch.targets();
         let owner = targets.owner(at);
-        let direct = self.direct_at(at).map(|word| (Field::Byte(at), word));
-        let word = direct.or_else(|| {
-            let (field, light, place) = owner?;
-            Some((field, self.words.word(light, place)?))
-        });
+        let direct = self.direct_at(at);
+        if direct.is_some()
+            || owner.is_some_and(|(_, light, place)| self.words.word(light, place).is_some())
+        {
+            return true;
+        }
         // a colour of a light that no dimmer carries shows its intensity too
         let fields: Vec<Field> = owner.map_or_else(Vec::new, |(field, ..)| {
             let dimmed = targets.dimmed().iter().find(|each| each.colour == field);
             let intensity = dimmed.map(|each| Field::Word(Pair::intensity(each.light)));
             [field].into_iter().chain(intensity).collect()
         });
-        let given = |cue: Cue| patch.given(&cue, at).is_some();
         if !self.rows.is_empty() {
-            let gives = |each: &&LeafFx| {
-                each.moves(&fields, targets) || (direct.is_none() && each.joins(&fields, targets))
-            };
-            return Gives {
-                word,
-                own: word.is_some() && given(self.cue(&[])),
-                fx: self.fx.iter().filter(gives).map(LeafFx::does).collect(),
-            };
+            return (self.fx.iter())
+                .any(|each| each.moves(&fields, targets) || each.joins(&fields, targets));
         }
-        let mut own = word.is_some() && (self.fx.is_empty() || given(self.cue(&[])));
-        // the lowest FX whose values are there where nothing is below it
-        let mut lowest = None;
-        let mut fx: Vec<(&LeafFx, &CueFx)> = Vec::new();
-        for (leaf, each) in self.fx.iter().filter_map(|fx| Some((fx, fx.own.old()?))) {
-            if leaf.moves(&fields, targets) {
-                fx.push((leaf, each));
-                continue;
-            }
-            if direct.is_some() {
-                continue;
-            }
-            let gives = given(Cue::default().with_fx([*each]));
-            let hides = if each.covers() {
-                gives
-            } else {
-                each.hides_brightness() && leaf.joins(fields.get(..1).unwrap_or_default(), targets)
-            };
-            if hides {
-                own = false;
-                fx.retain(|(_, below)| below.values().is_none());
-                fx.push((leaf, each));
-            } else if leaf.joins(&fields, targets) {
-                fx.push((leaf, each));
-            } else if gives {
-                lowest = lowest.or(Some((leaf, each)));
-            }
-        }
-        if word.is_some() && !own && fx.iter().all(|(_, each)| each.values().is_none()) {
-            fx.extend(lowest);
-            fx.sort_by_key(|(leaf, _)| leaf.item.at);
-        }
-        Gives {
-            word,
-            own,
-            fx: fx.into_iter().map(|(leaf, _)| leaf.does()).collect(),
-        }
+        (self.fx.iter().filter_map(|fx| Some((fx, fx.own.old()?)))).any(|(leaf, each)| {
+            // an FX that covers the channel has its values there also with nothing below it
+            leaf.moves(&fields, targets)
+                || leaf.joins(&fields, targets)
+                || (each.covers() && patch.given(&Cue::default().with_fx([*each]), at).is_some())
+        })
     }
 
     fn matches(&self, patch: &Patch) -> bool {
@@ -300,18 +264,6 @@ impl Leaf {
                 .is_ok_and(|direct| direct.as_slice() == self.direct.as_ref())
             && LeafFx::match_all(&self.fx, &cue, patch)
     }
-}
-
-/// What a cue does to 1 channel.
-#[derive(Clone, Debug, Default)]
-pub struct Gives {
-    /// The field that it gives a word, and this word: a channel value, or a value of a light with those
-    /// of the FX of the cue. `None` when it gives the channel no value.
-    pub word: Option<(Field, u16)>,
-    /// Whether a value of the cue itself is there: no FX of the cue covers it.
-    pub own: bool,
-    /// The FX of the cue that change the channel, each with its place in the cue, from the lowest layer.
-    pub fx: Vec<(usize, FxDoes)>,
 }
 
 /// One turn of a cue stack with chase timing: the index of its cue, and the time from the
@@ -2076,13 +2028,6 @@ impl Plan {
         shown
     }
 
-    /// The cue stack and its cue, counted from 0, whose reference shows the cue of
-    /// [`Self::shown_cue`]. `None` when the plan shows its own cue.
-    pub fn shown_by(&self, active: ActiveCues, since: Option<Since>) -> Option<(u16, usize)> {
-        let [_, by] = self.showing(active, since);
-        by
-    }
-
     /// The last cue of the rows of Go and Back and of the cue stacks that they refer to, and the cue
     /// before it, which refers to it.
     fn showing(&self, active: ActiveCues, since: Option<Since>) -> [Option<(u16, usize)>; 2] {
@@ -2098,18 +2043,14 @@ impl Plan {
             .fold([None; 2], |[last, _], shown| [Some(shown), last])
     }
 
-    /// What the cue that the plan shows `since` its start with `active` does to the channel `at`,
-    /// counted from 0 over the space, on `patch`. `None` when it shows no cue.
-    pub fn gives(
-        &self,
-        (active, since): (ActiveCues, Since),
-        (patch, at): (&Patch, u32),
-    ) -> Option<Gives> {
+    /// Whether the cue that the plan shows `since` its start with `active` gives the channel `at`,
+    /// counted from 0 over the space, a value on `patch`, or an FX of it changes the channel.
+    pub fn gives(&self, (active, since): (ActiveCues, Since), (patch, at): (&Patch, u32)) -> bool {
         let PlanKind::Cues(cues) = &self.kind else {
-            return None;
+            return false;
         };
-        let (leaf, ..) = cues.leaf(self.number, &active, since)?;
-        Some(leaf.gives(patch, at))
+        cues.leaf(self.number, &active, since)
+            .is_some_and(|(leaf, ..)| leaf.gives(patch, at))
     }
 
     /// The starts of the cues that the plan shows `since` its start with `active`

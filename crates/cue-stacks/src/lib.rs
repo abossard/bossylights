@@ -51,9 +51,9 @@ use rig::room::Venue;
 use rig::{Copied, Patch};
 use show::{Cell, Edit, Fields, Fx, Id, Kind, New, Next, Ref, Stack, Which};
 
+pub use compile::Plan;
 use compile::StackSource;
-pub use compile::{Gives, Plan};
-pub use fx::{FxDoes, FxDrawing, FxStart, LeafFx, ProgrammerFx, RowFx};
+pub use fx::{FxDrawing, FxStart, LeafFx, ProgrammerFx, RowFx};
 pub use layers::{Layers, Picture, Preview};
 pub use line::{Line, Values};
 pub use phase_map::{CorrectedPhase, Correction, PhaseMap, SongMaps};

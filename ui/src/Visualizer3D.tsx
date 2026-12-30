@@ -47,6 +47,8 @@ export interface Picture3D extends LiveRoomKeys {
   spotAt: (at: readonly [number, number]) => Spot | undefined;
   /** The point of the floor or of a wall at a place of the picture, also behind a truss, in mm. */
   lightAt: (at: readonly [number, number]) => Spot["at"] | undefined;
+  /** The fixture there. */
+  fixtureAt: (at: readonly [number, number]) => number | undefined;
   /** Where each dark head of the selected fixtures looks: from the head to the side of the room, in parts of the picture. */
   darkWays: () => (readonly [from: readonly [number, number], to: readonly [number, number]])[];
 }
@@ -251,7 +253,7 @@ export function Visualizer3D(props: Props) {
         <LiveRoom
           label="3D"
           canvas={canvas}
-          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at), spotAt: (at) => spotAt(at), lightAt: (at) => spotAt(at, look(), [])?.at, darkWays })}
+          ref={(room) => props.ref({ ...room, frame, from, first: () => setOwn(undefined), seenAt: (point) => seenAt(look(), point, aspect()), pointAt: (at) => pointAt(at), spotAt: (at) => spotAt(at), lightAt: (at) => spotAt(at, look(), [])?.at, fixtureAt: (at) => { const on = stage()?.hitAt(look(), at)?.on; return on && "fixture" in on ? on.fixture : undefined; }, darkWays })}
           onPress={press}
           onKey={(e) => props.onKey(e)}
           onHold={hold}

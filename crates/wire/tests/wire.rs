@@ -95,7 +95,6 @@ fn limits() -> String {
         ("fx_speed", json!([FxSpeed::LEAST, FxSpeed::MOST])),
         ("grid_cells", json!(Grid::MOST)),
         ("haze", json!([0, Room::HAZE_MOST])),
-        ("history_slots", json!(HISTORY_SLOTS)),
         (
             "layout_columns",
             json!([
@@ -163,7 +162,6 @@ fn typescript_types_match_the_rust_types() {
             Rate::decl(&config),
             Reply::decl(&config),
             SaveFailure::decl(&config),
-            Origin::decl(&config),
             AfterHandoff::decl(&config),
             HandoffPart::decl(&config),
             HandoffSpan::decl(&config),
@@ -236,8 +234,6 @@ fn typescript_types_match_the_rust_types() {
             ModeChannels::decl(&config),
             LeftOutLayout::decl(&config),
             NamedChannel::decl(&config),
-            Failure::decl(&config),
-            Why::decl(&config),
             Asked::decl(&config),
             Cell::decl(&config),
             Control::decl(&config),

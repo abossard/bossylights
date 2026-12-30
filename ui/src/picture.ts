@@ -211,7 +211,7 @@ export interface Picture {
   /** The open song of the layout Song and its Playhead. */
   open_song: OpenSong;
   record_live: RecordLive;
-  /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
+  /** The MIDI controller, the layout and the page of Execute that it mirrors (Q37). */
   controller: Controller;
   /** What the engine writes of this session, and its file. */
   session_log: SessionLog;
@@ -245,8 +245,6 @@ export interface Picture {
   load: Load;
   /** The number of the last DMX USB Pro that the engine finds now, 0 when there is none: its place in the order of the USB serial numbers of all adapters that are found or in the show. */
   adapters: number;
-  /** Another window draws the Visualizer. */
-  visualizer_window: boolean;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
   /** The devices that an output can send to: those of the outputs, then the others. */
@@ -477,7 +475,8 @@ const isRoom = (room: unknown): boolean =>
   Array.isArray(room.things) && room.things.every((thing) => isObject(thing) && number16(thing.thing) && typeof thing.kind === "string" && isWhole(thing.at, 2) && Number.isSafeInteger(thing.turn) && isWhole(thing.size, 3)) &&
   Array.isArray(room.rows) && room.rows.every((row) => isObject(row) && (row.group === null || typeof row.group === "string") && Array.isArray(row.fixtures) && row.fixtures.every(number16)) &&
   Array.isArray(room.places) && room.places.every((place) => isObject(place) && number16(place.fixture) && isWhole(place.at, 3) && isWhole(place.turn, 3) && typeof place.own === "boolean") &&
-  Array.isArray(room.shapes) && room.shapes.every(isShape);
+  Array.isArray(room.shapes) && room.shapes.every(isShape) &&
+  Array.isArray(room.stand_ins) && room.stand_ins.every((each) => isObject(each) && unsigned(each.group, 0xffff_ffff) && isWhole(each.at, 3) && isWhole(each.turn, 3));
 
 /** A thing of a take is a word, a group master, a cue stack, a palette or values of the programmer. What the operator did with it is a word, or 1 word with its values or with the points of a line. */
 const isPoint = (point: unknown): boolean => Array.isArray(point) && point.length === 2 && unsigned(point[0], 0xffff_ffff) && between(point[1], 0, 255);
@@ -575,7 +574,7 @@ const isDevice = (device: unknown): boolean =>
   isObject(device) && (device.port === null || isPort(device.port)) && ["Found", "Opening", "Answers", "Lost"].includes(device.state as string) && (device.input === null || unsigned(device.input, 0xffff_ffff)) && typeof device.name === "string" && typeof device.profile === "string" && (device.page === null || unsigned(device.page, 0xffff_ffff));
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
-  isObject(controller) && (controller.name === null || typeof controller.name === "string") && Array.isArray(controller.devices) && controller.devices.every(isDevice) && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
+  isObject(controller) && (controller.name === null || typeof controller.name === "string") && Array.isArray(controller.devices) && controller.devices.every(isDevice) && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page);
 
 /** The tab Session log marks the choice and shows the file and the collector. */
 const isSessionLog = (log: unknown): boolean =>
@@ -667,11 +666,8 @@ export function loadPart(name: string, report: Load["playhead"], time?: (ms: num
   return `${name}: Count ${report.count}, Median ${text(report.median)}, 95th percentile ${text(report.p95)}, Worst ${text(report.worst)}`;
 }
 
-/** What the script of an FX draws now (FX-PREVIEW). */
-export type FxPicture = NonNullable<Extract<Reply, { FxPicture: unknown }>["FxPicture"]>;
-
 /** What is wrong with the script of an FX. */
-export function fxFaultText(fault: NonNullable<FxPicture["fault"]>): string {
+export function fxFaultText(fault: Extract<Reply, { FxScripts: unknown }>["FxScripts"]["failures"][number]["why"]): string {
   if (fault === "NotAFile") return "This script is not a file. Select another script.";
   if (fault === "Limit") return "The script needs too much work, so it stopped. Start the cue stack again, or select another script.";
   if ("CannotRead" in fault) return "The desk cannot read the file of the script.";
@@ -790,7 +786,6 @@ const OUTPUT = {
   show: isShowFile,
   frame: isLevels,
   adapters: (found: unknown): boolean => unsigned(found, 255),
-  visualizer_window: (held: unknown): boolean => typeof held === "boolean",
   ddp: isDdp,
   audio_input: isAudioInput,
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -923,7 +918,6 @@ const READERS: Record<Part, Place[]> = {
   show: ["Show file"],
   frame: ["Outputs", "Visualizer"],
   adapters: ["Outputs"],
-  visualizer_window: ["Visualizer"],
   ddp: ["Outputs"],
   audio_input: ["Execute"],
   state: ["Masters", "Execute", "Running", "Outputs"],
@@ -972,7 +966,7 @@ const isParts = (value: unknown): value is Record<string, unknown> => isObject(v
 const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
 /** The room before the first picture. */
-export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], trusses: [], rows: [], places: [], shapes: [] };
+export const NO_ROOM: RoomPicture = { size: { sides: [-2000, 2000, -2000, 2000], height: 4000 }, haze: 0, things: [], trusses: [], rows: [], places: [], shapes: [], stand_ins: [] };
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
@@ -1009,7 +1003,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false, follows: null, light: null },
   record_live: { on: false, take: null, refused: null, tail: [] },
-  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, learn: null, picked: null },
+  controller: { name: null, devices: [], turn: 0, layout: "Show", page: 1, picked: null },
   session_log: { choice: "Off", file: null, collector: null, answers: null, refused: false },
   musicky: { folder: "", is_default: true, analysis: { path: "", songs: "NotFound" }, corrections: { path: "", songs: "NotFound" } },
   doctor: null,
@@ -1027,7 +1021,6 @@ const blank = (library: Library): Picture => ({
   record_option: "ChangedAttributes",
   load: { audio_hash: null, song_data: null, playhead: null, playhead_error: null, link: { latency: null, work: null, refused: 0 }, undo: { steps: 0, bytes: 0 }, network_search: null },
   adapters: 0,
-  visualizer_window: false,
   ddp: [],
   devices: [],
   searching: false,
@@ -1112,7 +1105,7 @@ const isSongStack = (stack: unknown): boolean =>
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "visualizer_window" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "lost_at_quit" | "show_id" | "show_name" | "recent_files" | "old_file" | "copies" | "file_waits" | "play_again" | "song_stacks" | "covered" | "overridden" | "frame" | "adapters" | "ddp" | "devices" | "searching" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));

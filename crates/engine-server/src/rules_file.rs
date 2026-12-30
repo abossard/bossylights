@@ -3,7 +3,7 @@
 
 use projection::{DEFAULT_RULES, Rules};
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -41,23 +41,9 @@ impl RulesFile {
         self.text.as_deref().unwrap_or(DEFAULT_RULES)
     }
 
-    /// Whether the desk can write a file of its own.
+    /// Whether the desk has a place for a file of its own.
     pub(crate) fn own(&self) -> bool {
         self.path.is_some()
-    }
-
-    /// Writes `text` as the own file. `None` removes the own file.
-    pub(crate) fn write(&self, text: Option<&str>) -> io::Result<()> {
-        let Some(path) = &self.path else {
-            return Err(ErrorKind::Unsupported.into());
-        };
-        let Some(text) = text else {
-            return match fs::remove_file(path) {
-                Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            };
-        };
-        replace(path, text)
     }
 }
 

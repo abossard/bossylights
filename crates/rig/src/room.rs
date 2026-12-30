@@ -33,12 +33,13 @@ mod aim;
 mod arrange;
 mod surface;
 
-use crate::Patch;
 use crate::stage::{Body, Form};
+use crate::{GroupValue, Patch};
 pub use aim::Aimed;
 use aim::Axis;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 pub use arrange::Sort;
 use engine_core::room::{
@@ -73,6 +74,8 @@ const TRUSS_NEAR: i32 = 100;
 /// The start form of a strip or a panel: its longer side, and the least of its shorter one, in mm.
 const PANEL: u32 = 1000;
 const PANEL_LEAST: u32 = 120;
+/// From the middle of a group with no fixture to its first and to its last head, in mm.
+const HALF_GROUP: i32 = 825;
 const AXES: [RoomAxis; 3] = [RoomAxis::X, RoomAxis::Y, RoomAxis::Z];
 
 /// What the operator made of the room, as the show file keeps it.
@@ -96,6 +99,18 @@ pub struct Shown {
     pub places: Vec<Placed>,
     /// The form of each strip and panel, by number.
     pub shapes: Vec<Shape>,
+    pub stand_ins: Vec<StandIn>,
+}
+
+/// The place of the head that stands for the fixtures of a group while the group has none, so the
+/// operator can aim the group before he patches it. No part of the show: a calculation from the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct StandIn {
+    /// The id of the group.
+    pub group: u32,
+    pub at: [i32; 3],
+    pub turn: [i32; 3],
 }
 
 /// The fixtures of one row: those of a group, in the order of the group. The last row has the
@@ -415,6 +430,62 @@ impl Venue {
         Ok((heads.iter().zip(points))
             .map(|(item, point)| (item.fixture, aim::aim(item.place, item.axes, point)))
             .collect())
+    }
+
+    /// The head of each group with no fixture: on the trusses, and with no truss on the floor, where the
+    /// fixtures leave room.
+    fn stand_ins(&self, walls: Walls, items: &[Item], patch: &Patch) -> Vec<StandIn> {
+        let groups = patch.groups();
+        let empty: Vec<u32> = (groups.iter())
+            .filter(|group| group.members.is_empty())
+            .map(|group| group.id)
+            .collect();
+        let sorts = vec![(Sort::Head, Size::default()); empty.len()];
+        let places = arrange::arrange(walls, &sorts, &taken(items.iter()));
+        (empty.into_iter().zip(places))
+            .map(|(group, (on, at))| StandIn {
+                group,
+                at,
+                turn: surface::turn_on(on, false, false),
+            })
+            .collect()
+    }
+
+    /// The pan and the tilt, over [`GroupValue::TRAVEL`], with which the group `group` with no fixture
+    /// looks at the point `at`. With `to`, those of its first and of its last head, which look at the 2
+    /// ends of the line from `at` to `to`.
+    pub fn aims_of_group(
+        &self,
+        group: &str,
+        at: Point,
+        to: Option<Point>,
+        patch: &Patch,
+    ) -> Result<Vec<Aimed>, Refusal> {
+        let groups = patch.groups();
+        let id = (groups.iter().find(|each| each.name == group))
+            .ok_or(Refusal::NoSuchGroup)?
+            .id;
+        let starts = starts(patch, &rows(patch));
+        let walls = self.walls(self.size(&starts));
+        let items = self.items(walls, &starts, patch);
+        let Some(StandIn {
+            at: middle, turn, ..
+        }) = (self.stand_ins(walls, &items, patch))
+            .into_iter()
+            .find(|each| each.group == id)
+        else {
+            return Ok(Vec::new());
+        };
+        let (pan, tilt) = GroupValue::TRAVEL;
+        let axes = [Axis::of(pan, None), Axis::of(tilt, None)];
+        let look = |(from, point)| aim::aim(Place { at: from, turn }, axes, point);
+        let Some(to) = to else {
+            return Ok(vec![look((middle, at))]);
+        };
+        let [x, y, z] = middle;
+        let ends = [x - HALF_GROUP, x + HALF_GROUP].map(|x| [x, y, z]);
+        let points = aim::fan(&ends, at, to);
+        Ok(ends.into_iter().zip(points).map(look).collect())
     }
 
     /// The room with the fixtures of `group` in the cells of its grid, around the middle of their
@@ -768,6 +839,7 @@ impl Venue {
                 }
             })
             .collect();
+        let stand_ins = self.stand_ins(walls, &self.items(walls, &starts, patch), patch);
         let shapes = (patch.bodies().iter())
             .filter_map(|body| {
                 let start = start_strip(body)?;
@@ -780,6 +852,7 @@ impl Venue {
             rows,
             places,
             shapes,
+            stand_ins,
         }
     }
 }

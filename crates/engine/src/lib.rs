@@ -39,10 +39,10 @@
 
 use cue_stacks::Show;
 use engine_core::{
-    ADDRESSES, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, Heard, HeldPress, Levels,
-    MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber, PlayEvent, PlayId, PlayState,
-    Press, Priority, PriorityLevel, Project, ProjectOutput, Property, Rate, Refusal, SourceBeat,
-    State, Status, Stop, Text, UniverseSet, Universes, Value, When, changes,
+    ADDRESSES, ChannelLevel, Command, Decoded, GrabId, Heard, HeldPress, Levels, MixRules,
+    OpenFailure, Outcome, Output, OutputKind, OutputNumber, PlayEvent, PlayId, PlayState, Press,
+    Priority, PriorityLevel, Project, ProjectOutput, Property, Rate, Refusal, SourceBeat, State,
+    Status, Stop, Text, UniverseSet, Universes, Value, When, changes,
 };
 use engine_core::{EngineCommand, GROUP_MASTERS, Watch, due, wait};
 use fixture_library::Fixture;
@@ -96,14 +96,13 @@ mod lane;
 mod life;
 mod recovery;
 mod shared;
-pub use before::ValuesBefore;
 pub use doctor_light::DoctorWaits;
 pub use lane::Route;
 use life::{EngineLife, LifeEvent};
 pub use life::{TickFailed, TickStatus};
 pub use lit::Lit;
 use shared::{Shared, SharedPlay};
-pub use snapshot::{ByHand, FxShown, Lateness, Origin, Snapshot};
+pub use snapshot::{FxShown, Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]
 pub use timing::{Timing, Timings};
 mod wake;

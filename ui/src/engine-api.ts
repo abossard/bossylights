@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "Failures" | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | { "FxPicture": { stack: number, cue: number, at: number, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
+export type Request = { "Send": { command: Command, show_id?: number, step?: number, } } | { "Pressed": { ago: number, request: Request, } } | "Query" | "Subscribe" | "Alive" | "Stop" | "StopAndKeep" | "RetrySave" | "SearchNetwork" | { "RenameShow": { name: string, show_id?: number, } } | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | "Types" | { "Fixture": { maker: string, model: string, } } | "FxScripts" | { "AddFxScript": { file: string, text: string, } } | "Bodies" | "Lights" | { "Watch": { topics: Array<{ id: number, light: { "Cue": { stack: number, cue: number, } } | { "Stack": { stack: number, } } | { "Values": Values }, at: { "After": Array<number> } | "Now", } | { id: number, choices: Array<{ kind: "Stack" | "Cue" | "Fixture" | "Group" | "Input" | "Output" | "Page" | "Cell" | "Fx" | "Palette" | "Hand", id: number, 
 /**
  * A part of a fixture: 0 is its own light, else 1 + the head, on a panel 1 + row x 1,024 + column. A
  * part of a group is its place in the order of the grid, from 1. `None`: all of it.
@@ -22,7 +22,7 @@ part?: { kind: "engine" | "window" | "controller" | "virtualdj" | "audio" | "pre
 /**
  * Whether the answer has the text of the rules.
  */
-text: boolean, } } | { "EngineRules": { text: string | null, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "MusickyFolder": { folder: string | null, } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
+text: boolean, } } | { "SessionLog": { "Choice": "Off" | "Metrics" | "Traces" } | { "Collector": string | null } } | { "Doctor": { "Start": { check: string, } } | { "Rehearsal": { check: string, yes: boolean, } } | "Light" | { "Answer": { place: string, value: string | Array<string> | number, } } | { "Unseen": { place: string, } } | "Nothing" | "Again" | "Never" | "End" | { "Need": { part: string, value: string, } } | { "Allow": { limit: string, value: Real, } } | { "Accept": { check: string, rule: string, part: string, } } | "Look" | { "Remember": { check: string, } } | "Keep" | { "Say": { at: number, value: string, } } | { "Facts": { on: boolean, } } } | "SaveCorrections" | { "MusickyFolder": { folder: string | null, } } | { "Drew": { at: number, } } | { "VisualizerDrew": { draws: "2D" | "3D", 
 /**
  * `None`: the window shows nothing in this way any more.
  */
@@ -30,7 +30,7 @@ rate: { frames_per_second: number,
 /**
  * The mean time of one draw, in ns.
  */
-frame_time: number, } | null, } } | "HoldVisualizer" | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | { "ChannelHistory": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | { "NewRecording": { show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
+frame_time: number, } | null, } } | { "Controls": { fixture: number, } } | { "Places": { of: NewFixture, from?: ChannelNumbers, quantity: number, } } | { "Sent": { output: OutputNumber, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | "StopSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "RecordLive": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "PutScreen": { screen: number | null, name: string, data: string, quiet?: boolean, show_id?: number, 
 /**
  * As in `Send`.
  */
@@ -72,7 +72,7 @@ turn: number, } } | { "Select": { press: { "Attribute": { attribute: "Intensity"
 /**
  * The show of the window that got the press.
  */
-show_id?: number, } } | { "Program": { act: { "Move": { fader: { "Control": number } | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "Aim": { members: Array<Member>, at: [number, number, number], to: [number, number, number] | null, } } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Press": { control: number, step: number, fade: Real, } } | { "ReleaseControl": { control: number, fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Place": PlaceAct } | { "Strip": StripAct } | { "Confirm": { lines: Array<{ 
+show_id?: number, } } | { "Program": { act: { "Move": { fader: { "Control": number } | { "Channel": { channel: number, band: Band, } }, to: number, } } | { "Step": { channel: number, band: Band, by: number, } } | { "Set": Value } | { "Aim": { members: Array<Member>, groups: Array<string>, at: [number, number, number], to: [number, number, number] | null, } } | { "SetChannels": { channels: Array<[number, number]>, value: number, } } | { "ReleaseChannels": { channels: Array<[number, number]>, fade: Real, } } | { "Release": { fade: Real, } } | { "Press": { control: number, step: number, fade: Real, } } | { "ReleaseControl": { control: number, fade: Real, } } | { "Apply": { kind: "Colour" | "Position", name: string, fade: Real, } } | { "StoreGroup": { name: string, } } | { "StoreColour": { name: string, } } | { "StorePositions": { name: string, } } | { "Place": PlaceAct } | { "Strip": StripAct } | { "Confirm": { lines: Array<{ 
 /**
  * The values of the line, as `UpdateSources` gave them. So a cue stack that goes on while the
  * list shows does not change the cue that takes them.
@@ -81,7 +81,7 @@ sources: Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"],
 /**
  * Whether a value that the cue has from a palette goes into the palette, and not into the cue.
  */
-palette: boolean, }>, cue: { stack: number, cue: number } | null, } }, show_id?: number, step?: number, } } | { "Learn": { action: MappingAction | null, show_id?: number, } };
+palette: boolean, }>, cue: { stack: number, cue: number } | null, } }, show_id?: number, step?: number, } };
 
 export type Steps = { undo: { act: "Add" | "Change" | "Rename" | "Move" | "Remove" | "Record" | "Update" | "Edit" | "Set" | "Release" | "Accept" | "Reject" | "Split" | "Reset" | "Fill" | "Discard", of: "Fixture" | "Type" | "Group" | "Palette" | "Fx" | "Page" | "CueStack" | "Cue" | "Button" | "Control" | "Controller" | "Mapping" | "Song" | "Phase" | "Take" | "Stage" | "Wall" | "Booth" | "Truss" | "Room" | "Haze" | "PhaseStack" | "Layout" | "Output" | "Setting" | "Values" | "Level" | "GroupMaster" | "GrandMaster", 
 /**
@@ -402,10 +402,6 @@ state: State, project: Project, library: Library,
  */
 adapters: number, 
 /**
- * A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
- */
-visualizer_window: boolean, 
-/**
  * The IP address of each DDP device that the engine finds now, with its port, in
  * order: for example `"192.168.1.50:4048"`.
  */
@@ -674,7 +670,7 @@ screens: Array<{ id: number, name: string, data: string, }>,
  */
 room: RoomPicture, 
 /**
- * What the operator gave the controls of the MIDI controllers with Learn (Q37).
+ * The mappings of the controls of the MIDI controllers (Q37).
  */
 mappings: Array<Mapping>, 
 /**
@@ -1174,10 +1170,6 @@ layout: string,
  * The id of the page of Execute that the desk shows ([`crate::ShownPage`]).
  */
 page: number, 
-/**
- * What the next control that fits gets with Learn. `None` while Learn waits for none.
- */
-learn: MappingAction | null, 
 /**
  * The group that a control or a button selected last.
  */
@@ -1684,10 +1676,6 @@ at: number, state: State, project: Project, library: Library,
  * the order of the USB serial numbers of all adapters that are found or in the show.
  */
 adapters: number, 
-/**
- * A connection draws the Visualizer in its own window ([`Request::HoldVisualizer`]).
- */
-visualizer_window: boolean, 
 /**
  * The IP address of each DDP device that the engine finds now, with its port, in
  * order: for example `"192.168.1.50:4048"`.
@@ -2478,10 +2466,6 @@ layout: string,
  */
 page: number, 
 /**
- * What the next control that fits gets with Learn. `None` while Learn waits for none.
- */
-learn: MappingAction | null, 
-/**
  * The group that a control or a button selected last.
  */
 picked: { 
@@ -2989,7 +2973,7 @@ mode: number, }>, } } | { "Fixture": { maker: string, model: string, kind: Fixtu
 /**
  * The properties that a value can set on the fixture in each of `modes`.
  */
-takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "Failures": { failures: Array<Failure>, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, 
+takes: Array<Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position" | "Beam" | "FX" | "Channels" | "Palettes", }>>, } } | { "FxScripts": { scripts: Array<{ file: string, name: string, colours: number, 
 /**
  * It follows the music.
  */
@@ -2997,20 +2981,7 @@ music: boolean, properties: Array<{ name: string, display: string, kind: { "List
 /**
  * The full path of the file, or of the folder when the engine cannot read the folder.
  */
-path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } }, }>, } } | { "FxPicture": { columns: number, rows: number, 
-/**
- * Red, green and blue of each cell as an operator sees them, row by row: with the white of a
- * light that has one.
- */
-cells: Array<number>, 
-/**
- * The white of each cell alone. Empty when no light of the group has a white of its own.
- */
-white: Array<number>, 
-/**
- * The frames that the script did not draw, because it was too slow.
- */
-missed: number, fault: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } } | null, load: { count: number, mean: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, }, } | null } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, 
+path: string, why: { "CannotRead": { with: number | null, } } | "NotAFile" | { "Syntax": { text: string, } } | { "Contract": { text: string, } } | { "ThrownAtStart": { text: string, } } | { "Thrown": { text: string, } } | "Limit" | { "Setting": { name: string, } }, }>, } } | { "Bodies": { bodies: Array<Body>, } } | { "Lights": { fixtures: Array<StageLight>, 
 /**
  * Each fixture with a channel in a universe that no output sends.
  */
@@ -3434,50 +3405,9 @@ takes: Array<{ property: Property, attribute: "Intensity" | "Colour" | "Position
  * Each universe in the bytes, one after the other, and how many of its channels. In a test
  * the first 512 bytes are the channels of the test, whatever the universes are.
  */
-universes: Array<[number, number]>, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, name: string | null, 
-/**
- * The name of the line of the fixture controls that moves the channel.
- */
-control: string | null, sources: Array<{ 
-/**
- * Of an FX, the origin of its cue.
- */
-origin: Origin, 
-/**
- * The FX of the cue that changes the value. `None` for the source itself.
- */
-fx: { 
-/**
- * Its number in the cue, from 1: a higher one is a higher layer.
- */
-number: number, kind: "Colour" | { "Move": "Circle" | "Eight" | "Line" | "Line2" | "Diamond" | "Square" | "SquareChoppy" | "SquareTrue" | "Leaf" } | { "Script": "Normal" | "Mask" | "Add" | "Subtract" }, } | null, 
-/**
- * Of the first source, why it has control over the next one. Of each other source, what it lost
- * to the first one by.
- */
-reason: "Doctor" | "Hand" | "Priority" | "SongLevel" | "Rank" | "Highest" | "Latest" | "Show" | "Only" | "Adds" | "Home", 
-/**
- * The time that it is on, in ms. `None` for the home value.
- */
-on_ms: number | null, by: "Hand" | "Doctor" | "Song" | { "Cue": { stack: number, cue: number, } } | null, }>, masters: Array<{ master: "GrandMaster" | { "Group": string } | "Blackout" | "BlackoutOfLasers", 
-/**
- * Its level, 255 is full.
- */
-level: number, 
-/**
- * The byte of the channel before and after it. `None` when the desk does not know them, in the
- * Fade of a channel value that the programmer let go.
- */
-values: [number, number] | null, }>, slot: number, } } | { "ChannelHistory": { channel: ChannelNumbers, slots: Array<[number, number]>, now: number, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>, active: Array<{ stack: number, cue: number }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
+universes: Array<[number, number]>, bytes: Array<number>, } } | { "UpdateSources": { sources: Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { stack: number, cue: number, palette: string | null } | null }>, active: Array<{ stack: number, cue: number }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite" | "EmptyName" | "SlashInName";
-
-export type Origin = "Home" | "Programmer" | "Doctor" | { "CueStack": { playing_stack: number, stack: number, cue: number | null, palette: string | null, } } | { "Song": { song: string | null, level: "ShowFile" | "WholeSong" | "EachPhase" | "OnePhase" | "Hit" | "Cues" | "Values" | "Take" | "TakeValues", 
-/**
- * The deck that has the song, from 1, and the level that the crossfader gives its show, in
- * percent: `None` while PERFORM is off.
- */
-deck: number | null, show_level: number | null, stack: number | null, cue: number | null, palette: string | null, } };
 
 export type AfterHandoff = Array<HandoffPart>;
 
@@ -3485,7 +3415,7 @@ export type HandoffPart = { stage: string, span: HandoffSpan, };
 
 export type HandoffSpan = { "Computed": { low_us: number, high_us: number, source: string, } } | "NotKnown";
 
-export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | { "NumberInUse": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NothingToSpace" | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected" | "VisualizerIsOpen";
+export type Refusal = "NotACommand" | { "NoSuchUniverse": { universes: number, } } | "NoSuchAddress" | "QueueFull" | "TickFailed" | { "CannotOpen": { why: OpenFailure, } } | "NoSuchFixture" | "Opening" | { "TooFast": { most: Rate, } } | { "TooManyUniverses": { most: number, } } | "NoSuchMode" | { "PastTheEnd": { channels: number, } } | { "Overlaps": { fixture: number, } } | { "NumberInUse": { fixture: number, } } | "NoLightsLeft" | "NotPatched" | "NoSuchLight" | "NoSuchChannel" | "OutsideTravel" | "AboveFull" | "NoSuchGroup" | "NoSuchPalette" | { "TooManyGroupMasters": { most: number, } } | { "TooManyLayouts": { most: number, } } | "NoSuchLayout" | "NoSuchScreen" | "InvalidLayoutName" | "InvalidStackName" | "InvalidName" | "InvalidPageName" | "LastPage" | { "GridSize": { most: number, } } | "OutsideGrid" | "ControlInLastColumn" | "ControlInLastRow" | "CellTaken" | "Locked" | "DoctorReads" | "DoctorNeedsQuiet" | "LastCue" | "NotInGroup" | "InvalidField" | "NotInShow" | { "PortInUse": { input: number, } } | { "InvalidProfile": { line: number, } } | "NoSuchStack" | { "NoSuchCue": { stack: number, cue: number, } } | "NoSuchOutput" | "StackCycle" | { "StackInUse": { stack: number, } } | "EmptyProgrammer" | "NothingToUndo" | "NothingToRedo" | "NothingToGo" | "PlayFull" | { "Unsupported": { light: number, property: Property, } } | "Stale" | "EmptyGroup" | { "TooManyEdits": { most: number, } } | { "TooManyWaiting": { most: number, } } | "Perform" | "NoNextPhase" | "NoRoomInPhase" | { "OutsideTheRoom": { most: number, } } | { "OverHalfTurn": { most: number, } } | { "RoomLength": { least: number, most: number, } } | { "ThingLength": { least: number, most: number, } } | "NoPixels" | { "StripLength": { least: number, most: number, } } | { "StripSegments": { most: number, } } | { "TooMuchHaze": { most: number, } } | { "TooManyThings": { most: number, } } | "NothingToSpace" | "NoSuchTruss" | "NoSuchThing" | "NoGroupSelected";
 
 export type OpenFailure = { "Device": { with: number | null, } } | "Thread" | "Unavailable";
 
@@ -3701,7 +3631,15 @@ start: "Left" | "Right",
 /**
  * Each second row goes back.
  */
-zigzag: boolean, }>, };
+zigzag: boolean, }>, 
+/**
+ * The place of each group with no fixture.
+ */
+stand_ins: Array<{ 
+/**
+ * The id of the group.
+ */
+group: number, at: [number, number, number], turn: [number, number, number], }>, };
 
 export type Surface = { "Truss": number } | "Floor" | "Left" | "Right" | "Back";
 
@@ -3968,10 +3906,6 @@ left_out: LeftOutLayout | null, };
 export type LeftOutLayout = { width: number, height: number, heads: number, };
 
 export type NamedChannel = { name: string, function: ChannelFunction, };
-
-export type Failure = { file: string, line: number | null, why: Why, };
-
-export type Why = { "CannotRead": { with: number | null, } } | "NotAFile" | { "Definition": { problem: Problem, } } | { "ModeRefused": { mode: string, problem: Problem, } } | { "TooLong": { what: Asked, } } | { "SameModelAs": { file: string, } };
 
 export type Asked = "Maker" | "Model";
 
@@ -4410,7 +4344,6 @@ export const LIMITS = {
   fx_speed: [0,200],
   grid_cells: 65535,
   haze: [0,100],
-  history_slots: 240,
   layout_columns: [6,16],
   layout_rows: [4,12],
   report_period: [1,1000],

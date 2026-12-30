@@ -53,9 +53,9 @@ pub use clock::{
 mod mix;
 pub use fx::{FxFade, FxItem, FxNow, FxPlaces, Place as FxPlace};
 pub use mix::{
-    CueMix, CueWord, DecidedBy, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry,
-    Grabs, InFade, Leaves, MixSource, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES,
-    Side, SongLevel, SongPart, SongPlace, stops, unkept, wins,
+    CueMix, CueWord, End, Fade, FadeStart, GRAB_ENTRIES, Grab, GrabChange, GrabEntry, Grabs,
+    InFade, Leaves, OfferLevel, Offers, PROGRAMMER_FX, Progress, Ranks, SOURCES, Side, SongLevel,
+    SongPart, SongPlace, stops, unkept, wins,
 };
 mod output;
 mod pages;

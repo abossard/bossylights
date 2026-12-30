@@ -4,13 +4,14 @@ mod common;
 
 use common::mode;
 use engine_core::room::{
-    PlaceAct, Room, RoomAxis, RoomEdit, RoomSide, RoomSize, Surface, Truss,
+    Look, PlaceAct, Room, RoomAxis, RoomEdit, RoomSide, RoomSize, Surface, Truss,
     TrussEdit::{self, Height, Z},
 };
 use engine_core::{
-    ChannelNumbers, FixtureOptions, Lights, Limits, Member, Position, Refusal, Universes,
+    ChannelNumbers, FixtureOptions, Lights, Limits, Member, Members, PatchCommand, Position,
+    Refusal, Text, Universes,
 };
-use rig::room::Venue;
+use rig::room::{StandIn, Venue};
 use rig::{Patch, Placed};
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
@@ -840,4 +841,61 @@ fn heads_in_a_fan_look_along_a_line_and_their_beams_do_not_cross() {
             .unwrap(),
         [look(3, middle)]
     );
+}
+
+/// The group has no fixture, so a head on the truss stands for it, and with no truss a head on the floor. It
+/// looks at a point as a real head there, and along a line with its first and its last head.
+#[test]
+fn a_group_with_no_fixture_has_a_head_in_the_room_that_looks_at_a_point() {
+    let name = Text::new("Movers").unwrap();
+    let grouped = |list: &[u16]| {
+        let members = Members::new(&members(list));
+        let set = PatchCommand::SetGroup { name, members };
+        let patch = patch(&[("Ayrton-Mistral.qxf", "Standard"); 2]);
+        patch.update(set, &[]).unwrap().0.unwrap()
+    };
+    let (empty, full) = (grouped(&[]), grouped(&[1]));
+    let (bar, floor) = (vec![truss(1, 3400, -1000)], vec![]);
+    let point = [500, 0, 1500];
+    for (trusses, on) in [(bar, Surface::Truss(1)), (floor, Surface::Floor)] {
+        let venue = room(trusses, &empty);
+        let shown = venue.shown(&empty).stand_ins;
+        let [StandIn { at: middle, .. }] = shown[..] else {
+            panic!("{shown:?}")
+        };
+        let real = |x: i32, look: Point| {
+            let at = Some([middle[0] + x, middle[1], middle[2]]);
+            let put = PlaceAct::On { on, at };
+            let venue = venue.placed(&members(&[1]), put, &empty).unwrap();
+            venue.aims(&members(&[1]), look, None, &empty).unwrap()[0].1
+        };
+        let aims = |to| venue.aims_of_group("Movers", point, to, &empty).unwrap();
+        assert_eq!(aims(None), [real(0, point)], "{on:?}");
+        let left = [-1500, 0, 1500];
+        assert_eq!(
+            aims(Some(left)),
+            [real(-825, left), real(825, point)],
+            "{on:?}"
+        );
+        assert_eq!(venue.shown(&full).stand_ins, [], "{on:?}");
+        // A fixture that comes later looks at the point of the palette that the group stored.
+        let look = Look {
+            at: point,
+            to: None,
+        };
+        let other = Some(aims(None)[0].position);
+        let stored = full.with_position_palette("Centre", vec![], other, Some(look));
+        assert_eq!(stored.looking_again(&venue), None, "{on:?}");
+        let put = PlaceAct::On {
+            on,
+            at: Some([-2000, middle[1], middle[2]]),
+        };
+        let venue = venue.placed(&members(&[1]), put, &full).unwrap();
+        let aim = venue.aims(&members(&[1]), point, None, &full).unwrap()[0].1;
+        let looks = stored.looking_again(&venue).unwrap();
+        let [(_, heads, ..)] = &looks.position_heads()[..] else {
+            panic!("{on:?}")
+        };
+        assert_eq!(heads[..], [(1, aim.position)], "{on:?}");
+    }
 }

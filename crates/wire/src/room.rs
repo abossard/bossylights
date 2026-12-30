@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use engine_core::room::{RoomSize, Thing, Truss};
 use rig::Patch;
-use rig::room::{Placed, Row, Shape, Shown, Venue};
+use rig::room::{Placed, Row, Shape, Shown, StandIn, Venue};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -25,6 +25,9 @@ pub struct RoomPicture {
     /// The form of each strip and panel, by number.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub shapes: Vec<Shape>,
+    /// The place of each group with no fixture.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub stand_ins: Vec<StandIn>,
 }
 
 impl RoomPicture {
@@ -34,6 +37,7 @@ impl RoomPicture {
             rows,
             places,
             shapes,
+            stand_ins,
         } = venue.shown(patch);
         Self {
             size,
@@ -43,6 +47,7 @@ impl RoomPicture {
             rows,
             places,
             shapes,
+            stand_ins,
         }
     }
 }

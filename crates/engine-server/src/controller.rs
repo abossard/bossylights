@@ -2,7 +2,7 @@
 //! nothing uses another one. Each mirrors the page of Execute that the desk shows, or keeps a page of
 //! its own. Its presses and its moves are commands of a hand of its own, as those of a page of the
 //! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
-//! mapping does what Learn gave it, on each page. While the layout Programmer shows, the whole
+//! mapping does what the mapping names, on each page. While the layout Programmer shows, the whole
 //! controller is the control surface of the programmer (APC-PROGRAMMER).
 //!
 //! ```text
@@ -59,8 +59,6 @@ pub(crate) struct Place {
     layout: Text,
     /// The id of the page.
     page: u32,
-    /// What the next control that fits gets with Learn, and the desk that asked for it.
-    learn: Option<(Hand, MappingAction)>,
     programmer: Arc<Programmer>,
     /// The group that a control or a button selected last.
     picked: Option<Picked>,
@@ -77,7 +75,6 @@ impl Default for Place {
             turn: 0,
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
-            learn: None,
             programmer: Arc::default(),
             picked: None,
             tests: BTreeMap::new(),
@@ -95,30 +92,6 @@ impl Place {
         }
         (self.layout, self.page) = (layout, page);
         true
-    }
-
-    /// The next control that fits gets `action`. With `None`, nothing waits any more for the desk
-    /// `hand`. Gives whether this is a change.
-    pub fn learn(&mut self, hand: Hand, action: Option<MappingAction>) -> bool {
-        match action {
-            Some(action) => {
-                self.learn = Some((hand, action));
-                true
-            }
-            None => self.learn.is_some_and(|(of, _)| of == hand) && self.end_learn(),
-        }
-    }
-
-    /// Nothing waits for a control any more. Gives whether this is a change.
-    pub fn end_learn(&mut self) -> bool {
-        self.learn.take().is_some()
-    }
-
-    /// Learn waits for nothing when `command` took away what it waits with. Gives whether this is a
-    /// change.
-    pub fn forget(&mut self, command: &Command) -> bool {
-        let lost = |(_, action): (Hand, MappingAction)| action.is_lost_by(command);
-        self.learn.is_some_and(lost) && self.end_learn()
     }
 
     /// Ends the test of each controller. Gives whether this is a change.
@@ -197,7 +170,6 @@ impl Place {
             turn: self.turn,
             layout: self.layout,
             page: self.page,
-            learn: self.learn.map(|(_, action)| action),
             picked: self.picked,
         }
     }
@@ -798,7 +770,7 @@ pub(crate) async fn tell(
 /// What a control does.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Does {
-    /// What Learn can give a control.
+    /// What a mapping can give a control.
     Act(MappingAction),
     /// A press on the button of this cell of a page, which plays this cue stack.
     Button { cell: u32, stack: u16 },
@@ -976,16 +948,12 @@ impl Plugged {
     }
 
     /// The use `input` of the control `at`. A controller change of Generic MIDI is a move when its
-    /// function, or the one that Learn gives it, sets a level. Else it is a press.
+    /// function sets a level. Else it is a press.
     fn used(&self, api: &Api, at: usize, input: Input) -> Input {
         let Input::Position(position) = input else {
             return input;
         };
-        let learn = api.place.borrow().learn;
-        let sets_level = || match learn {
-            Some((_, action)) => matches!(action, MappingAction::Level(_)),
-            None => (self.face(api, at)).is_some_and(|face| face.does.fades().is_some()),
-        };
+        let sets_level = || (self.face(api, at)).is_some_and(|face| face.does.fades().is_some());
         if self.profile.controls[at].kind != Kind::Any || sets_level() {
             input
         } else if position > 0 {
@@ -1012,13 +980,6 @@ impl Plugged {
         match input {
             Input::Down | Input::Up if shift => self.shift = input == Input::Down,
             Input::Down | Input::Tap | Input::Position(_)
-                if self.learns(api, trace, arrived, at) =>
-            {
-                if let Input::Position(position) = input {
-                    self.faders[at] = Some(level_at(position));
-                }
-            }
-            Input::Down | Input::Tap | Input::Position(_)
                 if api.place.borrow().test_of(self.id).functions_off => {}
             Input::Position(position) => self.moves(api, arrived, at, position),
             Input::Down => self.press(api, trace, arrived, at).await,
@@ -1028,39 +989,6 @@ impl Plugged {
             }
             Input::Up => self.release(api, trace, arrived, at).await,
         }
-    }
-
-    /// Gives the control `at` the function that waits for a control (Learn), when it fits: a
-    /// fader sets a level, and a key or a pad does the rest. Gives whether it fits. While Lock is
-    /// on, the control works as before.
-    fn learns(&self, api: &Arc<Api>, trace: &mut Trace, arrived: Duration, at: usize) -> bool {
-        let control = &self.profile.controls[at];
-        let Some((_, action)) = api.place.borrow().learn else {
-            return false;
-        };
-        let Some(name) = Text::new(&control.name) else {
-            return false;
-        };
-        let picture = Arc::clone(&api.pictures.borrow());
-        if !(control.kind).takes(matches!(action, MappingAction::Level(_)))
-            || self.is_device(at)
-            || picture.snapshot.performance().locked
-        {
-            return false;
-        }
-        let command = Command::MapControl(Mapping {
-            input: self.id,
-            control: name,
-            shift: self.shift,
-            action,
-            press: None,
-            colour: None,
-            ready: None,
-            running: None,
-        });
-        api.place.send_if_modified(Place::end_learn);
-        self.edit(api, trace, at, command, picture.show_id, arrived);
-        true
     }
 
     /// Sends the edit that the control `at` gives beside the presses, which never wait for it.

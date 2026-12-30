@@ -1,11 +1,11 @@
-//! The shows of the songs as they sound in the frame of a picture (SONG-SHOW, DECK-SHOWS): `Why`,
+//! The shows of the songs as they sound in the frame of a picture (SONG-SHOW, DECK-SHOWS):
 //! Running, Update and Decks read them. A calculation. [`hand_over`] is the one action: a cue takes the
 //! light over that the programmer holds for it.
 
 use super::{Api, Finds, Picture, Turn, cue_of};
 use cue_stacks::{Plan, Show, Sounding, TakeTime};
 use engine::{Sender, Snapshot};
-use engine_core::{ActiveCues, Cue, Hands, Lit, Play, Since, SongPart, State};
+use engine_core::{Cue, Hands, Lit, Play, Since, SongPart, State};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use wire::SongStack;
@@ -91,7 +91,6 @@ pub(super) struct SongShow<'a> {
     play: Play,
     /// How it gives light, as [`State::lit`] says.
     pub(super) lit: Lit,
-    pub(super) song: [u8; 32],
     /// Whether it is the show of the song that plays ([`State::plays_led`]): only that one has the
     /// hands and the take.
     leads: bool,
@@ -110,7 +109,6 @@ impl<'a> SongShow<'a> {
         Some(Self {
             play,
             lit,
-            song,
             leads: state.plays_led(&play),
             plan: &plans.iter().find(|each| each.song == song)?.plan,
             since,
@@ -154,17 +152,6 @@ impl<'a> SongShow<'a> {
     pub(super) fn parts(&self) -> impl Iterator<Item = (SongPart, Sounding<'_>)> {
         (self.plan.sounding_with(self.since, &self.hands))
             .filter_map(|sounding| Some((sounding.part?.on(self.lit.side), sounding)))
-    }
-
-    /// The cues of `sounding`, one of the [`Self::parts`], and the moment since its start that it
-    /// shows, as [`Plan::gives`] takes them.
-    pub(super) fn moment(&self, sounding: &Sounding<'_>) -> (ActiveCues, Since) {
-        (sounding.active(self.play.active), sounding.since)
-    }
-
-    /// Whether `sounding`, one of the [`Self::parts`], is in its Fade out.
-    pub(super) fn ends(&self, sounding: &Sounding<'_>) -> bool {
-        sounding.fade_out.is_some() || !self.play.state.runs()
     }
 
     /// The cue that `sounding`, one of the [`Self::parts`], shows in `picture`, as [`cue_of`].

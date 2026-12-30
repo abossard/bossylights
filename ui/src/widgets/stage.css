@@ -2,9 +2,15 @@
 .w-stage { position: relative; display: flex; height: 100%; overflow: hidden; background: var(--room); }
 /* no key does anything in the picture, so a press there leaves no line of the frame around it */
 .f-desk .w-stage .k-scene:focus-visible { outline: none !important; box-shadow: none; }
+/* a group with no fixture, where its fixtures will hang */
+.w-stand-ins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.w-stand-ins > button { position: absolute; display: grid; justify-items: center; gap: var(--sp-1); min-height: 0; padding: 0; border: 0; background: none; color: var(--mute); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; transform: translate(-50%, -0.75rem); pointer-events: auto; cursor: pointer; }
+.w-stand-ins > button > i { width: 3rem; height: 1.5rem; border: var(--rule) dashed currentColor; }
+.w-stand-ins > button[aria-pressed="true"] { color: var(--paper); }
 .w-stage-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .w-stage-over > :is(span, b) { position: absolute; transform: translate(-50%, -50%); color: var(--mute); font-size: var(--text-sm); font-weight: 700; text-shadow: 0 0 2px var(--room), 0 0 3px var(--room); white-space: nowrap; }
 .w-stage-over > [data-chosen] { color: var(--paper); }
+.w-stage-over > [data-over] { z-index: 1; padding: 0 var(--sp-1); background: var(--room); color: var(--paper); }
 .w-stage-over > [data-warn]::before { content: ""; display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: var(--sp-1); border-radius: 50%; background: var(--warn); }
 /* where the held fixtures go */
 .w-stage-over > b { transform: translate(-50%, -1.75rem); color: var(--paper); }
