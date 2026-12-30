@@ -1,5 +1,5 @@
 // The state of the layout I/O: what is selected there, and the line that waits for its other end. Its widgets and its actions read it.
-import { createComputed, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, on, untrack } from "solid-js";
 import type { Engine } from "../engine";
 import type { Color, MappingAction } from "../engine-api";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
@@ -13,9 +13,8 @@ export type Wire = "none" | "to an output" | "to a universe";
 /** "universe 1", "universes 1, 2". */
 const wordsOf = (universes: readonly number[]) => `universe${universes.length === 1 ? "" : "s"} ${universes.join(", ")}`;
 
-export function createIo(engine: Engine, desk: { say: (text: string) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; layoutName: (text: string) => string }) {
-  const [listeners, setListeners] = createSignal(0);
-  const now = createIoNow(engine, createMemo(() => listeners() > 0), desk.layoutName);
+export function createIo(engine: Engine, desk: { say: (text: string) => void; /** Says the text of now, while there is one. */ tell: (text: () => string | undefined) => void; failed: (error: unknown) => void; selectGroup: (name: string) => void; layoutName: (text: string) => string }) {
+  const now = createIoNow(engine, desk.layoutName);
   const [chosen, setChosen] = createSignal<Chosen>({ is: "nothing" });
   const [wire, setWire] = createSignal<Wire>("none");
   /** The output or the universe that has the frame while the line waits. */
@@ -34,6 +33,12 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
   createComputed(() => { const at = chosen(); if ((at.is === "output" && !output()) || (at.is === "input" && !input())) choose({ is: "nothing" }); });
   // The control that he touched last is the selected one.
   createComputed(() => { const last = now.lastHeard(); if (last?.control !== undefined) { now.showController(last.controller); setControl(last.control); } });
+
+  // The line of actions says why the fader that moved last does not control its level yet.
+  createEffect(on(now.lastHeard, (last) => {
+    const control = now.controls().find(({ name }) => name === last?.control);
+    if (last && control && (slides(control) || control.kind === "Any")) desk.tell(() => (now.lastHeard() === last ? now.waitOf(last.controller, last.control) : undefined));
+  }));
 
   const hear = (answer: Promise<string | undefined>) => answer.then((why) => { if (why !== undefined) desk.say(why); return why; }, (error: unknown) => { desk.failed(error); return undefined; });
 
@@ -142,8 +147,6 @@ export function createIo(engine: Engine, desk: { say: (text: string) => void; fa
     learn: (name: string, action: MappingAction | undefined, withShift = shift()) => void hear(now.map(name, withShift, action)),
     source: (source: "Number" | "Audio" | "VirtualDJ") => void hear(now.setTempoSource(source)),
     listenTo: (device: string | null) => void hear(now.setAudioInput(device)),
-    /** A widget shows the messages of the controller until it goes. */
-    listen: () => { setListeners((count) => count + 1); onCleanup(() => setListeners((count) => count - 1)); },
     /** The words for the line of actions. */
     what: () => {
       if (wire() === "to a universe") return "Press a universe";

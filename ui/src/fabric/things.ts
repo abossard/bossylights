@@ -18,6 +18,13 @@ export interface Things {
 export type Kind = keyof Things;
 export type Ref<K extends Kind = Kind> = { kind: K; id: number };
 
+/** The number of a pixel of a panel, as the engine counts them. The column and the row count from 0. */
+const ROW = 1024;
+export const pixelAt = (column: number, row: number) => 1 + row * ROW + column;
+export const placeOf = (pixel: number) => ({ column: (pixel - 1) % ROW, row: Math.floor((pixel - 1) / ROW) });
+/** What a value goes to. `parts`: only these pixels of the panel. */
+export type Taker = Ref<"Fixture" | "Group"> & { parts?: readonly number[] };
+
 /** The group of all fixtures. The desk has it always, so it is in no list of groups. */
 export const ALL: Ref<"Group"> = { kind: "Group", id: 0 };
 

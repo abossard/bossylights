@@ -4,6 +4,7 @@ import type { Engine, ShowThings } from "../engine";
 import { commandError } from "../refusals";
 import { COLOURS, fileOf, keyOfPattern, type Layer, LAYER, moveOf, movement, newLayer, type Fx, type Pattern } from "./fx";
 import type { Fabric } from "./store";
+import { eachPart } from "./selection";
 import { wireRefs } from "./today";
 import { createFx } from "./today-fx";
 
@@ -41,7 +42,7 @@ export function createGive(engine: Engine, desk: Fabric) {
     if (all || removed.some(({ kind }) => kind === "Hand")) setRows([]);
     for (const { is } of things) if ("Hand" in is) setRows(is.Hand.fx ?? []);
   }));
-  const on = createMemo(() => wireRefs(desk.targets(), engine.picture()?.groups ?? []) ?? []);
+  const on = createMemo(() => (wireRefs(desk.targets(), engine.picture()?.groups ?? []) ? eachPart(desk.targets()) : []));
   const row = createMemo(() => { const now = JSON.stringify(on()); return on().length === 0 ? undefined : rows().find((each) => JSON.stringify(each.on) === now); });
   /** The FX of the selection. One of the show comes as a copy, so that a change here does not change the show. */
   const fx = createMemo((): Fx | undefined => {

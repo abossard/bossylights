@@ -1,5 +1,5 @@
 // The selected things: 1 list of ids for each kind. The fixtures and the groups belong together. Calculations only.
-import { ALL, type Ref } from "./things";
+import { ALL, type Taker, type Ref } from "./things";
 
 /** `from` is the thing of the last press: Shift selects the row from it. */
 export interface Selection {
@@ -42,6 +42,9 @@ export function targetsOf({ Fixture, Group }: Rig, fixturesOf: FixturesOf): Ref<
   const inGroups = new Set(Group.ids.flatMap(fixturesOf));
   return [...Group.ids.map((id) => (id === ALL.id ? ALL : { kind: "Group" as const, id })), ...Fixture.ids.filter((id) => !inGroups.has(id)).map((id) => ({ kind: "Fixture" as const, id }))];
 }
+
+/** The same things as the engine takes them: 1 for each selected pixel. */
+export const eachPart = (to: readonly Taker[]) => to.flatMap(({ kind, id, parts }) => (parts ? parts.map((part) => ({ kind, id, part })) : [{ kind, id }]));
 
 /** The ids of the fixtures whose number is in the text, for example "1 to 4, 9". */
 export function idsIn(text: string, fixtures: readonly { id: number; number: number }[]): number[] {

@@ -10,7 +10,6 @@ import { StackPicture } from "./StackPicture";
 /** The MIDI controller as its profile draws it. A press selects a control, and I/O details then has its function. A control that the operator uses on the controller is also selected. */
 export function Controller() {
   const { io, live, part } = useInside();
-  io.listen();
   /** The control under the thing that the operator drags from the Library. */
   const [over, setOver] = createSignal<Control>();
   const { takers } = part(createCarried);

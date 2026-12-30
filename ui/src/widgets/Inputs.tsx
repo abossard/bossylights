@@ -6,7 +6,6 @@ import { FoundControllers } from "./FoundControllers";
 /** The inputs of the desk: the MIDI controllers, VirtualDJ and the audio input, each with its state and what it sends now. Below them the controllers that nothing uses. */
 export function Inputs() {
   const { io } = useFabric();
-  io.listen();
   type Row = ReturnType<typeof io.inputs>[number];
   const isChosen = ({ id, controller }: Row) => { const now = io.input(); return now?.id === id && now.controller === controller; };
   const select = (row: Row) => {

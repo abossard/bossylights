@@ -8,6 +8,7 @@ import { cellsOf, changeLayer, keyOfPattern, moveLayer, nameOfPattern, newFx, ne
 import { createKept } from "./kept";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Ref } from "./things";
+import { eachPart } from "./selection";
 import { until, wireRefs, type Topic } from "./today";
 
 export type { ScriptFile } from "./fx";
@@ -76,7 +77,7 @@ export function createFx(engine: Engine, desk: Fabric) {
 
   // For whom it is: what he selected, else each fixture.
   const whom = createMemo<readonly Taker[]>(() => (desk.targets().length > 0 ? desk.targets() : [ALL]));
-  const wire = (refs: readonly Taker[]) => wireRefs(refs, engine.picture()?.groups ?? []);
+  const wire = (refs: readonly Taker[]) => (wireRefs(refs, engine.picture()?.groups ?? []) ? eachPart(refs) : undefined);
   const on = createMemo(() => wire(whom()), undefined, { equals: isSame });
   const row = createMemo(() => { const now = own(); return { on: on() ?? [], fx: now && isSame(now.fx, fx()) ? { Stored: draft().of! } : { Own: fx() } }; });
   /** The row of the Programmer for these fixtures and groups. */

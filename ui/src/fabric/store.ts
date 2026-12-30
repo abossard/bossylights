@@ -20,7 +20,8 @@ import { isSame } from "./library";
 import { typeOf } from "./made";
 import { kept, NOTHING, pressed, targetsOf, together, type Selection } from "./selection";
 import type { ActionRow, Change, Goal, Subject, Tables } from "./tables";
-import { ALL, namesOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Things, type TypeName } from "./things";
+import { ALL, namesOf, placeOf, refsOf, WORD_OF, type Act, type Answer, type Edit, type FixtureType, type Holdable, type Items, type Kind, type Live, type Mode, type PanelChange, type Ref, type Taker, type Things, type TypeName } from "./things";
+import { createShow } from "./today-show";
 import { change as send, createLive, createModes, createShowFile, createThings, createTypes, places as placesOf } from "./today";
 import { createHeld, cuesOf } from "./today-values";
 import { createTour } from "./tour";
@@ -41,8 +42,10 @@ export interface Fabric {
   watch: Watch;
   /** The same, asked 1 time. */
   once: Topics["once"];
-  /** What a value goes to: the selected groups, and the selected fixtures that are in none of them. */
-  targets: () => readonly Ref<"Fixture" | "Group">[];
+  /** What a value goes to: the selected groups, and the selected fixtures that are in none of them. With selected pixels, only these. */
+  targets: () => readonly Taker[];
+  /** The pixels of the 1 selected panel. `picked`: the selected ones. With none, a value goes to the full panel. */
+  pixels: { board: Accessor<Board | undefined>; picked: Accessor<readonly number[]>; pick: (parts: readonly number[]) => void };
   /** The names of these fixtures and groups, one after the other. */
   named: (refs: readonly Ref<"Fixture" | "Group">[]) => string;
   /** The ids of the fixtures of a group, also of the group All. */
@@ -152,6 +155,13 @@ export interface Light {
   drew: (time: number) => void;
 }
 
+/** The grid of a pixel panel. */
+export interface Board {
+  fixture: number;
+  columns: number;
+  rows: number;
+}
+
 /** Where fixtures go into a group: its id, or a new one. */
 export type GroupSpot = number | "new";
 
@@ -219,10 +229,18 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   const selected: Fabric["selected"] = (kind) => selectionOf(kind).ids.map((id) => ({ kind, id }));
   const fixturesOf: Fabric["fixturesOf"] = (id) => (id === ALL.id ? all("Fixture").filter(({ form }) => form !== "Hazer").map((fixture) => fixture.id) : (get({ kind: "Group", id })?.fixtures ?? []));
   const rig = () => ({ Fixture: selectionOf("Fixture"), Group: selectionOf("Group") });
-  const targets = createMemo(() => targetsOf(rig(), fixturesOf), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const board = createMemo((): Board | undefined => {
+    const { Fixture, Group } = rig();
+    const own = Fixture.ids.length === 1 && Group.ids.every((id) => fixturesOf(id).length > 0) ? engine.picture()?.patch.find(({ fixture }) => fixture === Fixture.ids[0]) : undefined;
+    return own?.panel ? { fixture: own.fixture, columns: own.panel.columns, rows: own.panel.rows } : undefined;
+  }, undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const [marked, setMarked] = createSignal<readonly number[]>([]);
+  const picked = createMemo(() => { const { columns = 0, rows = 0 } = board() ?? {}; return marked().filter((pixel) => { const { column, row } = placeOf(pixel); return column < columns && row < rows; }); });
+  const targets = createMemo((): Taker[] => (picked().length > 0 ? [{ kind: "Fixture", id: board()!.fixture, parts: picked() }] : targetsOf(rig(), fixturesOf)), [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   const nameOf = (group: Ref<"Group">) => get(group)?.name ?? "";
   /** `more`: he added to the selection from before, or took from it. */
   const select = (kind: Holdable, next: Selection, more = false) => batch(() => {
+    setMarked([]);
     if (kind === "Fixture" || kind === "Group") setSelections((before) => ({ ...before, ...together(rig(), kind, next, more, fixturesOf) }));
     else keep(kind, next);
     // A group is selected with its fixtures, and the actions for fixtures work on these.
@@ -490,15 +508,8 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
   };
   const keys = createKeys({ main: () => mainPlaced()?.widget, files, tables, layouts, edit, hand, actions, leading, subject, offOf, run, act, selectAll, selectNone: () => { if (recording()) setRecording(undefined); else if (!io.escape()) select("Fixture", NOTHING); }, next, guarded, closeStart: () => tour.close() });
 
-  // A press on a control that opens a layout: `turn` counts each one. The first picture shows none.
-  createEffect(on(() => engine.picture()?.controller.turn, (turn, before) => {
-    const to = untrack(engine.picture)?.controller.layout;
-    if (turn === undefined || before === undefined || turn <= before || to === undefined || to === "") return;
-    const row = untrack(() => layouts.ofText(to));
-    if (row) edit.show(row.key); else say(() => "The layout of this control is gone");
-  }));
   const io = createIo(engine, {
-    say: (text) => say(() => text), failed,
+    say: (text) => say(() => text), tell: say, failed,
     layoutName: (text) => layouts.ofText(text)?.name ?? "A layout that is gone",
     selectGroup: (name) => { const { id } = all("Group").find((each) => each.name === name) ?? ALL; select("Group", { ids: [id], from: id }); },
   });
@@ -524,7 +535,24 @@ export function createFabric(engine: Engine, tables: Tables, first?: string) {
     if (!parts.has(make)) parts.set(make, runWithOwner(owner, () => make(engine, names)));
     return parts.get(make) as T;
   };
-  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  const names: Fabric = { part, openField: (goal) => void keys.toGoal(goal), all, get, watch, once, targets, pixels: { board, picked, pick: setMarked }, named, fixturesOf, isHeld, cuesOf: (group) => cuesOf(engine.picture(), nameOf(group)), values, naming, setNaming, recording, setRecording, groups: { place: GROUPS, storing: isStoring, store: storeGroup, make: makeGroup, makeOfSelected }, live: () => live, light, act, change, apply, setMode, say: (text) => { if (text !== undefined) say(() => text); }, selected, select: (kind, ids) => select(kind, { ids }), offer, modes: createModes(engine), subject, reach, hold, holdTwice, holdNew, target: hand.target, choose, chosen: hand.chosenIn, made, types, picked: adding.picked, pick, recent: adding.recent, newPanel: { panel: adding.panel, size: adding.size, fault: adding.fault, setSize: adding.setSize, change: adding.changePanel }, quantity: adding.quantity, group: adding.group, setGroup: adding.setGroup, number: adding.number, setNumber: adding.setNumber, add, planned: adding.planned, importing, io, inView: () => opened(layouts.now().layout).map(({ widget }) => tables.widgets[widget]?.name ?? widget), isOpen, setOpen, goTo };
+  // The controller and the window show the same place: `turn` counts each press on the controller that opens a layout or a page. The first picture shows none.
+  const show = part(createShow);
+  const [seen, setSeen] = createSignal<number>();
+  createEffect(on(() => engine.picture()?.controller.turn, (turn, before) => {
+    const to = untrack(engine.picture)?.controller;
+    if (turn !== undefined && before !== undefined && turn > before && to) {
+      const row = untrack(() => layouts.ofText(to.layout));
+      show.followPage(to.page);
+      if (row && row.key !== untrack(layouts.now).key) edit.show(row.key);
+      if (!row && to.layout !== "") say(() => "The layout of this control is gone");
+    }
+    setSeen(turn);
+  }));
+  createEffect(() => {
+    const [turn, page] = [seen(), show.page()?.id];
+    if (engine.ready() && turn !== undefined && page !== undefined) void engine.showPlace({ layout: layouts.textOf(layouts.now()), page, turn });
+  });
   const tour = createTour(engine, { fabric: names, tables, layouts, edit });
   return { ...names, ...keys, tour, tables, layouts, edit, failed, guarded, main, use, line, actions, leading, subject, offOf, run, waits, asked, file, files, hand, setQuantity: adding.setQuantity, said, places, showsSaid, drawnFrame };
 }

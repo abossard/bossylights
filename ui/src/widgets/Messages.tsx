@@ -21,10 +21,9 @@ export function MessageTable() {
   );
 }
 
-/** The messages of the MIDI controller, while it shows. */
+/** The messages of the MIDI controller. */
 export function Messages() {
   const { io } = useFabric();
-  io.listen();
   return (
     <View name="Messages" reading={io.controller()?.name ?? ""} tools={<Show when={io.controller() && !io.isPlugged()}><small>Not connected</small></Show>}>
       <MessageTable />

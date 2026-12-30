@@ -210,6 +210,13 @@ test("I/O: the desk shows what the MIDI controller sends, and the operator gives
   await actionOf(page, "Remove mapping").click();
   await afterEngine(async () => (await query(ENGINE)).mappings).toEqual([]);
 
+  // A fader controls its level only from the level of now on. Until then the desk says in which direction it must go.
+  controller.move(9, 64);
+  await expect(details).toContainText("Move Fader 9 up to 100. Then it controls Grand Master.");
+  expect((await query(ENGINE)).controller.devices[0]?.waits).toEqual([{ control: "Fader 9", sets: "GrandMaster", level: 255, up: true }]);
+  controller.move(9, 127);
+  await expect(details).not.toContainText("Then it controls");
+
   // A button of the controller opens a layout.
   await widgetOf(page, "Controller").getByRole("option", { name: "Below 6", exact: true }).click();
   await details.getByRole("combobox", { name: /^Function / }).click();

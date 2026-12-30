@@ -5,22 +5,24 @@ import type { Command, HeldLight, Member, Position, Target, Value } from "../eng
 import type { Picture } from "../picture";
 import { commandError } from "../refusals";
 import { grouped } from "./grouped";
-import { ALL, type Control, type Is, type Of, type PercentColour, type Ref, type What } from "./things";
+import { ALL, placeOf, type Control, type Is, type Of, type PercentColour, type Ref, type Taker, type What } from "./things";
 import { fixturesOf, memberOf, type Now } from "./today";
 import type { Topics } from "./watch";
 
-export type Taker = Ref<"Fixture" | "Group">;
+export type { Taker } from "./things";
 const MOST = 65535;
 /** A part of `most` as the engine takes it today: from 0 to 65535. */
 const wide = (at: number, most = 100) => (most > 0 ? Math.max(0, Math.min(MOST, Math.round((at * MOST) / most))) : 0);
 const FLASHES = ["Strobe", "Pulse", "RampUp", "RampDown"];
 
 /** Where a value goes. */
-export const takerOf = ({ kind, id }: Taker, { picture: { patch }, nameOf, inAll }: Now): Target => {
+export const takerOf = ({ kind, id, parts }: Taker, { picture: { patch }, nameOf, inAll }: Now): Target => {
+  const own = parts && patch.find(({ fixture }) => fixture === id);
+  if (own) return { Members: { members: membersOf({ ...own, parts }) } };
   if (kind === "Fixture") return { Fixture: { fixture: id } };
   return id === ALL.id ? { Members: { members: (inAll?.() ?? patch.map(({ fixture }) => fixture)).map(memberOf) } } : { Group: { group: nameOf({ kind, id }) } };
 };
-/** The patched fixtures of these targets, each 1 time. */
+/** The patched fixtures of these targets, each 1 time, with the selected pixels of a panel. */
 function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf, inAll }: Now) {
   const ids = new Set(to.flatMap(({ kind, id }) => {
     if (kind === "Fixture") return [id];
@@ -28,14 +30,18 @@ function patchedOf(to: readonly Taker[], { picture: { patch, groups }, nameOf, i
     const group = groups.find(({ name }) => name === nameOf({ kind, id }));
     return group ? fixturesOf(group, patch) : [];
   }));
-  return patch.filter(({ fixture }) => ids.has(fixture));
+  return patch.filter(({ fixture }) => ids.has(fixture)).map((patched): Patched => ({ ...patched, parts: to.find(({ kind, id }) => kind === "Fixture" && id === patched.fixture)?.parts }));
 }
-type Patched = ReturnType<typeof patchedOf>[number];
+/** A patched fixture. `parts`: only these pixels of it. */
+type Patched = Picture["patch"][number] & { parts?: readonly number[] | undefined };
+const lightsOf = ({ first, lights, panel, parts }: Patched) => (parts && panel ? parts.map((part) => { const { column, row } = placeOf(part); return first + row * panel.columns + column; }) : Array.from({ length: lights }, (_, each) => first + each));
+/** The fixture, or its selected pixels. */
+const membersOf = (patched: Patched): Member[] => (patched.parts ? lightsOf(patched).map((light) => ({ Light: { light } })) : [memberOf(patched.fixture)]);
 /** The groups of these targets that have no fixture. The engine keeps a value for the group itself, and a fixture that comes into the group takes it. */
 const emptyOf = (to: readonly Taker[], now: Now) => to.filter((ref) => ref.kind === "Group" && ref.id !== ALL.id && patchedOf([ref], now).length === 0).map((ref) => ({ Group: { group: now.nameOf(ref as Ref<"Group">) } }));
 /** A fixture, a light, or a group with no fixture. */
 export type Place = Member | ReturnType<typeof emptyOf>[number];
-const heldIn = (picture: Picture, { first, lights }: Patched): HeldLight[] => picture.lights.filter(({ light }) => light >= first && light < first + lights);
+const heldIn = (picture: Picture, patched: Patched): HeldLight[] => { const own = new Set(lightsOf(patched)); return picture.lights.filter(({ light }) => own.has(light)); };
 
 /** The lamp `part` of each fixture. */
 const lampsOf = (fixtures: readonly Patched[], part: number): Target => ({ Members: { members: fixtures.flatMap(({ first, lights }) => (part <= lights ? [{ Light: { light: first + part - 1 } }] : [])) } });
@@ -121,11 +127,11 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
     const isPlain = "Amount" in what || "Colour" in what;
     if (isPlain) { const value = valueOn(what, most, undefined)!; return to.map((ref) => ({ SetProperty: { target: takerOf(ref, from), value } })); }
     const types = await typesOf(to, of, from);
-    const members = (fixtures: readonly Patched[]): Target => ({ Members: { members: fixtures.map(({ fixture }) => memberOf(fixture)) } });
+    const members = (fixtures: readonly Patched[]): Target => ({ Members: { members: fixtures.flatMap(membersOf) } });
     const bytes = types.flatMap(({ fixtures, own }) => { const byte = byteOf(what, own); return byte ? [{ SetChannels: { target: members(fixtures), channels: [[byte[0], byte[0]]], value: byte[1] } } satisfies Command] : []; });
     // A value of the channel is above the gobo, so it goes when the gobo comes.
     const still = types.flatMap(({ fixtures, own }) => { const channel = movedBy(own); return channel !== undefined && !byteOf(what, own) ? [{ ReleaseFixtureChannels: { target: members(fixtures), channels: [[channel, channel]], fade: 0 } } satisfies Command] : []; });
-    const values: (readonly [Place, Value])[] = types.flatMap(({ fixtures, own }) => { const value = byteOf(what, own) ? undefined : valueOn(what, most, own); return value ? fixtures.map(({ fixture }) => [memberOf(fixture), value] as const) : []; });
+    const values: (readonly [Place, Value])[] = types.flatMap(({ fixtures, own }) => { const value = byteOf(what, own) ? undefined : valueOn(what, most, own); return value ? fixtures.flatMap(membersOf).map((member) => [member, value] as const) : []; });
     const planned = types.length === 0 ? valueOn(what, most, control) : undefined;
     if (planned) values.push(...emptyOf(to, from).map((group) => [group, planned] as const));
     return [...bytes, ...still, ...(values.length > 0 ? eachOf(to, from, values) : [])];
@@ -136,13 +142,13 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
     /** Sets a value for each fixture: `what` gets its place in the row, from 0 to 1. A group with no fixture gets the first one. */
     spread: async (to: readonly Taker[], control: Control, what: (part: number) => What): Promise<Command[]> => {
       const from = now();
-      const row = from ? patchedOf(to, from) : [];
+      const row = from ? patchedOf(to, from).flatMap(({ fixture, parts }): Taker[] => (parts ? parts.map((part) => ({ kind: "Fixture", id: fixture, parts: [part] })) : [{ kind: "Fixture", id: fixture }])) : [];
       const [group, ...more] = to;
       const ends = [valueOn(what(0), control.most, undefined), valueOn(what(1), control.most, undefined)] as const;
       // The engine keeps the 2 ends for a group, so a cue has them for the fixtures of the group at each time.
       if (from && row.length > 1 && more.length === 0 && group?.kind === "Group" && group.id !== ALL.id && control.part === undefined && movedBy(control) === undefined && ends[0] && ends[1])
         return [{ Spread: { group: nameOf(group as Ref<"Group">), from: ends[0], to: ends[1] } }];
-      const each = await Promise.all(row.map(({ fixture }, at) => set([{ kind: "Fixture", id: fixture }], control, what(row.length > 1 ? at / (row.length - 1) : 0))));
+      const each = await Promise.all(row.map((each, at) => set([each], control, what(row.length > 1 ? at / (row.length - 1) : 0))));
       const planned = from ? to.filter((ref) => emptyOf([ref], from).length > 0) : [];
       return [...each.flat(), ...(planned.length > 0 ? await set(planned, control, what(0)) : [])];
     },
@@ -152,7 +158,7 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       const { of, part } = control;
       if (part !== undefined) return [{ ReleaseProperty: { target: lampsOf(patchedOf(to, from), part), property: of } } as Command];
       const types = movedBy(control) === undefined ? [] : await typesOf(to, of, from);
-      const moved = types.flatMap(({ fixtures, own }) => { const channel = movedBy(own); return channel === undefined ? [] : [{ ReleaseFixtureChannels: { target: { Members: { members: fixtures.map(({ fixture }) => memberOf(fixture)) } }, channels: [[channel, channel]], fade: 0 } } as Command]; });
+      const moved = types.flatMap(({ fixtures, own }) => { const channel = movedBy(own); return channel === undefined ? [] : [{ ReleaseFixtureChannels: { target: { Members: { members: fixtures.flatMap(membersOf) } }, channels: [[channel, channel]], fade: 0 } } as Command]; });
       return [...moved, ...to.map((ref) => {
         const target = takerOf(ref, from);
         return typeof of === "object" && "Raw" in of ? { ReleaseFixtureChannels: { target, channels: [[of.Raw, of.Raw]], fade: 0 } } : { ReleaseProperty: { target, property: of } };
@@ -163,7 +169,7 @@ export function createOrders(engine: Engine, once: Topics["once"], nameOf: Now["
       const from = now();
       if (!from) return [];
       const colours = new Map(from.picture.lights.map(({ light, colour }) => [light, colour]));
-      const lights = patchedOf(to, from).flatMap(({ first, lights: count }) => Array.from({ length: count }, (_, each) => first + each));
+      const lights = patchedOf(to, from).flatMap(lightsOf);
       const next = (colour: HeldLight["colour"] | undefined): Value => ({ Colour: { ...(colour ?? { red: 0, green: 0, blue: 0 }), [part]: wide(at) } });
       const ofGroup = (name: string) => from.picture.programmer.groups.find(({ group }) => group === name)?.held.colour;
       return eachOf(to, from, [...lights.map((light) => [{ Light: { light } }, next(colours.get(light))] as const), ...emptyOf(to, from).map((place) => [place, next(ofGroup(place.Group.group))] as const)]);

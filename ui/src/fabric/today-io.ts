@@ -156,8 +156,8 @@ type Line = { MidiIn: { input: number; message: [number, number, number]; contro
 const MOST_ROWS = 40;
 const NOTE_OFF = 0x80;
 const CONTROLLER = 0xb0;
-/** The messages of the MIDI controllers while `isUsed`. The engine sends each one on its own connection. */
-function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
+/** The messages of the MIDI controllers since the window opened. The engine sends each one on its own connection. */
+function createHeard(engine: Engine) {
   const [rows, setRows] = createSignal<readonly Heard[]>([]);
   /** The controls that sent something, by the id of their controller. */
   const [arrived, setArrived] = createSignal<ReadonlyMap<number, ReadonlySet<string>>>(new Map());
@@ -187,7 +187,7 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
   };
   createEffect(() => {
     const address = engineAddress();
-    if (!isUsed() || !engine.ready() || !("url" in address)) return;
+    if (!engine.ready() || !("url" in address)) return;
     setLeds(new Map());
     onCleanup(hearControllers(address.url, (text) => { const line = JSON.parse(text) as Line; if ("MidiIn" in line) add(line.MidiIn); else if ("Leds" in line) paint(line.Leds); }));
   });
@@ -201,8 +201,8 @@ function createHeard(engine: Engine, isUsed: Accessor<boolean>) {
 }
 
 const NO_TEST: ControllerNow["test"] = { functions_off: false, leds: false };
-/** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. `isHeard`: a widget shows the messages of the controller. */
-export function createIoNow(engine: Engine, isHeard: Accessor<boolean>, layoutName: (text: string) => string) {
+/** What the layout I/O shows, and the commands for what the operator does there. Each command answers why the engine refused it. */
+export function createIoNow(engine: Engine, layoutName: (text: string) => string) {
   const { picture, ready } = engine;
   const isSearching = createMemo(() => picture()?.searching ?? false);
   const [records, setRecords] = createSignal<readonly OutputRecord[]>([]);
@@ -289,7 +289,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>, layoutNa
   /** The controller that the drawing and the details show: the one that he selected or used last. */
   const controller = createMemo(() => controllers().find(({ input }) => input === shown()) ?? controllers()[0]);
   const idNow = createMemo(() => controller()?.input);
-  const messages = createHeard(engine, isHeard);
+  const messages = createHeard(engine);
   const heard = messages.from(idNow);
   const mappings = createMemo((): MappingNow[] => { const now = picture(); return now ? now.mappings.filter((each) => each.input === idNow()).map(({ control, shift, action, colour }) => ({ control, shift, action, does: typeof action === "object" && "Layout" in action ? layoutName(action.Layout.name) : actionName(action, now), colour: cssOf(colour ?? now.colours.find(({ stack }) => typeof action === "object" && "Stack" in action && action.Stack.stack === stack)?.colour) })) : []; }, [], { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
 
@@ -325,6 +325,13 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>, layoutNa
     const stack = buttonOf(control, shift)?.stack;
     if (stack !== undefined) return picture()?.cues.find((each) => each.stack === stack)?.name;
     return mappings().find((each) => each.control === control.name && each.shift === shift)?.does ?? control.first;
+  };
+
+  /** How the operator gives this fader the control of its level. Nothing while it has the control. */
+  const waitOf = (input: number | undefined, control: string | undefined) => {
+    const now = picture();
+    const waits = devices().find((each) => each.input !== null && each.input === input)?.waits.find((each) => each.control === control);
+    return now && waits && `Move ${waits.control} ${waits.up ? "up" : "down"} to ${Math.round((waits.level / 255) * 100)}. Then it controls ${actionName({ Level: waits.sets }, now)}.`;
   };
 
   const setController = async (to: Record<string, unknown>) => { const id = untrack(idNow); return id === undefined ? undefined : (await inShow([{ Set: { of: { kind: "Input", id }, to } }])).why; };
@@ -386,7 +393,7 @@ export function createIoNow(engine: Engine, isHeard: Accessor<boolean>, layoutNa
     inputs, controls, mappings, heard, map, stacks, pages, masters,
     /** The last message of all controllers. */
     lastHeard: messages.last,
-    buttonOf, doesOf,
+    buttonOf, doesOf, waitOf,
     /** What the LED of this control shows now, as on the controller. */
     led: (control: string) => messages.leds().get(idNow() ?? 0)?.get(control),
     test: createMemo(() => controller()?.test ?? NO_TEST),

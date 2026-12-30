@@ -1,6 +1,7 @@
 // What the engine tells the window with no question for each change: the light of a cue, and what the selected fixtures can do. The engine keeps 1 list of topics for each window, so only this file sends it.
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import type { Engine, TopicAnswer } from "../engine";
+import { eachPart } from "./selection";
 import { wireTopic, type Topic } from "./today";
 
 /** Gives the function for 1 topic: its last answer, until the topic goes. 2 equal topics are 1 topic for the engine. With another topic, the answer before shows until the new one comes. */
@@ -22,7 +23,7 @@ export function createWatch(engine: Engine) {
     if ([...untrack(topics).values()].some((topic) => topic.id === id)) setAnswers((before) => new Map(before).set(id, answer));
   });
   /** The list as the engine takes it. It goes out again when a group goes. */
-  const list = createMemo(() => (engine.ready() ? [...topics().values()].flatMap(({ id, topic }) => { const wire = wireTopic(topic, engine.picture()?.groups ?? []); return wire ? [{ id, ...wire }] : []; }) : undefined), undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
+  const list = createMemo(() => (engine.ready() ? [...topics().values()].flatMap(({ id, topic }) => { const wire = wireTopic(topic, engine.picture()?.groups ?? []); return wire ? [{ id, ...("choices" in topic ? { choices: eachPart(topic.choices) } : wire) }] : []; }) : undefined), undefined, { equals: (was, now) => JSON.stringify(was) === JSON.stringify(now) });
   /** The engine refuses the full list when 1 cue is not in the show. So the list also goes out again when the cues change. */
   const cues = createMemo(() => engine.picture()?.cues);
   createEffect(on([list, cues], ([now], before) => {

@@ -28,7 +28,6 @@ function Bars(props: { label: string; levels: readonly number[] }) {
 /** What is selected in I/O: an output, universes or an input, with its settings and what goes through it now. */
 export function IoDetails() {
   const { io } = useFabric();
-  io.listen();
   return (
     <View name="I/O details" reading="">
       <div class="w-details w-io-details">
@@ -284,6 +283,7 @@ function Function(props: { control: Control }) {
       <Show when={kind() === "layout"}><Picker kind="list" label="Layout" options={named(layouts.list().map(({ name }) => name))} picked={now()!.does} onPick={(name) => learn({ Layout: { name: layouts.textOf(layouts.list().find((each) => each.name === name)!) } })} /></Show>
       <Show when={kind() === "cell"}><Field kind="text" saves="enter or leave" label="Page, column, row" value={place()} refuse={isPlace} onText={(text) => { const [page, column, row] = text.split(",").map(Number); learn({ Cell: { page: page!, cell: [column!, row!] } }); }} /></Show>
       <p>{now() ? "" : props.control.first ? `With no mapping, it is ${props.control.first}. ` : `${WITH_NONE[props.control.kind]} `}It sends {props.control.sends}.</p>
+      <Show when={io.waitOf(io.controller()?.input, props.control.name)}>{(text) => <p>{text()}</p>}</Show>
     </section>
   );
 }

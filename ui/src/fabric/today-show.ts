@@ -282,6 +282,8 @@ export function createShow(engine: Engine, desk: Fabric) {
     nameOf, pages, page, number, running, runsOf, songPlays, stopSong: async () => desk.say(commandError(await engine.stopSong(), "song")), overriddenBy, chosen, stack, cell, free,
     isEditing, setEditing, moving, setMoving, naming, setNaming, namingPage, setNamingPage,
     showPage: (at: number) => { const to = pages()[at - 1]; if (to) batch(() => { setChosen(undefined); setKept({ id: to.id }); }); },
+    /** The page that a press on the controller opened. */
+    followPage: (id: number) => { if (id !== page()?.id) batch(() => { setChosen(undefined); setKept({ id }); }); },
     addPage: async () => { const id = (await change([{ Put: { new: 1, is: { Page: {} } } }]))?.[0]?.id; if (id !== undefined) batch(() => { setChosen(undefined); setKept({ id }); setNamingPage(id); }); },
     renamePage: (at: number, name: string) => send({ SetPageName: { page: at, name } }),
     removePage: () => send({ RemovePage: { page: number() } }),
