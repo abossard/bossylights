@@ -6,11 +6,11 @@ This file is the only state of the build. The order is `PROMPT.md`. The orders b
 
 - **Context (30 December 2026):** "dont forget to do handover when a session has more then aroudn 30% of theor context filled, use long context seession only." At about 30 %, a session updates this file, commits, and starts the next session. It uses only sessions with the long context.
   - Start the next session with `tuios start-agent "claude --model opus[1m] --effort high"`. Opus 5.6 has the window of 1 million tokens (code.claude.com, model-config), so 30 % is about 300,000 tokens.
-- **Verification (30 December 2026):** "also it's fine to fully verify everythign ones all work is done. and until then to only do small verifications." This replaces "the full test before each push is the gate" and the operators after each layout. Until the end, run only the tests of the changed part. Run the full test, `compare` on both rigs, the 3 window sizes and `verify.js` when all the work is done.
+- **Verification (30 December 2026):** "also it's fine to fully verify everythign ones all work is done. and until then to only do small verifications." This is later than the text of the prompt on the full test, so it also wins over "after the foundations and after each layout". Until the end, run only the tests of the changed part. Run the full test, `compare` on both rigs, the 3 window sizes and `verify.js` when all the work is done. Push a whole slice with `--no-verify` after the small checks, as the prompt says.
 
 ## State
 
-- 30 December, 01:35: nothing of the build is on `main` yet. A push of c9f92157 by the lead session runs its full test. Until its mail comes, nobody changes `crates/`, `ui/`, `shell/`, `e2e/`, `harness/` or `scripts/`.
+- 30 December, 01:35: the checkout is free for the build. `main` was equal to GitHub at 35c31031. The app code passed the full test at 72072f47.
 - `theorylab/src/round4` belongs to the lead session until its mail comes.
 - `package.json` and `package-lock.json` have open changes that are not from the build. The owner was asked on 30 December. Leave them out of each commit.
 - Pictures of the locked mockup, empty and with the Garage example: `node harness/out/b4/mock.mjs`, into `harness/out/b4/mock`.
@@ -61,4 +61,3 @@ Nothing yet.
 |---|---|
 | The fault of the LED panel is repaired before Light moves, so that the move does not carry it over | The cause is in a part that Light deletes |
 | All open decisions in part 8 of `ARCHITECTURE.md` have the recommended option | The owner says another one |
-| The commits stay on this computer until the owner says how to push with small checks, because the hook of the push runs the full test | The owner wants the pushes earlier |
