@@ -44,6 +44,7 @@ pub(crate) fn act_of(
         ButtonFunction::Back => Command::BackStack { stack: latest()? },
         ButtonFunction::Stop => Command::StopStack { stack: latest()? },
         ButtonFunction::StopAll => Command::StopAll,
+        ButtonFunction::ReleaseAll => Command::ReleaseAll,
         ButtonFunction::Release => Command::Release {
             target: None,
             fade: Real::default(),
@@ -60,12 +61,16 @@ pub(crate) fn act_of(
 
 /// Whether a control shows that `function` is on.
 pub(crate) fn shows(function: ButtonFunction, picture: &Picture) -> Shows {
-    let playhead = picture.snapshot.performance().playhead();
+    let state = picture.snapshot.performance();
+    let playhead = state.playhead();
     let is_on = match function {
         ButtonFunction::Play => playhead.runs(),
         ButtonFunction::Perform => playhead.perform(),
         ButtonFunction::RecordLive => picture.finds.record_live.on,
         ButtonFunction::Release => picture.holds_value(),
+        ButtonFunction::ReleaseAll => {
+            picture.holds_value() || state.active_plays().any(|play| play.stack().is_some())
+        }
         ButtonFunction::Go
         | ButtonFunction::Back
         | ButtonFunction::Stop

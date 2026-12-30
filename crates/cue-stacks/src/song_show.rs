@@ -839,6 +839,9 @@ impl Stacks for Today<'_> {
 /// its last beat.
 const ROUNDING: Duration = Duration::from_millis(1);
 
+/// 1 beat of a song with no tempo, for [`ShowOfSong::switched`].
+const NEAR: Duration = Duration::from_millis(500);
+
 /// What a take says about a part. The parts of a cue stack that is on share its lines and its steps.
 #[derive(Debug, PartialEq, Eq)]
 struct Taken {
@@ -1128,6 +1131,8 @@ pub(crate) struct ShowOfSong {
     /// The start of each part, the first one before the others.
     starts: Box<[Duration]>,
     beat: Duration,
+    /// How long after an action of the take a press can be for the same moment: 1 beat of the song.
+    near: Duration,
     /// The levels of each master of its take.
     masters: Vec<(Thing, Levels)>,
 }
@@ -1265,6 +1270,30 @@ impl ShowOfSong {
             }
         }
         levels
+    }
+
+    /// What the take did last with the cue stack `stack` up to the Playhead `at`, when this was less than
+    /// 1 beat before: `true` for its start and `false` for its stop. The end of a cue stack that stops by
+    /// itself is no stop of the take.
+    pub(crate) fn switched(&self, stack: u16, at: Duration) -> Option<bool> {
+        let runs = || {
+            (self.parts.iter())
+                .filter(|part| part.plan.stack() == Some(stack))
+                .filter_map(|part| Some((part.take.as_ref()?.on, part)))
+                .filter(|(on, _)| *on <= at)
+        };
+        let last = runs().map(|(on, _)| on).max()?;
+        let parts = || (runs().filter(|(on, _)| *on == last)).map(|(_, part)| part);
+        let stops = parts().map(|part| part.end.min(part.gone)).max()?;
+        let ends = |part: &Part| {
+            pass(&part.plan, self.beat).is_some_and(|pass| stops.saturating_sub(last) >= pass)
+        };
+        let is_near = |time| at.saturating_sub(time) < self.near;
+        if at < stops {
+            is_near(last).then_some(true)
+        } else {
+            (is_near(stops) && !parts().any(ends)).then_some(false)
+        }
     }
 
     /// The plan of the values `name` that the take holds in the programmer.
@@ -1763,6 +1792,7 @@ impl Show {
             parts,
             starts,
             beat,
+            near: data.map_or(NEAR, |data| data.beat),
             masters,
         }))
     }

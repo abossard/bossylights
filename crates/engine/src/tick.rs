@@ -1790,8 +1790,15 @@ impl Ticker {
         let modifiers = (0..MODIFIERS).filter(given).map(Held::Modifier);
         let things = modifiers.chain(out.take.iter().copied());
         let led = (live.state.active_plays()).find(|play| live.state.plays_led(play));
+        let place = |play| {
+            let playhead = live.state.playhead_of(play);
+            playhead.map_or(Duration::ZERO, |playhead| playhead.at(live.state.now))
+        };
+        self.shared
+            .before_masters
+            .set_deck_plays(live.state.deck_plays());
         self.shared.before_masters.write(
-            led.map(|play| play.play),
+            led.map(|play| (play.play, place(&play))),
             (things, live.state.hands().values_gone()),
             &live.mixed,
             out.channels.direct(),

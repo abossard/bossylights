@@ -57,7 +57,7 @@ export const WORDS = {
   OutsideGrid: "The button goes past the edge of the page.",
   ControlInLastColumn: "A control is in the last column. Move it first.",
   ControlInLastRow: "A control is in the last row. Move it first.",
-  Perform: "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.",
+  Perform: "VirtualDJ plays, and the Playhead follows it. Set PERFORM off to use Play, Pause and Jump.",
   Stale: "The show changed. Try again.",
   TooManyGroupMasters: ({ most }) => `The desk has at most ${most} group masters.`,
   PortInUse: "Another MIDI controller of the show has this port.",

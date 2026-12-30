@@ -2290,6 +2290,15 @@ impl Plan {
         Some(entries.iter().map(|entry| (entry.light, entry.count)))
     }
 
+    /// What the take of the song did with the cue stack `stack` less than 1 beat before the Playhead `at`:
+    /// `true` for its start and `false` for its stop (RECORD-LIVE).
+    pub fn take_switched(&self, stack: u16, at: Duration) -> Option<bool> {
+        match &self.kind {
+            PlanKind::Show(show) => show.switched(stack, at),
+            PlanKind::Cues(_) => None,
+        }
+    }
+
     /// Whether the plan can stop by itself: a cue stack with chase timing and the order One
     /// time (A 52).
     pub fn ends(&self) -> bool {

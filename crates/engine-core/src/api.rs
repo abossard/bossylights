@@ -2299,8 +2299,12 @@ pub enum ButtonFunction {
     Back,
     /// Stops this cue stack.
     Stop,
-    /// Stops all cue stacks, the song and each test.
+    /// Stops all cue stacks, also those of the recording, and each test. A song that plays pauses, and
+    /// with PERFORM on the songs go on.
     StopAll,
+    /// Stops the cue stacks that the operator started, and takes all values out of the programmer. With
+    /// PERFORM on, the recording of the song has each thing again.
+    ReleaseAll,
     /// Takes all values out of the programmer.
     Release,
     NextPage,

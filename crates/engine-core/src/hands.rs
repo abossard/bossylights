@@ -20,6 +20,16 @@ pub enum Held {
     Values(HoldName),
 }
 
+impl Held {
+    /// The number of the cue stack.
+    pub const fn stack(self) -> Option<u16> {
+        match self {
+            Self::Stack(stack) => Some(stack),
+            Self::Modifier(_) | Self::Values(_) => None,
+        }
+    }
+}
+
 /// The name of the values of one property that a take holds on some lights. No 2 of a take have the
 /// same name, and an edit of another action does not change it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -190,19 +200,23 @@ impl Hands {
             .find(|each| each.thing == thing)
     }
 
-    /// The Playhead is at `place`: after a loop back the take has each thing again that the hand
-    /// took later in the song.
+    /// The Playhead is at `place`. After a jump back, the hand has each thing that it took later in the
+    /// song from this place on, up to the next action of the take on it. A cue stack that it stopped is
+    /// off at once, because its Fade out was later.
     pub(crate) fn at(&mut self, place: Duration) {
-        for slot in &mut self.things {
-            *slot = slot.filter(|each| each.at <= place);
-        }
-        let later = |slot: &Option<Gone>| slot.is_some_and(|each| each.at > place);
-        if self.values.iter().any(later) {
-            for slot in &mut self.values {
-                *slot = slot.filter(|each| each.at <= place);
+        for took in self.things.iter_mut().flatten() {
+            if took.at <= place {
+                continue;
             }
-            let order = |slot: &Option<Gone>| (slot.is_none(), slot.map(|each| each.name));
-            self.values.sort_unstable_by_key(order);
+            took.at = place;
+            took.level = took.level.map(|(at, level)| (at.min(place), level));
+            took.stop = took.stop.map(|stop| HandStop {
+                at: stop.at.min(place),
+                at_once: stop.at_once || stop.at > place,
+            });
+        }
+        for gone in self.values.iter_mut().flatten() {
+            gone.at = gone.at.min(place);
         }
     }
 }

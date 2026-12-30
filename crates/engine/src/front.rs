@@ -2433,6 +2433,14 @@ impl Sender {
         self.shared.before_masters.take().contains(&thing)
     }
 
+    /// What the take of the song that plays did with the cue stack `stack` less than 1 beat before the
+    /// last frame ([`Plan::take_switched`]).
+    fn take_switched(&self, stack: u16) -> Option<bool> {
+        let before = &self.shared.before_masters;
+        let song = self.live(before.led()?)?;
+        song.current.plan.take_switched(stack, before.place())
+    }
+
     /// What the hand takes from the take of the open song with `deed`, each thing with its level
     /// (RECORD-LIVE).
     fn taken(&self, deed: &Deed) -> Vec<(Held, Option<u8>)> {
@@ -2992,20 +3000,10 @@ impl Sender {
             })?,
             Change::ReleaseHold { play } => self.off(play, true)?,
             Change::ReleaseAll => {
-                let performs = self.commands.desk().perform;
-                // the show of the song ends too, so PERFORM turns off (SONG-FOLLOW)
-                let off = EngineCommand::Transport(Transport::Perform(false));
-                let commands = std::iter::once(EngineCommand::ReleaseAll)
-                    .chain(performs.then_some(off))
-                    .map(|command| (command, Brings::Nothing))
-                    .collect();
-                self.push_all(commands, &[])?;
+                self.push(EngineCommand::ReleaseAll, Brings::Nothing)?;
                 self.released_all();
                 self.show.set(Arc::new(self.show.without_programmer()));
                 self.did(What::Did(Deed::ReleaseAll));
-                if performs {
-                    self.did(What::Moved);
-                }
                 Begun::Queued
             }
             Change::ReleaseProperty {
@@ -3329,11 +3327,15 @@ impl Sender {
         let kept = runs.and_then(|play| self.live(play)).map(|live| live.kept);
         // The press takes a cue stack from the take of the song that only the take has on. A Flash
         // button has it on in Execute until its release, with no Fade in, because it is on already.
+        // Less than 1 beat after the take started or stopped it, Hybrid and Toggle are for the same
+        // moment: the cue stack stays on, or off.
         let taken = runs.is_none() && self.take_has(Held::Stack(stack));
-        let down = match press.down(
-            held,
-            runs.is_some() && below.is_none() || taken && press != Press::Flash,
-        ) {
+        let switched = (runs.is_none() && matches!(press, Press::Hybrid | Press::Toggle))
+            .then(|| self.take_switched(stack))
+            .flatten();
+        let stays_on = taken && press != Press::Flash && switched != Some(true);
+        let down = match press.down(held, runs.is_some() && below.is_none() || stays_on) {
+            ButtonDown::Start { .. } if !taken && switched == Some(false) => ButtonDown::Nothing,
             ButtonDown::Start { long, .. } if taken => ButtonDown::Start {
                 at_once: true,
                 long,
@@ -3672,11 +3674,17 @@ impl Sender {
     /// open song runs from its place on the engine time. The show of the open song starts when it
     /// does not play: from then on its cue stacks and its cues at the Playhead play, also while
     /// Pause holds the Playhead, below each cue stack of Execute (SONG-SHOW). The song that played
-    /// while this one was open ends (SONG-OPEN). Refused, nothing changes: with `NotACommand` while no
-    /// song is open.
+    /// while this one was open ends (SONG-OPEN). While PERFORM is on and no deck plays, PERFORM turns off
+    /// first. Refused, nothing changes: with `NotACommand` while no song is open.
     pub fn play_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        self.require_no_perform()?;
+        if self.commands.desk().perform {
+            if self.shared.before_masters.deck_plays() {
+                return Err(Refusal::Perform);
+            }
+            self.current_song().ok_or(Refusal::NotACommand)?;
+            self.perform_song(false)?;
+        }
         if self.has_song_show() {
             self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing)?;
         } else {
@@ -3808,6 +3816,7 @@ impl Sender {
     /// open song holds at its place, and so does the cue of its show.
     pub fn pause_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.song().ok_or(Refusal::NotACommand)?;
         self.require_no_perform()?;
         self.push(EngineCommand::Transport(Transport::Pause), Brings::Nothing)?;
         self.did(What::Moved);
@@ -3850,6 +3859,7 @@ impl Sender {
     /// cues between the old place and the new place do not play.
     pub fn jump_song(&mut self, at: Duration) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.song().ok_or(Refusal::NotACommand)?;
         self.require_no_perform()?;
         self.push(
             EngineCommand::Transport(Transport::Jump(at)),
@@ -3865,10 +3875,10 @@ impl Sender {
     /// the first run of the Playhead. Play, Pause and Jump are refused, so they move no Playhead
     /// and change no output. When PERFORM turns off, the Playhead holds at its place, and the show
     /// keeps its cue there. The shows of the other songs on the decks start and end with PERFORM
-    /// (DECK-SHOWS). Refused, nothing changes.
+    /// (DECK-SHOWS), also while no song is open. Refused, nothing changes.
     pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
-        let changed = if on && !self.has_song_show() {
+        let changed = if on && !self.has_song_show() && self.current_song().is_some() {
             self.lead(Transport::Perform(true))
         } else {
             let ends = if on { Vec::new() } else { self.side_shows() };
@@ -3887,7 +3897,7 @@ impl Sender {
         changed
     }
 
-    /// Play, Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
+    /// Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
     fn require_no_perform(&self) -> Result<(), Refusal> {
         if self.commands.desk().perform {
             Err(Refusal::Perform)
@@ -4179,21 +4189,29 @@ impl Sender {
         Ok(Begun::Queued)
     }
 
-    /// Stops each play as Stop does and ends the test of each output, in one chunk. PERFORM turns off, and
-    /// the Playhead of a song that plays holds.
+    /// Stops each play as Stop does and ends the test of each output, in one chunk. The Playhead of a song
+    /// that plays holds. While PERFORM is on, the shows of the songs go on, and each cue stack of the take
+    /// stops up to its next start there.
     fn stop_all(&mut self) -> Result<Begun, Refusal> {
+        let performs = self.commands.desk().perform;
         let stops: Vec<Stop> = (self.plays.iter().flatten())
+            .filter(|live| !performs || live.source.song().is_none())
             .filter_map(|live| self.stop_of(live))
             .collect();
-        let deeds: Vec<Deed> = (stops.iter())
+        let of_take = performs.then(|| self.shared.before_masters.take());
+        let of_take = of_take.into_iter().flatten().filter_map(Held::stack);
+        let stacks: BTreeSet<u16> = (stops.iter())
             .filter_map(|stop| self.live(stop.play())?.source.stack())
+            .chain(of_take)
+            .collect();
+        let deeds: Vec<Deed> = (stacks.into_iter())
             .map(|stack| Deed::Off {
                 stack,
                 at_once: false,
             })
             .collect();
         let taken: usize = deeds.iter().map(|deed| self.taken(deed).len()).sum();
-        let transport = self.song_holds();
+        let transport = self.song_holds().filter(|_| !performs);
         let tests = (self.project.kept_outputs()).map(|(output, ..)| EngineCommand::Test {
             output,
             change: None,
@@ -5145,10 +5163,15 @@ impl Sender {
         }
     }
 
+    /// Release all: while PERFORM is on, the shows of the songs go on.
     fn released_all(&mut self) {
         self.steps.all_stopped();
-        self.forget(|_| true);
-        self.behind.clear();
+        if self.commands.desk().perform {
+            self.forget(|live| live.source.song().is_none());
+        } else {
+            self.forget(|_| true);
+            self.behind.clear();
+        }
         self.grabs.clear();
         self.raw_until.clear();
         self.grabs.sent(self.commands.sent(), None);

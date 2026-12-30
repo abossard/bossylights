@@ -203,9 +203,10 @@ export function Timeline() {
     const pitch = (deck.pitch - 1_000_000) / 10_000;
     return deck.linked ? `Deck ${deck.deck} plays this song, ${pitch < 0 ? "−" : "+"}${Math.abs(pitch).toFixed(1)} %` : "No link to VirtualDJ";
   };
+  const Perform = () => <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The shows of the songs follow the decks in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>;
   const Transport = () => (
     <div class="w-transport" data-perform={song.perform() ? "" : undefined}>
-      <span class="w-play"><Button kind="toggle" label={song.perform() ? "VirtualDJ" : song.runs() ? "❚❚ Pause" : "▶ Play"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() || song.perform() ? "on" : "off"} onPress={() => { if (song.perform()) fabric.say(song.off.move()); else void song.play(); }} /></span>
+      <span class="w-play"><Button kind="toggle" label={!song.runs() ? "▶ Play" : song.perform() ? "VirtualDJ" : "❚❚ Pause"} says={song.runs() && !song.perform() ? "Pause" : "Play"} state={song.runs() ? "on" : "off"} onPress={() => { const why = song.off.play(); if (why) fabric.say(why); else void song.play(); }} /></span>
       <b class="w-time" role="timer" aria-label="Time">{exactTime(song.playhead()).slice(0, -1)}</b>
       <Show when={beat()}><b class="w-time w-bar" role="timer" aria-label="Bar and beat"><small>Bar</small>{beat()}</b></Show>
       <span class="w-phase-now"><b>{song.phaseNow()?.name}</b><small>{phaseLeft()}</small></span>
@@ -213,7 +214,7 @@ export function Timeline() {
         {(light) => <span class="w-away"><Button ellipsis label={`Live: ${light().title}`} title="Open the song that controls the output now" onPress={() => song.openSong(light().place)} /></span>}
       </Show>
       <span class="w-live"><Button kind="toggle" colour="danger" label={song.isRecording() ? (song.runs() ? "● Recording" : "● Waiting") : "● Record live"} says="Record live" title="Records each cue stack that you start or stop while the song plays" state={song.isRecording() ? "on" : "off"} onPress={song.toggleRecord} /></span>
-      <span class="w-perform"><Button kind="toggle" colour="autopilot" label="PERFORM" title="The show of the song follows the deck in VirtualDJ" state={song.perform() ? "on" : "off"} onPress={song.togglePerform} /></span>
+      <Perform />
       <span class="w-zoom">
         <Button label="Zoom out" glyph="−" onPress={() => song.zoom(1.6)} />
         <Button label="Zoom in" glyph="+" onPress={() => song.zoom(1 / 1.6)} />
@@ -222,7 +223,7 @@ export function Timeline() {
     </div>
   );
   return (
-    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()}><Transport /></Show>}>
+    <View name="Timeline" reading={song.open()?.title ?? ""} tools={<Show when={song.open()} fallback={<div class="w-transport"><Perform /></div>}><Transport /></Show>}>
       <div class="w-timeline" data-live={song.isRecording() ? "" : undefined} data-perform={song.perform() ? "" : undefined} data-away={song.light() ? "" : undefined} data-drag={border() || moving() ? "" : undefined}>
         <div class="w-tl-area" ref={(element) => { area = element; }} role="group" aria-label="Song" tabindex={-1} data-own="" data-drop-time="">
           <div class="w-tl-ruler" onPointerDown={scrub}><For each={ticks()}>{({ ms, bar }) => <span style={{ left: left(ms) }}><Show when={bar !== undefined}><b>{bar}</b></Show><small>{songLength(ms)}</small></span>}</For></div>

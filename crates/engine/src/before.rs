@@ -13,7 +13,8 @@ use engine_core::{
     Pages, PlayId, Property,
 };
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
+use std::time::Duration;
 
 /// Bytes in one word of [`Universe::bytes`].
 const BYTES: usize = 8;
@@ -75,6 +76,10 @@ pub(crate) struct BeforeMasters {
     take: Grown<Things>,
     /// The show of the song that has this take, as [`play_code`] gives it.
     led: AtomicU64,
+    /// Its place in the song in the last frame, in ns.
+    place: AtomicU64,
+    /// Whether a deck of VirtualDJ plays.
+    deck_plays: AtomicBool,
     /// How many values of the take the hand let go.
     gone: AtomicUsize,
 }
@@ -174,6 +179,21 @@ impl BeforeMasters {
         PlayId::new((code >> 32).checked_sub(1)? as usize, code as u32)
     }
 
+    /// The front: the place in this song in the last frame.
+    pub(crate) fn place(&self) -> Duration {
+        Duration::from_nanos(self.place.load(Ordering::Relaxed))
+    }
+
+    /// The front: whether a deck of VirtualDJ played in the last frame.
+    pub(crate) fn deck_plays(&self) -> bool {
+        self.deck_plays.load(Ordering::Relaxed)
+    }
+
+    /// The tick, after a frame.
+    pub(crate) fn set_deck_plays(&self, plays: bool) {
+        self.deck_plays.store(plays, Ordering::Relaxed);
+    }
+
     /// The front: what the take had in the last frame.
     pub(crate) fn take(&self) -> Vec<Held> {
         self.settled(|| {
@@ -184,12 +204,12 @@ impl BeforeMasters {
         })
     }
 
-    /// The tick, after a frame: the take of the show `led` has `things`, and the hand let `gone` values of it go. `rows` are the
+    /// The tick, after a frame: the take of the show `led` has `things` at its place in the song, and the hand let `gone` values of it go. `rows` are the
     /// bytes of the universes, `direct` the channels that a play holds with a channel value of its cue, and
     /// `intensities` the intensity of each light that it names. Never waits.
     pub(crate) fn write<'a>(
         &self,
-        led: Option<PlayId>,
+        led: Option<(PlayId, Duration)>,
         (things, gone): (impl Iterator<Item = Held>, usize),
         rows: &Pages<Levels>,
         direct: impl Iterator<Item = (usize, &'a ChannelSet)>,
@@ -200,7 +220,12 @@ impl BeforeMasters {
             .store(sequence.wrapping_add(1), Ordering::Relaxed);
         fence(Ordering::Release);
         self.gone.store(gone, Ordering::Relaxed);
-        self.led.store(led.map_or(0, play_code), Ordering::Relaxed);
+        let (play, place) = led.map_or((0, Duration::ZERO), |(play, place)| {
+            (play_code(play), place)
+        });
+        self.led.store(play, Ordering::Relaxed);
+        let place = u64::try_from(place.as_nanos()).unwrap_or(u64::MAX);
+        self.place.store(place, Ordering::Relaxed);
         let codes = things.map(code).chain(std::iter::repeat((0, 0)));
         let places = self.take.iter().flat_map(|(_, things)| &things.0);
         for ((place, of), (code, light)) in places.zip(codes) {

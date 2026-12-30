@@ -2881,7 +2881,7 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Arrived) -> 
 /// SONG-JUMP, SONG-PERFORM): under the front, `press` changes the transport of the open song:
 /// Play ([`Sender::play_song`]), Pause
 /// ([`Sender::pause_song`]), Jump ([`Sender::jump_song`]) or PERFORM
-/// ([`Sender::perform_song`]). Refused with `NotACommand` while no song is open.
+/// ([`Sender::perform_song`]). Play, Pause and Jump are refused with `NotACommand` while no song is open.
 async fn transport(
     api: Arc<Api>,
     show_id: u32,
@@ -2890,7 +2890,6 @@ async fn transport(
 ) -> Reply<'static> {
     let changed = api
         .pressing(arrived, Some(show_id), |sender| {
-            sender.song().ok_or(Refusal::NotACommand)?;
             press(sender)?;
             api.song_begun(sender);
             Ok(Reply::Accepted)

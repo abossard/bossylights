@@ -694,6 +694,12 @@ impl State {
         }
     }
 
+    /// Whether a deck of VirtualDJ plays a song that the desk follows.
+    pub fn deck_plays(&self) -> bool {
+        let plays = |playhead: Playhead| playhead.followed().is_some_and(|deck| deck.plays);
+        self.sides.into_iter().chain([self.song]).any(plays)
+    }
+
     /// While PERFORM is on, the open song on a side has 1 Playhead, which follows the deck of the side:
     /// also between a song that opens and the first word of VirtualDJ about it as the open song.
     fn join_open(&mut self) {
@@ -705,8 +711,8 @@ impl State {
         }
     }
 
-    /// The Playhead is at its place of this frame: after a loop back the take has each thing again
-    /// that the hand took later in the song.
+    /// The Playhead is at its place of this frame: after a jump back the hand keeps what it took later in
+    /// the song ([`Hands::at`]).
     pub fn loop_hands(&mut self) {
         self.hands.at(self.leads().at(self.now));
     }
@@ -819,7 +825,8 @@ pub enum Command {
         fade: Real,
     },
     /// Let every play, every direct hold and every raw channel go. Blackout, Master and
-    /// tempo stay.
+    /// tempo stay. While PERFORM is on, the shows of the songs go on, and the take of the song that plays
+    /// has each thing again that the hand took (RECORD-LIVE).
     ReleaseAll,
     /// A press of this connection on Blackout goes down (`on`), or comes up. With Flash it holds
     /// Blackout while it is down. With Hybrid a tap also changes the latch, and a long press ends a
@@ -1671,9 +1678,10 @@ pub enum Command {
     /// open song has on stops there with its Fade out, up to its next start in the take. In its Fade
     /// out and while it is off this does nothing, and one that only a phase or a cue plays goes on.
     StopStack { stack: u16 },
-    /// Stop each play as `StopPlay` does, also the show of a song, and end the test of each output. PERFORM
-    /// turns off and a song that plays pauses, so its next cue gives no light. Find ends too. The values of
-    /// the programmer stay.
+    /// Stop each play as `StopPlay` does, also the show of a song, and end the test of each output. A song
+    /// that plays pauses, so its next cue gives no light. While PERFORM is on, the shows of the songs go on,
+    /// and each cue stack of the take stops up to its next start there. Find ends too. The values of the
+    /// programmer stay.
     StopAll,
     /// These fixtures blink in white over each cue stack, so that the operator sees where they are. They are
     /// those of Find from now on, and with none Find ends. The Grand Master and Blackout win over it. It is
@@ -1960,7 +1968,7 @@ pub enum EngineCommand {
         change: RawChange,
     },
     /// Every raw channel, every direct hold and every play let go; the plans of
-    /// the plays go back to be freed.
+    /// the plays go back to be freed. While PERFORM is on, the shows of the songs stay.
     ReleaseAll,
     /// Who keeps Blackout on now, as the front counts them: dark while latched or held.
     Blackout {
@@ -2242,9 +2250,11 @@ impl State {
             }
             EngineCommand::Doctor(_) | EngineCommand::Shine { .. } => {}
             EngineCommand::ReleaseAll => {
+                let performs = self.song.perform();
                 raw.change(RawChange::Clear);
                 grabs.release_all();
-                self.plays.release_where(|_| true);
+                (self.plays).release_where(|play| !performs || play.song.is_none());
+                self.hands = Hands::NONE;
                 for output in self.outputs.iter_mut().flatten() {
                     output.testing = false;
                 }
@@ -2360,7 +2370,8 @@ impl State {
                     | Transport::Perform(false)
                     | Transport::Show
                     | Transport::End(_) => true,
-                    Transport::Play | Transport::Perform(true) => false,
+                    Transport::Perform(true) => performed,
+                    Transport::Play => false,
                 };
                 if !keeps_hands || self.leads().song() != led {
                     self.hands = Hands::NONE;

@@ -327,11 +327,12 @@ impl ShowBase {
         let mut not_open = Vec::new();
         let show = show.rebind(&patch)?;
         let mut commands = vec![
-            (EngineCommand::ReleaseAll, Brings::Nothing),
+            // with PERFORM on, Release all leaves the shows of the songs
             (
                 EngineCommand::Transport(Transport::Perform(false)),
                 Brings::Nothing,
             ),
+            (EngineCommand::ReleaseAll, Brings::Nothing),
             (
                 EngineCommand::Transport(Transport::Open(None)),
                 Brings::Nothing,

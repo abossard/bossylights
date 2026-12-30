@@ -217,7 +217,7 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
   // The Playhead.
   const jump = (ms: number) => ask(songs.jump(Math.max(0, Math.min(length() - 1, ms))));
   const play = async () => {
-    if (!songs.runs() && playhead() >= length() - 100 && !(await jump(0))) return;
+    if (!songs.runs() && !songs.perform() && playhead() >= length() - 100 && !(await jump(0))) return;
     await ask(songs.runs() ? songs.pause() : songs.play());
   };
   const playBefore = async () => {
@@ -282,6 +282,8 @@ export function createSongDesk(engine: Engine, desk: Fabric) {
     what: () => (picked().length > 1 ? `${picked().length} cues` : picked()[0]?.name ?? pickedPhase()?.name ?? pickedRow() ?? open()?.title ?? "Song"),
     /** Why the Playhead does not move, and why an action on bars, a cue, a stack or a phase does nothing. */
     off: {
+      /** While a deck plays another song, the engine says why Play does nothing. */
+      play: () => (!open() ? NO_SONG : songs.perform() && songs.runs() ? VDJ : undefined),
       move: () => (open() ? (songs.perform() ? VDJ : undefined) : NO_SONG),
       bar: () => (!open() ? NO_SONG : !bars() ? NO_GRID : pickedPhase() === phases()[0] && pickedPhase() ? "The first phase starts with the song" : picked().length === 0 && !pickedPhase() && songs.perform() ? VDJ : undefined),
       add: () => (pickedRow() || open() ? (stackNow() ? undefined : NO_STACK) : NO_SONG),

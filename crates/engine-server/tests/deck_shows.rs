@@ -51,8 +51,19 @@ enum Does {
     Blackout(bool),
     /// Off on the cue stack with this number.
     Off(u16),
+    /// A tap on the button of the cue stack with this number, which has this press.
+    Tap(Press, u16),
+    StopAll,
+    ReleaseAll,
+    /// Play, which the desk takes or not.
+    Play(bool),
+    /// The same show opens again, so no song is open.
+    ShowOpens,
 }
-use Does::{Blackout, Crossfader, Deck, LinkLost, Off, Open, OpenFirst, Perform, Says};
+use Does::{
+    Blackout, Crossfader, Deck, LinkLost, Off, Open, OpenFirst, Perform, Play, ReleaseAll, Says,
+    ShowOpens, StopAll, Tap,
+};
 
 fn path(song: [u8; 32]) -> String {
     format!("/{}.mp3", song[0])
@@ -206,6 +217,25 @@ impl Desk {
             }
             Perform(on) => return self.sender.perform_song(on).unwrap(),
             Off(stack) => return self.send(Command::StopStack { stack }),
+            Tap(press, stack) => {
+                self.send(Command::SetButtonPress { stack, press });
+                self.send(Command::PressButton { stack });
+                return self.send(Command::ReleaseButton { stack });
+            }
+            StopAll => return self.send(Command::StopAll),
+            ReleaseAll => return self.send(Command::ReleaseAll),
+            Play(takes) => return assert_eq!(self.sender.play_song().is_ok(), takes, "Play"),
+            ShowOpens => {
+                let base = self.sender.show_base().unwrap();
+                let (patch, show) = (self.sender.patch(), self.sender.show());
+                let show = base.prepare(
+                    (*patch).clone(),
+                    (*show).clone(),
+                    self.sender.group_masters(),
+                );
+                self.sender.replace_show(show.unwrap()).unwrap();
+                return self.virtualdj.open(None);
+            }
         };
         let now = i64::try_from(self.at.as_nanos()).unwrap();
         self.replay.give(now, bytes.as_bytes());
@@ -366,7 +396,8 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
                     Deck(number, song, _) => decks[usize::from(number) - 1] = song,
                     Open(song) | OpenFirst(song) => open = song,
                     Perform(on) => performs = on,
-                    Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) => {}
+                    Says(..) | Crossfader(_) | LinkLost | Blackout(_) | Off(_) | Tap(..)
+                    | StopAll | ReleaseAll | Play(_) | ShowOpens => {}
                 }
                 desk.does(act);
             }
@@ -401,8 +432,13 @@ fn the_show_of_a_song_goes_with_it_and_the_crossfader_sets_its_level() {
     }
 }
 
+/// The place of deck 1 in its song, in ms.
+const fn at(place: &'static str) -> Does {
+    Says(1, "get_time elapsed absolute", place)
+}
+
 /// A song with a take has its cue stack for the whole song, and its take has a cue stack that it turns on at
-/// its start. The song C is open and has nothing. Each step has the DMX values of the cues of A and B, and
+/// its start. The take of A turns it off at 3 s, on at 5 s and off at 7 s. The song C is open and has nothing. Each step has the DMX values of the cues of A and B, and
 /// then of their takes, in the next frame.
 #[test]
 fn only_the_master_song_plays_its_take() {
@@ -413,7 +449,9 @@ fn only_the_master_song_plays_its_take() {
         Deck(2, B, true),
         Perform(true),
     ];
-    let cases: [(&str, &[Step<'_>]); 5] = [
+    let toggle = Tap(Press::Toggle, TAKE_A);
+    let hybrid = Tap(Press::Hybrid, TAKE_A);
+    let cases: [(&str, &[Step<'_>]); 12] = [
         (
             "another master deck",
             &[
@@ -452,6 +490,87 @@ fn only_the_master_song_plays_its_take() {
             ],
         ),
         (
+            "Toggle on the cue stack that the take has on, and 50 ms after its Off and its On",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[toggle], [[153, 255], [0, 0]]),
+                (&[at("3050.0")], [[153, 255], [0, 0]]),
+                (&[toggle], [[153, 255], [0, 0]]),
+                (&[at("5050.0")], [[153, 255], [255, 0]]),
+                (&[toggle], [[153, 255], [255, 0]]),
+                (&[at("7600.0")], [[153, 255], [255, 0]]),
+                (&[toggle], [[153, 255], [0, 0]]),
+                (&[toggle], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "Hybrid 50 ms after an On and 50 ms after an Off, and more than 1 beat after them",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[at("5050.0")], [[153, 255], [255, 0]]),
+                (&[hybrid], [[153, 255], [255, 0]]),
+                (&[at("7050.0")], [[153, 255], [255, 0]]),
+                (&[hybrid], [[153, 255], [0, 0]]),
+                (&[hybrid], [[153, 255], [0, 0]]),
+                (&[at("7600.0")], [[153, 255], [0, 0]]),
+                (&[hybrid], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "Off, then a loop that starts after the On",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Off(TAKE_A)], [[153, 255], [0, 0]]),
+                (&[at("600.0")], [[153, 255], [0, 0]]),
+                (&[at("5050.0")], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "Stop all stops his cue stacks and those of the take, up to the next On",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Tap(Press::Toggle, TAKE_B)], [[153, 255], [255, 255]]),
+                (&[StopAll], [[153, 255], [0, 0]]),
+                (&[at("5050.0")], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "Release all leaves only the recording",
+            &[
+                (&mix, [[153, 255], [255, 0]]),
+                (
+                    &[Off(TAKE_A), Tap(Press::Toggle, TAKE_B)],
+                    [[153, 255], [0, 255]],
+                ),
+                (&[ReleaseAll], [[153, 255], [255, 0]]),
+            ],
+        ),
+        (
+            "PERFORM with no open song, and then songs open",
+            &[
+                (
+                    &[ShowOpens, mix[0], mix[1], mix[2], mix[3]],
+                    [[153, 255], [255, 0]],
+                ),
+                (&[Off(TAKE_A)], [[153, 255], [0, 0]]),
+                (&[Open(A)], [[153, 255], [0, 0]]),
+                (&[Open(C)], [[153, 255], [0, 0]]),
+            ],
+        ),
+        (
+            "Play starts the open song when no deck plays",
+            &[
+                (&[Open(A)], [[0, 0], [0, 0]]),
+                (&mix, [[153, 255], [255, 0]]),
+                (&[Play(false)], [[153, 255], [255, 0]]),
+                (
+                    &[Says(2, "play", "\"off\""), Says(1, "play", "\"off\"")],
+                    [[153, 0], [255, 0]],
+                ),
+                (&[Play(true)], [[255, 0], [255, 0]]),
+            ],
+        ),
+        (
             "PERFORM goes off",
             &[
                 (&mix, [[153, 255], [255, 0]]),
@@ -466,7 +585,14 @@ fn only_the_master_song_plays_its_take() {
             let mut pass = Pass::starting(Duration::ZERO, []);
             let (full, holds) = (None, None);
             let on = Deed::On { stack, full, holds };
-            pass.press(Duration::ZERO, on, |_| text("stack"));
+            pass.press(Duration::ZERO, on.clone(), |_| text("stack"));
+            if song == A {
+                let at_once = false;
+                let off = Deed::Off { stack, at_once };
+                for (at, deed) in [(3, off.clone()), (5, on), (7, off)] {
+                    pass.press(Duration::from_secs(at), deed, |_| text("stack"));
+                }
+            }
             let take = desk.sender.base().prepare_take(song, take, &pass, true);
             desk.sender.admit(take).unwrap();
         }

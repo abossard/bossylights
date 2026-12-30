@@ -384,9 +384,9 @@ fn the_front_follows_each_queued_command_and_no_refused_one() {
             "Release all while PERFORM is on",
             &[hold, perform],
             |sender| sender.send(Command::ReleaseAll),
-            1,
+            0,
             (Some(Perform), u8::MAX, Some(9), false),
-            rest,
+            performs,
             rest,
         ),
     ];
