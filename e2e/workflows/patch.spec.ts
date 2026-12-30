@@ -1115,9 +1115,9 @@ test.describe(() => {
     await expect(lineOf(page)).toContainText("Imported 3 of 6 fixtures. Fixture details shows why for the other 3");
     const imported = { "Front 1": "1/101, 6Ch Mode", "Front 2": "1/107, 1Ch Group Mode", "LED wall": "2/1, 32 columns, 10 rows" };
     await expectRig(imported, "the correct rows");
-    // The engine gives each panel a group with its name.
+    // The column Groups of the panel is empty, so the panel is in no group.
     const groups = async () => Object.fromEntries((await query(ENGINE)).groups.map(({ name, members }) => [name, members.map((member) => ("Fixture" in member ? member.Fixture.fixture : member))]));
-    await afterEngine(groups, "the groups of the table").toEqual({ Front: [1, 2], "All dimmers": [1], "LED wall": [3] });
+    await afterEngine(groups, "the groups of the table").toEqual({ Front: [1, 2], "All dimmers": [1] });
     for (const fixture of [1, 2]) await fullAt(fixture);
     await redPixel(3);
     await expectOutput({ ...fullFrom(1, 101, 107), "3/41": 255 }, "the imported fixtures");
@@ -1146,7 +1146,7 @@ test.describe(() => {
       "Number,Name,Address,Manufacturer,Type,Mode,Channels,Groups",
       '1,Front 1,1/101,Proel,Analogue Dimmer 6Ch,6Ch Mode,6,"Front, All dimmers"',
       "2,Front 2,1/107,Proel,Analogue Dimmer 6Ch,1Ch Group Mode,1,Front",
-      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels,1280,LED wall",
+      "3,LED wall,2/1,,Pixel panel,32 x 10 RGBW / Bottom left / Same direction / Rows / Full pixels,1280,",
     ];
     const pressFile = async (name: string) => {
       await page.getByRole("button", { name: "File", exact: true }).click();
