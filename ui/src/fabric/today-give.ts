@@ -8,7 +8,7 @@ import { wireRefs } from "./today";
 import { createFx } from "./today-fx";
 
 type Row = NonNullable<Extract<ShowThings["things"][number]["is"], { Hand: unknown }>["Hand"]["fx"]>[number];
-export const HAND = { kind: "Hand", id: 1 } as const;
+const HAND = { kind: "Hand", id: 1 } as const;
 const shape = (name: string): Pattern => ({ Script: `shape${name}.js` });
 
 export type Attribute = "Intensity" | "Colour" | "Position";

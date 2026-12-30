@@ -3087,6 +3087,11 @@ impl Patch {
         self.fixtures.iter().map(|e| e.lights as usize).sum()
     }
 
+    /// The lights of each fixture.
+    pub(crate) fn fixture_lights(&self) -> impl Iterator<Item = core::ops::Range<u32>> + '_ {
+        (self.fixtures.iter()).map(|own| own.first.index()..own.first.index() + own.lights)
+    }
+
     /// Every patched fixture, by number, as the picture shows it.
     pub fn fixtures(&self) -> Vec<Patched<'_>> {
         self.fixtures

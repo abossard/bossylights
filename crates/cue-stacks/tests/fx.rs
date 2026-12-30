@@ -12,11 +12,15 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
 const HEX: (&str, &str) = ("American_DJ/American-DJ-WiFly-EXR-HEX5-IP.qxf", "6 Channel");
+const BALL: (&str, &str) = (
+    "Stairville/Stairville-Beam-Ball-100-Quad-LED.qxf",
+    "49-Channel",
+);
 const SPOT: (&str, &str) = ("American_DJ/American-DJ-Focus-Spot-4Z.qxf", "16 Channel");
 
 /// 3 fixtures with red, green, blue, white, amber and UV from the channels 1, 7 and 13, and a moving head
-/// from channel 101. The fixtures have the numbers 1 to 4.
-fn rig() -> Patch {
+/// from channel 101. The fixtures have the numbers 1 to 4, and `more` comes after them.
+fn rig(more: &[((&str, &str), u16)]) -> Patch {
     let of = |(file, mode): (&str, &str)| {
         let path = format!(
             "{}/../../fixtures/qlcplus/{file}",
@@ -30,21 +34,23 @@ fn rig() -> Patch {
             .unwrap()
     };
     let places = [(HEX, 1), (HEX, 7), (HEX, 13), (SPOT, 101)];
-    let placed = (1..).zip(places).map(|(number, (kind, address))| Placed {
-        fixture: NonZeroU16::new(number).unwrap(),
-        name: format!("Lamp {number}"),
-        user_number: NonZeroU32::new(number.into()).unwrap(),
-        maker: "Maker".into(),
-        model: kind.0.into(),
-        mode: of(kind),
-        at: ChannelNumbers {
-            universe: 1,
-            address,
-        },
-        wiring: Default::default(),
-        first: number.into(),
-        options: FixtureOptions::default(),
-    });
+    let placed = (1..)
+        .zip(places.iter().chain(more).copied())
+        .map(|(number, (kind, address))| Placed {
+            fixture: NonZeroU16::new(number).unwrap(),
+            name: format!("Lamp {number}"),
+            user_number: NonZeroU32::new(number.into()).unwrap(),
+            maker: "Maker".into(),
+            model: kind.0.into(),
+            mode: of(kind),
+            at: ChannelNumbers {
+                universe: 1,
+                address,
+            },
+            wiring: Default::default(),
+            first: number.into(),
+            options: FixtureOptions::default(),
+        });
     Patch::new(Universes::ONE, Lights::MOST)
         .restore(placed.collect())
         .unwrap_or_else(|(_, why)| panic!("{why:?}"))
@@ -72,7 +78,14 @@ impl Scripts for Pictures {
 
 /// The bytes of universe 1 with these rows of FX and nothing else, and the sizes of the pictures.
 fn shown(rows: &Value, pictures: &[(&'static str, Vec<[u8; 3]>)]) -> (Vec<u8>, Vec<(u16, u16)>) {
-    let patch = rig();
+    shown_on(&rig(&[]), rows, pictures)
+}
+
+fn shown_on(
+    patch: &Patch,
+    rows: &Value,
+    pictures: &[(&'static str, Vec<[u8; 3]>)],
+) -> (Vec<u8>, Vec<(u16, u16)>) {
     let rows: Vec<FxRow> = serde_json::from_value(rows.clone()).unwrap();
     let rows = RowFx::all(&rows, &|_| None);
     let table = patch.prepare();
@@ -81,7 +94,7 @@ fn shown(rows: &Value, pictures: &[(&'static str, Vec<[u8; 3]>)]) -> (Vec<u8>, V
     frame.follow(&FieldPlan::default(), &table);
     let mut plans = Plans::new(0);
     plans.table = table;
-    plans.programmer = Some(Arc::new(ProgrammerFx::of(&rows, &patch, |_| false)));
+    plans.programmer = Some(Arc::new(ProgrammerFx::of(&rows, patch, |_| false)));
     let mut live = Live::new(Priority::RealTime, &size, &none);
     let raw = RawHolds::new(&size.rows, &Rows::default());
     let mut scripts = Pictures {
@@ -260,6 +273,25 @@ fn a_shutter_flashes_for_the_shape_strobe_and_is_open_with_little_light() {
             near,
             "{file} {drives} {light}: {:?} and not {wanted:?}",
             &bytes[105..107]
+        );
+    }
+}
+
+/// By hand from the file of the ball: its dimmer is the channel 6, and the 10 heads have red, green, blue and
+/// white from the channel 8.
+#[test]
+fn a_colour_opens_the_dimmer_that_the_heads_share() {
+    let patch = rig(&[(BALL, 201)]);
+    for (drives, dimmer) in [(json!(["Colour"]), 255), (json!([{"Control": 14}]), 0)] {
+        let layers = json!([script(1, "a.js", json!({}))]);
+        let row = json!([{"on": [lamp(5)], "fx": fx(layers, drives.clone(), "Rgb")}]);
+        let (bytes, _) = shown_on(&patch, &row, &[("a.js", vec![[51, 102, 204]; 10])]);
+        assert_eq!(bytes[205], dimmer, "{drives}");
+        let red = if dimmer > 0 { 51 } else { 0 };
+        assert_eq!(
+            bytes[207..247].iter().step_by(4).max(),
+            Some(&red),
+            "{drives}"
         );
     }
 }

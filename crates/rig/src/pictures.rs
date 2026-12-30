@@ -183,10 +183,38 @@ impl FxLights {
             }));
             first += fx.layers.len();
         }
+        open_shared_dimmers(patch, &mut under, lit);
         bound.under = under.into_values().collect();
         white_lights.sort_unstable_by_key(|(light, _)| light.index());
         bound.white = patch.words_of(&white_lights);
         bound
+    }
+}
+
+/// Opens the dimmer that the heads of a fixture share, when an FX gives them light: it is on another light of
+/// the fixture. A dimmer with a value of its own keeps it.
+fn open_shared_dimmers(
+    patch: &Patch,
+    under: &mut BTreeMap<u32, (LightNumber, Light)>,
+    lit: impl Fn(LightNumber) -> bool,
+) {
+    let dims = |light| (patch.fields(light)).is_some_and(|own| own.shows(Property::Intensity));
+    for heads in patch.fixture_lights() {
+        let needs_it = |(light, values): &(LightNumber, Light)| {
+            values.intensity == Some(u16::MAX) && !dims(*light)
+        };
+        if !under.range(heads.clone()).any(|(_, own)| needs_it(own)) {
+            continue;
+        }
+        let open = Light {
+            intensity: Some(u16::MAX),
+            ..Light::DARK
+        };
+        for light in heads.filter_map(|index| LightNumber::new(index, Lights::MOST)) {
+            if dims(light) && !lit(light) {
+                under.entry(light.index()).or_insert((light, open));
+            }
+        }
     }
 }
 

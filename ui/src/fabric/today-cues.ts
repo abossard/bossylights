@@ -7,9 +7,9 @@ import { commandError } from "../refusals";
 import { NOTHING, pressed, type How, type Selection } from "./selection";
 import type { Fabric } from "./store";
 import { ALL, freeName, type Of, type PercentColour, type Ref, type What } from "./things";
-import { memberOf, until, wireRefs } from "./today";
+import { memberOf, until } from "./today";
 import type { GridCell } from "../engine-api";
-import { createGive, HAND } from "./today-give";
+import { createGive } from "./today-give";
 import { createShow, cssOf, type Stack } from "./today-show";
 import { takerOf } from "./today-values";
 import { ownerOf, wordsOfAll } from "./value-words";
@@ -293,14 +293,12 @@ export function createProgrammerRows(engine: Engine, desk: Fabric) {
   }, []);
   return {
     rows,
-    release: async ({ refs, fx }: HeldRow) => {
+    release: async ({ refs }: HeldRow) => {
       const step = engine.gesture();
       const [first] = refs;
       const picture = untrack(engine.picture);
       if (!first || !picture) return;
       const target = first.kind === "Group" ? takerOf(first, { picture, nameOf: (group) => desk.get(group)?.name ?? "" }) : { Members: { members: refs.map(({ id }) => memberOf(id)) } };
-      const on = wireRefs(refs, picture.groups);
-      if (fx.length > 0 && on) desk.say(commandError(await engine.change([{ Do: { TakeFxOut: { from: HAND, on } } }], step)));
       desk.say(commandError(await engine.command({ Release: { target, fade: 0 } }, step)));
     },
   };
