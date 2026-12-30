@@ -11,12 +11,12 @@ use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
 use cue_stacks::Placed;
 use cue_stacks::light::{
-    Frame, FxRun, Live, Measure, Plans, Version, Work, desk_of, light, scripts_next,
+    Frame, FxRun, Live, Measure, Next, Plans, Version, Work, desk_of, light, scripts_next,
 };
 use engine_core::record::{Act, News, Part, PartKind, Record, Told, What, nanos, number};
 use engine_core::{
-    ActiveCues, ChannelSet, Field, FxPlaces, GrabChange, GrabEntry, Held, MODIFIERS, Play,
-    RawChange, RowPress, SourceTag, StopWay, TempoSource, TimeUnit,
+    ChannelSet, Field, FxPlaces, GrabChange, GrabEntry, Held, MODIFIERS, Play, RawChange, RowPress,
+    SourceTag, StopWay, TempoSource, TimeUnit,
 };
 use measure::Times;
 use std::time::Instant;
@@ -1013,32 +1013,13 @@ impl Ticker {
             let Some(play) = self.live.state.play_at(slot) else {
                 continue;
             };
-            if let Some(fade) = play.state.fade()
-                && self.live.state.since(fade.since) >= fade.time
-            {
-                self.ended(play.play);
-            } else if play.state.plays()
-                && let Some(Some(version)) = self.plans.plays.get(slot)
-                && version.plan.ends()
-                && let Some(time) = version
-                    .plan
-                    .ended(&play.active, self.live.state.sample_since(&play))
-                && let Some(stop) = play.state.stop(play.play, self.live.state.rules, time)
-            {
-                // a cue stack with the order One time stops as Stop stops it (A 52)
-                self.stop(stop);
-            } else if play.state.plays()
-                && let Some(Some(version)) = self.plans.plays.get(slot)
-                && let Some(starts) = version
-                    .plan
-                    .cue_starts(play.active, self.live.state.sample_since(&play))
-                    .filter(|starts| *starts != play.active.starts)
-            {
-                let active = ActiveCues {
-                    starts,
-                    ..play.active
-                };
-                self.live.state = self.live.state.with_active(play.play, active);
+            match self.plans.next_of(&self.live.state, &play) {
+                Some(Next::Ends) => self.ended(play.play),
+                Some(Next::Stops(stop)) => self.stop(stop),
+                Some(Next::Starts(active)) => {
+                    self.live.state = self.live.state.with_active(play.play, active);
+                }
+                None => {}
             }
         }
     }

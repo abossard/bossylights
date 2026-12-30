@@ -123,10 +123,8 @@ impl Show {
         let mut cues = [0; LEVELS];
         let [first, ..] = &mut cues;
         *first = cue - 1;
-        let plan = if matches!(of, Of::Stack { .. })
-            || self.stack(stack).timing == StackTiming::Cue
-            || self.things.cues(stack).count() == 1
-        {
+        let is_whole = matches!(of, Of::Stack { .. });
+        let plan = if is_whole || self.stack(stack).timing == StackTiming::Cue {
             self.plan(stack)?
         } else {
             let fade_out = self.stack(stack).fade_out.duration();

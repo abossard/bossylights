@@ -863,6 +863,13 @@ impl Plays {
         }
     }
 
+    /// `last` goes on in its slot, where a play is.
+    pub fn go_on(&mut self, last: &Play) {
+        if let Some(Some(now)) = self.0.get_mut(last.play.slot()) {
+            *now = *last;
+        }
+    }
+
     /// The play in the slot of `last` started when `last` did.
     pub fn start_as(&mut self, last: &Play) {
         if let Some(Some(now)) = self.0.get_mut(last.play.slot()) {

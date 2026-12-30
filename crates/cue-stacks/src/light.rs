@@ -16,7 +16,7 @@ use engine_core::{
     ADDRESSES, ActiveCues, AtPress, CHANNELS, ChannelSet, Channels, Fade, FadeStart, Field, FxCue,
     FxItem, FxLoad, FxNow, FxPlaces, FxRank, GRABS, GrabEntry, GrabStarts, Grabs, Held, InFade,
     Leaves, Levels, MAX_LIGHTS, MAX_UNIVERSES, Offers, PLAYS, Play, PlayId, Priority, Progress,
-    ROWS, Reading, Side, Since, SongPlace, SourceTag, State, Text, Universes,
+    ROWS, Reading, Side, Since, SongPlace, SourceTag, State, Stop, Text, Universes,
 };
 use rig::{FieldPlan, Targets, Words};
 
@@ -370,6 +370,25 @@ impl Plans {
     fn of(&self, slot: usize) -> Option<&Plan> {
         Some(&*self.plays.get(slot)?.as_ref()?.plan)
     }
+
+    /// What `play` does in the frame `state` with no press. The stage and each preview ask it before the
+    /// light of each frame.
+    pub fn next_of(&self, state: &State, play: &Play) -> Option<Next> {
+        if let Some(fade) = play.state.fade() {
+            return (state.since(fade.since) >= fade.time).then_some(Next::Ends);
+        }
+        let plan = self.of(play.play.slot()).filter(|_| play.state.plays())?;
+        let since = state.sample_since(play);
+        let stop = (plan.ended(&play.active, since))
+            .and_then(|time| play.state.stop(play.play, state.rules, time));
+        stop.map(Next::Stops).or_else(|| {
+            let starts = plan.cue_starts(play.active, since)?;
+            (starts != play.active.starts).then_some(Next::Starts(ActiveCues {
+                starts,
+                ..play.active
+            }))
+        })
+    }
 }
 
 /// The plan of a play. The number of the command that sent it names the precise plan that supplied a
@@ -379,6 +398,17 @@ pub struct Version {
     pub play: PlayId,
     pub sent: u64,
     pub plan: Arc<Plan>,
+}
+
+/// What a play does in a frame with no press ([`Plans::next_of`]).
+pub enum Next {
+    /// Its Fade out is over.
+    Ends,
+    /// Its round is done: a cue stack with the order One time stops as Stop stops it (A 52).
+    Stops(Stop),
+    /// It shows other cues than in the last frame. They keep the time and the beats of their start
+    /// ([`ActiveCues::starts`]).
+    Starts(ActiveCues),
 }
 
 /// All that a frame reads and changes. The stage has 1, and each preview has 1 of its own.

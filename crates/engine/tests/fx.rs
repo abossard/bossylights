@@ -16,12 +16,13 @@ use cue_stacks::preview::{At, Of, ScriptShown, ScriptShows, Topic, TopicLight};
 use cue_stacks::{Deed, FxDrawing, Pass, PhaseMap, SongCue, SongMaps, SongShow};
 use engine::*;
 use engine_core::{
-    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, Color, Command, Control, ControlValue, Controls,
-    Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives, FxItem, FxJoin, FxPlaces,
-    FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, MemberList, Members, OtherEnd,
-    PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId, Position, Press,
-    PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit, SongOnDeck, SongScope,
-    StackRuns, StackTiming, TakeEdit, Target, Text, Universes, Value, Wheel, When,
+    ActionRuns, Bpm, ChannelNumbers, ChannelRuns, ChaseOrder, Color, Command, Control,
+    ControlValue, Controls, Course, Cue, CueColour, Follow, Followed, FxChange, FxFault, FxGives,
+    FxItem, FxJoin, FxPlaces, FxShape, FxSpeed, FxWhite, Gobo, GridCell, Heard, Member, MemberList,
+    Members, OtherEnd, PaletteKind, Percent, PhaseCell, PhaseChange, PhaseLabel, Pixels, PlayId,
+    Position, Press, PriorityLevel, Real, Refusal, Rgb, SelectedGrid, Setting, SongCueEdit,
+    SongOnDeck, SongScope, StackRuns, StackTiming, TakeEdit, Target, Text, TimeUnit, Universes,
+    Value, Wheel, When,
 };
 use fx_move::{Move, Shape};
 use std::ops::{Range, RangeInclusive};
@@ -417,6 +418,98 @@ fn a_client_that_takes_its_lights_slowly_gets_the_light_of_each_topic() {
         "4 lights are those of the topics {taken:?}"
     );
     wakes.run();
+}
+
+/// Records Cue stack 2, a chase of 4 colours, and Cue stack 3, a chase of 1 colour and then of Cue stack 2.
+fn put_colours(sender: &mut Sender) {
+    let of = |rgb| vec![to_all(colour(rgb)), to_all(intensity(255))];
+    for (cue, rgb) in (1..).zip([[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]]) {
+        record_values(sender, (2, cue), of(rgb));
+    }
+    record_values(sender, (3, 1), of([255, 0, 255]));
+    sender.send(Command::ReferCue { stack: 3, to: 2 }).unwrap();
+    for stack in [2, 3] {
+        let timing = StackTiming::Chase;
+        sender.send(Command::SetTiming { stack, timing }).unwrap();
+    }
+}
+
+/// A preview of a cue stack shows in each frame what the stage shows, when both start at the same time.
+/// With the order One time both go dark in the Fade out after the last cue, also the still preview. A cue
+/// alone does not end. After a new tempo, a cue stack in beats inside one in seconds goes on at the same
+/// cue.
+#[test]
+fn a_preview_of_a_cue_stack_shows_what_the_stage_shows() {
+    let step = BEAT / 5;
+    let hold = |stack, cue, seconds| Command::SetHold {
+        stack,
+        cue,
+        seconds: real(seconds),
+    };
+    let order = ChaseOrder::OneTime;
+    let once = vec![
+        Command::SetChaseOrder { stack: 2, order },
+        Command::SetFadeOut {
+            stack: 2,
+            seconds: real(1),
+        },
+    ];
+    let unit = TimeUnit::Beats;
+    let beats = vec![Command::SetTimeUnit { stack: 2, unit }];
+    for (stack, setup, new_tempo) in [(2, once, false), (3, beats, true)] {
+        let (mut engine, mut sender, wakes) = movers();
+        sender.send(Command::ReleaseAll).unwrap();
+        put_colours(&mut sender);
+        send_all(&mut sender, setup);
+        let holds = (1..=4).map(|cue| hold(2, cue, 1));
+        let holds = holds.chain([hold(3, 1, 1), hold(3, 2, 10)]);
+        send_all(&mut sender, holds.collect());
+        load(&mut engine, &wakes);
+        let previews =
+            Previews::start(Universes::ONE, &load_still(), engine.output_waits()).unwrap();
+        let [moving, still, other] = [(); 3].map(|()| Client::new(&previews, &mut sender));
+        let light = Of::Stack { stack };
+        let topic = |id, at| Topic { id, light, at };
+        let times = (0..90).map(|steps| steps * 100).collect();
+        moving.watch(vec![topic(1, At::Now)]);
+        still.watch(vec![
+            topic(1, At::After(times)),
+            cue_at(2, (2, 1), At::After(vec![8000])),
+        ]);
+        let press = wakes.now() + step;
+        start(&mut sender, stack);
+        stage_at((&mut engine, &sender, &wakes), &previews, press);
+        let [each, alone] = [(); 2].map(|()| still.light().at);
+        let mut last = moving.light();
+        let mut on_stage = Vec::new();
+        for steps in 1..90 {
+            if new_tempo && steps == 33 {
+                let bpm = Bpm::new(60).unwrap();
+                sender.send(Command::SetInternalTempo { bpm }).unwrap();
+            }
+            stage_at(
+                (&mut engine, &sender, &wakes),
+                &previews,
+                press + step * steps,
+            );
+            other.wait();
+            last = moving.lights().pop().unwrap_or(last);
+            let shown = sender.patch().lights(engine.latest().bytes());
+            assert_eq!(
+                last.at[0].fixtures, shown,
+                "Cue stack {stack} after {steps} steps"
+            );
+            on_stage.push(shown);
+        }
+        if !new_tempo {
+            let each: Vec<_> = each[1..].iter().map(|at| at.fixtures.clone()).collect();
+            assert_eq!(each, on_stage, "the still preview");
+            let dark = on_stage.last().unwrap();
+            assert_eq!(dark[0].rgb, [0; 6], "after the Fade out");
+            assert_eq!(alone[0].fixtures[0].rgb, [255, 0, 0, 255, 0, 0]);
+        }
+        wakes.run();
+    }
 }
 
 /// What plays a cue stack in the song.

@@ -243,6 +243,13 @@ impl State {
         self
     }
 
+    /// The same, and it is where `last` was too: in its Fade out, and with its active cues.
+    pub fn with_play(mut self, last: &Play) -> Self {
+        self.plays.go_on(last);
+        self.retempo();
+        self
+    }
+
     /// The attached output at `output`, as one immutable snapshot.
     pub fn attached_output(&self, output: OutputNumber) -> Option<Output> {
         self.outputs.get(output.slot()).copied().flatten()

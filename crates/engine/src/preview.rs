@@ -23,12 +23,12 @@ use crate::front::Hand;
 use crate::fx_lane::LoadDraw;
 use crate::output_wait::OutputWaits;
 use crate::tick::channels;
-use cue_stacks::light::{Frame, Live, Plans, Version, light};
+use cue_stacks::light::{Frame, Live, Next, Plans, Version, light};
 use cue_stacks::preview::{At, LightAt, Topic, TopicLight};
 use cue_stacks::{Plan, Show};
 use engine_core::{
     ChannelSet, EngineCommand, FxPlaces, LEVELS, Levels, Play, PlayId, Priority, PriorityLevel,
-    State, Universes, When, update,
+    Since, State, Universes, When, update,
 };
 use measure::{Summary, Times};
 use rig::Patch;
@@ -48,6 +48,11 @@ const PLAY: PlayId = PlayId {
     slot: 0,
     generation: 1,
 };
+
+/// The time between 2 frames that a still topic goes through up to its time.
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+/// The most of these frames. A client can ask for each time: a later one has a longer time between 2 frames.
+const FRAMES: u32 = 60 * 60;
 
 /// The show, the patch and the state of 1 moment.
 pub struct Stage {
@@ -354,7 +359,10 @@ struct Known {
 
 /// What a topic that moves keeps between 2 lights.
 struct Run {
+    /// The play at its last light. When it ended after it, it ends again in each light.
     play: Play,
+    /// Its moment when it stopped and its values stayed.
+    frozen: Option<Since>,
     places: FxPlaces,
     /// The plan whose FX have the `places`.
     plan: Arc<Plan>,
@@ -503,41 +511,96 @@ impl Previewer {
             play: PLAY,
             cues: *cues,
         };
-        let started = self.after(stage.state.beside(), [start, shows]);
+        self.live.state = stage.state.beside();
+        self.apply(start);
+        self.apply(shows);
+        let press = self.live.state.now;
         match &known.topic.at {
-            At::After(times) => (times.iter().enumerate())
-                .map(|(at, &ms)| {
-                    let now = started.now + Duration::from_millis(ms.into());
-                    let settle = EngineCommand::Settle { at: now };
-                    self.live.state = self.after(started, [EngineCommand::Tick { now }, settle]);
-                    self.live.places = FxPlaces::FREE;
-                    self.light_at(stage, ms, (id, at, true))
-                })
-                .collect(),
+            At::After(times) => {
+                let mut times: Vec<(u32, usize)> = times.iter().copied().zip(0..).collect();
+                times.sort_unstable();
+                let last = times.last().map_or(0, |(ms, _)| *ms);
+                let step = if plan.needs_frames() {
+                    FRAME.max(Duration::from_millis(last.into()) / FRAMES)
+                } else {
+                    Duration::MAX
+                };
+                let mut lights: Vec<(usize, LightAt)> = (times.into_iter())
+                    .map(|(ms, at)| {
+                        self.go_to(press + Duration::from_millis(ms.into()), step);
+                        self.live.places = FxPlaces::FREE;
+                        (at, self.light_at(stage, ms, (id, at, true)))
+                    })
+                    .collect();
+                lights.sort_unstable_by_key(|(at, _)| *at);
+                lights.into_iter().map(|(_, light)| light).collect()
+            }
             At::Now => {
-                (self.live.state, self.live.places) = match &known.run {
+                self.live.places = match &known.run {
+                    Some(run) if Arc::ptr_eq(&run.plan, plan) => {
+                        let [frozen, ..] = &mut self.live.frozen;
+                        *frozen = run.frozen;
+                        self.live.state = self.live.state.with_play(&run.play);
+                        run.places
+                    }
                     Some(run) => {
                         let mut places = run.places;
-                        if !Arc::ptr_eq(&run.plan, plan) {
-                            places.moved(PLAY.slot(), |item| run.plan.fx_after(item, plan));
-                        }
-                        (started.with_start_of(&run.play), places)
+                        places.moved(PLAY.slot(), |item| run.plan.fx_after(item, plan));
+                        self.live.state = self.live.state.with_start_of(&run.play);
+                        places
                     }
-                    None => (started, FxPlaces::FREE),
+                    None => FxPlaces::FREE,
                 };
                 let Some(play) = self.live.state.play_at(PLAY.slot()) else {
                     return Vec::new();
                 };
+                self.settle();
                 let ms = self.live.state.since(play.begun).as_millis();
                 let light = self.light_at(stage, ms.try_into().unwrap_or(u32::MAX), (id, 0, false));
+                let [frozen, ..] = self.live.frozen;
                 known.run = Some(Run {
-                    play,
+                    play: self.live.state.play_at(PLAY.slot()).unwrap_or(play),
+                    frozen,
                     places: self.live.places,
                     plan: Arc::clone(plan),
                 });
                 vec![light]
             }
         }
+    }
+
+    /// The play in `live` goes on to `to`, in frames that are `step` apart.
+    fn go_to(&mut self, to: Duration, step: Duration) {
+        loop {
+            let now = self.live.state.now.saturating_add(step).min(to);
+            self.apply(EngineCommand::Tick { now });
+            self.apply(EngineCommand::Settle { at: now });
+            self.settle();
+            if now >= to {
+                return;
+            }
+        }
+    }
+
+    /// The play in `live` does what it does in this frame with no press, as on the stage.
+    fn settle(&mut self) {
+        let Some(play) = self.live.state.play_at(PLAY.slot()) else {
+            return;
+        };
+        let command = match self.plans.next_of(&self.live.state, &play) {
+            Some(Next::Ends) => EngineCommand::Release { play: PLAY },
+            Some(Next::Stops(stop)) => {
+                let [frozen, ..] = &mut self.live.frozen;
+                *frozen = Some(self.live.state.sample_since(&play));
+                EngineCommand::Stop(stop)
+            }
+            Some(Next::Starts(active)) => {
+                self.live.state = self.live.state.with_active(PLAY, active);
+                return;
+            }
+            None => return,
+        };
+        self.apply(command);
     }
 
     /// The light of the play in `live` at its time, which is `ms` after the press. It is the time `at` of
@@ -559,12 +622,11 @@ impl Previewer {
         }
     }
 
-    /// `state` after `commands`.
-    fn after(&mut self, state: State, commands: [EngineCommand; 2]) -> State {
+    /// `command` changes the state in `live`.
+    fn apply(&mut self, command: EngineCommand) {
         let (levels, holds) = &mut self.raw;
-        (commands.into_iter()).fold(state, |state, command| {
-            update(state, levels, holds, &mut self.live.grabs, command)
-        })
+        let Live { state, grabs, .. } = &mut self.live;
+        *state = update(*state, levels, holds, grabs, command);
     }
 
     fn follow(&mut self, patch: &Arc<Patch>) {

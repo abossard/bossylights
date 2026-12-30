@@ -1719,10 +1719,11 @@ impl Plan {
     }
 
     /// This plan of a chase with the timing of Go, so that it shows the cue of its row of Go and Back
-    /// at each time. Its work stays that of the chase.
+    /// at each time and does not stop by itself. Its work stays that of the chase.
     pub(crate) fn with_cue_timing(mut self) -> Self {
         if let PlanKind::Cues(cues) = &mut self.kind {
             cues.top.timing = Timing::Cue;
+            cues.top.ends = None;
         }
         self
     }
@@ -2169,6 +2170,16 @@ impl Plan {
     /// time (A 52).
     pub fn ends(&self) -> bool {
         matches!(&self.kind, PlanKind::Cues(cues) if cues.top.ends.is_some())
+    }
+
+    /// Whether the light at a time needs the frames before it: a cue that comes with no press can start a
+    /// script, or the plan can stop by itself.
+    pub fn needs_frames(&self) -> bool {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return true;
+        };
+        let draws = || cues.leaves().any(|leaf| leaf.scripts().next().is_some());
+        self.ends() || (cues.stacks().any(|stack| stack.timing == Timing::Chase) && draws())
     }
 
     /// The time from the start to the end of the only round of a cue stack that can stop by itself
