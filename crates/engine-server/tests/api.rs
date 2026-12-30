@@ -258,7 +258,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
             refused(json!("NotACommand")),
         ),
         (
-            json!({"Send": {"command": {"RemoveOutput": {"output": 17}}}}),
+            json!({"Send": {"command": {"RemoveOutput": {"output": 65_536}}}}),
             refused(json!("NotACommand")),
         ),
         (

@@ -15,7 +15,6 @@ use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
 use rig::Patch;
 use serialport::TTYPort;
-use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -355,16 +354,6 @@ fn a_shown_output_with_no_adapter_runs_once_it_is_plugged_in() {
     wakes.wake().unwrap();
     assert_eq!(read_message(&mut end), at_rest());
     until_status(&mut engine, &wakes, Status::Running);
-}
-
-/// Every byte on `end` until the port thread closes the port.
-fn until_closed(end: &mut TTYPort) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0; MESSAGE];
-    while let Ok(read @ 1..) = end.read(&mut chunk) {
-        bytes.extend_from_slice(&chunk[..read]);
-    }
-    bytes
 }
 
 // proves: f-project, f-usbdmx

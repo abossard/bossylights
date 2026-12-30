@@ -637,7 +637,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::StopStack { stack: 1 },
             1,
             [255, 0, 0, 0],
@@ -646,7 +646,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 102",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| fader(102),
             1,
             [255, 0, 0, 0],
@@ -655,7 +655,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 0",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| fader(0),
             1,
             [255, 0, 0, 0],
@@ -665,7 +665,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a press on Toggle",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::PressButton { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -738,7 +738,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader Amber over a value of Channels",
             &[in_channels],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::SetProperty {
                 target: flat.clone(),
                 value: half,
@@ -760,7 +760,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop of a cue stack that is off",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::StopStack { stack: 2 },
             0,
             [255, 0, 0, 0],
@@ -769,7 +769,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the Grand Master that the hand has",
             &[],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::SetMaster { level: 51 },
             1,
             [255, 0, 0, 0],
@@ -779,7 +779,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Stop, on in both",
             &[start(1)],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::StopStack { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -788,7 +788,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader to 0, on in both",
             &[start(1)],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| fader(0),
             2,
             [255, 0, 0, 0],
@@ -797,7 +797,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a press on Toggle, on in both",
             &[start(1)],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::PressButton { stack: 1 },
             3,
             [255, 0, 0, 0],
@@ -806,7 +806,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the end of the play, on in both",
             &[start(1)],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|play| Command::ReleaseHold {
                 play: play.unwrap(),
             },
@@ -817,7 +817,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Go, on in both",
             &[cue_timing.clone(), start(1)],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -826,7 +826,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Back, on in both",
             &[cue_timing.clone(), start(1), Command::Go { stack: 1 }],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|play| Command::Back {
                 play: play.unwrap(),
             },
@@ -837,7 +837,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Go of a cue stack that only the take has on",
             &[cue_timing],
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::Go { stack: 1 },
             2,
             [255, 0, 0, 0],
@@ -847,7 +847,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "Start in a solo group",
             &solo,
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| start(2),
             2,
             [255, 0, 0, 0],
@@ -856,7 +856,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "the fader of a cue stack in a solo group",
             &solo,
-            &[on.clone()],
+            std::slice::from_ref(&on),
             &|_| Command::SetFader {
                 stack: 2,
                 level: 102,
@@ -869,7 +869,7 @@ fn a_press_that_has_no_place_for_all_that_it_takes_from_the_take_changes_nothing
         (
             "a press on Flash and its release",
             &[flash],
-            &[on],
+            std::slice::from_ref(&on),
             &|_| Command::PressButton { stack: 1 },
             3,
             [255, 0, 0, 0],
