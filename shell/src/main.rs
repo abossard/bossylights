@@ -612,7 +612,7 @@ fn window_engine(address: SocketAddr, engine: &Engine) -> String {
     }
 }
 
-/// The page the window shows: the UI. A build with the hooks (the tests) shows
+/// The page the window shows: the desk. A build with the hooks (the tests) shows
 /// the page in `BOSSYLIGHTS_UI` instead (the end-to-end tests set it); a release build never
 /// reads it.
 fn window_page() -> tauri::WebviewUrl {
@@ -623,7 +623,7 @@ fn window_page() -> tauri::WebviewUrl {
     {
         return tauri::WebviewUrl::External(page);
     }
-    tauri::WebviewUrl::default()
+    tauri::WebviewUrl::App("desk.html".into())
 }
 
 /// What a build with the hooks (the tests) also runs in the window: `BOSSYLIGHTS_WINDOW_SCRIPT`, which

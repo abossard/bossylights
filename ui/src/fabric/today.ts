@@ -307,6 +307,8 @@ export function createShowFile(engine: Engine) {
     saveAs: (path: string) => ask({ SaveShowAs: { path } }),
     openCopy: (copy: number, path: string) => ask({ RecoverCopy: { copy, path } }),
     retry: () => ask("RetrySave"),
+    /** Stops the engine: all outputs go dark. */
+    quit: () => engine.quit(),
     rename: (to: string) => ask({ RenameShow: { name: to } }),
   };
 }

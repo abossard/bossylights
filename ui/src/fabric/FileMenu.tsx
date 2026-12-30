@@ -1,5 +1,5 @@
 import { For, onCleanup, Show } from "solid-js";
-import { Button, InPlace } from "../kit/index";
+import { Button, Confirm, InPlace } from "../kit/index";
 import { listen } from "./drag";
 import { goesOf, oldFileWords, type Row } from "./files";
 import { createPatchOut, Printed } from "./PatchOut";
@@ -34,6 +34,7 @@ function Menu(props: { onImport: () => void; out: readonly Row[] }) {
         </div>
       </Show>
       <div><Rows each={[{ name: "Import a patch from a CSV file…", does: props.onImport }, ...props.out]} /></div>
+      <div><Confirm colour="danger" label="Quit Bossylights" again="Click again to quit: all outputs go dark" says={file.canRetry() ? "Unsaved changes are lost" : undefined} onPress={() => void file.quit()} /></div>
       <Show when={says().length > 0 || files.note()}>
         <div class="f-notes">
           <For each={says()}>{(text) => <p>{text}</p>}</For>
