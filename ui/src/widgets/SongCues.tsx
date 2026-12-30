@@ -35,7 +35,7 @@ export function SongCues() {
     }>
       <Show when={ids().length > 0} fallback={<div class="w-no-cues"><p>Select a button of the page and press Add as cue. The cue starts at the bar nearest to the Playhead.</p><p>Or press Record live, then Play, and press the buttons of the page.</p></div>}>
         <table class="f-table w-song-cues" aria-label="Cues of the song" ref={(element) => { table = element; }}>
-          <colgroup><col style={{ width: "4rem" }} /><col /><col style={{ width: "4.5rem" }} /><col style={{ width: "5.5rem" }} /></colgroup>
+          <colgroup><col class="w-col-bar" /><col /><col class="w-col-fade" /><col class="w-col-length" /></colgroup>
           <thead><tr><th>{song.bars() ? "Bar" : "Time"}</th><th>Name</th><th>Fade in, s</th><th>{song.bars() ? "Length, bars" : "Length, s"}</th></tr></thead>
           <tbody>
             <For each={ids()}>

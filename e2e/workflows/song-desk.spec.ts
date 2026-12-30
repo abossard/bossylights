@@ -260,5 +260,7 @@ test("the layout Song: the operator adds a song, gives a phase a cue stack and h
     await page.setViewportSize(size);
     await showLayout(page, "Song");
     await page.screenshot({ path: `harness/out/b4/song/song-${size.width}.png` });
+    const cut = await table.locator("tbody td:nth-child(2)").evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).map((name) => name.textContent));
+    expect(cut, `the names of the cues that are cut at ${size.width}`).toEqual([]);
   }
 });

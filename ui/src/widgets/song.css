@@ -158,8 +158,18 @@
 .w-no-cues { padding: var(--pad); color: var(--mute); }
 .w-no-cues p { margin: 0 0 var(--sp-2); }
 .w-song-cues .s-picture { display: inline-grid; width: 2.75rem; height: 1.75rem; margin-right: var(--sp-2); vertical-align: middle; }
-/* a narrow table shows the name and not the picture */
-@container widget (width < 27rem) { .w-song-cues td .s-picture { display: none; } }
+.w-col-bar { width: 4rem; }
+.w-col-fade { width: 4.5rem; }
+.w-col-length { width: 5.5rem; }
+/* a narrow table shows the name and not the picture, and a long name has 2 lines */
+@container widget (width < 27rem) {
+  .w-song-cues td .s-picture { display: none; }
+  .w-col-bar, .w-col-fade { width: 3.75rem; }
+  .w-col-length { width: 4rem; }
+  .w-song-cues th { white-space: normal; }
+  .w-song-cues :is(th, td) { padding-inline: var(--sp-1); }
+  .w-song-cues td:nth-child(2) { line-height: 1.15; white-space: normal; }
+}
 .w-song-cues td small { margin-left: var(--sp-2); color: var(--mute); font-size: var(--text-xs); }
 .w-song-cues tr[aria-selected="true"] small { color: inherit; }
 .w-song-cues tr[data-on] { box-shadow: inset 3px 0 0 var(--layer-show); }
