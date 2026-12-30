@@ -21,9 +21,9 @@ Line 1, 1 agent at a time, because the steps change the same files of the engine
 
 Line 2, 1 agent at the same time, because it changes only the window: all rows with "window only", in all layouts, 1 after the other. Then the starter guide and Tours.
 
-A step is finished when the operator can do it in `/desk.html`, it compiles, and its own browser test to the DMX values is green.
+A step is finished when the operator can do it in `/desk.html`. The owner: "if the code runs and looks fine and a smoked test confirms it or a visual check, than it's good to go".
 
-**Checks** (the owner, 30 December 2026: "the checks need to be very quick, and then we do a large check, once the work is generally finished"): a step runs only its own tests, in about 1 minute. When both lines are finished, a fresh agent reviews the complete desk 1 time, as a light desk operator. Then comes the large check with all tests, 1 time.
+**Checks** (the owner, 30 December 2026: "the checks need to be very quick, and then we do a large check, once the work is generally finished"): a step has only 1 smoke test or 1 look at the desk. When both lines are finished, a fresh agent reviews the complete desk 1 time, as a light desk operator. Then comes the large check with all tests, 1 time.
 
 The differences from the mockup: `harness/out/compare/differences.md`. Open points for the lead: `harness/out/lead/todo.md`.
 
