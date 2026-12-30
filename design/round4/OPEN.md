@@ -6,17 +6,19 @@
 
 The owner, 30 December 2026: "main, finish all work and make it one coherent product".
 
-**First: the merge of the limits.** The agent for the limits of the session "OLD BUILD 3" brings its copy (`harness/out/limits`) to `main` as 1 commit. Until then nobody else changes the engine crates, and nobody pushes. Also open before a push: after a restart of the engine, a DMX USB Pro gets no DMX data in 1 of 3 test runs.
+**The fixed limits are gone** (f3eea988). Before a push: a lost DMX USB Pro must come back (`engine-desk.spec.ts:20`), a press during a long edit must be in the next frame (`front_on_the_wire`), and `scripts/pre-push` must be green.
 
 **In work** (agents of the lead in TUIOS tabs, orders in `harness/out/lead/order-*.md`, the rules for all in `rules.md`):
-- Stage: surfaces, Place all, Space evenly, Point and Fan. Trusses are committed.
-- Compare: the differences between the mockup and the real desk, `harness/out/compare/differences.md`.
-- Checks: the check for a push. The Engine page is repaired.
-- Values: values that mean the same on each fixture type, groups with no fixtures, palettes, Edit cue, Highlight.
+- Checks: the check for a push, the red tests, the hang of `scenarios`.
+- Stage: Place all, Space evenly, Point and Fan, a new show with 1 truss.
+- Values: values that mean the same on each fixture type, groups with no fixtures, palettes, Record on a cell, Edit cue, Highlight.
 - FX: FX in the Programmer, the shapes, drives, stored FX with layers.
-- Page: the differences in Page and Patch.
+- Page: New cue stack that waits for Go, Waiting, Flash, copies, names.
+- I/O and Song: Find, the data of network devices, Art-Net, the start view in the show.
+- Types: numbers of fixtures, own fixture types.
+- Undo: the list of changes stays after a restart, each level is a step of Undo.
 
-**Not started:** own fixture types, numbers of fixtures, more stories for `crates/output-orders`. The tests that must run after the merge: `harness/out/lead/todo.md`.
+The differences from the mockup: `harness/out/compare/differences.md`. Open points for the lead: `harness/out/lead/todo.md`.
 
 **At the end:**
 1. All tests. Known red or never run: 1 FX test ("a script that does not answer"), `scenarios` and `admit` of `engine-server`, `deck_shows`, `exec-grid.spec.ts`, `show-file.spec.ts`, the app (`npm run test:app`), the file selectors in the real app, a real WLED, a real controller.
