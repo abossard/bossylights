@@ -262,6 +262,10 @@ export async function start(program: string, show: string | { locator: string },
     env: { ...process.env, PATH: `${resolve("e2e/local-only")}${delimiter}${process.env.PATH}`, ...environment, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
+  // A test that reaches its time limit before the engine listens never calls `stop`.
+  const kill = () => engine.kill("SIGKILL");
+  process.once("exit", kill);
+  void ended.then(() => process.off("exit", kill));
   const address = await waited("start", () => new Promise<string>((listening, failed) => {
     ended.then((code) => failed(new Error(`the engine ended with code ${code} before it listened`)));
     createInterface({ input: engine.stdout! }).on("line", (line) => {
@@ -273,7 +277,7 @@ export async function start(program: string, show: string | { locator: string },
   const stop = async () => {
     await keepLoad(address);
     closeQuestions(address);
-    engine.kill("SIGKILL");
+    kill();
     await ended;
   };
   return { address, pid: engine.pid!, stop, ended };
