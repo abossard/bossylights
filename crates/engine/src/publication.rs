@@ -1,15 +1,11 @@
 //! The wait-free, one-way handoff from the tick to a snapshot reader.
 
 use crate::life::{EngineLife, Life, TickFailed};
-use crate::snapshot::{Publication, Snapshot};
+use crate::snapshot::{FxShown, Publication, Snapshot};
 use std::thread;
 use std::time::Duration;
 
-const BOXES: usize = 2;
-
-/// The FX for which a picture has room before the first one runs. With more, the reader makes room for
-/// twice as many as it saw, so the picture after it has them all.
-const FX_ROOM: usize = 64;
+pub(crate) const BOXES: usize = 2;
 
 /// The tick thread's end of the hand-over.
 pub(crate) struct Hand {
@@ -25,7 +21,14 @@ impl Hand {
         self.asks.pop().ok().map(Asked)
     }
 
-    pub(crate) fn fill(&mut self, Asked(mut picture): Asked, from: Publication<'_>) {
+    /// `room` is for the FX of a box that has room for fewer.
+    pub(crate) fn fill(
+        &mut self,
+        Asked(mut picture): Asked,
+        from: Publication<'_>,
+        room: &mut [Vec<FxShown>; BOXES],
+    ) {
+        picture.take_room(from.fx.len(), room);
         picture.publish(from);
         // The queue has room for every box: this push cannot fail, so no box is freed here.
         let _ = self.pictures.push(picture);
@@ -102,9 +105,8 @@ impl Reader {
     }
 
     fn ask(&mut self) {
-        let room = FX_ROOM.max(2 * self.latest.fx_count());
         if let Some(spare) = &mut self.spare {
-            spare.reserve_fx(room);
+            spare.clear_fx();
         }
         if let Some(spare) = self.spare.take()
             && let Err(rtrb::PushError::Full(spare)) = self.asks.push(spare)

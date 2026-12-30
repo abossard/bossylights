@@ -119,8 +119,6 @@ pub struct Snapshot {
     latency: Times,
     playhead: Times,
     fx: Vec<FxShown>,
-    /// How many FX ran. The first picture with more than before does not have each one.
-    fx_count: usize,
     link: LinkTimes,
     frozen: [Option<Since>; PLAYS],
     /// Whether Doctor has its light. Only then its values and its channels are those of the frame.
@@ -184,7 +182,6 @@ impl Snapshot {
             latency: Times::ZERO,
             playhead: Times::ZERO,
             fx: Vec::new(),
-            fx_count: 0,
             link: LinkTimes::ZERO,
             frozen: [None; PLAYS],
             doctor_lights: false,
@@ -211,9 +208,7 @@ impl Snapshot {
         self.latency = from.latency;
         self.playhead = from.playhead;
         self.fx.clear();
-        self.fx_count = from.fx.len();
-        let room = self.fx.capacity();
-        self.fx.extend(from.fx.iter().take(room).filter_map(|fx| {
+        self.fx.extend(from.fx.iter().filter_map(|fx| {
             let place = fx.now.place;
             Some(FxShown {
                 item: fx.item,
@@ -479,19 +474,23 @@ impl Snapshot {
         &self.fx
     }
 
-    /// Makes room for the FX of the next pictures.
-    pub(crate) fn reserve_fx(&mut self, count: usize) {
+    /// Lets the FX go, so that the tick frees nothing.
+    pub(crate) fn clear_fx(&mut self) {
         self.fx.clear();
-        self.fx.reserve(count);
+    }
+
+    /// Takes the larger one of `room` when it has too little room for `count` FX, and leaves its own.
+    pub(crate) fn take_room(&mut self, count: usize, room: &mut [Vec<FxShown>]) {
+        if self.fx.capacity() < count
+            && let Some(more) = room.iter_mut().max_by_key(|more| more.capacity())
+        {
+            std::mem::swap(&mut self.fx, more);
+        }
     }
 
     /// The script of each FX that runs in the frame.
     pub fn scripts(&self) -> impl Iterator<Item = ScriptNow> {
         self.fx.iter().filter_map(|fx| fx.now)
-    }
-
-    pub(crate) const fn fx_count(&self) -> usize {
-        self.fx_count
     }
 
     /// The time from the arrival of the bytes of a message of VirtualDJ to the frame that uses

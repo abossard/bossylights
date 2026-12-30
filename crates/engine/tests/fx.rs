@@ -4611,6 +4611,8 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
             engine.latest();
             wakes.wake().unwrap();
             wakes.written().unwrap();
+            let run = (1..=STACKS).filter(|stack| runs(*stack)).count() * 8;
+            assert_eq!(engine.latest().fx().len(), run, "{case}: the FX in the picture");
         }
         let frame = engine.latest();
         for light in 1..=LIGHTS {
@@ -4624,6 +4626,7 @@ fn each_of_168_fx_gives_its_own_light_at_the_same_time() {
             assert_eq!(shown, wanted, "{case}: light {light}");
         }
     };
+    // the engine had no such number of FX before, and this picture has each one
     assert_shows(&|_| true, "all run");
     for play in &mut plays {
         sender.send(Command::StopPlay { play: *play }).unwrap();

@@ -5,9 +5,9 @@ use crate::doctor_light::DoctorHolds;
 use crate::front::{Arrived, Brings, Retired, Sent};
 use crate::fx_lane::FxLanes;
 use crate::lane::{Lane, Prefix};
-use crate::publication::Hand;
+use crate::publication::{BOXES, Hand};
 use crate::records::Writer;
-use crate::snapshot::{LinkTimes, OutputHealth, Publication};
+use crate::snapshot::{FxShown, LinkTimes, OutputHealth, Publication};
 use crate::*;
 use cue_stacks::light::{
     Frame, Live, Measure, Next, Plans, Version, Work, desk_of, light, scripts_next,
@@ -211,6 +211,8 @@ pub(crate) struct Ticker {
     framed: Duration,
     /// The load of the FX at each place: the work of each frame since it started.
     fx_loads: Vec<Arc<SharedTimes>>,
+    /// The room for the FX in the boxes of the pictures ([`Snapshot::take_room`]).
+    fx_shown: [Vec<FxShown>; BOXES],
     /// What the show gives each frame.
     plans: Plans,
     /// What each frame reads and changes. The front keeps a clone of every box of `Live::boxes` until
@@ -689,6 +691,7 @@ impl Ticker {
             stops_on_launch: [None; PLAYS],
             framed: Duration::ZERO,
             fx_loads: Vec::new(),
+            fx_shown: Default::default(),
             plans: Plans::new(universes),
             live: Live::new(Priority::RealTime),
             out: Frame::new(channels),
@@ -932,6 +935,7 @@ impl Ticker {
                     ref latency,
                     ref playhead,
                     ref fx_loads,
+                    ref mut fx_shown,
                     ref lanes,
                     ref link,
                     ref applied,
@@ -973,6 +977,7 @@ impl Ticker {
                         applied: *applied,
                         revision: *revision,
                     },
+                    fx_shown,
                 );
             }
         }
@@ -1746,6 +1751,7 @@ impl Ticker {
             doctor,
             framed,
             fx_loads,
+            fx_shown,
             ..
         } = self;
         lanes.take_rooms(|room| {
@@ -1753,6 +1759,7 @@ impl Ticker {
             std::mem::swap(&mut out.fx, &mut room.running);
             std::mem::swap(&mut took.fx, &mut room.took);
             std::mem::swap(fx_loads, &mut room.loads);
+            std::mem::swap(fx_shown, &mut room.shown);
         });
         lanes.begin_frame(&live.places, live.state.now);
         took.clear(live.state.playhead().runs());

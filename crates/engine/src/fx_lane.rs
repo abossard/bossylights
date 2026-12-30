@@ -27,6 +27,8 @@
 //! The thread keeps each picture until nobody else has it, so the tick frees nothing.
 
 use crate::QUEUE;
+use crate::publication::BOXES;
+use crate::snapshot::FxShown;
 use crate::wake::Clock;
 use cue_stacks::light::{FxFrame, RunningFx as FxNow, ScriptOf, Scripts};
 use cue_stacks::{FxDrawing, FxStart, LeafFx, Show};
@@ -669,6 +671,8 @@ pub(crate) struct FxRoom {
     pub(crate) took: Vec<Duration>,
     /// The load of the FX at each place, by place. The front keeps each one, so the tick frees none.
     pub(crate) loads: Vec<Arc<SharedTimes>>,
+    /// For the boxes of the pictures.
+    pub(crate) shown: [Vec<FxShown>; BOXES],
     lanes: Vec<FxLane>,
     /// The lanes with the new threads.
     more: Vec<FxLane>,
@@ -684,6 +688,7 @@ impl FxRoom {
             running: Vec::with_capacity(count),
             took: Vec::with_capacity(count),
             loads,
+            shown: [(); BOXES].map(|()| Vec::with_capacity(count)),
             lanes: Vec::with_capacity(lanes),
             more,
             seats: Vec::with_capacity(count),
@@ -809,6 +814,10 @@ impl Drop for FxThreads {
 }
 
 /// A lane with its thread, which starts at once or with [`FxThreads::serve`].
+#[expect(
+    clippy::disallowed_macros,
+    reason = "the front makes the lanes, and the tick only takes them"
+)]
 fn lane_of(threads: &SharedThreads, clock: &Clock) -> FxLane {
     let (lane, end) = lane(clock);
     let mut threads = lock(threads);
