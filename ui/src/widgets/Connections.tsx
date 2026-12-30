@@ -71,7 +71,7 @@ export function Connections() {
 
   const outAt = (event: PointerEvent) => document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-out]")?.dataset.out;
   listen("pointermove", (event) => {
-    if (io.wire() !== "to an output") return void (pull() && setPull(undefined));
+    if (io.wire() !== "to an output") { if (pull()) setPull(undefined); return; }
     const around = box.getBoundingClientRect();
     setPull({ to: [event.clientX - around.left, event.clientY - around.top], over: outAt(event) });
   });
@@ -103,9 +103,9 @@ export function Connections() {
     return io.outputs().find((each) => each.key === key)?.universes.length === 0 ? "No universe" : "";
   };
   return (
-    <div class="w-io" ref={box}>
+    <div class="w-io" ref={(element) => { box = element; }}>
       <View name="Universes" reading="">
-        <div class="w-universes" role="listbox" aria-label="Universes" aria-multiselectable="true" ref={scroll} onScroll={draw}>
+        <div class="w-universes" role="listbox" aria-label="Universes" aria-multiselectable="true" ref={(element) => { scroll = element; }} onScroll={draw}>
           <For each={numbers()}>
             {(universe) => (
               <div class="w-row" data-row={universe} role="option" tabindex={-1} aria-label={`Universe ${universe}`} aria-selected={io.universes().includes(universe)} onFocus={() => io.reach(universe, count())} onBlur={io.leave} onPointerDown={(event) => downRow(universe, event)}>

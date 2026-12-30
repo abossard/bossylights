@@ -10,7 +10,7 @@ export function createGuide(engine: Engine) {
   const { picture } = engine;
   const name = createMemo(() => picture()?.show_name ?? undefined);
   const key = () => `bossylights-tours ${location.search} ${name()}`;
-  const read = (): Guide => { try { return JSON.parse(localStorage.getItem(key()) ?? "null") ?? NEW; } catch { return NEW; } };
+  const read = (): Guide => { try { return (JSON.parse(localStorage.getItem(key()) ?? "null") as Guide | null) ?? NEW; } catch { return NEW; } };
   const [guide, setGuide] = createSignal(NEW);
   createComputed(on(name, () => setGuide(read())));
   const keep = (next: Guide) => {

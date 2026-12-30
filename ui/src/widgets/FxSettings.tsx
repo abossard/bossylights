@@ -140,7 +140,7 @@ export function FxSettings() {
     <View name="FX settings" reading={name()}>
       <div class="x-settings">
         <Show keyed when={fx() && key()}>
-          {(_) => (<>
+          {(_key) => (<>
             <Show when={script()}>{(now) => <OfScript script={now()} file={scripts().find(({ file }) => file === now().file)} />}</Show>
             <Show when={move()}>{(now) => <OfMove move={now()} />}</Show>
             <Show when={colour()}>{(now) => <Group name="Colours"><Swatches value={now()} onPick={(to) => void set({ Colour: to })} /></Group>}</Show>

@@ -30,7 +30,7 @@ export function ProfileChoice() {
     pick(nameIn(own, chosen.name), own);
   };
   let search!: HTMLDivElement;
-  const Search = () => { onMount(() => search.querySelector("input")?.focus()); return <div ref={search}><Field kind="search" label="Search a maker or a model" value={text()} onText={setText} /></div>; };
+  const Search = () => { onMount(() => search.querySelector("input")?.focus()); return <div ref={(element) => { search = element; }}><Field kind="search" label="Search a maker or a model" value={text()} onText={setText} /></div>; };
   return (
     <div class="w-profile" onKeyDown={(event) => { if (event.key === "Escape" && open()) { event.stopPropagation(); setOpen(false); } }}>
       <div class="w-groups"><span class="k-field-label">Profile</span><Button label={now()} says={`Profile: ${now()}`} state={open() ? "on" : "off"} kind="toggle" onPress={() => setOpen(!open())} /></div>
@@ -44,7 +44,7 @@ export function ProfileChoice() {
         <Button label="Load a profile" onPress={() => file.click()} />
         <small>The controls of 32 models come from the input profiles of Q Light Controller Plus, copyright the QLC+ authors, Apache License 2.0. Only names, kinds and channels are in use.</small>
       </Show>
-      <input ref={file} type="file" accept=".json,application/json" hidden aria-label="Profile file" onChange={() => void load()} />
+      <input ref={(element) => { file = element; }} type="file" accept=".json,application/json" hidden aria-label="Profile file" onChange={() => void load()} />
     </div>
   );
 }
